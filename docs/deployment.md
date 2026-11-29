@@ -1,5 +1,14 @@
 # 生产部署
 
+<a id="king-one-rollback"></a>
+## `king` 单份回滚保留
+
+现役服务不计入备份。服务器长期只留 **1 套升级前回滚备份**：同一停写点的 PostgreSQL、imports、exports、offline、assets，以及能运行该版本的镜像。镜像下载包不算回滚镜像；更新成功、核实不再被任务使用后可清除。
+
+- 替换时先生成新的停写备份，旧的已验证套件仅在交接期间保留。新服务通过同源 Web/API 构建标识、worker 心跳、数据库版本核对，且新备份已在隔离环境实际恢复、与清单和旧版程序镜像匹配后，清理被替换的旧套件。只通过 SHA、tar 或 `pg_restore --list` 不算实际恢复。
+- 删除前核对当前/回退指针、任务占用、归属及保留标记；只处理精确识别的旧备份，不触及业务卷。删后独立复点一套数据及配套镜像。失败则保住唯一已验证点，记录哪项未通过；不要反复创建备份或按时间凑数。
+- 在线更新器不自动删备份；单份轮换是发布人的收尾步骤。旧版 `backup_housekeeping.py` 对平铺目录固定保留两份，不能用来清理在线更新器的嵌套目录。
+
 <a id="v0114-admission"></a>
 ## 当前生产：v0.1.12；v0.1.14 已发布，传输前容量不足
 
@@ -2446,7 +2455,7 @@ isolated `postgres:16-alpine` container with no network and no mounted volume.
 
 ### Two verified backups and component reuse (deployed 2026-10-06)
 
-The accepted policy retains the latest **two verified** server backups. There is
+Historical policy for the flat backup helper (not current `king` retention; see [the single-set rule](#king-one-rollback)): it keeps the latest **two verified** backups. There is
 no additional 30-day retention and no off-site copy configured. Image upload/load
 retries do not trigger another data backup; every actual stop-write/migrate cycle
 still requires a fresh consistent backup.
@@ -2461,7 +2470,7 @@ five-component layout and existing recovery commands. Unchanged bytes are shared
 these are two logical snapshots, **not independent physical recovery copies**.
 `BACKUP_DEDUPLICATE=0` disables reuse without changing the restore format.
 
-After application release acceptance succeeds, execute the checked-in finalizer:
+For this legacy flat layout only, the historical finalizer commands were:
 
 ```bash
 python3 deploy/backup_housekeeping.py report --backup-dir /opt/chat-reader/backups

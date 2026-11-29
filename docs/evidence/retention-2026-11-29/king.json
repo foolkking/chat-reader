@@ -1,0 +1,85 @@
+{
+  "observed_at": "2026-11-29T20:21:04.128323+08:00",
+  "timezone": "Asia/Shanghai",
+  "host": "king",
+  "production": {
+    "version": "v0.1.12",
+    "revision": "5206bd8c547e781fbbcff64d859f70f221b945cb",
+    "health_observed_at": "2026-11-29T19:58:50.689981+08:00",
+    "login": 200,
+    "api_health": 200,
+    "exact_builds": {
+      "web": true,
+      "api": true
+    },
+    "schema": "20261125_0065",
+    "worker": "fresh",
+    "maintenance": false,
+    "last_updater_phase": "refused",
+    "prepared": false
+  },
+  "requested_release": {
+    "tag": "v0.1.14",
+    "revision": "0ffab119f8f1ac3ae83a66277200af991db96b0c",
+    "archive_sha256": "3f661fdb5d682005c0da5a9068c15b5d0cfd17e75ebe34d8a11a42e688cca6ce"
+  },
+  "policy": {
+    "steady_state_data_backup_sets": 1,
+    "current_runtime_counts_as_backup": false,
+    "paired_rollback_images_required": true,
+    "allow_overlap_while_verifying_replacement": true,
+    "not_an_automatic_prune": true
+  },
+  "inventory": {
+    "v0.1.5": {
+      "manifest_sha256": "d0e94524f8e52a86856126d0cadec5ac3f8946de5168c716bf251a0deccb0a40",
+      "isolated_recovery_documented": true
+    },
+    "v0.1.10": {
+      "manifest_sha256": "a121c78f1593668d9a33247b475624713a9b2c558f8181e300b452af0b9e7933",
+      "catalog_tar_and_digest_verified": true,
+      "isolated_recovery_established": false
+    },
+    "data_sets_remaining": 2,
+    "download_archives_remaining": 1,
+    "prior_cleanup": {
+      "v0.1.7_set_removed": true,
+      "download_archives_removed": 2,
+      "allocated_bytes_retired": 4516249600
+    }
+  },
+  "capacity": {
+    "required_kib": 8740689,
+    "budget_observed_at": "2026-11-29T19:55:59.826147+08:00",
+    "available_kib_at_same_observation": 6866876,
+    "deficit_at_same_observation_kib": 1873813,
+    "last_independent_inventory_available_kib": 6866672
+  },
+  "recovery_boundary": {
+    "production_host_extra_mounted_storage": 0,
+    "production_host_available_ram_kib_at_probe": 258336,
+    "standard_recovery_receipt_registered": false,
+    "operator_encrypted_paging_established": false,
+    "authorized_alternative_restore_host_identified": false,
+    "finding": "No independent recovery of this v0.1.10 set was established. Do not advertise the one-set target as current inventory."
+  },
+  "actions_this_check": {
+    "production_data_transferred": false,
+    "data_backups_removed": 0,
+    "deployment_submitted": false,
+    "services_restarted": false
+  },
+  "checks": {
+    "ssh_inventory_exit": 0,
+    "ssh_build_and_health_exit": 0,
+    "space_lower_bound_exit": 3,
+    "resource_probe_first_attempt": "remote Python 3.6 rejected the text keyword; retry using decode passed",
+    "release_record_tag_over_ssh": "0ffab119f8f1ac3ae83a66277200af991db96b0c"
+  },
+  "source_digests": {
+    "current-final-inventory.json": "a69625135ffc9264eb2ab171219dc8ea47a167e79663f9eb1c197b79ee04d75a",
+    "current-capacity.json": "2a1375de6e4a8274d06d32d15d13c905bd15144e08d7c0ea718cb562ddc1653d",
+    "production-health.json": "20b8229e157048c5f84b35292efcf1ab6d5341705e7817478398cb9ea09c11a2",
+    "isolated-capacity-02.json": "323fc9f1b1e36b2bf79aa6d7ebf84c6602bf558caafbfd7755a6cc9b520cfd6b"
+  }
+}

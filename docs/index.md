@@ -1,5 +1,7 @@
 # 文档导航
 
+- [`king` 单份回滚保留](deployment.md#king-one-rollback)（区别长期份数、验证中的临时重叠和镜像下载包）。
+
 - [当前生产 v0.1.12、v0.1.14 的发布与部署容量](deployment.md#v0114-admission) · [签名及准入回执](evidence/batch-markdown-2026-11-29/v0.1.14-production-admission.json)
 
 - [2026-11-29 批量导入与 Markdown 候选：5 选 2 个旧项、真实并发、49 文件审查、浏览器截图及未验证项](evidence/batch-markdown-2026-11-29/README.md)

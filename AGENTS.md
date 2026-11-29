@@ -29,6 +29,7 @@
 - PostgreSQL migration 必须保持单一 head，并同步 schema/model/tests 和部署文档。
 - 不得破坏已有 Share URL、`.cr`、离线包 v1 读取、Dexie 数据或阅读位置语义。
 - 不要把程序化滚动当作用户滚动；Reader 导航与位置恢复必须使用稳定真实 DOM 锚点。
+- Reader 生产部署收尾只保留一套经实际恢复验证的升级前数据及配套镜像；按[单份轮换规则](docs/deployment.md#king-one-rollback)交接，不按目录日期盲删。
 - 不要执行 `docker compose down -v`，不要删除生产 volume，不要用本地 `.env` 覆盖服务器配置。
 - 不要修改或删除 `apps/api/storage/imports/` 中的用户导入资料，除非用户明确要求。
 

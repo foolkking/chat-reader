@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-11-29：[Reader 生产单份回滚规则](deployment.md#king-one-rollback)取代两份长期保留的旧约定；未修改在线更新器或启用自动删除。
+
 2026-11-29：补记 [v0.1.13 演练失败](evidence/batch-markdown-2026-11-29/v0.1.13-release-rehearsal.json)、[v0.1.14 的精确签名发布与生产容量拒绝](evidence/batch-markdown-2026-11-29/v0.1.14-production-admission.json)。不把分发成功或本机插件更新记为服务端上线。
 
 2026-11-29：新增[批量选择、数据库并发和 Markdown 逐模块审查](evidence/batch-markdown-2026-11-29/README.md)，同步[插件](system/BROWSER_EXTENSION.md#bounded-batch)、[导入执行](system/ADAPTIVE_IMPORT_CONTRACT.md#bounded-plugin-pair)及[富文本](system/AI_RICH_MARKDOWN_CONTRACT.md#source-fidelity)合同。证据按源文件、规范样例、真实本机浏览器和 PostgreSQL 分开；不代表生产版本。
