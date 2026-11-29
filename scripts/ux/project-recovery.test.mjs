@@ -31,8 +31,31 @@ class ApiRequestError extends Error {
 // Execute actual component callbacks/JSX with installed React and QueryObserver.
 // API, DOM portals and unrelated child components are explicit doubles. Static
 // markup cannot verify browser layout, effects, focus, hydration or user input.
-function loadComponent(relativePath, mocks) {
-  const source = readFileSync(new URL(`../../apps/web/${relativePath}`, import.meta.url), "utf8");
+function loadComponent(relativePath, mocks, fixture = null) {
+  let source = readFileSync(new URL(`../../apps/web/${relativePath}`, import.meta.url), "utf8");
+  // Static markup cannot click a row. For tests that start *already selected*,
+  // replace only the initial value of the named hook in the named component.
+  // Never seed hooks by call order: unrelated hooks and child state stay real.
+  if (fixture) {
+    const file = ts.createSourceFile(relativePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const owners = file.statements.filter(node => ts.isFunctionDeclaration(node) && node.name?.text === fixture.component);
+    assert.equal(owners.length, 1, `Missing or ambiguous fixture component ${fixture.component}`);
+    const edits = [];
+    for (const stmt of owners[0].body.statements.filter(ts.isVariableStatement)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (!ts.isArrayBindingPattern(decl.name)) continue;
+        const name = decl.name.elements[0]?.name?.text;
+        if (!Object.hasOwn(fixture.state, name)) continue;
+        const call = decl.initializer;
+        assert.ok(call && ts.isCallExpression(call) && ts.isIdentifier(call.expression)
+          && call.expression.text === "useState" && call.arguments.length === 1, `Invalid fixture hook ${name}`);
+        edits.push({ name, start: call.arguments[0].getStart(file), end: call.arguments[0].end });
+      }
+    }
+    assert.deepEqual(edits.map(e => e.name).sort(), Object.keys(fixture.state).sort());
+    for (const e of edits.sort((a, b) => b.start - a.start))
+      source = source.slice(0, e.start) + `fixtureState[${JSON.stringify(e.name)}]` + source.slice(e.end);
+  }
   const compiled = ts.transpileModule(source, {
     fileName: relativePath,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
@@ -46,7 +69,8 @@ function loadComponent(relativePath, mocks) {
     if (name.startsWith(".")) throw new Error(`Unexpected component dependency: ${name}`);
     return appRequire(name);
   };
-  new Function("require", "module", "exports", "document", compiled)(requireModule, module, module.exports, { body: {} });
+  new Function("require", "module", "exports", "document", "fixtureState", compiled)(
+    requireModule, module, module.exports, { body: {} }, fixture?.state);
   return module.exports;
 }
 
@@ -228,7 +252,6 @@ async function listFixture({ cached = true, rows = [row], error = new Error("Syn
   });
   await observer.refetch();
   let options;
-  let stateIndex = 0;
   const retryButtons = [];
   const sortableRows = [], pageRequests = [], orderingWrites = [];
   let nextPageError = null;
@@ -238,10 +261,6 @@ async function listFixture({ cached = true, rows = [row], error = new Error("Syn
     return factory(type, props, key);
   };
   const { ProjectConversationList } = loadComponent("features/projects/project-conversation-list.tsx", {
-    react: { ...React, useState: (initial) => {
-      const index = stateIndex++;
-      return React.useState(index === 0 ? new Set(selectedIds) : index === 1 ? selectedIds.length > 0 : initial);
-    } },
     "react/jsx-runtime": { ...jsxRuntime, jsx: captureJsx(jsxRuntime.jsx), jsxs: captureJsx(jsxRuntime.jsxs) },
     "@tanstack/react-query": {
       useQueryClient: () => client,
@@ -302,7 +321,9 @@ async function listFixture({ cached = true, rows = [row], error = new Error("Syn
     "../../components/mobile-page-header": { MobilePageHeader: () => null },
     "../../components/workspace-shell": { useWorkspaceShell: () => ({ embedded: true }) },
     "../../components/hover-preview-link": { HoverPreviewLink: ({ href, children }) => React.createElement("a", { href }, children) },
-  });
+  }, selectedIds.length ? {
+    component: "ProjectConversationList", state: { selectedConversationIds: new Set(selectedIds), selectionMode: true },
+  } : null);
   const markup = renderToStaticMarkup(React.createElement(ProjectConversationList, { projectId: project.id }));
   return { client, observer, markup, options, retryButtons, sortableRows, pageRequests, orderingWrites,
     setPageError: value => { nextPageError = value; }, reads: () => reads };

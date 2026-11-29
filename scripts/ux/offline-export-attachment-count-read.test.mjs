@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const source = readFileSync(new URL("../../apps/web/features/exporting/offline-export-panel.tsx", import.meta.url), "utf8");
+const source = readFileSync(new URL("../../apps/web/features/exporting/offline-export-panel.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 test("offline export distinguishes attachment-count loading, success and error states", () => {
   assert.match(source, /attachmentCountQuery\.isLoading/);
