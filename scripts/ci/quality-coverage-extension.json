@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; every previously reviewed test source, case, skip and shard is retained unchanged.",
   "api": {
     "tests/test_admin_updates.py": {
       "count": 9,
@@ -142,6 +142,16 @@
       "count": 7,
       "shard": 2,
       "source_lf_sha256": "d2b706c5c743b042952f2ffc4505dc32a292a02ab02cd6dcd0ea1d7396c53e6d"
+    },
+    "tests/test_extension_batch_recovery.py": {
+      "count": 5,
+      "shard": 1,
+      "source_lf_sha256": "c99547a54c21cf1b1cd97f4838267a5b593f131df9649ee2c7959f4f5b750ec5"
+    },
+    "tests/test_extension_parallel.py": {
+      "count": 5,
+      "shard": 4,
+      "source_lf_sha256": "3d404834d99afe807ab71b194ab5adb90d50c73cf4cf30185f1def57d6373990"
     }
   },
   "api_fixture_revisions": {

@@ -2,7 +2,7 @@
   "recorded": "2026-11-29T14:11:39.914738+08:00",
   "status": "local candidate; exact remote CI and installation not verified",
   "readerBase": "5206bd8c547e781fbbcff64d859f70f221b945cb",
-  "readerRevision": "the commit containing this file",
+  "readerRevision": "4c683eb02192be98b8863ef1542a1e903806024a",
   "readerSourceManifestSha256": "5b07dbdd2fa52e927d7c8a4806393d06533ef47d0a5ae1c1e88ce36dac76b646",
   "pluginRevision": "ec068a92e4077388a672d246a72cc74ba6622e4a",
   "referenceRevision": "1e5657aaec1b74a4341950b97ce227e6a7d34feb",

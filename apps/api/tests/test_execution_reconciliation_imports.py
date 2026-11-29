@@ -8,24 +8,6 @@ import textwrap
 import pytest
 
 
-@pytest.mark.parametrize("availability,expected", [
-    ([True], True), ([False, True], True), ([False, False, False], False),
-])
-def test_terminal_reconciliation_retries_only_the_identical_receipt(monkeypatch, availability, expected):
-    from app.services import execution_reconciliation as service
-    calls, waits = [], []
-    answers = iter(availability)
-    def only_finalization(*identity):
-        calls.append(identity)
-        return next(answers)
-    monkeypatch.setattr(service, "reconcile", only_finalization)
-    monkeypatch.setattr(service, "sleep", waits.append)
-    identity = ("import", object(), object(), object())
-    assert service.finish_under_lease(*identity) is expected
-    assert calls == [identity] * len(availability)
-    assert len(waits) == len(availability) - 1
-
-
 @pytest.mark.parametrize(("job_type", "reason"), [
     ("conversation_export", "user"),
     ("conversation_export", "stalled"),
