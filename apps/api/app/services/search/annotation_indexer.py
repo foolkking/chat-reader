@@ -4,6 +4,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.annotation import ConversationAnnotation
@@ -12,6 +13,7 @@ from app.models.message import Message
 from app.models.search_document import SearchDocument
 from app.models.import_record import utc_now
 from app.core.observability import structured_event
+from app.services.execution_control import business_progress
 
 ANNOTATION_NAMESPACE = uuid.UUID("7e6f2f90-7e5b-4cb3-bf82-4f7fd2b1a6b8")
 _BODY_READ_BATCH_SIZE = 8
@@ -90,6 +92,7 @@ def sync_annotation_document(db: Session, annotation: ConversationAnnotation) ->
     if existing is None:
         db.add(SearchDocument(**values, indexed_at=utc_now()))
         db.flush()
+        _refresh_annotation_vector(db, document_id)
         return "created"
     if existing.document_type != "annotation":
         raise ValueError(f"Search document id collision for annotation {annotation.id}")
@@ -100,7 +103,14 @@ def sync_annotation_document(db: Session, annotation: ConversationAnnotation) ->
             setattr(existing, key, value)
     existing.indexed_at = utc_now()
     db.flush()
+    _refresh_annotation_vector(db, document_id)
     return "updated"
+
+
+def _refresh_annotation_vector(db: Session, document_id: uuid.UUID) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("UPDATE search_documents SET search_tsv=to_tsvector('simple', search_text) "
+                        "WHERE id=:id AND document_type='annotation'"), {"id": document_id})
 
 
 def sync_annotations_for_conversation(db: Session, conversation_id: uuid.UUID) -> AnnotationIndexResult:
@@ -114,6 +124,7 @@ def sync_annotations_for_conversation(db: Session, conversation_id: uuid.UUID) -
         seen.add(annotation_document_id(annotation.id))
         action = sync_annotation_document(db, annotation)
         result = AnnotationIndexResult(**{**result.__dict__, action: getattr(result, action) + 1})
+        business_progress(("search_annotations", conversation_id, result.scanned))
     deleted = _prune_stale_documents(db, conversation_id, seen)
     result = AnnotationIndexResult(**{**result.__dict__, "deleted": result.deleted + deleted})
     db.flush()

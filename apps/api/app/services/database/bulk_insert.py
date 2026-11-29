@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from psycopg.types.json import Jsonb
-from sqlalchemy import insert
+from sqlalchemy import bindparam, func, insert, literal_column
 from sqlalchemy.orm import Session
 
 
@@ -39,6 +39,19 @@ def _insert_matching_rows(
 ) -> None:
     if db.bind is None or db.bind.dialect.name != "postgresql":
         db.execute(insert(model), list(rows))
+        return
+
+    if model.__table__.name == "search_documents" and "search_text" in keys and "search_tsv" not in keys:
+        # COPY cannot compute an expression from the incoming text. A single
+        # parameterized INSERT writes the vector before GIN/trigram maintenance,
+        # instead of updating the entire conversation in a second pass.
+        table = model.__table__
+        columns = {key: mapper.attrs[key].columns[0] for key in keys}
+        params = {column: bindparam(f"d_{key}", type_=column.type) for key, column in columns.items()}
+        params[table.c.search_tsv] = func.to_tsvector(
+            literal_column("'pg_catalog.simple'::regconfig"), params[table.c.search_text],
+        )
+        db.execute(insert(table).values(params), [{f"d_{k}": v for k, v in row.items()} for row in rows])
         return
 
     columns = [mapper.attrs[key].columns[0] for key in keys]

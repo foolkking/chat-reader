@@ -33,7 +33,6 @@ from app.models.source_message_ref import SourceMessageRef
 from app.services.database.bulk_insert import insert_rows
 from app.services.projects.project_service import add_conversation_to_project, ensure_default_project
 from app.services.ownership import OwnershipScope, get_owned
-from app.services.search.search_indexer import _refresh_postgres_tsv
 from app.services.assets.asset_store import get_asset_store
 from app.services.assets.scanner import AssetScanError, scan_attachment, scan_status_allows_use
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path, discard_owned_temporary
@@ -408,7 +407,6 @@ def import_cr_archive(
             rebuild_search_documents_for_conversation(db, target_id)
         else:
             _import_search_documents(db, archive, target_id)
-            _refresh_postgres_tsv(db, target_id)
         _report(progress_callback, "search", 96, total, total)
         _import_source_refs(db, archive, target_id)
         _import_events(db, archive, target_id)

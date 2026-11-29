@@ -506,6 +506,9 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
   const attachmentRecovery = mergeAttachmentRecovery(task);
   const active = ["queued", "processing", "cancelling"].includes(task.status);
   const progress = Math.max(0, Math.min(100, task.progress));
+  const indexed = task.job_type === "conversation_merge" && task.phase === "search" && active
+    && typeof task.result.indexed_documents === "number" && Number.isSafeInteger(task.result.indexed_documents)
+    && task.result.indexed_documents > 0 ? task.result.indexed_documents : null;
   const format = taskFormatLabel(task, zh);
   const source = task.source_label ?? (task.job_type === "import" ? task.label : null);
   const timestamp = task.queued_at;
@@ -526,7 +529,8 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className={failed ? "text-[var(--danger)]" : attachmentRecovery?.needsReview ? "text-[var(--color-semantic-warning)]" : partial || cleanupPending || sourceCleanupPending ? "text-[var(--warning)]" : ""}>{task.execution_state === "stopping" ? (zh ? "正在停止并核对结果" : "Stopping and checking outcome") : partial ? (zh ? "部分完成" : "Partially completed") : phaseLabel(task, zh)}</span>
         {validTimestamp ? <time dateTime={timestamp} title={fullActivityTime(timestamp, resolvedLocale)} aria-label={`${zh ? "提交于" : "Submitted"} ${fullActivityTime(timestamp, resolvedLocale)}`} className="tabular-nums">{new Intl.DateTimeFormat(resolvedLocale, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(timestamp))}</time> : null}
-        {task.total_items > 0 && (active || task.total_items > 1) ? <span className="tabular-nums">{task.processed_items} / {task.total_items}</span> : null}
+        {indexed !== null ? <span className="tabular-nums">{zh ? `已索引 ${indexed} 项` : `${indexed} documents indexed`}</span>
+          : task.total_items > 0 && (active || task.total_items > 1) ? <span className="tabular-nums">{task.processed_items} / {task.total_items}</span> : null}
       </div>
       {active ? <div role="progressbar" aria-label={taskTypeLabel(task, zh)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${phaseLabel(task, zh)} · ${progress}%`} className="mt-2 h-1 overflow-hidden rounded-full bg-subtle">
         <div

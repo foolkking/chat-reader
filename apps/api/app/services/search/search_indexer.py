@@ -1,7 +1,8 @@
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.models.conversation import Conversation
@@ -12,13 +13,15 @@ from app.models.render_block import RenderBlock
 from app.models.search_document import SearchDocument
 from app.models.attachment import Attachment, AssetDerivative, AssetObject, MessageVersionAttachment
 from app.services.database.bulk_insert import insert_rows
+from app.services.execution_control import business_progress
 from app.services.assets.asset_store import get_asset_store
 from app.services.toc.toc_builder import rebuild_headings_for_all, rebuild_headings_for_conversation
 from app.services.search.annotation_indexer import sync_annotations_for_conversation
 from app.services.search.personal_content_indexer import sync_personal_content
 from app.services.adaptive_import.memory_budget import streaming_budget
 
-_MAX_DOCUMENT_TEXT_CHARS = 2 * 1024 * 1024
+_MAX_DOCUMENT_TEXT_CHARS = 256 * 1024
+_MAX_DOCUMENT_ROWS = 48
 _BODY_READ_BATCH_SIZE = 8
 
 
@@ -38,7 +41,9 @@ def delete_search_documents_for_conversation(db: Session, conversation_id: uuid.
     db.flush()
 
 
-def rebuild_search_documents_for_conversation(db: Session, conversation_id: uuid.UUID) -> SearchIndexResult:
+def rebuild_search_documents_for_conversation(
+    db: Session, conversation_id: uuid.UUID, *, on_indexed: Callable[[int], None] | None = None,
+) -> SearchIndexResult:
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.deleted_at is not None:
         return SearchIndexResult(conversation_count=0, indexed_count=0, heading_count=0)
@@ -58,6 +63,22 @@ def rebuild_search_documents_for_conversation(db: Session, conversation_id: uuid
     )
     document_rows: list[dict] = []
     document_text_chars = 0
+    written = 0
+
+    def publish_batch(*, force=False):
+        nonlocal written, document_text_chars
+        if not document_rows or (not force and len(document_rows) < _MAX_DOCUMENT_ROWS
+                                 and document_text_chars < _MAX_DOCUMENT_TEXT_CHARS):
+            return
+        insert_rows(db, SearchDocument, document_rows)
+        written += len(document_rows)
+        document_rows.clear()
+        document_text_chars = 0
+        if on_indexed is None:
+            business_progress(("search_documents", conversation_id, written))
+        else:
+            on_indexed(written)
+
     if conversation_text.strip():
         document_rows.append(
             {
@@ -105,10 +126,7 @@ def rebuild_search_documents_for_conversation(db: Session, conversation_id: uuid
         )
         document_text_chars += len(row.plain_text) + len(search_text)
         indexed_count += 1
-        if len(document_rows) >= 500 or document_text_chars >= _MAX_DOCUMENT_TEXT_CHARS:
-            insert_rows(db, SearchDocument, document_rows)
-            document_rows.clear()
-            document_text_chars = 0
+        publish_batch()
 
     for heading in db.query(Heading).filter(Heading.conversation_id == conversation.id).yield_per(1 if streaming_budget() else 500):
         search_text = f"{heading.text} {conversation.display_title}".strip()
@@ -135,10 +153,7 @@ def rebuild_search_documents_for_conversation(db: Session, conversation_id: uuid
         )
         document_text_chars += len(heading.text) + len(search_text)
         indexed_count += 1
-        if len(document_rows) >= 500 or document_text_chars >= _MAX_DOCUMENT_TEXT_CHARS:
-            insert_rows(db, SearchDocument, document_rows)
-            document_rows.clear()
-            document_text_chars = 0
+        publish_batch()
 
     code_rows = (
         db.query(
@@ -190,10 +205,7 @@ def rebuild_search_documents_for_conversation(db: Session, conversation_id: uuid
         )
         document_text_chars += len(code_text) * 2 + len(language) + 1
         indexed_count += 1
-        if len(document_rows) >= 500 or document_text_chars >= _MAX_DOCUMENT_TEXT_CHARS:
-            insert_rows(db, SearchDocument, document_rows)
-            document_rows.clear()
-            document_text_chars = 0
+        publish_batch()
 
     for row in _attachment_rows(db, conversation.id):
         extracted = ""
@@ -233,18 +245,13 @@ def rebuild_search_documents_for_conversation(db: Session, conversation_id: uuid
         )
         document_text_chars += len(extracted or row.display_name) + len(search_text)
         indexed_count += 1
-        if len(document_rows) >= 500 or document_text_chars >= _MAX_DOCUMENT_TEXT_CHARS:
-            insert_rows(db, SearchDocument, document_rows)
-            document_rows.clear()
-            document_text_chars = 0
+        publish_batch()
 
-    if document_rows:
-        insert_rows(db, SearchDocument, document_rows)
+    publish_batch(force=True)
 
     db.flush()
     sync_annotations_for_conversation(db, conversation.id)
     sync_personal_content(db, conversation)
-    _refresh_postgres_tsv(db, conversation.id)
     return SearchIndexResult(conversation_count=1, indexed_count=indexed_count, heading_count=0)
 
 
@@ -340,17 +347,4 @@ def _attachment_rows(db: Session, conversation_id: uuid.UUID):
         .order_by(Message.order_key.asc(), MessageVersionAttachment.display_order.asc(),
             MessageVersionAttachment.id.asc())
         .yield_per(_read_batch())
-    )
-
-
-def _refresh_postgres_tsv(db: Session, conversation_id: uuid.UUID) -> None:
-    if db.bind is None or db.bind.dialect.name != "postgresql":
-        return
-    db.execute(
-        text(
-            "UPDATE search_documents "
-            "SET search_tsv = to_tsvector('simple', search_text) "
-            "WHERE conversation_id = :conversation_id"
-        ),
-        {"conversation_id": conversation_id},
     )

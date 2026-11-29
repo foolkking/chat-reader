@@ -461,6 +461,8 @@ def merge_conversations(
     title: str | None = None,
     project_id: uuid.UUID | None = None,
     progress_callback: MergeProgressCallback | None = None,
+    *,
+    index_progress: Callable[[int], None] | None = None,
 ) -> ConversationTransformResult:
     if len(conversation_ids) < 2:
         raise MessageEditError("At least two conversations are required for merge.")
@@ -488,6 +490,7 @@ def merge_conversations(
         target=new_conversation,
         sources=conversations,
         progress_callback=progress_callback,
+        index_progress=index_progress,
     )
     copied_count = copy_result.message_count
     _attach_conversation_to_project(db, new_conversation.id, project_id)

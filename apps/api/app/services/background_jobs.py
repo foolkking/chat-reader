@@ -866,6 +866,8 @@ def process_background_job(
 
     def progress_result(job, phase, progress, processed, total, result):
         meaningful = (job.phase, job.progress, job.processed_items, job.total_items) != (phase, progress, processed, total)
+        if result and "indexed_documents" in result:
+            meaningful |= result["indexed_documents"] != (job.result or {}).get("indexed_documents")
         value = dict(result if result is not None else job.result or {})
         if meaningful:
             value["progress_updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -942,6 +944,7 @@ def process_background_job(
                 and expected_execution is not None
             )
             offline_progress_published_at: float | None = None
+            merge_progress_published_at: float | None = None
             offline_phase_started_at: float | None = None
             offline_phase_name: str | None = None
             offline_phase_durations: dict[str, float] = {}
@@ -974,10 +977,17 @@ def process_background_job(
                 total: int,
                 result: dict[str, object] | None = None,
             ) -> None:
-                nonlocal offline_progress_published_at
+                nonlocal offline_progress_published_at, merge_progress_published_at
                 track_offline_phase(phase)
-                business_progress((phase, progress, processed, total))
+                signature = (phase, progress, processed, total)
+                indexing = phase == "search" and result is not None and "indexed_documents" in result
+                business_progress((*signature, result["indexed_documents"]) if indexing else signature)
                 if not is_sqlite:
+                    if indexing and expected_execution is not None:
+                        now = time.monotonic()
+                        if merge_progress_published_at is not None and now - merge_progress_published_at < 1:
+                            return
+                        merge_progress_published_at = now
                     if coalesce_offline_progress:
                         now = time.monotonic()
                         if (
@@ -1020,12 +1030,26 @@ def process_background_job(
                         Message.conversation_id.in_(conversation_ids), Message.is_deleted.is_(False)).scalar() or 0
                     if current_count > accepted_limit:
                         raise MessageEditError("Merge sources grew beyond the limit accepted at submission; submit again.", 422)
+                # Counts are search documents, not more messages copied. Publish
+                # only after a real bounded write; never heartbeat a blocked SQL.
+                copied_at_search = job.total_items
+
+                def index_progress(count):
+                    report("search", 88, copied_at_search, copied_at_search, {"indexed_documents": count})
+
+                def merge_report(phase, percent, processed, total):
+                    nonlocal copied_at_search
+                    if phase == "search":
+                        copied_at_search = total
+                    report(phase, percent, processed, total)
+
                 result = merge_conversations(
                     db=db,
                     conversation_ids=conversation_ids,
                     title=payload.get("title"),
                     project_id=project_id,
-                    progress_callback=report,
+                    progress_callback=merge_report,
+                    index_progress=index_progress,
                 )
                 if accepted_limit is not None and result.message_count > accepted_limit:
                     raise MessageEditError("Merge sources grew beyond the accepted limit; submit again.", 422)

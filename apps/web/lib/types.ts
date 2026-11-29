@@ -894,6 +894,7 @@ export type BackgroundTaskRead = {
     failed?: Array<{ id: string; error: string }>;
     title?: string;
     message_count?: number;
+    indexed_documents?: number;
     artifact_id?: string;
     filename?: string;
     byte_size?: number;

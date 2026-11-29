@@ -83,6 +83,7 @@ def copy_conversation_history(
     target: Conversation,
     sources: Sequence[Conversation],
     progress_callback: MergeProgressCallback | None = None,
+    index_progress: Callable[[int], None] | None = None,
 ) -> MergeCopyResult:
     plans = _message_plans(db, sources)
     total = len(plans)
@@ -153,7 +154,7 @@ def copy_conversation_history(
     _update_target_stats(target, plans, current_plain_text)
     db.flush()
     _report(progress_callback, "search", 88, total, total)
-    rebuild_search_documents_for_conversation(db, target.id)
+    rebuild_search_documents_for_conversation(db, target.id, on_indexed=index_progress)
     _report(progress_callback, "publishing", 98, total, total)
     return MergeCopyResult(
         message_count=total,
