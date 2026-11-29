@@ -615,6 +615,12 @@ def _persist_conversation(
         content_hash=draft.content_hash,
         sort_time=draft.sort_time,
     )
+    # Rank allocation takes the account directory lock. Acquire it AFTER writing
+    # the private body, before publication, rather than serializing both writers
+    # for the entire conversation. No intermediate commit is introduced.
+    from app.services.execution_control import shared_parser_allowed
+    defer_order = shared_parser_allowed() and db.get_bind().dialect.name == "postgresql"
+    conversation._defer_plugin_order = defer_order
     db.add(conversation)
     db.flush()
 
@@ -660,6 +666,10 @@ def _persist_conversation(
             created_by="system",
         )
     )
+    if defer_order:
+        from app.models.conversation import allocate_manual_position
+        allocate_manual_position(db.connection(), conversation, publishing=True)
+        conversation._defer_plugin_order = False
     return conversation
 
 
@@ -942,25 +952,25 @@ def _persist_canjson_attachments(
                 )
                 if asset is None:
                     storage_key = store.object_key()
-                    staged_sha256 = staged.sha256
-                    staged_byte_size = staged.byte_size
-                    store.promote(staged.path, storage_key)
-                    track_archive_object(db, store, storage_key)
-                    staged = None
-                    asset = AssetObject(
-                        id=uuid.uuid4(),
-                        sha256=staged_sha256,
-                        byte_size=staged_byte_size,
-                        detected_mime_type=detected_mime,
-                        detected_extension=detected_extension,
-                        storage_backend=store.backend,
-                        storage_key=storage_key,
-                        scan_status=scan_status,
-                        status="available",
-                    )
-                    db.add(asset)
-                    db.flush()
-                else:
+                    fields = dict(id=uuid.uuid4(), sha256=staged.sha256, byte_size=staged.byte_size,
+                                  detected_mime_type=detected_mime, detected_extension=detected_extension,
+                                  storage_backend=store.backend, storage_key=storage_key,
+                                  scan_status=scan_status, status="available")
+                    if db.get_bind().dialect.name == "postgresql":
+                        from sqlalchemy.dialects.postgresql import insert
+                        inserted = db.scalar(insert(AssetObject).values(**fields).on_conflict_do_nothing(
+                            index_elements=[AssetObject.sha256, AssetObject.byte_size]).returning(AssetObject.id))
+                        asset = db.query(AssetObject).filter_by(sha256=staged.sha256, byte_size=staged.byte_size).one()
+                    else:
+                        asset = AssetObject(**fields)
+                        db.add(asset)
+                        db.flush()
+                        inserted = asset.id
+                    if inserted is not None:
+                        store.promote(staged.path, storage_key)
+                        track_archive_object(db, store, storage_key)
+                        staged = None
+                if staged is not None:
                     staged.path.unlink(missing_ok=True)
                     staged = None
                     if asset.status != "available" or not scan_status_allows_use(asset.scan_status):

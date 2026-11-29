@@ -1,6 +1,6 @@
 import { memo } from "react";
 import type { RenderBlockRead } from "../../lib/types";
-import { InlineHeadingMarkdown, MarkdownRenderer, stripLeadingTimestamp, type MarkdownAttachmentOccurrence, type MarkdownTaskItem } from "./markdown-renderer";
+import { InlineHeadingMarkdown, MarkdownRenderer, type MarkdownAttachmentOccurrence, type MarkdownTaskItem } from "./markdown-renderer";
 import { AttachmentBlock, embeddedAttachment } from "../attachments/attachment-block";
 import { readChatGptRichTextProfile } from "../rich-markdown/chatgpt-rich-text-compatibility";
 import { validatedImageDisplay, validatedImageGeometry } from "../../lib/image-display";
@@ -40,7 +40,7 @@ export const BlockRenderer = memo(function BlockRenderer({
       />
     );
   }
-  const text = stripLeadingTimestamp(block.plain_text ?? readText(block));
+  const text = block.plain_text ?? readText(block);
   const richTextProfile = readChatGptRichTextProfile(block.data.chatGptRichTextProfile);
 
   if (!text.trim()) {
@@ -52,7 +52,7 @@ export const BlockRenderer = memo(function BlockRenderer({
 
   if (block.block_type === "heading") {
     const level = normalizeHeadingLevel(block.data.level);
-    const title = stripLeadingTimestamp(readString(block.data.title) ?? text);
+    const title = readString(block.data.title) ?? text;
     const baseClass = "reader-heading whitespace-pre-wrap break-words font-semibold tracking-normal text-primary";
     const content = <InlineHeadingMarkdown text={title} richTextProfile={richTextProfile} />;
 
@@ -65,6 +65,8 @@ export const BlockRenderer = memo(function BlockRenderer({
     if (level === 3) {
       return <h3 className={`${baseClass} reader-heading-3`}>{content}</h3>;
     }
+    if (level === 5) return <h5 className={`${baseClass} reader-heading-5`}>{content}</h5>;
+    if (level === 6) return <h6 className={`${baseClass} reader-heading-6`}>{content}</h6>;
     return <h4 className={`${baseClass} reader-heading-4`}>{content}</h4>;
   }
 
@@ -87,9 +89,9 @@ function readNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function normalizeHeadingLevel(value: unknown): 1 | 2 | 3 | 4 {
+function normalizeHeadingLevel(value: unknown): 1 | 2 | 3 | 4 | 5 | 6 {
   const level = typeof value === "number" ? value : Number(value);
-  if (level === 1 || level === 2 || level === 3 || level === 4) {
+  if (level === 1 || level === 2 || level === 3 || level === 4 || level === 5 || level === 6) {
     return level;
   }
   return 3;

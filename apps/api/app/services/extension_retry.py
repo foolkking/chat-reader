@@ -13,7 +13,6 @@ from app.models.task_execution_control import TaskExecutionControl
 from app.services import extension_access as access
 from app.services.adaptive_import.service import queue_session_analysis, session_recovery_status
 from app.services.background_jobs import retry_background_job
-from app.services.execution_control import SLOT
 from app.services.feature_policies import get_feature_policy
 from app.services.worker_maintenance import bound_worker_transaction
 
@@ -67,7 +66,7 @@ def retry(db, auth, iid):
             or job.status not in {"failed", "cancelled", "committed"}
             or summary.get("extension_transfer") and not summary["extension_transfer"].get("accepted")):
         _review_required()
-    control = db.get(TaskExecutionControl, SLOT)
+    control = db.query(TaskExecutionControl).filter(TaskExecutionControl.task_id.in_((iid,jid)), TaskExecutionControl.finished_at.is_(None)).first()
     if control and control.task_id in {iid, jid} and control.finished_at is None:
         raise HTTPException(409, detail={"code": "TASK_EXECUTION_STOPPING",
                                         "message": "The previous execution has not released its slot yet."})

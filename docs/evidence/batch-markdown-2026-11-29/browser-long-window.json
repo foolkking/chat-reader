@@ -1,0 +1,68 @@
+[
+  {
+    "label": "before",
+    "turns": 102,
+    "initial": {
+      "mounted": 6,
+      "parses": 35,
+      "longTasks": 2,
+      "maxLongTaskMs": 122,
+      "scroll": 0
+    },
+    "idle": {
+      "mounted": 6,
+      "parses": 35,
+      "longTasks": 2,
+      "maxLongTaskMs": 122,
+      "scroll": 0
+    },
+    "scrolled": {
+      "mounted": 10,
+      "parses": 49,
+      "longTasks": 2,
+      "maxLongTaskMs": 122,
+      "scroll": 782
+    },
+    "restored": {
+      "mounted": 10,
+      "parses": 35,
+      "longTasks": 1,
+      "maxLongTaskMs": 61,
+      "scroll": 783
+    },
+    "sameRestoredMessage": true
+  },
+  {
+    "label": "after",
+    "turns": 102,
+    "initial": {
+      "mounted": 6,
+      "parses": 35,
+      "longTasks": 2,
+      "maxLongTaskMs": 125,
+      "scroll": 0
+    },
+    "idle": {
+      "mounted": 6,
+      "parses": 35,
+      "longTasks": 2,
+      "maxLongTaskMs": 125,
+      "scroll": 0
+    },
+    "scrolled": {
+      "mounted": 10,
+      "parses": 49,
+      "longTasks": 2,
+      "maxLongTaskMs": 125,
+      "scroll": 616
+    },
+    "restored": {
+      "mounted": 10,
+      "parses": 35,
+      "longTasks": 1,
+      "maxLongTaskMs": 56,
+      "scroll": 616
+    },
+    "sameRestoredMessage": true
+  }
+]

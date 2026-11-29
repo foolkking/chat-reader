@@ -5,7 +5,7 @@ import { defaultRangeExtractor, elementScroll, observeElementOffset, observeWind
 import { imageFlowHeight, imageTargetSize } from "../../lib/image-display";
 import type { MessageListItem, RenderBlockRead } from "../../lib/types";
 import { BlockRenderer } from "./block-renderer";
-import { extractMarkdownTaskItems, MarkdownRenderer, ThinkingDisclosure, stripLeadingTimestamp, type MarkdownTaskItem } from "./markdown-renderer";
+import { extractMarkdownTaskItems, MarkdownRenderer, ThinkingDisclosure, type MarkdownTaskItem } from "./markdown-renderer";
 import { useTranslations } from "../../components/preferences-provider";
 import { notifyReaderWindowLayoutChanged, READER_WINDOW_LAYOUT_EVENT, registerVirtualMessage, revealReaderBlock, type ReaderBlockLease } from "./block-virtualization";
 import { registerRenderedBlock } from "./rendered-block-registry";
@@ -276,7 +276,7 @@ function AttachmentBlockGroup({
 
 function estimateDisplayUnit(unit: DisplayUnit | undefined, metrics: ReaderBlockLayoutMetrics): number {
   if (!unit) return metrics.lineHeight * 3.5;
-  if (unit.kind !== "attachment-group") return estimateReaderBlockSize(unit.blocks[0], metrics, stripLeadingTimestamp(unit.blocks[0]?.plain_text ?? ""));
+  if (unit.kind !== "attachment-group") return estimateReaderBlockSize(unit.blocks[0], metrics, unit.blocks[0]?.plain_text ?? "");
   if (unit.blocks.every(isImageAttachment)) {
     return imageFlowHeight(unit.blocks.map(block => {
       const attachment = embeddedAttachment(block.data.attachment, String(block.data.attachmentId ?? ""));
@@ -1213,11 +1213,11 @@ function CopyableMarkdownBlock({ messageId, blockIndex, markdown, children }: { 
 }
 
 function markdownForBlock(block: RenderBlockRead): string {
-  const text = stripLeadingTimestamp(readBlockText(block));
+  const text = readBlockText(block);
   if (block.block_type === "heading") {
     const rawLevel = typeof block.data.level === "number" ? block.data.level : Number(block.data.level);
     const level = rawLevel >= 1 && rawLevel <= 4 ? rawLevel : 3;
-    const title = stripLeadingTimestamp(typeof block.data.title === "string" ? block.data.title : text);
+    const title = typeof block.data.title === "string" ? block.data.title : text;
     return `${"#".repeat(level)} ${title}`;
   }
   if (block.block_type === "code") {

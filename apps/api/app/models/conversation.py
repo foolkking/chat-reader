@@ -72,6 +72,14 @@ def append_new_manual_position(mapper, connection, target):
     # Mapper callbacks for an entire batch run before its INSERT statements.
     # Reserve positions within the transaction as well as against persisted rows.
     # A rollback/new transaction cannot reuse the previous reservation cache.
+    if getattr(target, "_defer_plugin_order", False):
+        # Only a new, uncommitted conversation in a fenced single-source write.
+        # Its caller MUST finalize both ranks in this same transaction.
+        return
+    allocate_manual_position(connection, target)
+
+
+def allocate_manual_position(connection, target, *, publishing=False):
     from app.services.navigation_order_lock import lock_navigation_order, manual_append_step
     from app.models.user_preference import UserPreference
     from app.services.ownership import LEGACY_OWNER_USER_ID
@@ -84,10 +92,13 @@ def append_new_manual_position(mapper, connection, target):
         cache["transaction"] = transaction
     owner = target.owner_user_id
     if owner not in cache:
-        values = connection.execute(select(
+        edges = select(
             func.min(Conversation.manual_sort_order), func.max(Conversation.manual_sort_order),
             func.min(Conversation.unclassified_sort_order), func.max(Conversation.unclassified_sort_order),
-        ).where(Conversation.owner_user_id == owner)).one()
+        ).where(Conversation.owner_user_id == owner)
+        if publishing:
+            edges = edges.where(Conversation.id != target.id)
+        values = connection.execute(edges).one()
         navigation = connection.scalar(select(UserPreference.navigation_sort).where(
             UserPreference.subject_key == str(owner or LEGACY_OWNER_USER_ID)))
         cache[owner] = {}
@@ -96,7 +107,7 @@ def append_new_manual_position(mapper, connection, target):
             cache[owner][name] = {"step": step, "edge": (values[index * 2 + (step > 0)] or 0)}
     for name in ("manual_sort_order", "unclassified_sort_order"):
         reservation = cache[owner][name]
-        if getattr(target, name) is None:
+        if publishing or getattr(target, name) is None:
             setattr(target, name, reservation["edge"] + reservation["step"])
         edge = max if reservation["step"] > 0 else min
         reservation["edge"] = edge(reservation["edge"], getattr(target, name))

@@ -24,7 +24,6 @@ import { useConversationDeletion } from "../conversations/conversation-deletion-
 import { ConversationPlacementSurface, useConversationPlacement } from "../conversations/conversation-placement";
 import { ConversationUndoNotice, createConversationUndo, type UndoAction } from "../conversations/conversation-undo";
 import { MergeAdmissionNotice, MergeConversationsDialog } from "../conversations/merge-conversations-dialog";
-import { stripLeadingTimestamp } from "../conversations/markdown-renderer";
 import { ProjectSymbol } from "./project-symbol";
 import { ProjectSidebar } from "./project-sidebar";
 import { ConversationSortMenu } from "../../components/sort-menu";
@@ -651,6 +650,6 @@ function StateBlock({ label, error = false, retry, retryLabel = "Retry", busy = 
 }
 
 function previewConversationText(text?: string | null): string {
-  const cleaned = stripLeadingTimestamp(text ?? "").replace(/\s+/g, " ").trim();
+  const cleaned = (text ?? "").replace(/\s+/g, " ").trim();
   return cleaned || "No first user message.";
 }

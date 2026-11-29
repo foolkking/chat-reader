@@ -143,11 +143,6 @@ export type CanonicalMessagePart =
   | CanonicalFilePart
   | CanonicalImagePart;
 
-const LEADING_TIMESTAMP_RE =
-  /^\s*(?:\d{4}[/-]\d{1,2}[/-]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}[ T]\d{1,2}:\d{2}(?::\d{2})?)\s*$/;
-const LEADING_TIMESTAMP_PREFIX_RE =
-  /^\s*(?:\d{4}[/-]\d{1,2}[/-]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}[ T]\d{1,2}:\d{2}(?::\d{2})?)\s+/;
-
 type PositionedMarkdownNode = {
   position?: {
     start?: { offset?: number };
@@ -225,10 +220,10 @@ const markdownComponents: Components & {
     return <h4 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-4 font-semibold text-primary ${className ?? ""}`}>{children}</h4>;
   },
   h5({ children, id, className, node }) {
-    return <h5 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading font-semibold text-primary ${className ?? ""}`}>{children}</h5>;
+    return <h5 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-5 font-semibold text-primary ${className ?? ""}`}>{children}</h5>;
   },
   h6({ children, id, className, node }) {
-    return <h6 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading font-semibold text-primary ${className ?? ""}`}>{children}</h6>;
+    return <h6 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-6 font-semibold text-primary ${className ?? ""}`}>{children}</h6>;
   },
   hr({ node }) {
     return <hr {...markdownSourcePositionAttributes(node)} className="border-ui" />;
@@ -258,9 +253,9 @@ const markdownComponents: Components & {
       />
     );
   },
-  li({ children, className, node }) {
+  li({ children, className, node, id }) {
     const task = className?.includes("task-list-item") || hastContainsCheckbox(node);
-    return <li {...markdownSourcePositionAttributes(node)} className={`pl-[0.375em] marker:text-secondary ${task ? "list-none" : ""} ${className ?? ""}`}>{children}</li>;
+    return <li id={id} {...markdownSourcePositionAttributes(node)} className={`pl-[0.375em] marker:text-secondary ${task ? "list-none" : ""} ${className ?? ""}`}>{children}</li>;
   },
   ol({ children, start, node }) {
     return <ol {...markdownSourcePositionAttributes(node)} start={start} className="list-decimal pl-[1.625em]">{children}</ol>;
@@ -304,6 +299,7 @@ const markdownComponents: Components & {
 };
 
 const inlineMarkdownComponents: Components = {
+  h1({ children }) { return <>{children}</>; },
   a({ href, children }) {
     return <SafeMarkdownLink href={href}>{children}</SafeMarkdownLink>;
   },
@@ -487,17 +483,18 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
 export function InlineHeadingMarkdown({ text, richTextProfile }: { text: string; richTextProfile?: ChatGptRichTextProfile }) {
   const inlineText = projectChatGptRichText(text, richTextProfile).text.replace(/\s*\r?\n\s*/g, " ").trim();
+  const headingScope = useId();
   recordRichMarkdownPerformance(inlineText);
   return (
       <ReactMarkdown
         components={inlineMarkdownComponents}
-        rehypePlugins={scopedRichMarkdownRehypePlugins("inline-heading")}
+        rehypePlugins={scopedRichMarkdownRehypePlugins(headingScope)}
         remarkPlugins={richMarkdownRemarkPlugins()}
-        remarkRehypeOptions={richMarkdownRehypeOptions("inline-heading")}
+        remarkRehypeOptions={richMarkdownRehypeOptions(headingScope)}
         urlTransform={readerMarkdownUrlTransform}
         skipHtml
       >
-      {inlineText}
+      {`# ${inlineText.replace(/(^|\s)(#+)$/, (_, space: string, hashes: string) => space + "\\#" + hashes.slice(1))}`}
     </ReactMarkdown>
   );
 }
@@ -651,30 +648,8 @@ export function AssistantMarkdownPart({
   );
 }
 
-export function stripLeadingTimestamp(text: string): string {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  let cursor = 0;
-  while (cursor < lines.length && !lines[cursor]?.trim()) {
-    cursor += 1;
-  }
-  if (cursor < lines.length) {
-    const line = lines[cursor] ?? "";
-    const strippedLine = stripQuote(line).trim();
-    if (LEADING_TIMESTAMP_RE.test(strippedLine)) {
-      lines.splice(cursor, 1);
-    } else {
-      const nextLine = strippedLine.replace(LEADING_TIMESTAMP_PREFIX_RE, "").trimStart();
-      if (nextLine !== strippedLine) {
-        lines[cursor] = nextLine;
-      }
-    }
-  }
-  return lines.join("\n").replace(/^\n+/, "");
-}
-
 export function canonicalMessagePartsFromText(text: string, isAssistant = true): CanonicalMessagePart[] {
-  const cleanText = stripLeadingTimestamp(text);
-  const segments = isAssistant ? splitThinkingSegments(cleanText) : cleanText.trim() ? [{ kind: "markdown" as const, text: cleanText }] : [];
+  const segments = isAssistant ? splitThinkingSegments(text) : text.trim() ? [{ kind: "markdown" as const, text }] : [];
   return segments.map((segment) =>
     segment.kind === "thinking"
       ? { type: "reasoning", label: segment.label, text: segment.text }
@@ -1534,14 +1509,6 @@ function splitThinkingSegments(text: string): MarkdownSegment[] {
     ];
   }
   return text.trim() ? [{ kind: "markdown", text }] : [];
-}
-
-function stripQuote(line: string): string {
-  let stripped = line.trim();
-  while (stripped.startsWith(">")) {
-    stripped = stripped.slice(1).trim();
-  }
-  return stripped;
 }
 
 function calloutClassName(type: string): string {

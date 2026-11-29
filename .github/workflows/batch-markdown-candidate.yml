@@ -1,0 +1,28 @@
+name: Reader batch and Markdown candidate
+
+# Qualification only: no tag, image build, release credentials or deploy job.
+on:
+  push:
+    branches: [codex/reader-batch-markdown]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    uses: ./.github/workflows/api-quality-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    uses: ./.github/workflows/web-quality.yml
+    with:
+      shard: ${{ matrix.shard }}

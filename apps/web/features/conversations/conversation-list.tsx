@@ -20,7 +20,6 @@ import {
   updateConversation,
 } from "../../lib/api";
 import type { ConversationListItem, ProjectRead, ScopedSort } from "../../lib/types";
-import { stripLeadingTimestamp } from "./markdown-renderer";
 import { ConversationActionMenu } from "./conversation-action-menu";
 import { useConversationDeletion } from "./conversation-deletion-provider";
 import { ConversationPlacementSurface, useConversationPlacement } from "./conversation-placement";
@@ -799,7 +798,7 @@ function SortableConversationRow({ id, enabled, children }: { id: string; enable
 }
 
 function previewConversationText(text: string | null | undefined, locale: "zh-CN" | "en-US"): string {
-  const cleaned = stripLeadingTimestamp(text ?? "").replace(/\s+/g, " ").trim();
+  const cleaned = (text ?? "").replace(/\s+/g, " ").trim();
   return cleaned || (locale === "zh-CN" ? "暂无消息预览。" : "No message preview.");
 }
 

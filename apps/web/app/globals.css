@@ -1293,3 +1293,14 @@ html[data-theme="dark"] .border-\[\#d1d5db\] { border-color: var(--border) !impo
   [data-reader-focus-controls] [data-reader-keyboard-help] > [role="dialog"] { top: auto; bottom: calc(100% + .5rem); left: 50%; right: auto; width: min(20rem, calc(100vw - 2rem)); max-width: none; max-height: min(28rem, calc(100dvh - 100% - max(1rem, env(safe-area-inset-bottom)) - 1.5rem)); transform: translateX(-50%); }
   [data-reader-main-section][data-reader-focus="on"] > [data-reader-scroll-root] { padding-bottom: 8rem; }
 }
+
+/* Deep headings retain the author's case and digits. Keep a readable floor. */
+.reader-heading-5 { font-size: .98em; font-weight: 650; }
+.reader-heading-6 { font-size: .95em; font-weight: 600; font-style: italic; }
+mark[data-reader-highlight] { color: inherit; background-color: color-mix(in srgb, var(--mark-color) 28%, transparent); box-decoration-break: clone; }
+mark[data-reader-highlight="red"] { --mark-color: #e85a63; }
+mark[data-reader-highlight="orange"] { --mark-color: #e48828; }
+mark[data-reader-highlight="yellow"] { --mark-color: #ebc537; }
+mark[data-reader-highlight="green"] { --mark-color: #4ab581; }
+mark[data-reader-highlight="blue"] { --mark-color: #589aea; }
+mark[data-reader-highlight="purple"] { --mark-color: #ae78da; }

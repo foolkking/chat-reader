@@ -1,0 +1,336 @@
+{
+  "recorded": "2026-11-29T14:11:39.914738+08:00",
+  "status": "local candidate; exact remote CI and installation not verified",
+  "readerBase": "5206bd8c547e781fbbcff64d859f70f221b945cb",
+  "readerRevision": "the commit containing this file",
+  "readerSourceManifestSha256": "5b07dbdd2fa52e927d7c8a4806393d06533ef47d0a5ae1c1e88ce36dac76b646",
+  "pluginRevision": "ec068a92e4077388a672d246a72cc74ba6622e4a",
+  "referenceRevision": "1e5657aaec1b74a4341950b97ce227e6a7d34feb",
+  "environment": {
+    "python": "3.11.7",
+    "node": "24.22.3",
+    "postgres": "17.10; loopback:56379; disposable databases only",
+    "edge": "158.0.4370.45",
+    "playwrightChromium": "151.0.7922.34",
+    "timezone": "Asia/Shanghai",
+    "temporaryRoot": "E:\\chat-reader-temp\\batch-md-1129\\tmp"
+  },
+  "tests": [
+    {
+      "command": "node --test --test-force-exit tests/*.test.cjs",
+      "cwd": "plugin",
+      "exit": 0,
+      "passed": 511,
+      "skipped": 63,
+      "log": "plugin-final-037.txt",
+      "logSha256": "be87ea285549cc2709fd17bdeb4f4de896afe8fbd5f0b23ec89910cd4cbee00f",
+      "started": "2026-11-29T13:08:50.859969+08:00",
+      "logModified": "2026-11-29T13:09:15.741168+08:00"
+    },
+    {
+      "command": "python -m pytest -q --basetemp=<task>/api-exact-a tests/test_reader_extension.py tests/test_extension_transfer.py tests/test_extension_transfer_postgres.py",
+      "cwd": "Reader/apps/api",
+      "exit": 0,
+      "passed": 23,
+      "skipped": 0,
+      "log": "api-exact-a.txt",
+      "logSha256": "4b5a1a2d7b7b41cf5966f312ba426b87ff008abd561962a102e08ef05a203df4",
+      "started": "2026-11-29T13:59:26.141183+08:00",
+      "logModified": "2026-11-29T14:05:40.308992+08:00"
+    },
+    {
+      "command": "python -m pytest -q --basetemp=<task>/api-exact-b tests/test_extension_retry.py tests/test_extension_release_postgres.py",
+      "cwd": "Reader/apps/api",
+      "exit": 0,
+      "passed": 36,
+      "skipped": 0,
+      "log": "api-exact-b.txt",
+      "logSha256": "af07d07fb338587a13cf641255007a1bf5537ba84bf7304d7380ed80d8b7ad97",
+      "started": "2026-11-29T13:59:26.151107+08:00",
+      "logModified": "2026-11-29T14:04:39.107222+08:00"
+    },
+    {
+      "command": "python -m pytest -q --basetemp=<task>/api-exact-c tests/test_task_execution_recovery.py tests/test_admin_execution_recovery.py tests/test_canonical_persistence_combo.py tests/test_canonical_persistence_exporter.py tests/test_canonical_persistence_official.py",
+      "cwd": "Reader/apps/api",
+      "exit": 0,
+      "passed": 47,
+      "skipped": 0,
+      "log": "api-exact-c.txt",
+      "logSha256": "d79f13d0cb144317e75b85a6b97bfe52a19bdd14309464e728e7ccffd10c305d",
+      "started": "2026-11-29T13:59:26.166094+08:00",
+      "logModified": "2026-11-29T14:01:49.272265+08:00"
+    },
+    {
+      "command": "python -m pytest -q --basetemp=<task>/finalize-lock-db tests/test_supervised_execution_postgres.py tests/test_execution_reconciliation_imports.py tests/test_extension_diagnostics.py",
+      "cwd": "Reader/apps/api",
+      "exit": 0,
+      "passed": 71,
+      "skipped": 0,
+      "log": "finalization-regression.txt",
+      "logSha256": "17a1d573fcf24ab9ee69a19f552dd67d2a329413c63097b6005c144e5bc0a388",
+      "started": "2026-11-29T13:57:15.285540+08:00",
+      "logModified": "2026-11-29T13:59:48.725557+08:00"
+    },
+    {
+      "command": "python ../../scripts/ci/local_windows_worker_envelope.py",
+      "cwd": "Reader/apps/api",
+      "exit": 0,
+      "passed": 5,
+      "skipped": 0,
+      "log": "five-final.txt",
+      "logSha256": "a742c3dde2e4f93b201285aacd88c28fa70e30412bfd02c193579918d77ff8b2",
+      "started": "2026-11-29T13:37:45.058005+08:00",
+      "logModified": "2026-11-29T13:39:05.730701+08:00"
+    },
+    {
+      "command": "node --test scripts/ux/markdown-fidelity-batch.test.mjs scripts/ux/manual-markdown-fidelity.test.mjs scripts/ux/message-markdown-copy.test.mjs scripts/ux/reader-virtual-geometry.test.mjs scripts/ux/source-editor-table-context.test.mjs scripts/ux/source-editor-table-references.test.mjs scripts/ux/source-editor-table-tools.test.mjs",
+      "cwd": "Reader",
+      "exit": 0,
+      "passed": 130,
+      "skipped": 0,
+      "log": "md-suite-final.txt",
+      "logSha256": "b4b3ba364cfdce673e877ddfedf559f555210cc8cde8b8ed6f0c695196d84ac1",
+      "started": "2026-11-29T13:24:29.924278+08:00",
+      "logModified": "2026-11-29T13:24:33.813670+08:00"
+    },
+    {
+      "command": "corepack pnpm run lint",
+      "cwd": "Reader",
+      "exit": 0,
+      "passed": null,
+      "skipped": null,
+      "log": "lint-final.txt",
+      "logSha256": "8f687e4f98169417d4460e81f2f9f21ccb1a759ad54cf3bbe50d1bf629c223b9",
+      "started": "2026-11-29T13:24:29.907268+08:00",
+      "logModified": "2026-11-29T13:24:32.180475+08:00"
+    },
+    {
+      "command": "corepack pnpm run typecheck",
+      "cwd": "Reader",
+      "exit": 0,
+      "passed": null,
+      "skipped": null,
+      "log": "typecheck-final.txt",
+      "logSha256": "6e36ec9434fbf31808743be6aa7a3d45a249c6e98c953fccbfc8c4c239741ae4",
+      "started": "2026-11-29T13:25:07.093250+08:00",
+      "logModified": "2026-11-29T13:25:08.158190+08:00"
+    },
+    {
+      "command": "corepack pnpm --filter web build",
+      "cwd": "Reader",
+      "exit": 0,
+      "passed": null,
+      "skipped": null,
+      "log": "verified-build-loopback.txt",
+      "logSha256": "11b06951eab4d1b00045c600f9cbe95d2d488a02a212064652aa0a84efab1915",
+      "started": "2026-11-29T13:38:19.879491+08:00",
+      "logModified": "2026-11-29T13:38:48.460255+08:00"
+    },
+    {
+      "command": "corepack pnpm --filter web test:pwa e2e/ai-rich-markdown-parser.spec.ts e2e/ai-rich-markdown-contract.spec.ts e2e/markdown-spacing.spec.ts --output=<task>/pw-candidate",
+      "cwd": "Reader",
+      "exit": 0,
+      "passed": 17,
+      "skipped": 0,
+      "log": "pw-candidate.txt",
+      "logSha256": "25ce446a99787ecdb49d52440dc74685a62e15cc8dcd3a0a7c5ec0576fae4818",
+      "started": "2026-11-29T13:34:33.902546+08:00",
+      "logModified": "2026-11-29T13:35:09.800445+08:00"
+    },
+    {
+      "command": "node scripts/ux/run-protected-reading-tests.cjs ai-rich-markdown-attachment.spec.ts ai-rich-markdown.spec.ts message-markdown-copy.spec.ts reader-markdown-copy.spec.ts",
+      "cwd": "Reader",
+      "exit": 0,
+      "passed": 11,
+      "skipped": 0,
+      "log": "pw-source-fixture.txt",
+      "logSha256": "2c398102660db42d59c2d61c37b39d05154f9219236b72fe54c044c6a2952a12",
+      "started": "2026-11-29T14:08:38.515128+08:00",
+      "logModified": "2026-11-29T14:09:09.571651+08:00"
+    },
+    {
+      "command": "node scripts/ux/reader-markdown-comparison.mjs http://127.0.0.1:3108 http://127.0.0.1:3107 docs/evidence/batch-markdown-2026-11-29 after",
+      "cwd": "Reader",
+      "exit": 0,
+      "passed": null,
+      "skipped": null,
+      "log": "bookmark-matrix-2.txt",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "started": "2026-11-29T13:55:19.589939+08:00",
+      "logModified": "2026-11-29T13:55:19.589939+08:00"
+    }
+  ],
+  "failedAndSupersededEvidence": [
+    {
+      "log": "plugin-before.txt",
+      "sha256": "96f1cdfba48df80d142739f5bb06f300c57ffaedf384090ebfd044b26c1b5110",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "plugin-suite-1.txt",
+      "sha256": "6c6c5de450cdef2db38d79dfd69ee8c55ce90bd69d3132f864a0da98138056f4",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "api-lanes-1.txt",
+      "sha256": "1de0d5ea3ffea3b83c85831d5e608ba6a70dbed89d9d808d40d82b7662e74104",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "pair-9.txt",
+      "sha256": "96700935983bf278a4295af2cbd51bacd728bc71000ddd6b4e9d16c3133eca29",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "api-suite-final.txt",
+      "sha256": "e45f8c8242ecca621b97de665a6983b0c7ee797e221e41702d8a758689909358",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "job640-wire.txt",
+      "sha256": "87d9536419e36cb9e8a0bab8d5c6b87a70a82f90c03e8af81fd1702a7cc2a1aa",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "comparison-1.txt",
+      "sha256": "cce4df941bee233772c9a4f73396a839f81001630bb224328c1837a9a5e62524",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "comparison-auth-1.txt",
+      "sha256": "3fec273f260b40abda560b410d4bb4a57f0abcd1e54013b1696b8641e3ae4cf1",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "comparison-after-1.txt",
+      "sha256": "a94db47a680067151989e5ecbaef987e81b863cc2b47094222719eb47b8ce481",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "browser-after-wire.txt",
+      "sha256": "21010d0f142252f9713a0edf490756f3acd6091b2ea121fbece55be88ac8259c",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "pw-protected.txt",
+      "sha256": "409e24d4335b803382ab4c9b6aace6cdc4b1f92bc0f134dd27c9cf6e3c32fbd2",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "pw-protected-origin.txt",
+      "sha256": "fe5723962b6bcff22e1f8a9212490038cd3782336fcca1bfe812bcb8f9919bba",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "heading-matrix.txt",
+      "sha256": "629c5f54f86d237869e4ab7f71dc69219bfa4f64b621c7e254d33e98055fa21d",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    },
+    {
+      "log": "bookmark-matrix.txt",
+      "sha256": "5a144d6bd91538f0f61edfe17ca1219a832c62982663fbec5da463192cd0164d",
+      "retainedLocally": true,
+      "see": "README.md#6-保留的失败与三轮实质复审"
+    }
+  ],
+  "database": {
+    "source": "real isolated PostgreSQL, real executors and canonical INSERT trigger",
+    "fiveSelection": {
+      "pickerKeysUsedUnchanged": true,
+      "submitted": 5,
+      "accepted": 5,
+      "committed": 5,
+      "canonicalMessages": 600
+    },
+    "pairs": [
+      {
+        "mode": "dual",
+        "committed": 2,
+        "messageInsertTimesUTC": [
+          "2026-11-29T05:37:59.956052+00:00",
+          "2026-11-29T05:38:00.880240+00:00",
+          "2026-11-29T05:37:59.953039+00:00",
+          "2026-11-29T05:38:00.837630+00:00"
+        ],
+        "overlapSeconds": 0.881578
+      },
+      {
+        "mode": "low-headroom",
+        "committed": 2,
+        "messageInsertTimesUTC": [
+          "2026-11-29T05:38:16.887373+00:00",
+          "2026-11-29T05:38:17.901474+00:00",
+          "2026-11-29T05:38:12.967827+00:00",
+          "2026-11-29T05:38:13.799152+00:00"
+        ],
+        "overlapSeconds": -3.088221
+      },
+      {
+        "mode": "shared-asset",
+        "committed": 2,
+        "messageInsertTimesUTC": [
+          "2026-11-29T05:38:36.424973+00:00",
+          "2026-11-29T05:38:37.451420+00:00",
+          "2026-11-29T05:38:31.245052+00:00",
+          "2026-11-29T05:38:32.204033+00:00"
+        ],
+        "overlapSeconds": -4.22094
+      }
+    ],
+    "hardBudget": {
+      "hardJobBytes": 671088640,
+      "peakJobBytes": 446074880,
+      "peakProcessBytes": 232067072,
+      "exit": 0
+    },
+    "caveats": [
+      "PostgreSQL outside the worker envelope",
+      "Windows Job, not a Linux cgroup certification",
+      "Low-headroom case overrides admission reading",
+      "Actual ChatGPT captures not used"
+    ]
+  },
+  "migration": {
+    "command": "python -m alembic heads; python scripts/verify_migration_state.py --require-current",
+    "exit": 0,
+    "headCurrent": "20261125_0065",
+    "newMigrations": 0
+  },
+  "packages": {
+    "version": "0.3.7",
+    "members": 62,
+    "neutral": "134e5ba7e90f5a2f1b326684e17294dc651042f9e384c5f07c45cc267cb76ac4",
+    "configured": "5f3f66a681c31e9b4389b5ff07a0a9c1769511f097832cba7775dd6be1306cff",
+    "readBack": true,
+    "localOriginTransformVerification": true,
+    "independentCIArtifactVerification": false
+  },
+  "ci": {
+    "readerWorkflow": "Reader batch and Markdown candidate",
+    "pluginWorkflow": "Reader private extension contract",
+    "runIds": null,
+    "jobIds": null,
+    "attempts": null,
+    "status": "not queried: current authorization is Git SSH only; do not infer Actions status from refs"
+  },
+  "desktop": {
+    "path": "C:/Users/86182/Desktop/chat-reader-0.2.0",
+    "installed": "0.3.6",
+    "replacementPerformed": false,
+    "reason": "wait for exact successful CI and independent neutral artifact digest"
+  },
+  "productionDeployed": false
+}

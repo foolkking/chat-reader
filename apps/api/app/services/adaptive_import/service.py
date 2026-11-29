@@ -1450,7 +1450,7 @@ def _mode_for_artifacts(artifacts: list[SourceArtifact]) -> str | None:
 def _summary(record: ImportRecord) -> dict[str, Any]:
     statuses = _count_statuses(family.resolution_status for family in record.structure_families)
     return {
-        **{k: (record.analysis_summary or {})[k] for k in ("extension_device","extension_decision","extension_transfer","append_only")
+        **{k: (record.analysis_summary or {})[k] for k in ("extension_device","extension_decision","extension_transfer","bounded_plugin_source","append_only")
            if k in (record.analysis_summary or {})},
         **({"repair_profile_id": record.analysis_summary["repair_profile_id"]} if (record.analysis_summary or {}).get("repair_profile_id") else {}),
         **({"analysis_task_id": record.analysis_summary["analysis_task_id"]} if (record.analysis_summary or {}).get("analysis_task_id") else {}),

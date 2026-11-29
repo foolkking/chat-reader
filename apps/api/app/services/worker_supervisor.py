@@ -1,4 +1,4 @@
-"""Single-slot supervisor. Heavy parsers/services live only in its child."""
+"""One elected supervisor. A bounded, independent plugin import may share its execution interval."""
 from datetime import datetime, timezone
 import logging
 import os
@@ -17,7 +17,7 @@ from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.task_execution_control import TaskExecutionControl
 from app.services.adaptive_import.resource_wait import eligible, finish_wait
-from app.services.execution_control import SLOT, SUPERVISION_LOCK, EXECUTION_LOCK, request_stop, session_lease
+from app.services.execution_control import SLOT, SECONDARY, lock_for, SUPERVISION_LOCK, EXECUTION_LOCK, request_stop, session_lease
 from app.services.worker_liveness import WorkerHeartbeatReporter
 from app.services.worker_maintenance import bound_worker_transaction
 from app.workers.shutdown import WorkerShutdown
@@ -27,27 +27,51 @@ STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
 
 
-def claim(db):
+def claim(db, *, partner=None):
     db.info["legacy_recovery_needed"] = True
     bound_worker_transaction(db)
-    current = db.get(TaskExecutionControl, SLOT)
+    slot = SECONDARY if partner else SLOT
+    current = db.get(TaskExecutionControl, slot)
     if current is not None and current.finished_at is None:
         return None
     # Upgrade/restart can leave a legacy execution without a control record.
     # Let bounded stale recovery verify its own lease first. Never bypass it
     # simply because this new supervisor has a free control slot.
-    for model in (ImportRecord, BackgroundJob):
-        if db.query(model.id).filter(model.status.in_(("processing", "cancelling"))).first() is not None:
+    from app.services.extension_parallel import signature, independent, has_headroom
+    primary_signature = None
+    if partner:
+        if db.get_bind().dialect.name != "postgresql" or not has_headroom():
+            return None
+        primary = db.get(TaskExecutionControl, SLOT)
+        if not primary or primary.finished_at or primary.stop_requested_at or primary.token != partner:
+            return None
+        row = db.get(ImportRecord if primary.task_kind == "import" else BackgroundJob, primary.task_id)
+        if row is None or row.status != "processing":
+            return None
+        primary_signature = signature(db, primary.task_kind, row)
+        if not primary_signature:
+            return None
+    for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
+        active = db.query(model.id).filter(model.status.in_(("processing", "cancelling")))
+        if partner and primary.task_kind == kind:
+            active = active.filter(model.id != primary.task_id)
+        if active.first() is not None:
             return None
     candidates = []
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
         query = db.query(model).filter(model.status == "queued", eligible(model))
-        # Noise review remains lower priority than user work.
         if kind == "job":
             query = query.order_by((model.job_type == "content_noise_scan").asc())
-        row = query.order_by(model.queued_at, model.created_at, model.id).with_for_update(skip_locked=True).first()
-        if row:
-            candidates.append((kind, row))
+        query = query.order_by(model.queued_at, model.created_at, model.id).with_for_update(skip_locked=True)
+        if partner:
+            for row in query.limit(8):
+                if independent(primary_signature, signature(db, kind, row)):
+                    candidates.append((kind, row))
+                    break
+        else:
+            row = query.first()
+            if row:
+                candidates.append((kind, row))
     if not candidates:
         # Both legacy-active queries succeeded and found no recovery inputs.
         # This transaction-local proof avoids a fresh no-op recovery child;
@@ -58,6 +82,7 @@ def claim(db):
         getattr(value[1], "job_type", "") == "content_noise_scan",
         value[1].queued_at or value[1].created_at,
     ))
+    db.info["bounded_plugin"] = db.get_bind().dialect.name == "postgresql" and signature(db, kind, task) is not None
     now = datetime.now(timezone.utc)
     token = uuid.uuid4()
     finish_wait(task, "analysis_summary" if kind == "import" else "result")
@@ -74,7 +99,7 @@ def claim(db):
         if task.job_type in SYSTEM_JOB_TYPES:
             sync_system_archive_record(db, task, status="RUNNING")
     if current is None:
-        current = TaskExecutionControl(slot=SLOT)
+        current = TaskExecutionControl(slot=slot)
         db.add(current)
     current.token, current.task_kind, current.task_id = token, kind, task.id
     current.attempt, current.started_at, current.progress_at = task.attempt_count, now, now
@@ -190,15 +215,15 @@ def _seconds(value):
 
 
 def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
-              stall_seconds=STALL_SECONDS, grace_seconds=STOP_GRACE_SECONDS):
-    """Never claims another task. Even DB outage cannot make it double-execute."""
+              stall_seconds=STALL_SECONDS, grace_seconds=STOP_GRACE_SECONDS, on_tick=None, slot=SLOT):
+    """Monitor one fenced identity. Optional partner admission uses an independent lease."""
     stop_started = None
     unavailable_reported = False
     while child.poll() is None:
         try:
             with factory() as db:
                 bound_worker_transaction(db)
-                control = db.query(TaskExecutionControl).filter_by(slot=SLOT, token=token).with_for_update(skip_locked=True).one_or_none()
+                control = db.query(TaskExecutionControl).filter_by(slot=slot, token=token).with_for_update(skip_locked=True).one_or_none()
                 if control is not None:
                     if shutdown.requested or reporter.superseded:
                         request_stop(db, control, "shutdown")
@@ -227,6 +252,8 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
         # Keep the same control-check interval while running, but wake on OS
         # exit instead of adding an unconditional idle delay. The scheduling
         # loop must still verify reconciliation and the PostgreSQL lease.
+        if on_tick and stop_started is None:
+            on_tick()
         try:
             child.wait(timeout=0.25)
             return
@@ -234,10 +261,10 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
             pass
 
 
-def reconcile_pending(factory=SessionLocal, *, retire_idle=None):
+def reconcile_slot(slot, factory, retire_idle):
     with factory() as db:
         bound_worker_transaction(db)
-        control = db.get(TaskExecutionControl, SLOT)
+        control = db.get(TaskExecutionControl, slot)
         if control is None or control.finished_at:
             return True
         identity = control.task_kind, control.task_id, control.token
@@ -245,11 +272,11 @@ def reconcile_pending(factory=SessionLocal, *, retire_idle=None):
         retire_idle()
     # A dead parent / replacement worker must verify the old database lease,
     # not just a PID or a stale heartbeat. No user job can start in this gap.
-    with session_lease(engine, EXECUTION_LOCK) as lease:
+    with session_lease(engine, lock_for(slot)) as lease:
         if lease is None:
             with factory() as db:
                 bound_worker_transaction(db)
-                row = db.query(TaskExecutionControl).filter_by(slot=SLOT, token=identity[2]).with_for_update(skip_locked=True).one_or_none()
+                row = db.query(TaskExecutionControl).filter_by(slot=slot, token=identity[2]).with_for_update(skip_locked=True).one_or_none()
                 if row:
                     request_stop(db, row, "supervisor_replaced")
                     db.commit()
@@ -265,8 +292,38 @@ def reconcile_pending(factory=SessionLocal, *, retire_idle=None):
         return False
     with factory() as db:
         bound_worker_transaction(db)
-        control = db.get(TaskExecutionControl, SLOT)
+        control = db.get(TaskExecutionControl, slot)
         return bool(control and control.token == identity[2] and control.finished_at)
+
+
+def reconcile_pending(factory=SessionLocal, *, retire_idle=None):
+    return all(reconcile_slot(slot, factory, retire_idle) for slot in (SLOT, SECONDARY))
+
+
+def supervise_pair(child, token, reporter, shutdown):
+    """One election; at most one partner, and no maintenance until both exit."""
+    thread = None
+    last = None
+    def admit():
+        nonlocal thread, last
+        now = time.monotonic()
+        if thread or shutdown.requested or reporter.superseded or (last is not None and now-last < 1):
+            return
+        last = now
+        try:
+            with SessionLocal() as db:
+                second = claim(db, partner=token)
+            if second:
+                # Spawn on the elected thread (Linux parent-death signal).
+                other = spawn(*second)
+                thread = threading.Thread(target=supervise, args=(other, second[2], reporter, shutdown), kwargs={"slot": SECONDARY})
+                thread.start()
+        except (SQLAlchemyError, OSError):
+            logger.warning("partner_admission_deferred")
+    try:
+        supervise(child, token, reporter, shutdown, on_tick=admit)
+    finally:
+        if thread: thread.join()
 
 
 def run_task_worker_forever(*, shutdown=None, prepare_child=None):
@@ -353,6 +410,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                             reporter_started = True
                         with SessionLocal() as db:
                             identity = claim(db)
+                            bounded = db.info.get("bounded_plugin", False)
                             execution = db.info.get("supervised_execution")
                             legacy_recovery_needed = db.info.get("legacy_recovery_needed", True)
                     if identity:
@@ -362,7 +420,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                             prepared = None
                         else:
                             child = spawn(*identity)
-                        supervise(child, identity[2], reporter, shutdown)
+                        (supervise_pair if bounded else supervise)(child, identity[2], reporter, shutdown)
                         last_execution_exit_at = time.monotonic()
                         # Canonical outcome and lock release are checked on
                         # the next iteration before any further admission.

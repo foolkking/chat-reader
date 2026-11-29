@@ -1,5 +1,7 @@
 # Project State
 
+**2026-11-29，源码候选，未部署。** 插件 0.3.7 按真实请求逐条跟踪批量选择，不把旧计划当作已发送任务；Reader 在可证明独立且资源足够时允许两个小插件包同时执行。Markdown 保留作者写的编号、日期、金额及格式，新增带返回引用的行内脚注。未改数据库版本、虚拟轮次窗口及位置恢复合同。[逐文件审查、实际 PostgreSQL 写入和浏览器对照](docs/evidence/batch-markdown-2026-11-29/README.md)。
+
 **发布复审（2026-11-26，未上线）。** 复现 v0.1.10 读取新版未完成范围追加时缺少 `indexes`；候选已分开保存两种决策，旧 worker 不会执行范围，新版可恢复原选择。`king` 20:22（北京时间）只读测得仅新备份下界就超过剩余容量；两套恢复点均保留。[容量与部署边界](docs/deployment.md) · [新旧版本合同](docs/system/BROWSER_EXTENSION.md#core-remediation-candidate)
 
 **2026-11-26 项目映射补充候选（未部署）。** 批量导入确认页可逐行选用已有 Reader 项目，或由配对账号在 Reader 确认新建同名项目。只有编号时手填，旧服务可手动新建后刷新。创建不触发导入，不移动已有对话；设备权限和 schema 不变。[补充安装包、回归与边界](docs/evidence/extension-core-2026-11-26/project-mapping.md)

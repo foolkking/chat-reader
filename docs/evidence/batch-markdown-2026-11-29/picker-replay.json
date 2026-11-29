@@ -1,0 +1,20 @@
+[
+  {
+    "label": "before",
+    "selectionVisible": false,
+    "taskVisible": true,
+    "selected": 5,
+    "skipped": 2,
+    "submitted": 3,
+    "receiptCount": 3
+  },
+  {
+    "label": "after",
+    "selectionVisible": true,
+    "taskVisible": false,
+    "selected": 5,
+    "skipped": 0,
+    "submitted": 5,
+    "receiptCount": 5
+  }
+]

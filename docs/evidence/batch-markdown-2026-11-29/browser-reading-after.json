@@ -1,0 +1,59 @@
+[
+  {
+    "label": "after",
+    "mode": "reader",
+    "title": "1. 实验设计",
+    "mark": "重点",
+    "colors": 6,
+    "notes": 1,
+    "links": [
+      true,
+      true
+    ],
+    "money": true,
+    "date": true,
+    "mount": 2,
+    "parses": 12,
+    "longTasks": 3,
+    "keyboardRoundTrip": true,
+    "networkDisabled": false
+  },
+  {
+    "label": "after",
+    "mode": "share",
+    "title": "1. 实验设计",
+    "mark": "重点",
+    "colors": 6,
+    "notes": 1,
+    "links": [
+      true,
+      true
+    ],
+    "money": true,
+    "date": true,
+    "mount": 2,
+    "parses": 12,
+    "longTasks": 0,
+    "keyboardRoundTrip": true,
+    "networkDisabled": false
+  },
+  {
+    "label": "after",
+    "mode": "offline",
+    "title": "1. 实验设计",
+    "mark": "重点",
+    "colors": 6,
+    "notes": 1,
+    "links": [
+      true,
+      true
+    ],
+    "money": true,
+    "date": true,
+    "mount": 2,
+    "parses": 12,
+    "longTasks": 0,
+    "keyboardRoundTrip": true,
+    "networkDisabled": true
+  }
+]

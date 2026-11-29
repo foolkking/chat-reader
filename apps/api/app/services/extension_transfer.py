@@ -193,6 +193,10 @@ def finish(db, scope, device, key):
     remember_source(record, artifact.id)
     db.flush()
     record.analysis_summary = {**record.analysis_summary, "extension_transfer": {**binding, "accepted": True}}
+    from app.services.extension_parallel import prove
+    parallel_source = prove(path)
+    if parallel_source is not None:
+        record.analysis_summary = {**record.analysis_summary, "bounded_plugin_source": parallel_source}
     job = queue_session_analysis(db, record)
     job.idempotency_key = request_key(key)
     job.payload = {**job.payload, "upload_binding": staged_binding(record, None, target)}

@@ -61,7 +61,7 @@ export function remarkAiMathCompatibility() {
     replaceDisplayMath(tree, source);
     replaceInlineParenMath(tree, source);
     replaceBareInlineParenMath(tree, source);
-    demoteCurrencyMath(tree);
+    demoteCurrencyMath(tree, source);
   };
 }
 
@@ -361,13 +361,13 @@ function findDelimiter(source: string, delimiter: "\\(" | "\\)", from: number): 
   return -1;
 }
 
-function demoteCurrencyMath(node: MarkdownNode): void {
+function demoteCurrencyMath(node: MarkdownNode, source: string): void {
   if (!node.children) return;
   node.children = node.children.map((child) => {
     if (child.type === "inlineMath" && child.data?.aiMathDelimiter !== "paren" && isCurrencyLike(child.value ?? "")) {
-      return { type: "text", value: `$${child.value ?? ""}$`, position: child.position };
+      return { type: "text", value: sourceSlice(child, source) ?? `$${child.value ?? ""}$`, position: child.position };
     }
-    demoteCurrencyMath(child);
+    demoteCurrencyMath(child, source);
     return child;
   });
 }

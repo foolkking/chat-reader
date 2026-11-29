@@ -444,7 +444,7 @@ def cancel_adaptive_import_session(
     expected_updated_at: datetime | None = None,
 ) -> None:
     from app.services.worker_maintenance import bound_worker_transaction
-    from app.services.execution_control import SLOT, request_stop
+    from app.services.execution_control import request_stop
     from app.models.task_execution_control import TaskExecutionControl
     bound_worker_transaction(db)
     # Keep analysis cancellation job-first; the worker owns the record lock
@@ -463,7 +463,7 @@ def cancel_adaptive_import_session(
         # A stop request must not queue behind the executor's canonical row
         # locks. Explicit session deletion requests discard only after the
         # supervised analysis has actually exited and its outcome is known.
-        control = db.query(TaskExecutionControl).filter_by(slot=SLOT).with_for_update(skip_locked=True).one_or_none()
+        control = db.query(TaskExecutionControl).filter_by(task_id=uuid.UUID(str(task_id)), finished_at=None).with_for_update(skip_locked=True).one_or_none() if task_id else None
         if control and control.finished_at is None and control.task_kind == "job" and str(control.task_id) == str(task_id):
             owned_job = get_owned(db, BackgroundJob, control.task_id, ownership_scope)
             if owned_job and owned_job.job_type == "adaptive_import_analysis" and owned_job.attempt_count == control.attempt:

@@ -13,7 +13,7 @@ from app.models.conversation import Conversation
 from app.models.import_record import ImportRecord
 from app.models.message import Message
 from app.services.adaptive_import.contracts import AdaptiveImportError
-from app.services.extension_results import public_failure
+from app.services.extension_results import measured_units, public_failure
 from app.services.task_errors import import_failure_from_exception, public_task_error
 from test_auth import auth_client, owner_login  # noqa: F401
 from test_reader_extension import paired, package, ROWS, EXT, drive_analysis, submit, commit  # noqa: F401
@@ -32,6 +32,31 @@ def failed(value=None, **changes):
         "status": "failed", "phase": "analysis_failed", "error_message": PRIVATE,
         "analysis_summary": {"failure": value}, **changes,
     })
+
+
+def test_public_units_are_measured_not_estimated_and_expose_no_source_fields():
+    row = SimpleNamespace(status="processing", session_state="IMPORTING",
+                          id=uuid.uuid4(), owner_user_id=uuid.uuid4(),
+                          processed_messages=3, total_messages=8)
+    assert measured_units(None, row) == {"stage": "messages", "done": 3, "total": 8}
+    for done, total in [(True, 5), (0, 0), (7, 5), (0, 2**53)]:
+        row.processed_messages, row.total_messages = done, total
+        assert measured_units(None, row) is None
+    row.session_state = "ANALYZING"
+    row.analysis_summary = {"analysis_task_id": str(uuid.uuid4())}
+    units = dict(stage="validation", completed=False, unit_index=2, unit_total=6, name=PRIVATE)
+    db = SimpleNamespace(scalar=lambda _query: units)
+    assert measured_units(db, row) == {"stage": "validation", "done": 1, "total": 6}
+    units["completed"] = True
+    assert measured_units(db, row)["done"] == 2
+    for field, value in [("stage", PRIVATE), ("stage", []), ("unit_index", -1), ("unit_total", 0),
+                         ("completed", 1)]:
+        original = units[field]
+        units[field] = value
+        assert measured_units(db, row) is None
+        units[field] = original
+    row.status = "committed"
+    assert measured_units(None, row) is None
 
 
 @pytest.mark.parametrize("stage", ["analysis", "commit"])

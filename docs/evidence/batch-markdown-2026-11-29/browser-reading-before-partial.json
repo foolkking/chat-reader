@@ -1,0 +1,28 @@
+[
+  {
+    "label": "before",
+    "mode": "reader",
+    "title": "\n实验设计\n",
+    "colors": 0,
+    "notes": 0,
+    "links": [],
+    "money": false,
+    "date": false,
+    "mount": 2,
+    "parses": 12,
+    "longTasks": 2
+  },
+  {
+    "label": "before",
+    "mode": "share",
+    "title": "\n实验设计\n",
+    "colors": 0,
+    "notes": 0,
+    "links": [],
+    "money": false,
+    "date": false,
+    "mount": 2,
+    "parses": 12,
+    "longTasks": 0
+  }
+]

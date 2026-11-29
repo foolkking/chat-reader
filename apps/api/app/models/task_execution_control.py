@@ -1,4 +1,4 @@
-"""One execution slot, independent from long-lived canonical task row locks."""
+"""A fenced execution slot, independent from long-lived canonical task row locks."""
 import uuid
 from datetime import datetime
 

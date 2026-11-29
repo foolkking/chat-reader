@@ -10,6 +10,34 @@ from app.models.import_record import ImportRecord
 from app.services.task_errors import adaptive_import_failure, public_import_failure
 
 
+def measured_units(db, record):
+    """Only source units the bound analysis job actually counted, never its synthetic stage percentage."""
+    from app.models.background_job import BackgroundJob
+    if record.status == "processing" and record.session_state == "IMPORTING":
+        done, total = record.processed_messages, record.total_messages
+        if type(done) is int and type(total) is int and 0 <= done <= total <= 2**53-1 and total > 0:
+            return {"stage": "messages", "done": done, "total": total}
+        return None
+    if record.status not in {"analyzing", "processing"} or record.session_state != "ANALYZING":
+        return None
+    if not isinstance(record.analysis_summary, dict):
+        return None
+    try:
+        job_id = UUID(str(record.analysis_summary.get("analysis_task_id")))
+    except ValueError:
+        return None
+    units = db.scalar(select(BackgroundJob.result["analysis_progress"]).where(
+        BackgroundJob.id == job_id, BackgroundJob.owner_user_id == record.owner_user_id,
+        BackgroundJob.job_type == "adaptive_import_analysis", BackgroundJob.status == "processing",
+        BackgroundJob.payload["import_id"].as_string() == str(record.id)))
+    if not isinstance(units, dict) or units.get("stage") not in ("archives", "recognition", "validation", "draft"):
+        return None
+    index, total, completed = (units.get(key) for key in ("unit_index", "unit_total", "completed"))
+    if type(completed) is not bool or type(index) is not int or type(total) is not int or not 1 <= index <= total <= 2**53-1:
+        return None
+    return {"stage": units["stage"], "done": index if completed else index-1, "total": total}
+
+
 def public_append_status(record):
     """Device-visible telemetry, not the owner's selection, target or review."""
     from app.services.adaptive_import.resource_wait import public_wait

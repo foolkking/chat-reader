@@ -1,16 +1,31 @@
 """Run only after the old executor has exited or while owning its execution lease."""
 from datetime import datetime, timezone
+from time import sleep
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.task_execution_control import TaskExecutionControl
 from app.services.worker_maintenance import bound_worker_transaction
-from app.services.execution_control import SLOT
+
+
+def finish_under_lease(kind, task_id, token, factory):
+    """Finalize only the current identity. A busy control row is not a failed import.
+
+    A supervisor heartbeat may own the row when the child has just committed.
+    Keep SKIP LOCKED and use a fresh, bounded transaction for each attempt.
+    Do not repeat parsing/writes or release the execution lease between attempts.
+    """
+    for delay in (0, .04, .10):
+        if delay:
+            sleep(delay)
+        if reconcile(kind, task_id, token, factory):
+            return True
+    return False  # durable identity remains available for supervisor recovery
 
 
 def reconcile(kind, task_id, token, factory):
     with factory() as db:
         bound_worker_transaction(db)
-        control = db.query(TaskExecutionControl).filter_by(slot=SLOT, token=token).with_for_update(skip_locked=True).one_or_none()
+        control = db.query(TaskExecutionControl).filter_by(token=token, task_id=task_id, task_kind=kind).with_for_update(skip_locked=True).one_or_none()
         if control is None:
             return False
         if control.finished_at:

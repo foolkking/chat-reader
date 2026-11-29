@@ -1,0 +1,75 @@
+sample	SPEC line	module	upstream status	Reader output SHA256	observed semantic elements	text preview	decision (not a pass count)
+1	137	mark	specified	3620fbb8107fe812a236b9234206220990a090a6c893c8dbdd8763c81940da86	p	%%not a comment%% ==not a highlight== #not-a-tag $not math$ [[not a link]]	Repair delimiter parsing; add six marked swatches
+2	169	common	specified	17f1483382109c1670ab32aeb3e3e4fbfc55d9bf9265b09c67abb44e8d39a386	h1	Heading	CommonMark/GFM + preserved chat soft breaks; no second renderer
+3	180	common	specified	84c20f65a3799ad6b9b3be3eb1f6dc9dc67efaa5478febb944e8649ac574822d	p code em	%%code%% and %%comment%% end [[ab]]*	CommonMark/GFM + preserved chat soft breaks; no second renderer
+4	197	common	specified	e55ab7395242fa462b337bbd8332249964582138728dd2265d3dd3f2033a2a6d	p strong em	Bold text and nested italic text Bold and italic text	CommonMark/GFM + preserved chat soft breaks; no second renderer
+5	218	yaml	specified	a7cffd4129a4ad8c8b4852cc6cb612f0d398dcd135e3d30a440ce04ef829ad2a	hr p br ul li h1	title: A New Hope tags: journal Heading	Do not strip chat text or introduce note-property editing
+6	233	yaml	specified	4a5a9f2c9db579370ae72111009168366a40aff2f709d1b491efc6d230c2c490	hr h2	title: not front matter	Do not strip chat text or introduce note-property editing
+7	302	code	specified	70e224424b01c928acedfd4a87a5a393a924445fe26c4d6d9a256d9c0a0c6dde	pre code	const a = &quot;**not bold** [[not a link]] %%not a comment%%&quot;;	Keep Shiki, fenced source copy and allowances
+8	323	graph	specified	64dadb3072d05e0ccd361c5a017019ecfb2b6a067165f1de76c1bace995342a9	pre code	graph TD Biology --&gt; Chemistry	Keep deferred safe Mermaid renderer
+9	344	math	specified	23ec8d3b4b82d0e4a2d6aec58b2372c55cc2701dcc4ae566c2ff2573c9538aff	span math semantics mrow mo mtable mtr mtd mstyle mi annotation svg path	∣abcd∣=ad−bc\begin{vmatrix}a &amp; b\\ c &amp; d \end{vmatrix}=ad-bc​ac​bd​​=ad−bc	Keep KaTeX; preserve demoted source spans
+10	366	comments	specified	312b804eb8e95fdbe5ea8c57e647c2e0a3403fadb86545460a78799f70e59882	p br h1 ul li	Before %% This is a block comment. Not a heading not a list %% After	Preserve literal source rather than hiding chat text
+11	387	comments	specified	be41e6bc690354f31408def158a425b7cc9a714758772617b9ffb67922ea2815	p br em	%% hidden %% italic	Preserve literal source rather than hiding chat text
+12	399	comments	specified	f27d915ae242366210f2a2187193d61a59ea082b7f741d5dd3696746a3d8f7aa	p br	Visible %% Hidden Also hidden	Preserve literal source rather than hiding chat text
+13	422	table	specified	76adf21ede386d5287cc6c1982aa7bd5c12db80ca6ea07bbe6f9f4aab043adc2	table thead tr th tbody td	First nameLast nameMaxPlanck	Keep scrollable table and source-projected editing
+14	445	table	specified	e58880cc43b47ce13b3cbef1958d654e37e94f9e0b65bedc3e9d8baab9cd64b1	table thead tr th tbody td	LeftCenterRightabc	Keep scrollable table and source-projected editing
+15	474	table	specified	ba2af2677af47c305804541f94008b2506f0b814db445cc9d4b79275e761fac3	table thead tr th tbody td	ab[[Note|Alias]]![[pic.png|200]]	Keep scrollable table and source-projected editing
+16	499	table	specified	96f82125a826d31e53f135a793a85d3e232430d159e19d81636224f855e14206	table thead tr th tbody td	a[[Note	Keep scrollable table and source-projected editing
+17	524	html	SKIPPED upstream raw HTML	6fe17592ea7dbe3520c51b89ea18b5816889f6ba9df7f3a50efb36dfa4344aa6	div	This **will not** be bold.	Keep Reader safe subset; never enable unrestricted upstream HTML
+18	550	blockid	specified	364fada3f3ab1ee0e5fea36442cf61129f6c2ee2d03ba8fddceb7d5d095fa8f1	p	The quick purple gem dashes through the paragraph. ^37066d	Keep canonical message/block anchors instead of replacing identity
+19	560	blockid	specified	f2a4b254c7176c3711cfb4d5823e07e850fec7994943e8cb52949b64f474c0e6	p	not-a-marker^abc ^abc is not at the end	Keep canonical message/block anchors instead of replacing identity
+20	573	blockid	specified	8a308a6126af0f51b9505e9a70e965cc780eda5946d8a20c1476a015758f1fef	p br	Some text ^abc	Keep canonical message/block anchors instead of replacing identity
+21	584	blockid	specified	da1000a4b8ded1c0919682d0606140b562ee838848ba1f6cb11f4b3bbd1333d5	ul li p	list item 1 list item 2 ^my-list-id	Keep canonical message/block anchors instead of replacing identity
+22	598	blockid	specified	d8294048e8ab9eb9c57161f4bfd73e687fdb73baed2df92595f36bd0344b5846	blockquote p	A quotation. ^37066f Next.	Keep canonical message/block anchors instead of replacing identity
+23	615	blockid	specified	8a8bb44dfe6ac0204482c97bae83906f4f1c45b65905db4e93d66741989774c8	p	^abc	Keep canonical message/block anchors instead of replacing identity
+24	625	blockid	specified	07aac3a9c38b776e0b413665a09ada4670c81dc0821590d16724f1f1f15f18b8	ul li	Gemmy ^item-1 Unhelpful assistant	Keep canonical message/block anchors instead of replacing identity
+25	637	blockid	specified	458f1dd08570f225382396500187c867b4586ff08f36d4e8e8f9ea35e56597c9	ul li br	Gemmy ^37006f Unhelpful assistant	Keep canonical message/block anchors instead of replacing identity
+26	652	blockid	specified	883d4e53581526667be181fd0e8d6142ccbc29a647d5fff8f837b7d3459f4a41	div p br	TipBody ^my-callout	Keep canonical message/block anchors instead of replacing identity
+27	669	blockid	specified	641033e4fe5c19f488666d8bab1496576a3a223469dc2bbf0874af576eaf443c	h1	Heading ^abc	Keep canonical message/block anchors instead of replacing identity
+28	712	callout	specified	020b6d1b58f7cc350221c5faf0240f84734e65cfbc75e3abf086ca4b7d8445cc	div p	Here&#x27;s a callout titleHere&#x27;s a callout block.	Fix boundary; keep native disclosures and render metadata as text
+29	728	callout	specified	76ee1173678f093e0ae1944013e2cca732b426902b7fcffc5204caa4da11f135	div p	Careful.	Fix boundary; keep native disclosures and render metadata as text
+30	744	callout	specified	09f1b7b52e44a23b2a34c82868fc61f5315f36ea2028f66410ef6cbc71e62dd0	div p	Title-only callout	Fix boundary; keep native disclosures and render metadata as text
+31	756	callout	specified	55e1c4e71a3711a00f09bfa019bf6811332451d4beb3bf6f24b228673c340ee0	details summary p	Are callouts foldable?Yes!	Fix boundary; keep native disclosures and render metadata as text
+32	772	callout	specified	f256fe27f9188c2bc8461c8641366e264746eccaf3413b0ab73155f52311b60a	div p	Can callouts be nested?Yes!, they can.	Fix boundary; keep native disclosures and render metadata as text
+33	790	callout	specified	72049cb961ab18e93455150495178e298f9134996cdf283721bcd15ec70fd3da	blockquote p	See [!info] here [!info]nospace	Fix boundary; keep native disclosures and render metadata as text
+34	833	tasks	specified	ef9d7d4dbc1578dbb1dbdba423eaad50bc53d2d91b072e9d4f24f9060678b8d7	ul li input	Done Not done [?] Question [-] Cancelled	Keep source-offset editing; nonstandard markers remain literal
+34m	849	tasks	minimal, not numbered	ef9d7d4dbc1578dbb1dbdba423eaad50bc53d2d91b072e9d4f24f9060678b8d7	ul li input	Done Not done [?] Question [-] Cancelled	Keep source-offset editing; nonstandard markers remain literal
+35	867	tasks	specified	c0b891b686bd1e83eb3b6fa9be6df96c9ffab6dba8ff736205f3e9fa037bdb1b	ul li	[] empty [ab] two	Keep source-offset editing; nonstandard markers remain literal
+36	891	fn	specified	c6d73df273c41b32d2ad827f1f3a59a0f0061965dfbd2af3ba85da348de3884d	p sup a section h2 ol li br	Simple1 and named2. Footnotes The first. It spans lines. ↩ Named footnotes appear as numbers. ↩	Use render-scoped footnote IDs and keyboard backlinks
+36m	915	fn	minimal, not numbered	c6d73df273c41b32d2ad827f1f3a59a0f0061965dfbd2af3ba85da348de3884d	p sup a section h2 ol li br	Simple1 and named2. Footnotes The first. It spans lines. ↩ Named footnotes appear as numbers. ↩	Use render-scoped footnote IDs and keyboard backlinks
+37	940	fn	specified	56e53f5af80bb6907266c1f7c8dc531e0f59595290a753bff70dea04013d75e3	p sup a section h2 ol li	Text1. Not part of the note. Footnotes First paragraph. Second paragraph. ↩	Use render-scoped footnote IDs and keyboard backlinks
+38	974	common	specified	1cf14272040a46aff9ccbf812119df692d9ab34d1ac72f5e333c5f2e9def3904	p br	line one line two	CommonMark/GFM + preserved chat soft breaks; no second renderer
+39	996	mark	specified	7fd988562c1a455a14f606a1754ad64cbc9f707b0743a249b9780280afe6ef81	p mark strong	Highlighted text Bold highlight	Repair delimiter parsing; add six marked swatches
+40	1007	mark	specified	350edb424f67af1ef24865ee221096828163d3153f8cae9083c70b5acf963e8a	p	a == b == c ===three=== == spaced ==	Repair delimiter parsing; add six marked swatches
+41	1032	mark	specified	5979443e61ed818cada822e36821dd1d8569408c0a924acbd38108cc05c8bb56	p mark	🔴Important	Repair delimiter parsing; add six marked swatches
+42	1046	common	specified	cc1334cb1d958ed562d68ce5a1cfa9fa15b27e1308a8900a4731e591fe007f71	p del	Striked out text and not struck	CommonMark/GFM + preserved chat soft breaks; no second renderer
+43	1060	comments	specified	0ec286526d19d39058518b2bc712d8e8aa1acb95d88dedc6431024ff29d5f3d0	p strong h1	This is an %%inline%% comment. Bold %%hidden%% text Heading %%hidden%%	Preserve literal source rather than hiding chat text
+44	1074	comments	specified	a8f8de9339077c6f2bf0d0a628a2355402ff9d9f4592bc700d684d26f8952408	p	Discount of 10%% today	Preserve literal source rather than hiding chat text
+45	1084	comments	specified	10fe19b287971495d80ce820931470586341d001e4ca1f7b6ec7f3a7d2aeafa8	p em	%%comment%% italic	Preserve literal source rather than hiding chat text
+46	1094	comments	specified	ed1c3dbdf4920349fcbea6ddb4bba8ba4496420ef001242d7c5276beaf0633e3	p	%%only a comment%%	Preserve literal source rather than hiding chat text
+47	1113	math	specified	fe9640e716e6fc3e77eca85e33a0030e2a3421f1f56a55889097949a329f93b7	p span math semantics mrow msup mi mn mo annotation	Inline e2iπ=1e^{2i\pi} = 1e2iπ=1 math.	Keep KaTeX; preserve demoted source spans
+48	1121	math	specified	6c37c177ca62a3a4f75d06b1c89c2c73fb2f42671991c28583c16d95eefe18f5	p	It costs $ 5 or $5 and more. Escaped $5 and $6.	Keep KaTeX; preserve demoted source spans
+49	1134	math	specified	65e4f0a6bbe58d5afe6079c457b6be0c83b314d4943f5e0e076fdc2dea329c95	p span math semantics mrow mn mi annotation	100/100/100/200	Keep KaTeX; preserve demoted source spans
+50	1144	math	specified	65aab9dfe3ec956fa633d25abcefdd1f7deeeb1b0ad5dbba48337a9bb576adb7	p span math semantics mrow msup mi mn annotation	x2x^2x2 Before yyy after	Keep KaTeX; preserve demoted source spans
+51	1163	tag	specified	c9690d63094ed1a6985d85995fd0f7539d9fc14517a591629f993fe200a28693	p	#meeting #inbox/to-read #snake_case #kebab-case #y1984 #日本語	No inferred vault/tag routes in chats
+52	1171	tag	specified	01465e50bc57eafbe707fdddb40d8c074c96c0ef58f46423d8d6017889d49195	p	#1984	No inferred vault/tag routes in chats
+53	1179	tag	specified	d3bd6a78912c016ec0c1d4bcd86440c988a99c001fd897ec59596e6e83b4a63f	p	Ends at punctuation: #tag. And #bob&#x27;s.	No inferred vault/tag routes in chats
+54	1189	tag	specified	9f3ce31701728d081089be06a24c782578fe29e17d552fdcfe9ed2b5540635fa	p	abc#def is not a tag. #Bob#Alice is two.	No inferred vault/tag routes in chats
+55	1202	tag	specified	065211d9d83bba18b8ea8e6a055593ac19006beac3f18b3cc6f2cd866b70d049	p h1	#notheading heading #tagged	No inferred vault/tag routes in chats
+56	1231	wiki	specified	4be43ddf93529ad8293527737299486a13af3c746d66836bcb23b3c69e70c94e	p	[[Three laws of motion]] [[Three laws of motion.md]] [[Projects/Three laws of motion]]	No cross-conversation lookup by note name
+57	1245	wiki	specified	33cab198a1774dbf30c1d6b18fbfa02d3071092e839dc52e3b366b7ff4e95adf	p	[[Example|Custom name]] [[Example#Details|Section name]] [[#Heading in this note]] [[Note#Heading#Su	No cross-conversation lookup by note name
+58	1267	wiki	specified	9aa05663b9d19bf70ec9e83ac2d855f6af27b47a6aaf1b69c5ed4111bb4d1720	p em	[[Note|not emphasis]] [[Note|a|b]]	No cross-conversation lookup by note name
+59	1280	wiki	specified	875af091e036d8c9d4edd9364618c14ab4f5dcdc03e8601f17e776f10ecf0876	p br	[[]] [[ ]] [[two lines]]	No cross-conversation lookup by note name
+60	1298	wiki	specified	1da0e681736b05d1a793f09df0e27447f7ae5dc10cff1f6d6050c325b9a5aed5	p a	[foo](bar)	No cross-conversation lookup by note name
+61	1310	wiki	specified	967c77e7c5e50e533ed7773efa7c364ce85f2d235a42afd8bec578c76a647048	p a	a [[b]] c	No cross-conversation lookup by note name
+62	1320	wiki	specified	a1bc1e2e8d287c8bb88730b9233390362c7f1b2a0ab12763c8bfeb9ff4aa378c	p code	[[Note]]	No cross-conversation lookup by note name
+63	1336	embed	specified	db933c49d637643f25268beb071a9172fd115244ab3a16fc07b46f56e105dec2	p	![[Note]]	No vault; do not auto-open or recursively load other conversations
+64	1360	embed	specified	0f094c835b7ef0cea86f81dc631a8df15c52cef1ac940c55fc6a72f9e67e3e05	p	![[Internal links]] ![[Internal links#^b15695]] ![[Document.pdf#page=3&amp;height=400]] ![[My canvas	No vault; do not auto-open or recursively load other conversations
+65	1379	embed	specified	8f8ab731df1bce7fe6d78729b10d88c7026994c3258b1b37282d33a974b0623b	p	![[Engelbart.jpg]] ![[Engelbart.jpg|100]] ![[Engelbart.jpg|100x145]] ![[Engelbart.jpg|A portrait]] !	No vault; do not auto-open or recursively load other conversations
+65m	1399	embed	minimal, not numbered	8f8ab731df1bce7fe6d78729b10d88c7026994c3258b1b37282d33a974b0623b	p	![[Engelbart.jpg]] ![[Engelbart.jpg|100]] ![[Engelbart.jpg|100x145]] ![[Engelbart.jpg|A portrait]] !	No vault; do not auto-open or recursively load other conversations
+66	1427	image	specified	7a05a64ec29c5d1ee472d7e558d10e3f0be7f4cf4f1aee138499da2127ab50da	link p img		Use explicit occurrences; never infer attachment identity by file name
+67	1450	wiki	specified	ab3130b0f0b3a4b69547590f51b64786002aa80ee5bf96ae80d2177305ece976	p a	Three laws Section With spaces	No cross-conversation lookup by note name
+68	1470	fn	specified	a804360424998ee02ee36a347af4e5241225264cc294405259d07340d54ad530	p	No such note[^missing].	Use render-scoped footnote IDs and keyboard backlinks
+69	1480	fn	specified	16d7f52546187868019fa70e1c99b5adf6982bd6b81303031953ced6b9c2ec67	p sup a section h2 ol li em	Text 1. Footnotes An inline note. ↩	Use render-scoped footnote IDs and keyboard backlinks
+70	1502	links	specified	400ec94433f91cc0b6d1796294923d2c75c0d745b42349ad45ba0ce5fcd888d0	p a	See https://example.com/#fragment for more.	Keep scoped URL policy; no resolver by filename
+71	1514	html	SKIPPED upstream raw HTML	f9883a058cb59b9818faff2b77d7a0a99c7e78756d90f1906e87334759e30b4b	p strong	&lt;u&gt;Example&lt;/u&gt; and &lt;span&gt;bold&lt;/span&gt;	Keep Reader safe subset; never enable unrestricted upstream HTML

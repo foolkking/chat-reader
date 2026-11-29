@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.task_execution_control import TaskExecutionControl
-from app.services.execution_control import SLOT, execution_fields, request_stop
+from app.services.execution_control import execution_fields, request_stop
 from app.services.worker_maintenance import bound_worker_transaction
 from app.schemas.task import BackgroundTaskRead, OfflineDownloadTarget, TaskCancellationRequest
 from app.services.adaptive_import.contracts import AdaptiveImportError
@@ -164,7 +164,7 @@ def retry_task(
     if isinstance(owned, BackgroundJob) and owned.job_type == "support_notification":
         raise HTTPException(404, detail="Task not found.")
     if owned is not None:
-        control = db.get(TaskExecutionControl, SLOT)
+        control = db.query(TaskExecutionControl).filter_by(task_id=job_id, finished_at=None).one_or_none()
         if control and control.task_id == job_id and control.finished_at is None:
             raise HTTPException(409, detail={"code": "TASK_EXECUTION_STOPPING", "message": "The previous execution has not released its slot yet."})
     job = db.query(BackgroundJob).filter(BackgroundJob.id == job_id, ownership_scope.predicate(BackgroundJob)).with_for_update().populate_existing().one_or_none()
@@ -214,7 +214,7 @@ def cancel_task(
     if owned is not None and payload is not None and getattr(owned, "job_type", "") != "adaptive_import_analysis":
         raise HTTPException(409, detail="Source retention applies only to import analysis.")
     if owned is not None and getattr(owned, "job_type", "") != "support_notification" and owned.status in {"processing", "cancelling"}:
-        control = db.query(TaskExecutionControl).filter_by(slot=SLOT, task_id=job_id).with_for_update(skip_locked=True).one_or_none()
+        control = db.query(TaskExecutionControl).filter_by(task_id=job_id, finished_at=None).with_for_update(skip_locked=True).one_or_none()
         if control and control.finished_at is None and control.attempt == owned.attempt_count:
             if isinstance(owned, BackgroundJob) and not _job_cancellable(owned, supervised=True):
                 raise HTTPException(409, detail="This background task cannot be cancelled.")

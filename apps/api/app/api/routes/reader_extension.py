@@ -475,7 +475,7 @@ def upload_receipt(key: UUID, request: Request, db: Session = DB):
 def import_state(iid: UUID, request: Request, db: Session = DB):
     from app.services.extension_import import inspect
     from app.services.adaptive_import.resource_wait import public_wait
-    from app.services.extension_results import public_append_status, public_failure, public_result
+    from app.services.extension_results import measured_units, public_append_status, public_failure, public_result
     record = _record(db, request, iid)
     if (record.analysis_summary or {}).get("append_only"):
         return {"id": iid, "state": record.session_state, "status": record.status, "mode": "selective_append",
@@ -483,8 +483,10 @@ def import_state(iid: UUID, request: Request, db: Session = DB):
     info = inspect(db, record)[0] if record.status == "previewed" and record.session_state == "READY" else None
     from app.models.conversation import Conversation
     saved = get_owned(db, Conversation, record.conversation_id, ownership_scope_from_request(request)) if record.status == "committed" and record.conversation_id else None
+    units = measured_units(db, record)
     return {"id": iid, "state": record.session_state, "status": record.status, "phase": record.phase,
-            "progress": record.progress, "review": info, "wait": public_wait(record.analysis_summary),
+            "progress": record.progress, **({"progress_units": units} if units else {}),
+            "review": info, "wait": public_wait(record.analysis_summary),
             "conversation_id": saved.id if saved and not saved.deleted_at else None,
             "title": (saved.display_title or saved.title) if saved and not saved.deleted_at else None,
             "result": public_result(db, record, saved), "failure": public_failure(record)}

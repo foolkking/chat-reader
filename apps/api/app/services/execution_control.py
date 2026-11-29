@@ -12,6 +12,14 @@ from app.models.task_execution_control import TaskExecutionControl
 from app.services.worker_maintenance import bound_worker_transaction
 
 SLOT = "primary"
+SECONDARY = "extension-secondary"
+SECONDARY_LOCK = int.from_bytes(hashlib.sha256(b"chat-reader:extension-secondary:v1").digest()[:8], "big", signed=True)
+
+def lock_for(slot):
+    if slot not in (SLOT, SECONDARY):
+        raise ExecutionStopped()
+    return EXECUTION_LOCK if slot == SLOT else SECONDARY_LOCK
+
 EXECUTION_LOCK = int.from_bytes(hashlib.sha256(b"chat-reader:single-executor:v1").digest()[:8], "big", signed=True)
 SUPERVISION_LOCK = int.from_bytes(hashlib.sha256(b"chat-reader:single-supervisor:v1").digest()[:8], "big", signed=True)
 
@@ -58,7 +66,7 @@ def execution_fields(db, row):
     """Fixed read-only projection shared by Tasks and a bound noise scan."""
     if db is None or row is None or row.status not in {"processing", "cancelling"}:
         return {}
-    control = db.get(TaskExecutionControl, SLOT)
+    control = db.query(TaskExecutionControl).filter_by(task_id=row.id, finished_at=None).one_or_none()
     if not control or control.task_id != row.id or control.attempt != row.attempt_count or control.finished_at:
         return {}
     return {
@@ -103,11 +111,11 @@ class ExecutionMonitor:
             with self.factory() as db:
                 db.info["execution_auxiliary"] = True
                 bound_worker_transaction(db)
-                control = db.get(TaskExecutionControl, SLOT)
+                control = db.query(TaskExecutionControl).filter_by(token=self.token).one_or_none()
                 if control is None or control.token != self.token or control.finished_at or control.stop_requested_at:
                     raise ExecutionStopped()
                 if self.pending_progress:
-                    row = db.query(TaskExecutionControl).filter_by(slot=SLOT, token=self.token).with_for_update(skip_locked=True).one_or_none()
+                    row = db.query(TaskExecutionControl).filter_by(token=self.token).with_for_update(skip_locked=True).one_or_none()
                     if row is not None:
                         if row.stop_requested_at:
                             raise ExecutionStopped()
@@ -130,14 +138,27 @@ class ExecutionMonitor:
                 raise ExecutionStopped()
             self.lease.commit()
             self.check(force=True)
+            if self.backend is not None and db.get_bind().dialect.name == "postgresql" and not db.in_nested_transaction():
+                # Final publication and cancellation are ordered by this row,
+                # not by a check on a separate connection just before COMMIT.
+                db.execute(text("SET LOCAL lock_timeout = '1500ms'"))
+                fence = db.query(TaskExecutionControl.token).filter_by(token=self.token,
+                    finished_at=None, stop_requested_at=None).with_for_update(read=True).one_or_none()
+                if fence is None:
+                    raise ExecutionStopped()
         except SQLAlchemyError:
             raise ExecutionStopped() from None
 
 
+def shared_parser_allowed():
+    return bool(_monitor and getattr(_monitor, "bounded_plugin", False))
+
+
 @contextmanager
-def monitor_execution(token, factory, lease):
+def monitor_execution(token, factory, lease, *, bounded_plugin=False):
     global _monitor
     monitor = ExecutionMonitor(token, factory, lease)
+    monitor.bounded_plugin = bounded_plugin
     _monitor = monitor
     event.listen(Session, "before_commit", monitor.before_commit)
     try:

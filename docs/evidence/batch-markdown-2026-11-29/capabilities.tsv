@@ -1,0 +1,23 @@
+module	upstream behavior	Reader decision	primary disposition	Reader before	reader value / adoption boundary	verification and limits	related sample IDs	source records
+common	Paragraphs, headings, inline text, line breaks, lists and quotes	CommonMark/GFM + preserved chat soft breaks; no second renderer	本轮修复	有序编号在目录可见，但被正文标题的块级列表解析吃掉。	标题按行内语义；真实列表、软换行、引用、删除线保留。	Reader/Share/Offline 三面 DOM、源文复制回归；#2–4,38,42	2,3,4,38,42	198
+time	Author timestamps and literal numbering	Fix content, do not synthesize numbering	本轮修复	标题、正文及列表预览从仅凭形状推断时间变成不擅改作者文本。	保留作者输入的日期；来源单独提供的时间继续用元数据栏。	三面真实 DOM 同输入；绑定到 Reader 本地用例而非上游规范	Reader local fixture / demo	0
+mark	Escaped, formatted, colored highlights	Repair delimiter parsing; add six marked swatches	本轮修复	原先只配对同一文本节点；转义后误配。	跨强调节点配对；六色同时保留源码圆点，无色也能辨认。=== 与普通等式保留原样，这是与 #40 的刻意差异。	同输入 SSR #1,39–41、语法正反例、浏览器六色与深浅主题	1,39,40,41	25
+callout	Callout marker, fold, nesting, metadata	Fix boundary; keep native disclosures and render metadata as text	本轮修复	标记紧邻正文误判；类型后的附注未显示。	只在显式边界读取标记；附注是文字，不执行；保留原生 details、嵌套和链接。	#28–33 SSR；标记转义/中文/折叠测试；浏览器截图	28,29,30,31,32,33	114
+tasks	Nested task lists and alternate checkbox marks	Keep source-offset editing; nonstandard markers remain literal	已有且合格	普通/嵌套列表及 GFM [ ]/[x] 已有；非标准状态无授权写回。	保留实际 checkbox 与源偏移；[?]、[-] 显示原文，不冒充可切换状态。	#34,34m,35 同输入 SSR；已有源编辑器另行验收	34,34m,35	59
+table	Wide tables and escaped cells	Keep scrollable table and source-projected editing	已有且合格	长表格横向滚动、GFM 管道及原文复制已有。	不把宽表压成卡片；不让未授权 vault 规则改变表格单元。	#13–16 两版 SSR；组件级复制/手工保真回归	13,14,15,16	75
+code	Inline/fenced and highlighted code	Keep Shiki, fenced source copy and allowances	已有且合格	代码有自己的语法高亮、滚动与原文复制。	保留现有 Shiki；代码区内的高亮/脚注记号不二次解析。	#7 SSR；字面符号与源码复制测试	7	67
+math	Inline/display formula and currency	Keep KaTeX; preserve demoted source spans	本轮修复	KaTeX 原本可用；回退为文字时会把金额空格改写。	按原始范围恢复货币；已识别公式依然由 KaTeX 处理，不换字体。	#9,47–50 SSR；三面含美元和公式同输入、浏览器 parser 回归	9,47,48,49,50	50
+graph	Mermaid diagrams	Keep deferred safe Mermaid renderer	已有且合格	围栏的图表保留当前按需绘制及可读源代码。	不引入另一套绘图库，不使窗外代码启动渲染。	#8 静态围栏对照；本轮没有对所有 Mermaid 图型做浏览器验收	8	48
+links	Links, autolinks and schemes	Keep scoped URL policy; no resolver by filename	已有且合格	明确的外部链接及自动链接可阅读。	保留地址策略与键盘操作；不将路径改成跨会话查询。	#70 SSR；脚注 fragment 单独验收	70	48
+image	Images, dimensions and attachments	Use explicit occurrences; never infer attachment identity by file name	已有且合格	Reader 图片/附件引用有授权身份和 occurrence，不能用同名文件替代。	保留已知附件与尺寸策略；不采用按名猜图的 vault 规则。	#66 SSR；附件 ID 的实际账号定位未在本轮复测	66	14
+fn	Named, repeated and inline footnotes	Use render-scoped footnote IDs and keyboard backlinks	本轮新增	GFM 有命名脚注，但没有行内脚注；实际列表组件原先丢掉目标 ID。	增加行内注、重复引用、局部 ID 和返回键盘路径；未知引用不偷取其他消息目标。	#36,36m,37,68,69；浏览器三面前进与返回真实节点存在	36,36m,37,68,69	49
+html	Raw HTML	Keep Reader safe subset; never enable unrestricted upstream HTML	有理由不移植	上游测试主动跳过了两个原始 HTML 用例。	维持 Reader 安全边界；不引入任意 HTML 执行。	#17,71 两版均作观测，不计通过	17,71	3
+yaml	YAML properties and property editing	Do not strip chat text or introduce note-property editing	有理由不移植	上游把 frontmatter 剥离交给可编辑属性组件。	聊天中类似 YAML 的文本仍可见，不生成属性编辑器。	#5,6 SSR；文字保留测试	5,6	496
+comments	Obsidian comments	Preserve literal source rather than hiding chat text	有理由不移植	上游隐藏 %% 行内/块注释。	普通聊天既可能是形式语言也可能是引用，保留可见字符。	#10–12,43–46 SSR；文字保留测试	10,11,12,43,44,45,46	6
+tag	Hashtags and note tags	No inferred vault/tag routes in chats	有理由不移植	上游按 vault 标签规则链接 # 前缀。	保留中英文标签文字，不捏造搜索路由。	#51–55 SSR	51,52,53,54,55	21
+blockid	Block IDs and headings as vault targets	Keep canonical message/block anchors instead of replacing identity	有理由不移植	上游识别 ^block-id 和笔记子路径。	不吞末尾文字，不替换消息、标注及阅读位置的稳定 ID。	#18–27 SSR；102 轮位置恢复	18,19,20,21,22,23,24,25,26,27	5
+wiki	Wiki/vault links and subpaths	No cross-conversation lookup by note name	有理由不移植	上游根据文件名、别名、标题和子路径寻找笔记。	保留字符，不猜测跨资料归属；不会读取未授权会话。	#56–62,67 SSR	56,57,58,59,60,61,62,67	12
+embed	Nested vault embeds and lookup	No vault; do not auto-open or recursively load other conversations	有理由不移植	上游从 noteService 递归取其他笔记，且有深度上限。	不递归下载会话/附件；保留显式来源选择。	#63–65,65m SSR；均无 vault service	63,64,65,65m	146
+theme	Theme rules, icons and fonts	Adapt local H5/H6 hierarchy and mark contrast; keep Reader tokens and fonts	本轮新增	原有 H5/H6 不易区分；上游有整套主题、图标及字体。	只加 Reader 自有 H5/H6 层级及六色配色；沿用字号设置、主题、代码/数学字体。	361 规则/1518 声明逐项登记；桌面浅色、窄屏深色真实截图	Reader local fixture / demo	1066
+host	Note component lifecycle and context	Do not replace Reader windowing, offline scope or focus restoration	有理由不移植	上游 Lit 宿主按 note/context 更新整棵组件；Reader 按轮挂载。	不替换虚拟列表、分块、历史位置、离线数据或标注架构。	102 轮本地浏览器：前后挂载、解析数与位置恢复对照	Reader local fixture / demo	63
+build	Distribution, demo and developer tools	Reference only; no dependency or font transplant	有理由不移植	上游独立组件包、示例站、构建和字体分发。	固定提交仅作参考；没有引入包、字体、远程资产或演示脚本。	49 文件清单、构建/工作流、二进制 SHA 与许可	Reader local fixture / demo	742

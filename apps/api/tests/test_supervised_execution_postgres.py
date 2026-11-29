@@ -44,6 +44,33 @@ def queued(factory, kind="personal_search_backfill", payload=None):
         return row.id
 
 
+def test_terminal_receipt_held_by_supervisor_does_not_reexecute_work(runtime, monkeypatch):
+    from app.services import execution_reconciliation as finalizer
+    engine, factory = runtime
+    task_id = queued(factory)
+    with factory() as db:
+        identity = supervisor.claim(db)
+        row = db.get(BackgroundJob, task_id)
+        row.status = row.phase = "completed"
+        db.commit()
+    with session_lease(engine, EXECUTION_LOCK) as lease, factory() as heartbeat:
+        assert lease is not None
+        heartbeat.query(TaskExecutionControl).filter_by(token=identity[2]).with_for_update().one()
+        # Deterministic old-path failure, no fake time or flaky rendezvous sleep.
+        assert finalizer.reconcile(*identity, factory) is False
+        waits = []
+        def release_heartbeat(delay):
+            waits.append(delay)
+            heartbeat.commit()
+        monkeypatch.setattr(finalizer, "sleep", release_heartbeat)
+        assert finalizer.finish_under_lease(*identity, factory)
+        assert waits == [.04]
+    with factory() as db:
+        assert db.get(BackgroundJob, task_id).status == "completed"
+        assert db.get(BackgroundJob, task_id).attempt_count == 1
+        assert db.get(TaskExecutionControl, SLOT).finished_at is not None
+
+
 def test_repeated_progress_and_heartbeat_are_not_business_progress(runtime):
     engine, factory = runtime
     task_id = queued(factory)

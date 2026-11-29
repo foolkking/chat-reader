@@ -17,7 +17,7 @@ type HastNode = {
   children?: HastNode[];
 };
 
-export const RICH_MARKDOWN_RENDERER_VERSION = "ai-rich-markdown-v13";
+export const RICH_MARKDOWN_RENDERER_VERSION = "ai-rich-markdown-v14";
 
 const BASE_REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [
   remarkGfm,
@@ -48,6 +48,7 @@ const RICH_MARKDOWN_SANITIZE_SCHEMA = {
   tagNames: [...(defaultSchema.tagNames ?? []), "audio", "dd", "dl", "dt", "figcaption", "figure", "mark", "small", "u", "video"],
   attributes: {
     ...defaultSchema.attributes,
+    mark: [["dataReaderHighlight", "red", "orange", "yellow", "green", "blue", "purple"]],
     div: [
       ...(defaultSchema.attributes?.div ?? []),
       "dataReaderDisplay", "dataReaderGap", "dataReaderAlign", "dataReaderJustify", "dataReaderMargin",
@@ -68,7 +69,6 @@ const RICH_MARKDOWN_SANITIZE_SCHEMA = {
     details: [...(defaultSchema.attributes?.details ?? []), "open", "dataReaderCallout"],
     p: [...(defaultSchema.attributes?.p ?? []), "dataReaderCalloutTitle"],
     a: [...(defaultSchema.attributes?.a ?? []), "dataAttachmentId", "dataOccurrenceKey"],
-    mark: [...(defaultSchema.attributes?.mark ?? [])],
     img: [
       ...(defaultSchema.attributes?.img ?? []),
       "alt", "width", "height",
@@ -144,7 +144,9 @@ function rehypeNamespaceFootnotes(options: { scopeId?: string } = {}) {
   return (tree: HastNode) => {
     walk(tree, (node) => {
       if (node.type !== "element") return;
-      if (node.properties?.id === "footnote-label") node.properties.id = labelId;
+      const props=node.properties;
+      if (props && typeof props.id === "string" && props.id.startsWith(`user-content-cr-md-${safeScope(options.scopeId ?? "content")}-fn`)) props.id=props.id.slice("user-content-".length);
+      if (node.properties?.id === "user-content-footnote-label" || node.properties?.id === "footnote-label") node.properties.id = labelId;
       const describedBy = node.properties?.ariaDescribedBy;
       if (Array.isArray(describedBy)) {
         node.properties!.ariaDescribedBy = describedBy.map((value) => value === "footnote-label" ? labelId : value);
@@ -166,5 +168,9 @@ function textContent(node: HastNode): string {
 }
 
 function safeScope(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "content";
+  const prefix = value.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  if (prefix === value && value.length <= 80) return value;
+  let hash = 2166136261;
+  for (let i=0; i<value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  return `${prefix.slice(0,60) || "content"}-${(hash>>>0).toString(36)}`;
 }

@@ -45,7 +45,7 @@ def main():
     task_id, token = uuid.UUID(task_id), uuid.UUID(token)
     from app.core.database import SessionLocal, engine
     from app.services.execution_control import EXECUTION_LOCK, ExecutionStopped, monitor_execution, session_lease
-    from app.services.execution_reconciliation import reconcile
+    from app.services.execution_reconciliation import finish_under_lease
     if kind == "standby":
         # This independent interpreter holds no database connection or lease,
         # parser contents or user File object while idle. It accepts one fenced
@@ -69,7 +69,21 @@ def main():
             return 3
     if kind not in {"import", "job", "maintenance", "recovery"}:
         return 3
-    with session_lease(engine, EXECUTION_LOCK) as lease:
+    lock, bounded = EXECUTION_LOCK, False
+    if kind in {"import", "job"}:
+        from app.models.task_execution_control import TaskExecutionControl
+        from app.services.execution_control import lock_for
+        from app.services.extension_parallel import signature
+        from app.models.import_record import ImportRecord
+        from app.models.background_job import BackgroundJob
+        with SessionLocal() as db:
+            control = db.query(TaskExecutionControl).filter_by(token=token, task_id=task_id, task_kind=kind, finished_at=None).one_or_none()
+            if control is None:
+                return 3
+            lock = lock_for(control.slot)
+            row = db.get(ImportRecord if kind == "import" else BackgroundJob, task_id)
+            bounded = row is not None and signature(db, kind, row) is not None
+    with session_lease(engine, lock) as lease:
         if lease is None:
             return 3
         _select_model_registration(kind, task_id)
@@ -93,7 +107,7 @@ def main():
             return 0
         if "--reconcile" not in sys.argv:
             try:
-                with monitor_execution(token, SessionLocal, lease):
+                with monitor_execution(token, SessionLocal, lease, bounded_plugin=bounded):
                     if kind == "import":
                         from app.services.import_queue import process_import
                         process_import(task_id)
@@ -108,7 +122,7 @@ def main():
                         process_background_job(task_id, expected_execution=execution)
             except ExecutionStopped:
                 pass
-        return 0 if reconcile(kind, task_id, token, SessionLocal) else 2
+        return 0 if finish_under_lease(kind, task_id, token, SessionLocal) else 2
 
 
 if __name__ == "__main__":

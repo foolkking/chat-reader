@@ -103,7 +103,7 @@ def _upload_cleanup(db: Session) -> dict:
 
 
 def _execution(db: Session, now: datetime) -> dict | None:
-    control = db.get(TaskExecutionControl, "primary")
+    control = db.query(TaskExecutionControl).filter_by(finished_at=None).order_by(TaskExecutionControl.started_at).first()
     if control is None or control.finished_at:
         return None
     model = ImportRecord if control.task_kind == "import" else BackgroundJob

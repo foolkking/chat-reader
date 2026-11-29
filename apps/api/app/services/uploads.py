@@ -220,8 +220,10 @@ def _database_analysis_lane(db) -> Iterator[None]:
     if db is None or db.get_bind().dialect.name != "postgresql":
         yield
         return
+    from app.services.execution_control import shared_parser_allowed
+    lock_sql = "SELECT pg_try_advisory_xact_lock_shared(:key)" if shared_parser_allowed() else "SELECT pg_try_advisory_xact_lock(:key)"
     if not db.scalar(
-        text("SELECT pg_try_advisory_xact_lock(:key)"),
+        text(lock_sql),
         {"key": _ANALYSIS_LOCK_KEY},
     ):
         raise UploadLimitError(

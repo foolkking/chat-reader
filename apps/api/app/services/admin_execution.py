@@ -12,7 +12,7 @@ from app.models.task_execution_control import TaskExecutionControl
 from app.models.user import User
 from app.schemas.admin_runtime import AdminExecutionIdentity
 from app.services.administration import record_admin_audit
-from app.services.execution_control import SLOT, request_stop
+from app.services.execution_control import request_stop
 from app.services.worker_maintenance import bound_worker_transaction
 
 ACTION = "TASK_EXECUTION_STOP_REQUESTED"
@@ -71,7 +71,7 @@ def _utc(value):
 
 def execution_result(db, actor_id, identity, *, control=None):
     bound_worker_transaction(db)
-    control = control if control is not None else db.get(TaskExecutionControl, SLOT)
+    control = control if control is not None else db.query(TaskExecutionControl).filter_by(token=identity.execution_token).one_or_none()
     model = ImportRecord if identity.task_kind == "import" else BackgroundJob
     # Never hydrate payloads, filenames, errors or imported bodies for diagnostics.
     columns = [model.id, model.owner_user_id, model.status, model.attempt_count, model.started_at]
@@ -129,10 +129,10 @@ def execution_result(db, actor_id, identity, *, control=None):
 
 def execution_snapshot(db, actor_id):
     bound_worker_transaction(db)
-    control = db.get(TaskExecutionControl, SLOT)
+    control = db.query(TaskExecutionControl).filter_by(finished_at=None).order_by(TaskExecutionControl.started_at).first()
     current = execution_result(db, actor_id, _identity(control), control=control) if control and not control.finished_at else None
     previous = _receipt_identity(_receipt(db, actor_id))
-    last_stop = execution_result(db, actor_id, previous, control=control) if previous else None
+    last_stop = execution_result(db, actor_id, previous) if previous else None
     # An old worker's row without a control record is not safe to reset/stop here.
     untracked = False
     if current is None:
@@ -143,7 +143,7 @@ def execution_snapshot(db, actor_id):
 
 def stop_execution(db, actor_id, identity, *, request_id=None):
     bound_worker_transaction(db)
-    control = db.query(TaskExecutionControl).filter_by(slot=SLOT).with_for_update(nowait=True).populate_existing().one_or_none()
+    control = db.query(TaskExecutionControl).filter_by(token=identity.execution_token).with_for_update(nowait=True).populate_existing().one_or_none()
     if not _matches(control, identity) or control.finished_at:
         raise HTTPException(409, detail={"code": "TASK_EXECUTION_CHANGED", "next_action": "check_result"})
     result = execution_result(db, actor_id, identity, control=control)

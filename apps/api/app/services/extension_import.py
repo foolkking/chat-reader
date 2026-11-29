@@ -57,7 +57,7 @@ def inspect(db, record, *, lock=False):
     from app.services.feature_policies import get_feature_policy
     grant_id = uuid.UUID(record.analysis_summary["extension_device"])
     stmt = select(ExtensionDevice).where(ExtensionDevice.id == grant_id)
-    grant = db.scalar(stmt.with_for_update() if lock else stmt)
+    grant = db.scalar(stmt.with_for_update(read=True) if lock else stmt)
     owner = principal_for(db, grant)
     if owner.id != record.owner_user_id or not alive(grant.expires_at, datetime.now(timezone.utc)) or not get_feature_policy(db).allow_user_import:
         raise HTTPException(403, "Import authorization expired.")

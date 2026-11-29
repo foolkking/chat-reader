@@ -96,6 +96,10 @@ jobs:
         if: ${{ inputs.shard == 1 }}
         run: pnpm --filter web lint
 
+      - name: Markdown source fidelity and existing reader behavior
+        if: ${{ inputs.shard == 1 }}
+        run: node --test scripts/ux/markdown-fidelity-batch.test.mjs scripts/ux/manual-markdown-fidelity.test.mjs scripts/ux/message-markdown-copy.test.mjs scripts/ux/reader-virtual-geometry.test.mjs
+
       - name: Web typecheck
         if: ${{ inputs.shard == 1 }}
         run: pnpm --filter web typecheck

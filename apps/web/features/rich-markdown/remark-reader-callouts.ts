@@ -16,8 +16,9 @@ export function remarkReaderCallouts() {
     const visit = (node: CalloutNode) => {
       const paragraph = node.type === "blockquote" ? node.children?.[0] : undefined;
       const first = paragraph?.type === "paragraph" ? paragraph.children?.[0] : undefined;
-      const marker = first?.type === "text" ? /^\[!([A-Za-z][A-Za-z0-9-]*)\]([+-]?)[ \t]*/.exec(first.value ?? "") : null;
-      if (paragraph && first && marker) {
+      const marker = first?.type === "text" ? /^\[!([A-Za-z][A-Za-z0-9-]*)(?:\|([^\]\r\n]{1,100}))?\]([+-]?)(?=[ \t\r\n]|$)[ \t]*/.exec(first.value ?? "") : null;
+      const start = first?.position?.start.offset;
+      if (paragraph && first && marker && start !== undefined && source.startsWith(marker[0], start) && (/\s$/.test(marker[0]) || !/\S/.test(source[start + marker[0].length] ?? ""))) {
         const type = normalizeCalloutType(marker[1] ?? "note");
         const initialText = (first.value ?? "").slice(marker[0].length);
         const trimmedFirst: CalloutNode = { ...first, value: initialText };
@@ -53,7 +54,7 @@ export function remarkReaderCallouts() {
           if (child.value !== "" || child.type !== "text") title.push(child);
         }
         titlePosition = nodePosition(title, paragraph.position);
-        const folded = marker[2] === "+" || marker[2] === "-";
+        const folded = marker[3] === "+" || marker[3] === "-";
         const titleNode: CalloutNode = {
           type: "paragraph",
           children: title.length ? title : [{ type: "text", value: calloutLabel(type) }],
@@ -63,6 +64,7 @@ export function remarkReaderCallouts() {
           },
           position: titlePosition,
         };
+        if (marker[2]) titleNode.children!.push({type:"text", value:` · ${marker[2]}`});
         node.type = "readerCallout";
         node.data = {
           ...node.data,
@@ -70,7 +72,7 @@ export function remarkReaderCallouts() {
           hProperties: {
             ...node.data?.hProperties,
             dataReaderCallout: type,
-            ...(marker[2] === "+" ? { open: true } : {}),
+            ...(marker[3] === "+" ? { open: true } : {}),
           },
         };
         node.children = [

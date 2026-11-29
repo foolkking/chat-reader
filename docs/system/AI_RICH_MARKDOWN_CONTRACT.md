@@ -1,6 +1,13 @@
 # AI Rich Markdown Renderer Contract
 
-Last synchronized: 2026-11-11
+Last synchronized: 2026-11-29 (candidate; not a release statement)
+
+<a id="source-fidelity"></a>
+## Chat source fidelity
+
+Headings are phrasing contexts, not a second block document. Preserve author numbering, dates, links, math and code; copy uses the canonical source. The table of contents and historical anchor depth are not increased for H5/H6 styling. Highlights match actual unescaped inline delimiters; six optional emoji swatches retain a visible non-color cue. `^[...]` participates in the existing scoped footnote/reference pipeline. A callout requires an explicit marker boundary: `[!info]nospace` is prose, `[!tip|review]+ Title` is a disclosure. Demoted dollar expressions recover their original source range. Literal YAML, comments, file names and vault paths are not instructions to hide text or retrieve other assets.
+
+Reader, Share and Offline reuse the existing rendering pipeline, mounting and anchor policy. No upstream fonts, theme, resolver, or component host are shipped. [Fixed-revision audit and local measurements](../evidence/batch-markdown-2026-11-29/README.md).
 
 ## Reading-density extension — released 2026-11-11
 
