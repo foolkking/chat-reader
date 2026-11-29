@@ -62,7 +62,11 @@ function createOwner(root: HTMLElement) {
       const rootTop = scrollRoot ? (measurements.get(scrollRoot) ?? scrollRoot.getBoundingClientRect()).top : 0;
       const caret = (document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null })
         .caretRangeFromPoint?.(bounds.left + Math.min(24, bounds.width / 2), rootTop + 120);
-      if (caret?.startContainer.nodeType === Node.TEXT_NODE && anchorElement.contains(caret.startContainer)) {
+      // A typesetter can reposition a still-connected glyph without moving the
+      // formula's box or adjacent prose. Use the actual block edge there, not
+      // the glyph as a scroll witness. Ordinary text keeps its character anchor.
+      if (caret?.startContainer.nodeType === Node.TEXT_NODE && anchorElement.contains(caret.startContainer)
+        && !caret.startContainer.parentElement?.closest('.katex, math, [data-block-type="math"], [aria-hidden="true"]')) {
         const length = caret.startContainer.textContent?.length ?? 0;
         if (length) {
           const start = Math.min(caret.startOffset, length - 1);

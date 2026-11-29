@@ -176,6 +176,9 @@ jobs:
 
       - name: Install Playwright Chromium
         run: pnpm --filter web exec playwright install --with-deps chromium
+      - name: Math glyph reflow must not move neighbouring text
+        if: inputs.shard == 1
+        run: node apps/web/e2e-tools/math-geometry-probe.mjs
 
       - name: Mounted Viewer and retained mobile sheet regression
         if: ${{ inputs.shard == 3 }}
