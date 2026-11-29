@@ -1,0 +1,273 @@
+{
+  "observed_at": "2026-11-30T05:45:15.146207+08:00",
+  "deployed": {
+    "tag": "v0.1.20",
+    "sha": "958105512f26601b4096a4633dbf150c2e1b9ae4",
+    "schema": "20261130_0066",
+    "https": {
+      "/__updates/status": 404,
+      "/api/admin/runtime-status": 401,
+      "/api/health": 200,
+      "/login": 200
+    },
+    "origin_build_markers": {
+      "api": true,
+      "web": true
+    },
+    "worker_heartbeat": "fresh",
+    "matching_runtime_revisions": {
+      "api": "958105512f26601b4096a4633dbf150c2e1b9ae4",
+      "import-worker": "958105512f26601b4096a4633dbf150c2e1b9ae4",
+      "web": "958105512f26601b4096a4633dbf150c2e1b9ae4"
+    },
+    "open_task_units_before_prepare_and_apply": [
+      0,
+      0
+    ],
+    "maintenance_gate_released": true,
+    "action": "succeeded",
+    "phase_observations": [
+      {
+        "at": "2026-11-30T05:21:01.275449+08:00",
+        "maintenance_gate": false,
+        "phase": "admission"
+      },
+      {
+        "at": "2026-11-30T05:21:21.323859+08:00",
+        "maintenance_gate": true,
+        "phase": "backup"
+      },
+      {
+        "at": "2026-11-30T05:27:29.724068+08:00",
+        "maintenance_gate": true,
+        "phase": "migration"
+      },
+      {
+        "at": "2026-11-30T05:27:33.728612+08:00",
+        "maintenance_gate": true,
+        "phase": "switching"
+      },
+      {
+        "at": "2026-11-30T05:27:41.737680+08:00",
+        "maintenance_gate": true,
+        "phase": "health"
+      },
+      {
+        "at": "2026-11-30T05:27:49.753764+08:00",
+        "maintenance_gate": true,
+        "phase": "commit"
+      },
+      {
+        "at": "2026-11-30T05:27:53.759121+08:00",
+        "maintenance_gate": false,
+        "phase": "succeeded"
+      }
+    ],
+    "timings_ms": {
+      "admission": 20802,
+      "backup": 368167,
+      "commit": 2672,
+      "draining": 1791,
+      "fencing": 292,
+      "health": 9735,
+      "migration": 4758,
+      "switching": 6675
+    }
+  },
+  "ci": [
+    {
+      "workflow": ".github/workflows/batch-markdown-candidate.yml",
+      "run": 46306302403,
+      "attempt": 1,
+      "ref": "codex/merge-search-progress",
+      "sha": "958105512f26601b4096a4633dbf150c2e1b9ae4",
+      "jobs": {
+        "web (1) / gates": 141482303410,
+        "web (3) / gates": 141482303599,
+        "api (3) / suite": 141482303613,
+        "api (2) / suite": 141482303650,
+        "api (1) / suite": 141482303667,
+        "web (2) / gates": 141482303706,
+        "api (4) / suite": 141482303762
+      },
+      "status": "success"
+    },
+    {
+      "workflow": ".github/workflows/build-release-images.yml",
+      "run": 46306318897,
+      "attempt": 1,
+      "ref": "v0.1.20",
+      "sha": "958105512f26601b4096a4633dbf150c2e1b9ae4",
+      "jobs": {
+        "image-preparation": 141482359472,
+        "settings-restore": 141482359638,
+        "api-quality-shard-2 / suite": 141482359677,
+        "api-quality-shard-3 / suite": 141482359720,
+        "web-quality-shard-1 / gates": 141482359797,
+        "web-quality-shard-3 / gates": 141482359852,
+        "api-quality-shard-1 / suite": 141482359878,
+        "settings-quality-shard-1 / matrix": 141482359912,
+        "reading-performance-comparison / compare": 141482359969,
+        "web-quality-shard-2 / gates": 141482359975,
+        "settings-quality-shard-4 / matrix": 141482359978,
+        "api-quality-shard-4 / suite": 141482359997,
+        "settings-quality-shard-3 / matrix": 141482360006,
+        "settings-quality-shard-2 / matrix": 141482360052,
+        "settings-quality": 141487239432,
+        "api-quality": 141487492860,
+        "web-quality": 141489611615,
+        "build-images": 141489765034,
+        "inspect-release-artifact": 141489932688
+      },
+      "status": "success"
+    },
+    {
+      "workflow": ".github/workflows/publish-update.yml",
+      "run": 46306302044,
+      "attempt": 1,
+      "ref": "v0.1.20",
+      "sha": "958105512f26601b4096a4633dbf150c2e1b9ae4",
+      "jobs": {
+        "qualify": 141482302119,
+        "rehearse": 141490214731,
+        "program-acceptance": 141490214808,
+        "publish": 141497831640
+      },
+      "status": "success"
+    }
+  ],
+  "distribution": {
+    "artifact_id": 15328328664,
+    "archive_bytes": 178391984,
+    "archive_sha256": "885e39b7f4cf47ae9dabaacefc3355387e1ccfddc18315a0308d634a4ce4d529",
+    "transport_digest": "sha256:e64465be7cec2755872bd3bb300523638289858207a5ede260225f8451a36d58",
+    "expanded_bytes": 179302400
+  },
+  "fixed_append_gateway": {
+    "previous_site_sha256": "83a8ee63255793b47b54c67602983863fdd800a20ef1d58408f2409345152ab5",
+    "snippet_sha256": "5a6f5cf9a7f8c0c0180b30f647f93c4bf5b69788e29548c3676a69cd4ed6c45f",
+    "new_site_sha256": "fe5f699d3f7717051634b5939c57b413795e3fc0e65190893d6366d73d5887cb",
+    "health": {
+      "web": 200,
+      "api": 200,
+      "anonymous_append": 401
+    },
+    "master_unchanged": true,
+    "new_worker_processes": 2,
+    "anonymous_cache_header_increased": true,
+    "first_attempt": "systemd ExecReload 226; original site restored, owned unused snippet verified",
+    "signal": "systemd HUP to verified nginx.service MainPID"
+  },
+  "public_css": {
+    "desktop_h1_1_82em": true,
+    "narrow_h1_1_61em": true,
+    "stylesheet_sha256": [
+      "b357ed953ddfc6986ebf11ae0c85ccdc6596cd749cf7e3fc75b2fdd1f32f2360",
+      "4a287a543bb2a8bc9025ebbe4f04bf357213c5d3f06ac09ef44022de84f9b8dd"
+    ]
+  },
+  "rollback": {
+    "previous_tag": "v0.1.14",
+    "previous_sha": "0ffab119f8f1ac3ae83a66277200af991db96b0c",
+    "manifest_sha256": "d38e1cc383668e711d4ff234cae463326f4dc8b38364b293e2f9fd6def0c169f",
+    "total_bytes": 5060478733,
+    "members_reread": 8,
+    "retained_server_data_sets": 1,
+    "program_signatures_and_local_disk_readback_verified": true,
+    "actual_private_restore": {
+      "actual_restore": true,
+      "schema": "20261125_0065",
+      "tables": 97,
+      "validated_foreign_keys": 160,
+      "invalid_foreign_keys": 0,
+      "volumes": {
+        "assets": {
+          "bytes_independently_reread": 2001219290,
+          "directories": 303,
+          "files": 4644,
+          "seconds": 142.22
+        },
+        "exports": {
+          "bytes_independently_reread": 0,
+          "directories": 206,
+          "files": 0,
+          "seconds": 0.04
+        },
+        "imports": {
+          "bytes_independently_reread": 2045848703,
+          "directories": 235,
+          "files": 1603,
+          "seconds": 80.3
+        },
+        "offline": {
+          "bytes_independently_reread": 1304580876,
+          "directories": 1,
+          "files": 64,
+          "seconds": 44.1
+        }
+      },
+      "five_components": true
+    },
+    "retired_predecessor": "v0.1.12",
+    "role_tags_current_plus_rollback": 8,
+    "remaining_transport_archives": 0,
+    "postgres_untouched": true,
+    "server_free_bytes": 10228928512
+  },
+  "verification": {
+    "synthetic_ux_node_tests": 2645,
+    "isolated_chromium_gate": {
+      "cases": 61,
+      "counts": {
+        "passed": 61,
+        "failed": 0,
+        "timedOut": 0,
+        "skipped": 0,
+        "interrupted": 0
+      },
+      "matched_evidence_verifier": true
+    },
+    "disposable_postgresql_regressions": 9,
+    "same_conversation_append": {
+      "at": "2026-11-30T04:26:17.890156+08:00",
+      "synthetic": true,
+      "driver": "FastAPI TestClient, actual queue handlers and PostgreSQL",
+      "original_unchanged": 760,
+      "added": 155,
+      "final": 915,
+      "stages": [
+        {
+          "added": 758,
+          "status": "committed",
+          "confirm_replay_http": 200,
+          "worker_seconds": 7.31,
+          "total_seconds": 9.95
+        },
+        {
+          "added": 155,
+          "status": "committed",
+          "confirm_replay_http": 200,
+          "worker_seconds": 2.98,
+          "total_seconds": 5.39
+        }
+      ],
+      "revision": "958105512f26601b4096a4633dbf150c2e1b9ae4"
+    },
+    "original_854_merge_replayed": false,
+    "authenticated_production_user_acceptance": false,
+    "old_33_of_155_readonly_aggregate": [
+      {
+        "end_state": "ended",
+        "kind": "import",
+        "matching_records": 2,
+        "reason": "none",
+        "status": "canceled"
+      }
+    ],
+    "retained_negative_evidence": [
+      "v0.1.15-v0.1.19: independent failures in exact qualification; none deployed",
+      "Earlier ad-hoc local run on this revision: 46 passed, 9 failed, 6 did not run without the dedicated worker/DB/build configuration; full fresh synthetic environment: 61/61",
+      "First host gateway ExecReload returned systemd status 226; previous site restored; scoped HUP and new workers verified without service restart"
+    ]
+  }
+}

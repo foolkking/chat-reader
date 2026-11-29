@@ -1,7 +1,9 @@
 # 生产部署
 
 <a id="fixed-target-append"></a>
-**2026-11-30：固定目标追加的网关与升级。** v0.1.14 实际使用 `20261125_0065`；本候选将 `imports.total_bytes` 从 PostgreSQL INTEGER 扩到 BIGINT，须先完成带镜像和数据回滚点的完整维护。确认签名版本、API 与 worker 使用新代码且数据库已到 `20261130_0066` 后，才将 `deploy/nginx-fixed-append.location.conf` 安装为示例 vhost 引用的同名 snippet。保留现场其他路由及配置，先备份现有单条规则，`nginx -t` 后 reload。只对精确的 UUID 追加路径直连回环 API 并流式接收，不对整个站点关闭体积限制。检验未登录请求被拒、其他上传限制不变；隔离合成传输可用 `python3 scripts/verify-fixed-append-proxy.py`（Linux + Nginx）。不能以 HTTP 连接成功代替最终追加回执。回滚须恢复匹配的旧配置和一致的数据库备份，勿在已有超过 32 位范围的记录时强制缩窄字段。
+**生产现状（2026-11-30 05:45，北京时间）：** `v0.1.20` 的 `20261130_0066` 迁移和四个程序角色已核对；仅固定目标追加路径直连回环 API，其他上传路径保持原限制。现场原生 `ExecReload` 返回 systemd `226`，站点文件已先恢复；随后核对 Nginx 主进程、PID 文件、二进制和 443 监听一致，通过服务管理器向该主进程发送 HUP 完成无重启重载，验证新 worker、同源版本标记和未登录 `401`。服务器只留直接前版 `v0.1.14` 一套镜像和数据。切回旧版需使用配套的旧数据库与原网关配置，不应仅替换容器。[签名包、精确 CI、维护阶段和隔离恢复记录](evidence/reader-remediation-2026-11-30/production.json)。
+
+**升级与回滚合同。** 前版 v0.1.14 使用 `20261125_0065`；v0.1.20 将 `imports.total_bytes` 从 PostgreSQL INTEGER 扩到 BIGINT，须先完成带镜像和数据回滚点的完整维护。确认签名版本、API 与 worker 使用新代码且数据库已到 `20261130_0066` 后，才将 `deploy/nginx-fixed-append.location.conf` 安装为示例 vhost 引用的同名 snippet。保留现场其他路由及配置，先备份现有单条规则，`nginx -t` 后 reload。只对精确的 UUID 追加路径直连回环 API 并流式接收，不对整个站点关闭体积限制。检验未登录请求被拒、其他上传限制不变；隔离合成传输可用 `python3 scripts/verify-fixed-append-proxy.py`（Linux + Nginx）。不能以 HTTP 连接成功代替最终追加回执。回滚须恢复匹配的旧配置和一致的数据库备份，勿在已有超过 32 位范围的记录时强制缩窄字段。
 
 [浏览器插件与设备登记](system/BROWSER_EXTENSION.md)对未登记实例默认关闭。从 `v0.1.5` 升级至当前 `v0.1.10` 涉及 `0062 → 0063 → 0064 → 0065`，必须走完整维护；只设置扩展 ID 不能升级旧服务。
 
