@@ -10,7 +10,8 @@ import {
   ApiRequestError,
   deleteMessage,
   getTask,
-  mergeMessages,
+  organizeConversation,
+  previewOrganization,
   restoreDeletedMessage,
 } from "../../lib/api";
 import { remoteReaderDataSource, type ReaderDataSource, type ReaderTargetContext } from "../../lib/reader-data-source";
@@ -204,6 +205,8 @@ export function ConversationReader({
     setSearchReadingQueue(queue);
   }, [router, searchQueueId, searchQueueIndex, searchQueueOwnerId]);
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
+  const [organizing, setOrganizing] = useState(false);
+  const organizationFlight = useRef(false);
   const rowChanged = useCommittedReaderAction(applyMessageChange);
   const rowEdit = useCommittedReaderAction(openSourceEditor);
   const rowDelete = useCommittedReaderAction(deleteReaderMessage);
@@ -2819,24 +2822,45 @@ export function ConversationReader({
     ));
   }
 
-  async function mergeSelectedMessages() {
-    if (selectedIds.length < 2) return;
-    if (!(await closeSourceEditorForWorkspace())) return;
-    if (!(await dialog.confirm({ title: `Merge ${selectedIds.length} selected messages?`, description: "The selected adjacent messages will be merged into the first message.", confirmLabel: "Merge" }))) return;
+  async function organizeReaderMessages() {
+    if (organizationFlight.current) return;
+    organizationFlight.current = true;
+    setOrganizing(true);
+    const zh = resolvedLocale === "zh-CN";
+    const notify = (message: string, tone = "success") =>
+      window.dispatchEvent(new CustomEvent("chat-reader:toast", { detail: { message, tone } }));
     try {
-      const result = await mergeMessages({ messageIds: selectedIds });
-      const removedMessageIds = result.merged_message_ids.filter((messageId) => messageId !== result.survivor_message_id);
-      setSelectedMessageIds(new Set());
+      if (!(await closeSourceEditorForWorkspace())) return;
+      const plan = await previewOrganization(conversationId);
+      const scopeNote = plan.protected_boundaries
+        ? (zh ? " 单独分享的消息保留原分享范围。" : " Individually shared messages keep their sharing boundaries.") : "";
+      if (!plan.groups) {
+        notify((zh ? "没有可合并的相邻同角色消息。" : "There are no adjacent messages to combine.") + scopeNote);
+        return;
+      }
+      if (!(await dialog.confirm({
+        title: zh ? "整理这条对话？" : "Organize this conversation?",
+        description: (zh ? `将合并 ${plan.groups} 组相邻同角色消息，整理后减少 ${plan.absorbed} 条。历史版本和附件会保留。`
+          : `Combine ${plan.groups} same-role groups into ${plan.absorbed} fewer messages. Versions and attachments are retained.`) + scopeNote,
+        confirmLabel: zh ? "整理对话" : "Organize",
+      }))) return;
+      const result = await organizeConversation(conversationId, plan.edition);
+      const replacements = result.replacements;
+      setSelectedMessageIds(current => new Set([...current].map(id => replacements[id] ?? id)));
       await reloadReaderWindowPreservingPosition({
-        removedMessageIds,
-        changedMessageIds: [result.survivor_message_id],
-        preferredAnchorMessageId: result.survivor_message_id,
+        removedMessageIds: Object.keys(replacements),
+        changedMessageIds: [...new Set(Object.values(replacements))],
+        preferredAnchorMessageId: activeMessageId ? replacements[activeMessageId] ?? activeMessageId : undefined,
       });
       invalidateReaderSearch(queryClient, { conversationId, mode: dataSource.mode });
+      notify(zh ? `已整理 ${result.groups} 组消息。` : `Organized ${result.groups} message groups.`);
     } catch (error) {
-      window.dispatchEvent(new CustomEvent("chat-reader:toast", {
-        detail: { message: readerMutationError(error, resolvedLocale === "zh-CN", "merge"), tone: "error" },
-      }));
+      const changed = error instanceof ApiRequestError && error.status === 409;
+      notify(changed ? (zh ? "对话已更改，请重新打开整理预览。" : "The conversation changed. Reopen the preview.")
+        : (zh ? "未能确认整理结果，请重新查看这条对话。" : "The result could not be confirmed. Reopen this conversation."), "error");
+    } finally {
+      organizationFlight.current = false;
+      setOrganizing(false);
     }
   }
 
@@ -3350,11 +3374,13 @@ export function ConversationReader({
       disabled: Boolean(tocRefreshTask && ["queued", "processing", "cancelling"].includes(tocRefreshTask.task.status)),
       busy: Boolean(tocRefreshTask && ["queued", "processing"].includes(tocRefreshTask.task.status)),
     } as ReaderHeaderAction] : []),
-    ...(canManageCanonical && selectedIds.length >= 2 ? [{
-      id: "merge-selected",
-      label: t("mergeSelected"),
+    ...(canManageCanonical ? [{
+      id: "organize-conversation",
+      label: resolvedLocale === "zh-CN" ? "整理对话" : "Organize conversation",
       icon: Merge,
-      onSelect: () => void mergeSelectedMessages(),
+      busy: organizing,
+      disabled: organizing,
+      onSelect: () => void organizeReaderMessages(),
     }] : []),
     ...(canManageCanonical ? [{
       id: "split-conversation",

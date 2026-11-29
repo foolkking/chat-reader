@@ -1,5 +1,7 @@
 # 文档导航
 
+- [固定目标大文件追加、三点菜单整理、Markdown 层级与 854 条合并：本轮故障、资格和验收边界](evidence/reader-remediation-2026-11-30/README.md) · [宿主精确路由与维护](deployment.md#fixed-target-append)
+
 - [2026-11-29 批量导入与 Markdown 候选：5 选 2 个旧项、真实并发、49 文件审查、浏览器截图及未验证项](evidence/batch-markdown-2026-11-29/README.md)
 
 - **0.3.0 核心整改候选已可本机验收。** [按来源项目选择或新建同名 Reader 项目的补充包](evidence/extension-core-2026-11-26/project-mapping.md) · [前版包与验收说明](evidence/extension-core-2026-11-26/README.md) · [真实短对话观察及九图对照](execution/ux-audit-extension-core-2026-11-26.md) · [客户端与 Reader 合同](system/BROWSER_EXTENSION.md#core-remediation-candidate)

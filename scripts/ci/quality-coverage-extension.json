@@ -1,8 +1,18 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; every previously reviewed test source, case, skip and shard is retained unchanged.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration.",
   "api": {
+    "tests/test_merge_search_publication_postgres.py": {
+      "count": 2,
+      "shard": 2,
+      "source_lf_sha256": "dc016c6cfc3cd63bd383bb0a9e15416d9d855570263a3b05f489f673e74070e4"
+    },
+    "tests/test_fixed_append_and_organize.py": {
+      "count": 6,
+      "shard": 3,
+      "source_lf_sha256": "c157fc85d73febd93e202daf358dcb0105c4c2c05756b6c78648fe9113810c65"
+    },
     "tests/test_admin_updates.py": {
       "count": 9,
       "shard": 3,
@@ -245,7 +255,7 @@
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "596204ef9aab0ac2b7e06b14348dbef59df242e6638c59e33a0ecdf3d38d3a9d",
-      "source_lf_sha256": "b817f75acef1ac3fb24ed6b0e55242796331d78da912d55ab2f8ea3bf0994669",
+      "source_lf_sha256": "c8db825ea3304e56f5dd4555c45512742aaea8b042615176b52603d8a4e61fc2",
       "nodeids": [
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
@@ -261,7 +271,7 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[1]",
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
-      "reason": "Bind the single Alembic head to 0065 and additionally require extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion."
+      "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion."
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",

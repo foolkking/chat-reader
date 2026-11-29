@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
@@ -33,7 +33,7 @@ class ImportRecord(Base):
     csv_filename: Mapped[str | None] = mapped_column(String, nullable=True)
     detected_title: Mapped[str | None] = mapped_column(String, nullable=True)
     file_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    total_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("conversations.id", ondelete="SET NULL"),

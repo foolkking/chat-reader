@@ -732,6 +732,18 @@ export async function mergeMessages(input: {
   );
 }
 
+type OrganizePreview = { edition: string; groups: number; absorbed: number; protected_boundaries: number };
+
+export function previewOrganization(conversationId: string) {
+  return fetchJson<OrganizePreview>(`/api/conversations/${conversationId}/organize`, { cache: "no-store" });
+}
+
+export function organizeConversation(conversationId: string, edition: string) {
+  return fetchJson<OrganizePreview & { replacements: Record<string, string> }>(
+    `/api/conversations/${conversationId}/organize`, jsonRequest("POST", { edition }),
+  );
+}
+
 export async function mergeConversations(input: {
   conversationIds: string[];
   title?: string;

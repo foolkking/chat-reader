@@ -75,7 +75,7 @@ def verify_repeated_upload(job, files, repair_profile_id, target_project_id, *, 
         while chunk := upload.file.read(64 * 1024):
             size += len(chunk)
             total += len(chunk)
-            if size > max_file_bytes or total > total_limit:
+            if (max_file_bytes is not None and size > max_file_bytes) or (total_limit is not None and total > total_limit):
                 raise UploadLimitError("IMPORT_TOTAL_SIZE_LIMIT", "The upload exceeds the configured limit.", status_code=413)
             digest.update(chunk)
             if size % (4 * 1024**2) < len(chunk):

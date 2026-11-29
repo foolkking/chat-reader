@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-11-30：[固定目标追加、整理、Markdown 和 854 条合并](evidence/reader-remediation-2026-11-30/README.md)新增当前候选的真实失败、独立测试与上线边界；同步 [Web 追加合同](system/ADAPTIVE_IMPORT_CONTRACT.md)和[网关、迁移与回滚](deployment.md#fixed-target-append)。
+
 2026-11-29：[854 条合并的生产时序、复现及发布边界](evidence/merge-search-progress-2026-11-29/README.md)，对应[搜索写入与合并进度](system/SEARCH_READING_CONTRACT.md)。
 
 2026-11-29：新增[批量选择、数据库并发和 Markdown 逐模块审查](evidence/batch-markdown-2026-11-29/README.md)，同步[插件](system/BROWSER_EXTENSION.md#bounded-batch)、[导入执行](system/ADAPTIVE_IMPORT_CONTRACT.md#bounded-plugin-pair)及[富文本](system/AI_RICH_MARKDOWN_CONTRACT.md#source-fidelity)合同。证据按源文件、规范样例、真实本机浏览器和 PostgreSQL 分开；不代表生产版本。

@@ -2,8 +2,9 @@
 from uuid import UUID
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -59,14 +60,26 @@ def source(db, request, iid, *, lock=False):
 
 
 @router.post("/api/conversations/{cid}/append-imports", status_code=201)
-def stage(cid: UUID, request: Request, files: list[UploadFile] = File(...),
-          key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
+async def stage(cid: UUID, request: Request, key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
     from app.api.routes.adaptive_imports import stage_import_session
-    if not db.scalar(select(Conversation.id).where(Conversation.id == cid, Conversation.owner_user_id == owner(request),
-                    Conversation.status == "active", Conversation.deleted_at.is_(None))):
-        raise HTTPException(404)
-    result = stage_import_session(files, None, None, key, db, ownership_scope_from_request(request),
-                                 append_only={"target": str(cid)})
+    from app.services.adaptive_import.service import MAX_ADAPTIVE_FILES
+    from app.services.feature_policies import get_feature_policy
+    from app.services.fixed_append_upload import append_files
+
+    def authorize_target():
+        if not db.scalar(select(Conversation.id).where(Conversation.id == cid, Conversation.owner_user_id == owner(request),
+                        Conversation.status == "active", Conversation.deleted_at.is_(None))):
+            raise HTTPException(404)
+        if not get_feature_policy(db).allow_user_import:
+            raise HTTPException(403, {"code": "IMPORT_DISABLED"})
+
+    await run_in_threadpool(authorize_target)
+    # Return the DB connection while the client is still transmitting.
+    await run_in_threadpool(db.rollback)
+    async with append_files(request, MAX_ADAPTIVE_FILES) as files:
+        await run_in_threadpool(authorize_target)
+        result = await run_in_threadpool(stage_import_session, files, None, None, key, db,
+                                         ownership_scope_from_request(request), append_only={"target": str(cid)})
     return {"id": result["import_id"]}
 
 

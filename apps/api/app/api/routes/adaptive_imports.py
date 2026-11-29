@@ -271,17 +271,23 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
             raise HTTPException(status_code=409, detail={"code": "IMPORT_PROJECT_ARCHIVED", "message": "Restore the selected project before importing into it."})
         if target_project.is_default:
             target_project_id = None
+    fixed_target = bool(append_only and append_only.get("target") and not device)
+    policy = get_feature_policy(db)
     max_bytes = effective_import_size_mb(db, ownership_scope.owner_user_id) * 1024 * 1024
+    # A deliberately lower account/instance policy still applies. Defaults
+    # for the general import gateway do not cap this disk-streamed route.
+    if fixed_target and policy.maximum_import_size_mb >= get_settings().max_import_file_size_mb:
+        max_bytes = None
     # Keep the existing SESSION_TOO_LARGE contract for the session budget;
     # this additional guard represents only the upload gateway's request ceiling.
-    total_limit = get_settings().import_gateway_file_limit_mb * 1024 * 1024
+    total_limit = None if fixed_target else get_settings().import_gateway_file_limit_mb * 1024 * 1024
     sizes = [upload_size(item) for item in files]
-    if any(size > max_bytes for size in sizes):
+    if max_bytes is not None and any(size > max_bytes for size in sizes):
         raise HTTPException(
             status_code=413,
             detail={"code": "FILE_TOO_LARGE", "message": "A source file exceeds the configured per-file limit."},
         )
-    if sum(sizes) > total_limit:
+    if total_limit is not None and sum(sizes) > total_limit:
         raise HTTPException(
             status_code=413,
             detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The combined files exceed this deployment's import limit."},
@@ -319,6 +325,7 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
                     item.filename or "upload",
                     item.file,
                     max_file_bytes=max_bytes,
+                    **({"fixed_target": True} if fixed_target else {}),
                 )
             job = queue_session_analysis(db, record)
             if idempotency_key is not None:

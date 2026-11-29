@@ -1,5 +1,8 @@
 # 生产部署
 
+<a id="fixed-target-append"></a>
+**2026-11-30：固定目标追加的网关与升级。** v0.1.14 实际使用 `20261125_0065`；本候选将 `imports.total_bytes` 从 PostgreSQL INTEGER 扩到 BIGINT，须先完成带镜像和数据回滚点的完整维护。确认签名版本、API 与 worker 使用新代码且数据库已到 `20261130_0066` 后，才将 `deploy/nginx-fixed-append.location.conf` 安装为示例 vhost 引用的同名 snippet。保留现场其他路由及配置，先备份现有单条规则，`nginx -t` 后 reload。只对精确的 UUID 追加路径直连回环 API 并流式接收，不对整个站点关闭体积限制。检验未登录请求被拒、其他上传限制不变；隔离合成传输可用 `python3 scripts/verify-fixed-append-proxy.py`（Linux + Nginx）。不能以 HTTP 连接成功代替最终追加回执。回滚须恢复匹配的旧配置和一致的数据库备份，勿在已有超过 32 位范围的记录时强制缩窄字段。
+
 [浏览器插件与设备登记](system/BROWSER_EXTENSION.md)对未登记实例默认关闭。从 `v0.1.5` 升级至当前 `v0.1.10` 涉及 `0062 → 0063 → 0064 → 0065`，必须走完整维护；只设置扩展 ID 不能升级旧服务。
 
 可选的[网页升级与恢复](system/ONLINE_UPDATES.md)复用本手册的生产镜像、五组件备份与健康边界；首次接入是单独的维护操作。未接入实例继续使用下文原有流程。准备更新与确认重启分开，发布标签不触发部署。

@@ -3,6 +3,7 @@ import json
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, text
 from sqlalchemy.orm import Session, selectinload
 
@@ -86,6 +87,31 @@ from app.services.conversations.conversation_deletion import delete_conversation
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request, subject_key_from_request
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+class OrganizeRequest(BaseModel):
+    edition: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.get("/{conversation_id}/organize")
+def preview_organization(conversation_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+    from app.services.editing.organize_conversation import organize
+    try:
+        return organize(db, conversation_id, ownership_scope_from_request(request))
+    except MessageEditError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
+@router.post("/{conversation_id}/organize")
+def organize_messages(conversation_id: uuid.UUID, payload: OrganizeRequest, request: Request, db: Session = Depends(get_db)):
+    from app.services.editing.organize_conversation import organize
+    try:
+        result = organize(db, conversation_id, ownership_scope_from_request(request), payload.edition)
+        db.commit()
+        return result
+    except MessageEditError as exc:
+        db.rollback()
+        raise HTTPException(exc.status_code, exc.detail) from exc
 
 
 @router.post("", response_model=ConversationCreateResponse, status_code=status.HTTP_201_CREATED)

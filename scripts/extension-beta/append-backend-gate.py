@@ -124,7 +124,7 @@ class Gate(base.Gate):
                      "worker-memory-limit-or-oom")
         schema = self.dc("exec", "-T", "pg", "psql", "-U", "postgres", "-d", self.database,
                          "-tAc", "SELECT version_num FROM alembic_version").decode().strip()
-        base.require(schema == "20261125_0065", "schema-head")
+        base.require(schema == "20261130_0066", "schema-head")
         usage = self.dc("exec", "-T", "worker", "python", "-c",
             "from pathlib import Path; import json; p=Path('/sys/fs/cgroup/memory.peak'); "
             "print(json.dumps({'cgroup_peak_bytes':int(p.read_text()) if p.exists() else None}))").decode()

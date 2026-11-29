@@ -357,11 +357,44 @@ html[data-theme="dark"] .border-\[\#d1d5db\] { border-color: var(--border) !impo
 .reader-frame .reader-content-inner .aui-chat-markdown,
 .reader-frame .reader-content-inner .reader-prose { font-size: inherit; line-height: inherit; }
 
-.reader-heading { margin: 0; font-size: inherit; line-height: 1.3; }
-.reader-heading-1 { font-size: 1.5em; }
-.reader-heading-2 { font-size: 1.25em; }
-.reader-heading-3 { font-size: 1.125em; }
-.reader-heading-4 { font-size: 1em; }
+.reader-heading {
+  margin: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.reader-heading-1 { font-size: 1.82em; font-weight: 750; line-height: 1.22; border-color: var(--quote-border); }
+.reader-heading-2 { font-size: 1.5em; font-weight: 700; border-inline-start: .16em solid var(--accent); padding-inline-start: .55em; }
+.reader-heading-3 { font-size: 1.26em; font-weight: 700; }
+.reader-heading-4 { font-size: 1.11em; font-weight: 650; }
+.reader-heading-5 { font-size: 1em; font-weight: 700; }
+.reader-heading-6 { font-size: .95em; font-weight: 650; color: var(--text-secondary); }
+
+.aui-chat-markdown blockquote {
+  border-inline-start: 3px solid var(--quote-border);
+  background: color-mix(in srgb, var(--quote-border) 10%, transparent);
+  padding: .48em .9em;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.aui-chat-markdown blockquote blockquote { background: transparent; }
+.aui-chat-markdown :is(ol, ul) > li::marker { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.aui-chat-markdown ul ul:not([data-markdown-task-list]) { list-style-type: circle; }
+.aui-chat-markdown ul ul ul:not([data-markdown-task-list]) { list-style-type: square; }
+.aui-chat-markdown a[href]:not([role="button"]) { text-underline-offset: .18em; text-decoration-thickness: .08em; }
+.aui-chat-markdown a[href]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.aui-chat-markdown .markdown-table-content th {
+  background-color: var(--table-header);
+  font-weight: 700;
+  border-block-end: 2px solid var(--quote-border);
+}
+.aui-chat-markdown .markdown-table-cell-content { font-variant-numeric: tabular-nums; }
+.aui-chat-markdown .reader-rich-details > summary { color: var(--text); }
+.aui-chat-markdown .reader-rich-details[open] > summary { border-block-end: 1px solid var(--border); }
+.aui-chat-markdown [data-footnotes] li::marker { font-variant-numeric: tabular-nums; font-weight: 650; }
+@media (max-width: 600px) {
+  .reader-heading-1 { font-size: 1.61em; }
+  .reader-heading-2 { font-size: 1.35em; }
+}
 
 .reader-frame .reader-content-inner .aui-chat-markdown > *,
 .reader-frame .reader-content-inner .reader-prose > * { margin-block: 0; }
@@ -1294,9 +1327,6 @@ html[data-theme="dark"] .border-\[\#d1d5db\] { border-color: var(--border) !impo
   [data-reader-main-section][data-reader-focus="on"] > [data-reader-scroll-root] { padding-bottom: 8rem; }
 }
 
-/* Deep headings retain the author's case and digits. Keep a readable floor. */
-.reader-heading-5 { font-size: .98em; font-weight: 650; }
-.reader-heading-6 { font-size: .95em; font-weight: 600; font-style: italic; }
 mark[data-reader-highlight] { color: inherit; background-color: color-mix(in srgb, var(--mark-color) 28%, transparent); box-decoration-break: clone; }
 mark[data-reader-highlight="red"] { --mark-color: #e85a63; }
 mark[data-reader-highlight="orange"] { --mark-color: #e48828; }

@@ -150,7 +150,8 @@ def add_session_source_stream(
     filename: str,
     source,
     *,
-    max_file_bytes: int,
+    max_file_bytes: int | None,
+    fixed_target: bool = False,
 ) -> None:
     settings = get_settings()
     extension = _extension(filename)
@@ -160,13 +161,14 @@ def add_session_source_stream(
         record.id,
         filename,
         source,
-        max_bytes=min(max_file_bytes, settings.max_import_file_size_mb * 1024 * 1024),
+        max_bytes=max_file_bytes if fixed_target else min(max_file_bytes, settings.max_import_file_size_mb * 1024 * 1024),
         chunk_size=64 * 1024,
+        **({"check_disk": True} if fixed_target else {}),
     )
     if not stored.byte_size:
         _remove_source_path(_session_root(record.id) / stored.safe_filename)
         raise AdaptiveImportError("FILE_EMPTY", f"{filename} is empty.", layer="file")
-    if record.total_bytes + stored.byte_size > settings.max_adaptive_import_total_mb * 1024 * 1024:
+    if not fixed_target and record.total_bytes + stored.byte_size > settings.max_adaptive_import_total_mb * 1024 * 1024:
         _remove_source_path(_session_root(record.id) / stored.safe_filename)
         raise AdaptiveImportError(
             "SESSION_TOO_LARGE",

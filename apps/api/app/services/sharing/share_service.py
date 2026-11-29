@@ -101,6 +101,10 @@ def create_share(
             if not hmac.compare_digest(expected, previous.share.metadata_.get("creation_digest", "")):
                 raise ShareError("Creation key was reused with different options.", HTTPStatus.CONFLICT)
             return previous
+    if payload.scope == "selected_messages":
+        # Serialize a new live selection with a structural edit of the same
+        # conversation before validating which of its messages still exist.
+        db.query(Conversation.id).filter(Conversation.id == conversation_id).with_for_update(read=True).one()
     _validate_share_payload(db, conversation, payload)
     token = secrets.token_urlsafe(32)
     share_url = f"{get_settings().public_web_base_url.rstrip('/')}/share/{token}"

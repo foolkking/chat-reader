@@ -76,11 +76,13 @@ function FileStage({target,epoch}:{target:string;epoch:number}){
       router.replace(`/append-imports/${s.id}`);
     }catch(e){
       if(!current())return;
-      const unknown=!(e instanceof ApiRequestError)||e.status>=500;
+      const unknown=!(e instanceof ApiRequestError)||(e.status>=500&&e.status!==507);
       setUnconfirmed(unknown);
       setError(unknown?tr("上传结果未确认；保留了文件，重试会先核对原请求。","Upload not confirmed. Your files are retained; retry checks the original request first."):
-        e instanceof ApiRequestError&&e.status===413?tr("文件超过此实例的上传限制。","Files exceed this instance’s upload limit."):
-        tr("未能受理文件。请检查权限、文件格式和大小。","Files were not accepted. Check permission, size and format."));
+        e instanceof ApiRequestError&&e.status===507?tr("Reader 暂存空间不足。文件已保留，腾出空间后可重试。","Reader needs more storage. Your files are retained for retry."):
+        e instanceof ApiRequestError&&e.status===429?tr("Reader 正在接收其他文件，请稍后重试。","Reader is receiving another upload. Try again shortly."):
+        e instanceof ApiRequestError&&e.status===413?tr("文件超过管理员设置的上传额度。","The file exceeds the upload allowance set by your administrator."):
+        tr("未能受理文件。请检查导入权限和文件格式。","Files were not accepted. Check import permissions and file format."));
     }finally{if(flight.current===ctrl){flight.current=null;if(current())setSending(false);}}
   };
   return <Sheet title={tr("追加导入内容","Append imported messages")} back={`/conversations/${target}`} backText={tr("返回对话","Back to conversation")}>

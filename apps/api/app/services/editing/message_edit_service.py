@@ -385,6 +385,15 @@ def merge_messages(
         raise MessageEditError("Messages must be adjacent to merge.")
 
     ordered_messages = [active_messages[index] for index in sorted_positions]
+    result = _merge_ordered_group(db, ordered_messages, separator, edit_reason or "merge messages")
+    _renumber_conversation(db, conversation_id)
+    _refresh_conversation_stats(db, conversation_id)
+    rebuild_search_and_toc_for_conversation(db, conversation_id)
+    db.flush()
+    return result
+
+
+def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=False):
     survivor = ordered_messages[0]
     versions = [_get_current_version(db, message) for message in ordered_messages]
     try:
@@ -399,16 +408,14 @@ def merge_messages(
             HTTPStatus.UNPROCESSABLE_ENTITY,
             code="attachment_integrity_invalid",
         ) from exc
-    reason = edit_reason or "merge messages"
-    merged_text = separator.join(version.display_text for version in versions if version.display_text.strip())
-    attachment_declarations = [
-        link
-        for version in versions
-        for link in db.query(MessageVersionAttachment)
-        .filter(MessageVersionAttachment.message_version_id == version.id)
-        .order_by(MessageVersionAttachment.display_order.asc(), MessageVersionAttachment.occurrence_key.asc())
-        .all()
-    ]
+    merged_text = separator.join(version.display_text for version in versions if organize or version.display_text.strip())
+    # ORM iteration by message/version used to issue one round trip per member.
+    links_by_version = {}
+    for link in db.query(MessageVersionAttachment).filter(
+        MessageVersionAttachment.message_version_id.in_([version.id for version in versions])
+    ).order_by(MessageVersionAttachment.display_order, MessageVersionAttachment.occurrence_key):
+        links_by_version.setdefault(link.message_version_id, []).append(link)
+    attachment_declarations = [link for version in versions for link in links_by_version.get(version.id, ())]
     merged_version = _create_version(
         db=db,
         message=survivor,
@@ -419,6 +426,7 @@ def merge_messages(
         based_on_version_id=versions[0].id,
         attachment_occurrences=attachment_declarations or None,
         retained_missing_counts=Counter(link.attachment_id for link in attachment_declarations),
+        relocate_existing=not organize,
     )
 
     deleted_at = utc_now()
@@ -430,8 +438,9 @@ def merge_messages(
         absorbed.delete_reason = f"merged into {survivor.id}"
         absorbed_ids.append(absorbed.id)
 
-    _renumber_conversation(db, conversation_id)
-    _refresh_conversation_stats(db, conversation_id)
+    if organize:
+        from app.services.editing.organize_conversation import move_group_references
+        move_group_references(db, ordered_messages, versions, merged_version)
     _write_event(
         db=db,
         message=survivor,
@@ -446,7 +455,6 @@ def merge_messages(
             "edit_reason": reason,
         },
     )
-    rebuild_search_and_toc_for_conversation(db, conversation_id)
     db.flush()
     return MessageMergeResult(
         survivor_message=survivor,
@@ -990,6 +998,7 @@ def _create_version(
     timings: dict[str, float] | None = None,
     attachment_occurrences=None,
     retained_missing_counts: dict[uuid.UUID, int] | None = None,
+    relocate_existing: bool = True,
 ) -> MessageVersion:
     import time
     _lock_unchanged_message(db, message)
@@ -1050,12 +1059,10 @@ def _create_version(
     if timings is not None:
         timings["occurrence_insert_ms"] = round((time.perf_counter() - occurrence_started) * 1000, 3)
 
-    relocate_annotations_for_new_version(
-        db,
-        message=message,
-        version=version,
-        block_texts=[block.plain_text for block in block_drafts],
-    )
+    if relocate_existing:
+        relocate_annotations_for_new_version(
+            db, message=message, version=version, block_texts=[block.plain_text for block in block_drafts],
+        )
     message.current_version_id = version.id
     message.content_hash = new_hash
     message.block_count = len(block_drafts)
