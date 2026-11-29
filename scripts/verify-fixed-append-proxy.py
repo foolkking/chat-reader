@@ -71,13 +71,16 @@ def main():
 worker_processes 1; pid %(root)s/pid; error_log %(root)s/error.log;
 events { worker_connections 32; }
 http { access_log off; client_body_temp_path %(root)s/body;
+fastcgi_temp_path %(root)s/fastcgi; uwsgi_temp_path %(root)s/uwsgi; scgi_temp_path %(root)s/scgi;
 proxy_temp_path %(root)s/proxy; server { listen 127.0.0.1:%(port)s;
 client_max_body_size 1m;
 %(route)s
 location / { return 418; } } }
 """ % {"root": root, "port": port, "route": route})
             args = [nginx, "-p", directory, "-c", str(conf)]
-            subprocess.run(args + ["-t"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            checked = subprocess.run(args + ["-t"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if checked.returncode:
+                raise RuntimeError(checked.stderr.decode(errors="replace"))
             proc = subprocess.Popen(args + ["-g", "daemon off;"])
             try:
                 for _ in range(100):

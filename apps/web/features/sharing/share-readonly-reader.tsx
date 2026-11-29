@@ -879,7 +879,9 @@ export function ShareReadonlyReader({ token }: { token: string }) {
           <button type="button" onClick={() => void locateTocOriginMessage()} disabled={tocReturnBusy} className="min-h-10 rounded-md border border-ui bg-surface px-2 py-1 text-xs font-medium text-primary hover:bg-subtle">{zh ? "定位原消息" : "Locate message"}</button>
         </div> : null}
       </header>
-      {findOpen ? <aside className={navigationViewport === "mobile" ? "sticky top-16 z-10 border-b border-ui" : "fixed bottom-0 right-0 top-16 z-30 flex w-[min(28rem,45vw)] border-l border-ui bg-raised shadow-xl"}>
+      {/* Searching is not navigation. Keep even the compact panel out of
+          document flow as the IME and result count change its height. */}
+      {findOpen ? <aside className={navigationViewport === "mobile" ? "fixed inset-x-0 top-16 z-30 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-b border-ui bg-raised" : "fixed bottom-0 right-0 top-16 z-30 flex w-[min(28rem,45vw)] border-l border-ui bg-raised shadow-xl"}>
         <ConversationSearchPanel compact={navigationViewport === "mobile"} bodyOnly showHeader={navigationViewport !== "mobile"}
           conversationId={payload.conversation.id} sourceKey={`shared:${findCacheKey.id}`} dataSource={findSource}
           initialState={findState} onStateChange={setFindState}

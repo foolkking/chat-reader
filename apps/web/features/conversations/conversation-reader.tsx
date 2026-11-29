@@ -2818,7 +2818,7 @@ export function ConversationReader({
 
   function applyConversationRevision(revision: number) {
     queryClient.setQueryData<ConversationDetail>(["conversation", dataSource.mode, conversationId], (current) => (
-      current ? { ...current, offline_revision: revision } : current
+      current ? { ...current, offline_revision: Math.max(current.offline_revision, revision) } : current
     ));
   }
 
@@ -2845,11 +2845,13 @@ export function ConversationReader({
         confirmLabel: zh ? "整理对话" : "Organize",
       }))) return;
       const result = await organizeConversation(conversationId, plan.edition);
+      applyConversationRevision(result.conversation_revision);
       const replacements = result.replacements;
       setSelectedMessageIds(current => new Set([...current].map(id => replacements[id] ?? id)));
       await reloadReaderWindowPreservingPosition({
         removedMessageIds: Object.keys(replacements),
-        changedMessageIds: [...new Set(Object.values(replacements))],
+        ...(result.survivor_message_id ? { changedMessageIds: [result.survivor_message_id] }
+          : { changedMessageIds: [...new Set(Object.values(replacements))] }),
         preferredAnchorMessageId: activeMessageId ? replacements[activeMessageId] ?? activeMessageId : undefined,
       });
       invalidateReaderSearch(queryClient, { conversationId, mode: dataSource.mode });

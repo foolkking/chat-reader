@@ -13,7 +13,7 @@ import { ProjectSettingsDialog } from "./project-settings-dialog";
 import { authenticationGeneration } from "../../lib/offline-access";
 
 type ProjectArchiveState = {
-  project: Pick<ProjectRead, "id" | "name">;
+  project: ProjectRead;
   phase: "confirming" | "archiving" | "unconfirmed" | "checking" | "archived" | "active" | "unavailable" | "changed";
   checkFailed?: boolean;
   accessDenied?: boolean;
@@ -43,6 +43,7 @@ export function useProjectArchive({ projects, unavailable, onChanged }: {
   const mounted = useRef(true);
   const generation = useRef(0);
   const focusOrigin = useRef<Element | null>(null);
+  const owner = useRef(authenticationGeneration());
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; generation.current += 1; };
@@ -81,6 +82,7 @@ export function useProjectArchive({ projects, unavailable, onChanged }: {
       || (previous?.phase === "archived" && previous.project.id === candidate.id)) return;
     const target = activeProject(candidate.id);
     if (!target) return;
+    owner.current = authenticationGeneration();
     const epoch = generation.current;
     focusOrigin.current = document.activeElement;
     updateState({ project: target, phase: "confirming" });
@@ -144,7 +146,9 @@ export function useProjectArchive({ projects, unavailable, onChanged }: {
     focusOrigin.current = null;
   }
 
-  return { state, request, check, dismiss, focusOrigin, unavailable,
+  return { state: owner.current === authenticationGeneration() ? state : null, request, check, dismiss, focusOrigin, unavailable,
+    missingWhileChecking: !!state && !unavailable && !state.accessDenied && owner.current === authenticationGeneration()
+      && ["checking", "unconfirmed"].includes(state.phase) && !projects.some(row => row.id === state.project.id),
     busy: state !== null && ["confirming", "archiving", "checking"].includes(state.phase),
     blocked: unavailable || archiveNeedsAttention(state) };
 }
@@ -177,7 +181,9 @@ export function ProjectArchiveFeedback({ archive }: { archive: ProjectArchiveCon
     : state.checkFailed ? (zh ? "归档结果核对失败，请再次核对后再重试归档。" : "Could not check the archive result. Check again before retrying archive.")
     : (zh ? "暂时无法确认归档结果，请先核对再重试。" : "Archive could not be confirmed. Check the result before retrying.");
   return <div ref={noticeRef} tabIndex={-1} role="status" data-testid="project-archive-feedback" className="mt-4 rounded-lg border border-ui bg-surface px-3 py-2 text-sm text-secondary outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]">
-    {!state.accessDenied && state.phase !== "unavailable" && state.phase !== "changed" ? <p className="break-words font-medium text-primary">{state.project.name}</p> : null}
+    {!state.accessDenied && state.phase !== "unavailable" && state.phase !== "changed" ? <div className="group flex items-center justify-between gap-2"><p className="break-words font-medium text-primary">{state.project.name}</p>
+      {archive.missingWhileChecking ? <ProjectActionMenu project={state.project} archive={archive} recoveryOnly onChanged={archive.check} /> : null}
+    </div> : null}
     <p>{message}</p>
     <div className="mt-2 flex flex-wrap gap-2">
       {state.phase === "unconfirmed" || state.phase === "checking" ? <button type="button" disabled={archive.busy} onClick={() => void archive.check()} className="btn-secondary min-h-11 px-3 disabled:opacity-60">{state.phase === "checking" ? (zh ? "正在核对…" : "Checking…") : (zh ? "核对归档结果" : "Check archive result")}</button> : null}
@@ -187,7 +193,7 @@ export function ProjectArchiveFeedback({ archive }: { archive: ProjectArchiveCon
   </div>;
 }
 
-export function ProjectActionMenu({ project, onChanged, archive }: { project: ProjectRead; onChanged: () => Promise<void>; archive: ProjectArchiveController }) {
+export function ProjectActionMenu({ project, onChanged, archive, recoveryOnly = false }: { project: ProjectRead; onChanged: () => Promise<void>; archive: ProjectArchiveController; recoveryOnly?: boolean }) {
   const orderingClient = useQueryClient();
   const preferences = usePreferences();
   const [orderError, setOrderError] = useState(false);
@@ -245,10 +251,12 @@ export function ProjectActionMenu({ project, onChanged, archive }: { project: Pr
         event.preventDefault(); items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
       } else if (event.key === "Tab") { close(); }
     }}>
+      {recoveryOnly ? <button type="button" role="menuitem" disabled={archive.busy} onClick={()=>{close(); void archive.check();}} className="flex min-h-11 w-full items-center px-3 text-sm hover:bg-subtle">{zh ? "核对归档结果" : "Check archive result"}</button> : <>
       <button role="menuitem" type="button" disabled={archive.busy} className="flex min-h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm hover:bg-subtle" onClick={() => { setOpen(false); setSettingsOpen(true); }}><Settings className="h-4 w-4" />{zh ? "项目设置" : "Project settings"}</button>
       <Link role="menuitem" href={`/projects/${project.id}/export`} onClick={()=>setOpen(false)} className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-subtle focus-visible:ring-2 focus-visible:ring-[var(--focus)]"><Download className="h-4 w-4" aria-hidden="true"/>{zh?"导出项目对话…":"Export project conversations…"}</Link>
       {preferences.projectSortMode === "custom" ? [-1, 1].map(delta => <button key={delta} role="menuitem" type="button" disabled={moving || !project.order_version || !orderedProjects[orderIndex + delta]} className="flex min-h-11 w-full items-center px-3 text-left text-sm hover:bg-subtle disabled:opacity-50" onClick={() => void move(delta)}>{delta < 0 ? (zh ? "项目上移" : "Move project up") : (zh ? "项目下移" : "Move project down")}</button>) : null}
       {orderError ? <p role="alert" className="px-3 text-xs text-[var(--danger)]">{zh ? "顺序保存未确认，请刷新后核对。" : "Order unconfirmed. Refresh to check."}</p> : null}
+      </>}
       <button role="menuitem" type="button" disabled={archive.blocked} className="flex min-h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-50" onClick={() => { close(); void archive.request(project); }}><Archive className="h-4 w-4" />{archive.state?.phase === "archiving" && archive.state.project.id === project.id ? (zh ? "正在归档…" : "Archiving…") : (zh ? "归档项目" : "Archive project")}</button>
     </div>, document.body) : null}
     <ProjectSettingsDialog project={project} open={settingsOpen} onClose={() => setSettingsOpen(false)} onChanged={onChanged} />

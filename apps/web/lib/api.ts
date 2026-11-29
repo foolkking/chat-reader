@@ -739,7 +739,7 @@ export function previewOrganization(conversationId: string) {
 }
 
 export function organizeConversation(conversationId: string, edition: string) {
-  return fetchJson<OrganizePreview & { replacements: Record<string, string> }>(
+  return fetchJson<OrganizePreview & { replacements: Record<string, string>; conversation_revision: number; survivor_message_id: string | null }>(
     `/api/conversations/${conversationId}/organize`, jsonRequest("POST", { edition }),
   );
 }

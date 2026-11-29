@@ -104,8 +104,11 @@ def test_organize_multiple_runs_preserves_exact_bookmark_position_and_version_hi
     url = f"/api/conversations/{cid}/organize"
     plan = c.get(url).json()
     assert (plan["groups"], plan["absorbed"]) == (2, 3)
+    initial_revision = c.get(f"/api/conversations/{cid}").json()["offline_revision"]
     first = c.post(url, json={"edition": plan["edition"]})
     assert first.status_code == 200, first.text
+    assert first.json()["conversation_revision"] == c.get(f"/api/conversations/{cid}").json()["offline_revision"] > initial_revision
+    assert first.json()["survivor_message_id"] is None
     assert first.json()["replacements"] == {str(ids[1]): str(ids[0]), str(ids[3]): str(ids[2]), str(ids[4]): str(ids[2])}
     assert c.post(url, json={"edition": plan["edition"]}).json() == first.json()
     assert c.get(url).json()["groups"] == 0
@@ -141,7 +144,9 @@ def test_organize_rejects_changed_plan_and_preserves_partial_live_share(paired, 
     assert c.post(url, json={"edition": old["edition"]}).status_code == 409
     plan = c.get(url).json()
     assert (plan["groups"], plan["absorbed"], plan["protected_boundaries"]) == (1, 1, 1)
-    assert c.post(url, json={"edition": plan["edition"]}).json()["replacements"] == {str(ids[2]): str(ids[1])}
+    receipt = c.post(url, json={"edition": plan["edition"]}).json()
+    assert receipt["replacements"] == {str(ids[2]): str(ids[1])} and receipt["survivor_message_id"] == str(ids[1])
+    assert receipt["conversation_revision"] == c.get(f"/api/conversations/{cid}").json()["offline_revision"]
     with auth_middleware.SessionLocal() as db:
         assert db.get(Share, together_id).selected_message_ids == [str(ids[1]), str(ids[3])]
         assert db.get(MessageVersion, db.get(Message, ids[0]).current_version_id).display_text == "Paragraph 0\n\nRepeated text."
