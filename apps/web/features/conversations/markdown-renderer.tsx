@@ -1391,8 +1391,9 @@ function hashCode(value: string): string {
 function MermaidDiagram({ code }: SyntaxHighlighterProps) {
   const { resolvedLocale, resolvedTheme } = usePreferences();
   const descriptionId = useId();
+  const [expandedSource, setExpandedSource] = useState<string | null>(null);
   const [rendered, setRendered] = useState<{
-    code: string; theme: string; uri?: string; title?: string; description?: string; failed?: boolean;
+    code: string; theme: string; uri?: string; width?: number; height?: number; title?: string; description?: string; failed?: boolean;
   } | null>(null);
   // Never label the previous diagram with a new source while async work runs.
   const current = rendered?.code === code && rendered.theme === resolvedTheme ? rendered : null;
@@ -1420,9 +1421,12 @@ function MermaidDiagram({ code }: SyntaxHighlighterProps) {
         const { svg } = await mermaid.render(id, code);
         if (!cancelled) {
           const document = new DOMParser().parseFromString(svg, "image/svg+xml");
+          const box = (document.documentElement as unknown as SVGSVGElement).viewBox?.baseVal;
           setRendered({
             code, theme: resolvedTheme,
             uri: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+            width: box && box.width > 0 ? Math.ceil(box.width) : undefined,
+            height: box && box.height > 0 ? Math.ceil(box.height) : undefined,
             // These are supplied by Mermaid (e.g. accTitle/accDescr), not an
             // inferred description or user HTML inserted into the page.
             title: document.querySelector("title")?.textContent?.trim() || undefined,
@@ -1441,17 +1445,28 @@ function MermaidDiagram({ code }: SyntaxHighlighterProps) {
     };
   }, [code, resolvedTheme]);
 
+  const expanded = Boolean(current?.uri && expandedSource === code);
   return <div className={`overflow-x-auto rounded-b-md border border-t-0 border-ui bg-surface p-4 ${current?.failed ? "reader-mermaid-error" : ""}`} data-testid="mermaid-diagram">
-    {current?.uri ? <>
-      <img src={current.uri} alt={current.title ?? (zh ? "Mermaid 图表；可展开下方源码" : "Mermaid diagram; source available below")} aria-describedby={current.description ? descriptionId : undefined} className="mx-auto max-w-full" />
-      {current.description ? <p id={descriptionId} className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-secondary">{current.description}</p> : null}
-    </> : <p className={`text-xs ${current?.failed ? "text-[var(--callout-warning-text)]" : "text-secondary"}`} role="status">{current?.failed
-      ? (zh ? "图表暂时无法渲染，已保留源码。" : "The diagram could not be rendered; the source is preserved.")
-      : (zh ? "正在渲染 Mermaid 图表…" : "Rendering Mermaid diagram…")}</p>}
-    <details className="mt-2 text-xs text-secondary" open={current?.failed || undefined}>
-      <summary className="min-h-11 cursor-pointer content-center font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]">{zh ? "图表源码" : "Diagram source"}</summary>
-      <pre tabIndex={0} role="region" aria-label={zh ? "Mermaid 图表源码" : "Mermaid diagram source"} className="max-h-96 max-w-full overflow-auto rounded border border-ui bg-subtle p-3 text-xs leading-5 text-primary"><code>{code}</code></pre>
-    </details>
+    <div className="reader-diagram-preview" data-expanded={expanded || undefined}>
+      {current?.uri ? <>
+        <img src={current.uri} width={current.width} height={current.height}
+          alt={current.title ?? (zh ? "Mermaid 图表；可展开下方源码" : "Mermaid diagram; source available below")}
+          aria-describedby={current.description ? descriptionId : undefined} />
+        {current.description ? <p id={descriptionId} className="whitespace-pre-wrap break-words text-xs leading-5 text-secondary">{current.description}</p> : null}
+      </> : <p className={`text-xs ${current?.failed ? "text-[var(--callout-warning-text)]" : "text-secondary"}`} role="status">{current?.failed
+        ? (zh ? "图表暂时无法渲染，已保留源码。" : "The diagram could not be rendered; the source is preserved.")
+        : (zh ? "正在渲染 Mermaid 图表…" : "Rendering Mermaid diagram…")}</p>}
+    </div>
+    <div className="relative mt-2">
+      {current?.uri ? <button type="button" aria-expanded={expanded} onClick={() => setExpandedSource(expanded ? null : code)}
+        className="absolute right-0 top-0 min-h-11 rounded px-2 text-xs text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]">
+        {expanded ? (zh ? "收起图表" : "Collapse diagram") : (zh ? "查看原尺寸" : "View full size")}
+      </button> : null}
+      <details className="text-xs text-secondary" open={current?.failed || undefined}>
+        <summary className="min-h-11 w-fit max-w-[60%] cursor-pointer content-center font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]">{zh ? "图表源码" : "Diagram source"}</summary>
+        <pre tabIndex={0} role="region" aria-label={zh ? "Mermaid 图表源码" : "Mermaid diagram source"} className="max-h-96 max-w-full overflow-auto rounded border border-ui bg-subtle p-3 text-xs leading-5 text-primary"><code>{code}</code></pre>
+      </details>
+    </div>
   </div>;
 }
 

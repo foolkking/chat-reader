@@ -273,6 +273,60 @@ test.afterEach(async ({ page }, info) => {
   await writeFile(info.outputPath("failure-image-states.json"), JSON.stringify(images));
 });
 
+test("late diagram layout in a narrow comparison preserves the following visible paragraph", async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  let waiting = false;
+  await page.route("**/_next/static/chunks/*.js", async route => {
+    const response = await route.fetch(), body = await response.body();
+    // The Mermaid entry contains its public API and diagram detector; the Reader
+    // chunk also references Mermaid, and must arrive normally to mount the text.
+    if (body.includes("mermaidAPI") && body.includes("flowchart-elk")) {
+      waiting = true;
+      await paused;
+    }
+    await route.fulfill({ response, body });
+  });
+  try {
+    await page.goto(`/compare?left=${normal.id}&right=${other.id}`, { waitUntil: "domcontentloaded" });
+    const article = page.locator(`#message-${normal.messageId}:visible`);
+    const anchor = article.locator('[data-block-type="paragraph"]').filter({ hasText: /^Reading stability anchor\./ }).first();
+    const diagram = article.getByTestId("mermaid-diagram").first();
+    await expect(diagram.getByRole("status")).toBeVisible();
+    await expect.poll(() => waiting).toBe(true);
+    await anchor.scrollIntoViewIfNeeded();
+    await frames(page, 4);
+    await startProbe(anchor);
+    const measure = () => anchor.evaluate(n => {
+      const root = n.closest<HTMLElement>('[data-reader-scroll-root="true"]')!;
+      const chart = n.closest("article")!.querySelector('[data-testid="mermaid-diagram"]')!;
+      const t = root.getBoundingClientRect().top;
+      return { rootTop: t, scroll: root.scrollTop, chartTop: chart.getBoundingClientRect().top - t, chartHeight: chart.getBoundingClientRect().height };
+    });
+    const before = await measure();
+    release();
+    await expect.poll(() => diagram.locator("img").evaluateAll(nodes =>
+      nodes.some(node => (node as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await frames(page, 18);
+    await writeFile(info.outputPath("late-diagram-layout.json"), JSON.stringify({ before, after: await measure() }));
+    const stopped = await endProbe(page, info, "diagram");
+    const first = stopped.frames[0].top;
+    expect(Math.max(...stopped.frames.map(frame => Math.abs(frame.top - first)))).toBeLessThanOrEqual(2);
+    const fullSize = diagram.getByRole("button", { name: "View full size" });
+    await fullSize.focus();
+    await page.keyboard.press("Enter");
+    const collapse = diagram.getByRole("button", { name: "Collapse diagram" });
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await expect(diagram.locator("img")).toHaveAttribute("width", /^[1-9]\d*$/);
+    await page.keyboard.press("Space");
+    await expect(fullSize).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
 for (const width of [375, 1440]) for (const long of [false, true]) for (const surface of ["reader", "share", "offline", "compare"] as const) {
   test(`${width}px ${long ? "virtual" : "normal"} ${surface}: stable frames, reading motion and Viewer return`, async ({ page, context }, info) => {
     test.setTimeout(180_000);

@@ -417,6 +417,23 @@ html[data-theme="dark"] .border-\[\#d1d5db\] { border-color: var(--border) !impo
 .reader-frame .reader-content-inner .reader-thinking-content { margin-block-start: var(--reader-block-gap); }
 .reader-frame .reader-content-inner .reader-mermaid-error > * + * { margin-block-start: var(--reader-block-gap); }
 
+/* The preview occupies its reading space before Mermaid or the SVG arrives. */
+.reader-diagram-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  inline-size: 100%;
+  aspect-ratio: 3 / 1;
+  min-block-size: 5.5rem;
+  max-block-size: clamp(7rem, 22svh, 14rem);
+  overflow: auto;
+}
+.reader-diagram-preview > img { flex: 1 1 0; min-block-size: 0; inline-size: 100%; object-fit: scale-down; }
+.reader-diagram-preview > p { margin: 0; max-block-size: 45%; overflow: auto; }
+.reader-diagram-preview[data-expanded] { display: block; aspect-ratio: auto; min-block-size: 0; max-block-size: none; }
+.reader-diagram-preview[data-expanded] > img { display: block; inline-size: auto; max-inline-size: none; block-size: auto; margin-inline: auto; }
+.reader-diagram-preview[data-expanded] > p { max-block-size: none; }
+
 .reader-block-flow,
 .reader-block-slot { min-width: 0; max-width: 100%; }
 
