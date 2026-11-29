@@ -15,8 +15,9 @@ corepack pnpm --filter web exec playwright install --with-deps chromium
 # No outer socket/volumes mounted and no TCP listener for either Docker API.
 limits=()
 if [[ ${3:-} == program ]]; then limits=(--cpus 2 --memory 1900m --memory-swap 1900m); fi
-docker run -d --privileged --name "$lab" "${limits[@]}" --label "cr.rehearsal=${GITHUB_RUN_ID}" -p 127.0.0.1:32481:443 \
-  public.ecr.aws/docker/library/docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce \
+lab_image=$(bash scripts/ci/pull-rehearsal-engine.sh)
+docker run -d --pull=never --platform linux/amd64 --privileged --name "$lab" "${limits[@]}" --label "cr.rehearsal=${GITHUB_RUN_ID}" -p 127.0.0.1:32481:443 \
+  "$lab_image" \
   dockerd -H unix:///var/run/docker.sock >/dev/null
 trap 'if [[ "$(docker inspect -f "{{index .Config.Labels \"cr.rehearsal\"}}" "$lab")" == "$GITHUB_RUN_ID" ]]; then docker stop "$lab" >/dev/null; fi' EXIT
 for _ in $(seq 1 60); do docker exec "$lab" docker info >/dev/null 2>&1 && break; sleep 1; done
