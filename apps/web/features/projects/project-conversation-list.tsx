@@ -52,7 +52,8 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
   const router = useRouter();
   const { openImportDialog } = useImportDialog();
   const { resolvedLocale, projectSortMode = "custom", projectSortDirection = "asc" } = usePreferences();
-  const { conversationSortMode, conversationSortDirection, place: placeInOrder, orderVersion, setSort, ready = true } = useScopedSort(`project:${projectId}`);
+  const sorting = useScopedSort(`project:${projectId}`);
+  const { place: placeInOrder, orderVersion, setSort, ready = true } = sorting;
   const batchCheck = useBatchResultCheck(resolvedLocale === "zh-CN", "project:" + projectId);
   const deletion = useConversationDeletion();
   const deleteFlight = useRef(false);
@@ -62,6 +63,16 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
   if (viewRef.current.projectId !== projectId) viewRef.current = { projectId };
   const currentView = viewRef.current;
   const viewGeneration = authenticationGeneration();
+  type PressOrder = { projectId: string; generation: number; mode: typeof sorting.conversationSortMode; direction: typeof sorting.conversationSortDirection };
+  const [pressedOrder, setPressedOrder] = useState<PressOrder | null>(null);
+  const samePress = pressedOrder?.projectId === projectId && pressedOrder.generation === viewGeneration ? pressedOrder : null;
+  const conversationSortMode = samePress?.mode ?? sorting.conversationSortMode;
+  const conversationSortDirection = samePress?.direction ?? sorting.conversationSortDirection;
+  function holdSelectionOrder() {
+    const order = { projectId, generation: viewGeneration, mode: conversationSortMode, direction: conversationSortDirection };
+    setPressedOrder(order);
+    return () => setPressedOrder(current => current === order ? null : current);
+  }
   function isCurrentView() {
     return mounted.current && viewRef.current === currentView && viewGeneration === authenticationGeneration();
   }
@@ -395,6 +406,7 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
 
             {batchExport.feedback}
             {selectionMode && !projectUnavailable ? <SelectionToolbar
+              key={`selection:${projectId}:${viewGeneration}`}
               selectedCount={selectedConversationIds.size}
               selectedInView={selectedMergeConversations.length}
               primaryAction={<ExportSelected zh={zh} count={selectedConversationIds.size} busy={batchExport.busy}
@@ -405,6 +417,7 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
               busy={bulkBusy !== null}
               locale={resolvedLocale}
               onSelectAll={linearSelection.selectAll}
+              holdSelectionOrder={holdSelectionOrder}
               onInvert={linearSelection.invert}
               onClear={clearSelection}
               onDone={exitSelectionMode}

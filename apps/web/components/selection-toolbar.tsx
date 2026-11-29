@@ -43,6 +43,7 @@ export function SelectionToolbar({
   context = "conversation",
   locale,
   onSelectAll,
+  holdSelectionOrder,
   onInvert,
   onClear,
   onDone,
@@ -58,6 +59,8 @@ export function SelectionToolbar({
   context?: "conversation" | "project";
   locale: "zh-CN" | "en-US";
   onSelectAll: () => void;
+  /** Hold only the live query's order across a native activation, not its data or authorization. */
+  holdSelectionOrder?: () => () => void;
   onInvert: () => void;
   onClear: () => void;
   onDone: () => void;
@@ -67,6 +70,31 @@ export function SelectionToolbar({
   const allSelected = totalCount > 0 && (selectedInView ?? selectedCount) === totalCount;
   const buttonClass = "selection-toolbar-button inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-secondary transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40";
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const press = useRef<null | { end: () => void; afterClick: () => void }>(null);
+  function beginOrderHold(pointerId?: number) {
+    if (!holdSelectionOrder || busy) return;
+    press.current?.end();
+    const release = holdSelectionOrder(), listeners = new AbortController();
+    let frame = 0;
+    const end = () => {
+      if (press.current?.end !== end) return;
+      press.current = null;
+      listeners.abort();
+      cancelAnimationFrame(frame);
+      release();
+    };
+    const afterClick = () => { if (!frame) frame = requestAnimationFrame(end); };
+    press.current = { end, afterClick };
+    const opts = { capture: true, signal: listeners.signal };
+    if (pointerId !== undefined) {
+      window.addEventListener("pointerup", e => { if (e.pointerId === pointerId) afterClick(); }, opts);
+      window.addEventListener("pointercancel", e => { if (e.pointerId === pointerId) end(); }, opts);
+    } else window.addEventListener("keyup", afterClick, opts);
+    // The focused Manage button blurs when Select all receives pointer focus.
+    // Capturing that descendant blur cancels the press before mouseup.
+    window.addEventListener("blur", end, { signal: listeners.signal });
+  }
+  useEffect(() => () => press.current?.end(), []);
 
   useEffect(() => {
     if (window.innerWidth >= 768) return;
@@ -103,7 +131,11 @@ export function SelectionToolbar({
       </div>
       <div className="selection-toolbar-actions relative flex min-w-0 max-w-full flex-1 basis-[44rem] items-center gap-1.5 overflow-x-auto pb-0.5">
         <div className="selection-toolbar-group flex shrink-0 items-center gap-1 rounded-lg border border-ui bg-surface p-0.5">
-          <button type="button" disabled={busy || allSelected || totalCount === 0} onClick={onSelectAll} className={buttonClass} title={zh ? "选择当前列表中的全部项目" : "Select every item in this list"}>
+          <button type="button" disabled={busy || allSelected || totalCount === 0}
+            onPointerDown={e => { if (e.isPrimary && e.button === 0) beginOrderHold(e.pointerId); }}
+            onKeyDown={e => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) beginOrderHold(); }}
+            onBlur={() => press.current?.end()}
+            onClick={() => { onSelectAll(); press.current?.afterClick(); }} className={buttonClass} title={zh ? "选择当前列表中的全部项目" : "Select every item in this list"}>
             <CheckSquare2 className="h-4 w-4" /> {loadedOnly ? (zh ? "全选已加载" : "Select loaded") : (zh ? "全选" : "Select all")}
           </button>
           <button type="button" disabled={busy || totalCount === 0} onClick={onInvert} className={buttonClass} title={zh ? "反转当前列表中的选择" : "Invert the current selection"}>

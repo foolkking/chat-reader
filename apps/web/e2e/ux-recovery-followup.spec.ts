@@ -1862,6 +1862,68 @@ for (const [projectView, width, zh] of [[false, 1440, false], [true, 375, true]]
   }
 }
 
+test("project select-all keeps the loaded identities when a saved order arrives during a press", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  const old = await (await page.request.get("/api/preferences")).json() as UserPreferenceRead;
+  const made = await page.request.post("/api/projects", { data: { name: "Synthetic late bulk order " + Date.now() } });
+  expect(made.status()).toBe(201);
+  const project = await made.json() as ProjectRead;
+  const rows: ConversationCreateResponse[] = [];
+  let preferencesArrived!: () => void, rowsArrived!: () => void;
+  const preferencesGate = new Promise<void>(ok => { preferencesArrived = ok; });
+  const rowsGate = new Promise<void>(ok => { rowsArrived = ok; });
+  try {
+    expect((await page.request.patch("/api/preferences", { data: { theme_mode: "dark", locale_mode: "en-US",
+      navigation_sort: { ...old.navigation_sort, project_default: { mode: "created", direction: "asc" } } } })).ok()).toBe(true);
+    for (const title of ["Synthetic held first", "Synthetic held second"]) rows.push(await createConversation(page, title, project.id));
+    await page.route(url => url.pathname === "/api/preferences", async route => {
+      if (route.request().method() === "GET") await preferencesGate;
+      await route.continue();
+    });
+    const savedOrder = (url: URL) => url.pathname === `/api/projects/${project.id}/conversations`
+      && url.searchParams.get("sort") === "created" && url.searchParams.get("direction") === "asc";
+    await page.route(savedOrder, async route => { await rowsGate; await route.continue(); });
+    await page.goto(`/projects/${project.id}`);
+    await page.getByRole("button", { name: /^(批量操作|Manage conversations)$/ }).click();
+    const toolbar = page.getByTestId("selection-toolbar");
+    const selectAll = toolbar.getByRole("button", { name: /^(全选|Select all)$/ });
+    await expect(selectAll).toBeEnabled();
+    const pressEvents: unknown[] = [];
+    await page.exposeBinding("recordBulkPress", (_, event) => { pressEvents.push(event); });
+    await page.evaluate(() => {
+      for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "focusin", "focusout"]) document.addEventListener(type, event => {
+        const button = event.target instanceof Element ? event.target.closest("button") : null;
+        void (window as Window & { recordBulkPress?: (data: unknown) => void }).recordBulkPress?.({
+          type, x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY,
+          primary: (event as PointerEvent).isPrimary, btn: (event as MouseEvent).button,
+          button: button?.textContent?.trim(), disabled: button?.disabled,
+          inToolbar: Boolean(button?.closest('[data-testid="selection-toolbar"]')),
+        });
+      }, true);
+    });
+    await selectAll.hover(); await page.mouse.down();
+    const beforeBox = await selectAll.boundingBox();
+    const physical = await selectAll.elementHandle(); expect(physical).toBeTruthy();
+    preferencesArrived(); await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    const afterBox = await selectAll.boundingBox();
+    const orderState = { stillMounted: await physical!.evaluate(el => el.isConnected), disabled: await selectAll.isDisabled(),
+      checkboxes: await page.getByRole("checkbox").count(), summary: await toolbar.locator('[aria-live="polite"]').innerText() };
+    const nextOrder = page.waitForResponse(r => savedOrder(new URL(r.url())) && r.ok());
+    await page.mouse.up(); rowsArrived(); await nextOrder;
+    await info.attach("synthetic-selection-press", { body: JSON.stringify({ beforeBox, afterBox, orderState, pressEvents }), contentType: "application/json" });
+    for (const row of rows) await expect(page.getByRole("checkbox", { name: "Select " + row.conversation.title, exact: true })).toBeChecked({ timeout: 6000 });
+    await expect(toolbar).toContainText("2 of 2 selected");
+  } finally {
+    preferencesArrived(); rowsArrived();
+    await page.unrouteAll({ behavior: "wait" });
+    for (const row of rows) expect((await page.request.delete("/api/conversations/" + row.conversation.id)).ok()).toBe(true);
+    expect((await page.request.patch(`/api/projects/${project.id}`, { data: { is_archived: true } })).ok()).toBe(true);
+    expect((await page.request.delete(`/api/projects/${project.id}`)).ok()).toBe(true);
+    expect((await page.request.patch("/api/preferences", { data: { navigation_sort: old.navigation_sort, locale_mode: old.locale_mode, theme_mode: old.theme_mode } })).ok()).toBe(true);
+  }
+});
+
 for (const [width, zh] of [[375, true], [1440, false]] as const) {
   test(`${width}px: batch undo checks unknown outcomes, keeps failed reads and retries only unresolved items`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
