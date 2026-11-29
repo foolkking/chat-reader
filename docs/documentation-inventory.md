@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-11-29：补记 [v0.1.13 演练失败](evidence/batch-markdown-2026-11-29/v0.1.13-release-rehearsal.json)、[v0.1.14 的精确签名发布与生产容量拒绝](evidence/batch-markdown-2026-11-29/v0.1.14-production-admission.json)。不把分发成功或本机插件更新记为服务端上线。
+
 2026-11-29：新增[批量选择、数据库并发和 Markdown 逐模块审查](evidence/batch-markdown-2026-11-29/README.md)，同步[插件](system/BROWSER_EXTENSION.md#bounded-batch)、[导入执行](system/ADAPTIVE_IMPORT_CONTRACT.md#bounded-plugin-pair)及[富文本](system/AI_RICH_MARKDOWN_CONTRACT.md#source-fidelity)合同。证据按源文件、规范样例、真实本机浏览器和 PostgreSQL 分开；不代表生产版本。
 
 2026-11-27，`45923416147` 两次完整运行均在 API 分片 3 的同一项 2 秒领取门槛失败。独立诊断 `45927769711/1` 在同组用例记录到 2.104 秒的全堆回收（149,898 个对象）；该次观测在领取窗口外，不能作为原两次超时的直接栈证据。[分片按测试模块回收垃圾的边界](system/RELEASE_SAFETY_BASELINE.md)，原计时、断言、调度和 worker 均不变。

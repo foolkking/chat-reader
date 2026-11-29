@@ -1,0 +1,87 @@
+{
+  "observed_at": "2026-11-29T16:30:27.442393+08:00",
+  "tag": "v0.1.13",
+  "revision": "e03e3c93e2fb753a144c1c29b4c9427fb6208789",
+  "qualification": {
+    "run": 46240271439,
+    "attempt": 1,
+    "completed_utc": "2026-11-29T08:20:36Z",
+    "jobs": 19,
+    "result": "success",
+    "artifact_id": 15302630278,
+    "verified_ci_archive_sha256": "6469e03f505b06f05a4203f91a2fa65a3f734c62686077e83511d28903409740",
+    "archive_bytes": 178354481,
+    "expanded_bytes": 179268608
+  },
+  "publication": {
+    "run": 46240257512,
+    "attempt": 1,
+    "completed_utc": "2026-11-29T08:22:19Z",
+    "result": "failure",
+    "jobs": [
+      {
+        "conclusion": "success",
+        "id": 141275225230,
+        "name": "qualify",
+        "steps": []
+      },
+      {
+        "conclusion": "failure",
+        "id": 141281193229,
+        "name": "program-acceptance",
+        "steps": [
+          {
+            "completed_at": "2026-11-29T08:22:14Z",
+            "name": "Exercise signed selective cutovers on protected synthetic data",
+            "number": 4,
+            "started_at": "2026-11-29T08:21:12Z"
+          }
+        ]
+      },
+      {
+        "conclusion": "failure",
+        "id": 141281193236,
+        "name": "rehearse",
+        "steps": [
+          {
+            "completed_at": "2026-11-29T08:22:16Z",
+            "name": "Isolated host updater acceptance (ephemeral runner)",
+            "number": 5,
+            "started_at": "2026-11-29T08:21:27Z"
+          }
+        ]
+      },
+      {
+        "conclusion": "skipped",
+        "id": 141281542147,
+        "name": "publish",
+        "steps": []
+      }
+    ],
+    "common_registry_error": "Data limit exceeded",
+    "docker_exit": 125,
+    "stage": "Pull the digest-pinned Docker-in-Docker fixture. Neither isolated cutover reached its tests. The signing job was skipped."
+  },
+  "host_survey": {
+    "time": "2026-11-29T15:57:36.940295+08:00",
+    "current": "v0.1.12",
+    "backup_kib": 7736084,
+    "available_kib": 2940400,
+    "pretransfer_requirement_using_qualified_ci_bytes_kib": 8740686,
+    "maintenance_or_prepare_requested": false
+  },
+  "correction": {
+    "tag": "v0.1.14",
+    "revision": "0ffab119f8f1ac3ae83a66277200af991db96b0c",
+    "official_index_sha256": "sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce",
+    "amd64_manifest_sha256": "sha256:f649ef046008ca7f926a2571c32b0ac22e5c59eb61b959617f9acc2a4c638cf5",
+    "docker_hub_manifest_bytes_verified": true,
+    "unchanged_engine_and_application_sources": true,
+    "local_checks": {
+      "update_suite_initial": "20 passed, 1 error because gzip was missing from the Windows process PATH",
+      "update_suite_with_git_gzip": "21 passed",
+      "image_source_contracts": "50 passed",
+      "shell_syntax": "passed"
+    }
+  }
+}

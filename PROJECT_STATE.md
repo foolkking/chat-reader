@@ -1,5 +1,7 @@
 # Project State
 
+**2026-11-29 17:19:34（北京时间）：Reader v0.1.14 已签名发布，未上线。** `king` 仍运行 v0.1.12，登录、API 和 worker 心跳正常。完整维护的同盘预算 8,740,681 KiB，可用 2,931,508 KiB，传输前停止；未下载镜像到生产、停写或删除恢复点。[部署状态与复查入口](docs/deployment.md#v0114-admission)。
+
 **2026-11-29，源码候选，未部署。** 插件 0.3.7 按真实请求逐条跟踪批量选择，不把旧计划当作已发送任务；Reader 在可证明独立且资源足够时允许两个小插件包同时执行。Markdown 保留作者写的编号、日期、金额及格式，新增带返回引用的行内脚注。未改数据库版本、虚拟轮次窗口及位置恢复合同。[逐文件审查、实际 PostgreSQL 写入和浏览器对照](docs/evidence/batch-markdown-2026-11-29/README.md)。
 
 **发布复审（2026-11-26，未上线）。** 复现 v0.1.10 读取新版未完成范围追加时缺少 `indexes`；候选已分开保存两种决策，旧 worker 不会执行范围，新版可恢复原选择。`king` 20:22（北京时间）只读测得仅新备份下界就超过剩余容量；两套恢复点均保留。[容量与部署边界](docs/deployment.md) · [新旧版本合同](docs/system/BROWSER_EXTENSION.md#core-remediation-candidate)
