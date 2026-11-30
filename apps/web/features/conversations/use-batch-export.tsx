@@ -19,7 +19,9 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   const owner = getCurrentOfflineRuntimeUserId();
   const slot = `chat-reader:batch-export:${owner ?? "local"}:${surface}`;
   const epoch = authenticationGeneration();
-  const caps = useQuery({ queryKey: ["account-capabilities"], queryFn: ({ signal }) => readAccountCapabilities(signal), enabled: Boolean(selection?.length), staleTime: 0, refetchOnWindowFocus: true });
+  // The ordinary list and the whole-project page supply IDs at submit time. The
+  // optional selection tracks project drift, not whether this account has a quota.
+  const caps = useQuery({ queryKey: ["account-capabilities", owner], queryFn: ({ signal }) => readAccountCapabilities(signal), enabled: Boolean(owner), staleTime: 0, refetchOnWindowFocus: true });
   // Older Reader enforces its own default; no invented UI limit while the account policy is unknown.
   const selectionLimit = caps.data?.maximum_export_batch_count ?? 0;
   const overLimit = (n: number) => selectionLimit > 0 && n > selectionLimit;

@@ -207,7 +207,7 @@ test("raw rich wrappers retain answer text, emphasis, badge and divider semantic
 });
 test("multiply escaped rich exports restore headings, emphasis, code and ordered lists", () => {
   const html = render(escaped);
-  assert.match(html, /<h1>Synthetic heading<\/h1>/);
+  assert.match(html, /<h1 data-reader-fragment="synthetic-heading">Synthetic heading<\/h1>/);
   assert.match(html, /<strong>Synthetic focus<\/strong>/);
   assert.match(html, /<code>sample_code<\/code>/);
   assert.match(html, /<ol>/);
@@ -218,7 +218,7 @@ test("one-, two- and three-slash exported formatting is bounded to an establishe
   for (let depth = 1; depth <= 3; depth++) {
     const slash = "\\".repeat(depth);
     const source = `${slash}# Synthetic heading\n\n${slash}<box>\n${slash}<text>${slash}*${slash}*Focus${slash}*${slash}*</text>\n${slash}</box>`;
-    assert.match(render(source), /<h1>Synthetic heading<\/h1>/);
+    assert.match(render(source), /<h1 data-reader-fragment="synthetic-heading">Synthetic heading<\/h1>/);
     assert.match(render(source), /<strong>Focus<\/strong>/);
   }
 });
@@ -276,7 +276,7 @@ test("all balanced rich boxes contribute to the message escape profile", () => {
   for (const mixed of [raw + "\n\n" + escaped, escaped + "\n\n" + raw]) {
     assert.deepEqual(detect(mixed), { escapedMarkdown: true });
     const html = render(mixed);
-    assert.match(html, /<h1>Synthetic heading<\/h1>/);
+    assert.match(html, /<h1 data-reader-fragment="synthetic-heading">Synthetic heading<\/h1>/);
     assert.match(html, /<strong>Synthetic focus<\/strong>/);
     assert.match(html, /<code>sample_code<\/code>/);
     const projected = project(mixed);
@@ -385,13 +385,13 @@ test("cross-block metadata is immutable and preserves IDs, indices, code, assets
   assert.deepEqual(projected.map(b => [b.id, b.block_index]), blocks.map(b => [b.id, b.block_index]));
   assert.equal(projected[2], blocks[2]);
   assert.equal(projected[3], blocks[3]);
-  assert.match(render(projected[0].plain_text, projected[0].data.chatGptRichTextProfile), /<h1>Heading<\/h1>/);
+  assert.match(render(projected[0].plain_text, projected[0].data.chatGptRichTextProfile), /<h1 data-reader-fragment="heading">Heading<\/h1>/);
   assert.equal(compatibility.withChatGptRichTextProfile(blocks, null), blocks);
 });
 test("each block independently recovers inherited profile formatting and orphaned known wrapper fragments", () => {
   const profile = detect(escaped);
   for (const [source, pattern] of [
-    [String.raw`\# Separate heading`, /<h1>Separate heading<\/h1>/],
+    [String.raw`\# Separate heading`, /<h1 data-reader-fragment="separate-heading">Separate heading<\/h1>/],
     [String.raw`\\\*\\\*Separate emphasis\\\*\\\*`, /<strong>Separate emphasis<\/strong>/],
     [String.raw`\\\<text>Separate paragraph\\\</text>`, /Separate paragraph/],
     [String.raw`\\\</box>`, /^$/],
@@ -463,7 +463,20 @@ const thinkingSummary = (await load("../../apps/web/features/conversations/think
 // Keep the same React context on both sides of the SSR fixture. Browser
 // geometry and decoding are exercised by the separate Reader media gate.
 const imagePresentation = { VirtualImageLaneWidth: React.createContext(null), useImageSource: () => ({ onDecoded: () => {} }) };
+const noteContext = compileComponent("../../apps/web/features/conversations/note-context.ts", {});
+const fragment = compileComponent("../../apps/web/features/conversations/markdown-fragment.ts", {
+  "../rich-markdown/fragment-key": compileComponent("../../apps/web/features/rich-markdown/fragment-key.ts", {}),
+  "./block-virtualization": { acquireReaderBlockLease: () => assert.fail("no mounted blocks during SSR") },
+  "./reader-navigation": { navigateMountedTarget: () => assert.fail("no viewport during SSR") },
+});
+const diagramReader = compileComponent("../../apps/web/features/conversations/mermaid-reader.tsx", {
+  "../../components/preferences-provider": { usePreferences: () => ({ resolvedLocale: "en-US", resolvedTheme: "light" }) },
+  "./mermaid-layout": { requestDiagram: () => assert.fail("no diagram layout before mounting") },
+});
 const renderer = compileComponent("../../apps/web/features/conversations/markdown-renderer.tsx", {
+  "./note-context": noteContext,
+  "./markdown-fragment": fragment,
+  "./mermaid-reader": diagramReader,
   "../attachments/image-presentation": imagePresentation,
   "../attachments/attachment-block": { AttachmentBlock: () => null },
   "@assistant-ui/react": uiAdapter,
@@ -692,6 +705,7 @@ test("table preview retains GFM cell content for Unicode spacing, autolinks and 
   }
 });
 const blockRenderer = compileComponent("../../apps/web/features/conversations/block-renderer.tsx", {
+  "./note-context": noteContext,
   "../../lib/image-display": compileComponent("../../apps/web/lib/image-display.ts", {}),
   "./markdown-renderer": renderer,
   "./thinking-summary": thinkingSummary,
@@ -744,6 +758,7 @@ const virtualizer = ({ count, getItemKey }) => ({
   measure: () => {}, measureElement: () => {},
 });
 const assistant = compileComponent("../../apps/web/features/conversations/assistant-message-renderer.tsx", {
+  "./markdown-fragment": fragment,
   "../attachments/image-presentation": imagePresentation,
   "../../lib/image-display": compileComponent("../../apps/web/lib/image-display.ts", {}),
   "./reading-viewport": { observeReadingViewport: () => () => {} },

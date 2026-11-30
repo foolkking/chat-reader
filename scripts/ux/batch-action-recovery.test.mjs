@@ -66,7 +66,7 @@ function findButton(surface, label) {
   return button;
 }
 
-function exportFixture(outcome = async () => ({ job_id: "synthetic-export" })) {
+function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), limit = 5000) {
   const runtime = hooks(), window = windowFixture(), writes = [];
   const data = new Map();
   window.sessionStorage = { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k) };
@@ -74,13 +74,21 @@ function exportFixture(outcome = async () => ({ job_id: "synthetic-export" })) {
   const { batchExportFailureCode } = load("lib/batch-export-errors.ts", { "./api": { ApiRequestError } }, window);
   const { useBatchExport } = load("features/conversations/use-batch-export.tsx", {
     react: runtime.react,
-    "@tanstack/react-query": { useQueryClient: () => ({ setQueryData: noop, invalidateQueries: async () => {} }) },
+    "@tanstack/react-query": {
+      useQuery: options => {
+        assert.deepEqual(options.queryKey, ["account-capabilities", "synthetic-export-owner"]);
+        assert.equal(options.enabled, true, "ordinary list must fetch its policy without a project selection");
+        assert.equal(options.queryFn({ signal: undefined }).maximum_export_batch_count, limit);
+        return { data: { maximum_export_batch_count: limit } };
+      },
+      useQueryClient: () => ({ setQueryData: noop, invalidateQueries: async () => {} }),
+    },
     "../../lib/api": { ApiRequestError, queueConversationBatchExport: async (ids, key, signal) => {
       writes.push({ ids, key, signal }); return outcome();
     } },
     "../../lib/batch-export-errors": { batchExportFailureCode, batchExportError: code => code },
     "../../lib/batch-export-receipt": load("lib/batch-export-receipt.ts", {}, window),
-    "../../lib/auth-client": { getCurrentOfflineRuntimeUserId: () => "synthetic-export-owner" },
+    "../../lib/auth-client": { getCurrentOfflineRuntimeUserId: () => "synthetic-export-owner", readAccountCapabilities: () => ({ maximum_export_batch_count: limit }) },
     "../../lib/offline-access": { authenticationGeneration: () => 0, OFFLINE_ACCESS_LOCKED_EVENT: "synthetic:locked", AUTH_GENERATION_CHANGED_EVENT: "synthetic:identity" },
   }, window);
   return { ...runtime, writes, render: () => runtime.render(() => useBatchExport(false)) };
@@ -100,6 +108,20 @@ for (const count of [4999, 5000, 5001]) {
     } finally { f.dispose(); }
   });
 }
+
+test("the list honors a smaller account override and an explicit unlimited policy without truncating IDs", async () => {
+  for (const [limit, count] of [[2, 3], [0, 5001]]) {
+    const f = exportFixture(undefined, limit);
+    try {
+      const ids = Array.from({length:count}, (_, i) => `synthetic-account-${i}`);
+      const h = f.render();
+      assert.equal(h.overLimit(count), limit !== 0);
+      await h.submit(ids);
+      if (limit) assert.equal(f.writes.length, 0);
+      else { assert.equal(f.writes.length, 1); assert.deepEqual(f.writes[0].ids, ids); }
+    } finally { f.dispose(); }
+  }
+});
 
 test("an invalid oversized selection does not discard a previous export's safe replay key", async () => {
   let attempts = 0;

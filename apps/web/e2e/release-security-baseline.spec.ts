@@ -66,13 +66,22 @@ test("PDF and Mermaid keep their bounded runtime security settings", () => {
   const viewer = fs.readFileSync(path.join(root, "features/attachments/attachment-viewer.tsx"), "utf8");
   const pdfRuntime = fs.readFileSync(path.join(root, "features/attachments/pdfjs-runtime.ts"), "utf8");
   const markdown = fs.readFileSync(path.join(root, "features/conversations/markdown-renderer.tsx"), "utf8");
+  const diagram = fs.readFileSync(path.join(root, "features/conversations/mermaid-reader.tsx"), "utf8");
+  const layout = fs.readFileSync(path.join(root, "features/conversations/mermaid-layout.ts"), "utf8");
 
   expect(viewer.match(/pdfjs\.getDocument\(/g)).toHaveLength(1);
   expect(viewer).toContain("useWasm: false");
   expect(viewer).not.toContain("PDFScriptingManager");
   expect(pdfRuntime).toContain('pdfjs-dist/build/pdf.worker.min.mjs');
   expect(pdfRuntime).not.toMatch(/unpkg|jsdelivr|cdnjs/);
-  expect(markdown).toContain('securityLevel: "strict"');
+  expect(markdown).toContain('import { DiagramReader } from "./mermaid-reader"');
+  expect(markdown).toContain("<DiagramReader code={code}");
+  expect(diagram).toContain('from "./mermaid-layout"');
+  expect(diagram).toContain("requestDiagram(");
+  expect(layout.match(/mermaid\.initialize\(/g)).toHaveLength(1);
+  expect(layout.match(/securityLevel\s*:/g)).toHaveLength(1);
+  expect(layout).toContain('securityLevel: "strict"');
+  expect(layout).toContain("await mermaid.render(");
 });
 
 test("system Skill Bundles download as pinned ZIP attachments", async ({ request }) => {
