@@ -144,4 +144,4 @@ class AttachmentTextSearchRead(BaseModel):
 
 
 class AttachmentBatchDownloadRequest(BaseModel):
-    attachment_ids: list[UUID] = Field(min_length=1, max_length=500)
+    attachment_ids: list[UUID] = Field(min_length=1)

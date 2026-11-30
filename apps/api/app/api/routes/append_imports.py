@@ -62,7 +62,7 @@ def source(db, request, iid, *, lock=False):
 @router.post("/api/conversations/{cid}/append-imports", status_code=201)
 async def stage(cid: UUID, request: Request, key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
     from app.api.routes.adaptive_imports import stage_import_session
-    from app.services.adaptive_import.service import MAX_ADAPTIVE_FILES
+    from app.services.feature_policies import scoped_policy
     from app.services.feature_policies import get_feature_policy
     from app.services.fixed_append_upload import append_files
 
@@ -73,10 +73,12 @@ async def stage(cid: UUID, request: Request, key: UUID = Header(alias="Idempoten
         if not get_feature_policy(db).allow_user_import:
             raise HTTPException(403, {"code": "IMPORT_DISABLED"})
 
-    await run_in_threadpool(authorize_target)
+        return scoped_policy(db, owner(request))["import_files"]
+
+    max_files = await run_in_threadpool(authorize_target)
     # Return the DB connection while the client is still transmitting.
     await run_in_threadpool(db.rollback)
-    async with append_files(request, MAX_ADAPTIVE_FILES) as files:
+    async with append_files(request, max_files) as files:
         await run_in_threadpool(authorize_target)
         result = await run_in_threadpool(stage_import_session, files, None, None, key, db,
                                          ownership_scope_from_request(request), append_only={"target": str(cid)})

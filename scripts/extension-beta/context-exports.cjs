@@ -23,7 +23,7 @@ exports.check=async({ctx,origin,panel,row,menu,worker,signIn,until,mark,dir,labe
   const remove=async()=>{assert.equal((await ctx.request.delete(entry,{headers,params:{expected_revision:revision}})).status(),204);removed=true;};
   const reader=await ctx.newPage(),webPath=`/api/conversations/${cid}/quick-context`;
   reader.on("request",r=>{if(new URL(r.url()).pathname===webPath&&r.method()==="POST")evidence.webRequests++;});
-  const webAction=reader.locator('[data-reader-header-action="quick-context"]:visible');
+  const exportAction=reader.locator('[data-reader-header-action="export"]:visible');
   const panelAction=menu.getByRole("button",{name:/Export context|导出上下文/i});
   const downloads=()=>worker.evaluate(async()=>(await chrome.downloads.search({state:"complete"})).map(d=>({id:d.id,file:d.filename})));
   async function panelExport(policy){
@@ -37,12 +37,23 @@ exports.check=async({ctx,origin,panel,row,menu,worker,signIn,until,mark,dir,labe
     verify(file.file,policy,"panel");
   }
   async function webExport(policy){
-    const count=evidence.webRequests;
-    await reader.locator("[data-reader-header-more-actions]").click();
-    const [d]=await Promise.all([reader.waitForEvent("download",{timeout:45000}),webAction.click()]);
+    // Configure the actual Export panel; removing a duplicate menu item does not remove Context packages.
+    const included=policy==="include";
+    if(!await reader.getByRole("group",{name:/导出格式|Export format/i}).isVisible()){
+      if(!await exportAction.count())await reader.locator("[data-reader-header-more-actions]").click();
+      assert.equal(await reader.locator('[data-reader-header-action="quick-context"]').count(),0);
+      await exportAction.first().click();
+    }
+    await reader.getByRole("button",{name:/^交给 AI$|^For AI$/i}).click();
+    await reader.getByRole("checkbox",{name:/包含附件|Include attachments/i}).setChecked(included);
+    await reader.getByRole("checkbox",{name:/包含接续文件|Include continuation files/i}).setChecked(!included);
+    await reader.getByRole("button",{name:/生成导出包|Generate export/i}).click();
+    const [d]=await Promise.all([reader.waitForEvent("download",{timeout:45000}),reader.getByRole("button",{name:/下载上下文包|Download Context Package/i}).or(reader.getByRole("link",{name:/下载上下文包|Download Context Package/i})).first().click()]);
     const file=path.join(dir,`web-${policy}.context.zip`);
     await d.saveAs(file);verify(file,policy,"web");
-    assert.equal(evidence.webRequests,count+1,"Each new export must resolve the current preset");
+    // An existing client using the quick API still re-resolves the current preset on every request.
+    const receipt=await reader.evaluate(async p=>{const r=await fetch(p,{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()}});return {status:r.status,id:(await r.json()).id};},webPath);
+    assert.ok(receipt.status>=200&&receipt.status<300&&receipt.id);
   }
   try{
     const resp=await ctx.request.put(entry,{headers,data:{expected_revision:0,value:{
@@ -60,9 +71,8 @@ exports.check=async({ctx,origin,panel,row,menu,worker,signIn,until,mark,dir,labe
     const before=(await downloads()).length;
     const observe=(page,pathname)=>page.waitForResponse(r=>new URL(r.url()).pathname===pathname&&r.request().method()==="POST",{timeout:15000});
     mark("context-unavailable-preset");
-    await reader.locator("[data-reader-header-more-actions]").click();
-    const [rejected]=await Promise.all([observe(reader,webPath),webAction.click()]);assert.equal(rejected.status(),409);
-    await reader.getByRole("alert").filter({hasText:/预设|preset/i}).waitFor();evidence.rejected.web=409;
+    const rejected=await reader.evaluate(async p=>(await fetch(p,{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()}})).status,webPath);assert.equal(rejected,409);assert.equal(evidence.webRequests,3);
+    evidence.rejected.web=409;
     await row.locator(".row-more").click();
     const [extRejected]=await Promise.all([observe(panel,`/api/extension/v1/conversations/${cid}/context`),panelAction.click()]);
     assert.equal(extRejected.status(),409);

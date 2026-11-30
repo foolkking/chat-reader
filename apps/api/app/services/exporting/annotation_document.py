@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import re
 import math
 
+from app.services.exporting.selection_scope import uuid_members
 from sqlalchemy import func
 from app.models.annotation import ConversationAnnotation
 from app.models.message import Message
@@ -33,7 +34,7 @@ def annotation_query(db, conversation_id, subject_key, message_ids=None):
         ConversationAnnotation.subject_key == subject_key, ConversationAnnotation.is_deleted.is_(False),
     )
     if message_ids is not None:
-        query = query.filter(ConversationAnnotation.message_id.in_(message_ids))
+        query = query.filter(uuid_members(db, ConversationAnnotation.message_id, message_ids))
     return query.order_by(
         positions.c.seq.asc().nullslast(), ConversationAnnotation.start_block_index.asc().nullslast(),
         ConversationAnnotation.start_offset.asc().nullslast(), ConversationAnnotation.created_at, ConversationAnnotation.id,

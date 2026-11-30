@@ -12,11 +12,13 @@ from app.core.config import get_settings
 from app.models.attachment import AssetObject, Attachment
 from app.models.conversation import Conversation
 from app.models.export_artifact import ExportArtifact
-from app.services.assets.attachment_service import attachment_content, AttachmentAccessError
+from app.services.assets.attachment_service import (
+    attachment_content,
+    AttachmentAccessError,
+)
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 
-MAX_ATTACHMENTS = 500
-MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+from app.services.feature_policies import scoped_policy
 
 
 class AttachmentDownloadError(ValueError):
@@ -25,32 +27,46 @@ class AttachmentDownloadError(ValueError):
         self.status_code = status_code
 
 
-def validate_attachment_download(db: Session, *, conversation_id: uuid.UUID, attachment_ids: list[uuid.UUID]) -> list[tuple[Attachment, AssetObject, Path]]:
-    if not attachment_ids or len(attachment_ids) > MAX_ATTACHMENTS or len(set(attachment_ids)) != len(attachment_ids):
-        raise AttachmentDownloadError("Select 1-500 distinct attachments.")
+def validate_attachment_download(
+    db: Session, *, conversation_id: uuid.UUID, attachment_ids: list[uuid.UUID]
+) -> list[tuple[Attachment, AssetObject, Path]]:
+    if not attachment_ids or len(set(attachment_ids)) != len(attachment_ids):
+        raise AttachmentDownloadError("Select distinct attachments.")
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.deleted_at is not None:
         raise AttachmentDownloadError("Conversation not found.", 404)
-    rows = (
-        db.query(Attachment, AssetObject)
-        .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
-        .filter(
-            Attachment.id.in_(attachment_ids),
-            Attachment.conversation_id == conversation_id,
-            Attachment.status == "available",
-            Attachment.deleted_at.is_(None),
-            Attachment.resolution_status == "resolved",
-            AssetObject.status == "available",
-            AssetObject.deleted_at.is_(None),
+    limits = scoped_policy(db, conversation.owner_user_id)
+    count = limits["attachment_batch_count"]
+    if count and len(attachment_ids) > count:
+        raise AttachmentDownloadError(f"Select at most {count} distinct attachments.")
+    rows = []
+    # Keep DB bind lists bounded even when no product quota is configured.
+    for i in range(0, len(attachment_ids), 500):
+        rows.extend(
+            db.query(Attachment, AssetObject)
+            .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
+            .filter(
+                Attachment.id.in_(attachment_ids[i : i + 500]),
+                Attachment.conversation_id == conversation_id,
+                Attachment.status == "available",
+                Attachment.deleted_at.is_(None),
+                Attachment.resolution_status == "resolved",
+                AssetObject.status == "available",
+                AssetObject.deleted_at.is_(None),
+            )
+            .all()
         )
-        .all()
-    )
     if len(rows) != len(attachment_ids):
-        raise AttachmentDownloadError("One or more attachments are unavailable or outside this conversation.")
+        raise AttachmentDownloadError(
+            "One or more attachments are unavailable or outside this conversation."
+        )
     by_id = {attachment.id: (attachment, asset) for attachment, asset in rows}
     total = sum(by_id[item][1].byte_size for item in attachment_ids)
-    if total > MAX_TOTAL_BYTES:
-        raise AttachmentDownloadError("Selected attachments exceed the 2 GiB batch limit.")
+    size = limits["attachment_batch_mb"]
+    if size and total > size * 1024 * 1024:
+        raise AttachmentDownloadError(
+            f"Selected attachments exceed the configured {size} MiB limit."
+        )
     result = []
     for attachment_id in attachment_ids:
         attachment, asset = by_id[attachment_id]
@@ -62,21 +78,41 @@ def validate_attachment_download(db: Session, *, conversation_id: uuid.UUID, att
     return result
 
 
-def create_attachment_download(db: Session, *, conversation_id: uuid.UUID, attachment_ids: list[uuid.UUID], job_id: uuid.UUID, progress_callback=None) -> ExportArtifact:
-    rows = validate_attachment_download(db, conversation_id=conversation_id, attachment_ids=attachment_ids)
+def create_attachment_download(
+    db: Session,
+    *,
+    conversation_id: uuid.UUID,
+    attachment_ids: list[uuid.UUID],
+    job_id: uuid.UUID,
+    progress_callback=None,
+) -> ExportArtifact:
+    rows = validate_attachment_download(
+        db, conversation_id=conversation_id, attachment_ids=attachment_ids
+    )
     conversation = db.get(Conversation, conversation_id)
     export_root = Path(get_settings().export_storage_dir).resolve()
     export_dir = (export_root / str(job_id)).resolve()
     if not export_dir.is_relative_to(export_root):
         raise AttachmentDownloadError("Invalid export path.")
     export_dir.mkdir(parents=True, exist_ok=True)
-    destination = export_dir / f"{_safe_name(conversation.display_title if conversation else 'attachments')}-attachments.zip"
+    destination = (
+        export_dir
+        / f"{_safe_name(conversation.display_title if conversation else 'attachments')}-attachments.zip"
+    )
     temporary = staging_path(destination)
     names = _entry_names(rows)
     artifact_id = uuid.uuid4()
     try:
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as archive:
-            for index, ((attachment, _asset, path), entry_name) in enumerate(zip(rows, names, strict=True), start=1):
+        with zipfile.ZipFile(
+            temporary,
+            "w",
+            compression=zipfile.ZIP_DEFLATED,
+            allowZip64=True,
+            compresslevel=6,
+        ) as archive:
+            for index, ((attachment, _asset, path), entry_name) in enumerate(
+                zip(rows, names, strict=True), start=1
+            ):
                 # Recheck after admission and at each read. A blocked object
                 # must never leak through a ZIP even when policy changed.
                 db.refresh(_asset)
@@ -84,19 +120,33 @@ def create_attachment_download(db: Session, *, conversation_id: uuid.UUID, attac
                 path = attachment_content(attachment).path
                 archive.write(path, entry_name)
                 if progress_callback:
-                    progress_callback("assets", min(98, int(index * 98 / len(rows))), index, len(rows))
+                    progress_callback(
+                        "assets", min(98, int(index * 98 / len(rows))), index, len(rows)
+                    )
         # A policy/deletion change during compression also prevents publishing.
         db.expire_all()
-        validate_attachment_download(db, conversation_id=conversation_id, attachment_ids=attachment_ids)
+        validate_attachment_download(
+            db, conversation_id=conversation_id, attachment_ids=attachment_ids
+        )
         published = publish_zip_artifact(
-            temporary, destination, category="export", artifact_id=artifact_id, required_entries=(names[0],)
+            temporary,
+            destination,
+            category="export",
+            artifact_id=artifact_id,
+            required_entries=(names[0],),
         )
     finally:
         temporary.unlink(missing_ok=True)
     artifact = ExportArtifact(
-        id=artifact_id, job_id=job_id, conversation_id=conversation_id, scope_type="conversation",
-        format="attachment-batch-zip", filename=destination.name, storage_uri=str(destination),
-        sha256=published.sha256, byte_size=published.byte_size,
+        id=artifact_id,
+        job_id=job_id,
+        conversation_id=conversation_id,
+        scope_type="conversation",
+        format="attachment-batch-zip",
+        filename=destination.name,
+        storage_uri=str(destination),
+        sha256=published.sha256,
+        byte_size=published.byte_size,
         expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
     )
     db.add(artifact)
@@ -124,6 +174,11 @@ def _entry_names(rows: list[tuple[Attachment, AssetObject, Path]]) -> list[str]:
 
 
 def _safe_name(value: str) -> str:
-    name = Path(value.replace("\\", "/")).name.strip().replace("\r", "_").replace("\n", "_")
+    name = (
+        Path(value.replace("\\", "/"))
+        .name.strip()
+        .replace("\r", "_")
+        .replace("\n", "_")
+    )
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
     return name[:220] or "attachment.bin"

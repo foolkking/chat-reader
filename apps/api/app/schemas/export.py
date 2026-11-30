@@ -32,7 +32,7 @@ class ProjectExportScope(BaseModel):
 
 
 class ConversationBatchExportRequest(BaseModel):
-    conversation_ids: list[UUID] = Field(min_length=1, max_length=5000)
+    conversation_ids: list[UUID] = Field(min_length=1)
     project_scope: ProjectExportScope | None = None
 
     @field_validator("conversation_ids")
@@ -64,8 +64,6 @@ class ExportRequest(BaseModel):
     def validate_message_ids(cls, value: list[UUID] | None) -> list[UUID] | None:
         if value is None:
             return None
-        if len(value) > 100_000:
-            raise ValueError("message_ids cannot contain more than 100,000 entries")
         if len(value) != len(set(value)):
             raise ValueError("message_ids cannot contain duplicates")
         return value

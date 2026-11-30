@@ -121,7 +121,7 @@ _register_inbox("/api/admin/requests", True)
 def limits(user_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
     actor = _actor(request, db, True)
     user = db.get(User, user_id)
-    if user is None or user.role != "USER":
+    if user is None or (user.role != "USER" and user.id != actor.id):
         raise HTTPException(404, detail="Not found.")
     with _transaction(db):
         result = service.override_read(db, user_id)

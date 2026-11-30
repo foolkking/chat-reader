@@ -128,10 +128,10 @@ class InstanceFeaturePolicy(Base):
     __tablename__ = "instance_feature_policies"
     __table_args__ = (
         CheckConstraint("id = 1", name="ck_instance_feature_policies_singleton"),
-        CheckConstraint("maximum_import_size_mb > 0", name="ck_instance_feature_policies_import_size"),
+        CheckConstraint("maximum_import_size_mb >= 0", name="ck_instance_feature_policies_import_size"),
         CheckConstraint("export_retention_minutes BETWEEN 1 AND 60", name="ck_feature_export_retention"),
         CheckConstraint(
-            "maximum_merge_message_count >= 2",
+            "maximum_merge_message_count = 0 OR maximum_merge_message_count >= 2",
             name="ck_instance_feature_policies_merge_message_count",
         ),
     )
@@ -145,6 +145,17 @@ class InstanceFeaturePolicy(Base):
     allow_user_import: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     maximum_import_size_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=512)
     maximum_merge_message_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1000)
+    maximum_import_files: Mapped[int] = mapped_column(Integer, nullable=False, default=500, server_default="500")
+    maximum_append_size_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=-1, server_default="-1")
+    maximum_plugin_size_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=-1, server_default="-1")
+    maximum_import_total_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    maximum_attachment_size_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    maximum_attachment_batch_count: Mapped[int] = mapped_column(Integer, nullable=False, default=500, server_default="500")
+    maximum_attachment_batch_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=2048, server_default="2048")
+    maximum_export_batch_count: Mapped[int] = mapped_column(Integer, nullable=False, default=5000, server_default="5000")
+    maximum_export_selected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=100000, server_default="100000")
+    maximum_extension_devices: Mapped[int] = mapped_column(Integer, nullable=False, default=32, server_default="32")
+    extension_grant_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30, server_default="30")
     export_retention_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default="3")
     export_release_on_close: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(

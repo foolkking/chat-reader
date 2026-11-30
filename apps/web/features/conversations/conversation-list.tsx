@@ -720,7 +720,7 @@ export function ConversationList({
           />
       </SelectionToolbar> : null}
       {selectionMode ? <>
-        {batchExport.overLimit(selectedConversationIds.size) ? <p role="status" className="text-sm text-secondary">{zh?"单次最多导出 5000 条，请缩小选择。":"Select at most 5,000 conversations per export."}</p> : null}
+        {batchExport.overLimit(selectedConversationIds.size) ? <p role="status" className="text-sm text-secondary">{zh?`单次最多导出 ${batchExport.selectionLimit} 条，请缩小选择。`:`Select at most ${batchExport.selectionLimit} conversations per export.`}</p> : null}
         {selectedMergeConversations.length < selectedConversationIds.size ? <p className="text-xs text-secondary">{zh?"翻页或排序不会取消勾选；请先加载所选对话再移动、合并或删除。":"Items outside this view stay selected. Load them before moving, merging or deleting."}</p> : null}
         <ExportContents zh={zh}/>
       </> : null}

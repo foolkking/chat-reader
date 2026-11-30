@@ -198,7 +198,8 @@ export type AccountCapabilities = {
   allow_user_skills: boolean;
   allow_skill_import: boolean;
   allow_user_import: boolean;
-  maximum_import_size_mb: number;
+  maximum_export_batch_count?: number; maximum_export_selected_count?: number;
+  maximum_import_files?: number; maximum_import_size_mb: number;
   maximum_merge_message_count: number;
   maximum_import_total_mb?: number;
   limit_hard_bounds?: { import_size_mb: number; merge_message_count: number };

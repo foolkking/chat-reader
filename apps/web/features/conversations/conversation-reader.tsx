@@ -20,9 +20,8 @@ import { getCurrentOfflineRuntimeUserId } from "../../lib/auth-client";
 import type { AttachmentRead, BackgroundTaskRead, ConversationDetail, DialogueIndexResponse, LoadedMessageWindow, MessageListItem, NavigateTarget, NavigationResult, ReadingPositionInput, ReaderUtilityPanel, RenderBlockRead, ScrollAnchorSnapshot, ScrollDirection, TocItem, TocRefreshInput, TocResponse } from "../../lib/types";
 import { ContinuationWorkspace } from "../exporting/continuation-workspace";
 import type { ContinuationViewState } from "../exporting/continuation-index";
-import { ContextPackageDelivery, ExportPanel, type ExportPanelState } from "../exporting/export-panel";
+import { ExportPanel, type ExportPanelState } from "../exporting/export-panel";
 import { OfflineExportPanel } from "../exporting/offline-export-panel";
-import { useQuickContext } from "../browser-extension/quick-context";
 import { MobileSidebarTrigger, ProjectSidebar } from "../projects/project-sidebar";
 import { SharePanel } from "../sharing/share-panel";
 import { ConversationIndex } from "../toc/conversation-index";
@@ -2487,7 +2486,6 @@ export function ConversationReader({
   }, [conversationId, dataSource, readerSurfaceAvailable, markReaderScrollIntent, refreshActiveMessageFromLayout]);
 
   const conversation = conversationQuery.data;
-  const quickContext = useQuickContext(conversationId, conversation?.offline_revision, resolvedLocale === "zh-CN");
   const loadingProgress = initialPaintReady
     ? 100
     : windowQuery.isSuccess
@@ -3354,10 +3352,6 @@ export function ConversationReader({
       icon: FileOutput,
       onSelect: () => { void openUtilityPanel("export"); },
     } as ReaderHeaderAction] : []),
-    ...(dataSource.mode === "remote" && dataSource.capabilities.export && canManageCanonical ? [{
-      id: "quick-context", label: quickContext.label, icon: FileOutput, disabled: quickContext.busy,
-      onSelect: () => { void quickContext.start(); },
-    } as ReaderHeaderAction] : []),
     ...(dataSource.mode === "remote" && canManageCanonical && conversationQuery.data?.status === "active" ? [{
       id:"append-import",label:resolvedLocale === "zh-CN" ? "追加导入内容" : "Append imported messages",icon:FileInput,
       onSelect:()=>router.push(`/conversations/${conversationId}/append`),
@@ -3395,8 +3389,8 @@ export function ConversationReader({
   const desktopPrimaryActions = ["search", "save-position", "annotations", "compare", "focus-mode"]
     .flatMap(id => headerActions.filter(action => action.id === id));
   const desktopSecondaryActions = headerActions.filter((action) => (!desktopPrimaryActionIds.has(action.id) || ["compare", "focus-mode"].includes(action.id))).map(action => ({ ...action,
-    group: ["share", "export", "quick-context", "conversation-files", "append-import"].includes(action.id) ? (resolvedLocale === "zh-CN" ? "数据与分享" : "Data and sharing") : (resolvedLocale === "zh-CN" ? "内容工具" : "Content tools"),
-  })).sort((a, b) => Number(["share", "export", "quick-context", "conversation-files", "append-import"].includes(a.id)) - Number(["share", "export", "quick-context", "conversation-files", "append-import"].includes(b.id)));
+    group: ["share", "export", "conversation-files", "append-import"].includes(action.id) ? (resolvedLocale === "zh-CN" ? "数据与分享" : "Data and sharing") : (resolvedLocale === "zh-CN" ? "内容工具" : "Content tools"),
+  })).sort((a, b) => Number(["share", "export", "conversation-files", "append-import"].includes(a.id)) - Number(["share", "export", "conversation-files", "append-import"].includes(b.id)));
 
   const navigationTabs = (
     <div className="flex items-center gap-2">
@@ -3646,13 +3640,6 @@ export function ConversationReader({
           <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{resolvedLocale === "zh-CN" ? "对话简介" : "Conversation description"}</h2><button type="button" className="min-h-11 px-3 text-sm text-secondary" onClick={() => setDescriptionDismissed(conversationId)}>{resolvedLocale === "zh-CN" ? "关闭" : "Close"}</button></div>
           <p className="whitespace-pre-wrap break-words text-sm leading-6">{conversation.description_markdown || (resolvedLocale === "zh-CN" ? "简介已移除。" : "The description has been removed.")}</p>
         </section> : null}
-        {quickContext.ready ? <aside aria-label={resolvedLocale==="zh-CN"?"上下文包已生成":"Context package ready"} className="absolute bottom-3 right-3 z-30 max-h-[55dvh] max-w-[min(23rem,calc(100%-1.5rem))] overflow-auto rounded-lg border border-ui bg-raised p-3 text-sm">
-          <strong>{resolvedLocale==="zh-CN"?"上下文包已生成":"Context package ready"}</strong> <button type="button" className="min-h-11 px-2 text-accent" onClick={quickContext.dismiss}>{resolvedLocale==="zh-CN"?"收起":"Dismiss"}</button>
-          <p>{quickContext.ready.summary}</p>
-          <ContextPackageDelivery downloadUrl="" defaultSkillLocale={resolvedLocale==="zh-CN"?"zh-CN":"en"} downloadControl={<button type="button" className="btn-secondary min-h-11 px-3" onClick={()=>void quickContext.download()}>{resolvedLocale==="zh-CN"?"下载上下文包":"Download context package"}</button>}/>
-        </aside>:null}
-        {quickContext.error ? <p role="alert" className="absolute bottom-3 right-3 z-30 max-w-xs rounded-lg border border-ui bg-raised p-3 text-sm">
-          {quickContext.error}</p> : null}
         {keyboardNavigationFeedback ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4" aria-live="polite" role="status" data-testid="reader-keyboard-feedback">
             <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-lg border border-ui bg-raised px-3 py-2 text-sm text-primary shadow-md">

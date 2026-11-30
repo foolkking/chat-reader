@@ -900,6 +900,8 @@ def _persist_canjson_attachments(
     mapping: dict[str, uuid.UUID] = {}
     if verified_archives is None:
         verified_archives = set()
+    from app.services.feature_policies import scoped_policy
+    attachment_mb = scoped_policy(db, import_record.owner_user_id)["attachment_size_mb"] if draft.attachments else 0
     for raw in draft.attachments:
         checkpoint()
         if not isinstance(raw, dict) or raw.get("record_type") != "attachment":
@@ -931,7 +933,7 @@ def _persist_canjson_attachments(
                     source,
                     max_bytes=min(
                         get_settings().bundle_max_object_bytes,
-                        get_settings().max_attachment_file_size_mb * 1024 * 1024,
+                        attachment_mb * 1024 * 1024,
                     ),
                     quarantine=True,
                 )

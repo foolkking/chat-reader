@@ -5,7 +5,8 @@ import { defaultRangeExtractor, elementScroll, observeElementOffset, observeWind
 import { imageFlowHeight, imageTargetSize } from "../../lib/image-display";
 import type { MessageListItem, RenderBlockRead } from "../../lib/types";
 import { BlockRenderer } from "./block-renderer";
-import { extractMarkdownTaskItems, MarkdownRenderer, ThinkingDisclosure, type MarkdownTaskItem } from "./markdown-renderer";
+import { registerMessageFragments } from "./markdown-fragment";
+import { markdownHeadingLabel, extractMarkdownTaskItems, MarkdownRenderer, ThinkingDisclosure, type MarkdownTaskItem } from "./markdown-renderer";
 import { useTranslations } from "../../components/preferences-provider";
 import { notifyReaderWindowLayoutChanged, READER_WINDOW_LAYOUT_EVENT, registerVirtualMessage, revealReaderBlock, type ReaderBlockLease } from "./block-virtualization";
 import { registerRenderedBlock } from "./rendered-block-registry";
@@ -76,6 +77,8 @@ export function AssistantMessageRenderer({
   useLayoutEffect(() => {
     if (flowRef.current) return observeReadingViewport(flowRef.current);
   }, [message.id, message.current_version?.id, blocks.length === 0]);
+
+  useEffect(()=>{if(flowRef.current&&semanticBlocks.length)return registerMessageFragments(flowRef.current,message.id,semanticBlocks,markdownHeadingLabel);},[message.id,semanticBlocks]);
 
   if (blocks.length === 0) {
     return currentText.trim() ? (
@@ -192,17 +195,20 @@ function resolveCrossBlockFootnotes(blocks: RenderBlockRead[]): RenderBlockRead[
   }
   if (!definitions.size) return blocks;
 
-  const additions = new Map<number, string[]>();
+  // Every reference must be parsed as a footnote, including a second paragraph
+  // far from the first. Render exactly one body; other blocks point to its owner.
+  const additions = new Map<number, {markdown:string;label:string;owner:number}[]>();
   const consumedDefinitions = new Set<number>();
-  for (const [label, definition] of definitions) {
-    const referencePattern = new RegExp(`\\[\\^${escapeRegExp(label)}\\]`, "i");
-    const referenceIndex = blocks.findIndex((block, index) => index !== definition.blockIndex
-      && block.block_type === "paragraph"
-      && referencePattern.test(readBlockText(block)));
-    if (referenceIndex < 0) continue;
-    additions.set(referenceIndex, [...(additions.get(referenceIndex) ?? []), definition.markdown]);
-    consumedDefinitions.add(definition.blockIndex);
-  }
+  const definitionRows = new Set([...definitions.values()].map(d=>d.blockIndex));
+  const primary=new Map<string,number>();
+  blocks.forEach((block,index)=>{
+    if(block.block_type!=="paragraph"||definitionRows.has(index))return;
+    const labels=new Set(Array.from(readBlockText(block).matchAll(/(?<!\\)\[\^([^\]]+)\]/g),m=>m[1].toLowerCase()));
+    for(const label of labels){const d=definitions.get(label);if(!d)continue;
+      const owner=primary.get(label)??block.block_index;primary.set(label,owner);
+      const notes=additions.get(index)??[];notes.push({markdown:d.markdown,label,owner});additions.set(index,notes);consumedDefinitions.add(d.blockIndex);
+    }
+  });
   if (!additions.size) return blocks;
   return blocks.map((block, index) => {
     if (consumedDefinitions.has(index)) {
@@ -211,14 +217,11 @@ function resolveCrossBlockFootnotes(blocks: RenderBlockRead[]): RenderBlockRead[
     const appended = additions.get(index);
     if (!appended?.length) return block;
     const text = readBlockText(block);
-    const markdown = `${text}\n\n${appended.join("\n\n")}`;
-    return { ...block, plain_text: markdown, data: { ...block.data, text: markdown } };
+    const markdown = `${text}\n\n${appended.map(n=>n.markdown).join("\n\n")}`;
+    return { ...block, plain_text: markdown, data: { ...block.data, text: markdown, readerNoteAliases: Object.fromEntries(appended.filter(n=>n.owner!==block.block_index).map(n=>[n.label,n.owner])), readerPrimaryNotes: appended.filter(n=>n.owner===block.block_index).map(n=>n.label) } };
   });
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 function groupAttachmentBlocks(blocks: RenderBlockRead[]): DisplayUnit[] {
   const units: DisplayUnit[] = [];
@@ -1216,7 +1219,7 @@ function markdownForBlock(block: RenderBlockRead): string {
   const text = readBlockText(block);
   if (block.block_type === "heading") {
     const rawLevel = typeof block.data.level === "number" ? block.data.level : Number(block.data.level);
-    const level = rawLevel >= 1 && rawLevel <= 4 ? rawLevel : 3;
+    const level = rawLevel >= 1 && rawLevel <= 6 ? rawLevel : 3;
     const title = typeof block.data.title === "string" ? block.data.title : text;
     return `${"#".repeat(level)} ${title}`;
   }

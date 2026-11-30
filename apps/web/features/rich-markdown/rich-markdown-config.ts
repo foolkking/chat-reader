@@ -1,4 +1,5 @@
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import { fragmentSlug, uniqueFragment, noteFragment } from "./fragment-key";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -17,7 +18,7 @@ type HastNode = {
   children?: HastNode[];
 };
 
-export const RICH_MARKDOWN_RENDERER_VERSION = "ai-rich-markdown-v14";
+export const RICH_MARKDOWN_RENDERER_VERSION = "ai-rich-markdown-v15";
 
 const BASE_REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [
   remarkGfm,
@@ -68,7 +69,7 @@ const RICH_MARKDOWN_SANITIZE_SCHEMA = {
     audio: [...(defaultSchema.attributes?.audio ?? []), "src", "controls", "preload", "dataAttachmentId", "dataOccurrenceKey"],
     details: [...(defaultSchema.attributes?.details ?? []), "open", "dataReaderCallout"],
     p: [...(defaultSchema.attributes?.p ?? []), "dataReaderCalloutTitle"],
-    a: [...(defaultSchema.attributes?.a ?? []), "dataAttachmentId", "dataOccurrenceKey"],
+    a: [...(defaultSchema.attributes?.a ?? []), "dataReaderFragment", "dataAttachmentId", "dataOccurrenceKey"],
     img: [
       ...(defaultSchema.attributes?.img ?? []),
       "alt", "width", "height",
@@ -88,6 +89,7 @@ const RICH_MARKDOWN_SANITIZE_SCHEMA = {
 
 const BASE_REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [
   [rehypeSanitize, RICH_MARKDOWN_SANITIZE_SCHEMA],
+  rehypeDocumentHeadings,
   [rehypeKatex, {
     output: "htmlAndMathml",
     trust: false,
@@ -109,8 +111,8 @@ export function richMarkdownRehypePlugins(): NonNullable<Options["rehypePlugins"
   return BASE_REHYPE_PLUGINS;
 }
 
-export function scopedRichMarkdownRehypePlugins(scopeId: string): NonNullable<Options["rehypePlugins"]> {
-  return [...BASE_REHYPE_PLUGINS, [rehypeNamespaceFootnotes, { scopeId }]];
+export function scopedRichMarkdownRehypePlugins(scopeId: string, aliases?: Readonly<Record<string,number>>): NonNullable<Options["rehypePlugins"]> {
+  return [...BASE_REHYPE_PLUGINS, [rehypeNamespaceFootnotes, { scopeId, aliases }]];
 }
 
 export function richMarkdownRehypeOptions(scopeId: string) {
@@ -139,13 +141,27 @@ function rehypeMathErrorFallback() {
   };
 }
 
-function rehypeNamespaceFootnotes(options: { scopeId?: string } = {}) {
+function rehypeDocumentHeadings() {
+  return (tree:HastNode) => {const used=new Set<string>();walk(tree,node=>{
+    if(node.type!=="element"||!/^h[1-6]$/.test(node.tagName??"")||node.properties?.id)return;
+    const base=fragmentSlug(textContent(node));if(base)(node.properties??={}).dataReaderFragment=uniqueFragment(base,used);
+  });};
+}
+
+function rehypeNamespaceFootnotes(options: { scopeId?: string; aliases?: Readonly<Record<string,number>> } = {}) {
   const labelId = `cr-md-${safeScope(options.scopeId ?? "content")}-footnote-label`;
   return (tree: HastNode) => {
     walk(tree, (node) => {
       if (node.type !== "element") return;
       const props=node.properties;
+      if(props && typeof props.dataReaderFragment==="string") props.id=`cr-md-${safeScope(options.scopeId ?? "content")}-anchor-${props.dataReaderFragment}`;
       if (props && typeof props.id === "string" && props.id.startsWith(`user-content-cr-md-${safeScope(options.scopeId ?? "content")}-fn`)) props.id=props.id.slice("user-content-".length);
+      const prefix=labelId.slice(0,-"footnote-label".length)+"fn-";
+      if(node.tagName==="li"&&typeof props?.id==="string"&&props.id.startsWith(prefix))props.dataReaderNote=decodeLabel(props.id.slice(prefix.length));
+      if(typeof props?.href==="string"&&props.href.startsWith("#"+prefix)&&props.dataFootnoteRef!==undefined){
+        const label=decodeLabel(props.href.slice(prefix.length+1)), index=options.aliases&&Object.hasOwn(options.aliases,label)?options.aliases[label]:undefined;
+        if(index!==undefined&&Number.isSafeInteger(index))props.href="#"+encodeURIComponent(noteFragment(index,label));
+      }
       if (node.properties?.id === "user-content-footnote-label" || node.properties?.id === "footnote-label") node.properties.id = labelId;
       const describedBy = node.properties?.ariaDescribedBy;
       if (Array.isArray(describedBy)) {
@@ -154,6 +170,12 @@ function rehypeNamespaceFootnotes(options: { scopeId?: string } = {}) {
         node.properties!.ariaDescribedBy = [labelId];
       }
     });
+    if(options.aliases&&Object.keys(options.aliases).length){
+      // Keep the local ref but not a duplicate of a remote footnote or an empty Footnotes heading.
+      const prune=(node:HastNode)=>{if(!node.children)return;node.children.forEach(prune);
+        node.children=node.children.filter(child=>!(child.tagName==="li"&&typeof child.properties?.dataReaderNote==="string"&&Object.hasOwn(options.aliases!,child.properties.dataReaderNote))&&!(child.tagName==="section"&&child.properties?.dataFootnotes!==undefined&&!child.children?.some(c=>c.tagName==="ol"&&c.children?.some(i=>i.tagName==="li"))));};prune(tree);
+    }
+
   };
 }
 
@@ -174,3 +196,5 @@ function safeScope(value: string): string {
   for (let i=0; i<value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
   return `${prefix.slice(0,60) || "content"}-${(hash>>>0).toString(36)}`;
 }
+
+function decodeLabel(value:string){try{return decodeURIComponent(value).normalize("NFC");}catch{return value;}}

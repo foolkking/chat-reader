@@ -11,14 +11,14 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.settings, base.settings);
   assert.deepEqual(active.web, base.web);
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
-  assert.equal(active.api.collected_count, base.api.collected_count + 508);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 508);
+  assert.equal(active.api.collected_count, base.api.collected_count + 519);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 519);
   for (const [file, count] of Object.entries({
     "test_extension_diagnostics.py": 34, "test_append_selection_ranges.py": 24,
     "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
     "test_append_recovery.py": 7, "test_derived_rebuild_delete_postgres.py": 3,
     "test_extension_batch_recovery.py": 5, "test_extension_parallel.py": 5,
-    "test_merge_search_publication_postgres.py": 2, "test_fixed_append_and_organize.py": 6,
+    "test_merge_search_publication_postgres.py": 2, "test_fixed_append_and_organize.py": 6, "test_scoped_quotas_and_grants.py": 11,
   })) assert.equal(active.api.added_file_counts[`tests/${file}`], count);
   assert.equal(active.api.added_file_counts["tests/test_project_export_scope.py"], 6);
   assert.equal(active.api.added_file_counts["tests/test_selective_append.py"], 6);

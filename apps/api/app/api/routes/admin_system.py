@@ -23,7 +23,7 @@ from app.schemas.admin_runtime import AdminExecutionIdentity
 from app.services.administration import record_admin_audit, request_id_from, require_root_admin
 from app.services.background_jobs import queue_system_archive_export
 from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
-from app.services.feature_policies import POLICY_FIELDS, FeaturePolicyConflict, feature_policy_revision, get_feature_policy, update_feature_policy
+from app.services.feature_policies import deployment_bounds, POLICY_FIELDS, FeaturePolicyConflict, feature_policy_revision, get_feature_policy, update_feature_policy
 from app.services.ownership import ownership_scope_from_request
 from app.services.system_skills import (
     builtin_by_key,
@@ -99,6 +99,49 @@ def stop_runtime_execution(identity: AdminExecutionIdentity, request: Request, r
         raise _execution_unavailable(db, write=True) from None
 
 
+@router.get("/users/{owner}/extension-devices")
+def browser_grants(owner: uuid.UUID, request: Request, response: Response, db: Session = Depends(get_db)):
+    from app.services.extension_access import grant_inventory
+    require_root_admin(request, db)
+    response.headers["Cache-Control"] = "no-store"
+    return grant_inventory(db, owner, include_inactive=True)
+
+
+class GrantChange(BaseModel):
+    expected_expiry: datetime
+    days: int | None = Field(default=None, ge=1, le=3650, strict=True)
+    revoke: bool = False
+
+
+@router.put("/users/{owner}/extension-devices/{device_id}")
+def change_browser_grant(owner: uuid.UUID, device_id: uuid.UUID, body: GrantChange, request: Request, db: Session = Depends(get_db)):
+    from datetime import timedelta
+    from sqlalchemy import select
+    from app.models.reader_extension import ExtensionDevice
+    from app.services import extension_access as access
+    actor = require_root_admin(request, db)
+    if body.expected_expiry.tzinfo is None or body.revoke == (body.days is not None):
+        raise HTTPException(422, "Choose one change.")
+    grant = db.scalar(select(ExtensionDevice).where(ExtensionDevice.id == device_id,
+        ExtensionDevice.user_id == owner, ExtensionDevice.refresh_hash.is_not(None)).with_for_update())
+    if grant is None:
+        raise HTTPException(404)
+    now = datetime.now(timezone.utc)
+    if grant.expires_at.replace(tzinfo=grant.expires_at.tzinfo or timezone.utc) != body.expected_expiry:
+        raise HTTPException(409, "Grant changed. Refresh first.")
+    if body.revoke:
+        db.delete(grant)
+    else:
+        if not access.alive(grant.expires_at, now):
+            raise HTTPException(409, "Expired authorizations must be paired again.")
+        access.principal_for(db, grant)
+        grant.expires_at = now + timedelta(days=body.days)
+    record_admin_audit(db,actor_user_id=actor.id,target_user_id=owner,action="BROWSER_GRANT_REVOKED" if body.revoke else "BROWSER_GRANT_EXPIRY_CHANGED",
+        resource_type="extension_device",resource_id=device_id,request_id=request_id_from(request))
+    db.commit()
+    return {"updated": True}
+
+
 class FeaturePolicyUpdate(BaseModel):
     base_revision: str | None = Field(default=None, min_length=1, max_length=128)
     allow_share_links: bool | None = None
@@ -107,8 +150,20 @@ class FeaturePolicyUpdate(BaseModel):
     allow_user_skills: bool | None = None
     allow_skill_import: bool | None = None
     allow_user_import: bool | None = None
-    maximum_import_size_mb: int | None = Field(default=None, ge=1, le=10_240)
-    maximum_merge_message_count: int | None = Field(default=None, ge=2, le=100_000)
+    maximum_import_size_mb: int | None = Field(default=None, ge=0, le=10_240, strict=True)
+    maximum_merge_message_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_import_files: int | None = Field(default=None, ge=0, le=1000, strict=True)
+    maximum_append_size_mb: int | None = Field(default=None, ge=-1, le=2147483647, strict=True)
+    maximum_plugin_size_mb: int | None = Field(default=None, ge=-1, le=2147483647, strict=True)
+    maximum_import_total_mb: int | None = Field(default=None, ge=0, le=10240, strict=True)
+    maximum_attachment_size_mb: int | None = Field(default=None, ge=0, le=10240, strict=True)
+    maximum_attachment_batch_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_attachment_batch_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_export_batch_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_export_selected_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_extension_devices: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    extension_grant_days: int | None = Field(default=None, ge=1, le=3650, strict=True)
+
     export_retention_minutes: int | None = Field(default=None, ge=1, le=60)
     export_release_on_close: bool | None = None
 
@@ -142,6 +197,8 @@ def read_features(request: Request, db: Session = Depends(get_db)) -> dict:
 @router.put("/features")
 def write_features(payload: FeaturePolicyUpdate, request: Request, db: Session = Depends(get_db)) -> dict:
     actor = require_root_admin(request, db)
+    if payload.maximum_merge_message_count == 1:
+        raise HTTPException(422, "Merge limit must be zero or at least two.")
     try:
         row, changes = update_feature_policy(
             db,
@@ -561,7 +618,7 @@ def list_audit_events(
 
 
 def _policy_payload(row) -> dict:
-    return {**{field: getattr(row, field) for field in POLICY_FIELDS}, "updated_at": row.updated_at, "revision": feature_policy_revision(row)}
+    return {**{field: getattr(row, field) for field in POLICY_FIELDS}, "updated_at": row.updated_at, "revision": feature_policy_revision(row), "deployment_bounds": deployment_bounds()}
 
 
 def _system_skill(db: Session, skill_id: uuid.UUID) -> SystemSkill:

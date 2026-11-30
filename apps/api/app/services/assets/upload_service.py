@@ -121,12 +121,16 @@ def add_upload_item(
         raise AttachmentUploadError("Upload request identity conflicts with its original session.", 409)
     if session.status != "open" and not existing:
         raise AttachmentUploadError("Attachment upload session is not open.", 409)
+    from sqlalchemy import select
+    from app.services.feature_policies import scoped_policy
+    owner = db.scalar(select(Conversation.owner_user_id).where(Conversation.id == session.conversation_id))
+    maximum = scoped_policy(db, owner)["attachment_size_mb"]
     safe_name = Path(filename).name.replace("\r", "_").replace("\n", "_")[:500] or "attachment.bin"
     store = get_asset_store()
     try:
         staged = store.stage(
             source,
-            max_bytes=get_settings().max_attachment_file_size_mb * 1024 * 1024,
+            max_bytes=maximum * 1024 * 1024,
             quarantine=True,
         )
     except ValueError as exc:

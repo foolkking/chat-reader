@@ -36,6 +36,7 @@ from app.services.adaptive_import.archive_sources import (
     update_archive_classification,
 )
 from app.services.adaptive_import.memory_budget import analysis_unit, processing_unit, small_zip_receipt
+from app.services.feature_policies import scoped_policy
 from app.services.adaptive_import.bounded_io import reraise_storage_failure
 from app.services.adaptive_import.contracts import AdaptiveImportError, AnalysisResult, SourceDocument
 from app.services.task_errors import public_import_failure, public_task_error
@@ -56,7 +57,6 @@ from app.services.canonical.block_builder import build_basic_render_blocks
 from app.services.storage.local_storage import save_import_file, save_import_file_stream
 from app.services.uploads import UploadLimitError
 
-MAX_ADAPTIVE_FILES = 500
 RECOVERABLE_SESSION_STATES = {"NEEDS_GROUPING", "RESOLVING", "READY", "BLOCKED"}
 SOURCE_REPAIR_STATES = RECOVERABLE_SESSION_STATES | {"FAILED", "PAUSED"}
 _CANCELED_SESSION_CLEANUP_KEY = "adaptive_import_canceled_session_cleanup"
@@ -86,8 +86,9 @@ def begin_session(
 ) -> ImportRecord:
     if file_count < 1:
         raise AdaptiveImportError("FILES_REQUIRED", "Choose at least one JSON, Markdown, or ZIP source file.", layer="file")
-    if file_count > MAX_ADAPTIVE_FILES:
-        raise AdaptiveImportError("FILE_COUNT_LIMIT", f"At most {MAX_ADAPTIVE_FILES} files can be analyzed at once.", layer="file")
+    max_files = scoped_policy(db, owner_user_id)["import_files"]
+    if file_count > max_files:
+        raise AdaptiveImportError("FILE_COUNT_LIMIT", f"At most {max_files} files can be analyzed at once.", layer="file")
     record = ImportRecord(
         id=record_id or uuid.uuid4(),
         owner_user_id=owner_user_id,
@@ -111,21 +112,30 @@ def begin_session(
     return record
 
 
+def source_byte_limits(db: Session, record: ImportRecord) -> tuple[int | None, int | None]:
+    """Use the original import lane when replacing a source; never buffer an unlimited stream."""
+    policy = scoped_policy(db, getattr(record, "owner_user_id", None))
+    summary = getattr(record, "analysis_summary", None) or {}
+    if (summary.get("append_only") or {}).get("target") and not summary.get("extension_device"):
+        return (policy["append_size_mb"] * 1024 * 1024 or None), None
+    if summary.get("extension_transfer"):
+        return (policy["plugin_size_mb"] * 1024 * 1024 or None), None
+    return policy["import_size_mb"] * 1024 * 1024, policy["import_total_mb"] * 1024 * 1024
+
+
 def add_session_source(db: Session, record: ImportRecord, filename: str, content: bytes) -> None:
-    settings = get_settings()
-    max_bytes = settings.max_import_file_size_mb * 1024 * 1024
-    total_limit = settings.max_adaptive_import_total_mb * 1024 * 1024
+    max_bytes, total_limit = source_byte_limits(db, record)
     extension = _extension(filename)
     if extension not in {".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"}:
         raise AdaptiveImportError("SOURCE_UNSUPPORTED", f"Unsupported file extension: {extension or '(none)'}", layer="file")
     if not content:
         raise AdaptiveImportError("FILE_EMPTY", f"{filename} is empty.", layer="file")
-    if len(content) > max_bytes:
-        raise AdaptiveImportError("FILE_TOO_LARGE", f"{filename} exceeds the {settings.max_import_file_size_mb} MB limit.", layer="file")
-    if record.total_bytes + len(content) > total_limit:
+    if max_bytes is not None and len(content) > max_bytes:
+        raise AdaptiveImportError("FILE_TOO_LARGE", "The source exceeds the configured per-file limit.", layer="file")
+    if total_limit is not None and record.total_bytes + len(content) > total_limit:
         raise AdaptiveImportError(
             "SESSION_TOO_LARGE",
-            f"This import session exceeds the {settings.max_adaptive_import_total_mb} MB total limit.",
+            "The import exceeds the configured session limit.",
             layer="file",
         )
     digest = hashlib.sha256(content).hexdigest()
@@ -161,7 +171,7 @@ def add_session_source_stream(
         record.id,
         filename,
         source,
-        max_bytes=max_file_bytes if fixed_target else min(max_file_bytes, settings.max_import_file_size_mb * 1024 * 1024),
+        max_bytes=max_file_bytes if fixed_target else min(max_file_bytes or settings.max_import_file_size_mb * 1024 * 1024, settings.max_import_file_size_mb * 1024 * 1024),
         chunk_size=64 * 1024,
         **({"check_disk": True} if fixed_target else {}),
     )
@@ -172,7 +182,7 @@ def add_session_source_stream(
         _remove_source_path(_session_root(record.id) / stored.safe_filename)
         raise AdaptiveImportError(
             "SESSION_TOO_LARGE",
-            f"This import session exceeds the {settings.max_adaptive_import_total_mb} MB total limit.",
+            "The import exceeds the configured session limit.",
             layer="file",
         )
     artifact = SourceArtifact(
@@ -511,22 +521,20 @@ def replace_session_artifact(
         raise AdaptiveImportError("SESSION_STATE_INVALID", "Canonical import has already started.", layer="session")
     if artifact.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE:
         raise AdaptiveImportError("ARCHIVE_CLASSIFICATION_REQUIRED", "Replace the original ZIP rather than its derived document.", layer="archive")
-    settings = get_settings()
-    max_bytes = settings.max_import_file_size_mb * 1024 * 1024
-    total_limit = settings.max_adaptive_import_total_mb * 1024 * 1024
+    max_bytes, total_limit = source_byte_limits(db, record)
     extension = _extension(filename)
     if extension not in {".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"}:
         raise AdaptiveImportError("SOURCE_UNSUPPORTED", f"Unsupported file extension: {extension or '(none)'}", layer="file")
     byte_size = stored_source[0].byte_size if stored_source else len(content or b"")
     if not byte_size:
         raise AdaptiveImportError("FILE_EMPTY", f"{filename} is empty.", layer="file")
-    if byte_size > max_bytes:
-        raise AdaptiveImportError("FILE_TOO_LARGE", f"{filename} exceeds the {settings.max_import_file_size_mb} MB limit.", layer="file")
+    if max_bytes is not None and byte_size > max_bytes:
+        raise AdaptiveImportError("FILE_TOO_LARGE", "The source exceeds the configured per-file limit.", layer="file")
     projected_total = record.total_bytes - artifact.byte_size + byte_size
-    if projected_total > total_limit:
+    if total_limit is not None and projected_total > total_limit:
         raise AdaptiveImportError(
             "SESSION_TOO_LARGE",
-            f"This import session exceeds the {settings.max_adaptive_import_total_mb} MB total limit.",
+            "The import exceeds the configured session limit.",
             layer="file",
         )
 

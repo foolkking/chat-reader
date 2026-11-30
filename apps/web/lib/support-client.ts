@@ -3,7 +3,7 @@ import { assertOfflineAccess, captureOfflineAccess, notifyAuthenticationFailure 
 export type SupportKind = "LIMIT" | "QUESTION" | "ISSUE";
 export type SupportStatus = "OPEN" | "WAITING" | "APPROVED" | "REJECTED" | "RESOLVED" | "WITHDRAWN" | "IMPORTED";
 export type SupportLimits = { import_size_mb?: number | null; merge_message_count?: number | null };
-export type SupportLimitState = { revision: number; approved: SupportLimits; effective: Required<SupportLimits>; hard_bounds: Required<SupportLimits> };
+export type SupportLimitState = { extra_approved?:Partial<Record<import("./quota-fields").QuotaName,number|null>>; extra_effective?:Partial<Record<import("./quota-fields").QuotaName,number>>; revision: number; approved: SupportLimits; effective: Required<SupportLimits>; hard_bounds: Required<SupportLimits> };
 export type SupportRequest = { id: string; kind: SupportKind; title: string; status: SupportStatus; revision: number; requested_limits: SupportLimits; approved_limits: SupportLimits; notify_replies: boolean; created_at: string; updated_at: string };
 export type SupportMessage = { id: string; author_role: "ADMIN" | "USER"; operation: string; body: string; mail_state: string; notification_attempts: number; created_at: string; can_retry_mail?: boolean };
 export type SupportDetail = SupportRequest & { limits: SupportLimitState; mail_available: boolean; messages: SupportMessage[]; message_total: number; message_offset: number; owner?: { id: string; name: string; email: string } };

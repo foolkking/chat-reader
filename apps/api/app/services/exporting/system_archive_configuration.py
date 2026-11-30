@@ -101,7 +101,13 @@ def validate_system_configuration(archive):
                 or not 1 <= row.get("export_retention_minutes", 3) <= 60
                 or type(row.get("export_release_on_close", True)) is not bool):
             raise SystemArchiveError("Archive contains invalid export retention policy.")
-        if not 1 <= row["maximum_import_size_mb"] <= 10_240 or not 2 <= row["maximum_merge_message_count"] <= 100_000:
+        from app.services.quota_fields import EXTRA
+        for key, lo, hi, default in EXTRA.values():
+            value = row.get(key, default)
+            if type(value) is not int or not lo <= value <= hi:
+                raise SystemArchiveError("Archive contains invalid resource limits.")
+        count = row["maximum_merge_message_count"]
+        if not 0 <= row["maximum_import_size_mb"] <= 10_240 or type(count) is not int or not (count == 0 or 2 <= count <= 2147483647):
             raise SystemArchiveError("Archive contains invalid feature limits.")
     for row in archive.rows("access_policy"):
         if row["registration_mode"] not in {"CLOSED", "INVITE_ONLY", "OPEN"}:

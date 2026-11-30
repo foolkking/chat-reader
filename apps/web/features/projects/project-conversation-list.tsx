@@ -489,7 +489,7 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
               />
             </SelectionToolbar> : null}
             {selectionMode && !projectUnavailable ? <>
-              {batchExport.overLimit(selectedConversationIds.size) ? <p role="status" className="text-sm text-secondary">{zh?"单次最多导出 5000 条，请缩小选择。":"Select at most 5,000 conversations per export."}</p> : null}
+              {batchExport.overLimit(selectedConversationIds.size) ? <p role="status" className="text-sm text-secondary">{zh?`单次最多导出 ${batchExport.selectionLimit} 条，请缩小选择。`:`Select at most ${batchExport.selectionLimit} conversations per export.`}</p> : null}
               {selectedMergeConversations.length < selectedConversationIds.size ? <p className="text-xs text-secondary">{zh?"翻页或排序不会取消勾选；其他批量修改需先加载所有选中的对话。":"Items outside this view stay selected. Load all selected items before making bulk edits."}</p> : null}
               <div className="flex flex-wrap items-start gap-x-4"><ExportContents zh={zh}/>
                 <a className="inline-flex min-h-11 items-center text-xs font-medium text-accent underline underline-offset-4" href={`/projects/${projectId}/export`}>{zh?"导出整个项目的对话…":"Export the whole project’s conversations…"}</a></div>

@@ -1,15 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError, getBatchExportRequest, queueConversationBatchExport, type ProjectExportReview, type ProjectExportScope } from "../../lib/api";
 import { batchExportError, batchExportFailureCode } from "../../lib/batch-export-errors";
 import { batchIntentDigest, readBatchReceipt, type BatchReceipt } from "../../lib/batch-export-receipt";
-import { getCurrentOfflineRuntimeUserId } from "../../lib/auth-client";
+import { getCurrentOfflineRuntimeUserId, readAccountCapabilities } from "../../lib/auth-client";
 import { authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT } from "../../lib/offline-access";
 import type { BackgroundTaskRead } from "../../lib/types";
 
-export const BATCH_EXPORT_SELECTION_LIMIT = 5000;
 const control = "min-h-11 rounded-md px-2 text-sm font-medium text-accent underline underline-offset-2 disabled:opacity-50";
 function openTasks() { window.dispatchEvent(new Event("chat-reader:open-task-center")); }
 type Change = { ids: string[]; selection: string[]; origin: ProjectExportScope; review: ProjectExportReview };
@@ -20,6 +19,10 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   const owner = getCurrentOfflineRuntimeUserId();
   const slot = `chat-reader:batch-export:${owner ?? "local"}:${surface}`;
   const epoch = authenticationGeneration();
+  const caps = useQuery({ queryKey: ["account-capabilities"], queryFn: ({ signal }) => readAccountCapabilities(signal), enabled: Boolean(selection?.length), staleTime: 0, refetchOnWindowFocus: true });
+  // Older Reader enforces its own default; no invented UI limit while the account policy is unknown.
+  const selectionLimit = caps.data?.maximum_export_batch_count ?? 0;
+  const overLimit = (n: number) => selectionLimit > 0 && n > selectionLimit;
   const current = useRef({ slot, epoch });
   current.current = { slot, epoch };
   const mounted = useRef(false);
@@ -70,7 +73,7 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   }
   async function act(ids?: string[], origin?: ProjectExportScope, originalSelection?:string[]) {
     if (flight.current || !active() || ids?.length === 0) return;
-    if (ids && ids.length > BATCH_EXPORT_SELECTION_LIMIT) { show({error:"BATCH_EXPORT_LIMIT"}); return; }
+    if (ids && overLimit(ids.length)) { show({error:"BATCH_EXPORT_LIMIT"}); return; }
     const ctrl = new AbortController(); flight.current = ctrl; setBusy(true);
     const timeout = window.setTimeout(() => ctrl.abort(), 20_000);
     let writing = false;
@@ -145,5 +148,5 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
     {!v.unresolved && <button type="button" onClick={()=>setView(null)} className="min-h-11 text-secondary">{zh?"关闭":"Dismiss"}</button>}
     {storageFailed && <small className="basis-full text-secondary">{zh?"本标签页无法保存收据；刷新前请先核对任务。":"The receipt could not be saved in this tab. Check Tasks before reloading."}</small>}
   </div>;
-  return { submit, feedback, busy, needsReview:!!c, overLimit:(n:number)=>n>BATCH_EXPORT_SELECTION_LIMIT };
+  return { submit, feedback, busy, needsReview:!!c, overLimit, selectionLimit };
 }

@@ -14,7 +14,10 @@ from app.core.config import get_settings
 from app.models.administration import InstanceFeaturePolicy
 
 
+from app.services.quota_fields import EXTRA
+
 POLICY_FIELDS = (
+    *(spec[0] for spec in EXTRA.values()),
     "allow_share_links",
     "allow_public_share",
     "allow_share_password",
@@ -94,7 +97,7 @@ def update_feature_policy(
 def limit_bounds() -> dict[str, int]:
     settings = get_settings()
     return {"import_size_mb": min(settings.max_import_file_size_mb, effective_import_total_mb()),
-            "merge_message_count": 100_000}
+            "merge_message_count": 2147483647}
 
 
 def effective_import_total_mb() -> int:
@@ -102,15 +105,51 @@ def effective_import_total_mb() -> int:
     return min(settings.max_adaptive_import_total_mb, settings.import_gateway_file_limit_mb)
 
 
-def effective_limits(db: Session, user_id: uuid.UUID | None = None) -> dict[str, int]:
+def deployment_bounds() -> dict[str, int]:
+    from app.services.adaptive_import.append_choices import MAX_RANGES, MAX_SELECTION, MAX_SELECTION_BYTES
+    from app.services.extension_transfer import CHUNK_BYTES
+    settings = get_settings()
+    return {"legacy_append_indexes": MAX_SELECTION, "append_ranges": MAX_RANGES, "append_decision_kib": MAX_SELECTION_BYTES // 1024,
+            "extension_chunk_mib": CHUNK_BYTES // (1024 * 1024), "gateway_mb": settings.import_gateway_file_limit_mb, "ordinary_file_mb": settings.max_import_file_size_mb,
+            "ordinary_session_mb": settings.max_adaptive_import_total_mb, "attachment_mb": settings.max_attachment_file_size_mb,
+            "bundle_compressed_mib": settings.bundle_max_compressed_bytes // (1024 * 1024),
+            "bundle_expanded_mib": settings.bundle_max_expanded_bytes // (1024 * 1024),
+            "bundle_object_mib": settings.bundle_max_object_bytes // (1024 * 1024),
+            "bundle_entries": settings.bundle_max_entries, "bundle_objects": settings.bundle_max_objects,
+            "compression_ratio": settings.bundle_max_compression_ratio, "path_depth": settings.bundle_max_path_depth,
+            "worker_queue": settings.upload_queue_max_size, "memory_reserve_mib": settings.upload_memory_reserve_mb}
+
+
+def scoped_policy(db, user_id=None):
     from app.models.support_request import UserLimitOverride
-    policy = get_feature_policy(db)
+    row = get_feature_policy(db)
     override = db.get(UserLimitOverride, user_id) if user_id else None
-    bounds = limit_bounds()
-    return {
-        "import_size_mb": min(bounds["import_size_mb"], max(policy.maximum_import_size_mb, (override.import_size_mb or 0) if override else 0)),
-        "merge_message_count": min(bounds["merge_message_count"], max(policy.maximum_merge_message_count, (override.merge_message_count or 0) if override else 0)),
-    }
+    def value(field, global_field):
+        v = getattr(override, field, None)
+        return getattr(row, global_field) if v is None else v
+    v = {k: value(k, spec[0]) for k, spec in EXTRA.items()}
+    raw_file = value("import_size_mb", "maximum_import_size_mb")
+    settings = get_settings()
+    # Zero removes the product quota; ordinary multipart requests still have transport bounds.
+    v["import_files"] = v["import_files"] or 1000
+    total = effective_import_total_mb()
+    v["import_total_mb"] = min(total, v["import_total_mb"] or total)
+    v["import_size_mb"] = min(settings.max_import_file_size_mb, v["import_total_mb"], raw_file or settings.max_import_file_size_mb)
+    v["merge_message_count"] = value("merge_message_count", "maximum_merge_message_count")
+    if v["append_size_mb"] == -1:
+        # The pre-0067 stream had no default size quota; preserve deliberately lower
+        # administrative limits and explicit per-user file overrides on upgrade.
+        v["append_size_mb"] = raw_file if (getattr(override, "import_size_mb", None) is not None or raw_file < settings.max_import_file_size_mb) else 0
+    if v["plugin_size_mb"] == -1:
+        v["plugin_size_mb"] = v["import_size_mb"]
+    maximum=settings.max_attachment_file_size_mb
+    v["attachment_size_mb"] = min(v["attachment_size_mb"] or maximum, maximum)
+    return v
+
+
+def effective_limits(db: Session, user_id: uuid.UUID | None = None) -> dict[str,int]:
+    policy = scoped_policy(db, user_id)
+    return {name: policy[name] for name in ("import_size_mb", "merge_message_count")}
 
 
 def effective_import_size_mb(db: Session, user_id: uuid.UUID | None = None) -> int:

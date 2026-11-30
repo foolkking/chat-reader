@@ -1,8 +1,13 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device.",
   "api": {
+    "tests/test_scoped_quotas_and_grants.py": {
+      "count": 11,
+      "shard": 3,
+      "source_lf_sha256": "664a7c1929abe3fb93c9206631c94abd56561d97b1b3a159eb0e7bf57288484b"
+    },
     "tests/test_merge_search_publication_postgres.py": {
       "count": 2,
       "shard": 2,
@@ -165,6 +170,28 @@
     }
   },
   "api_fixture_revisions": {
+    "tests/test_import_responsiveness.py": {
+      "previous_source_lf_sha256": "69a12e12bb1ba79336358c41b8d1590bac2215905ad3add7a3269b45f770fed5",
+      "source_lf_sha256": "595c1a7c93da5aa238778e6db92fad7cc33bc6ab7f636345fabbf76947d60936",
+      "nodeids": [
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-adaptive-create]",
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-adaptive-replace]",
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-legacy-replace]",
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-preview]",
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[python-cpu-adaptive-create]",
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[python-cpu-adaptive-replace]",
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[python-cpu-legacy-replace]",
+        "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[python-cpu-preview]",
+        "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[reanalyze]",
+        "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[groups]",
+        "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[exclude]",
+        "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[mapping]",
+        "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[health]",
+        "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[mapping/preview]",
+        "tests/test_import_responsiveness.py::test_stored_source_admission_pressure_is_retryable[profile]"
+      ],
+      "reason": "Supply the new policy reader to the existing non-database responsiveness adapter; same 15 collected cases, timing assertions and thresholds."
+    },
     "tests/test_auth.py": {
       "previous_source_lf_sha256": "ae7ed02eb0830fd85e4ba7e03b9f64b712f572990d5ba21d150a8e38e10ac532",
       "source_lf_sha256": "c04b2526d73a3d13b59531a630886b42d64475fbb0a3690069bcddf84f7070fb",
@@ -255,7 +282,7 @@
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "596204ef9aab0ac2b7e06b14348dbef59df242e6638c59e33a0ecdf3d38d3a9d",
-      "source_lf_sha256": "c8db825ea3304e56f5dd4555c45512742aaea8b042615176b52603d8a4e61fc2",
+      "source_lf_sha256": "f35fcbfb066a1dd3428529bec3e59b95d7ec2229d9e1afc8deb131fba1fcd185",
       "nodeids": [
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
@@ -271,7 +298,7 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[1]",
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
-      "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion."
+      "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion. Advance the expected sole head to 0067; keep real PostgreSQL migration and rollback checks."
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",

@@ -90,11 +90,7 @@ def devices(request: Request, db: Session = DB):
     auth = getattr(request.state, "auth", None)
     if not auth:
         raise HTTPException(401)
-    rows = db.scalars(select(ExtensionDevice).where(ExtensionDevice.user_id == auth.user_id,
-        ExtensionDevice.expires_at > datetime.now(timezone.utc), ExtensionDevice.code_hash.is_(None))
-        .order_by(ExtensionDevice.created_at.desc())).all()
-    return {"enabled": bool(get_settings().reader_extension_ids), "items": [
-        {"id": g.id, "name": g.device_name or "Chat Reader", "created_at": g.created_at, "expires_at": g.expires_at} for g in rows]}
+    return access.grant_inventory(db, auth.user_id)
 
 
 @router.delete("/api/extension-devices/{device_id}", status_code=204)
@@ -467,7 +463,8 @@ def upload_receipt(key: UUID, request: Request, db: Session = DB):
     from app.services.adaptive_import.upload_receipts import find_upload_request
     job = find_upload_request(db, ownership_scope_from_request(request), key)
     if not job:
-        return {"id": None}
+        from app.services.extension_transfer import keyed_receipt
+        return keyed_receipt(db, ownership_scope_from_request(request), request.state.auth.session_id, key)
     return {"id": _record(db, request, UUID(job.payload["import_id"])).id}
 
 
@@ -477,14 +474,18 @@ def import_state(iid: UUID, request: Request, db: Session = DB):
     from app.services.adaptive_import.resource_wait import public_wait
     from app.services.extension_results import measured_units, public_append_status, public_failure, public_result
     record = _record(db, request, iid)
-    if (record.analysis_summary or {}).get("append_only"):
-        return {"id": iid, "state": record.session_state, "status": record.status, "mode": "selective_append",
+    summary = record.analysis_summary or {}
+    pause = summary.get("pause")
+    retained = bool(record.status == "paused" and record.session_state == "PAUSED" and isinstance(pause, dict) and pause.get("task_id") and pause["task_id"] == summary.get("analysis_task_id"))
+    flags = {"user_paused": True} if retained else {}
+    if summary.get("append_only"):
+        return {**flags, "id": iid, "state": record.session_state, "status": record.status, "mode": "selective_append",
                 "failure": public_failure(record), **public_append_status(record)}
     info = inspect(db, record)[0] if record.status == "previewed" and record.session_state == "READY" else None
     from app.models.conversation import Conversation
     saved = get_owned(db, Conversation, record.conversation_id, ownership_scope_from_request(request)) if record.status == "committed" and record.conversation_id else None
     units = measured_units(db, record)
-    return {"id": iid, "state": record.session_state, "status": record.status, "phase": record.phase,
+    return {**flags, "id": iid, "state": record.session_state, "status": record.status, "phase": record.phase,
             "progress": record.progress, **({"progress_units": units} if units else {}),
             "review": info, "wait": public_wait(record.analysis_summary),
             "conversation_id": saved.id if saved and not saved.deleted_at else None,

@@ -3,7 +3,7 @@ import hashlib
 import uuid
 
 from app.models.support_request import SupportMessage, SupportRequest, UserLimitOverride
-from app.schemas.support_request import RequestedLimits
+from app.schemas.support_request import AdministrativeLimits, RequestedLimits
 from app.services.exporting.system_archive import SystemArchiveError, _decode_payload
 
 SUPPORT_TABLES = {"support_requests", "support_messages", "user_limit_overrides"}
@@ -61,7 +61,7 @@ def validate_support_archive(archive):
             raise SystemArchiveError("Duplicate support operation.")
         message_keys.add(key)
     for row in archive.rows("user_limit_overrides"):
-        RequestedLimits.model_validate({name: row.get(name) for name in RequestedLimits.model_fields})
+        AdministrativeLimits.model_validate({name: row.get(name) for name in AdministrativeLimits.model_fields})
         if row["revision"] < 1 or len(row.get("change_reason") or "") > 20000:
             raise SystemArchiveError("Invalid limit revision.")
 
@@ -93,7 +93,7 @@ def restore_system_support(db, archive, owned):
                   overrides={"notification_job_id": None, "mail_state": "NOT_REQUESTED", "notification_attempts": 0})
     # Imported operational delivery state is never replayed. Grants remain bounded
     # by the target deployment, even when its upload gateway is smaller.
-    bounds = limit_bounds()
+    bounds = {**limit_bounds(), "merge_message_count": 2147483647}
     def bounded_overrides():
         for row in owned("user_limit_overrides"):
             row = dict(row, last_operation_key=None, last_operation_digest=None)

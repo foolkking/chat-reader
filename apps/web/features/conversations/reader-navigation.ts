@@ -3,6 +3,8 @@ import { firstVisibleRangeRect, resolveTextAnchorRange } from "./text-anchor";
 import { acquireReaderBlockLease, type ReaderBlockLease } from "./block-virtualization";
 
 type NavigateMountedTargetOptions = {
+  /** Already verified inside the originating message/pane; do not resolve an application-wide id. */
+  elementTarget?: HTMLElement;
   root: HTMLElement | null;
   targetId: string;
   fallbackId?: string;
@@ -108,7 +110,7 @@ export async function navigateMountedTarget(options: NavigateMountedTargetOption
 }
 
 async function navigateMountedTargetImpl({
-  root,
+  root, elementTarget,
   targetId,
   fallbackId,
   tokenIsCurrent = () => true,
@@ -122,7 +124,7 @@ async function navigateMountedTargetImpl({
   timeoutMs = 6000,
   allowFallback = false,
 }: NavigateMountedTargetOptions): Promise<NavigationResult> {
-  const target = await waitForTarget(targetId, timeoutMs, tokenIsCurrent);
+  const target = elementTarget ? (elementTarget.isConnected && (!root || root.contains(elementTarget)) ? elementTarget : null) : await waitForTarget(targetId, timeoutMs, tokenIsCurrent);
   if (!tokenIsCurrent()) {
     return { ok: false, targetId, reason: "cancelled" };
   }
@@ -153,7 +155,8 @@ async function navigateMountedTargetImpl({
   // citation jumps feel stalled; keep a short guard for local targets and a
   // more forgiving window only for the fallback/network path.
   const mediaSettleTimeout = target.id === targetId ? 900 : 1800;
-  await settleTargetMedia(target, Math.min(timeoutMs, mediaSettleTimeout), tokenIsCurrent);
+  // An author fragment has a precise mounted target. Do not promote every image in the document to eager loading.
+  if (!elementTarget) await settleTargetMedia(target, Math.min(timeoutMs, mediaSettleTimeout), tokenIsCurrent);
   if (!tokenIsCurrent()) {
     return { ok: false, targetId, reason: "cancelled" };
   }

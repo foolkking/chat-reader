@@ -19,20 +19,24 @@ from app.models.user import User
 from app.services.exporting.archive_transaction import archive_read_snapshot, track_archive_object
 from app.services.exporting.export_service import ExportError, ExportOptions, _write_export_event, export_conversation_canjson_v2
 from app.services.ownership import get_owned
+from app.services.exporting.selection_scope import product_quota, uuid_members
 
 JOB_TYPE = "conversation_batch_export"
 FORMAT = "chat-reader-conversation-batch"
 
 
 def _require_sources(db, ids, scope, *, review_missing=False):
-    if not ids or len(ids) > 5000 or len(ids) != len(set(ids)):
-        raise ExportError("Select between 1 and 5000 distinct conversations.", 422)
+    if not ids or len(ids) != len(set(ids)):
+        raise ExportError("Select distinct conversations.", 422)
+    cap = product_quota(db, scope.owner_user_id, "export_batch_count")
+    if cap and len(ids) > cap:
+        raise ExportError("BATCH_EXPORT_LIMIT", 422)
     if scope.owner_user_id is not None:
         user = db.get(User, scope.owner_user_id, populate_existing=True)
         if user is None or not user.can_login:
             raise ExportError("BATCH_EXPORT_ACCOUNT_UNAVAILABLE", 403)
     found = set(db.scalars(select(Conversation.id).where(
-        Conversation.id.in_(ids), scope.predicate(Conversation), Conversation.deleted_at.is_(None))))
+        uuid_members(db, Conversation.id, ids), scope.predicate(Conversation), Conversation.deleted_at.is_(None))))
     available = found == set(ids)
     if not available and not review_missing:
         raise ExportError("BATCH_EXPORT_SOURCE_UNAVAILABLE", 404)

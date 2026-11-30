@@ -7,6 +7,9 @@ import { ACCOUNT_CAPABILITIES_CHANGED_EVENT } from "../lib/auth-client";
 import { authenticationGeneration } from "../lib/offline-access";
 import { usePreferences } from "./preferences-provider";
 
+import { quotaFields } from "../lib/quota-fields";
+import { AccountQuotaSettings } from "./admin-account-quotas";
+
 const fields = [
   ["allow_share_links", "允许创建分享链接", "Allow new share links"],
   ["allow_public_share", "允许公开分享", "Allow public sharing"],
@@ -15,7 +18,7 @@ const fields = [
   ["allow_skill_import", "允许导入 Skill", "Allow Skill import"],
   ["allow_user_import", "允许用户导入", "Allow user import"],
 ] as const;
-const labels = [...fields,
+const labels = [...fields, ...quotaFields.map(([_,k,cn,en])=>[k,cn,en] as const),
   ["maximum_import_size_mb", "单文件导入上限（MiB）", "Import limit per file (MiB)"],
   ["maximum_merge_message_count", "合并消息上限", "Merge message limit"],
   ["export_retention_minutes", "保留时间（分钟）", "Keep for (minutes)"],
@@ -43,8 +46,9 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   const feedback = useRef<HTMLDivElement>(null);
   const active = useCallback(() => mounted.current && generation.current === authenticationGeneration(), []);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; request.current?.abort(); }; }, []);
+  const [accountDirty,setAccountDirty]=useState(false);
   const dirty = Object.keys(changedPolicy(policy, saved)).length > 0;
-  useLayoutEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  useLayoutEffect(() => { onDirtyChange?.(dirty || accountDirty); }, [dirty, accountDirty, onDirtyChange]);
   useLayoutEffect(() => { if (error || comparison.length || notice) feedback.current?.focus(); }, [error, comparison, notice]);
   const load = useCallback(async () => {
     request.current?.abort();
@@ -107,17 +111,23 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     invalid: zh ? "设置未被接受，请检查输入后再保存。" : "Settings were not accepted. Check your input before saving.",
     access: zh ? "当前账户无法管理功能策略。" : "This account cannot manage feature policy.",
   };
-  const display = (value: boolean | number) => typeof value === "boolean" ? (value ? (zh ? "允许" : "On") : (zh ? "关闭" : "Off")) : String(value);
-  const valid = policy && Number.isInteger(policy.maximum_import_size_mb) && policy.maximum_import_size_mb >= 1 && policy.maximum_import_size_mb <= 10240 && Number.isInteger(policy.maximum_merge_message_count) && policy.maximum_merge_message_count >= 2 && policy.maximum_merge_message_count <= 100000 && Number.isInteger(policy.export_retention_minutes) && policy.export_retention_minutes >= 1 && policy.export_retention_minutes <= 60;
+  const display = (value: boolean | number | undefined) => typeof value === "boolean" ? (value ? (zh ? "允许" : "On") : (zh ? "关闭" : "Off")) : String(value);
+  const valid = policy && Number.isInteger(policy.maximum_import_size_mb) && policy.maximum_import_size_mb >= 0 && policy.maximum_import_size_mb <= 10240 && Number.isInteger(policy.maximum_merge_message_count) && (policy.maximum_merge_message_count === 0 || policy.maximum_merge_message_count >= 2) && policy.maximum_merge_message_count <= 2147483647 && quotaFields.every(([,k,,,lo,hi]) => policy[k] == null || (Number.isInteger(policy[k]) && policy[k]! >= lo && policy[k]! <= hi)) && Number.isInteger(policy.export_retention_minutes) && policy.export_retention_minutes >= 1 && policy.export_retention_minutes <= 60;
   return <section className="space-y-4" aria-label={zh ? "功能与默认值" : "Features & defaults"}>
 
     {!policy && busy ? <p role="status">{zh ? "正在读取…" : "Loading…"}</p> : null}
     {policy ? <fieldset disabled={Boolean(busy || recovery)} className="space-y-4">
       {fields.map(([key, cn, en]) => <label key={key} className="flex min-h-11 items-center justify-between gap-3 border-b border-ui py-2 text-sm text-primary"><span>{zh ? cn : en}</span><input type="checkbox" checked={policy[key]} onChange={(event) => { setNotice(""); setPolicy({ ...policy, [key]: event.target.checked }); }} /></label>)}
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm text-secondary">{zh ? "单文件导入上限（MiB，1–10240）" : "Import limit per file (MiB, 1–10240)"}<input type="number" min={1} max={10240} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
-        <label className="text-sm text-secondary">{zh ? "合并消息上限（2–100000）" : "Merge message limit (2–100000)"}<input type="number" min={2} max={100000} value={policy.maximum_merge_message_count} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_merge_message_count: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+        <label className="text-sm text-secondary">{zh ? "普通导入单文件（MiB，0 为不另限）" : "Ordinary import per file (MiB; 0 for no product quota)"}<input type="number" min={0} max={10240} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+        <label className="text-sm text-secondary">{zh ? "合并消息上限（0 为不限）" : "Merge message limit (0 for no limit)"}<input type="number" min={0} max={2147483647} value={policy.maximum_merge_message_count} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_merge_message_count: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+        {quotaFields.map(([,k,cn,en,lo,hi])=>policy[k]===undefined?null:<label key={k} className="text-sm text-secondary">{zh?cn:en}<input type="number" min={lo} max={hi} step={1} value={policy[k]} onChange={e=>{setNotice("");setPolicy({...policy,[k]:Number(e.target.value)})}} className="input-base mt-2 min-h-11 w-full px-3 text-base"/></label>)}
       </div>
+      {policy.deployment_bounds?<details className="text-xs text-secondary"><summary className="min-h-11 cursor-pointer content-center">{zh?"额度取值与服务器边界":"Quota values and server boundaries"}</summary>
+        <p>{zh?"追加和插件上传：−1 沿用原单文件策略，0 不另限大小。附件打包、选择导出、设备数、合并数为 0 表示不另设业务额度，整条导出不受指定消息数限制；普通单文件、总量或附件为 0 时仅受部署上限约束。每批文件数为 0 时仅受 multipart 协议上限（1000 个）约束。授权天数用于新配对，已有设备可在下方按账户调整。":"Append and extension: −1 follows the previous per-file policy, 0 adds no size quota. Zero removes the product quota for attachment download, explicit export selection, paired devices and merge. Whole-conversation exports do not use the explicit-message quota. Zero ordinary file, total or attachment size uses deployment bounds. Zero files uses the multipart transport ceiling (1,000 files). Change existing grants separately below."}</p>
+        <p>{zh?"普通上传网关 / 单文件 / 会话总量 / 单附件上限（MiB）：":"Ordinary gateway / file / session / attachment ceilings (MiB): "}{[policy.deployment_bounds.gateway_mb,policy.deployment_bounds.ordinary_file_mb,policy.deployment_bounds.ordinary_session_mb,policy.deployment_bounds.attachment_mb].join(" / ")}</p>
+        {policy.deployment_bounds.bundle_entries!=null?<dl className="grid gap-y-1 sm:grid-cols-[1fr_auto]">{[[zh?"安全归档：压缩 / 解压 / 单对象（MiB）":"Archive: compressed / expanded / object (MiB)",[policy.deployment_bounds.bundle_compressed_mib,policy.deployment_bounds.bundle_expanded_mib,policy.deployment_bounds.bundle_object_mib].join(" / ")],[zh?"归档条目 / 对象 / 压缩比 / 路径层数":"Entries / objects / compression ratio / path depth",[policy.deployment_bounds.bundle_entries,policy.deployment_bounds.bundle_objects,policy.deployment_bounds.compression_ratio,policy.deployment_bounds.path_depth].join(" / ")],[zh?"追加选择协议：旧索引数 / 区间数 / 请求 KiB":"Append encoding: legacy IDs / ranges / request KiB",[policy.deployment_bounds.legacy_append_indexes,policy.deployment_bounds.append_ranges,policy.deployment_bounds.append_decision_kib].join(" / ")],[zh?"插件上传：单块（MiB），不是总量":"Extension chunk (MiB), not total size",policy.deployment_bounds.extension_chunk_mib],[zh?"任务等待槽 / 内存预留（MiB）":"Queue slots / memory reserve (MiB)",[policy.deployment_bounds.worker_queue,policy.deployment_bounds.memory_reserve_mib].join(" / ")]].map(([label,val])=><div className="contents" key={label}><dt>{label}</dt><dd>{val}</dd></div>)}</dl>:null}
+        <p>{zh?"磁盘余量、内存、归档解压安全和单份 multipart 请求的解析预算不能由账户配额关闭。":"Quotas do not disable disk, memory, archive safety or multipart parser safeguards."}</p></details>:null}
       <div className="space-y-3 border-t border-ui pt-4">
         <h3 className="text-sm font-medium text-primary">{zh ? "临时导出文件" : "Temporary exports"}</h3>
         <label className="flex min-h-11 flex-wrap items-center justify-between gap-3 text-sm text-secondary">
@@ -149,5 +159,6 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
         {comparison.length && saved ? <button type="button" disabled={Boolean(busy)} className="btn-secondary min-h-11 px-4 text-sm" onClick={() => { setPolicy(saved); setComparison([]); setNotice("server"); setError(null); }}>{zh ? "使用服务器策略" : "Use server policy"}</button> : null}
       </div> : null}
     </div>
+    {policy?.deployment_bounds?<AccountQuotaSettings zh={zh} onDirtyChange={setAccountDirty}/>:null}
   </section>;
 }

@@ -1,4 +1,5 @@
-import { memo } from "react";
+import {NoteAliasContext} from "./note-context";
+import { memo, useId } from "react";
 import type { RenderBlockRead } from "../../lib/types";
 import { InlineHeadingMarkdown, MarkdownRenderer, type MarkdownAttachmentOccurrence, type MarkdownTaskItem } from "./markdown-renderer";
 import { AttachmentBlock, embeddedAttachment } from "../attachments/attachment-block";
@@ -21,6 +22,7 @@ export const BlockRenderer = memo(function BlockRenderer({
   pendingTaskKeys?: ReadonlySet<string>;
   onTaskToggle?: (taskKey: string, checked: boolean) => void;
 }) {
+  const headingId = `cr-md-heading-${useId()}`;
   if (block.block_type === "image" || block.block_type === "attachment") {
     const attachmentId = readString(block.data.attachmentId);
     if (!attachmentId) return null;
@@ -57,17 +59,17 @@ export const BlockRenderer = memo(function BlockRenderer({
     const content = <InlineHeadingMarkdown text={title} richTextProfile={richTextProfile} />;
 
     if (level === 1) {
-      return <h1 className={`${baseClass} reader-heading-1 border-b border-ui pb-2`}>{content}</h1>;
+      return <h1 id={headingId} className={`${baseClass} reader-heading-1 border-b border-ui pb-2`}>{content}</h1>;
     }
     if (level === 2) {
-      return <h2 className={`${baseClass} reader-heading-2`}>{content}</h2>;
+      return <h2 id={headingId} className={`${baseClass} reader-heading-2`}>{content}</h2>;
     }
     if (level === 3) {
-      return <h3 className={`${baseClass} reader-heading-3`}>{content}</h3>;
+      return <h3 id={headingId} className={`${baseClass} reader-heading-3`}>{content}</h3>;
     }
-    if (level === 5) return <h5 className={`${baseClass} reader-heading-5`}>{content}</h5>;
-    if (level === 6) return <h6 className={`${baseClass} reader-heading-6`}>{content}</h6>;
-    return <h4 className={`${baseClass} reader-heading-4`}>{content}</h4>;
+    if (level === 5) return <h5 id={headingId} className={`${baseClass} reader-heading-5`}>{content}</h5>;
+    if (level === 6) return <h6 id={headingId} className={`${baseClass} reader-heading-6`}>{content}</h6>;
+    return <h4 id={headingId} className={`${baseClass} reader-heading-4`}>{content}</h4>;
   }
 
   if (block.block_type === "code") {
@@ -76,7 +78,7 @@ export const BlockRenderer = memo(function BlockRenderer({
     return <MarkdownRenderer text={`\`\`\`${language ?? ""}\n${code}\n\`\`\``} isAssistant={false} scopeId={`${messageId ?? "message"}-${block.id ?? block.block_index}`} />;
   }
 
-  return <MarkdownRenderer text={text} isAssistant={false} taskItems={taskItems} pendingTaskKeys={pendingTaskKeys} onTaskToggle={onTaskToggle} attachmentOccurrences={readAttachmentOccurrences(block.data.attachmentOccurrences)} scopeId={`${messageId ?? "message"}-${block.id ?? block.block_index}`} richTextProfile={richTextProfile} />;
+  return <NoteAliasContext.Provider value={block.data.readerNoteAliases as Readonly<Record<string,number>>|undefined}><MarkdownRenderer text={text} isAssistant={false} taskItems={taskItems} pendingTaskKeys={pendingTaskKeys} onTaskToggle={onTaskToggle} attachmentOccurrences={readAttachmentOccurrences(block.data.attachmentOccurrences)} scopeId={`${messageId ?? "message"}-${block.id ?? block.block_index}`} richTextProfile={richTextProfile} /></NoteAliasContext.Provider>;
 }, (previous, next) => previous.block === next.block
   && previous.messageId === next.messageId
   && previous.galleryItems === next.galleryItems

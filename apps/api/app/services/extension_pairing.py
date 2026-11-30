@@ -81,7 +81,7 @@ def poll(db, client, secret, cancel=False):
         db.commit()
         return {"state": "pending"}
     user = access.principal_for(db, grant)
-    grant.expires_at = now + timedelta(days=30)
+    grant.expires_at = now + timedelta(days=access.scoped_policy(db, user.id)["extension_grant_days"])
     result = access.rotate_grant(grant, user, now)
     db.delete(row)
     db.commit()

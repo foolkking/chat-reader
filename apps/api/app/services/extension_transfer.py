@@ -18,7 +18,7 @@ from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.adaptive_import.ordering import remember_source
 from app.services.adaptive_import.service import _session_root, begin_session, queue_session_analysis
 from app.services.adaptive_import.upload_receipts import find_upload_request, lock_upload_request, request_key, staged_binding
-from app.services.feature_policies import effective_import_size_mb, get_feature_policy
+from app.services.feature_policies import scoped_policy, get_feature_policy
 from app.services.ownership import get_owned
 
 CHUNK_BYTES = 4 * 1024 * 1024
@@ -26,8 +26,8 @@ CHUNK_BYTES = 4 * 1024 * 1024
 
 def _policy(db, scope):
     if not get_settings().reader_extension_capture or not get_feature_policy(db).allow_user_import:
-        raise HTTPException(403)
-    return effective_import_size_mb(db, scope.owner_user_id) * 1024 * 1024
+        raise HTTPException(403, {"code": "IMPORT_DISABLED"})
+    return scoped_policy(db, scope.owner_user_id)["plugin_size_mb"] * 1024 * 1024
 
 
 def _target(db, scope, target):
@@ -59,6 +59,22 @@ def _record(db, scope, device, key):
     raise HTTPException(404)
 
 
+def keyed_receipt(db, scope, device, key):
+    # A transfer exists before its analysis job. Never equate an absent job with
+    # a cancelled upload. Derive identity from this authenticated device only.
+    row = db.get(ImportRecord, _identity(device, key))
+    if row is None or row.owner_user_id != scope.owner_user_id:
+        return {"id": None}
+    summary = row.analysis_summary or {}
+    if summary.get("extension_device") != str(device) or not summary.get("extension_transfer"):
+        return {"id": None}
+    if summary["extension_transfer"].get("accepted"):
+        return {"id": row.id}
+    if row.session_state == "CANCELED" and row.status in {"cancelled", "canceled"}:
+        return {"id": None, "status": "canceled"}
+    return {"id": None}
+
+
 def _part(record):
     path = _session_root(record.id) / "reader.zip"
     if path.is_symlink() or (path.exists() and not path.is_file()):
@@ -71,6 +87,8 @@ def _state(record):
     if receipt.get("accepted"):
         return {"id": record.id, "offset": receipt["size"], "size": receipt["size"], "chunk_bytes": CHUNK_BYTES}
     if record.phase != "receiving" or record.session_state != "COLLECTING":
+        if record.session_state == "CANCELED" and record.status in {"cancelled", "canceled"}:
+            raise HTTPException(409, {"code": "READER_TRANSFER_CANCELED"})
         raise HTTPException(409, "This upload has been closed.")
     return {"id": None, "offset": record.total_bytes, "size": receipt["size"], "chunk_bytes": CHUNK_BYTES}
 
@@ -78,7 +96,7 @@ def _state(record):
 def begin(db, scope, device, key, size, digest, target, excerpt):
     _lock_request(db, scope, key)
     maximum = _policy(db, scope)
-    if size > maximum:
+    if maximum and size > maximum:
         raise HTTPException(413, {"code": "FILE_TOO_LARGE", "max_bytes": maximum})
     if excerpt and target is not None:
         raise HTTPException(422)
@@ -99,7 +117,7 @@ def begin(db, scope, device, key, size, digest, target, excerpt):
         raise HTTPException(409, "The request already belongs to a received import.")
     project = _target(db, scope, target)
     earlier = db.scalars(select(ImportRecord).where(ImportRecord.owner_user_id == scope.owner_user_id,
-            ImportRecord.phase == "receiving",
+            ImportRecord.phase == "receiving", ImportRecord.session_state == "COLLECTING",
             ImportRecord.analysis_summary["extension_device"].as_string() == str(device)).with_for_update())
     for previous in earlier:
         stamp = previous.updated_at.replace(tzinfo=timezone.utc) if not previous.updated_at.tzinfo else previous.updated_at
@@ -129,7 +147,7 @@ def chunk(db, scope, device, key, offset, digest, upload):
     state = _state(record)
     if state["id"] or offset != state["offset"]:
         raise HTTPException(409, {"code": "READER_TRANSFER_OFFSET"})
-    if state["size"] > maximum:
+    if maximum and state["size"] > maximum:
         raise HTTPException(413, {"code": "FILE_TOO_LARGE", "max_bytes": maximum})
     expected = min(CHUNK_BYTES, state["size"] - offset)
     if expected <= 0 or upload.size != expected:
@@ -173,7 +191,7 @@ def finish(db, scope, device, key):
     if state["id"]:
         return state
     binding = record.analysis_summary["extension_transfer"]
-    if state["size"] > maximum:
+    if maximum and state["size"] > maximum:
         raise HTTPException(413, {"code": "FILE_TOO_LARGE", "max_bytes": maximum})
     target = uuid.UUID(binding["project"]) if binding["project"] else None
     actual_target = _target(db, scope, target)

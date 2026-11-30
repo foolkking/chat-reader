@@ -14,6 +14,7 @@ from app.models.auth import AuthPrincipal, AuthSession
 from app.models.reader_extension import ExtensionDevice
 from app.models.user import User
 from app.services.auth import AuthContext
+from app.services.feature_policies import scoped_policy
 
 PREFIX = "/api/extension/v1/"
 SCOPES = ["catalog:read", "catalog:organize", "conversation:import", "context:export"]
@@ -50,6 +51,27 @@ def principal_for(db, grant):
     return user
 
 
+def grant_inventory(db, user_id, *, include_inactive=False):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(404)
+    principal = db.scalar(select(AuthPrincipal).where(AuthPrincipal.user_id == user_id))
+    settings = get_settings()
+    enabled = settings.reader_extension_ids if settings.auth_enabled and settings.auth_secret_value() else ()
+    now = datetime.now(timezone.utc)
+    rows = db.scalars(select(ExtensionDevice).where(ExtensionDevice.user_id == user_id,
+        ExtensionDevice.code_hash.is_(None), ExtensionDevice.refresh_hash.is_not(None)).order_by(ExtensionDevice.created_at.desc()))
+    items = []
+    for g in rows:
+        valid = bool(user.can_login and principal and principal.credential_version == g.credential_version and g.client in enabled)
+        state = "expired" if not alive(g.expires_at, now) else "valid" if valid else "invalid"
+        if state == "valid" or include_inactive:
+            utc = lambda t: t.replace(tzinfo=t.tzinfo or timezone.utc) if t else None
+            items.append({"id":g.id, "name":g.device_name or "Chat Reader", "created_at":utc(g.created_at),
+                "expires_at":utc(g.expires_at), "last_refreshed_at":utc(g.last_refreshed_at), "status":state})
+    return {"enabled":bool(enabled), "items":items}
+
+
 def lock_authorizing_session(db, context):
     """Recheck the Web authority at grant creation, not just at middleware entry.
 
@@ -80,7 +102,8 @@ def reserve_device(db, context, client, *, until, challenge=None, code_hash=None
     now = datetime.now(timezone.utc)
     db.query(ExtensionDevice).filter(ExtensionDevice.user_id == principal.user_id,
                                       ExtensionDevice.expires_at <= now).delete(synchronize_session=False)
-    if db.query(ExtensionDevice).filter_by(user_id=principal.user_id).count() >= 32:
+    maximum = scoped_policy(db, principal.user_id)["extension_devices"]
+    if maximum and db.query(ExtensionDevice).filter_by(user_id=principal.user_id).count() >= maximum:
         raise HTTPException(409, "Disconnect an older browser first.")
     grant = ExtensionDevice(user_id=principal.user_id, client=client, credential_version=principal.credential_version,
                             challenge=challenge, code_hash=code_hash, created_at=now, device_name=device_name,
@@ -108,13 +131,14 @@ def exchange(db, client, *, code=None, verifier=None, refresh=None):
     if not alive(grant.expires_at, now) or (code and not hmac.compare_digest(grant.challenge or "", pkce(verifier))):
         raise HTTPException(401, "Expired or invalid authorization.")
     if code:
-        grant.expires_at = now + timedelta(days=30)
+        grant.expires_at = now + timedelta(days=scoped_policy(db, user.id)["extension_grant_days"])
     result = rotate_grant(grant, user, now)
     db.commit()
     return result
 
 
 def rotate_grant(grant, user, now):
+    grant.last_refreshed_at = now
     grant.code_hash = grant.challenge = None
     access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     grant.access_hash, grant.refresh_hash = digest(access), digest(refresh)

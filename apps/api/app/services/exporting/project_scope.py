@@ -11,6 +11,7 @@ from app.models.project import Project
 from app.models.project_conversation import ProjectConversation
 from app.services.exporting.export_service import ExportError
 from app.services.ownership import get_owned
+from app.services.exporting.selection_scope import product_quota, uuid_members
 from app.services.projects.project_service import project_member_query
 
 
@@ -31,7 +32,8 @@ def project_review(db, scope, origin, selected=None):
     if project is None:
         raise ExportError("BATCH_EXPORT_SOURCE_UNAVAILABLE", 404)
     query = project_member_query(db, project.id, origin.sort, origin.direction, scope)
-    limit = min(5000, get_settings().bundle_max_entries)
+    archive = get_settings().bundle_max_entries
+    limit = min(product_quota(db, scope.owner_user_id, "export_batch_count") or archive, archive)
     if selected is None:
         # Exact count and ordered IDs from ONE query/snapshot, no message bodies.
         rows = query.with_entities(ProjectConversation.conversation_id, func.count().over()).limit(limit + 1).all()
@@ -39,7 +41,7 @@ def project_review(db, scope, origin, selected=None):
         active = [str(r[0]) for r in rows] if count <= limit else []
     else:
         matches = set(r[0] for r in query.order_by(None).with_entities(ProjectConversation.conversation_id)
-                      .filter(ProjectConversation.conversation_id.in_(selected)))
+                      .filter(uuid_members(db, ProjectConversation.conversation_id, selected)))
         active = [str(i) for i in selected if i in matches]
         count = len(active)
     result = {"name": project.name, "archived": project.is_archived, "active_ids": active,

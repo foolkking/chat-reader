@@ -12,6 +12,7 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, defer
 
 from app.models.conversation import Conversation
+from app.services.exporting.selection_scope import check_export_selection, uuid_members
 from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.conversation_event import ConversationEvent
@@ -482,7 +483,7 @@ def _history_versions_by_message(db: Session, message_ids: list[uuid.UUID]) -> d
         MessageVersion.content_hash, MessageVersion.edit_type, MessageVersion.edit_reason, MessageVersion.created_at,
         MessageVersion.based_on_version_id, MessageVersion.normalizer_version, MessageVersion.markdown_parser_version,
         MessageVersion.block_builder_version, MessageVersion.search_document_version,
-    ).where(MessageVersion.message_id.in_(message_ids)).order_by(MessageVersion.message_id, MessageVersion.version_number)
+    ).where(uuid_members(db, MessageVersion.message_id, message_ids)).order_by(MessageVersion.message_id, MessageVersion.version_number)
     grouped: dict[uuid.UUID, list[dict]] = {}
     for row in db.execute(statement).mappings():
         grouped.setdefault(row["message_id"], []).append(dict(row))
@@ -494,7 +495,7 @@ def _annotation_versions_by_message(db: Session, message_ids: list[uuid.UUID]) -
         _subject_key_for_conversation(conversation)
         for conversation in db.query(Conversation)
         .join(Message, Message.conversation_id == Conversation.id)
-        .filter(Message.id.in_(message_ids))
+        .filter(uuid_members(db, Message.id, message_ids))
         .all()
     }
     statement = (
@@ -515,7 +516,7 @@ def _annotation_versions_by_message(db: Session, message_ids: list[uuid.UUID]) -
         )
         .join(ConversationAnnotation, ConversationAnnotation.message_version_id == MessageVersion.id)
         .where(
-            ConversationAnnotation.message_id.in_(message_ids),
+            uuid_members(db, ConversationAnnotation.message_id, message_ids),
             MessageVersion.message_id == ConversationAnnotation.message_id,
             ConversationAnnotation.subject_key.in_(subject_keys or {"local:default"}),
             ConversationAnnotation.is_deleted.is_(False),
@@ -563,7 +564,7 @@ def _exportable_notebook_blocks(
         ConversationAnnotation.is_deleted.is_(False),
     )
     if message_ids:
-        query = query.filter(ConversationAnnotation.message_id.in_(message_ids))
+        query = query.filter(uuid_members(db, ConversationAnnotation.message_id, message_ids))
     exported_annotation_ids = {row[0] for row in query.all()} if referenced_ids else set()
     return [
         dict(block)
@@ -581,7 +582,7 @@ def _exportable_notebook_blocks(
 
 def _source_refs_by_message(db: Session, message_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict]]:
     grouped: dict[uuid.UUID, list[dict]] = {}
-    for ref in db.query(SourceMessageRef).filter(SourceMessageRef.message_id.in_(message_ids)).yield_per(100):
+    for ref in db.query(SourceMessageRef).filter(uuid_members(db, SourceMessageRef.message_id, message_ids)).yield_per(100):
         grouped.setdefault(ref.message_id, []).append({
             "record_type": "source_ref",
             "message_id": str(ref.message_id),
@@ -744,7 +745,7 @@ def _legacy_markdown_lines(
     if options.include_toc:
         query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
         if options.message_ids:
-            query = query.filter(Heading.message_id.in_(options.message_ids))
+            query = query.filter(uuid_members(db, Heading.message_id, options.message_ids))
         started = False
         for heading in query.order_by(Heading.heading_index.asc()).yield_per(100):
             if not started:
@@ -770,7 +771,7 @@ def _legacy_markdown_lines(
             ConversationAnnotation.is_deleted.is_(False),
         )
         if options.message_ids:
-            query = query.filter(ConversationAnnotation.message_id.in_(options.message_ids))
+            query = query.filter(uuid_members(db, ConversationAnnotation.message_id, options.message_ids))
         started = False
         for annotation in query.order_by(ConversationAnnotation.created_at.asc()).yield_per(8):
             if not started:
@@ -1003,7 +1004,7 @@ def _version_rows_for_batch(db: Session, current_rows: list, message_ids: list[u
             MessageVersion.based_on_version_id,
             MessageVersion.content_hash,
         )
-        .where(MessageVersion.message_id.in_(message_ids))
+        .where(uuid_members(db, MessageVersion.message_id, message_ids))
         .order_by(MessageVersion.message_id.asc(), MessageVersion.version_number.asc())
     )
     return [dict(row) for row in db.execute(statement).mappings()]
@@ -1059,7 +1060,7 @@ def _version_payload_from_mapping(version: dict, blocks: list[dict]) -> dict:
 def _iter_toc_payloads(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> Iterator[dict]:
     query = db.query(Heading).filter(Heading.conversation_id == conversation_id)
     if message_ids:
-        query = query.filter(Heading.message_id.in_(message_ids))
+        query = query.filter(uuid_members(db, Heading.message_id, message_ids))
     for heading in query.order_by(Heading.heading_index.asc()).yield_per(200):
         yield {
             "id": str(heading.id),
@@ -1089,7 +1090,7 @@ def _iter_annotation_payloads(
         ConversationAnnotation.is_deleted.is_(False),
     )
     if message_ids:
-        query = query.filter(ConversationAnnotation.message_id.in_(message_ids))
+        query = query.filter(uuid_members(db, ConversationAnnotation.message_id, message_ids))
     if require_message:
         query = query.outerjoin(
             MessageVersion,
@@ -1137,7 +1138,8 @@ def _json_chunks(value: object, *, target_size: int = 64 * 1024) -> Iterator[byt
 def _validate_message_ids(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> None:
     if not message_ids:
         return
-    valid_ids = set(db.scalars(select(Message.id).where(Message.conversation_id == conversation_id, Message.id.in_(message_ids))))
+    check_export_selection(db, _get_conversation(db, conversation_id).owner_user_id, message_ids)
+    valid_ids = set(db.scalars(select(Message.id).where(Message.conversation_id == conversation_id, uuid_members(db, Message.id, message_ids))))
     if valid_ids != set(message_ids):
         raise ExportError("message_ids must belong to the conversation.")
 
@@ -1145,7 +1147,7 @@ def _validate_message_ids(db: Session, conversation_id: uuid.UUID, message_ids: 
 def _message_count(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> int:
     statement = select(func.count(Message.id)).where(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
     if message_ids:
-        statement = statement.where(Message.id.in_(message_ids))
+        statement = statement.where(uuid_members(db, Message.id, message_ids))
     return int(db.scalar(statement) or 0)
 
 
@@ -1168,7 +1170,7 @@ def _legacy_message_query(
         .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
     )
     if message_ids:
-        query = query.filter(Message.id.in_(message_ids))
+        query = query.filter(uuid_members(db, Message.id, message_ids))
     return query.order_by(Message.order_key.asc())
 
 

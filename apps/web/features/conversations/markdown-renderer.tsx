@@ -23,6 +23,9 @@ import {
   scopedRichMarkdownRehypePlugins,
 } from "../rich-markdown/rich-markdown-config";
 import { normalizeDisplayMathForRenderer } from "../rich-markdown/remark-ai-math-compatibility";
+import {NoteAliasContext} from "./note-context";
+import { jumpMarkdownFragment } from "./markdown-fragment";
+import { DiagramReader } from "./mermaid-reader";
 import { MarkdownTableCell, MarkdownTableContent } from "./markdown-table";
 import { MarkdownTableSourceContext, ReaderMarkdownTable } from "./markdown-table-export-actions";
 import { findOpeningThinkingSummary } from "./thinking-summary";
@@ -207,23 +210,23 @@ const markdownComponents: Components & {
     return <code className="rounded-md border border-[var(--inline-code-border)] bg-[var(--inline-code-bg)] px-1.5 py-0.5 font-mono text-[0.9em] text-[var(--inline-code-text)]">{children}</code>;
   },
   h1({ children, id, className, node }) {
-    return <h1 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-1 border-b border-ui pb-2 font-semibold text-primary ${className ?? ""}`}>{children}</h1>;
+    return <h1 {...markdownSourcePositionAttributes(node)} data-reader-fragment={node?.properties?.dataReaderFragment as string | undefined} id={id} className={`reader-heading reader-heading-1 border-b border-ui pb-2 font-semibold text-primary ${className ?? ""}`}>{children}</h1>;
   },
   h2({ children, id, className, node }) {
     if (className?.includes("sr-only")) return <h2 id={id} className={className}>{children}</h2>;
-    return <h2 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-2 font-semibold text-primary ${className ?? ""}`}>{children}</h2>;
+    return <h2 {...markdownSourcePositionAttributes(node)} data-reader-fragment={node?.properties?.dataReaderFragment as string | undefined} id={id} className={`reader-heading reader-heading-2 font-semibold text-primary ${className ?? ""}`}>{children}</h2>;
   },
   h3({ children, id, className, node }) {
-    return <h3 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-3 font-semibold text-primary ${className ?? ""}`}>{children}</h3>;
+    return <h3 {...markdownSourcePositionAttributes(node)} data-reader-fragment={node?.properties?.dataReaderFragment as string | undefined} id={id} className={`reader-heading reader-heading-3 font-semibold text-primary ${className ?? ""}`}>{children}</h3>;
   },
   h4({ children, id, className, node }) {
-    return <h4 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-4 font-semibold text-primary ${className ?? ""}`}>{children}</h4>;
+    return <h4 {...markdownSourcePositionAttributes(node)} data-reader-fragment={node?.properties?.dataReaderFragment as string | undefined} id={id} className={`reader-heading reader-heading-4 font-semibold text-primary ${className ?? ""}`}>{children}</h4>;
   },
   h5({ children, id, className, node }) {
-    return <h5 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-5 font-semibold text-primary ${className ?? ""}`}>{children}</h5>;
+    return <h5 {...markdownSourcePositionAttributes(node)} data-reader-fragment={node?.properties?.dataReaderFragment as string | undefined} id={id} className={`reader-heading reader-heading-5 font-semibold text-primary ${className ?? ""}`}>{children}</h5>;
   },
   h6({ children, id, className, node }) {
-    return <h6 {...markdownSourcePositionAttributes(node)} id={id} className={`reader-heading reader-heading-6 font-semibold text-primary ${className ?? ""}`}>{children}</h6>;
+    return <h6 {...markdownSourcePositionAttributes(node)} data-reader-fragment={node?.properties?.dataReaderFragment as string | undefined} id={id} className={`reader-heading reader-heading-6 font-semibold text-primary ${className ?? ""}`}>{children}</h6>;
   },
   hr({ node }) {
     return <hr {...markdownSourcePositionAttributes(node)} className="border-ui" />;
@@ -255,7 +258,7 @@ const markdownComponents: Components & {
   },
   li({ children, className, node, id }) {
     const task = className?.includes("task-list-item") || hastContainsCheckbox(node);
-    return <li id={id} {...markdownSourcePositionAttributes(node)} className={`pl-[0.375em] marker:text-secondary ${task ? "list-none" : ""} ${className ?? ""}`}>{children}</li>;
+    return <li id={id} data-reader-note={typeof node?.properties?.dataReaderNote==="string" ? node.properties.dataReaderNote : undefined} {...markdownSourcePositionAttributes(node)} className={`pl-[0.375em] marker:text-secondary ${task ? "list-none" : ""} ${className ?? ""}`}>{children}</li>;
   },
   ol({ children, start, node }) {
     return <ol {...markdownSourcePositionAttributes(node)} start={start} className="list-decimal pl-[1.625em]">{children}</ol>;
@@ -588,7 +591,8 @@ export function AssistantMarkdownPart({
     remarkExcludedArchiveReferences,
     ...(sourcePositionPlugin ? [sourcePositionPlugin] : []),
   ]), [attachmentPlugin, sourcePositionPlugin, taskPlugin, text]);
-  const rehypePlugins = useMemo(() => scopedRichMarkdownRehypePlugins(resolvedScopeId), [resolvedScopeId]);
+  const aliases=useContext(NoteAliasContext);
+  const rehypePlugins = useMemo(() => scopedRichMarkdownRehypePlugins(resolvedScopeId,aliases), [resolvedScopeId,aliases]);
   const rehypeOptions = useMemo(() => richMarkdownRehypeOptions(resolvedScopeId), [resolvedScopeId]);
   const componentsByLanguage = useMemo(
     () => ({ mermaid: { SyntaxHighlighter: MermaidDiagram, CodeHeader: MermaidCodeHeader } }),
@@ -869,14 +873,14 @@ function createTaskAwareComponents(
         />
       );
     },
-    li({ node, children, className }) {
+    li({ node, children, className, id }) {
       const rawKey = node?.properties?.["data-task-key"];
       const taskKey = typeof rawKey === "string" ? rawKey : null;
       const task = (taskKey ? taskByKey.get(taskKey) : undefined) ?? taskForListNode(node, taskItems);
       const resolvedTaskKey = task?.taskKey ?? taskKey;
       const pending = Boolean(resolvedTaskKey && pendingTaskKeys?.has(resolvedTaskKey));
       return (
-        <li
+        <li id={id} data-reader-note={typeof node?.properties?.dataReaderNote==="string"?node.properties.dataReaderNote:undefined}
           className={`pl-[0.375em] marker:text-secondary ${task ? "task-list-interactive list-none" : ""} ${pending ? "opacity-60" : ""} ${className ?? ""}`}
           data-task-key={resolvedTaskKey ?? undefined}
           aria-busy={pending || undefined}
@@ -1169,6 +1173,7 @@ function SafeMarkdownLink({ href, children, ...props }: { href?: string; childre
     : undefined;
   const parsedAttachmentId = typeof href === "string" ? attachmentIdFromHref(href) : null;
   if (!safeHref) {
+    if(typeof dataProps["data-reader-fragment"]==="string")return <span id={props.id} data-reader-fragment={dataProps["data-reader-fragment"]}>{children}</span>;
     const occurrenceKey = typeof dataProps["data-occurrence-key"] === "string" ? dataProps["data-occurrence-key"] : null;
     const attachmentId = typeof dataProps["data-attachment-id"] === "string" ? dataProps["data-attachment-id"] : parsedAttachmentId;
     return (
@@ -1190,6 +1195,10 @@ function SafeMarkdownLink({ href, children, ...props }: { href?: string; childre
       data-attachment-id={attachmentId ?? undefined}
       data-occurrence-key={occurrenceKey ?? undefined}
       {...props}
+      onClick={safeHref.startsWith("#") ? event=>{
+        if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+        event.preventDefault();void jumpMarkdownFragment(event.currentTarget,safeHref);
+      } : undefined}
       target={local ? undefined : "_blank"}
       rel={local ? undefined : "noopener noreferrer"}
       className="font-medium text-[var(--link)] underline decoration-[var(--link-decoration)] underline-offset-2 hover:text-[var(--link-hover)]"
@@ -1389,85 +1398,7 @@ function hashCode(value: string): string {
 }
 
 function MermaidDiagram({ code }: SyntaxHighlighterProps) {
-  const { resolvedLocale, resolvedTheme } = usePreferences();
-  const descriptionId = useId();
-  const [expandedSource, setExpandedSource] = useState<string | null>(null);
-  const [rendered, setRendered] = useState<{
-    code: string; theme: string; uri?: string; width?: number; height?: number; title?: string; description?: string; failed?: boolean;
-  } | null>(null);
-  // Never label the previous diagram with a new source while async work runs.
-  const current = rendered?.code === code && rendered.theme === resolvedTheme ? rendered : null;
-  const zh = resolvedLocale === "zh-CN";
-
-  useEffect(() => {
-    let cancelled = false;
-    async function renderMermaid() {
-      try {
-        const mermaid = (await import("mermaid")).default;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          suppressErrorRendering: true,
-          theme: "base",
-          themeVariables: {
-            primaryColor: resolvedTheme === "dark" ? "#292c2a" : "#f6f8fa",
-            primaryTextColor: resolvedTheme === "dark" ? "#ecedeb" : "#202123",
-            primaryBorderColor: resolvedTheme === "dark" ? "#667069" : "#b9c2cb",
-            lineColor: resolvedTheme === "dark" ? "#a7aaa5" : "#57606a",
-            background: resolvedTheme === "dark" ? "#202120" : "#ffffff",
-          },
-        });
-        const id = `mermaid-${Math.random().toString(36).slice(2)}`;
-        const { svg } = await mermaid.render(id, code);
-        if (!cancelled) {
-          const document = new DOMParser().parseFromString(svg, "image/svg+xml");
-          const box = (document.documentElement as unknown as SVGSVGElement).viewBox?.baseVal;
-          setRendered({
-            code, theme: resolvedTheme,
-            uri: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-            width: box && box.width > 0 ? Math.ceil(box.width) : undefined,
-            height: box && box.height > 0 ? Math.ceil(box.height) : undefined,
-            // These are supplied by Mermaid (e.g. accTitle/accDescr), not an
-            // inferred description or user HTML inserted into the page.
-            title: document.querySelector("title")?.textContent?.trim() || undefined,
-            description: document.querySelector("desc")?.textContent?.trim() || undefined,
-          });
-        }
-      } catch {
-        if (!cancelled) {
-          setRendered({ code, theme: resolvedTheme, failed: true });
-        }
-      }
-    }
-    renderMermaid();
-    return () => {
-      cancelled = true;
-    };
-  }, [code, resolvedTheme]);
-
-  const expanded = Boolean(current?.uri && expandedSource === code);
-  return <div className={`overflow-x-auto rounded-b-md border border-t-0 border-ui bg-surface p-4 ${current?.failed ? "reader-mermaid-error" : ""}`} data-testid="mermaid-diagram">
-    <div className="reader-diagram-preview" data-expanded={expanded || undefined}>
-      {current?.uri ? <>
-        <img src={current.uri} width={current.width} height={current.height}
-          alt={current.title ?? (zh ? "Mermaid 图表；可展开下方源码" : "Mermaid diagram; source available below")}
-          aria-describedby={current.description ? descriptionId : undefined} />
-        {current.description ? <p id={descriptionId} className="whitespace-pre-wrap break-words text-xs leading-5 text-secondary">{current.description}</p> : null}
-      </> : <p className={`text-xs ${current?.failed ? "text-[var(--callout-warning-text)]" : "text-secondary"}`} role="status">{current?.failed
-        ? (zh ? "图表暂时无法渲染，已保留源码。" : "The diagram could not be rendered; the source is preserved.")
-        : (zh ? "正在渲染 Mermaid 图表…" : "Rendering Mermaid diagram…")}</p>}
-    </div>
-    <div className="relative mt-2">
-      {current?.uri ? <button type="button" aria-expanded={expanded} onClick={() => setExpandedSource(expanded ? null : code)}
-        className="absolute right-0 top-0 min-h-11 rounded px-2 text-xs text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]">
-        {expanded ? (zh ? "收起图表" : "Collapse diagram") : (zh ? "查看原尺寸" : "View full size")}
-      </button> : null}
-      <details className="text-xs text-secondary" open={current?.failed || undefined}>
-        <summary className="min-h-11 w-fit max-w-[60%] cursor-pointer content-center font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]">{zh ? "图表源码" : "Diagram source"}</summary>
-        <pre tabIndex={0} role="region" aria-label={zh ? "Mermaid 图表源码" : "Mermaid diagram source"} className="max-h-96 max-w-full overflow-auto rounded border border-ui bg-subtle p-3 text-xs leading-5 text-primary"><code>{code}</code></pre>
-      </details>
-    </div>
-  </div>;
+  return <DiagramReader code={code} />;
 }
 
 function CitationPart({ part }: { part: CanonicalSourcePart }) {

@@ -1351,3 +1351,23 @@ mark[data-reader-highlight="yellow"] { --mark-color: #ebc537; }
 mark[data-reader-highlight="green"] { --mark-color: #4ab581; }
 mark[data-reader-highlight="blue"] { --mark-color: #589aea; }
 mark[data-reader-highlight="purple"] { --mark-color: #ae78da; }
+
+/* The reserved preview does not change height when a diagram decodes. Zoom lives in a separate scrollport. */
+.reader-diagram-preview { overflow: hidden; }
+.reader-diagram-preview > img { width: 100%; height: 100%; flex: 1 1 auto; object-fit: scale-down; }
+.reader-diagram-dialog { padding: 0; margin: auto; width: min(96vw, 90rem); height: 90dvh; max-width: 100vw; max-height: 100dvh; border: 1px solid var(--border); border-radius: .5rem; color: var(--text); background: var(--surface); }
+.reader-diagram-dialog[open] { display: flex; flex-direction: column; }
+.reader-diagram-dialog[data-canvas-full] { width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; border-radius:0; }
+.reader-diagram-dialog::backdrop { background: rgb(0 0 0 / .5); }
+.reader-diagram-dialog:fullscreen { width: 100vw; height: 100dvh; border-radius: 0; }
+.reader-diagram-dialog [aria-pressed=true] { font-weight: 650; text-decoration: underline; text-underline-offset: .25em; }
+.reader-diagram-canvas { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; cursor: grab; }
+.reader-diagram-canvas:active { cursor: grabbing; }
+.reader-diagram-canvas > img { display: block; margin-inline: auto; user-select: none; }
+[data-reader-fragment-focus] { outline: 2px solid var(--focus); outline-offset: 3px; background: var(--accent-soft); border-radius: .2rem; }
+
+/* The overview supplies context; the adjacent crop keeps real labels at 100% without shifting later blocks. */
+.reader-diagram-preview[data-overview] { display:grid; grid-template-columns:minmax(2.5rem,18%) minmax(0,1fr); grid-template-rows:minmax(0,1fr); gap:.5rem; }
+.reader-diagram-detail { position:relative; overflow:hidden; min-inline-size:0; border-inline-start:1px solid var(--border); cursor:zoom-in; background:var(--surface); }
+.reader-diagram-sample { position:absolute; top:0; left:50%; background-repeat:no-repeat; background-size:100% 100%; pointer-events:none; }
+.reader-diagram-caption { position:absolute; inset-inline-end:.25rem; bottom:.15rem; padding-inline:.25rem; color:var(--text-secondary); background:var(--surface); font-size:.7rem; }

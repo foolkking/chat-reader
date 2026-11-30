@@ -14,7 +14,8 @@ from app.models.import_record import utc_now
 from app.models.support_request import SupportMessage, SupportRequest, UserLimitOverride
 from app.models.user import User
 from app.schemas.support_request import LimitOverrideUpdate, RequestCreate, RequestDecision, RequestReply
-from app.services.feature_policies import effective_limits, limit_bounds
+from app.services.feature_policies import effective_limits, limit_bounds, scoped_policy
+from app.services.quota_fields import EXTRA
 from app.services.subject_account import lock_subject_account
 
 ACTIVE = {"OPEN", "WAITING"}
@@ -128,7 +129,7 @@ def create_request(db: Session, actor: User, payload: RequestCreate, key: str) -
         if pending:
             raise SupportError("LIMIT_REQUEST_ALREADY_OPEN", 409)
         current = effective_limits(db, actor.id)
-        if any(value <= current[name] for name, value in limits.items()):
+        if any(not current[name] or value <= current[name] for name, value in limits.items()):
             raise SupportError("REQUEST_MUST_INCREASE_LIMIT")
         if any(value > limit_bounds()[name] for name, value in limits.items()):
             raise SupportError("LIMIT_EXCEEDS_DEPLOYMENT")
@@ -189,11 +190,15 @@ def override_read(db, user_id):
     row = db.get(UserLimitOverride, user_id)
     return {"revision": row.revision if row else 0,
             "approved": {"import_size_mb": row.import_size_mb, "merge_message_count": row.merge_message_count} if row else {},
-            "effective": effective_limits(db, user_id), "hard_bounds": limit_bounds()}
+            "effective": effective_limits(db, user_id), "hard_bounds": limit_bounds(),
+            "extra_approved": {name: getattr(row, name, None) for name in EXTRA},
+            "extra_effective": {k:v for k,v in scoped_policy(db,user_id).items() if k in EXTRA}}
 
 
 def _apply_limits(db, actor, owner, limits, *, replace=False):
     bounds = limit_bounds()
+    if replace:
+        bounds = {**bounds, "merge_message_count": 2147483647, **{k: spec[2] for k,spec in EXTRA.items()}}
     if any(value is not None and value > bounds[name] for name, value in limits.items()):
         raise SupportError("LIMIT_EXCEEDS_DEPLOYMENT")
     row = db.get(UserLimitOverride, owner, populate_existing=True)
@@ -202,8 +207,11 @@ def _apply_limits(db, actor, owner, limits, *, replace=False):
         db.add(row)
     else:
         row.revision += 1
+    current = effective_limits(db, owner) if not replace else {}
     for name, value in limits.items():
-        setattr(row, name, value if replace else max(value, getattr(row, name) or 0))
+        if not replace and (current[name] == 0 or current[name] >= value):
+            continue
+        setattr(row, name, value)
     row.updated_by_user_id = actor.id
     row.updated_at = utc_now()
     db.flush()
@@ -245,10 +253,10 @@ def update_override(db, actor, user_id, payload: LimitOverrideUpdate, key: str):
     _require_admin(actor)
     _lock(db, user_id, allow_inactive=True)
     user = db.get(User, user_id, populate_existing=True)
-    if user is None or user.role != "USER":
+    if user is None or (user.role != "USER" and user.id != actor.id):
         raise SupportError("USER_NOT_FOUND", 404)
     current = override_read(db, user_id)
-    digest = _digest({"actor": str(actor.id), "payload": payload.model_dump()})
+    digest = _digest({"actor": str(actor.id), "payload": {**payload.model_dump(), "limits": payload.limits.model_dump(exclude_unset=True)}})
     existing = db.get(UserLimitOverride, user_id)
     if existing and existing.last_operation_key == key:
         if existing.last_operation_digest != digest:
@@ -256,7 +264,11 @@ def update_override(db, actor, user_id, payload: LimitOverrideUpdate, key: str):
         return current
     if current["revision"] != payload.base_revision:
         raise SupportError("LIMIT_CHANGED", 409)
-    values = payload.limits.model_dump()
+    # The original two-key PUT replaces both values, including an empty-object reset.
+    # Versioned supplemental keys not sent by an older UI are left untouched.
+    values = payload.limits.model_dump(exclude_unset=True)
+    if not (set(values) & EXTRA.keys()):
+        values = {"import_size_mb": None, "merge_message_count": None, **values}
     changed = _apply_limits(db, actor, user_id, values, replace=True)
     changed.last_operation_key, changed.last_operation_digest = key, digest
     changed.change_reason = payload.reason

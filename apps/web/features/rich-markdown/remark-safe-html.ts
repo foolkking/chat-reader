@@ -1,3 +1,5 @@
+import { validFragment } from "./fragment-key";
+
 type HtmlNode = {
   type?: string;
   value?: string;
@@ -245,6 +247,7 @@ function safeProperties(tagName: string, attributes: Map<string, string>): Recor
       parseSafeStyle(value, tagName, layout);
       continue;
     }
+    if (tagName === "a" && (name === "id" || name === "name") && validFragment(value)) properties.dataReaderFragment = value.normalize("NFC");
     if (name.startsWith("on") || name === "srcset" || name === "srcdoc" || name === "class" || name === "id") continue;
     if (name === "href" && tagName === "a") {
       const href = safeLink(value);

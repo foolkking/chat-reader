@@ -157,7 +157,7 @@ def queue_conversation_merge(
     from app.services.feature_policies import effective_limits
 
     maximum_message_count = effective_limits(db, ownership_scope.owner_user_id)["merge_message_count"]
-    if total_items > maximum_message_count:
+    if maximum_message_count and total_items > maximum_message_count:
         raise MessageEditError(
             f"Merge contains {total_items} messages; the administrator limit is {maximum_message_count}.",
             422,
@@ -174,7 +174,7 @@ def queue_conversation_merge(
         total_items=total_items,
         payload={
             **request_payload,
-            "accepted_message_limit": maximum_message_count,
+            "accepted_message_limit": maximum_message_count or None,
         },
         result={},
         idempotency_key=idempotency_key,
@@ -212,6 +212,8 @@ def queue_conversation_export(
         if not idempotency_key or plain_options is None:
             raise MessageEditError("A request key and original export options are required.", 422)
         parsed = ExportRequest.model_validate(plain_options)
+        from app.services.exporting.selection_scope import check_export_selection
+        check_export_selection(db, conversation.owner_user_id, parsed.message_ids)
         if parsed.format != export_format:
             raise MessageEditError("Export options do not match the requested format.", 422)
         plain_options = parsed.model_dump(mode="json")

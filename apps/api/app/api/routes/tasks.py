@@ -32,6 +32,12 @@ SUPERVISED_CANCELLABLE_JOB_TYPES = {
 }
 
 
+def _is_receiving_extension(record: ImportRecord) -> bool:
+    transfer = (record.analysis_summary or {}).get("extension_transfer")
+    return bool(record.phase == "receiving" and record.session_state == "COLLECTING"
+                and record.status == "analyzing" and isinstance(transfer, dict) and not transfer.get("accepted"))
+
+
 def _job_cancellable(job, *, supervised=False):
     allowed = CANCELLABLE_JOB_TYPES | (SUPERVISED_CANCELLABLE_JOB_TYPES if supervised else set())
     return job.job_type in allowed and job.status in {"queued", "processing", "cancelling"}
@@ -64,7 +70,10 @@ def list_active_tasks(
         db.query(ImportRecord)
         .filter(
             ownership_scope.predicate(ImportRecord),
-            ImportRecord.status.in_(ACTIVE_IMPORT_STATUSES),
+            ImportRecord.status.in_(ACTIVE_IMPORT_STATUSES) | (
+                (ImportRecord.status == "analyzing") & (ImportRecord.phase == "receiving")
+                & (ImportRecord.session_state == "COLLECTING")
+                & ImportRecord.analysis_summary["extension_device"].as_string().is_not(None)),
         )
         .order_by(ImportRecord.queued_at.asc(), ImportRecord.created_at.asc())
         .limit(20)
@@ -226,6 +235,14 @@ def cancel_task(
         record = get_owned(db, ImportRecord, job_id, ownership_scope)
         if record is not None:
             db.refresh(record, with_for_update=True)
+            if _is_receiving_extension(record):
+                # Lock used by chunk/finish; publish cancel before cleaning bytes via the
+                # normal post-commit, root-verified source cleanup (never delete on rollback).
+                from app.services.adaptive_import.service import cancel_session
+                cancel_session(record)
+                record.completed_at = datetime.now(timezone.utc)
+                db.commit()
+                return _import_task(record, db)
             if record.status == "queued" and record.phase == "waiting_resources":
                 # Claim and cancel take the same record lock. Keep the draft
                 # so a user can explicitly queue it again, without re-upload.
@@ -432,7 +449,7 @@ def _import_task(record: ImportRecord, db: Session) -> BackgroundTaskRead:
         started_at=record.started_at,
         heartbeat_at=record.heartbeat_at,
         completed_at=record.completed_at,
-        cancellable=bool(execution) or record.status == "queued" and record.phase == "waiting_resources",
+        cancellable=bool(execution) or _is_receiving_extension(record) or record.status == "queued" and record.phase == "waiting_resources",
         attempt_count=record.attempt_count,
         **execution,
     )

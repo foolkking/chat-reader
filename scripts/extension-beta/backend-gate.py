@@ -637,7 +637,7 @@ with SessionLocal() as db:
  assert db.scalar(text("SELECT current_database()")) == sys.argv[1]
  extra=int(sys.argv[2]); invalid=int(sys.argv[3])
  schema=db.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
- assert schema == ["20261130_0066"]
+ assert schema == ["20261130_0067"]
  counts={name:db.scalar(text("SELECT count(*) FROM "+name)) for name in ("conversations","messages","attachments","imports","source_message_refs")}
  assert counts == {"conversations":2+extra,"messages":4+2*extra,"attachments":2,"imports":3+extra+invalid,"source_message_refs":8+4*extra}
  profiles=dict(db.execute(text("SELECT source_profile,count(*) FROM source_message_refs GROUP BY source_profile")).all())

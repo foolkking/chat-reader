@@ -37,7 +37,6 @@ from app.services.adaptive_import.upload_receipts import (
 from app.services.adaptive_import.profile_access import available_revisions, canonical_profile_id, publish_revision, related_profile_ids, revision_payload, visible_profile
 from app.services.administration import require_root_admin, record_admin_audit, request_id_from
 from app.services.adaptive_import.service import (
-    MAX_ADAPTIVE_FILES,
     add_session_source_stream,
     begin_session,
     cancel_session,
@@ -61,7 +60,7 @@ from app.services.adaptive_import.service import (
     validate_source_exclusion,
 )
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
-from app.services.feature_policies import effective_import_size_mb, get_feature_policy
+from app.services.feature_policies import effective_import_size_mb, get_feature_policy, scoped_policy
 from app.services.uploads import (
     UploadLimitError,
     bounded_upload_staging_sync,
@@ -250,8 +249,6 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
     requested_target_project_id = target_project_id
     if not files:
         raise HTTPException(status_code=400, detail={"code": "FILES_REQUIRED", "message": "Choose at least one JSON, Markdown, or ZIP source file."})
-    if len(files) > MAX_ADAPTIVE_FILES:
-        raise HTTPException(status_code=422, detail={"code": "FILE_COUNT_LIMIT", "message": f"At most {MAX_ADAPTIVE_FILES} files can be analyzed at once."})
     if idempotency_key is not None:
         try:
             # Before policy initialization: on a fresh instance the first
@@ -272,14 +269,13 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
         if target_project.is_default:
             target_project_id = None
     fixed_target = bool(append_only and append_only.get("target") and not device)
-    policy = get_feature_policy(db)
-    max_bytes = effective_import_size_mb(db, ownership_scope.owner_user_id) * 1024 * 1024
-    # A deliberately lower account/instance policy still applies. Defaults
-    # for the general import gateway do not cap this disk-streamed route.
-    if fixed_target and policy.maximum_import_size_mb >= get_settings().max_import_file_size_mb:
-        max_bytes = None
-    # Keep the existing SESSION_TOO_LARGE contract for the session budget;
-    # this additional guard represents only the upload gateway's request ceiling.
+    limits = scoped_policy(db, ownership_scope.owner_user_id)
+    if len(files) > limits["import_files"]:
+        raise HTTPException(422, {"code": "FILE_COUNT_LIMIT", "max_files": limits["import_files"]})
+    size = limits["append_size_mb" if fixed_target else "import_size_mb"]
+    if device and limits["plugin_size_mb"]:
+        size = min(size, limits["plugin_size_mb"])  # Legacy multipart is also subject to the gateway.
+    max_bytes = size * 1024 * 1024 if size else None
     total_limit = None if fixed_target else get_settings().import_gateway_file_limit_mb * 1024 * 1024
     sizes = [upload_size(item) for item in files]
     if max_bytes is not None and any(size > max_bytes for size in sizes):
@@ -292,6 +288,8 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
             status_code=413,
             detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The combined files exceed this deployment's import limit."},
         )
+    if not fixed_target and sum(sizes) > limits["import_total_mb"] * 1024 * 1024:
+        raise HTTPException(413, {"code": "SESSION_TOO_LARGE", "message": "The import exceeds the session limit."})
     record: ImportRecord | None = None
     commit_attempted = False
     try:
@@ -642,19 +640,20 @@ def replace_adaptive_import_artifact(
     # full SourceArtifact.
     was_archive = getattr(artifact, "source_type", None) == ARCHIVE_SOURCE_TYPE
     replacement_is_archive = (Path(file.filename or "replacement").suffix.casefold() == ".zip")
-    if get_settings().import_bounded_zip_enabled:
+    from app.services.adaptive_import.service import source_byte_limits
+    maximum, session_limit = source_byte_limits(db, record)
+    if get_settings().import_bounded_zip_enabled or session_limit is None:
         from dataclasses import asdict
         from app.services.storage.local_storage import save_import_file_stream
-        maximum = effective_import_size_mb(db, ownership_scope.owner_user_id) * 1024 * 1024
         try:
             size = upload_size(file)
-            if size > maximum:
+            if maximum is not None and size > maximum:
                 raise AdaptiveImportError("FILE_TOO_LARGE", "The replacement exceeds the per-file limit.", layer="file")
-            if record.total_bytes - artifact.byte_size + size > get_settings().max_adaptive_import_total_mb * 1024 * 1024:
+            if session_limit is not None and record.total_bytes - artifact.byte_size + size > session_limit:
                 raise AdaptiveImportError("SESSION_TOO_LARGE", "The replacement exceeds the session limit.", layer="file")
             with bounded_upload_staging_sync([file]):
                 stored, digest = save_import_file_stream(record.id, file.filename or "replacement", file.file,
-                                                        max_bytes=maximum, chunk_size=64 * 1024)
+                                                        max_bytes=maximum, chunk_size=64 * 1024, check_disk=session_limit is None)
         except AdaptiveImportError as exc:
             raise _http_error(exc) from exc
         except UploadLimitError as exc:

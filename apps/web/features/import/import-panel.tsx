@@ -555,7 +555,7 @@ export function ImportPanel({
     if (files.some(file => file.size === 0)) return zh ? "文件为空，请替换或移出待选列表。" : "This file is empty. Replace it or remove it from the selection.";
     const totalLimit = capabilities.data?.maximum_import_total_mb;
     if (totalLimit != null && files.reduce((bytes, file) => bytes + file.size, 0) > totalLimit * 1024 * 1024) return tr("本批文件合计不能超过 {0} MiB，请分批导入。", totalLimit);
-    return validateFiles(files, mode, tr);
+    return validateFiles(files, mode, tr, capabilities.data?.maximum_import_files);
   }, [activeFileBytes, activeTotalBytes, files, inputMethod, mode, pastedText, capabilities.data, tr, zh]);
   const selectedFileErrors = useMemo(() => files.map(file => validateFiles([file], mode, tr)
     ?? (file.size === 0 ? (zh ? "文件为空，请替换或移出待选列表。" : "This file is empty. Replace it or remove it from the selection.") : null)
@@ -809,7 +809,7 @@ export function ImportPanel({
   const totalOverLimit = capabilities.data?.maximum_import_total_mb != null && activeTotalBytes > capabilities.data.maximum_import_total_mb * 1024 * 1024;
   const sourceError = upload.receipt?.error;
   const formatError = sourceError instanceof ApiRequestError && ["SOURCE_UNSUPPORTED", "JSON_INVALID", "NO_MESSAGE_STRUCTURE", "MARKDOWN_ENCODING_INVALID", "MARKDOWN_FENCE_UNCLOSED"].includes(sourceError.code ?? "");
-  const showConversion = inputMethod === "files" && mode === "adaptive" && !upload.locked && !commitResult && capabilities.data?.allow_user_import && !fileOverLimit && !totalOverLimit && files.length <= 500
+  const showConversion = inputMethod === "files" && mode === "adaptive" && !upload.locked && !commitResult && capabilities.data?.allow_user_import && !fileOverLimit && !totalOverLimit && files.length <= (capabilities.data.maximum_import_files ?? 500)
     && !files.some(file => /\.(?:cr|zip)$/i.test(file.name) || file.name.toLowerCase() === "skill.md")
     && (!sourceError || formatError);
 
@@ -1027,7 +1027,7 @@ function ImportCompletionSummary({
   );
 }
 
-function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy): string | null {
+function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy, maxFiles = 500): string | null {
   if (!files.length) return null;
   const extensions = files.map((file) => fileExtension(file.name));
   if (mode === "archive") return files.length === 1 && extensions[0] === ".cr" ? null : tr(".cr 归档必须单独导入。");
@@ -1035,7 +1035,7 @@ function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy): string 
   if (files.some((file) => file.name.toLowerCase().endsWith(".context.zip"))) return tr("请打开目标对话，在批注旁的上下文面板中更新 Current / Index。");
   if (files.some((file) => file.name.toLowerCase() === "skill.md")) return tr("这是 Skill 文件，请在设置的 Skill 管理中上传。");
   if (extensions.some((extension) => ![".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"].includes(extension))) return tr("仅支持 JSON、Markdown、ZIP 或文本源文件。");
-  if (files.length > 500) return tr("一次最多分析 500 个文件。");
+  if (files.length > maxFiles) return tr("一次最多分析 {0} 个文件。", maxFiles);
   return null;
 }
 

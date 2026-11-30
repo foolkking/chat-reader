@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { readAuthSession } from "../../lib/auth-client";
-type Device={id:string;name?:string;created_at:string;expires_at:string};
+type Device={id:string;name?:string;created_at:string;expires_at:string;last_refreshed_at?:string|null};
 
 export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boolean}) {
   const [rows,setRows]=useState<Device[]|null>(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
@@ -44,8 +44,9 @@ export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boole
     {notice?<p role="status" className="text-sm">{notice}</p>:null}
     {rows?.length===0?<p className="text-xs text-secondary">{zh?"没有已授权的插件。":"No authorized extensions."}</p>:null}
     {rows?.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-ui py-1 text-xs">
-      <span>{d.name||"Chat Reader"}<br/>{zh?"授权：":"Authorized: "}{new Date(d.created_at).toLocaleString()} · {zh?"到期：":"Expires: "}{new Date(d.expires_at).toLocaleDateString()}</span>
+      <span>{d.name||"Chat Reader"}<br/>{zh?"授权：":"Authorized: "}{new Date(d.created_at).toLocaleString()} · {zh?"到期：":"Expires: "}{new Date(d.expires_at).toLocaleString()}{d.last_refreshed_at?<><br/>{zh?"最近换发凭据：":"Last token refresh: "}{new Date(d.last_refreshed_at).toLocaleString()}</>:null}</span>
       <button className="btn-secondary min-h-11 px-2" disabled={busy} onClick={()=>void refresh(d.id)}>{zh?"撤销授权":"Revoke access"}</button></div>)}
+    {!error&&rows?<button type="button" className="min-h-11 text-sm text-accent" disabled={busy} onClick={()=>void refresh()}>{zh?"刷新授权状态":"Refresh grant status"}</button>:null}
     {error?<button role="alert" className="min-h-11 text-sm text-accent" onClick={()=>void refresh()}>{zh?"状态未确认，重新读取":"Status unknown. Check again"}</button>:null}
   </details>;
 }

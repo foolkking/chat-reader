@@ -177,8 +177,6 @@ def _parse_message_ids(raw: str | None) -> list[uuid.UUID]:
         parsed = [uuid.UUID(part.strip()) for part in raw.split(",") if part.strip()]
     except ValueError as exc:
         raise ExportError("message_ids must be comma-separated UUIDs.") from exc
-    if len(parsed) > 100_000:
-        raise ExportError("message_ids cannot contain more than 100,000 entries.")
     if len(parsed) != len(set(parsed)):
         raise ExportError("message_ids cannot contain duplicates.")
     return parsed

@@ -56,11 +56,22 @@ class SupportMessage(Base):
 class UserLimitOverride(Base):
     __tablename__ = "user_limit_overrides"
     __table_args__ = (
-        CheckConstraint("import_size_mb IS NULL OR (import_size_mb >= 1 AND import_size_mb <= 10240)", name="ck_user_limit_import"),
-        CheckConstraint("merge_message_count IS NULL OR (merge_message_count >= 2 AND merge_message_count <= 100000)", name="ck_user_limit_merge"),
+        CheckConstraint("import_size_mb IS NULL OR (import_size_mb >= 0 AND import_size_mb <= 10240)", name="ck_user_limit_import"),
+        CheckConstraint("merge_message_count IS NULL OR merge_message_count = 0 OR merge_message_count >= 2", name="ck_user_limit_merge"),
         CheckConstraint("revision >= 1", name="ck_user_limit_revision"),
     )
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    import_files: Mapped[int | None] = mapped_column(Integer)
+    append_size_mb: Mapped[int | None] = mapped_column(Integer)
+    plugin_size_mb: Mapped[int | None] = mapped_column(Integer)
+    import_total_mb: Mapped[int | None] = mapped_column(Integer)
+    attachment_size_mb: Mapped[int | None] = mapped_column(Integer)
+    attachment_batch_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attachment_batch_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    export_batch_count: Mapped[int | None] = mapped_column(Integer)
+    export_selected_count: Mapped[int | None] = mapped_column(Integer)
+    extension_devices: Mapped[int | None] = mapped_column(Integer)
+    extension_grant_days: Mapped[int | None] = mapped_column(Integer)
     import_size_mb: Mapped[int | None] = mapped_column(Integer)
     merge_message_count: Mapped[int | None] = mapped_column(Integer)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
