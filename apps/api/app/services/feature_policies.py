@@ -110,6 +110,8 @@ def deployment_bounds() -> dict[str, int]:
     from app.services.extension_transfer import CHUNK_BYTES
     settings = get_settings()
     return {"legacy_append_indexes": MAX_SELECTION, "append_ranges": MAX_RANGES, "append_decision_kib": MAX_SELECTION_BYTES // 1024,
+            "canonical_messages": settings.canjson_max_messages, "canonical_line_mib": settings.canjson_max_line_bytes // (1024 * 1024),
+            "canonical_depth": settings.canjson_max_json_depth, "canonical_ratio": settings.canjson_max_compression_ratio,
             "extension_chunk_mib": CHUNK_BYTES // (1024 * 1024), "gateway_mb": settings.import_gateway_file_limit_mb, "ordinary_file_mb": settings.max_import_file_size_mb,
             "ordinary_session_mb": settings.max_adaptive_import_total_mb, "attachment_mb": settings.max_attachment_file_size_mb,
             "bundle_compressed_mib": settings.bundle_max_compressed_bytes // (1024 * 1024),

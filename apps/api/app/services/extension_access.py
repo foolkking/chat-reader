@@ -103,7 +103,10 @@ def reserve_device(db, context, client, *, until, challenge=None, code_hash=None
     db.query(ExtensionDevice).filter(ExtensionDevice.user_id == principal.user_id,
                                       ExtensionDevice.expires_at <= now).delete(synchronize_session=False)
     maximum = scoped_policy(db, principal.user_id)["extension_devices"]
-    if maximum and db.query(ExtensionDevice).filter_by(user_id=principal.user_id).count() >= maximum:
+    # Rows issued with superseded credentials are not renewable. Keep them inspectable
+    # until expiry/revocation, but do not make them consume a current device slot.
+    if maximum and db.query(ExtensionDevice).filter_by(user_id=principal.user_id,
+            credential_version=principal.credential_version).filter(ExtensionDevice.client.in_(get_settings().reader_extension_ids)).count() >= maximum:
         raise HTTPException(409, "Disconnect an older browser first.")
     grant = ExtensionDevice(user_id=principal.user_id, client=client, credential_version=principal.credential_version,
                             challenge=challenge, code_hash=code_hash, created_at=now, device_name=device_name,

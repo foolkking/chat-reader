@@ -109,6 +109,10 @@ export type DeploymentBounds = {
   append_ranges?: number;
   append_decision_kib?: number;
   extension_chunk_mib?: number;
+  canonical_messages?: number;
+  canonical_line_mib?: number;
+  canonical_depth?: number;
+  canonical_ratio?: number;
   gateway_mb: number;
   attachment_mb: number;
   bundle_compressed_mib?: number;

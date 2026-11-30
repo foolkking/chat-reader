@@ -239,6 +239,19 @@ def test_policy_lifetime_works_for_both_pairing_flows_and_does_not_renew_on_refr
         json={"client": CLIENT, "code": code, "verifier": v},
     ).json()
     assert authorize().status_code == 409
+    # A permanently invalid credential cannot consume a device slot or require a disconnect.
+    with auth_middleware.SessionLocal() as db:
+        obsolete = db.get(ExtensionDevice, uuid.UUID(original["device_id"]))
+        obsolete.credential_version -= 1
+        db.commit()
+    listed = c.get("/api/admin/users/" + uid + "/extension-devices").json()["items"]
+    assert (
+        next(g["status"] for g in listed if g["id"] == original["device_id"])
+        == "invalid"
+    )
+    new_reservation = authorize()
+    assert new_reservation.status_code == 200, new_reservation.text
+    assert authorize().status_code == 409  # still-valid reservations count
 
     def expiry(d):
         rows = c.get("/api/admin/users/" + uid + "/extension-devices").json()["items"]
@@ -425,9 +438,8 @@ def test_attachment_batch_policy_is_enforced_at_admission_and_can_be_removed(
 
 
 def test_export_quotas_are_account_scoped_and_full_export_is_not_a_selected_export(
-    auth_client, monkeypatch
+    auth_client, tmp_path
 ):
-    from app.core.config import get_settings
     from app.models.message import Message
     from app.models.conversation import Conversation
     from app.services.ownership import OwnershipScope
@@ -495,6 +507,33 @@ def test_export_quotas_are_account_scoped_and_full_export_is_not_a_selected_expo
         assert denied.value.status_code == 422
         with pytest.raises(ExportError):
             _validate_message_ids(db, sources[0], others)
+        # Reading-scope .context.zip passes a SQL subquery, not a client list. Keep it in SQL.
+        import zipfile, json
+        from app.services.exporting.context_package import create_context_package
+
+        tail = db.scalar(
+            select(Message.id)
+            .where(Message.conversation_id == sources[0])
+            .order_by(Message.order_key.desc())
+            .limit(1)
+        )
+        artifact = create_context_package(
+            db,
+            conversation_id=sources[0],
+            job_id=uuid.uuid4(),
+            scope_kind="reading_scope",
+            start_message_id=tail,
+            ownership_scope=OwnershipScope(owners[0]),
+            output_directory=tmp_path / "context",
+            record_artifact=False,
+            include_attachments=False,
+        )
+        with zipfile.ZipFile(artifact.storage_uri) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            assert (
+                manifest["scope"]["kind"] == "reading_scope"
+                and manifest["scope"]["message_count"] == 1
+            )
         # Crossing both the old 100,000 quota and DB bind limits preserves exact membership.
         big = [uuid.UUID(int=i) for i in range(100001)] + [sources[0]]
         assert list(

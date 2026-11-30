@@ -6,7 +6,7 @@
     "tests/test_scoped_quotas_and_grants.py": {
       "count": 11,
       "shard": 3,
-      "source_lf_sha256": "664a7c1929abe3fb93c9206631c94abd56561d97b1b3a159eb0e7bf57288484b"
+      "source_lf_sha256": "f5ae7974a06bda0cc0c77eaf37d03757a61c8a9b1981e29dd954fe522fda6fc3"
     },
     "tests/test_merge_search_publication_postgres.py": {
       "count": 2,

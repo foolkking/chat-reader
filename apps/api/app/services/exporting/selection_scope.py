@@ -4,6 +4,7 @@ import uuid
 
 from sqlalchemy import Uuid, any_, bindparam, func, select
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.sql.selectable import SelectBase
 
 from app.models.administration import InstanceFeaturePolicy
 from app.models.support_request import UserLimitOverride
@@ -42,7 +43,7 @@ def check_export_selection(db, owner, ids):
 def uuid_members(db, column, ids):
     # One typed parameter for long explicit selections, without losing DB ordering,
     # ownership predicates or join semantics. SQLite stores SQLAlchemy UUIDs as hex.
-    if len(ids) <= 500:
+    if isinstance(ids, SelectBase) or len(ids) <= 500:
         return column.in_(ids)
     if db.get_bind().dialect.name == "postgresql":
         return column == any_(
