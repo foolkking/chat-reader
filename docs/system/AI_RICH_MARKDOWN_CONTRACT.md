@@ -1,6 +1,13 @@
 # AI Rich Markdown Renderer Contract
 
-Last synchronized: 2026-11-29 (candidate; not a release statement)
+Last synchronized: 2026-11-30 (candidate; not a release statement)
+
+<a id="document-fragments"></a>
+## Internal document navigation and diagrams (local candidate)
+
+Treat author fragments as names within one message/pane, never as router navigation, global DOM IDs or CSS selectors. Normalize Unicode and decode bounded fragments; disambiguate duplicate headings. Lease an offscreen canonical block using the existing virtualizer, scroll the native reading pane, respect manual interruption and verify/focus the final element. Footnotes link to their actual defining block and return to the clicked reference.
+
+Mermaid uses a serial near-viewport queue, theme/authorization-scoped bounded memory cache, XML/viewBox validation and actual image decode. A strict SVG text-label path handles the verified HTML-break serialization failure. Render as an image, not active author-controlled inline SVG. Simple diagrams fit naturally; unreadably small overview includes a 100% detail and a keyboard-accessible, pannable reading canvas. Zoom/resize do not request a new layout. Source stays folded and can be recovered or retried after a failure. No new globally eager pass, no ELK default, no changes to author Markdown. See [original-document browser measurements](../evidence/reader-policy-markdown-2026-11-30/README.md).
 
 <a id="source-fidelity"></a>
 ## Chat source fidelity

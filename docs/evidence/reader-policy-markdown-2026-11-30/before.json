@@ -1,0 +1,278 @@
+{
+  "documentSha256": "0b12088bd8d27e36b008a0a307f7c5132bdfa6a10ab81f534f56a4268581a601",
+  "env": "158.0.8127.37",
+  "cases": [
+    {
+      "width": 1200,
+      "theme": "light",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          0,
+          0
+        ]
+      ],
+      "near": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 642
+      },
+      "visited": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 642
+      },
+      "resized": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 642
+      },
+      "warm": {
+        "layouts": 14,
+        "longTasks": 2,
+        "maxLong": 642
+      },
+      "metric": {
+        "LayoutCount": 1428,
+        "RecalcStyleCount": 1431,
+        "LayoutDuration": 0.144534,
+        "TaskDuration": 1.847286
+      },
+      "anchor": {
+        "scroll": 0,
+        "hash": "#t02",
+        "highlight": false
+      }
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          0,
+          0
+        ]
+      ],
+      "near": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 659
+      },
+      "visited": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 659
+      },
+      "resized": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 659
+      },
+      "warm": {
+        "layouts": 14,
+        "longTasks": 2,
+        "maxLong": 659
+      },
+      "metric": {
+        "LayoutCount": 1428,
+        "RecalcStyleCount": 1431,
+        "LayoutDuration": 0.140119,
+        "TaskDuration": 1.890241
+      },
+      "anchor": {
+        "scroll": 0,
+        "hash": "#t02",
+        "highlight": false
+      }
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          0,
+          0
+        ]
+      ],
+      "near": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 613
+      },
+      "visited": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 613
+      },
+      "resized": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 613
+      },
+      "warm": {
+        "layouts": 14,
+        "longTasks": 2,
+        "maxLong": 613
+      },
+      "metric": {
+        "LayoutCount": 1429,
+        "RecalcStyleCount": 1432,
+        "LayoutDuration": 0.133173,
+        "TaskDuration": 1.852824
+      },
+      "anchor": {
+        "scroll": 0,
+        "hash": "#t02",
+        "highlight": false
+      }
+    },
+    {
+      "width": 1200,
+      "theme": "dark",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          0,
+          0
+        ]
+      ],
+      "near": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 610
+      },
+      "visited": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 610
+      },
+      "resized": {
+        "layouts": 7,
+        "longTasks": 1,
+        "maxLong": 610
+      },
+      "warm": {
+        "layouts": 14,
+        "longTasks": 2,
+        "maxLong": 610
+      },
+      "metric": {
+        "LayoutCount": 1428,
+        "RecalcStyleCount": 1431,
+        "LayoutDuration": 0.124383,
+        "TaskDuration": 1.786237
+      },
+      "anchor": {
+        "scroll": 0,
+        "hash": "#t02",
+        "highlight": false
+      }
+    }
+  ]
+}

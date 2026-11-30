@@ -1,0 +1,13 @@
+docs/reader-grant-recovery-0.3.8.md
+reader/background.js
+reader/center.js
+reader/client.js
+reader/host.js
+reader/panel-jobs.js
+reader/progress.js
+reader/source-actions.js
+scripts/package-reader.cjs
+tests/reader-distribution.test.cjs
+tests/reader-grant-recovery.test.cjs
+tests/reader-host-progress.test.cjs
+tests/reader-surface-package.test.cjs

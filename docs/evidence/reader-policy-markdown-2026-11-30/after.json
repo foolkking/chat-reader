@@ -1,0 +1,938 @@
+{
+  "documentSha256": "0b12088bd8d27e36b008a0a307f7c5132bdfa6a10ab81f534f56a4268581a601",
+  "env": "158.0.8127.37",
+  "cases": [
+    {
+      "interactions": {
+        "sectionT00": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT02": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT09": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT10": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT12": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT13": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT15": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT16": {
+          "ok": true,
+          "located": true
+        },
+        "T00_explicit": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_auto": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_equation": {
+          "ok": true,
+          "tag": "SPAN",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_footnote": {
+          "ok": true,
+          "there": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 658,
+            "hash": ""
+          },
+          "from": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        },
+        "T13_figure": {
+          "ok": true,
+          "caption": true,
+          "safeImageOrAlt": true
+        },
+        "T16_failure_isolated": {
+          "ok": true,
+          "source": true,
+          "retry": true,
+          "laterImageDecoded": true
+        },
+        "T09_T10_all": {
+          "ok": true,
+          "diagrams": {
+            "T09.1": "decoded",
+            "T09.2": "decoded",
+            "T09.3": "decoded",
+            "T09.4": "decoded",
+            "T09.5": "decoded",
+            "T09.6": "decoded",
+            "T09.7": "decoded",
+            "T09.8": "decoded",
+            "T09.9": "decoded",
+            "T10.1": "decoded",
+            "T10.2": "decoded",
+            "T10.3": "decoded",
+            "T10.4": "decoded",
+            "T10.5": "decoded",
+            "T10.6": "decoded",
+            "T10.7": "decoded",
+            "T10.8": "decoded"
+          }
+        },
+        "T15_log": {
+          "ok": true,
+          "firstAndLast": true
+        },
+        "T09_canvas": {
+          "ok": true,
+          "sizes": {
+            "适应宽度": 1136,
+            "适应画布": 661,
+            "100%": 1991,
+            "放大": 2489,
+            "缩小": 1991,
+            "重置": 661
+          },
+          "pan": true,
+          "fullscreen": true,
+          "extraLayouts": 0
+        },
+        "duplicateEncoded": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "specialNamed": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "canonical_virtual": {
+          "ok": true,
+          "blocks": 454,
+          "mounted": 42,
+          "wasUnmounted": true,
+          "landed": {
+            "tag": "H2",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "auto": {
+            "tag": "H3",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "note": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "again": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        }
+      },
+      "width": 1200,
+      "theme": "light",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          755,
+          1574
+        ]
+      ],
+      "near": {
+        "layouts": 3,
+        "longTasks": 3,
+        "maxLong": 324
+      },
+      "visited": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 324
+      },
+      "resized": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 324
+      },
+      "warm": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 324
+      },
+      "metric": {
+        "LayoutCount": 758,
+        "RecalcStyleCount": 761,
+        "LayoutDuration": 0.111153,
+        "TaskDuration": 1.247331
+      },
+      "anchor": {
+        "scroll": 1528,
+        "hash": "",
+        "highlight": true
+      }
+    },
+    {
+      "interactions": {
+        "sectionT00": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT02": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT09": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT10": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT12": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT13": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT15": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT16": {
+          "ok": true,
+          "located": true
+        },
+        "T00_explicit": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_auto": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_equation": {
+          "ok": true,
+          "tag": "SPAN",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_footnote": {
+          "ok": true,
+          "there": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 604,
+            "hash": ""
+          },
+          "from": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        },
+        "T13_figure": {
+          "ok": true,
+          "caption": true,
+          "safeImageOrAlt": true
+        },
+        "T16_failure_isolated": {
+          "ok": true,
+          "source": true,
+          "retry": true,
+          "laterImageDecoded": true
+        },
+        "T09_T10_all": {
+          "ok": true,
+          "diagrams": {
+            "T09.1": "decoded",
+            "T09.2": "decoded",
+            "T09.3": "decoded",
+            "T09.4": "decoded",
+            "T09.5": "decoded",
+            "T09.6": "decoded",
+            "T09.7": "decoded",
+            "T09.8": "decoded",
+            "T09.9": "decoded",
+            "T10.1": "decoded",
+            "T10.2": "decoded",
+            "T10.3": "decoded",
+            "T10.4": "decoded",
+            "T10.5": "decoded",
+            "T10.6": "decoded",
+            "T10.7": "decoded",
+            "T10.8": "decoded"
+          }
+        },
+        "T15_log": {
+          "ok": true,
+          "firstAndLast": true
+        },
+        "T09_canvas": {
+          "ok": true,
+          "sizes": {
+            "适应宽度": 344,
+            "适应画布": 344,
+            "100%": 1991,
+            "放大": 2489,
+            "缩小": 1991,
+            "重置": 344
+          },
+          "pan": true,
+          "fullscreen": true,
+          "extraLayouts": 0
+        },
+        "duplicateEncoded": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "specialNamed": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "canonical_virtual": {
+          "ok": true,
+          "blocks": 454,
+          "mounted": 35,
+          "wasUnmounted": true,
+          "landed": {
+            "tag": "H2",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "auto": {
+            "tag": "H3",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "note": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "again": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        }
+      },
+      "width": 375,
+      "theme": "dark",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          755,
+          1574
+        ]
+      ],
+      "near": {
+        "layouts": 3,
+        "longTasks": 3,
+        "maxLong": 309
+      },
+      "visited": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 309
+      },
+      "resized": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 309
+      },
+      "warm": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 309
+      },
+      "metric": {
+        "LayoutCount": 757,
+        "RecalcStyleCount": 760,
+        "LayoutDuration": 0.101648,
+        "TaskDuration": 1.210202
+      },
+      "anchor": {
+        "scroll": 2525,
+        "hash": "",
+        "highlight": true
+      }
+    },
+    {
+      "interactions": {
+        "sectionT00": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT02": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT09": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT10": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT12": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT13": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT15": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT16": {
+          "ok": true,
+          "located": true
+        },
+        "T00_explicit": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_auto": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_equation": {
+          "ok": true,
+          "tag": "SPAN",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_footnote": {
+          "ok": true,
+          "there": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 604,
+            "hash": ""
+          },
+          "from": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        },
+        "T13_figure": {
+          "ok": true,
+          "caption": true,
+          "safeImageOrAlt": true
+        },
+        "T16_failure_isolated": {
+          "ok": true,
+          "source": true,
+          "retry": true,
+          "laterImageDecoded": true
+        },
+        "T09_T10_all": {
+          "ok": true,
+          "diagrams": {
+            "T09.1": "decoded",
+            "T09.2": "decoded",
+            "T09.3": "decoded",
+            "T09.4": "decoded",
+            "T09.5": "decoded",
+            "T09.6": "decoded",
+            "T09.7": "decoded",
+            "T09.8": "decoded",
+            "T09.9": "decoded",
+            "T10.1": "decoded",
+            "T10.2": "decoded",
+            "T10.3": "decoded",
+            "T10.4": "decoded",
+            "T10.5": "decoded",
+            "T10.6": "decoded",
+            "T10.7": "decoded",
+            "T10.8": "decoded"
+          }
+        },
+        "T15_log": {
+          "ok": true,
+          "firstAndLast": true
+        },
+        "T09_canvas": {
+          "ok": true,
+          "sizes": {
+            "适应宽度": 344,
+            "适应画布": 344,
+            "100%": 1991,
+            "放大": 2489,
+            "缩小": 1991,
+            "重置": 344
+          },
+          "pan": true,
+          "fullscreen": true,
+          "extraLayouts": 0
+        },
+        "duplicateEncoded": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "specialNamed": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "canonical_virtual": {
+          "ok": true,
+          "blocks": 454,
+          "mounted": 35,
+          "wasUnmounted": true,
+          "landed": {
+            "tag": "H2",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "auto": {
+            "tag": "H3",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "note": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "again": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        }
+      },
+      "width": 375,
+      "theme": "light",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          755,
+          1574
+        ]
+      ],
+      "near": {
+        "layouts": 3,
+        "longTasks": 3,
+        "maxLong": 364
+      },
+      "visited": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 364
+      },
+      "resized": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 364
+      },
+      "warm": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 364
+      },
+      "metric": {
+        "LayoutCount": 757,
+        "RecalcStyleCount": 760,
+        "LayoutDuration": 0.121607,
+        "TaskDuration": 1.31907
+      },
+      "anchor": {
+        "scroll": 2525,
+        "hash": "",
+        "highlight": true
+      }
+    },
+    {
+      "interactions": {
+        "sectionT00": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT02": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT09": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT10": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT12": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT13": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT15": {
+          "ok": true,
+          "located": true
+        },
+        "sectionT16": {
+          "ok": true,
+          "located": true
+        },
+        "T00_explicit": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_auto": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_equation": {
+          "ok": true,
+          "tag": "SPAN",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "T12_footnote": {
+          "ok": true,
+          "there": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 658,
+            "hash": ""
+          },
+          "from": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        },
+        "T13_figure": {
+          "ok": true,
+          "caption": true,
+          "safeImageOrAlt": true
+        },
+        "T16_failure_isolated": {
+          "ok": true,
+          "source": true,
+          "retry": true,
+          "laterImageDecoded": true
+        },
+        "T09_T10_all": {
+          "ok": true,
+          "diagrams": {
+            "T09.1": "decoded",
+            "T09.2": "decoded",
+            "T09.3": "decoded",
+            "T09.4": "decoded",
+            "T09.5": "decoded",
+            "T09.6": "decoded",
+            "T09.7": "decoded",
+            "T09.8": "decoded",
+            "T09.9": "decoded",
+            "T10.1": "decoded",
+            "T10.2": "decoded",
+            "T10.3": "decoded",
+            "T10.4": "decoded",
+            "T10.5": "decoded",
+            "T10.6": "decoded",
+            "T10.7": "decoded",
+            "T10.8": "decoded"
+          }
+        },
+        "T15_log": {
+          "ok": true,
+          "firstAndLast": true
+        },
+        "T09_canvas": {
+          "ok": true,
+          "sizes": {
+            "适应宽度": 1136,
+            "适应画布": 661,
+            "100%": 1991,
+            "放大": 2489,
+            "缩小": 1991,
+            "重置": 661
+          },
+          "pan": true,
+          "fullscreen": true,
+          "extraLayouts": 0
+        },
+        "duplicateEncoded": {
+          "ok": true,
+          "tag": "H2",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "specialNamed": {
+          "ok": true,
+          "tag": "H3",
+          "inside": true,
+          "delta": 12,
+          "hash": ""
+        },
+        "canonical_virtual": {
+          "ok": true,
+          "blocks": 454,
+          "mounted": 42,
+          "wasUnmounted": true,
+          "landed": {
+            "tag": "H2",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "auto": {
+            "tag": "H3",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "note": {
+            "tag": "LI",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          },
+          "again": {
+            "tag": "A",
+            "inside": true,
+            "delta": 12,
+            "hash": ""
+          }
+        }
+      },
+      "width": 1200,
+      "theme": "dark",
+      "stages": {
+        "raw": {
+          "error": "The source image cannot be decoded."
+        },
+        "htmlOnly": {
+          "error": "The source image cannot be decoded."
+        },
+        "cylinder": {
+          "error": "The source image cannot be decoded."
+        },
+        "end": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            116,
+            150
+          ]
+        },
+        "edge": {
+          "parsed": true,
+          "xml": true,
+          "decode": [
+            154,
+            150
+          ]
+        }
+      },
+      "initial": [
+        [
+          755,
+          1574
+        ]
+      ],
+      "near": {
+        "layouts": 3,
+        "longTasks": 3,
+        "maxLong": 328
+      },
+      "visited": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 328
+      },
+      "resized": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 328
+      },
+      "warm": {
+        "layouts": 6,
+        "longTasks": 3,
+        "maxLong": 328
+      },
+      "metric": {
+        "LayoutCount": 758,
+        "RecalcStyleCount": 761,
+        "LayoutDuration": 0.108277,
+        "TaskDuration": 1.271694
+      },
+      "anchor": {
+        "scroll": 1528,
+        "hash": "",
+        "highlight": true
+      }
+    }
+  ]
+}

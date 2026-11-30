@@ -1,0 +1,163 @@
+{
+  "timeZone": "Asia/Shanghai",
+  "recordedAt": "2026-11-30T15:01:48+08:00",
+  "base": "dd13995205d7e23616f573f644909e11c5e9affb",
+  "readerCode": "bdde4555c7b0f1aaafa7d42ad8e306752c34982e",
+  "pluginCode": "fccf144b6e5bf6a6f7a7823ecae1c6de43dba841",
+  "evidenceOnlyCommit": "Read git HEAD for the documentation commit; no runtime changes after readerCode.",
+  "api": [
+    {
+      "start": "2026-11-30T14:47:13.3077580+08:00",
+      "end": "2026-11-30T14:57:39.0073052+08:00",
+      "sha": "bdde4555c7b0f1aaafa7d42ad8e306752c34982e",
+      "exitCode": 0,
+      "result": "60 passed in 619.02s (0:10:19)",
+      "pytestModules": [
+        "tests/test_scoped_quotas_and_grants.py",
+        "tests/test_reader_extension.py",
+        "tests/test_support_requests.py",
+        "tests/test_extension_transfer.py",
+        "tests/test_import_responsiveness.py"
+      ]
+    },
+    {
+      "start": "2026-11-30T14:47:13.2927271+08:00",
+      "end": "2026-11-30T14:53:01.9086870+08:00",
+      "sha": "bdde4555c7b0f1aaafa7d42ad8e306752c34982e",
+      "exitCode": 0,
+      "result": "60 passed in 341.59s (0:05:41)",
+      "pytestModules": [
+        "tests/test_attachment_upload_api.py",
+        "tests/test_attachment_renderer_contract.py",
+        "tests/test_feature_policy_recovery.py",
+        "tests/test_fixed_append_and_organize.py",
+        "tests/test_cleanup_source_replacement.py",
+        "tests/test_project_export_scope.py",
+        "tests/test_conversation_batch_export.py"
+      ]
+    },
+    {
+      "start": "2026-11-30T14:47:13.3269854+08:00",
+      "end": "2026-11-30T14:53:06.1276174+08:00",
+      "sha": "bdde4555c7b0f1aaafa7d42ad8e306752c34982e",
+      "exitCode": 0,
+      "result": "59 passed in 347.91s (0:05:47)",
+      "pytestModules": [
+        "tests/test_context_export_options.py",
+        "tests/test_context_package_runtime.py",
+        "tests/test_plain_export_recovery.py",
+        "tests/test_system_archive_configuration.py",
+        "tests/test_system_archive_integrity.py"
+      ]
+    }
+  ],
+  "postgres": {
+    "start": "2026-11-30T14:47:13.3077571+08:00",
+    "end": "2026-11-30T14:51:06.5813605+08:00",
+    "sha": "bdde4555c7b0f1aaafa7d42ad8e306752c34982e",
+    "exitCode": 0,
+    "steps": [
+      "initialize 0 6.7",
+      "start 0 0.39",
+      "predecessor 0 3.95",
+      "upgrade 0 2.11",
+      "downgrade 0 2.0",
+      "roundtrip 0 1.92",
+      "current 0 1.92",
+      "large-selection 0 2.19",
+      "policy-tests 0 211.38",
+      "stopped 0 0.56"
+    ],
+    "testResult": "15 passed, 1 warning in 206.99s (0:03:26)",
+    "largeSelection": "100001 typed PostgreSQL UUIDs, two bound parameters; exact match",
+    "testTargets": [
+      "test_feature_policy_postgres.py",
+      "test_supervised_execution_postgres.py::test_control_migration_roundtrip_keeps_one_head",
+      "test_scoped_quotas_and_grants.py"
+    ],
+    "warning": "Existing Alembic prepend_sys_path / path_separator deprecation.",
+    "note": "PostgreSQL isolation/locking/migration tests use their real PostgreSQL fixtures. The HTTP application fixtures in the same process use their own test database (not claimed to be PostgreSQL)."
+  },
+  "web": [
+    {
+      "command": "corepack pnpm run lint",
+      "exitCode": 0,
+      "finishedAt": "2026-11-30T14:36:06+08:00"
+    },
+    {
+      "command": "corepack pnpm run typecheck",
+      "exitCode": 0,
+      "finishedAt": "2026-11-30T14:36:23+08:00"
+    },
+    {
+      "command": "corepack pnpm --filter web build",
+      "exitCode": 0,
+      "finishedAt": "2026-11-30T14:37:59+08:00"
+    }
+  ],
+  "webSourceNote": "Final build/typecheck/lint ran on the final Web contents. The last follow-up backend-only device-slot edit did not affect Web.",
+  "browser": {
+    "chrome": "158.0.8127.37",
+    "inputSha256": "0b12088bd8d27e36b008a0a307f7c5132bdfa6a10ab81f534f56a4268581a601",
+    "baselineEnded": "2026-11-30T12:07:13+08:00",
+    "candidateEnded": "2026-11-30T14:07:20+08:00",
+    "modes": 4,
+    "markdownReport": "after.json",
+    "sourceEditor": {
+      "cases": 117,
+      "status": "passed",
+      "startedAt": "2026-11-30T05:40:32.295Z",
+      "finishedAt": "2026-11-30T13:41:44+08:00"
+    },
+    "accountPanel": {
+      "widths": [
+        1200,
+        375
+      ],
+      "ended": "2026-11-30T15:00:31+08:00",
+      "observed": "Real React components, dialogs, DOM and Chrome with loopback HTTP fixture data. Each of the 13 account numeric controls is present; grant expiry edit and revoke confirmed. No horizontal overflow. No live server or real account implied."
+    }
+  },
+  "coverageSchedule": {
+    "nodePassed": 3,
+    "pythonPassed": 7,
+    "file": "scripts/ci/quality-coverage-extension.json",
+    "lfSha256": "cba7a7fd51952368fc6ba1d9643b93a467cf1b70cc616d0472f6d68a031148ad",
+    "expectedCollectedNotActualFullRun": 7529,
+    "existingAllowedSkips": 3
+  },
+  "plugin": {
+    "package": {
+      "desktop": "0.3.7",
+      "candidate": "0.3.8",
+      "sha256": "A0CD9FA02A5287AD76EEB61812AD3620C2413A211EC0D0AF00FAF1FED4147086",
+      "permissionsAndIdUnchanged": true,
+      "twoIndependentBuilds": true
+    },
+    "files": 62,
+    "suite": {
+      "total": 578,
+      "passed": 515,
+      "skippedExistingPrivateFixtures": 63,
+      "failed": 0,
+      "finishedAt": "2026-11-30T13:36:58+08:00"
+    }
+  },
+  "githubActions": null,
+  "newProductionDeployment": false,
+  "desktopReplaced": false,
+  "fixtureArtifacts": {
+    "admin-grant-1200.png": "487229e4e43e206da519fa9092eef44c10bfa363edf5cd209d5cfe08a1484c0f",
+    "admin-grant-375.png": "eb604df5069c59b71bf92a2324881cc5a309d5e1bb3b26cc5d37f64d3974a938",
+    "after-T09.3-1200-light.png": "3c356d1df68f22d5ee7be0f9a55b326ecd8433ac0063c4be8a7595ab953501a2",
+    "after-T09.3-375-dark.png": "83dac8f9b49df29ea56dfefee45bdfe36e7d81029687277d893d1170ae8de275",
+    "after.json": "479aa197768d174c967f07acc1271963477215ce0c83af68d0c97cc6cf4e4bbc",
+    "before-T09.3-1200-light.png": "2d76fe7c5f1dd29bcea62076ac046dd31795d24d2c6faab6c8b9823397effc40",
+    "before-T09.3-375-dark.png": "b1e7162d58ee631bd10276519ad14bdd7a8578ada998053217f502998c971d92",
+    "before.json": "8d959c4fc18a5cc4d756d22dcb65167af80e89ee86a09e14cb3584ed6b64bee9",
+    "canvas-1200-light.png": "b11c9612fc22cd9ff29bb9f852dde2732c50b40a023942585e9d8df5825e80ae",
+    "canvas-375-dark.png": "ed8f657c558be3f737d8654583f60275c0e64e1d2fb174455fb9aa258c775978",
+    "extension-files.txt": "66742589691138511c705be6c1124fe89d4959d4a23f7b3522ea0ca592669011",
+    "reader-files.txt": "0ad67dadc35465780d10034acab77fa362843bb89169bd63694a9fce930711a4"
+  }
+}
