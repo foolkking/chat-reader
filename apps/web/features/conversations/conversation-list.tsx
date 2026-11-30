@@ -295,11 +295,17 @@ export function ConversationList({
   useEffect(() => {
     setSortError(false);
     setSortBoundaryNotice(false);
+    // The active history is a live mutation surface. Keep its existing safety
+    // contract: reconfirm picks after the displayed ordering changes before
+    // archiving, merging or deleting. Only archived export picks survive it.
+    if (mode === "active") {
+      setSelectedConversationIds(new Set());
+      setMergeOrderIds([]);
+    }
   }, [mode, tagId, conversationSortMode, conversationSortDirection]);
 
-  // A delayed preference changes the ordering of this list, not the identity
-  // or order of the reader's picks. Never discard the first checked item
-  // while later ones are being selected. Real scope/account changes still reset.
+  // Reordering an archive does not change the identities or order explicitly
+  // chosen for export. True list/account changes always clear all selections.
   useEffect(() => {
     setSelectedConversationIds(new Set());
     setMergeOrderIds([]);
