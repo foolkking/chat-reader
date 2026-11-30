@@ -1,0 +1,450 @@
+{
+  "at": "2026-11-30T20:03:43.432877+08:00",
+  "repo": "foolkking/chat-reader",
+  "tag": "v0.1.25",
+  "revision": "fed75bfa2020126da06e69ef64fb7586328f533d",
+  "ci": [
+    {
+      "id": 46397582897,
+      "head_sha": "fed75bfa2020126da06e69ef64fb7586328f533d",
+      "head_branch": "codex/reader-policy-markdown",
+      "path": ".github/workflows/batch-markdown-candidate.yml",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "created_at": "2026-11-30T10:11:05Z",
+      "updated_at": "2026-11-30T10:32:22Z",
+      "jobs": [
+        {
+          "id": 141775419584,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "web (1) / gates"
+        },
+        {
+          "id": 141775419923,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "web (3) / gates"
+        },
+        {
+          "id": 141775420003,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api (2) / suite"
+        },
+        {
+          "id": 141775420052,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "web (2) / gates"
+        },
+        {
+          "id": 141775420063,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api (4) / suite"
+        },
+        {
+          "id": 141775420097,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api (3) / suite"
+        },
+        {
+          "id": 141775420355,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api (1) / suite"
+        }
+      ]
+    },
+    {
+      "id": 46397708736,
+      "head_sha": "fed75bfa2020126da06e69ef64fb7586328f533d",
+      "head_branch": "v0.1.25",
+      "path": ".github/workflows/build-release-images.yml",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "created_at": "2026-11-30T10:11:52Z",
+      "updated_at": "2026-11-30T10:35:06Z",
+      "jobs": [
+        {
+          "id": 141775859896,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "image-preparation"
+        },
+        {
+          "id": 141775860157,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "web-quality-shard-3 / gates"
+        },
+        {
+          "id": 141775860229,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "web-quality-shard-1 / gates"
+        },
+        {
+          "id": 141775860276,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api-quality-shard-2 / suite"
+        },
+        {
+          "id": 141775860336,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api-quality-shard-1 / suite"
+        },
+        {
+          "id": 141775860338,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "settings-restore"
+        },
+        {
+          "id": 141775860362,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "settings-quality-shard-3 / matrix"
+        },
+        {
+          "id": 141775860403,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api-quality-shard-4 / suite"
+        },
+        {
+          "id": 141775860442,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api-quality-shard-3 / suite"
+        },
+        {
+          "id": 141775860477,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "web-quality-shard-2 / gates"
+        },
+        {
+          "id": 141775860548,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "reading-performance-comparison / compare"
+        },
+        {
+          "id": 141775860665,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "settings-quality-shard-1 / matrix"
+        },
+        {
+          "id": 141775860670,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "settings-quality-shard-4 / matrix"
+        },
+        {
+          "id": 141775860946,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "settings-quality-shard-2 / matrix"
+        },
+        {
+          "id": 141784252372,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "settings-quality"
+        },
+        {
+          "id": 141785619596,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "api-quality"
+        },
+        {
+          "id": 141787585784,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "web-quality"
+        },
+        {
+          "id": 141787809923,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "build-images"
+        },
+        {
+          "id": 141788109834,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "inspect-release-artifact"
+        }
+      ]
+    },
+    {
+      "id": 46397583328,
+      "head_sha": "fed75bfa2020126da06e69ef64fb7586328f533d",
+      "head_branch": "v0.1.25",
+      "path": ".github/workflows/publish-update.yml",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "created_at": "2026-11-30T10:11:05Z",
+      "updated_at": "2026-11-30T10:59:40Z",
+      "jobs": [
+        {
+          "id": 141775755539,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "qualify"
+        },
+        {
+          "id": 141788606669,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "rehearse"
+        },
+        {
+          "id": 141788606782,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "program-acceptance"
+        },
+        {
+          "id": 141800832040,
+          "status": "completed",
+          "conclusion": "success",
+          "name": "publish"
+        }
+      ]
+    }
+  ],
+  "artifact": {
+    "artifact_id": 15369104963,
+    "archive_bytes": 178448171,
+    "archive_sha256": "c652fbd00f5559d528e7898d539a2a83c037e5b7065382e677ae1ea498dcd9ba",
+    "manifest_sha256": "2d4d3350af0d7ec1dd3522d986cbb4bd8a9986986a350581298fc2a5b317cfbd",
+    "release_asset_id": 812309459,
+    "exact_ci_and_public_bytes_match": true,
+    "enrolled_ed25519_verified": true
+  },
+  "deployment": {
+    "predecessor": "v0.1.20",
+    "prepare_plan": "full",
+    "apply_outcome": "succeeded",
+    "apply_phases": [
+      {
+        "at": "2026-11-30T19:16:10.240436+08:00",
+        "maintenance_gate": false,
+        "phase": "admission"
+      },
+      {
+        "at": "2026-11-30T19:16:26.271741+08:00",
+        "maintenance_gate": true,
+        "phase": "backup"
+      },
+      {
+        "at": "2026-11-30T19:22:46.691099+08:00",
+        "maintenance_gate": true,
+        "phase": "migration"
+      },
+      {
+        "at": "2026-11-30T19:22:50.699630+08:00",
+        "maintenance_gate": true,
+        "phase": "switching"
+      },
+      {
+        "at": "2026-11-30T19:22:58.705801+08:00",
+        "maintenance_gate": true,
+        "phase": "health"
+      },
+      {
+        "at": "2026-11-30T19:23:06.713660+08:00",
+        "maintenance_gate": false,
+        "phase": "succeeded"
+      }
+    ],
+    "phase_ms": {
+      "admission": 18854,
+      "backup": 377960,
+      "commit": 1779,
+      "draining": 2180,
+      "fencing": 338,
+      "health": 8235,
+      "migration": 4906,
+      "switching": 7015
+    },
+    "gateway_maintenance": {
+      "initial_prepare_refused_before_cutover": true,
+      "first_attempt_reason": "configuration_or_runtime",
+      "root_cause": "Prior approved fixed-target append nginx include differed from the original updater protected-site enrollment. Independent comparison, live roles and four mounts excluded other drift.",
+      "maintenance_enter_at": "2026-11-30T11:13:38.085932+00:00",
+      "restored_at": "2026-11-30T11:23:12.384066+00:00",
+      "temporary_enrolled_site_sha256": "83a8ee63255793b47b54c67602983863fdd800a20ef1d58408f2409345152ab5",
+      "post_upgrade_operating_site_sha256": "fe5f699d3f7717051634b5939c57b413795e3fc0e65190893d6366d73d5887cb",
+      "unchanged_append_snippet_sha256": "5a6f5cf9a7f8c0c0180b30f647f93c4bf5b69788e29548c3676a69cd4ed6c45f",
+      "both_changes_served_via_verified_nginx_graceful_reload": true,
+      "protected_registration_or_credentials_edited": false,
+      "normal_route_restored": true,
+      "anonymous_fixed_append_http": 401,
+      "normal_route_private_no_store": true,
+      "next_full_update": "While enrollment remains at the pre-append site, normal one-click preparation will refuse this approved difference. Repeat the explicitly reviewed, bounded gateway rotation; never rewrite the journal or ignore other changes."
+    }
+  },
+  "health": {
+    "live_from": "2026-11-30T19:23:18.541338+08:00",
+    "final_observed_at": "2026-11-30T19:59:35.434980+08:00",
+    "worker": "fresh",
+    "schema": "20261130_0067",
+    "public_http": {
+      "/__updates/status": 404,
+      "/api/admin/runtime-status": 401,
+      "/api/health": 200,
+      "/login": 200
+    },
+    "exact_api_web_markers": {
+      "api": true,
+      "web": true
+    },
+    "all_role_revisions_match": true,
+    "all_program_role_image_ids_verified": true,
+    "unchanged": [
+      "production PostgreSQL container identity",
+      "business volume mounts",
+      "protected configuration fingerprint",
+      "unrelated runtime inventory"
+    ],
+    "update_gate_open": true
+  },
+  "anonymous_device_inventory_http": 401,
+  "verified_additional_policy_and_refresh_columns": 23,
+  "public_css": {
+    "diagram_and_anchor_focus": true,
+    "served_stylesheet_sha256": [
+      "b357ed953ddfc6986ebf11ae0c85ccdc6596cd749cf7e3fc75b2fdd1f32f2360",
+      "88deb0bd3d7e7913fbc08de1f5f5657bfb6b8dbc5c66fcb98eced856a9735937"
+    ]
+  },
+  "rollback": {
+    "version": "v0.1.20",
+    "revision": "958105512f26601b4096a4633dbf150c2e1b9ae4",
+    "schema": "20261130_0066",
+    "cloud_backup_sets": 1,
+    "current_plus_rollback_role_tags": 8,
+    "staging_archives": 0,
+    "image_archive_sha256": "885e39b7f4cf47ae9dabaacefc3355387e1ccfddc18315a0308d634a4ce4d529",
+    "manifest_sha256": "7c19f81667ecadb683aeff65b267ac117c48da61a3a7add80f571b952e76af7a",
+    "server_and_E_encrypted_member_readbacks": 8,
+    "independent_restore": {
+      "actual_postgres_and_business_volumes": true,
+      "database_tables": 97,
+      "validated_foreign_keys": 160,
+      "invalid_foreign_keys": 0,
+      "postgres_image": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28",
+      "business_volumes": [
+        "assets",
+        "exports",
+        "imports",
+        "offline"
+      ]
+    },
+    "remote_old_v014_retired_only_after_restore": true
+  },
+  "extension": {
+    "version": "0.3.8",
+    "previous": "0.3.7",
+    "head": "fccf144b6e5bf6a6f7a7823ecae1c6de43dba841",
+    "run": 46372974262,
+    "attempt": 1,
+    "job": 141693870227,
+    "referenceArtifact": 15354958331,
+    "reference": "eafabbf153f375149a7ccceddba7f154fc2491d14aa33dd54b4926423f93e868",
+    "sha256": "a0cd9fa02a5287ad76eeb61812ad3620c2413a211ec0d0af00faf1fed4147086",
+    "verifiedFiles": 62,
+    "rollbackFiles": 62,
+    "browserReloaded": false
+  },
+  "earlier_failures": [
+    {
+      "reader_sha": "f8147665bf22cce76b1bf98bc10da094ec6440dc",
+      "run": 46372977796,
+      "attempt": 1,
+      "finding": "Quota hook, note fragment identity and real Mermaid security call path were not covered by legacy harness stubs."
+    },
+    {
+      "reader_sha": "282033ae1522af58e9c08a10798f10b253051f17",
+      "run": 46377128878,
+      "attempt": 1,
+      "failed_jobs": [
+        141707172823,
+        141707172793
+      ],
+      "release_qualification": 46377159292,
+      "publish": 46377128495,
+      "finding": "Narrow lazy diagram not near viewport; one project-wide real select-all click left both rows unchecked. No production rollout of this tag."
+    },
+    {
+      "reader_sha": "874163429979b0faecacff624319e7f56b0f23f5",
+      "tag": "v0.1.22",
+      "candidate": 46384240689,
+      "candidate_result": "7/7 green",
+      "release_qualification": 46384266778,
+      "failed_settings_job": 141730567025,
+      "publish": 46384240913,
+      "finding": "375px archived batch export lost its first pick when saved sort arrived; retained context showed 2 selected instead of 3. Not deployed."
+    },
+    {
+      "reader_sha": "dfd9576f13a01176c3bc4bfbc157394a23cdfbf5",
+      "tag": "v0.1.23",
+      "candidate": 46390559579,
+      "release_qualification": 46390590517,
+      "failed_web_job": 141751654309,
+      "failed_settings_job": 141751769843,
+      "publish": 46390559632,
+      "finding": "The stricter Settings fixture lacked its reviewed inventory digest/locations; gate correctly stopped the release. All seven native case IDs, native deadlines and original schedule unchanged; both independent validators pin the updated reviewed manifest."
+    },
+    {
+      "reader_sha": "149d8025b339f16f6f9407c2ae306779d9070c72",
+      "tag": "v0.1.24",
+      "candidate": 46394056216,
+      "release_qualification": 46394084531,
+      "failed_web_job": 141763433042,
+      "qualification_web_job": 141763545282,
+      "finding": "Active history must clear pre-refresh selections before destructive actions. Scope the persistence to archived-list picks; preserve the active-list reconfirmation assertion."
+    }
+  ],
+  "local_browser": {
+    "pre_fix_extended_selection_repro": "same fixture, 3/3 unchecked after reflow",
+    "post_fix_selection_and_undo": "9/9 (three repeats, no retries)",
+    "post_fix_narrow_diagram": "1/1",
+    "scope": "disposable PG17, API, worker and Next production build; synthetic data, not the real account",
+    "other_preserved_failures": [
+      "initial opt-in missing: skipped, not counted",
+      "fixed test Origin mismatch on isolated port",
+      "one failed build before DOM element type was narrowed"
+    ],
+    "authenticated_archive_regression": "Old revision unchecked the first item after a deferred archived-list reorder. Fixed version: three isolated 375px authenticated runs with ZIP bytes and submitted selection order verified.",
+    "cross_scope": "Same production build: 12/12 active/project mutation/selection trials, narrow diagram 1/1, authenticated archived missing-receipt + refreshed ZIP selection/order 3/3, no retries."
+  },
+  "not_verified": [
+    "Browser actually reloaded the installed unpacked extension",
+    "Real signed-in ChatGPT conversation and production user A/B cancel-import flow",
+    "All pages of the original external Markdown stress corpus, beyond the retained fixture/evidence matrix"
+  ],
+  "exact_local": {
+    "sha": "fed75bfa2020126da06e69ef64fb7586328f533d",
+    "ux": 2646,
+    "ux_failed": 0,
+    "ux_skipped": 0,
+    "lint": "passed",
+    "typecheck": "passed",
+    "scheduling": 21,
+    "api_inventory": 7,
+    "settings_manifest": 3
+  }
+}

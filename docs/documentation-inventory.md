@@ -1,6 +1,6 @@
 # Markdown 文档台账
 
-- 2026-11-30 本地候选（未部署）：[专项证据](evidence/reader-policy-markdown-2026-11-30/README.md)、[插件合同](system/BROWSER_EXTENSION.md#grant-reconciliation)、[正文合同](system/AI_RICH_MARKDOWN_CONTRACT.md#document-fragments)、[部署与回滚](deployment.md#scoped-policy-0067)。
+- 2026-11-30 已上线：v0.1.25 [生产、CI、桌面与回滚回执](evidence/reader-policy-markdown-2026-11-30/production.json)、[专项证据](evidence/reader-policy-markdown-2026-11-30/README.md)、[插件合同](system/BROWSER_EXTENSION.md#grant-reconciliation)、[正文合同](system/AI_RICH_MARKDOWN_CONTRACT.md#document-fragments)、[部署与回滚](deployment.md#scoped-policy-0067)。
 
 2026-11-30 05:45：[Reader v0.1.20 生产回执](evidence/reader-remediation-2026-11-30/production.json)记录了精确 CI、签名包、生产网关、数据库迁移和单份回滚集的恢复。当前版本见[项目状态](../PROJECT_STATE.md)；[修复记录](evidence/reader-remediation-2026-11-30/README.md)区分真实生产读回、隔离测试和未重放的原任务。
 

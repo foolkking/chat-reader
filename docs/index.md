@@ -1,6 +1,6 @@
 # 文档导航
 
-- [2026-11-30 本地候选（未部署）：管理员额度、插件授权和取消回执、Markdown 锚点与 Mermaid（含截图、性能和失败记录）](evidence/reader-policy-markdown-2026-11-30/README.md)
+- [2026-11-30 已上线 v0.1.25：管理员额度、插件授权和取消回执、Markdown 锚点与 Mermaid（含截图、性能和失败记录）](evidence/reader-policy-markdown-2026-11-30/README.md)
 
 - [固定目标大文件追加、三点菜单整理、Markdown 层级与 854 条合并：本轮故障、资格和验收边界](evidence/reader-remediation-2026-11-30/README.md) · [宿主精确路由与维护](deployment.md#fixed-target-append)
 
