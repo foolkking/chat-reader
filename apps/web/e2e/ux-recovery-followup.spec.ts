@@ -24,7 +24,8 @@ const test = base.extend<{ readerPlacementTrace: void }>({
   }, { auto: true, timeout: 30_000 }],
 });
 
-test.use({ trace: "off", actionTimeout: 20_000, serviceWorkers: "block", extraHTTPHeaders: { Origin: "http://127.0.0.1:3107" } });
+const mutationOrigin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3107").origin;
+test.use({ trace: "off", actionTimeout: 20_000, serviceWorkers: "block", extraHTTPHeaders: { Origin: mutationOrigin } });
 test.skip(process.env.E2E_MUTATION_FLOW !== "1", "Requires the isolated mutation API fixture");
 
 for (const [width, zh] of [[375, true], [1440, false]] as const) {
@@ -1906,13 +1907,27 @@ test("project select-all keeps the loaded identities when a saved order arrives 
     const beforeBox = await selectAll.boundingBox();
     const physical = await selectAll.elementHandle(); expect(physical).toBeTruthy();
     preferencesArrived(); await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    // Reproduce the two independent effects of late project data: a new list
+    // order and a header reflow moving the control under a stationary pointer.
+    // Move layout, not the pointer, and require the old hit point to be outside.
+    await toolbar.evaluate(el => { el.style.marginBlockStart = "6rem"; });
     const afterBox = await selectAll.boundingBox();
+    expect(beforeBox).not.toBeNull(); expect(afterBox).not.toBeNull();
+    expect(afterBox!.y).toBeGreaterThan(beforeBox!.y + beforeBox!.height);
     const orderState = { stillMounted: await physical!.evaluate(el => el.isConnected), disabled: await selectAll.isDisabled(),
       checkboxes: await page.getByRole("checkbox").count(), summary: await toolbar.locator('[aria-live="polite"]').innerText() };
     const nextOrder = page.waitForResponse(r => savedOrder(new URL(r.url())) && r.ok());
     await page.mouse.up(); rowsArrived(); await nextOrder;
     await info.attach("synthetic-selection-press", { body: JSON.stringify({ beforeBox, afterBox, orderState, pressEvents }), contentType: "application/json" });
     for (const row of rows) await expect(page.getByRole("checkbox", { name: "Select " + row.conversation.title, exact: true })).toBeChecked({ timeout: 6000 });
+    await expect(toolbar).toContainText("2 of 2 selected");
+    // Intentional drag-off still cancels. The next keyboard activation is
+    // independent of the canceled press (and does not need a mouse).
+    await toolbar.getByRole("button", { name: "Clear", exact: true }).click();
+    await selectAll.hover(); await page.mouse.down();
+    await page.mouse.move(2, 2, { steps: 3 }); await page.mouse.up();
+    for (const row of rows) await expect(page.getByRole("checkbox", { name: "Select " + row.conversation.title, exact: true })).not.toBeChecked();
+    await selectAll.focus(); await page.keyboard.press("Space");
     await expect(toolbar).toContainText("2 of 2 selected");
   } finally {
     preferencesArrived(); rowsArrived();

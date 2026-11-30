@@ -132,7 +132,28 @@ export function SelectionToolbar({
       <div className="selection-toolbar-actions relative flex min-w-0 max-w-full flex-1 basis-[44rem] items-center gap-1.5 overflow-x-auto pb-0.5">
         <div className="selection-toolbar-group flex shrink-0 items-center gap-1 rounded-lg border border-ui bg-surface p-0.5">
           <button type="button" disabled={busy || allSelected || totalCount === 0}
-            onPointerDown={e => { if (e.isPrimary && e.button === 0) beginOrderHold(e.pointerId); }}
+            onPointerDown={e => {
+              if (!holdSelectionOrder || !e.isPrimary || e.button !== 0) return;
+              const button: HTMLButtonElement = e.currentTarget;
+              const id = e.pointerId, x = e.clientX, y = e.clientY;
+              beginOrderHold(id);
+              // A real press keeps its native click target if late project data
+              // moves the toolbar, not if the reader deliberately drags away.
+              // Never select on pointerdown or synthesize a click.
+              button.setPointerCapture(id);
+              const listeners = new AbortController();
+              const stop = (event: PointerEvent) => { if (event.pointerId === id) listeners.abort(); };
+              button.addEventListener("lostpointercapture", stop, { signal: listeners.signal });
+              button.addEventListener("pointercancel", stop, { signal: listeners.signal });
+              button.addEventListener("pointerup", stop, { signal: listeners.signal });
+              button.addEventListener("pointermove", event => {
+                if (event.pointerId !== id || Math.hypot(event.clientX - x, event.clientY - y) < 4) return;
+                if (!button.contains(document.elementFromPoint(event.clientX, event.clientY)) && button.hasPointerCapture(id)) {
+                  button.releasePointerCapture(id);
+                  listeners.abort();
+                }
+              }, { signal: listeners.signal });
+            }}
             onKeyDown={e => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) beginOrderHold(); }}
             onBlur={() => press.current?.end()}
             onClick={() => { onSelectAll(); press.current?.afterClick(); }} className={buttonClass} title={zh ? "选择当前列表中的全部项目" : "Select every item in this list"}>

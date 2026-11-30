@@ -294,6 +294,11 @@ test("late diagram layout in a narrow comparison preserves the following visible
     const anchor = article.locator('[data-block-type="paragraph"]').filter({ hasText: /^Reading stability anchor\./ }).first();
     const diagram = article.getByTestId("mermaid-diagram").first();
     await expect(diagram.getByRole("status")).toBeVisible();
+    // Visible layout is not intersection: the gallery above can keep the chart
+    // outside the preview's preload margin. Enter the true scroller before
+    // holding the layout and measuring the following paragraph's stability.
+    await diagram.scrollIntoViewIfNeeded();
+    await expect(diagram).toBeInViewport();
     await expect.poll(() => waiting).toBe(true);
     await anchor.scrollIntoViewIfNeeded();
     await frames(page, 4);
