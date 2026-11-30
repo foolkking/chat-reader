@@ -293,16 +293,18 @@ export function ConversationList({
   }, [mode]);
 
   useEffect(() => {
-    setSelectedConversationIds(new Set());
-    setMergeOrderIds([]);
     setSortError(false);
     setSortBoundaryNotice(false);
   }, [mode, tagId, conversationSortMode, conversationSortDirection]);
 
-  // A late preference read can reorder the *same* list after a real Manage
-  // click. Invalidate row choices, not the user's intent to make a selection.
-  // A different list (or the identity-change handler above) still exits it.
-  useEffect(() => { setSelectionMode(false); }, [mode, tagId]);
+  // A delayed preference changes the ordering of this list, not the identity
+  // or order of the reader's picks. Never discard the first checked item
+  // while later ones are being selected. Real scope/account changes still reset.
+  useEffect(() => {
+    setSelectedConversationIds(new Set());
+    setMergeOrderIds([]);
+    setSelectionMode(false);
+  }, [mode, tagId]);
 
   useEffect(() => {
     const handleDeleteProgress = (event: Event) => {

@@ -4,7 +4,9 @@ import { strFromU8, unzipSync } from "fflate";
 import { settingsAdmin, settingsAppearance, settingsSignIn } from "./settings-test-helper";
 import { exportFixture } from "./export-retention-helper";
 
-test.use({ trace: "off", actionTimeout: 20_000, extraHTTPHeaders: { Origin: "http://127.0.0.1:3107" } });
+test.use({ trace: "off", actionTimeout: 20_000, extraHTTPHeaders: {
+  Origin: new URL(process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3107").origin,
+} });
 test.skip(process.env.E2E_SETTINGS_MAILBOX !== "1", "Requires isolated authenticated PostgreSQL and worker");
 
 async function sources(request: APIRequestContext, project: boolean) {
@@ -79,21 +81,48 @@ test("late batch submission cannot open or populate another account's tasks", as
   } finally { release(); await admin.dispose(); }
 });
 
-async function select(page: Page, data: Awaited<ReturnType<typeof sources>>) {
+async function select(page: Page, data: Awaited<ReturnType<typeof sources>>, afterFirst?: () => Promise<void>) {
   await page.goto(data.path);
   await page.getByRole("button", { name: /^(Manage conversations|批量操作)$/ }).click();
-  for (const item of data.items) await page.getByRole("checkbox", { name: new RegExp(`^(选择|Select) ${item.title}$`) }).check();
+  for (const [i, item] of data.items.entries()) {
+    const box = page.getByRole("checkbox", { name: new RegExp(`^(选择|Select) ${item.title}$`) });
+    await box.check();
+    if (i === 0 && afterFirst) { await afterFirst(); await expect(box).toBeChecked(); }
+  }
 }
 
 for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
   test(`${width}px ${locale}: batch export recovers lost response and downloads after refresh`, async ({ page, context, playwright, baseURL }, info) => {
     const admin = await settingsAdmin(playwright.request, baseURL!);
+    let release = () => {};
+    let restoreSort: (() => Promise<void>) | undefined;
     try {
       await context.addCookies((await admin.storageState()).cookies);
       await settingsAppearance(context.request, baseURL!, locale);
       await page.setViewportSize({ width, height: 900 });
       const data = await sources(context.request, locale === "en-US");
-      await select(page, data);
+      let afterFirst: (() => Promise<void>) | undefined;
+      if (width === 375 && locale === "zh-CN") {
+        const before = await (await admin.get("/api/preferences")).json();
+        restoreSort = async () => { expect((await admin.patch("/api/preferences", { data: { navigation_sort: before.navigation_sort } })).ok()).toBe(true); };
+        expect((await admin.patch("/api/preferences", { data: { navigation_sort: {
+          ...before.navigation_sort, all: { mode: "created", direction: "asc" },
+        } } })).ok()).toBe(true);
+        const gate = new Promise<void>(r => { release = r; });
+        await page.route(url => url.pathname === "/api/preferences", async route => {
+          if (route.request().method() === "GET") await gate;
+          await route.continue();
+        });
+        afterFirst = async () => {
+          const reordered = page.waitForResponse(response => {
+            const url = new URL(response.url());
+            return url.pathname === "/api/conversations" && url.searchParams.get("status_scope") === "archived"
+              && url.searchParams.get("sort") === "created" && url.searchParams.get("direction") === "asc" && response.ok();
+          });
+          release(); await reordered;
+        };
+      }
+      await select(page, data, afterFirst);
       const faults: string[] = []; page.on("pageerror", error => faults.push(error.message));
       const keys: string[] = [];
       let jobId = "", order: string[] = [];
@@ -145,6 +174,7 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       expect(file.suggestedFilename().slice(prefix.length)).toMatch(/^\d{4}-\d{2}-\d{2}\.zip$/);
       const entries = unzipSync(await readFile((await file.path())!));
       expect(Object.keys(entries)).toHaveLength(3);
+      expect(order).toEqual(data.items.map(item => item.id));
       order.forEach((id, index) => {
         const item = data.items.find(value => value.id === id)!;
         const name = `${String(index + 1).padStart(3, "0")}-${item.title}.canonical.jsonl`;
@@ -168,6 +198,6 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
         await expect.poll(async () => (await (await admin.get(`/api/tasks/${next.job_id}`)).json()).status).toBe("committed");
       }
       expect(faults).toEqual([]);
-    } finally { await admin.dispose(); }
+    } finally { release(); await page.unrouteAll({ behavior: "wait" }); try { await restoreSort?.(); } finally { await admin.dispose(); } }
   });
 }
