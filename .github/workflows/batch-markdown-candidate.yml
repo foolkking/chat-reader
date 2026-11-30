@@ -3,7 +3,7 @@ name: Reader batch and Markdown candidate
 # Qualification only: no tag, image build, release credentials or deploy job.
 on:
   push:
-    branches: [codex/reader-batch-markdown, codex/merge-search-progress]
+    branches: [codex/reader-batch-markdown, codex/merge-search-progress, codex/reader-policy-markdown]
   workflow_dispatch:
 
 permissions:
