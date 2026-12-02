@@ -185,7 +185,7 @@ def capabilities(db: Session = DB):
     return {"protocol": 1, "import_profile": "reader-chat-v1",
             "capture": get_settings().reader_extension_capture and get_feature_policy(db).allow_user_import,
             "catalog_details": True, "catalog_names": True, "context_settings": True, "save_receipts": True, "source_lookup": True,
-            "resumable_capture": True, "import_retry": True, "import_diagnostics": True,
+            "resumable_capture": True, "import_retry": True, "import_diagnostics": True, "cleared_source_rebind": True,
             "selective_append_ranges": True, "web_import_project": True,
             "selective_append": get_settings().reader_extension_capture and get_feature_policy(db).allow_user_import,
             "project_discovery": False, "account_discovery": False}
@@ -193,6 +193,7 @@ def capabilities(db: Session = DB):
 
 class SourceStatus(Strict):
     source_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    binding_details: bool = False
 
 
 @api.post("/sources/status")
@@ -206,6 +207,17 @@ def source_status(body: SourceStatus, request: Request, response: Response, db: 
                     .where(ExtensionSource.owner_user_id == owner, ExtensionSource.source_key == "chatgpt:" + body.source_id,
                            Conversation.owner_user_id == owner, Conversation.deleted_at.is_(None),
                            Conversation.status == "active"))
+    if body.binding_details:
+        from app.services.extension_import import cleared_binding_proof, cleared_generation, other_source_record
+        proof = None
+        if cid is None:
+            binding = db.scalar(select(ExtensionSource).where(
+                ExtensionSource.owner_user_id == owner, ExtensionSource.source_key == "chatgpt:" + body.source_id,
+                ExtensionSource.conversation_id.is_(None),
+            ))
+            if binding and not other_source_record(db, owner, body.source_id):
+                proof = cleared_binding_proof(binding, request.state.auth.session_id)
+        return {"conversation_id": cid, "rebind": proof, "cleared_generation": cleared_generation(proof)}
     return {"conversation_id": cid}
 
 
@@ -504,11 +516,12 @@ class Decision(Strict):
     accept_partial: bool = False
     accept_share: bool = False
     separate: bool = False
+    rebind: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 @api.post("/imports/{iid}/commit", status_code=202)
 def confirm(iid: UUID, body: Decision, request: Request, response: Response, db: Session = DB):
-    from app.services.extension_import import inspect
+    from app.services.extension_import import cleared_binding_proof, inspect, replacement_incarnation
     from app.api.routes.imports import commit_import
     from app.schemas.import_schema import ImportCommitOptions
     record = _record(db, request, iid, lock=True)
@@ -517,12 +530,17 @@ def confirm(iid: UUID, body: Decision, request: Request, response: Response, db:
     if record.status not in ("queued","committed","processing"):
         if record.session_state != "READY":
             raise HTTPException(409, "Analysis is not ready.")
-        info = inspect(db, record)[0]
+        info, _, _, binding, _ = inspect(db, record)
+        if body.rebind and (body.separate or info.get("reason") != "cleared_target" or
+                            body.rebind != cleared_binding_proof(binding, request.state.auth.session_id)):
+            raise HTTPException(409, "The cleared source or its destination has changed.")
         if (info["receipt"] != body.receipt or info["partial"] and not body.accept_partial or
-                info["live_share"] and not body.accept_share or body.separate != (info["action"] == "conflict")):
+                info["live_share"] and not body.accept_share or
+                (body.separate or bool(body.rebind)) != (info["action"] == "conflict")):
             raise HTTPException(409, "Review the current source and sharing before confirming.")
         record.analysis_summary = {**record.analysis_summary, "extension_decision": {
             **body.model_dump(), "source_proof": info["source_proof"], "approved_action": info["action"],
+            **({"successor": str(replacement_incarnation(binding, info))} if body.rebind else {}),
             "approved_target": str(info["conversation_id"] or "")}}
         db.flush()
     result = commit_import(iid, response, ImportCommitOptions(), db, ownership_scope_from_request(request))

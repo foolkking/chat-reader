@@ -53,6 +53,32 @@ def source_summary(path, before=0):
         return head, count, prefix, sha.hexdigest()
 
 
+def other_source_record(db, owner_id, source_id):
+    return db.scalar(select(Conversation.id).where(
+        Conversation.owner_user_id == owner_id, Conversation.external_source_id == source_id,
+    ).limit(1)) is not None
+
+
+def cleared_binding_proof(binding, device_id):
+    if binding is None or binding.conversation_id is not None:
+        return None
+    # An incarnation is rotated on every rebind. Even a second deletion of
+    # identical content cannot make an earlier user's click current again.
+    return hashlib.sha256(f"{binding.id}:{binding.source_digest}:{device_id}".encode()).hexdigest()
+
+
+def replacement_incarnation(binding, info):
+    # Independently queued copies of the same decision can recognize its
+    # successor, even if both workers inspected the same cleared original.
+    return uuid.uuid5(binding.id, f"rebind:{binding.source_digest}:{info['project_id']}")
+
+
+def cleared_generation(proof):
+    # A read-only import preview can compare generations but cannot supply
+    # the token obtained when the device checked the selected source.
+    return hashlib.sha256(proof.encode()).hexdigest() if proof else None
+
+
 def inspect(db, record, *, lock=False):
     from app.services.feature_policies import get_feature_policy
     grant_id = uuid.UUID(record.analysis_summary["extension_device"])
@@ -70,24 +96,34 @@ def inspect(db, record, *, lock=False):
     if lock and db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key":int.from_bytes(
             hashlib.sha256(f"{owner.id}:{key}".encode()).digest()[:8], "big", signed=True)})
-    binding = db.scalar(select(ExtensionSource).where(ExtensionSource.owner_user_id == owner.id, ExtensionSource.source_key == key))
+    stmt = select(ExtensionSource).where(ExtensionSource.owner_user_id == owner.id, ExtensionSource.source_key == key)
+    binding = db.scalar(stmt.with_for_update() if lock else stmt)
     head, count, prefix, digest = source_summary(p, binding.message_count if binding else 0)
     cid = binding.conversation_id if binding else None
     statement = select(Conversation).where(Conversation.id == cid, Conversation.owner_user_id == owner.id)
     target = db.scalar(statement.with_for_update() if lock else statement) if cid else None
-    state = "new"
+    state, reason = "new", None
     if binding:
-        if not target or target.status != "active" or target.deleted_at or canonical_stamp(db, cid) != binding.canonical_digest:
+        if cid is None:
             state = "conflict"
+            if other_source_record(db, owner.id, head["source_id"]):
+                reason = "other_source_record"
+            elif count != binding.message_count or digest != binding.source_digest:
+                reason = "source_changed"
+            else:
+                reason = "cleared_target"
+        elif not target or target.status != "active" or target.deleted_at:
+            state, reason = "conflict", "target_unavailable"
+        elif canonical_stamp(db, cid) != binding.canonical_digest:
+            state, reason = "conflict", "target_changed"
         elif count == binding.message_count and digest == binding.source_digest:
             state = "unchanged"
         elif count <= binding.message_count or prefix != binding.source_digest or head["lineage"] != "tree":
-            state = "conflict"
+            state, reason = "conflict", "source_changed"
         else:
             state = "append"
-    elif db.scalar(select(Conversation.id).where(Conversation.owner_user_id == owner.id,
-                    Conversation.external_source_id == head["source_id"]).limit(1)):
-        state = "conflict"
+    elif other_source_record(db, owner.id, head["source_id"]):
+        state, reason = "conflict", "other_source_record"
     shares = []
     if state == "append":
         shares = sorted(str(v) for v in db.scalars(select(Share.id).where(Share.conversation_id == cid,
@@ -97,12 +133,19 @@ def inspect(db, record, *, lock=False):
     destination = (summary.get("commit_options") or {}).get("project_id", summary.get("target_project_id"))
     source_proof = hashlib.sha256(json.dumps([key, digest, archives[0].sha256,
         (archives[0].parsed_summary or {}).get("classification_version"), destination]).encode()).hexdigest()
-    receipt = hashlib.sha256(json.dumps([str(record.id), source_proof, state, str(cid),
-        binding.source_digest if binding else None, shares, head["partial"]]).encode()).hexdigest()
+    review_inputs = [str(record.id), source_proof, state, str(cid),
+                     binding.source_digest if binding else None, shares, head["partial"]]
+    prior_decision = summary.get("extension_decision") or {}
+    if reason and (not prior_decision or "rebind" in prior_decision):
+        review_inputs.extend([reason, str(binding.id) if binding else None])
+    receipt = hashlib.sha256(json.dumps(review_inputs).encode()).hexdigest()
     # The private binding still contributes to the receipt; it is not permission
     # to offer a link to a removed or no-longer-owned conversation.
     openable = target.id if target is not None and target.deleted_at is None else None
-    return (dict(action=state, conversation_id=openable, live_share=bool(shares), partial=head["partial"],
+    source_key = hashlib.sha256(("Reader source v1\0" + head["source_id"]).encode()).hexdigest()
+    return (dict(action=state, **({"reason": reason} if reason else {}), project_id=destination, source_key=source_key,
+                 **({"cleared_generation": cleared_generation(cleared_binding_proof(binding, grant_id))} if reason == "cleared_target" else {}),
+                 conversation_id=openable, live_share=bool(shares), partial=head["partial"],
                  messages=count, previous=binding.message_count if binding else 0, receipt=receipt,
                  source_proof=source_proof), key, digest, binding, target)
 
@@ -130,7 +173,8 @@ def persist(db, record, artifacts, draft, progress, verified):
     if (info["action"] == "unchanged" and not decision.get("separate") and decision.get("receipt")
             and decision.get("source_proof") == info["source_proof"]
             and (decision.get("approved_action") == "new" or decision.get("approved_action") == "append"
-                 and decision.get("approved_target") == str(target.id))
+                 and decision.get("approved_target") == str(target.id)
+                 or decision.get("rebind") and decision.get("successor") == str(binding.id))
             and (not info["partial"] or decision.get("accept_partial"))):
         write_outcome(db, record, target, "unchanged", 0, info["partial"])
         return target, False, False
@@ -138,12 +182,19 @@ def persist(db, record, artifacts, draft, progress, verified):
             or info["live_share"] and not decision.get("accept_share")):
         raise cp.CommitImportError("Source, authorization or sharing changed. Review this import again.")
     copy = decision.get("separate") is True
-    if copy != (info["action"] == "conflict"):
+    rebind = decision.get("rebind")
+    if rebind and (copy or info.get("reason") != "cleared_target" or
+                   rebind != cleared_binding_proof(binding, record.analysis_summary["extension_device"])):
+        raise cp.CommitImportError("The cleared source or its destination has changed.")
+    if (copy or bool(rebind)) != (info["action"] == "conflict"):
         raise cp.CommitImportError("The source no longer matches the reviewed save action.")
-    if info["action"] == "new" or copy:
+    if info["action"] == "new" or copy or rebind:
         target = cp._persist_conversation(record, artifacts, draft, db, progress_callback=progress,
               total_messages=len(draft.messages), verified_archive_sources=verified)
-        if not copy:
+        if rebind:
+            binding.id = replacement_incarnation(binding, info)
+            binding.conversation_id = target.id
+        elif not copy:
             binding = ExtensionSource(owner_user_id=record.owner_user_id, source_key=key, conversation_id=target.id)
         attach_project = True
     elif info["action"] == "unchanged":

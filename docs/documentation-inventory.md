@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+批量导入的清除绑定、逐项授权和预览回执见[浏览器插件合同](system/BROWSER_EXTENSION.md#批量保存与原件清除)。
+
 2026-12-02：生产 v0.1.29 与桌面 0.3.9 [签名、精确 CI、独立恢复及分发凭据](evidence/reader-import-reading-2026-12-02/production.json)；[图表末字、五种格式／六条规则、Reader / Share / 断网附件及旧插件实测](evidence/reader-import-reading-2026-12-02/README.md)。
 
 
