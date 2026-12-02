@@ -10,7 +10,7 @@ import {
   releaseOfflineAttachmentUrls,
 } from "../../lib/offline-db";
 import type { AttachmentRead, NavigateTarget } from "../../lib/types";
-import { buildAttachmentRenderPlan, friendlyAttachmentType, resolveAttachmentCapability } from "./preview-adapter-registry";
+import { friendlyAttachmentType, resolveAttachmentCapability } from "./preview-adapter-registry";
 import { formatBytes, useAttachmentViewer } from "./attachment-viewer";
 import { attachmentOccurrenceTarget } from "./attachment-location";
 import { useAttachmentSearchActivation, useAttachmentSearchTarget } from "./use-attachment-search-target";
@@ -156,7 +156,6 @@ function OfflineFileRow({ attachment, searchTarget, zh, divided, onOpen, onDownl
   onDownload: () => void;
   onLocate: (target: NavigateTarget) => void | Promise<void>;
 }) {
-  const plan = buildAttachmentRenderPlan(attachment);
   const available = attachment.resolution_status === "resolved";
   const image = (attachment.detected_mime_type ?? attachment.asset_object?.detected_mime_type ?? "").startsWith("image/");
   const occurrences = attachment.occurrences ?? [];
@@ -177,7 +176,7 @@ function OfflineFileRow({ attachment, searchTarget, zh, divided, onOpen, onDownl
         ))}{occurrences.length > referenceCount ? <button type="button" aria-expanded={referencesOpen} onClick={() => setReferenceCount((value) => value + 50)} className="inline-flex min-h-11 items-center rounded px-1.5 text-[11px] font-medium text-accent hover:bg-subtle">{zh ? `查看更多引用（还有 ${occurrences.length - visibleOccurrences.length} 处）` : `More references (${occurrences.length - visibleOccurrences.length} remaining)`}</button> : null}{referencesOpen ? <button type="button" onClick={() => setReferenceCount(3)} className="inline-flex min-h-11 items-center rounded px-1.5 text-[11px] text-secondary underline">{zh ? "收起引用" : "Show fewer"}</button> : null}</div> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {available && plan.actions.open ? <button type="button" onClick={(event) => onOpen(attachment, event.currentTarget)} className="inline-flex h-11 w-11 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? `查看 ${attachment.display_name}` : `View ${attachment.display_name}`} title={zh ? "查看" : "View"}><Eye className="h-4 w-4" /></button> : null}
+        {available ? <button type="button" onClick={(event) => onOpen(attachment, event.currentTarget)} className="inline-flex h-11 w-11 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? `查看 ${attachment.display_name}` : `View ${attachment.display_name}`} title={zh ? "查看" : "View"}><Eye className="h-4 w-4" /></button> : null}
         {available ? <button type="button" onClick={onDownload} className="inline-flex h-11 w-11 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? `下载 ${attachment.display_name}` : `Download ${attachment.display_name}`} title={zh ? "下载" : "Download"}><Download className="h-4 w-4" /></button> : null}
       </div>
     </article>

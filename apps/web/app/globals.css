@@ -1371,3 +1371,6 @@ mark[data-reader-highlight="purple"] { --mark-color: #ae78da; }
 .reader-diagram-detail { position:relative; overflow:hidden; min-inline-size:0; border-inline-start:1px solid var(--border); cursor:zoom-in; background:var(--surface); }
 .reader-diagram-sample { position:absolute; top:0; left:50%; background-repeat:no-repeat; background-size:100% 100%; pointer-events:none; }
 .reader-diagram-caption { position:absolute; inset-inline-end:.25rem; bottom:.15rem; padding-inline:.25rem; color:var(--text-secondary); background:var(--surface); font-size:.7rem; }
+
+.reader-attachment-link { display:inline; text-align:inherit; font:inherit; font-weight:500; color:var(--link); text-decoration:underline; text-decoration-color:var(--link-decoration); text-underline-offset:.18em; overflow-wrap:anywhere; cursor:pointer; }
+.reader-attachment-link:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }

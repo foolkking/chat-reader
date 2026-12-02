@@ -12,6 +12,8 @@ import { usePreferences } from "../../components/preferences-provider";
 import { useClipboardCopy } from "../../components/use-clipboard-copy";
 import type { ImageDisplay, ImageGeometry } from "../../lib/image-display";
 import { useImageSource } from "../attachments/image-presentation";
+import { useAttachmentViewer } from "../attachments/attachment-viewer";
+import { useAttachmentAccess } from "../attachments/attachment-access";
 import { AttachmentBlock } from "../attachments/attachment-block";
 import type { Components } from "react-markdown";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
@@ -1166,9 +1168,22 @@ function SafeMarkdownLink({ href, children, ...props }: { href?: string; childre
   const attachmentContext = useContext(MarkdownAttachmentContext);
   const dataProps = props as AnchorHTMLAttributes<HTMLAnchorElement> & Record<string, unknown>;
   const attachment = resolveAttachmentFromContext(attachmentContext, href, dataProps);
-  const resolvedHref = attachment?.downloadUrl ?? attachment?.contentUrl ?? href;
+  const viewer = useAttachmentViewer();
+  const access = useAttachmentAccess();
+  if (attachment) {
+    // Open by the canonical occurrence. The viewer resolves current metadata
+    // through the caller's share/offline scope, even if the old URL has expired.
+    const { attachmentId, occurrenceKey } = attachment;
+    return <button type="button" id={`attachment-occurrence-${occurrenceKey}`} data-attachment-id={attachmentId}
+      data-occurrence-key={occurrenceKey} className="reader-attachment-link" onClick={event => viewer.open({
+        source: access.kind === "share" ? "share" : access.kind === "offline" ? "offline" : "reader",
+        scope: "single", items: [{ itemKey: occurrenceKey, attachmentId, occurrenceKey }], activeItemKey: occurrenceKey,
+        access, permissions: { downloadOriginal: true, enumerateConversationImages: false, batchDownload: false }, trigger: event.currentTarget,
+      })}><MarkdownLinkContext.Provider value={true}>{children}</MarkdownLinkContext.Provider></button>;
+  }
+  const resolvedHref = href;
   const safeHref = typeof resolvedHref === "string"
-    && (isSafeHref(resolvedHref) || (attachment !== null && isSafeAttachmentMediaSource(resolvedHref)))
+    && isSafeHref(resolvedHref)
     ? resolvedHref
     : undefined;
   const parsedAttachmentId = typeof href === "string" ? attachmentIdFromHref(href) : null;

@@ -1,0 +1,365 @@
+{
+  "browser": "158.0.8127.37",
+  "metrics": [
+    {
+      "mode": "before",
+      "width": 583,
+      "theme": "dark",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": true,
+          "right": 24,
+          "bottom": -3
+        },
+        {
+          "tail": "戊",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "甲",
+          "html": true,
+          "right": 42,
+          "bottom": -3
+        },
+        {
+          "tail": "丙",
+          "html": true,
+          "right": 30,
+          "bottom": -3
+        },
+        {
+          "tail": "丁",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "己",
+          "html": true,
+          "right": -52,
+          "bottom": -3
+        }
+      ],
+      "height": 374,
+      "cached": true
+    },
+    {
+      "mode": "before",
+      "width": 583,
+      "theme": "light",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": true,
+          "right": 24,
+          "bottom": -3
+        },
+        {
+          "tail": "戊",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "甲",
+          "html": true,
+          "right": 42,
+          "bottom": -3
+        },
+        {
+          "tail": "丙",
+          "html": true,
+          "right": 30,
+          "bottom": -3
+        },
+        {
+          "tail": "丁",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "己",
+          "html": true,
+          "right": -52,
+          "bottom": -3
+        }
+      ],
+      "height": 374,
+      "cached": true
+    },
+    {
+      "mode": "before",
+      "width": 583,
+      "theme": "dark",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": true,
+          "right": 24,
+          "bottom": -3
+        },
+        {
+          "tail": "戊",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "甲",
+          "html": true,
+          "right": 42,
+          "bottom": -3
+        },
+        {
+          "tail": "丙",
+          "html": true,
+          "right": 30,
+          "bottom": -3
+        },
+        {
+          "tail": "丁",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "己",
+          "html": true,
+          "right": -52,
+          "bottom": -3
+        }
+      ],
+      "height": 374,
+      "cached": true
+    },
+    {
+      "mode": "before",
+      "width": 583,
+      "theme": "light",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": true,
+          "right": 24,
+          "bottom": -3
+        },
+        {
+          "tail": "戊",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "甲",
+          "html": true,
+          "right": 42,
+          "bottom": -3
+        },
+        {
+          "tail": "丙",
+          "html": true,
+          "right": 30,
+          "bottom": -3
+        },
+        {
+          "tail": "丁",
+          "html": true,
+          "right": -68,
+          "bottom": -3
+        },
+        {
+          "tail": "己",
+          "html": true,
+          "right": -52,
+          "bottom": -3
+        }
+      ],
+      "height": 374,
+      "cached": true
+    },
+    {
+      "mode": "after",
+      "width": 548,
+      "theme": "dark",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": false,
+          "right": -347.6,
+          "bottom": -227.34
+        },
+        {
+          "tail": "戊",
+          "html": false,
+          "right": -95.58,
+          "bottom": -218.54
+        },
+        {
+          "tail": "甲",
+          "html": false,
+          "right": -98.86,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丙",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丁",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "己",
+          "html": false,
+          "right": -61.3,
+          "bottom": -14.01
+        }
+      ],
+      "height": 357,
+      "cached": true
+    },
+    {
+      "mode": "after",
+      "width": 548,
+      "theme": "light",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": false,
+          "right": -347.6,
+          "bottom": -227.34
+        },
+        {
+          "tail": "戊",
+          "html": false,
+          "right": -95.58,
+          "bottom": -218.54
+        },
+        {
+          "tail": "甲",
+          "html": false,
+          "right": -98.86,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丙",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丁",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "己",
+          "html": false,
+          "right": -61.3,
+          "bottom": -14.01
+        }
+      ],
+      "height": 357,
+      "cached": true
+    },
+    {
+      "mode": "after",
+      "width": 548,
+      "theme": "dark",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": false,
+          "right": -347.6,
+          "bottom": -227.34
+        },
+        {
+          "tail": "戊",
+          "html": false,
+          "right": -95.58,
+          "bottom": -218.54
+        },
+        {
+          "tail": "甲",
+          "html": false,
+          "right": -98.86,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丙",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丁",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "己",
+          "html": false,
+          "right": -61.3,
+          "bottom": -14.01
+        }
+      ],
+      "height": 357,
+      "cached": true
+    },
+    {
+      "mode": "after",
+      "width": 548,
+      "theme": "light",
+      "labels": [
+        {
+          "tail": "乙",
+          "html": false,
+          "right": -347.6,
+          "bottom": -227.34
+        },
+        {
+          "tail": "戊",
+          "html": false,
+          "right": -95.58,
+          "bottom": -218.54
+        },
+        {
+          "tail": "甲",
+          "html": false,
+          "right": -98.86,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丙",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "丁",
+          "html": false,
+          "right": -30.03,
+          "bottom": -14.01
+        },
+        {
+          "tail": "己",
+          "html": false,
+          "right": -61.3,
+          "bottom": -14.01
+        }
+      ],
+      "height": 357,
+      "cached": true
+    }
+  ]
+}

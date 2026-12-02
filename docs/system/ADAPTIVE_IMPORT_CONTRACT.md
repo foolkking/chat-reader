@@ -1,5 +1,8 @@
 # Adaptive Import Contract
 
+通用结构格式（识谱）不得覆盖用户已有的精确/兼容、歧义或漂移判断；净稿只修改工厂显示名。[五种结构和六个检测器](../evidence/reader-import-reading-2026-12-02/README.md)。
+
+
 **Web 固定目标追加（0066）。** `POST /api/conversations/{cid}/append-imports` 先核对登录会话、目标和管理策略，再接收 multipart。除显式的管理员额度外，不设固定文件或总字节上限；每进程最多两个暂存接收，按实际余量检查 spool 及目标卷，有资源压力时明确返回 429/507。流不完整不生成部分收据；重复请求仍须同账号、目标、幂等键及相同文件指纹。设备、普通导入、附件校验、解包安全和确认追加仍执行各自原合同。服务端已接收绝不等于已追加。反向代理的精确匹配要求见[部署](../deployment.md#fixed-target-append)。
 
 <a id="bounded-plugin-pair"></a>

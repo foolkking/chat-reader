@@ -9,5 +9,8 @@ const BUILTIN_CLEANUP_RULE_LABELS: Record<string, [string, string]> = {
 
 export function cleanupRuleLabel(name: string, detectorId: string | null, zh: boolean): string {
   const label = detectorId ? BUILTIN_CLEANUP_RULE_LABELS[detectorId] : undefined;
-  return label ? label[zh ? 0 : 1] : name;
+  // A personal alias stays authoritative; decorate only factory display names.
+  const legacy = detectorId === "openai-private-marker-v1" && name === "ChatGPT 私有标记（待确认）";
+  if (!label || (!legacy && !label.includes(name))) return name;
+  return zh ? `净稿 · ${label[0]}` : `Clean text · ${label[1]}`;
 }

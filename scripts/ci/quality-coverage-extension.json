@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved.",
   "api": {
     "tests/test_scoped_quotas_and_grants.py": {
       "count": 11,
@@ -167,6 +167,11 @@
       "count": 5,
       "shard": 4,
       "source_lf_sha256": "3d404834d99afe807ab71b194ab5adb90d50c73cf4cf30185f1def57d6373990"
+    },
+    "tests/test_reading_presets.py": {
+      "count": 7,
+      "shard": 2,
+      "source_lf_sha256": "a35062c947f13946e2b6939991c59569450f2e9cfa4fb88599a13a7fcb328975"
     }
   },
   "api_fixture_revisions": {
@@ -348,13 +353,69 @@
       "previous_source_lf_sha256": "91f74a6a28738d6c8fb812d586c557911a782624c35f0dd0841504b9f9925899",
       "source_lf_sha256": "a5d763096465f17230d5e28da92cd4a1c86da0fe6f75adcbcc0d20ef6d0b8419",
       "cases": [
-        { "id": "f6d9828374f0b1d3d186-cb95a3f3eaceafc914c0", "file": "settings-batch-export.spec.ts", "title": "late batch submission cannot open or populate another account's tasks", "line": 38, "column": 5, "timeout": 90000, "project_id": "" },
-        { "id": "f6d9828374f0b1d3d186-a735198f89449e7cf239", "file": "settings-batch-export.spec.ts", "title": "375px zh-CN: batch export recovers lost response and downloads after refresh", "line": 95, "column": 7, "timeout": 90000, "project_id": "" },
-        { "id": "f6d9828374f0b1d3d186-4547788a3c88614bdc6d", "file": "settings-batch-export.spec.ts", "title": "375px en-US: batch export recovers lost response and downloads after refresh", "line": 95, "column": 7, "timeout": 90000, "project_id": "" },
-        { "id": "f6d9828374f0b1d3d186-a540616ce9d1e832e986", "file": "settings-batch-export.spec.ts", "title": "768px zh-CN: batch export recovers lost response and downloads after refresh", "line": 95, "column": 7, "timeout": 90000, "project_id": "" },
-        { "id": "f6d9828374f0b1d3d186-4258066f97cc571a6714", "file": "settings-batch-export.spec.ts", "title": "768px en-US: batch export recovers lost response and downloads after refresh", "line": 95, "column": 7, "timeout": 90000, "project_id": "" },
-        { "id": "f6d9828374f0b1d3d186-9fa299a2d8545f7a06cc", "file": "settings-batch-export.spec.ts", "title": "1440px zh-CN: batch export recovers lost response and downloads after refresh", "line": 95, "column": 7, "timeout": 90000, "project_id": "" },
-        { "id": "f6d9828374f0b1d3d186-1f0de50e6097a2bf6f89", "file": "settings-batch-export.spec.ts", "title": "1440px en-US: batch export recovers lost response and downloads after refresh", "line": 95, "column": 7, "timeout": 90000, "project_id": "" }
+        {
+          "id": "f6d9828374f0b1d3d186-cb95a3f3eaceafc914c0",
+          "file": "settings-batch-export.spec.ts",
+          "title": "late batch submission cannot open or populate another account's tasks",
+          "line": 38,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "f6d9828374f0b1d3d186-a735198f89449e7cf239",
+          "file": "settings-batch-export.spec.ts",
+          "title": "375px zh-CN: batch export recovers lost response and downloads after refresh",
+          "line": 95,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "f6d9828374f0b1d3d186-4547788a3c88614bdc6d",
+          "file": "settings-batch-export.spec.ts",
+          "title": "375px en-US: batch export recovers lost response and downloads after refresh",
+          "line": 95,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "f6d9828374f0b1d3d186-a540616ce9d1e832e986",
+          "file": "settings-batch-export.spec.ts",
+          "title": "768px zh-CN: batch export recovers lost response and downloads after refresh",
+          "line": 95,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "f6d9828374f0b1d3d186-4258066f97cc571a6714",
+          "file": "settings-batch-export.spec.ts",
+          "title": "768px en-US: batch export recovers lost response and downloads after refresh",
+          "line": 95,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "f6d9828374f0b1d3d186-9fa299a2d8545f7a06cc",
+          "file": "settings-batch-export.spec.ts",
+          "title": "1440px zh-CN: batch export recovers lost response and downloads after refresh",
+          "line": 95,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "f6d9828374f0b1d3d186-1f0de50e6097a2bf6f89",
+          "file": "settings-batch-export.spec.ts",
+          "title": "1440px en-US: batch export recovers lost response and downloads after refresh",
+          "line": 95,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        }
       ],
       "reason": "Preserve all seven original case IDs, native deadlines, auth isolation, unknown-write retry and actual ZIP assertions. Retain exact accessible counts, project prefix and ISO date. Additionally hold saved sort until the first archived pick, verify its ID remains checked and verify all three submitted IDs in click order against the downloaded ZIP. Same-origin headers follow the actual isolated fixture port. Positions from native --list, no skips or retries added."
     },
@@ -423,12 +484,60 @@
       "previous_source_lf_sha256": "c7438f1113ac285d67455d67a42cdadb8d9dcb3b5614d2413785626f66b46863",
       "source_lf_sha256": "20fc90cc13f4b23967b7f8aebfa63e57c9efd4de34c58ef341a20c66fbd1fe42",
       "cases": [
-        { "id": "d6bbd48652a1ab3730c8-c76c09833fc6d0041823", "file": "settings-help-runtime.spec.ts", "title": "diagnostic serializer excludes injected strings and nested sensitive fields", "line": 17, "column": 5, "timeout": 90000, "project_id": "" },
-        { "id": "d6bbd48652a1ab3730c8-512fc624aae7e2bb73ed", "file": "settings-help-runtime.spec.ts", "title": "help and runtime use real server data, recover failures and retain offline limits 375", "line": 27, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "d6bbd48652a1ab3730c8-bacf4e4eb5b1a8deee96", "file": "settings-help-runtime.spec.ts", "title": "help and runtime use real server data, recover failures and retain offline limits 768", "line": 27, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "d6bbd48652a1ab3730c8-eda33ccfcfaed3913e32", "file": "settings-help-runtime.spec.ts", "title": "help and runtime use real server data, recover failures and retain offline limits 1440", "line": 27, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "d6bbd48652a1ab3730c8-e8f37132914e2f01a389", "file": "settings-help-runtime.spec.ts", "title": "runtime polling pauses when hidden and resumes with a fresh real request", "line": 88, "column": 5, "timeout": 90000, "project_id": "" },
-        { "id": "d6bbd48652a1ab3730c8-2ab2dfaa0489f2759cde", "file": "settings-help-runtime.spec.ts", "title": "help cache stays account-scoped and disappears behind expired authorization", "line": 112, "column": 5, "timeout": 180000, "project_id": "" }
+        {
+          "id": "d6bbd48652a1ab3730c8-c76c09833fc6d0041823",
+          "file": "settings-help-runtime.spec.ts",
+          "title": "diagnostic serializer excludes injected strings and nested sensitive fields",
+          "line": 17,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "d6bbd48652a1ab3730c8-512fc624aae7e2bb73ed",
+          "file": "settings-help-runtime.spec.ts",
+          "title": "help and runtime use real server data, recover failures and retain offline limits 375",
+          "line": 27,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "d6bbd48652a1ab3730c8-bacf4e4eb5b1a8deee96",
+          "file": "settings-help-runtime.spec.ts",
+          "title": "help and runtime use real server data, recover failures and retain offline limits 768",
+          "line": 27,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "d6bbd48652a1ab3730c8-eda33ccfcfaed3913e32",
+          "file": "settings-help-runtime.spec.ts",
+          "title": "help and runtime use real server data, recover failures and retain offline limits 1440",
+          "line": 27,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "d6bbd48652a1ab3730c8-e8f37132914e2f01a389",
+          "file": "settings-help-runtime.spec.ts",
+          "title": "runtime polling pauses when hidden and resumes with a fresh real request",
+          "line": 88,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "d6bbd48652a1ab3730c8-2ab2dfaa0489f2759cde",
+          "file": "settings-help-runtime.spec.ts",
+          "title": "help cache stays account-scoped and disappears behind expired authorization",
+          "line": 112,
+          "column": 5,
+          "timeout": 180000,
+          "project_id": ""
+        }
       ],
       "reason": "All six original identities, declarations and deadlines are retained. The responsive root-admin sessions verify that Help has no version display, then expand Runtime status, match the actual server API version and close it again."
     },
@@ -436,10 +545,42 @@
       "previous_source_lf_sha256": "3647abf9040b3557b0158e6a8129df58587644ed2f93a47b32239d89c9b3c9a9",
       "source_lf_sha256": "50a498bd873eaf0fbe0569a9f03eeae4efb77ad644c821b1d807a193dda067d3",
       "cases": [
-        {"id":"c18bee09468646c73013-51a1f0aa7a4a1919d009","file":"settings-pending-signout.spec.ts","title":"pending signout: sync","line":11,"column":7,"timeout":140000,"project_id":""},
-        {"id":"c18bee09468646c73013-9bf393b6b869acbeb37c","file":"settings-pending-signout.spec.ts","title":"pending signout: export","line":11,"column":7,"timeout":140000,"project_id":""},
-        {"id":"c18bee09468646c73013-b7ddcefcab809638db45","file":"settings-pending-signout.spec.ts","title":"pending signout: discard failure","line":11,"column":7,"timeout":140000,"project_id":""},
-        {"id":"c18bee09468646c73013-a7b37fdfe0ce94e5a002","file":"settings-pending-signout.spec.ts","title":"pending signout: password","line":11,"column":7,"timeout":140000,"project_id":""}
+        {
+          "id": "c18bee09468646c73013-51a1f0aa7a4a1919d009",
+          "file": "settings-pending-signout.spec.ts",
+          "title": "pending signout: sync",
+          "line": 11,
+          "column": 7,
+          "timeout": 140000,
+          "project_id": ""
+        },
+        {
+          "id": "c18bee09468646c73013-9bf393b6b869acbeb37c",
+          "file": "settings-pending-signout.spec.ts",
+          "title": "pending signout: export",
+          "line": 11,
+          "column": 7,
+          "timeout": 140000,
+          "project_id": ""
+        },
+        {
+          "id": "c18bee09468646c73013-b7ddcefcab809638db45",
+          "file": "settings-pending-signout.spec.ts",
+          "title": "pending signout: discard failure",
+          "line": 11,
+          "column": 7,
+          "timeout": 140000,
+          "project_id": ""
+        },
+        {
+          "id": "c18bee09468646c73013-a7b37fdfe0ce94e5a002",
+          "file": "settings-pending-signout.spec.ts",
+          "title": "pending signout: password",
+          "line": 11,
+          "column": 7,
+          "timeout": 140000,
+          "project_id": ""
+        }
       ],
       "reason": "Deliver retry bookkeeping during the original native Save click and check both queued notebook titles before stale-export signout. Preserve all four cases, cleanup assertions and deadlines."
     },
@@ -447,12 +588,60 @@
       "previous_source_lf_sha256": "4ea973f934ee4ebc593f19cea9275e9782dae7d013082a267d2d207b1aa3a912",
       "source_lf_sha256": "0a4e86f1f038d7af803520a2fdbb45cc790fe1bf7a280c7d2d48dd4a16a50ffe",
       "cases": [
-        { "id": "b65ce3c7918d929f6ce4-7fb150d001a92b049e43", "file": "settings-presentation.spec.ts", "title": "settings disclosure, identity persistence and archive routing 375 zh-CN", "line": 21, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "b65ce3c7918d929f6ce4-1dfd82d8d8834f205003", "file": "settings-presentation.spec.ts", "title": "settings disclosure, identity persistence and archive routing 375 en-US", "line": 21, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "b65ce3c7918d929f6ce4-53155323bad3fa5c41fd", "file": "settings-presentation.spec.ts", "title": "settings disclosure, identity persistence and archive routing 768 zh-CN", "line": 21, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "b65ce3c7918d929f6ce4-950af71ec3e9b9eac8a0", "file": "settings-presentation.spec.ts", "title": "settings disclosure, identity persistence and archive routing 768 en-US", "line": 21, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "b65ce3c7918d929f6ce4-2e63af697bce778bdaf5", "file": "settings-presentation.spec.ts", "title": "settings disclosure, identity persistence and archive routing 1440 zh-CN", "line": 21, "column": 7, "timeout": 180000, "project_id": "" },
-        { "id": "b65ce3c7918d929f6ce4-cb11a65d796e4e692d1f", "file": "settings-presentation.spec.ts", "title": "settings disclosure, identity persistence and archive routing 1440 en-US", "line": 21, "column": 7, "timeout": 180000, "project_id": "" }
+        {
+          "id": "b65ce3c7918d929f6ce4-7fb150d001a92b049e43",
+          "file": "settings-presentation.spec.ts",
+          "title": "settings disclosure, identity persistence and archive routing 375 zh-CN",
+          "line": 21,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "b65ce3c7918d929f6ce4-1dfd82d8d8834f205003",
+          "file": "settings-presentation.spec.ts",
+          "title": "settings disclosure, identity persistence and archive routing 375 en-US",
+          "line": 21,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "b65ce3c7918d929f6ce4-53155323bad3fa5c41fd",
+          "file": "settings-presentation.spec.ts",
+          "title": "settings disclosure, identity persistence and archive routing 768 zh-CN",
+          "line": 21,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "b65ce3c7918d929f6ce4-950af71ec3e9b9eac8a0",
+          "file": "settings-presentation.spec.ts",
+          "title": "settings disclosure, identity persistence and archive routing 768 en-US",
+          "line": 21,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "b65ce3c7918d929f6ce4-2e63af697bce778bdaf5",
+          "file": "settings-presentation.spec.ts",
+          "title": "settings disclosure, identity persistence and archive routing 1440 zh-CN",
+          "line": 21,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "b65ce3c7918d929f6ce4-cb11a65d796e4e692d1f",
+          "file": "settings-presentation.spec.ts",
+          "title": "settings disclosure, identity persistence and archive routing 1440 en-US",
+          "line": 21,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        }
       ],
       "reason": "Use the approved ordinary-user Help contract (connection, offline startup and lease visible; versions absent) in all six existing presentations. The positive API version check moves to the expanded root-admin panel; no other interaction, deadline or case changes."
     }

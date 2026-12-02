@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.models.import_profile import ImportProfile, ImportProfileRevision
 from app.services.adaptive_import.profile_access import available_revisions, canonical_profile_id, grant_revision, personal_name, visible_profile
 from app.services.adaptive_import.profile_identity import configuration_digest_v1, normalize_mapping_v1, verification_summary_v1
-from app.services.adaptive_import.analysis import default_mapping
+from app.services.adaptive_import.reading_presets import NAMES, PRESETS, mapping_for, match_preset
+from app.services.adaptive_import.analysis import default_mapping, analyze_documents
 from app.services.adaptive_import.normalization import _draft_conversation, _draft_message
 from app.services.adaptive_import.contracts import AnalysisResult, MatchResult, SourceDocument
 from app.schemas.import_schema import SourceProfile
@@ -51,15 +52,16 @@ class BuiltinProfile:
 
 
 BUILTINS = (
-    BuiltinProfile("builtin:single-assistant-markdown-v1", "Single Markdown message", "MARKDOWN", "Markdown without reliable message boundaries, preserved as one assistant message."),
-    BuiltinProfile("builtin:conversation-zip-markdown-v1", "Conversation export ZIP", "MARKDOWN", "Markdown transcript selected from a validated conversation export ZIP."),
-    BuiltinProfile("builtin:chatgpt-markdown-transcript-v1", "ChatGPT Markdown Transcript Profile v1", "MARKDOWN", "Normalizer transcript interchange."),
-    BuiltinProfile("builtin:chat-reader-exporter", "Chat Reader Native JSON / Markdown", "JSON_MARKDOWN", "Chat Reader exporter JSON with optional Markdown body."),
-    BuiltinProfile("builtin:chat-reader-markdown-v2", "Chat Reader Native Markdown Export v2", "MARKDOWN", "Chat Reader canonical Markdown export, version 2."),
-    BuiltinProfile("builtin:canjson-v1", "CanJSON v1", "JSON", "CanJSON compatibility document, version 1."),
-    BuiltinProfile("builtin:canjson-v2", "CanJSON v2", "JSON", "CanJSON compatibility document, version 2."),
-    BuiltinProfile("builtin:chat-reader-markdown", "Chat Reader Prompt / Response Markdown", "MARKDOWN", "Prompt and Response Markdown conversation."),
-)
+    BuiltinProfile("builtin:single-assistant-markdown-v1", "识谱 · Single Markdown message", "MARKDOWN", "Markdown without reliable message boundaries, preserved as one assistant message."),
+    BuiltinProfile("builtin:conversation-zip-markdown-v1", "识谱 · Conversation export ZIP", "MARKDOWN", "Markdown transcript selected from a validated conversation export ZIP."),
+    BuiltinProfile("builtin:chatgpt-markdown-transcript-v1", "识谱 · ChatGPT Markdown Transcript Profile v1", "MARKDOWN", "Normalizer transcript interchange."),
+    BuiltinProfile("builtin:chat-reader-exporter", "识谱 · Chat Reader Native JSON / Markdown", "JSON_MARKDOWN", "Chat Reader exporter JSON with optional Markdown body."),
+    BuiltinProfile("builtin:chat-reader-markdown-v2", "识谱 · Chat Reader Native Markdown Export v2", "MARKDOWN", "Chat Reader canonical Markdown export, version 2."),
+    BuiltinProfile("builtin:canjson-v1", "识谱 · CanJSON v1", "JSON", "CanJSON compatibility document, version 1."),
+    BuiltinProfile("builtin:canjson-v2", "识谱 · CanJSON v2", "JSON", "CanJSON compatibility document, version 2."),
+    BuiltinProfile("builtin:chat-reader-markdown", "识谱 · Chat Reader Prompt / Response Markdown", "MARKDOWN", "Prompt and Response Markdown conversation."),
+) + tuple(BuiltinProfile(key, "识谱 · " + name, spec[0], "Verified structural dialogue pattern; no personal samples.")
+          for (key, spec), name in zip(PRESETS.items(), NAMES, strict=True))
 
 
 def match_profile(
@@ -108,6 +110,11 @@ def match_profile(
             status="DRIFTED", profile_key=None, profile_id=str(profile.id), revision_id=str(revision.id),
             profile_name=personal_name(db, owner_user_id, profile), evidence=evidence,
         )
+    # Explicit learned mappings, conflicts and drift take precedence over generic shapes.
+    preset = match_preset(analysis, documents)
+    if preset:
+        return MatchResult(status="EXACT_MATCH", profile_key=preset, profile_id=None, revision_id=None,
+                           profile_name=_builtin(preset).name, evidence={"matcher": MATCHER_VERSION, "kind": "BUILTIN"})
     return MatchResult(status="UNKNOWN", profile_key=None, profile_id=None, revision_id=None, profile_name=None)
 
 
@@ -156,6 +163,10 @@ def match_builtin(analysis: AnalysisResult, documents: list[SourceDocument]) -> 
 
 
 def normalize_builtin(key: str, documents: list[SourceDocument]):
+    if key in PRESETS:
+        from app.services.adaptive_import.normalization import normalize_group
+        return normalize_group(documents, mapping_for(key, analyze_documents(documents), documents), _builtin(key).name)
+
     if len(documents) == 1 and documents[0].reader_archive is not None:
         # _enrich_archive_drafts replaces this template from the verified index.
         return [_draft_conversation("Reader indexed source", [], "Conversation export ZIP", source_type="adaptive_markdown")]

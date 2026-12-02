@@ -45,7 +45,10 @@ async function layout(code: string, theme: string): Promise<Drawing> {
   const mermaid = (await import("mermaid")).default;
   // Mermaid's HTML serializer emits unclosed XHTML <br> inside foreignObject.
   // Select SVG text labels for that case; never parse/render user HTML into the app.
-  const svgText = /<br\s*\/?\s*>/i.test(code);
+  // Fixed HTML label boxes measured with Reader styles may clip the final
+  // glyph in the standalone image. SVG text has no foreignObject viewport.
+  const svgText = /<br\s*\/?\s*>/i.test(code) || /^\s*(?:graph|flowchart)(?:\s|;|$)/im.test(code);
+  await document.fonts?.ready;
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",

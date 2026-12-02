@@ -1,5 +1,8 @@
 # AI Rich Markdown Renderer Contract
 
+流程图使用 SVG 文本避免独立图片裁字；已核实的正文附件链接按当前访问范围打开统一查看器。[对照证据](../evidence/reader-import-reading-2026-12-02/README.md)。
+
+
 Last synchronized: 2026-11-30 (candidate; not a release statement)
 
 <a id="document-fragments"></a>
