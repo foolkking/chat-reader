@@ -1,0 +1,46 @@
+{
+  "phases": [
+    {
+      "text": "Old extension imported five synthetic originals through the running Reader and worker",
+      "at": "2026-12-02T15:42:07.856Z"
+    },
+    {
+      "text": "0.3.9 left five distinct received requests at review after actual owner deletion",
+      "at": "2026-12-02T15:42:23.058Z"
+    },
+    {
+      "text": "Two extension tabs reused all five uploads after restart and GET 503; one automatically committed",
+      "at": "2026-12-02T15:42:29.273Z"
+    },
+    {
+      "text": "Three partial saves and one skip resolved inline; the next import appended to the recreated original",
+      "at": "2026-12-02T15:42:51.773Z"
+    },
+    {
+      "text": "A real branch conflict and missing file took one decision, live sharing could be skipped, and the unaffected sibling was saved then verified unchanged",
+      "at": "2026-12-02T15:43:16.441Z"
+    }
+  ],
+  "old": [
+    "cleared_target",
+    "cleared_target",
+    "cleared_target",
+    "cleared_target",
+    "cleared_target"
+  ],
+  "automatic": 1,
+  "partialSaves": 3,
+  "skipped": 1,
+  "reusedRequests": 5,
+  "reuploads": 0,
+  "commits": 4,
+  "injected503": 1,
+  "twoTabs": true,
+  "nextUpdate": "appended",
+  "extra": {
+    "compound": "separate_copy",
+    "liveShareSkipped": true,
+    "sibling": "created",
+    "identical": "unchanged"
+  }
+}

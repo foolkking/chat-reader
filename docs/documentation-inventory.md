@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-03：[无歧义批量保存与原行处理](evidence/batch-reconcile-2026-12-03/README.md)包括改前失败、同一浏览器升级保留任务、两个标签、一次 503、实际 PostgreSQL 回执及[生产／桌面交付](evidence/batch-reconcile-2026-12-03/production.json)。
+
 批量导入的清除绑定、逐项授权和预览回执见[浏览器插件合同](system/BROWSER_EXTENSION.md#批量保存与原件清除)。
 
 2026-12-02：生产 v0.1.29 与桌面 0.3.9 [签名、精确 CI、独立恢复及分发凭据](evidence/reader-import-reading-2026-12-02/production.json)；[图表末字、五种格式／六条规则、Reader / Share / 断网附件及旧插件实测](evidence/reader-import-reading-2026-12-02/README.md)。

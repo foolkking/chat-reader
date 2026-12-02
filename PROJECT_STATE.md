@@ -1,6 +1,8 @@
 # Project State
 
-**当前生产：Reader v0.1.29，2026-12-02 18:24（北京时间）最终复核。** `king` Web/API/worker 均为 `fe8528300c7a`，数据库 `20261130_0067`。只留前版 v0.1.25 的一套已独立恢复的镜像和数据；桌面插件已原位更新为 0.3.9，浏览器重新加载由用户完成。[精确 CI、签名、桌面与生产回执](docs/evidence/reader-import-reading-2026-12-02/production.json) · [图表、附件及导入规则实测](docs/evidence/reader-import-reading-2026-12-02/README.md)。
+**当前生产：Reader v0.1.30，2026-12-03 01:25（北京时间）复核。** `king` Web/API/worker 为 `b0d8c7baa0ea`，数据库仍为 `20261130_0067`。桌面插件 `0.3.10 / 6a6929eca8d1` 已原位逐文件校验，Chrome 由用户重新加载。批量复用原包，只有缺件或有歧义的行需要处理；清除原件后可在服务端核实并安全重建。服务器现有且仅有前版 `v0.1.29` 的一套已实际恢复的数据和配套镜像。[浏览器前后对照和复现步骤](docs/evidence/batch-reconcile-2026-12-03/README.md) · [签名、CI、生产及桌面回执](docs/evidence/batch-reconcile-2026-12-03/production.json)。
+
+**历史部署：Reader v0.1.29，2026-12-02 18:24（北京时间）最终复核。** `king` Web/API/worker 均为 `fe8528300c7a`，数据库 `20261130_0067`。只留前版 v0.1.25 的一套已独立恢复的镜像和数据；桌面插件已原位更新为 0.3.9，浏览器重新加载由用户完成。[精确 CI、签名、桌面与生产回执](docs/evidence/reader-import-reading-2026-12-02/production.json) · [图表、附件及导入规则实测](docs/evidence/reader-import-reading-2026-12-02/README.md)。
 
 
 **历史部署：v0.1.25（2026-11-30 19:59，北京时间）。** API/Web/worker 为 `fed75bfa2020`，库版本 0067，前版 v0.1.20 的完整恢复已验证；服务器只留这一套回滚数据及配套镜像。[精确 CI、安装包与生产回执](docs/evidence/reader-policy-markdown-2026-11-30/production.json)。Reader `0067` 与插件 0.3.8 配套处理接收中取消和手动暂停。功能与默认值新增按账户的资源额度及设备授权时效；Markdown 内链沿用虚拟块，图表改为近视口调度和独立画布。见[根因、测试、原始压力文档浏览器对照及未验证项](docs/evidence/reader-policy-markdown-2026-11-30/README.md)。
