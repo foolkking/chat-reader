@@ -16,6 +16,14 @@ if (existsSync(policyUrl)) {
 }
 const registry = {};
 new Function("exports", ts.transpileModule(readFileSync(new URL("../../apps/web/features/attachments/preview-adapter-registry.ts", import.meta.url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText)(registry);
+test("a Windows-classified imported CSV/TSV can use the table viewer, but renaming a real XLS cannot", () => {
+  const item = { detected_mime_type: "application/vnd.ms-excel", original_filename: "report.csv", display_name: "report.csv", declared_mime_type: null };
+  assert.equal(registry.resolveAttachmentCapability(item).viewerKind, "table");
+  assert.equal(registry.legacyTableDelimiter({ ...item, original_filename: "report.TSV", display_name: "renamed" }), "\t");
+  assert.equal(registry.resolveAttachmentCapability({ ...item, original_filename: "book.xls" }).viewerKind, null);
+  assert.equal(registry.legacyTableDelimiter({ ...item, original_filename: null }), null);
+  assert.equal(registry.resolveAttachmentCapability({ ...item, detected_mime_type: "application/pdf" }).viewerKind, "pdf");
+});
 const flush = async () => { await setImmediate(); await setImmediate(); };
 const noop = () => {};
 function find(predicate) {

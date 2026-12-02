@@ -18,11 +18,13 @@ import { AttachmentViewerOpenContext } from "./attachment-viewer-state";
 import {
   attachmentAssetIdentity,
   friendlyAttachmentType,
+  legacyTableDelimiter,
   resolveAttachmentCapability,
   resolveAttachmentDataState,
   type AttachmentViewerKind,
   type AttachmentViewerMode,
 } from "./preview-adapter-registry";
+import { decodePreviewChunk } from "./inline-text-preview";
 import {
   isMobileViewerViewport,
   resolveViewerPresentation,
@@ -437,22 +439,24 @@ function useViewerAttachment(attachmentId: string, access: AttachmentAccess, ena
 
 function TextualViewer({ attachment, mode, onModeChange, markdown = false, code = false, table = false, zh }: { attachment: AttachmentRead; mode: "rendered" | "source"; onModeChange: (mode: AttachmentViewerMode) => void; markdown?: boolean; code?: boolean; table?: boolean; zh: boolean }) {
   const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<boolean | "binary">(false);
   const [attempt, setAttempt] = useState(0);
+  const legacyDelimiter = table ? legacyTableDelimiter(attachment) : null;
   useEffect(() => {
     const controller = new AbortController();
     setText(null);
     setError(false);
     if (!attachment.content_url) { setError(true); return () => controller.abort(); }
-    void readPreviewText(retryableUrl(attachment.content_url, attempt)!, controller.signal).then((value) => {
+    void readPreviewText(retryableUrl(attachment.content_url, attempt)!, controller.signal, !!legacyDelimiter).then((value) => {
       if (!controller.signal.aborted) setText(value);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    }).catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error && reason.message === "PREVIEW_NOT_TEXT" ? "binary" : true); });
     return () => controller.abort();
-  }, [attachment.content_url, attempt]);
+  }, [attachment.content_url, attempt, legacyDelimiter]);
+  if (error === "binary") return <ViewerError zh={zh} message={zh ? "原件不是可预览的文本表格。可下载原文件。" : "The original is not a text table. You can download the file instead."} downloadUrl={attachment.download_url ?? undefined} />;
   if (error) return <ViewerError zh={zh} message={zh ? "预览加载失败。请重试读取。" : "The preview could not be loaded. Please retry."} onRetry={() => setAttempt((value) => value + 1)} downloadUrl={attachment.download_url ?? undefined} />;
   if (text === null) return <div className="flex h-full items-center justify-center text-secondary"><Loader2 className="h-5 w-5 animate-spin" /></div>;
   if (markdown && mode === "rendered") return <div className="h-full overflow-y-auto overscroll-contain bg-page p-5"><div className="mx-auto max-w-[900px]"><MarkdownRenderer text={text} isAssistant={false} scopeId={`attachment-${attachment.id}`} /></div></div>;
-  if (table && mode === "rendered") return <DelimitedTableViewer text={text} delimiter={attachment.display_name.toLowerCase().endsWith(".tsv") ? "\t" : ","} onSource={() => onModeChange("table-raw")} />;
+  if (table && mode === "rendered") return <DelimitedTableViewer text={text} delimiter={legacyDelimiter ?? (attachment.display_name.toLowerCase().endsWith(".tsv") ? "\t" : ",")} onSource={() => onModeChange("table-raw")} />;
   return <pre className={`h-full overflow-auto overscroll-contain whitespace-pre-wrap break-words bg-page p-5 text-sm text-primary ${code || !markdown ? "font-mono" : ""}`}>{text}</pre>;
 }
 
@@ -526,7 +530,7 @@ function JsonViewer({ attachment, zh }: { attachment: AttachmentRead; zh: boolea
 const TEXT_PREVIEW_LIMIT = 50 * 1024 * 1024;
 const TEXT_RANGE_CHUNK = 8 * 1024 * 1024;
 
-async function readPreviewText(url: string, signal: AbortSignal): Promise<string> {
+async function readPreviewText(url: string, signal: AbortSignal, strictText = false): Promise<string> {
   const chunks: Uint8Array[] = [];
   let offset = 0;
   let total: number | null = null;
@@ -553,7 +557,7 @@ async function readPreviewText(url: string, signal: AbortSignal): Promise<string
   const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
   let cursor = 0;
   for (const chunk of chunks) { bytes.set(chunk, cursor); cursor += chunk.byteLength; }
-  return new TextDecoder().decode(bytes);
+  return decodePreviewChunk(new TextDecoder("utf-8", { fatal: strictText }), bytes, false, strictText);
 }
 
 function inspectJsonComplexity(root: unknown): { valid: true } | { valid: false; reason: string } {

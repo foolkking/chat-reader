@@ -128,6 +128,16 @@ export function resolveAttachmentDataState(attachment: AttachmentRead): Attachme
   return "available";
 }
 
+// Some system MIME registries classify an ordinary CSV as the binary Excel
+// format. Use the original file name, never a user-renamed display label.
+// Both consumers validate UTF-8 and reject binary data before displaying it.
+export function legacyTableDelimiter(attachment: Pick<AttachmentRead, "detected_mime_type" | "original_filename" | "asset_object">): "," | "\t" | null {
+  const mime = normalizeMime(attachment.detected_mime_type ?? attachment.asset_object?.detected_mime_type);
+  if (mime !== "application/vnd.ms-excel") return null;
+  const ext = simpleAttachmentExtension(attachment.original_filename || "");
+  return ext === "csv" ? "," : ext === "tsv" ? "\t" : null;
+}
+
 export function resolveAttachmentCapability(attachment: Pick<AttachmentRead, "detected_mime_type" | "declared_mime_type" | "display_name" | "original_filename" | "asset_object">): AttachmentRendererCapability {
   const detectedMime = normalizeMime(attachment.detected_mime_type ?? attachment.asset_object?.detected_mime_type);
   const declaredMime = normalizeMime(attachment.declared_mime_type);
@@ -137,6 +147,7 @@ export function resolveAttachmentCapability(attachment: Pick<AttachmentRead, "de
   const detectedCapability = capabilityForMime(detectedMime);
   const declaredCapability = capabilityForMime(declaredMime);
   const extensionCapability = capabilityForExtension(compound) ?? capabilityForExtension(simple);
+  if (legacyTableDelimiter(attachment)) return CAPABILITIES.table;
 
   // The detector can recognize only the ZIP container for OOXML/ODF. Refine
   // that generic result using supported ZIP-backed Office extensions only;

@@ -21,6 +21,7 @@ import {
   attachmentAssetIdentity,
   buildAttachmentRenderPlan,
   friendlyAttachmentType,
+  legacyTableDelimiter,
   normalizeImageDisplayMode,
   resolveAttachmentCapability,
   resolveInlinePresentation,
@@ -272,6 +273,7 @@ function InlineTextPreview({ attachment, kind, caption, onOpen, onRuntime, prese
   const [expanded, setExpanded] = useState(false);
   const attachmentIdentity = attachmentAssetIdentity(attachment);
   const visibleCaption = normalizeVisibleCaption(caption, attachment.display_name);
+  const legacyDelimiter = kind === "table" ? legacyTableDelimiter(attachment) : null;
   useEffect(() => {
     setText(null);
     setLimited(false);
@@ -280,14 +282,14 @@ function InlineTextPreview({ attachment, kind, caption, onOpen, onRuntime, prese
     const controller = new AbortController();
     const requestId = crypto.randomUUID();
     onRuntime({ status: "loading", requestId });
-    void readInlineTextPreview(attachment.content_url, controller.signal)
+    void readInlineTextPreview(attachment.content_url, controller.signal, !!legacyDelimiter)
       .then((value) => { if (!controller.signal.aborted) { setText(value.text); setLimited(value.limited); onRuntime({ status: "ready", requestId }); } })
-      .catch(() => { if (!controller.signal.aborted) onRuntime({ status: "failed", requestId, reason: "network" }); });
+      .catch((error: unknown) => { if (!controller.signal.aborted) onRuntime({ status: "failed", requestId, reason: error instanceof Error && error.message === "PREVIEW_NOT_TEXT" ? "decode" : "network" }); });
     return () => controller.abort();
-  }, [attachment.content_url, attachmentIdentity, onRuntime]);
+  }, [attachment.content_url, attachmentIdentity, legacyDelimiter, onRuntime]);
   const tablePreview = useMemo(() => text !== null && kind === "table"
-    ? parseInlineDelimitedPreview(text, attachment.display_name.toLowerCase().endsWith(".tsv") ? "\t" : ",", expanded)
-    : null, [text, kind, attachment.display_name, expanded]);
+    ? parseInlineDelimitedPreview(text, legacyDelimiter ?? (attachment.display_name.toLowerCase().endsWith(".tsv") ? "\t" : ","), expanded)
+    : null, [text, kind, attachment.display_name, legacyDelimiter, expanded]);
   const isLong = tablePreview ? expanded || tablePreview.hasMoreRows : Boolean(text && text.split(/\r?\n/).length > 10);
   return (
     <figure {...attachmentLocatorAttributes(attachment, locator)} className={`attachment-preview attachment-preview--${presentation}`} data-testid="attachment-block" data-attachment-mode="preview-panel">

@@ -15,6 +15,14 @@ function setup(fetch, timers) {
   return output;
 }
 const signal = () => new AbortController().signal;
+test("only textual data may refine an ambiguous legacy Excel MIME into a CSV preview", async () => {
+  for (const bytes of [new Uint8Array([208,207,17,224,161,177,26,225]), new Uint8Array([80,75,3,4,0]), new Uint8Array([97,44,0,98])]) {
+    const module = setup(async () => new Response(bytes));
+    await assert.rejects(module.readInlineTextPreview("/synthetic", signal(), true));
+  }
+  const good = setup(async () => new Response("列,值\n数据,42\n"));
+  assert.deepEqual(await good.readInlineTextPreview("/synthetic", signal(), true), {text:"列,值\n数据,42\n",limited:false});
+});
 test("inline prefix requests a range, retains original text and discloses partial content", async () => {
   const full = setup(async (_url, options) => {
     assert.equal(options.headers.Range, "bytes=0-131071");
