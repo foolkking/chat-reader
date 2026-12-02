@@ -1,9 +1,9 @@
 # Project State
 
-2026-12-02 候选：Reader 的流程图标签、正文附件查看，以及不含个人数据的五种导入格式，见[实测与边界](docs/evidence/reader-import-reading-2026-12-02/README.md)。本条不证明已上线。
+**当前生产：Reader v0.1.29，2026-12-02 18:24（北京时间）最终复核。** `king` Web/API/worker 均为 `fe8528300c7a`，数据库 `20261130_0067`。只留前版 v0.1.25 的一套已独立恢复的镜像和数据；桌面插件已原位更新为 0.3.9，浏览器重新加载由用户完成。[精确 CI、签名、桌面与生产回执](docs/evidence/reader-import-reading-2026-12-02/production.json) · [图表、附件及导入规则实测](docs/evidence/reader-import-reading-2026-12-02/README.md)。
 
 
-**生产 v0.1.25（2026-11-30 19:59，北京时间）已复核。** API/Web/worker 为 `fed75bfa2020`，库版本 0067，前版 v0.1.20 的完整恢复已验证；服务器只留这一套回滚数据及配套镜像。[精确 CI、安装包与生产回执](docs/evidence/reader-policy-markdown-2026-11-30/production.json)。Reader `0067` 与插件 0.3.8 配套处理接收中取消和手动暂停。功能与默认值新增按账户的资源额度及设备授权时效；Markdown 内链沿用虚拟块，图表改为近视口调度和独立画布。见[根因、测试、原始压力文档浏览器对照及未验证项](docs/evidence/reader-policy-markdown-2026-11-30/README.md)。
+**历史部署：v0.1.25（2026-11-30 19:59，北京时间）。** API/Web/worker 为 `fed75bfa2020`，库版本 0067，前版 v0.1.20 的完整恢复已验证；服务器只留这一套回滚数据及配套镜像。[精确 CI、安装包与生产回执](docs/evidence/reader-policy-markdown-2026-11-30/production.json)。Reader `0067` 与插件 0.3.8 配套处理接收中取消和手动暂停。功能与默认值新增按账户的资源额度及设备授权时效；Markdown 内链沿用虚拟块，图表改为近视口调度和独立画布。见[根因、测试、原始压力文档浏览器对照及未验证项](docs/evidence/reader-policy-markdown-2026-11-30/README.md)。
 
 **上一次部署：2026-11-30 05:45（北京时间，历史记录）。** `king` 当时运行 Reader `v0.1.20`，提交 `958105512f26601b4096a4633dbf150c2e1b9ae4`，数据库 `20261130_0066`。固定目标流式追加、三点菜单整理对话、新 Markdown 正文样式和 854 条长合并修复已包括在部署内。服务器只留一套前版 `v0.1.14` 镜像与数据；已从 E 盘实际恢复，未用用户原对话重放。见[生产回执](docs/evidence/reader-remediation-2026-11-30/production.json)及[修复、负例和验收边界](docs/evidence/reader-remediation-2026-11-30/README.md)。下列更早的候选状态均按发生日期理解。
 

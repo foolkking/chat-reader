@@ -1,6 +1,6 @@
 # Markdown 文档台账
 
-2026-12-02：[图表末字的几何对照、五种格式／六条规则、附件查看边界](evidence/reader-import-reading-2026-12-02/README.md)。
+2026-12-02：生产 v0.1.29 与桌面 0.3.9 [签名、精确 CI、独立恢复及分发凭据](evidence/reader-import-reading-2026-12-02/production.json)；[图表末字、五种格式／六条规则、Reader / Share / 断网附件及旧插件实测](evidence/reader-import-reading-2026-12-02/README.md)。
 
 
 - 2026-11-30 已上线：v0.1.25 [生产、CI、桌面与回滚回执](evidence/reader-policy-markdown-2026-11-30/production.json)、[专项证据](evidence/reader-policy-markdown-2026-11-30/README.md)、[插件合同](system/BROWSER_EXTENSION.md#grant-reconciliation)、[正文合同](system/AI_RICH_MARKDOWN_CONTRACT.md#document-fragments)、[部署与回滚](deployment.md#scoped-policy-0067)。

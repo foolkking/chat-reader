@@ -1,0 +1,376 @@
+{
+  "checked_at": "2026-12-02T18:24:03.607209+08:00",
+  "reader": {
+    "version": "v0.1.29",
+    "revision": "fe8528300c7a086f8b26f3217390c6f3710f88e2",
+    "ci": {
+      "Build release images": {
+        "id": 46844254693,
+        "head_branch": "v0.1.29",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "updated_at": "2026-12-02T09:12:13Z",
+        "jobs": [
+          {
+            "id": 143332381287,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "image-preparation"
+          },
+          {
+            "id": 143332381636,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-1 / matrix"
+          },
+          {
+            "id": 143332381736,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality-shard-2 / gates"
+          },
+          {
+            "id": 143332381809,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-restore"
+          },
+          {
+            "id": 143332381957,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-4 / suite"
+          },
+          {
+            "id": 143332381962,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-3 / matrix"
+          },
+          {
+            "id": 143332381969,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality-shard-3 / gates"
+          },
+          {
+            "id": 143332382005,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-1 / suite"
+          },
+          {
+            "id": 143332382095,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-2 / matrix"
+          },
+          {
+            "id": 143332382103,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "reading-performance-comparison / compare"
+          },
+          {
+            "id": 143332382113,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-4 / matrix"
+          },
+          {
+            "id": 143332382219,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-2 / suite"
+          },
+          {
+            "id": 143332382377,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-3 / suite"
+          },
+          {
+            "id": 143332382602,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality-shard-1 / gates"
+          },
+          {
+            "id": 143341209090,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality"
+          },
+          {
+            "id": 143343484101,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality"
+          },
+          {
+            "id": 143346405922,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality"
+          },
+          {
+            "id": 143346621270,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "build-images"
+          },
+          {
+            "id": 143346897525,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "inspect-release-artifact"
+          }
+        ]
+      },
+      "Publish signed update": {
+        "id": 46842430408,
+        "head_branch": "v0.1.29",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "updated_at": "2026-12-02T09:36:25Z",
+        "jobs": [
+          {
+            "id": 143332249333,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "qualify"
+          },
+          {
+            "id": 143347600833,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "rehearse"
+          },
+          {
+            "id": 143347600975,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "program-acceptance"
+          },
+          {
+            "id": 143360546772,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "publish"
+          }
+        ]
+      },
+      "Reader batch and Markdown candidate": {
+        "id": 46842429534,
+        "head_branch": "codex/reader-import-reading-1202",
+        "run_attempt": 1,
+        "conclusion": "success",
+        "updated_at": "2026-12-02T08:58:13Z",
+        "jobs": [
+          {
+            "id": 143326146373,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (2) / suite"
+          },
+          {
+            "id": 143326146852,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (3) / suite"
+          },
+          {
+            "id": 143326146898,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web (3) / gates"
+          },
+          {
+            "id": 143326146913,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web (2) / gates"
+          },
+          {
+            "id": 143326147014,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (4) / suite"
+          },
+          {
+            "id": 143326147090,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (1) / suite"
+          },
+          {
+            "id": 143326147195,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web (1) / gates"
+          }
+        ]
+      }
+    },
+    "archive": {
+      "release_id": 466078804,
+      "release_asset_id": 821553732,
+      "artifact_id": 15588046389,
+      "manifest_sha256": "4c0c9948fc7fb69c18bd236baf52236790a88085d6da018c99ed0b56bb52a86f",
+      "archive_bytes": 178461393,
+      "archive_sha256": "4dd09186128cdc0bffefe6da325ed8facc98fb23b37b52abbe6f1897865a51b2",
+      "enrolled_ed25519_verified": true,
+      "exact_ci_and_public_bytes_match": true,
+      "schema": "20261130_0067",
+      "roles": {
+        "api": "sha256:e31ee46851f89b7af61873b01406b68f75a7069adbaa6eb9efad4b57177d7a49",
+        "import-worker": "sha256:e31ee46851f89b7af61873b01406b68f75a7069adbaa6eb9efad4b57177d7a49",
+        "migrate": "sha256:e31ee46851f89b7af61873b01406b68f75a7069adbaa6eb9efad4b57177d7a49",
+        "web": "sha256:048c0ef9fa9184aec0d226e3a9bf54190f92676fc9ee6ac5086282728ceb8474"
+      }
+    },
+    "live_roles": {
+      "api": "fe8528300c7a086f8b26f3217390c6f3710f88e2",
+      "import-worker": "fe8528300c7a086f8b26f3217390c6f3710f88e2",
+      "web": "fe8528300c7a086f8b26f3217390c6f3710f88e2"
+    },
+    "health": {
+      "exact_origin_web_api_marker": {
+        "api": true,
+        "web": true
+      },
+      "http": {
+        "/__updates/status": 404,
+        "/api/admin/runtime-status": 401,
+        "/api/health": 200,
+        "/login": 200
+      },
+      "schema": "20261130_0067",
+      "worker_heartbeat": "fresh"
+    },
+    "maintenance_gate": false,
+    "upgrade": "succeeded",
+    "rollback": {
+      "version": "v0.1.25",
+      "remaining_sets": 1,
+      "remaining_transfer_archives": 0,
+      "manifest_sha256": "76821677fb4e4f4ed443e281709f3e9784de87fac8773a2fb0ef10503281528b",
+      "actual_isolated_pg_restore": true,
+      "foreign_keys": 160,
+      "invalid_foreign_keys": 0,
+      "tables": 97,
+      "verified_volumes": [
+        "assets",
+        "exports",
+        "imports",
+        "offline"
+      ],
+      "predecessor_signed_images": true
+    }
+  },
+  "extension": {
+    "version": "0.3.9",
+    "previous": "0.3.8",
+    "revision": "a9e06764e698a1f05473a59f80bd55889d55f457",
+    "run": 46836697667,
+    "attempt": 1,
+    "job": 143306794196,
+    "finished": "2026-12-02T16:02:51.2485234+08:00",
+    "reference_artifact": 15581334048,
+    "neutral_ci_sha256": "ab851f366d68ae49d50a080dd0f8439153c90c862db1c3c966086806c7d13e25",
+    "local_instance_zip_sha256": "e1577941a4391d8741f7253f7157a30bc98b3c97aa471843eeb9ce5cebd9e48f",
+    "read_back_files": 62,
+    "rollback_files": 62,
+    "extension_id": "gihbiofiiflkckcmomddkkjkoifkddfi",
+    "manifest_unchanged_except_version": true,
+    "chrome_reloaded": false
+  },
+  "local": {
+    "chrome_scope": [
+      "anonymous device page returns to login",
+      "password login returns to the original device page",
+      "approved desktop client connects without submitting any import",
+      "private archive writer output committed by isolated PostgreSQL and worker",
+      "clicking the imported CSV in its Markdown body opens the viewer, not a download",
+      "visible verified CSV header and original data cells",
+      "closing the viewer restores keyboard focus to the originating citation",
+      "unauthenticated Share sees only its scoped original CSV and renders the same cells",
+      "revoked Share cannot fetch the scoped original; no owner route fallback",
+      "disconnected Offline Reader renders the original cached CSV cells without an owner content request"
+    ],
+    "legacy_extension": "0.3.8 isolated grant, commit and visible table cells",
+    "mixed_five": [
+      [
+        "new-A",
+        "new",
+        "created"
+      ],
+      [
+        "update",
+        "append",
+        "appended"
+      ],
+      [
+        "same",
+        "unchanged",
+        "unchanged"
+      ],
+      [
+        "conflict",
+        "conflict",
+        "await_content_decision"
+      ],
+      [
+        "new-B",
+        "new",
+        "created"
+      ]
+    ],
+    "five_case_unique_requests": 5,
+    "five_case_final_writes_or_unchanged": 4,
+    "five_case_unauthorized_writes": 0,
+    "markdown_and_web_unit_tests": 2648,
+    "new_preview_and_markdown_regression_subset": 236,
+    "adaptive_api_tests": 79,
+    "device_and_recovery_api_tests": "32 pass; 1 dedicated PostgreSQL test not enabled in that local SQLite command",
+    "plugin_suite": {
+      "passed": 519,
+      "skipped_existing_private_fixture": 63
+    },
+    "dependency_audit": "0 blocked; 4 non-blocking advisories, no exceptions"
+  },
+  "earlier_qualification": [
+    {
+      "version": "v0.1.26",
+      "runs": [
+        46826841415,
+        46827057642,
+        46827037850
+      ],
+      "reason": "strict SSR fixtures did not register scoped viewer dependencies; not deployed"
+    },
+    {
+      "version": "v0.1.27",
+      "runs": [
+        46832885302,
+        46832910128,
+        46832885386
+      ],
+      "reason": "critical cross-spawn dependency audit gate; not deployed"
+    },
+    {
+      "version": "v0.1.28",
+      "runs": [
+        46837795990,
+        46837835201,
+        46837796088
+      ],
+      "reason": "selective program rehearsal 5-api-warm waitForURL timeout; synthetic imported CSV viewer displayed download only; not deployed"
+    }
+  ],
+  "unverified": [
+    "Real ChatGPT account interactions, full selection on user sources, and browser extension reloading in the user profile.",
+    "Original Mermaid source unavailable; independent mixed-language render corpus used.",
+    "No production conversation was uploaded or shared as an acceptance test."
+  ]
+}
