@@ -474,6 +474,8 @@ const diagramReader = compileComponent("../../apps/web/features/conversations/me
   "./mermaid-layout": { requestDiagram: () => assert.fail("no diagram layout before mounting") },
 });
 const renderer = compileComponent("../../apps/web/features/conversations/markdown-renderer.tsx", {
+  "../attachments/attachment-viewer": { useAttachmentViewer: () => ({ open: () => assert.fail("SSR must not open a viewer") }) },
+  "../attachments/attachment-access": compileComponent("../../apps/web/features/attachments/attachment-access.tsx", {}),
   "./note-context": noteContext,
   "./markdown-fragment": fragment,
   "./mermaid-reader": diagramReader,
@@ -807,7 +809,7 @@ test("actual shared safe-link/image components stay inert for projected untruste
   assert.doesNotMatch(html, /<img\b|href="javascript:|<script\b/);
   assert.match(html, /Synthetic focus/);
 });
-test("attachment occurrences resolve cr-asset links to bounded same-origin URLs", () => {
+test("attachment occurrences resolve inline images and open file links by trusted identity, never by download URL", () => {
   const attachmentId = "01234567-89ab-cdef-0123-456789abcdef";
   const contentUrl = `/api/attachments/${attachmentId}/content`;
   const source = `![Archive note](cr-asset://${attachmentId})\n\n[Download note](cr-asset://${attachmentId})`;
@@ -820,7 +822,8 @@ test("attachment occurrences resolve cr-asset links to bounded same-origin URLs"
     ],
   }));
   assert.match(html, new RegExp(`<img[^>]+src="${contentUrl.replaceAll("/", "\\/")}"`));
-  assert.match(html, new RegExp(`<a[^>]+href="${contentUrl.replaceAll("/", "\\/")}\\?download=1"`));
+  assert.match(html, /<button[^>]+id="attachment-occurrence-link-occurrence"[^>]+class="reader-attachment-link"/);
+  assert.doesNotMatch(html, /href="[^"<>]+\?download=1"/);
   assert.match(html, /data-attachment-id="01234567-89ab-cdef-0123-456789abcdef"/);
   assert.match(html, /data-occurrence-key="image-occurrence"/);
   assert.match(html, /data-occurrence-key="link-occurrence"/);
@@ -860,7 +863,8 @@ for (const offline of [false, true]) {
       ],
     }));
     assert.ok(html.includes(`src="${contentUrl}"`), html);
-    assert.ok(html.includes(`href="${contentUrl}"`), html);
+    assert.match(html, /<button[^>]+id="attachment-occurrence-card-link"/);
+    assert.ok(!html.includes(`href="${contentUrl}"`),html);
     assert.match(html, /data-occurrence-key="card-link"/);
     assert.match(html, /data-occurrence-key="card-image"/);
     assert.match(html, /id="attachment-occurrence-card-audio"/);
