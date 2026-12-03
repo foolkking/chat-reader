@@ -114,9 +114,55 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       await page.getByRole("button", { name: /^(Import data|导入数据)$/ }).click();
       const importer = page.getByRole("dialog", { name: /^(Import data|导入数据)$/ });
       await expect(importer.getByRole("button", { name: /\.cr/ })).toHaveCount(0);
-      await importer.getByTestId("import-file-input").setInputFiles({ name: "wrong.context.zip", mimeType: "application/zip", buffer: Buffer.from("synthetic") });
-      await expect(importer.getByRole("alert")).toContainText(/Current \/ Index/);
+      await importer.getByTestId("import-file-input").setInputFiles({ name: "wrong.cr", mimeType: "application/octet-stream", buffer: Buffer.from("synthetic") });
+      await expect(importer.getByRole("alert")).toContainText(/\.cr/);
       await expect(importer.getByTestId("preview-import-button")).toBeDisabled();
+      await importer.getByTestId("import-selected-files").getByRole("button", { name: /wrong\.cr/ }).click();
+      // Context is a portable conversation, while .cr still belongs to backup.
+      // Exercise the real exporter, upload, analysis and worker commit, not a
+      // forged preview or a file-extension-only acceptance assertion.
+      const queuedContext = await context.request.post(`${base}/api/conversations/${conversationId}/exports?background=true`, {
+        headers, data: { format: "context_package", context_scope: "full_conversation",
+          context_attachment_policy: "include", continuation_policy: "raw_only" },
+      });
+      expect(queuedContext.status()).toBe(202);
+      const contextJob = (await queuedContext.json()).job_id;
+      await expect.poll(async () => (await (await context.request.get(`${base}/api/tasks/${contextJob}`)).json()).status).toBe("committed");
+      const contextDone = await (await context.request.get(`${base}/api/tasks/${contextJob}`)).json();
+      const contextFile = await context.request.get(`${base}${contextDone.result.download_url}`);
+      expect(contextFile.ok()).toBe(true);
+      await importer.getByTestId("import-file-input").setInputFiles({ name: "synthetic.context.zip", mimeType: "application/zip", buffer: await contextFile.body() });
+      await importer.getByTestId("preview-import-button").click();
+      await expect(importer.getByTestId("commit-import-button")).toBeEnabled();
+      await importer.getByTestId("commit-import-button").click();
+      await expect(importer.getByTestId("import-completion-summary")).toBeVisible();
+      const restored = await (await context.request.get(`${base}/api/conversations?scope=all&include_archived=true`)).json();
+      expect(restored).toHaveLength(width === 375 ? 3 : 2);
+      expect(restored.every((item: { message_count: number }) => item.message_count === 2)).toBe(true);
+      if (width === 375 && locale === "zh-CN") {
+        await page.goto(`${base}/conversations/${conversationId}`);
+        await page.locator('[data-reader-more-actions="true"]').filter({ visible: true }).first().click();
+        await page.getByRole("button", { name: "追加内容", exact: true }).click();
+        const append = page.getByRole("dialog", { name: "追加内容", exact: true });
+        await expect(append).toContainText("追加到末尾：");
+        await expect(append.getByRole("combobox")).toHaveCount(0);
+        await append.getByRole("radio").first().check();
+        await append.getByRole("button", { name: "预览追加内容", exact: true }).click();
+        await append.getByRole("button", { name: "追加 2 条消息", exact: true }).click();
+        const consent = append.getByRole("checkbox", { name: "我了解这些新增消息会出现在实时分享中。", exact: true });
+        await expect(consent).toBeVisible();
+        const unchanged = await (await context.request.get(`${base}/api/conversations/${conversationId}`)).json();
+        expect(unchanged.message_count).toBe(2);
+        await consent.check();
+        await append.getByRole("button", { name: "确认追加 2 条消息", exact: true }).click();
+        await expect(append.getByText("已追加 2 条消息，跳过 0 条重复消息。", { exact: true })).toBeVisible();
+        await append.getByRole("button", { name: "完成，返回阅读", exact: true }).click();
+        await expect(append).toHaveCount(0);
+        await expect(page).toHaveURL(`${base}/conversations/${conversationId}`);
+        const after = await (await context.request.get(`${base}/api/conversations?scope=all&include_archived=true`)).json();
+        expect(after.find((item: { id: string }) => item.id === conversationId).message_count).toBe(4);
+        expect(after.filter((item: { id: string }) => item.id !== conversationId).every((item: { message_count: number }) => item.message_count === 2)).toBe(true);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     } finally {
       await context.close();

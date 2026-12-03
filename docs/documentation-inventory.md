@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-03 补充：[Context 恢复及固定主体追加](evidence/markdown-light-2026-12-03/context-append.md)记录真实包范围、失败及局部证据；同步 API 和 ZIP 合同。CI、生产及桌面状态分开，不以构建成功替代交付。
+
 2026-12-03 本地实施汇总：[Markdown 轻量化、附件预览和插件布局](evidence/markdown-light-2026-12-03/README.md)保存独立提交、四组依赖/数学性能对照、严格转换边界、实验不合入决定及截图。[完成度及效果复审](evidence/markdown-light-2026-12-03/ux-final-review.md)与 [final-review.json](evidence/markdown-light-2026-12-03/final-review.json)记录先审后修的 PDF 正文入口缺口、精确 SHA 复跑和未验收范围。原始度量和校验摘要同目录；未覆盖下方生产状态，原工作树和桌面未改。
 
 2026-12-03 本地候选：[文内标签跳转返回阅读](evidence/markdown-light-2026-12-03/fragment-return.md)记录精确源码、旧版失败、Reader/Offline/Share 真实组件的合成浏览器回归与发布边界；当前行为见[富文本合同](system/AI_RICH_MARKDOWN_CONTRACT.md#document-fragments)。

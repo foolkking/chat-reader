@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-03 候选：Context 恢复、固定主体追加弹窗与图表失败位移修复](evidence/markdown-light-2026-12-03/context-append.md)
+
 - [2026-12-03 本地未发布：Markdown 轻量化、文内返回、附件预览与插件布局](evidence/markdown-light-2026-12-03/README.md)
 
 - [最近发布记录 v0.1.30、插件 0.3.10：CI、部署和唯一回滚集](evidence/batch-reconcile-2026-12-03/production.json) · [批量导入实测](evidence/batch-reconcile-2026-12-03/README.md)

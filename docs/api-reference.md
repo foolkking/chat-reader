@@ -1,5 +1,15 @@
 # API 参考
 
+## 当前对话末尾追加（2026-12-03 候选）
+
+`POST /api/conversations/{cid}/append-imports/from-conversation`：
+Reader 会话鉴权，UUID `Idempotency-Key`；body `{source, artifact}`。
+`cid` 固定为当前主体，source 为另一个本人活动对话；artifact 必须是该来源
+本人已完成、未过期的全对话含附件 Context 导出。
+返回 `{id}`，仅暂存/分析，不批准写入；复用原 append review/confirm。
+同键原回执可在导出过期后读回，不重复追加。旧文件入口不变。
+[弹窗、安全及测试](evidence/markdown-light-2026-12-03/context-append.md)。
+
 ## 插件导入项目确认（2026-11-26 工作树，未部署）
 
 - 设备仍通过 `GET /api/extension/v1/projects` 读取本账号活动项目；没有对应的设备创建接口。`capabilities.web_import_project` 表示此实例提供已登录 Web 确认页。

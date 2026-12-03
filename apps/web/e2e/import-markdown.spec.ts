@@ -465,7 +465,7 @@ test("conversion is not offered as recovery for archives, Skills or a service fa
   await page.getByRole("button", { name: "Import data", exact: true }).click();
   const input = page.getByTestId("import-file-input");
   const help = page.getByRole("button", { name: "Format not supported?" });
-  for (const name of ["synthetic.cr", "synthetic.context.zip", "SKILL.md"]) {
+  for (const name of ["synthetic.cr", "SKILL.md"]) {
     await input.setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from("Synthetic input") });
     await expect(help).toHaveCount(0);
     await expect(page.getByTestId("preview-import-button")).toBeDisabled();
@@ -473,6 +473,11 @@ test("conversion is not offered as recovery for archives, Skills or a service fa
     // exercising the next independent format instead of silently replacing it.
     await page.getByTestId("import-selected-files").getByRole("button", { name: `Remove file: ${name}`, exact: true }).click();
   }
+  // Approved Context restore is now an ordinary import; the archive parser,
+  // not a filename-only browser gate, validates its actual contents.
+  await input.setInputFiles({ name: "synthetic.context.zip", mimeType: "application/zip", buffer: Buffer.from("Synthetic input") });
+  await expect(page.getByTestId("preview-import-button")).toBeEnabled();
+  await page.getByTestId("import-selected-files").getByRole("button", { name: "Remove file: synthetic.context.zip", exact: true }).click();
   await input.setInputFiles({ name: "synthetic.json", mimeType: "application/json", buffer: Buffer.from("{}") });
   let analysisRequests = 0;
   await page.route("**/api/adaptive-import/sessions", route => {

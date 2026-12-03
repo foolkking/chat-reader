@@ -9,7 +9,7 @@ import {execFileSync} from "node:child_process";
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),"../.."),web=join(repo,"apps/web");
 const require=createRequire(join(web,"package.json")),temp=process.env.RUNNER_TEMP??process.env.TEMP;
 assert.ok(temp);if(process.platform==="win32")assert.match(temp.replaceAll("\\","/"),/^(E:\/chat-reader-temp|C:\/Users\/86182\/Desktop\/wkkk)\//i);
-const out=join(temp,"append-dialog-browser");mkdirSync(out,{recursive:true});
+const out=join(temp,process.env.MERMAID_ONLY==="1"?"mermaid-late-error-browser":"append-dialog-browser");mkdirSync(out,{recursive:true});
 const path=p=>p.replaceAll("\\","/"),modulePath=p=>JSON.stringify(path(join(web,p)));
 writeFileSync(join(out,"loader.cjs"),`const ts=require(${JSON.stringify(require.resolve("typescript"))});module.exports=s=>ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText;`);
 writeFileSync(join(out,"adapters.tsx"),`

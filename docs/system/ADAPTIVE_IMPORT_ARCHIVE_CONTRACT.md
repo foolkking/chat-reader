@@ -1,5 +1,17 @@
 # Adaptive Import ZIP Contract
 
+## Context restore — candidate 2026-12-03
+
+Ordinary import accepts verified Context 1.0/1.1 ZIPs including Offline Reader's
+snapshot shape. Only `conversation.canjsonl` supplies messages. Projections,
+Current/Index and assets are not extra conversations. Member set, checksums,
+identity, order, end count and references are checked before publication.
+New local identities are allocated; this is not an account/project/share restore.
+Partial ranges and missing objects stay explicit; continuation claims stay
+unverified. Normal admission charges expanded Raw/metadata rather than compressed
+ZIP size. Scanner, source verification and atomic publication still apply.
+See [research and tests](../evidence/markdown-light-2026-12-03/context-append.md).
+
 The [non-ZIP message-unit optimization](ADAPTIVE_IMPORT_CONTRACT.md#message-sized-work-under-fixed-memory--candidate-2026-11-21)
 does not replace the source-qualified v1 small-ZIP lane or its 128 MiB reserve.
 ZIP media retain sequential 64 KiB I/O, integrity/scanner checks and atomic

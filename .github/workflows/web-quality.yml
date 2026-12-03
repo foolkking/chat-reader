@@ -236,6 +236,15 @@ jobs:
           PLAYWRIGHT_USE_BUNDLED_CHROMIUM: "1"
         run: node scripts/ux/reader-table-actions-browser.mjs
 
+      - name: Fixed-subject append modal and late diagram failure placement
+        if: ${{ inputs.shard == 3 }}
+        env:
+          PLAYWRIGHT_USE_BUNDLED_CHROMIUM: "1"
+        run: |
+          node --test scripts/extension-beta/append-workspace.test.mjs
+          node scripts/ux/append-dialog-browser.mjs
+          MERMAID_ONLY=1 node scripts/ux/append-dialog-browser.mjs
+
       - name: Offline per-conversation recovery and capacity choices
         if: ${{ inputs.shard == 1 }}
         env:
@@ -566,6 +575,10 @@ jobs:
             ${{ runner.temp }}/reader-table-actions-browser/result.json
             ${{ runner.temp }}/reader-table-actions-browser/failure.json
             ${{ runner.temp }}/reader-table-actions-browser/*.png
+            ${{ runner.temp }}/append-dialog-browser/result.json
+            ${{ runner.temp }}/append-dialog-browser/*.png
+            ${{ runner.temp }}/mermaid-late-error-browser/result.json
+            ${{ runner.temp }}/mermaid-late-error-browser/*.png
             ${{ runner.temp }}/offline-recovery-browser/result.json
             ${{ runner.temp }}/offline-recovery-browser/failure.json
             ${{ runner.temp }}/offline-recovery-browser/*.png

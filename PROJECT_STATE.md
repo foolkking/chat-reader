@@ -1,5 +1,12 @@
 # Project State
 
+**2026-12-03 发布中，未部署：** Reader `d3c92173` 的 CI `47113488681/1` 因 Mermaid
+晚到失败使阅读位置移动而失败；原失败保留，正在提交修复与用户新增的 Context
+恢复/固定主体追加弹窗。当前对话固定为主体，来源只复制不删除。
+[包内容、105 项 API 回归、界面实测及未验证项](docs/evidence/markdown-light-2026-12-03/context-append.md)。
+插件 `8628b0e2634f` / 0.3.11 的 CI `47109894199/1` 已成功，桌面尚未替换。
+下段“未推送”是此前本地阶段记录；生产与桌面仍按 v0.1.30 / 0.3.10。
+
 **2026-12-03 本地未发布：** 从确认的 `2c4fc515` 独立实施 GFM 2.1.2、数学扫描去重、工具栏单行、严格 TSV/CSV 转换、Reader 原表头固定、文内标签“返回阅读”及 PDF/PPTX/ODP 启动优化；插件独立分支提供 0.3.11 设置/导入布局及真实邮箱显示。Mermaid 只做实验，未改生产调度；公式密集滚动问题保留。[源码提交、性能对照、截图、测试与限制](docs/evidence/markdown-light-2026-12-03/README.md) · [文内返回失败回放](docs/evidence/markdown-light-2026-12-03/fragment-return.md) · [完成度及效果复审](docs/evidence/markdown-light-2026-12-03/ux-final-review.md)：`40d9ef16` 补齐正文 PDF 链接预热，358 项专项、58 项 Reader、121 项编辑器浏览器及构建通过；插件布局复跑 27 项通过。未推送 CI、部署或替换桌面，下方发布记录不被本地测试覆盖。
 
 **当前生产：Reader v0.1.30，2026-12-03 01:25（北京时间）复核。** `king` Web/API/worker 为 `b0d8c7baa0ea`，数据库仍为 `20261130_0067`。桌面插件 `0.3.10 / 6a6929eca8d1` 已原位逐文件校验，Chrome 由用户重新加载。批量复用原包，只有缺件或有歧义的行需要处理；清除原件后可在服务端核实并安全重建。服务器现有且仅有前版 `v0.1.29` 的一套已实际恢复的数据和配套镜像。[浏览器前后对照和复现步骤](docs/evidence/batch-reconcile-2026-12-03/README.md) · [签名、CI、生产及桌面回执](docs/evidence/batch-reconcile-2026-12-03/production.json)。

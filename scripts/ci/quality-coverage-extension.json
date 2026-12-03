@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments.",
   "api": {
     "tests/test_extension_rebind.py": {
       "count": 4,
@@ -177,6 +177,21 @@
       "count": 7,
       "shard": 2,
       "source_lf_sha256": "a35062c947f13946e2b6939991c59569450f2e9cfa4fb88599a13a7fcb328975"
+    },
+    "tests/test_context_package_import.py": {
+      "count": 30,
+      "shard": 2,
+      "source_lf_sha256": "c709f22567c9f1d06321ad16790cc3797a316145f557297eeebd2ae0a0068598"
+    },
+    "tests/test_append_existing_conversation.py": {
+      "count": 12,
+      "shard": 4,
+      "source_lf_sha256": "4fdba6900478e0680bb272feed92a4031a66170c8b30ac11ab4dc1e3a2e592e3"
+    },
+    "tests/test_append_admission_nesting.py": {
+      "count": 5,
+      "shard": 4,
+      "source_lf_sha256": "2188a2b62a0590eb0a2ea39bf16bb74ea3ba11f5bce02c436c9b268365855af2"
     }
   },
   "api_fixture_revisions": {
@@ -591,7 +606,7 @@
     },
     "settings-presentation.spec.ts": {
       "previous_source_lf_sha256": "4ea973f934ee4ebc593f19cea9275e9782dae7d013082a267d2d207b1aa3a912",
-      "source_lf_sha256": "0a4e86f1f038d7af803520a2fdbb45cc790fe1bf7a280c7d2d48dd4a16a50ffe",
+      "source_lf_sha256": "96ae241670eeb872e7bccdfa2b112b33856b01f4091388c642c03e828e287c82",
       "cases": [
         {
           "id": "b65ce3c7918d929f6ce4-7fb150d001a92b049e43",
@@ -648,7 +663,7 @@
           "project_id": ""
         }
       ],
-      "reason": "Use the approved ordinary-user Help contract (connection, offline startup and lease visible; versions absent) in all six existing presentations. The positive API version check moves to the expanded root-admin panel; no other interaction, deadline or case changes."
+      "reason": "Use the approved ordinary-user Help contract (connection, offline startup and lease visible; versions absent) in all six existing presentations. The positive API version check moves to the expanded root-admin panel; no other interaction, deadline or case changes. User-approved Context restoration replaces filename rejection: retain .cr misrouting prevention and add real Context export/upload/commit and mobile fixed-subject append with live-share consent. All six native cases and deadlines retained."
     }
   }
 }

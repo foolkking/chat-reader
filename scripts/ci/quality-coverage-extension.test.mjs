@@ -11,8 +11,8 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.settings, base.settings);
   assert.deepEqual(active.web, base.web);
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
-  assert.equal(active.api.collected_count, base.api.collected_count + 532);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 532);
+  assert.equal(active.api.collected_count, base.api.collected_count + 579);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 579);
   for (const [file, count] of Object.entries({
     "test_extension_rebind.py": 4, "test_reading_presets.py": 7, "test_extension_diagnostics.py": 34, "test_append_selection_ranges.py": 24,
     "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
