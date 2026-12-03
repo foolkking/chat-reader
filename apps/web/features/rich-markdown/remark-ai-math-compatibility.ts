@@ -12,6 +12,7 @@ type MarkdownNode = {
 };
 
 type MarkdownFile = { value?: unknown };
+type DisplayCandidate = { start: number; end: number; value: string };
 
 const DISPLAY_MATH = /^\s*\\\[\s*\r?\n?([\s\S]*?)\r?\n?\s*\\\]\s*$/;
 const ESCAPED_DISPLAY_MATH = /^[\t ]*\\\[[\t ]*\r?\n([\s\S]*?)^[\t ]*\\\][\t ]*$/gm;
@@ -56,8 +57,12 @@ export function remarkAiMathCompatibility() {
     // block into headings/paragraphs before remark-math sees it. Recover the
     // complete source-range candidate first; the existing paragraph transform
     // remains useful for short inline-compatible blocks.
-    replaceEscapedDisplayMath(tree, source);
-    replaceBareBracketDisplayMath(tree, source);
+    // Candidates depend only on this file, not the AST container. Compute once
+    // per transform; never retain a document (or its positions) across calls.
+    const escaped = collectEscapedDisplayCandidates(source);
+    if (escaped.length) replaceEscapedDisplayMath(tree, escaped);
+    const bare = collectBareDisplayCandidates(source);
+    if (bare.length) replaceBareBracketDisplayMath(tree, bare);
     replaceDisplayMath(tree, source);
     replaceInlineParenMath(tree, source);
     replaceBareInlineParenMath(tree, source);
@@ -65,15 +70,18 @@ export function remarkAiMathCompatibility() {
   };
 }
 
-function replaceEscapedDisplayMath(parent: MarkdownNode, source: string): void {
-  if (!parent.children?.length) return;
-  const candidates = Array.from(source.matchAll(ESCAPED_DISPLAY_MATH))
+function collectEscapedDisplayCandidates(source: string): DisplayCandidate[] {
+  return Array.from(source.matchAll(ESCAPED_DISPLAY_MATH))
     .map((match) => ({
       start: match.index ?? -1,
       end: (match.index ?? -1) + match[0].length,
       value: match[1].trim(),
     }))
     .filter((candidate) => candidate.start >= 0 && candidate.value);
+}
+
+function replaceEscapedDisplayMath(parent: MarkdownNode, candidates: readonly DisplayCandidate[]): void {
+  if (!parent.children?.length) return;
   if (candidates.length) {
     const next: MarkdownNode[] = [];
     let childIndex = 0;
@@ -115,7 +123,7 @@ function replaceEscapedDisplayMath(parent: MarkdownNode, source: string): void {
     next.push(...parent.children.slice(childIndex));
     parent.children = next;
   }
-  parent.children.forEach((child) => replaceEscapedDisplayMath(child, source));
+  parent.children.forEach((child) => replaceEscapedDisplayMath(child, candidates));
 }
 
 export function isChatGptBareBracketMath(source: string): boolean {
@@ -161,17 +169,18 @@ function normalizeStandaloneDisplayLabel(source: string): string | null {
  * known LaTeX command is eligible, and any code/HTML node intersecting the
  * source range rejects the candidate. Stored Markdown is untouched.
  */
-function replaceBareBracketDisplayMath(parent: MarkdownNode, source: string): void {
-  if (!parent.children?.length) return;
-
-  const candidates = Array.from(source.matchAll(BARE_BRACKET_DISPLAY))
+function collectBareDisplayCandidates(source: string): DisplayCandidate[] {
+  return Array.from(source.matchAll(BARE_BRACKET_DISPLAY))
     .map((match) => ({
       start: match.index ?? -1,
       end: (match.index ?? -1) + match[0].length,
       value: normalizeChatGptMathBody(match[1]),
     }))
     .filter((candidate) => candidate.start >= 0 && candidate.value && isLikelyMathExpression(candidate.value, "display"));
+}
 
+function replaceBareBracketDisplayMath(parent: MarkdownNode, candidates: readonly DisplayCandidate[]): void {
+  if (!parent.children?.length) return;
   if (candidates.length) {
     const next: MarkdownNode[] = [];
     let childIndex = 0;
@@ -199,7 +208,7 @@ function replaceBareBracketDisplayMath(parent: MarkdownNode, source: string): vo
     parent.children = next;
   }
 
-  parent.children.forEach((child) => replaceBareBracketDisplayMath(child, source));
+  parent.children.forEach((child) => replaceBareBracketDisplayMath(child, candidates));
 }
 
 function isUnsafeBareBracketNode(node: MarkdownNode): boolean {
