@@ -7,6 +7,7 @@ import { usePreferences } from "../../components/preferences-provider";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { readMarkdownTableData, serializeTableData, type MarkdownTableNode } from "./markdown-table-export";
 import { MarkdownTableScroll } from "./markdown-table";
+import { useReaderTableHeader } from "./reader-table-header";
 
 /** Exact input of this rendered segment, not HTML or projected source offsets.
  * Used only after an explicit choice when a table cannot be safely serialized. */
@@ -31,6 +32,8 @@ export function ReaderMarkdownTable({
   const current = useRef(scope);
   current.current = scope;
   const titleId = useId();
+  const tableHost = useRef<HTMLDivElement | null>(null);
+  useReaderTableHeader(tableHost, scope);
   const dialogRef = useRef<HTMLDivElement>(null);
   const manualRef = useRef<HTMLTextAreaElement>(null);
   const view = recovery?.scope === scope ? recovery : null;
@@ -113,7 +116,7 @@ export function ReaderMarkdownTable({
   const protection = zh ? "包含表头；公式样文本按安全文本导出。" : "Includes headers; formula-like cells export as safe text.";
 
   return (
-    <div {...attributes} className={`reader-table-export flex max-w-full items-start gap-1 ${className}`}>
+    <div {...attributes} ref={tableHost} className={`reader-table-export flex max-w-full items-start gap-1 ${className}`}>
       <div className="min-w-0 flex-1"><MarkdownTableScroll>{children}</MarkdownTableScroll></div>
       <div data-markdown-copy-ignore="true" className="reader-table-actions flex w-11 shrink-0 flex-col" role="group" aria-label={zh ? "表格操作" : "Table actions"}>
         <button type="button" className="reader-table-action" aria-label={copyLabel}

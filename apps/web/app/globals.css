@@ -11,6 +11,8 @@
   .source-editor-actions .source-editor-labelled-action { width: auto; padding-inline: 0.75rem; }
   .source-editor-actions .source-editor-action-label { display: inline; }
 }
+.reader-table-pinned thead { position: relative; z-index: 2; background: var(--table-header); }
+.reader-table-pinned thead th { position: static; }
 
 :root {
   color-scheme: light;
