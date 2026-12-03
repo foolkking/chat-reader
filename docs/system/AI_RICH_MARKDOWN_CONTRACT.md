@@ -10,6 +10,20 @@ Last synchronized: 2026-11-30 (candidate; not a release statement)
 
 Treat author fragments as names within one message/pane, never as router navigation, global DOM IDs or CSS selectors. Normalize Unicode and decode bounded fragments; disambiguate duplicate headings. Lease an offscreen canonical block using the existing virtualizer, scroll the native reading pane, respect manual interruption and verify/focus the final element. Footnotes link to their actual defining block and return to the clicked reference.
 
+**2026-12-03 local candidate, not deployed:** ordinary author links such as
+`<a id="b-st39"></a>[ST39](#st39)` participate in Reader's existing Return to
+reading checkpoint (also Offline and Share). Capture the real pre-jump anchor
+synchronously, publish the checkpoint only after verified alignment, and retain
+an already available TOC/fragment checkpoint across further jumps. Cancelled,
+missing or retired targets do not create a checkpoint. Host navigation tokens
+and access/visit lifetimes retire asynchronous fragment work; the host's ordinary
+Return pipeline restores the exact anchor, not browser history or a remembered
+scrollTop. Share reserves its existing reading-line offset above the target.
+Footnotes keep their own defining-block/reference backlink and do not add a
+second Return control. No new permanent control, canonical rewrite, global
+fragment ID or saved-position format is introduced.
+[Regression, browser evidence and limits](../evidence/markdown-light-2026-12-03/fragment-return.md).
+
 Mermaid uses a serial near-viewport queue, theme/authorization-scoped bounded memory cache, XML/viewBox validation and actual image decode. A strict SVG text-label path handles the verified HTML-break serialization failure. Render as an image, not active author-controlled inline SVG. Simple diagrams fit naturally; unreadably small overview includes a 100% detail and a keyboard-accessible, pannable reading canvas. Zoom/resize do not request a new layout. Source stays folded and can be recovered or retried after a failure. No new globally eager pass, no ELK default, no changes to author Markdown. See [original-document browser measurements](../evidence/reader-policy-markdown-2026-11-30/README.md).
 
 <a id="source-fidelity"></a>

@@ -1,0 +1,131 @@
+{
+  "sources": [
+    {
+      "gitBlob": "79fdb1cc49147c394640cffb9c16c8a6d809d3aa",
+      "sha256": "3f2c4bcfbc4c0d5482a2fefd71ebf677cf9ea427d8618288c84ac751abdc5eed",
+      "path": "apps/web/features/conversations/conversation-reader.tsx"
+    },
+    {
+      "gitBlob": "b2b68b1e4d67b9c3e261bcfdbb8fd01405873ebb",
+      "sha256": "1c2d214276701f2924b20dd383c15428481ecd382b9ce3a2a02e556cd8acfc83",
+      "path": "apps/web/features/conversations/markdown-fragment.ts"
+    },
+    {
+      "gitBlob": "08e8e06b7ac3579dee5164d9d0ae6ba4c93efd34",
+      "sha256": "32cfb25b1f2500c0c935cc10035c931b13aa5d48a6493c05538449af77ebcd9b",
+      "path": "apps/web/features/sharing/share-readonly-reader.tsx"
+    },
+    {
+      "gitBlob": "05ef2c2ea434bd5b913e5453ab608bbfaecec7fe",
+      "sha256": "08ff3631cdd888143c609b2c023863bc67c076ab926eaa5b29b8e0dcec008bdd",
+      "path": "scripts/ux/markdown-fragment-return.test.mjs"
+    },
+    {
+      "gitBlob": "be2f2e4da9daa7a2ff4102fb89bd126c2cfde6a3",
+      "sha256": "f15182fbf34f0c024d3190f58f70610346a981b5f74dce905fcbbc10c6079be2",
+      "path": "scripts/ux/reader-fragment-browser-cases.mjs"
+    },
+    {
+      "gitBlob": "d0086c1addc4c5d857475f140b879cff5ebf0544",
+      "sha256": "194b7b6a4bd9a5e57fc96d9eb08bf4005ff01cca757966c383dbb80bbecbe76a",
+      "path": "scripts/ux/reader-interaction-browser.mjs"
+    }
+  ],
+  "codeCommit": "c09b3bcee5b95b770f04aa99f72becac12a7b656",
+  "browser": "158.0.8127.37",
+  "node": "24.22.3",
+  "nodeCases": 164,
+  "deployment": "not attempted",
+  "limitations": [
+    "Synthetic turn and HTTP data; real Reader/Share/Markdown/virtualizer components",
+    "Offline data-source mode only, not full PWA download verification",
+    "No authenticated production or user conversation acceptance",
+    "Full PWA and API suites not run"
+  ],
+  "CI": "not dispatched",
+  "baselineCodeReplay": "cf2db95391a86c1bfe1c4b8934453d715fbdb657",
+  "runs": [
+    {
+      "exitCode": 1,
+      "meaning": "fixture did not reach virtual threshold",
+      "sha256": "08348c842c5aedfc3cffaf416129b2f8cda61eecf8308f142669300137f1b1b7",
+      "lastWriteAt": "2026-12-03T16:54:10.4745488+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-browser-1\\run.log"
+    },
+    {
+      "exitCode": 1,
+      "meaning": "focus selector confused two temporary highlights",
+      "sha256": "a98845adc9f98efcb29565d5e6537c7aa491ba09f133952b1d6d567ffe695376",
+      "lastWriteAt": "2026-12-03T16:56:15.4068891+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-browser-2\\run.log"
+    },
+    {
+      "exitCode": 0,
+      "meaning": "8 groups; post-footnote measurement must not be reused",
+      "sha256": "87e75d7a5b495e63937a5ca919ba7a71a7e87a902842537b79e7aae05fb2169e",
+      "lastWriteAt": "2026-12-03T16:59:52.0509425+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-browser-3\\run.log"
+    },
+    {
+      "exitCode": 1,
+      "meaning": "Share heading hidden behind its actual fixed toolbar",
+      "sha256": "ce8b72520f06e0a45e9ca736f8ea3e248927c09d1aa9d6e6d0c9a9fbfe06e950",
+      "lastWriteAt": "2026-12-03T17:03:48.1509827+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-browser-4\\run.log"
+    },
+    {
+      "exitCode": 0,
+      "meaning": "12 groups before final test replay hook",
+      "sha256": "15d72614761f9a5e1f1d1c40998c11a3383b134a3a242d10460638b602ae5c85",
+      "lastWriteAt": "2026-12-03T17:09:02.9418649+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-browser-5\\run.log"
+    },
+    {
+      "exitCode": 1,
+      "meaning": "old source: missing Return control",
+      "sha256": "0fd115740f424bbf5c925ac79ccdb815a87654d085c4d4acf0377a6f947b9019",
+      "lastWriteAt": "2026-12-03T17:11:11.7803147+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-browser-baseline\\run.log"
+    },
+    {
+      "exitCode": 0,
+      "meaning": "c09b3bce; all 12 groups",
+      "sha256": "8dd6e60181d65f233d941ec345c4c32690ed3cc5ee0f4b15dad3496801802e14",
+      "lastWriteAt": "2026-12-03T17:12:52.3548028+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-browser-final\\run.log"
+    },
+    {
+      "exitCode": 0,
+      "meaning": "164 Node cases",
+      "sha256": "9c60e63a24a70a7395c37ccdff286342bbf70e46de0ed07dc628efe1295e3dfd",
+      "lastWriteAt": "2026-12-03T17:13:27.9340969+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\fragment-regression-final.log"
+    },
+    {
+      "exitCode": 0,
+      "meaning": "Web ESLint",
+      "sha256": "8aac68c16cd1c2da1b37d48b0a15a46cd21f32389e169b830f78a6ef3fea80a4",
+      "lastWriteAt": "2026-12-03T17:13:29.0046679+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\lint-fragment-final.log"
+    },
+    {
+      "exitCode": 0,
+      "meaning": "Web tsc --noEmit",
+      "sha256": "ae7b05ef00b490276c6c2a695d48c2f13303e4b210f0a8ec16a75d6eea2db6a3",
+      "lastWriteAt": "2026-12-03T17:07:03.1910650+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\typecheck-fragment-3.log"
+    },
+    {
+      "exitCode": 0,
+      "meaning": "Web production build",
+      "sha256": "c1e960d7b3636e6ff1088e6cc9eb5f4eea6d54e366f5055c0ae15bfa63294d68",
+      "lastWriteAt": "2026-12-03T17:12:47.7590852+08:00",
+      "path": "E:\\chat-reader-temp\\markdown-light-1203\\build-1.log"
+    }
+  ],
+  "pnpm": "9.15.4",
+  "recordedAt": "2026-12-03T17:16:27.1675421+08:00",
+  "timezone": "Asia/Shanghai",
+  "branch": "codex/markdown-light-1203",
+  "browserCases": 12
+}

@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-03 本地未发布：** Markdown 文内标签跳转已接入既有“返回阅读”，覆盖 Reader、离线和 Share，保留 TOC 原检查点及脚注往返。独立分支 `codex/markdown-light-1203` 的代码提交 `c09b3bce`；[旧版失败回放、浏览器回归及未验证边界](docs/evidence/markdown-light-2026-12-03/fragment-return.md)。不代表下方生产或桌面插件已经更新。
+
 **当前生产：Reader v0.1.30，2026-12-03 01:25（北京时间）复核。** `king` Web/API/worker 为 `b0d8c7baa0ea`，数据库仍为 `20261130_0067`。桌面插件 `0.3.10 / 6a6929eca8d1` 已原位逐文件校验，Chrome 由用户重新加载。批量复用原包，只有缺件或有歧义的行需要处理；清除原件后可在服务端核实并安全重建。服务器现有且仅有前版 `v0.1.29` 的一套已实际恢复的数据和配套镜像。[浏览器前后对照和复现步骤](docs/evidence/batch-reconcile-2026-12-03/README.md) · [签名、CI、生产及桌面回执](docs/evidence/batch-reconcile-2026-12-03/production.json)。
 
 **历史部署：Reader v0.1.29，2026-12-02 18:24（北京时间）最终复核。** `king` Web/API/worker 均为 `fe8528300c7a`，数据库 `20261130_0067`。只留前版 v0.1.25 的一套已独立恢复的镜像和数据；桌面插件已原位更新为 0.3.9，浏览器重新加载由用户完成。[精确 CI、签名、桌面与生产回执](docs/evidence/reader-import-reading-2026-12-02/production.json) · [图表、附件及导入规则实测](docs/evidence/reader-import-reading-2026-12-02/README.md)。

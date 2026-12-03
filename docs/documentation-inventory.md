@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-03 本地候选：[文内标签跳转返回阅读](evidence/markdown-light-2026-12-03/fragment-return.md)记录精确源码、旧版失败、Reader/Offline/Share 真实组件的合成浏览器回归与发布边界；当前行为见[富文本合同](system/AI_RICH_MARKDOWN_CONTRACT.md#document-fragments)。
+
 2026-12-03：[无歧义批量保存与原行处理](evidence/batch-reconcile-2026-12-03/README.md)包括改前失败、同一浏览器升级保留任务、两个标签、一次 503、实际 PostgreSQL 回执及[生产／桌面交付](evidence/batch-reconcile-2026-12-03/production.json)。
 
 批量导入的清除绑定、逐项授权和预览回执见[浏览器插件合同](system/BROWSER_EXTENSION.md#批量保存与原件清除)。
