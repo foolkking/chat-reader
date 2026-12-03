@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve, join, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
+import { markdownLightCases } from "./markdown-light-browser-cases.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const web = join(root, "apps/web");
@@ -3018,6 +3019,7 @@ try {
   });
   // Opt-in observations, not a hardware-dependent pass threshold. Measure real
   // cell input through the following painted Markdown update, not a TS microbench.
+  await markdownLightCases({ page, expect, run, startWorkspace, openWorkspaceTable, out });
   if (profileEnabled) {
     const cdp = await page.context().newCDPSession(page);
     const observations = [];
