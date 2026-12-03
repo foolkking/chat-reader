@@ -30,6 +30,10 @@ def signature_digest(signature: dict[str, Any]) -> str:
 
 
 def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
+    if len(documents) == 1 and documents[0].context_manifest is not None:
+        signature = {"version": ANALYZER_VERSION, "mode": "JSON", "builtin": "context-package-v1"}
+        return AnalysisResult(mode="JSON", signature=signature, signature_digest=signature_digest(signature),
+            mapping_candidates={"message_locators": [], "suggested": {}}, semantic={}, handling_class="SUPPORTED")
     if len(documents) == 1 and documents[0].reader_archive is not None:
         from app.services.adaptive_import.reader_package import analyze_index
         return analyze_index(documents[0].reader_archive)

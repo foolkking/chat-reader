@@ -39,6 +39,7 @@ MAX_REFERENCES = 1024
 _local_lane = threading.Lock()
 _active: ContextVar[SmallImportBudget | None] = ContextVar("small_import_budget", default=None)
 _sequential_record: ContextVar[str | None] = ContextVar("sequential_analysis_record", default=None)
+_normal_admission: ContextVar[tuple | None] = ContextVar("normal_import_admission", default=None)
 
 
 @dataclass
@@ -146,7 +147,9 @@ def bounded_zip_session(record) -> bool:
     if not get_settings().import_bounded_zip_enabled:
         return False
     originals = [item for item in record.artifacts if item.source_type != "adaptive_archive_document"]
-    return bool(originals) and all(item.source_type == "adaptive_archive" for item in originals)
+    from app.services.adaptive_import.context_archive import materialized_size
+    return bool(originals) and all(item.source_type == "adaptive_archive"
+                                  and materialized_size(record, item) is None for item in originals)
 
 
 def bounded_markdown_session(record) -> bool:
@@ -241,7 +244,7 @@ def analysis_unit(record, artifacts):
     checkpoint()
     if _sequential_record.get() is not None and _sequential_record.get() == str(record.id):
         uploads.require_analysis_memory_headroom(sum(
-            max(0, int(item.byte_size or 0)) for item in artifacts
+            _source_memory_size(record, item) for item in artifacts
         ))
     yield
     checkpoint()
@@ -362,6 +365,9 @@ def _qualifies(source: BinaryIO) -> bool:
             if len(infos) > MAX_ENTRIES or sum(info.file_size for info in infos) > MAX_ARCHIVE_BYTES:
                 return False
             paths = {_effective_path(info.filename, wrapper): info for info in infos}
+            from app.services.adaptive_import.context_archive import candidate, declares_context
+            if candidate(paths) or declares_context(archive, paths):
+                return False
             lower = {path.casefold(): path for path in paths}
             main, manifest_path = lower.get("conversation.md"), lower.get("manifest.json")
             manifest = None
@@ -504,9 +510,10 @@ def import_analysis_admission(
             finally:
                 _active.reset(token)
         return
-    source_sizes = sizes if sizes is not None else [
-        max(0, int(getattr(item, "byte_size", 0) or 0)) for item in record.artifacts
-    ]
+    # Context ZIPs materialize CanJSON, not Markdown. Charge expanded source
+    # bytes even when the caller supplied compressed upload sizes.
+    calculated_sizes = [_source_memory_size(record, item) for item in record.artifacts]
+    source_sizes = [max(sum(sizes or []), sum(calculated_sizes))]
     # ZIP inspection is always parsing, even below the legacy heavy-upload
     # size threshold. A failed qualification must not turn into a tiny-file
     # bypass (including ZIP -> text replacement of an existing archive).
@@ -535,10 +542,25 @@ def import_analysis_admission(
             else:
                 profile = _profile_for(record, stage=stage)
     if profile is None:
+        identity = (id(db), record.id, stage)
+        if _normal_admission.get() == identity:
+            # Selective append owns the normal slot through its final index
+            # rebuild. A v1 draft iterator must check its (possibly larger)
+            # materialization requirement, NOT wait for that same slot again.
+            if not uploads._memory_is_available(uploads._required_analysis_memory_bytes(source_sizes, get_settings())):
+                raise uploads._memory_pressure_error()
+            yield
+            return
         with uploads.bounded_analysis_admission_sync(
             source_sizes, force_memory_check=force_memory_check, db=db,
         ):
-            yield
+            threshold = get_settings().upload_heavy_threshold_mb * MIB
+            owns_slot = force_memory_check or max(source_sizes, default=0) > threshold or sum(source_sizes) > threshold
+            token = _normal_admission.set(identity if owns_slot else None)
+            try:
+                yield
+            finally:
+                _normal_admission.reset(token)
         return
     if db.get_bind().dialect.name != "postgresql":
         if not _local_lane.acquire(blocking=False):
@@ -562,6 +584,14 @@ def import_analysis_admission(
     finally:
         if lane is not None:
             lane.release()
+
+
+def _source_memory_size(record, artifact):
+    size = max(0, int(getattr(artifact, "byte_size", 0) or 0))
+    if artifact.source_type == "adaptive_archive":
+        from app.services.adaptive_import.context_archive import materialized_size
+        return max(size, materialized_size(record, artifact) or 0)
+    return size
 
 
 def small_zip_receipt(record) -> dict | None:

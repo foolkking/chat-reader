@@ -1246,7 +1246,7 @@ def evaluate_family(record: ImportRecord, family: ImportStructureFamily, mapping
             with analysis_unit(record, _group_artifacts(record, group)):
                 documents = _group_documents(record, group)
                 drafts = normalize_builtin(builtin_key, documents) if builtin_key else normalize_group(documents, mapping_spec or {}, profile_name)
-                if any(document.reader_archive is not None for document in documents):
+                if any(document.reader_archive is not None or document.context_manifest is not None for document in documents):
                     drafts = _enrich_archive_drafts(record, group, drafts)
                 result = validate_drafts(drafts, validation_spec)
                 result["valid"] = result["valid"] and bool(drafts)
@@ -1425,20 +1425,26 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
                                       action="replace_source", details=failure.get("details"))
         path = _source_path(record, artifact)
         reader_archive = None
+        context_manifest = None
         source_id = (artifact.parsed_summary or {}).get("archive_artifact_id")
         if source_id:
             original = next((a for a in record.artifacts if str(a.id) == str(source_id)), None)
             if original is not None and (original.parsed_summary or {}).get("reader_profile") == "reader-chat-v1":
                 reader_archive = _source_path(record, original)
+            if original is not None and (original.parsed_summary or {}).get("archive_kind") == "context_package":
+                context_manifest = archive_catalog(record, original.id)["context_manifest"]
+                from app.services.uploads import require_analysis_memory_headroom
+                require_analysis_memory_headroom(path.stat().st_size)
         from app.services.adaptive_import.memory_budget import streaming_budget
-        streamed = reader_archive is not None or streaming_budget() and (
+        streamed = context_manifest is None and (reader_archive is not None or streaming_budget() and (
             artifact.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE
             or (artifact.source_type == "adaptive_source"
                 and (artifact.file_extension or "").casefold() in {".md", ".markdown"})
-        )
+        ))
         result.append(SourceDocument(
             artifact_id=str(artifact.id), filename=artifact.filename, extension=artifact.file_extension or _extension(artifact.filename),
             content=b"" if streamed else path.read_bytes(), path=path if streamed else None, reader_archive=reader_archive,
+            context_manifest=context_manifest,
         ))
     return result
 
@@ -1592,6 +1598,10 @@ def _enrich_archive_drafts(
     source_archive = (source.parsed_summary or {}).get("archive_artifact_id")
     if source_archive:
         catalog = archive_catalog(record, uuid.UUID(str(source_archive)))
+        if catalog.get("archive_kind") == "context_package":
+            from app.services.adaptive_import.context_archive import enrich_draft, require as context_require
+            context_require(len(drafts) == 1)
+            return [enrich_draft(drafts[0], catalog)]
         if catalog.get("reader_profile"):
             require(len(drafts) == 1)
             drafts = [indexed_draft(record, source, drafts[0], catalog)]

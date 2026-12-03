@@ -18,6 +18,7 @@ class SourceDocument:
     content: bytes
     path: Path | None = None
     reader_archive: Path | None = None
+    context_manifest: dict | None = None
 
 
 @dataclass(frozen=True)

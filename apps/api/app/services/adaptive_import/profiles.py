@@ -14,7 +14,7 @@ from app.services.adaptive_import.profile_identity import configuration_digest_v
 from app.services.adaptive_import.reading_presets import NAMES, PRESETS, mapping_for, match_preset
 from app.services.adaptive_import.analysis import default_mapping, analyze_documents
 from app.services.adaptive_import.normalization import _draft_conversation, _draft_message
-from app.services.adaptive_import.contracts import AnalysisResult, MatchResult, SourceDocument
+from app.services.adaptive_import.contracts import AdaptiveImportError, AnalysisResult, MatchResult, SourceDocument
 from app.schemas.import_schema import SourceProfile
 
 MATCHER_VERSION = "adaptive-matcher-v1"
@@ -59,6 +59,7 @@ BUILTINS = (
     BuiltinProfile("builtin:chat-reader-markdown-v2", "识谱 · Chat Reader Native Markdown Export v2", "MARKDOWN", "Chat Reader canonical Markdown export, version 2."),
     BuiltinProfile("builtin:canjson-v1", "识谱 · CanJSON v1", "JSON", "CanJSON compatibility document, version 1."),
     BuiltinProfile("builtin:canjson-v2", "识谱 · CanJSON v2", "JSON", "CanJSON compatibility document, version 2."),
+    BuiltinProfile("builtin:context-package-v1", "识谱 · Context 对话包", "JSON", "Restore verified Context content into a new conversation; not an account backup."),
     BuiltinProfile("builtin:chat-reader-markdown", "识谱 · Chat Reader Prompt / Response Markdown", "MARKDOWN", "Prompt and Response Markdown conversation."),
 ) + tuple(BuiltinProfile(key, "识谱 · " + name, spec[0], "Verified structural dialogue pattern; no personal samples.")
           for (key, spec), name in zip(PRESETS.items(), NAMES, strict=True))
@@ -119,6 +120,8 @@ def match_profile(
 
 
 def match_builtin(analysis: AnalysisResult, documents: list[SourceDocument]) -> BuiltinProfile | None:
+    if len(documents) == 1 and documents[0].context_manifest is not None:
+        return _builtin("builtin:context-package-v1")
     if analysis.signature.get("builtin") == "single-assistant-markdown-v1":
         return _builtin("builtin:single-assistant-markdown-v1")
     if analysis.signature.get("builtin") == "chatgpt-markdown-transcript-v1":
@@ -163,6 +166,13 @@ def match_builtin(analysis: AnalysisResult, documents: list[SourceDocument]) -> 
 
 
 def normalize_builtin(key: str, documents: list[SourceDocument]):
+    if key == "builtin:context-package-v1":
+        from app.services.import_pipeline.canjson_parser import CanJsonParseError, parse_canjson_v2
+        try:
+            return [parse_canjson_v2(documents[0].content, context_manifest=documents[0].context_manifest).conversation]
+          except CanJsonParseError as exc:
+            raise AdaptiveImportError("CONTEXT_PACKAGE_INVALID",
+                "Context 正文与清单不一致或包含无效引用；请重新导出后替换文件。", layer="archive") from exc
     if key in PRESETS:
         from app.services.adaptive_import.normalization import normalize_group
         return normalize_group(documents, mapping_for(key, analyze_documents(documents), documents), _builtin(key).name)

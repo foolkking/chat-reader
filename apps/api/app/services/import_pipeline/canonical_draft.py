@@ -44,6 +44,7 @@ class CanonicalDraftMessage:
     source_message_id: str | None = None
     source_current_version_id: str | None = None
     versions: list[CanonicalDraftVersion] = field(default_factory=list)
+    author_label: str | None = None
 
     @property
     def display_markdown(self) -> str:
@@ -79,6 +80,8 @@ class CanonicalDraftConversation:
     notebooks: list[dict] = field(default_factory=list)
     source_refs: list[dict] = field(default_factory=list)
     attachments: list[dict] = field(default_factory=list)
+    description_markdown: str | None = None
+    context_restore: dict = field(default_factory=dict)
     # Internal v2 import spool only. Never part of portable archive formats.
     stream_records: object | None = field(default=None, repr=False, compare=False)
 

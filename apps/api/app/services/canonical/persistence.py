@@ -131,6 +131,7 @@ class PersistableMessage:
     raw_metadata: dict = field(default_factory=dict)
     source_current_version_id: str | None = None
     versions: list["PersistableVersion"] = field(default_factory=list)
+    author_label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +171,8 @@ class PersistableConversation:
     notebooks: list[dict] = field(default_factory=list)
     source_refs: list[dict] = field(default_factory=list)
     attachments: list[dict] = field(default_factory=list)
+    description_markdown: str | None = None
+    context_restore: dict = field(default_factory=dict)
     stream_records: object | None = field(default=None, repr=False)
 
 
@@ -446,6 +449,7 @@ def _from_exporter_draft(draft: CanonicalDraftConversation) -> PersistableConver
             raw_metadata={"display_source": message.display_source},
             source_message_id=message.source_message_id,
             source_current_version_id=message.source_current_version_id,
+            author_label=message.author_label,
             versions=[
                 PersistableVersion(
                     source_id=version.source_id,
@@ -486,6 +490,8 @@ def _from_exporter_draft(draft: CanonicalDraftConversation) -> PersistableConver
         notebooks=draft.notebooks,
         source_refs=draft.source_refs,
         attachments=draft.attachments,
+        description_markdown=draft.description_markdown,
+        context_restore=draft.context_restore,
     )
 
 
@@ -600,6 +606,7 @@ def _persist_conversation(
         owner_user_id=import_record.owner_user_id,
         title=draft.title,
         display_title=draft.display_title,
+        description_markdown=draft.description_markdown,
         source_type=draft.source_type,
         source_profile=draft.source_profile,
         external_source_id=draft.external_source_id,
@@ -647,6 +654,9 @@ def _persist_conversation(
             total_messages=total_messages,
         )
         _persist_canjson_private_content(db, conversation, draft, identity_map, attachment_map)
+    if draft.context_restore:
+        from app.services.adaptive_import.context_archive import restore_files
+        restore_files(db, import_record, conversation, draft.context_restore)
 
     event_payload = {
         "import_id": str(import_record.id),
@@ -726,6 +736,7 @@ def _persist_messages(
                     "id": message_id,
                     "conversation_id": conversation.id,
                     "role": draft.role,
+                    "author_label": draft.author_label,
                     "order_key": draft.order_key,
                     "turn_index": draft.turn_index,
                     "created_at": draft.created_at,
@@ -823,13 +834,13 @@ def _persist_canjson_private_content(
             continue
         source_message_id = str(raw.get("message_id") or "")
         mapped = identity_map.get(source_message_id)
-        if mapped is None:
+        if mapped is None and not (draft.context_restore and raw.get("message_id") is None):
             continue
         source_annotation_id = str(raw.get("id") or uuid.uuid4())
         annotation_id = uuid.uuid4()
         annotation_ids[source_annotation_id] = annotation_id
         source_version_id = str(raw.get("version_id") or raw.get("message_version_id") or "")
-        mapped_version_id = mapped[1].get(source_version_id)
+        mapped_version_id = mapped[1].get(source_version_id) if mapped else None
         status = str(raw.get("anchor_status") or "valid")
         status = {"active": "valid", "relocated": "remapped", "stale": "needs_review"}.get(status, status)
         if status not in {"valid", "remapped", "orphaned", "needs_review"}:
@@ -839,7 +850,7 @@ def _persist_canjson_private_content(
                 id=annotation_id,
                 subject_key=subject_key,
                 conversation_id=conversation.id,
-                message_id=mapped[0],
+                message_id=mapped[0] if mapped else None,
                 message_version_id=mapped_version_id,
                 annotation_type=str(raw.get("annotation_type") or "highlight"),
                 color=raw.get("color"),
@@ -853,7 +864,8 @@ def _persist_canjson_private_content(
                 comment_markdown=str(raw.get("comment_markdown") or ""),
                 anchor_status=status,
                 revision=1,
-                metadata_={"source_annotation_id": source_annotation_id},
+                metadata_={**(raw.get("metadata") if isinstance(raw.get("metadata"), dict) and draft.context_restore else {}),
+                           "source_annotation_id": source_annotation_id},
             )
         )
 

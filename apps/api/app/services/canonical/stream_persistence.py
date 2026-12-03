@@ -89,6 +89,7 @@ def _persist_one(db, conversation, message):
     # and the version's message FK is satisfied by inserting Message first.
     db.execute(insert(Message), [{
         "id": message_id, "conversation_id": conversation.id, "role": message.role,
+        "author_label": message.author_label,
         "order_key": message.order_key, "turn_index": message.turn_index, "created_at": message.created_at,
         "current_version_id": current_id, "created_by": "import", "source_type": "import",
         "content_hash": current.content_hash, "block_count": 0, "char_count": len(current.display_text),

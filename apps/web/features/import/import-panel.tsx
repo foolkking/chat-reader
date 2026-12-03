@@ -1032,7 +1032,6 @@ function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy, maxFiles
   const extensions = files.map((file) => fileExtension(file.name));
   if (mode === "archive") return files.length === 1 && extensions[0] === ".cr" ? null : tr(".cr 归档必须单独导入。");
   if (extensions.includes(".cr")) return tr("请在设置的数据与备份中恢复 .cr 归档。");
-  if (files.some((file) => file.name.toLowerCase().endsWith(".context.zip"))) return tr("请打开目标对话，在批注旁的上下文面板中更新 Current / Index。");
   if (files.some((file) => file.name.toLowerCase() === "skill.md")) return tr("这是 Skill 文件，请在设置的 Skill 管理中上传。");
   if (extensions.some((extension) => ![".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"].includes(extension))) return tr("仅支持 JSON、Markdown、ZIP 或文本源文件。");
   if (files.length > maxFiles) return tr("一次最多分析 {0} 个文件。", maxFiles);

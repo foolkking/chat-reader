@@ -296,6 +296,10 @@ export function importFailureMessage(
     return zh ? "ZIP 文件损坏或完整性校验失败，尚未导入对话。源文件仍保留，请重新导出后替换文件。"
       : "The ZIP is damaged or failed integrity validation. No conversations were imported. Source files are retained. Export it again and replace the file.";
   }
+  if (code === "CONTEXT_PACKAGE_INVALID") {
+    return zh ? "Context 包不完整或校验失败，尚未恢复任何对话。请重新导出后替换文件。"
+      : "The Context package is incomplete or failed validation. No conversation was restored. Export it again and replace the file.";
+  }
   if (code === "ZIP_SOURCE_CHANGED" || code === "SOURCE_CHANGED") {
     return zh ? "保留的来源已发生变化，旧预览和关联不能继续使用。请替换来源并重新核对；尚未导入对话。"
       : "A retained source changed. Its old preview and bindings cannot be reused. Replace the source and review it again; no conversations were imported.";

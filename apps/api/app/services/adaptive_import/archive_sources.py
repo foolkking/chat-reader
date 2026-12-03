@@ -104,6 +104,9 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
             for info in infos
             if not info.is_dir()
         }
+        from app.services.adaptive_import.context_archive import candidate, declares_context, inspect_context
+        if candidate(effective, artifact.filename) or declares_context(archive, effective):
+            return inspect_context(archive, effective, artifact, wrapper)
         lowered = {path.casefold(): path for path in effective}
         primary_path = lowered.get("conversation.md")
         manifest_path = lowered.get("manifest.json")
@@ -273,6 +276,9 @@ def update_archive_classification(
     reference_changes: list[dict[str, Any]] | None = None,
 ) -> list[Path]:
     catalog = archive_catalog(record, artifact.id)
+    if catalog.get("archive_kind") == "context_package":
+        raise AdaptiveImportError("CONTEXT_CLASSIFICATION_FIXED",
+            "Context 包按清单恢复，不将批注、Current 或附件改作对话正文。", layer="archive")
     if int(catalog.get("classification_version") or 0) != expected_version:
         raise AdaptiveImportError(
             "ARCHIVE_CLASSIFICATION_STALE",
@@ -624,7 +630,7 @@ def _replace_materialized_documents(
                         f"{Path(str(member['path'])).name}"
                 )
                 from app.services.adaptive_import.memory_budget import streaming_budget
-                if catalog.get("reader_profile"):
+                if catalog.get("reader_profile") or catalog.get("archive_kind") == "context_package":
                     # Keep the actual source, without guessing boundaries or rewriting
                     # parts of one long message. The indexed reader rewrites each verified row.
                     with archive.open(str(member["zip_path"])) as raw:
@@ -657,8 +663,8 @@ def _replace_materialized_documents(
                     safe_filename=stored.safe_filename,
                     sha256=digest,
                     byte_size=stored.byte_size,
-                    mime_guess="text/markdown",
-                    file_extension=Path(str(member["path"])).suffix.casefold(),
+                    mime_guess="application/jsonl" if catalog["archive_kind"] == "context_package" else "text/markdown",
+                    file_extension=".jsonl" if catalog["archive_kind"] == "context_package" else Path(str(member["path"])).suffix.casefold(),
                     raw_storage_uri=stored.raw_storage_uri,
                     parsed_summary={
                         "archive_artifact_id": str(archive_artifact.id),

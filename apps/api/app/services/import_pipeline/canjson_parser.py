@@ -96,7 +96,7 @@ def parse_canjson_v1(content: bytes | str) -> CanJsonParseResult:
     )
 
 
-def parse_canjson_v2(content: bytes, *, compressed: bool = False) -> CanJsonParseResult:
+def parse_canjson_v2(content: bytes, *, compressed: bool = False, context_manifest: dict | None = None) -> CanJsonParseResult:
     settings = get_settings()
     manifest: dict[str, Any] | None = None
     messages: dict[str, dict[str, Any]] = {}
@@ -116,8 +116,12 @@ def parse_canjson_v2(content: bytes, *, compressed: bool = False) -> CanJsonPars
             if end_record is not None:
                 raise CanJsonParseError("CanJSON end record must be the final non-empty record.")
             try:
-                record = json.loads(line)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                if context_manifest is not None:
+                    from app.services.context_protocol.safety import load_protocol_json
+                    record = load_protocol_json(line.decode("utf-8"))
+                else:
+                    record = json.loads(line)
+            except (UnicodeDecodeError, ValueError) as exc:
                 raise CanJsonParseError(f"CanJSON line {line_number} is invalid JSON.") from exc
             if _json_depth(record) > settings.canjson_max_json_depth:
                 raise CanJsonParseError(f"CanJSON line {line_number} exceeds the configured JSON depth.")
@@ -164,7 +168,8 @@ def parse_canjson_v2(content: bytes, *, compressed: bool = False) -> CanJsonPars
     conversation = manifest.get("conversation")
     if not isinstance(conversation, dict):
         raise CanJsonParseError("CanJSON v2 manifest conversation is missing.")
-    _validate_v2_references(messages, versions_by_message, annotations, notebooks, source_refs, attachments)
+    _validate_v2_references(messages, versions_by_message, annotations, notebooks, source_refs, attachments,
+                            allow_unbound_annotations=context_manifest is not None)
 
     order_keys = [str(item.get("order_key") or "") for item in messages.values()]
     if any(not value for value in order_keys) or len(order_keys) != len(set(order_keys)):
@@ -198,6 +203,7 @@ def parse_canjson_v2(content: bytes, *, compressed: bool = False) -> CanJsonPars
                 source_message_id=source_id,
                 source_current_version_id=current_source_id,
                 versions=versions,
+                author_label=_optional_str(raw_message.get("author_label")),
             )
         )
     selection = manifest.get("selection") if isinstance(manifest.get("selection"), dict) else {}
@@ -209,6 +215,23 @@ def parse_canjson_v2(content: bytes, *, compressed: bool = False) -> CanJsonPars
             raise CanJsonParseError("CanJSON end record_count does not match parsed records.")
         if isinstance(end_record.get("message_count"), int) and end_record["message_count"] != len(drafts):
             raise CanJsonParseError("CanJSON end message_count does not match message records.")
+    if context_manifest is not None:
+        expected = context_manifest["conversation"]
+        scope = context_manifest["scope"]
+        offline = scope["kind"] == "offline_snapshot"
+        offline_marker = (manifest.get("extensions") or {}).get("chat_reader_offline_snapshot") if isinstance(manifest.get("extensions"), dict) else None
+        if (end_record is None or end_record.get("record_count") != record_count
+                or end_record.get("message_count") != len(drafts)
+                or expected.get("message_count") != len(drafts)
+                or expected.get("id") != conversation.get("id")
+                or manifest.get("package_id") != context_manifest.get("package_id")
+                or selection.get("message_count") != len(drafts)
+                or (offline and (not isinstance(offline_marker, dict) or offline_marker.get("version") != 1
+                                 or selection.get("scope") != "all_current_messages"))
+                or (not offline and (selection.get("first_message_seq") != scope["first_message_seq"]
+                                     or selection.get("last_message_seq") != scope["last_message_seq"]))
+                or [m.get("seq") for m in ordered_messages] != list(range(scope["first_message_seq"], scope["last_message_seq"] + 1))):
+            raise CanJsonParseError("Context 清单、正文身份、顺序或结束回执不一致。")
     return CanJsonParseResult(
         conversation=_conversation_draft(
             conversation=conversation,
@@ -263,6 +286,7 @@ def _conversation_draft(
         notebooks=notebooks,
         source_refs=source_refs,
         attachments=attachments or [],
+        description_markdown=_optional_str(conversation.get("description_markdown")),
     )
 
 
@@ -351,6 +375,8 @@ def _validate_v2_references(
     notebooks: list[dict],
     source_refs: list[dict],
     attachments: list[dict],
+    *,
+    allow_unbound_annotations: bool = False,
 ) -> None:
     message_ids = set(messages)
     missing_version_messages = set(versions_by_message) - message_ids
@@ -388,9 +414,16 @@ def _validate_v2_references(
         if not isinstance(annotation_id, str) or not annotation_id or annotation_id in annotation_ids:
             raise CanJsonParseError("CanJSON annotation ids must be present and unique.")
         annotation_ids.add(annotation_id)
+        if allow_unbound_annotations and message_id is None and annotation.get("version_id") is None and annotation.get("message_version_id") is None:
+            # Exported orphaned/deleted anchors remain private notes, never an
+            # invented location in a newly restored conversation.
+            annotation["anchor_status"] = "orphaned"
+            continue
         if not isinstance(message_id, str) or message_id not in message_ids:
             raise CanJsonParseError("CanJSON annotation references an unknown message.")
         version_id = annotation.get("version_id") or annotation.get("message_version_id")
+        if allow_unbound_annotations and version_id is None and annotation.get("unavailable_anchor"):
+            annotation["anchor_status"] = "needs_review"
         if version_id is not None and str(version_id) not in version_ids_by_message.get(message_id, set()):
             raise CanJsonParseError("CanJSON annotation references an unknown message version.")
 
