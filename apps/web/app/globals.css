@@ -2,6 +2,16 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The editor can be a narrow pane inside a wide browser. Its own width, not
+   the viewport breakpoint, determines whether toolbar labels fit. */
+.source-editor-actions { container-type: inline-size; }
+.source-editor-actions .source-editor-action-label { display: none; }
+.source-editor-action-scroll { overscroll-behavior-x: contain; }
+@container (min-width: 560px) {
+  .source-editor-actions .source-editor-labelled-action { width: auto; padding-inline: 0.75rem; }
+  .source-editor-actions .source-editor-action-label { display: inline; }
+}
+
 :root {
   color-scheme: light;
   --page: #faf9f6;

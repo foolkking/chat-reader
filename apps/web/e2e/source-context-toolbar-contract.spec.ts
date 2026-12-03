@@ -26,7 +26,8 @@ test.describe("source editor contextual formatting toolbar contract", () => {
     expect(toolbar).toContain('role="toolbar"');
     expect(toolbar).toContain("data-source-toolbar-command");
     expect(toolbar).toContain("aria-label={label}");
-    expect(toolbar).toContain("group-hover:delay-[350ms]");
+    expect(toolbar).toContain("setTimeout(() => setTooltip");
+    expect(toolbar).toContain("350");
     expect(toolbar).toContain('item("math-block"');
     expect(toolbar).toContain('item("tasks"');
     expect(toolbar).not.toContain('item("image"');
@@ -59,7 +60,10 @@ test.describe("source editor contextual formatting toolbar contract", () => {
     expect(form).toContain("selection: selected");
     expect(form).toContain('if (command === "math-block")');
     expect(toolbar).toContain("flex-nowrap");
-    expect(toolbar).toContain("max-sm:flex-wrap");
+    expect(toolbar).not.toContain("max-sm:flex-wrap");
+    expect(toolbar).toContain("overflow-x-auto");
+    expect(toolbar).toContain("position.maxWidth");
+    expect(toolbar).toContain("focus({ preventScroll: true })");
     expect(workspace).toContain('data-testid="source-editor-undo"');
     expect(workspace).toContain('data-testid="source-editor-redo"');
     expect(toolbar).not.toContain("MoreHorizontal");

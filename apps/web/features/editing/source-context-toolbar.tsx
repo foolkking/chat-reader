@@ -20,6 +20,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -53,6 +54,7 @@ export type SourceContextToolbarPosition = {
   left: number;
   top: number;
   placement: "above" | "below";
+  maxWidth?: number;
 };
 
 type CommandItem = {
@@ -117,8 +119,8 @@ export function SourceContextToolbar({
       role="toolbar"
       aria-label={zh ? "选中文本格式工具" : "Selected text formatting tools"}
       onKeyDown={(event) => handleToolbarKeyboard(event, toolbarRef, onClose)}
-      className="source-context-toolbar fixed z-[200] flex max-w-[calc(100vw-16px)] items-center gap-0.5 rounded-lg border border-ui bg-raised p-1 text-secondary shadow-[var(--shadow-medium)] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-100"
-      style={{ left: position.left, top: position.top }}
+      className="source-context-toolbar fixed z-[200] flex flex-nowrap overflow-x-auto items-center gap-0.5 rounded-lg border border-ui bg-raised p-1 text-secondary shadow-[var(--shadow-medium)] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-100"
+      style={{ left: position.left, top: position.top, maxWidth: position.maxWidth ?? "calc(100vw - 16px)" }}
     >
       {groups.map((group, groupIndex) => (
         <div key={groupIndex} className="contents">
@@ -155,14 +157,6 @@ export function SourceCommandPanel({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const groups = useMemo<CommandItem[][]>(() => [
     [
-      item("bold", zh ? "加粗" : "Bold", <Bold />, "Ctrl+B"),
-      item("italic", zh ? "斜体" : "Italic", <Italic />, "Ctrl+I"),
-      item("underline", zh ? "下划线" : "Underline", <Underline />),
-      item("strike", zh ? "删除线" : "Strikethrough", <Strikethrough />),
-      item("code", zh ? "行内代码" : "Inline code", <Code2 />),
-      item("link", zh ? "插入链接" : "Insert link", <Link2 />),
-    ],
-    [
       item("heading", zh ? "切换标题级别" : "Cycle heading level", <Heading2 />),
       item("quote", zh ? "引用" : "Quote", <Quote />),
       item("code-block", zh ? "代码块" : "Code block", <Code2 />),
@@ -174,6 +168,14 @@ export function SourceCommandPanel({
       item("bullets", zh ? "无序列表" : "Bulleted list", <List />),
       item("numbered", zh ? "有序列表" : "Numbered list", <ListOrdered />),
       item("tasks", zh ? "任务清单" : "Task list", <ListTodo />),
+    ],
+    [
+      item("bold", zh ? "加粗" : "Bold", <Bold />, "Ctrl+B"),
+      item("italic", zh ? "斜体" : "Italic", <Italic />, "Ctrl+I"),
+      item("underline", zh ? "下划线" : "Underline", <Underline />),
+      item("strike", zh ? "删除线" : "Strikethrough", <Strikethrough />),
+      item("code", zh ? "行内代码" : "Inline code", <Code2 />),
+      item("link", zh ? "插入链接" : "Insert link", <Link2 />),
     ],
   ], [zh]);
 
@@ -187,7 +189,7 @@ export function SourceCommandPanel({
       role="toolbar"
       aria-label={zh ? "Markdown 编辑命令" : "Markdown editing commands"}
       onKeyDown={(event) => handleToolbarKeyboard(event, panelRef, onClose)}
-      className="absolute inset-x-2 top-2 z-[45] flex flex-nowrap items-center gap-1.5 rounded-lg border border-ui bg-raised p-1.5 text-secondary shadow-[var(--shadow-medium)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-0.5 motion-safe:duration-100 max-sm:flex-wrap"
+      className="absolute inset-x-2 top-2 z-[45] flex flex-nowrap overflow-x-auto items-center gap-1.5 rounded-lg border border-ui bg-raised p-1.5 text-secondary shadow-[var(--shadow-medium)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-0.5 motion-safe:duration-100"
     >
       {groups.map((group, groupIndex) => (
         <div
@@ -213,8 +215,8 @@ export function SourceCommandPanel({
 
 function groupLabel(index: number, zh: boolean) {
   const labels = zh
-    ? ["文字格式", "结构", "列表"]
-    : ["Text formatting", "Structure", "Lists"];
+    ? ["结构", "列表", "文字格式"]
+    : ["Structure", "Lists", "Text formatting"];
   return labels[index] ?? labels[0];
 }
 
@@ -234,8 +236,25 @@ function ToolbarIconButton({
   tooltipPlacement?: "above" | "below";
 }) {
   const label = item.shortcut ? item.label + " · " + item.shortcut : item.label;
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const [tooltip, setTooltip] = useState<DOMRect | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hide = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setTooltip(null);
+  };
+  useEffect(() => {
+    const onScroll = () => setTooltip(null);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, []);
   return (
     <button
+      ref={buttonRef}
       type="button"
       data-source-toolbar-command={item.command}
       aria-label={label}
@@ -244,11 +263,19 @@ function ToolbarIconButton({
       disabled={item.disabled}
       tabIndex={tabIndex}
       onPointerDown={preserveSelection}
+      onPointerEnter={() => { timer.current = setTimeout(() => setTooltip(buttonRef.current?.getBoundingClientRect() ?? null), 350); }}
+      onPointerLeave={hide}
+      onFocus={() => {
+        const button = buttonRef.current;
+        if (button) revealToolbarButton(button, button.closest<HTMLElement>('[role="toolbar"]'));
+        setTooltip(button?.getBoundingClientRect() ?? null);
+      }}
+      onBlur={hide}
       onClick={() => onCommand(item.command)}
       className={buttonClass(Boolean(item.active))}
     >
       <span className="[&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">{item.icon}</span>
-      <ToolbarTooltip label={label} placement={tooltipPlacement} />
+      {tooltip ? <ToolbarTooltip label={label} placement={tooltipPlacement} anchor={tooltip} /> : null}
     </button>
   );
 }
@@ -257,15 +284,21 @@ function ToolbarDivider() {
   return <span className="mx-1 h-[18px] w-px shrink-0 bg-[var(--border)]" aria-hidden="true" />;
 }
 
-function ToolbarTooltip({ label, placement }: { label: string; placement: "above" | "below" }) {
-  return (
+function ToolbarTooltip({ label, placement, anchor }: { label: string; placement: "above" | "below"; anchor: DOMRect }) {
+  // A portal keeps hints out of the local horizontal scroll clipping. Labels
+  // remain available to assistive technology even when the tooltip is closed.
+  const width = Math.min(260, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - width / 2, window.innerWidth - width - 8));
+  const above = placement === "above" && anchor.top > 52;
+  return createPortal(
     <span
       role="tooltip"
-      className={(placement === "above" ? "bottom-[calc(100%+7px)]" : "top-[calc(100%+7px)]")
-        + " pointer-events-none invisible absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-[var(--text)] px-2 py-1.5 text-[11px] font-medium text-[var(--surface)] opacity-0 shadow-sm transition-opacity duration-75 group-hover:visible group-hover:opacity-100 group-hover:delay-[350ms] group-focus-visible:visible group-focus-visible:opacity-100 group-focus-visible:delay-0"}
+      style={{ left, width, top: above ? undefined : anchor.bottom + 7, bottom: above ? window.innerHeight - anchor.top + 7 : undefined }}
+      className="pointer-events-none fixed z-[250] rounded-md bg-[var(--text)] px-2 py-1.5 text-center text-[11px] font-medium text-[var(--surface)] shadow-sm"
     >
       {label}
-    </span>
+    </span>,
+    document.body,
   );
 }
 
@@ -299,7 +332,16 @@ function handleToolbarKeyboard(
       : forward
         ? (currentIndex + 1) % buttons.length
         : (currentIndex - 1 + buttons.length) % buttons.length;
-  buttons[nextIndex]?.focus();
+  const button = buttons[nextIndex];
+  button?.focus({ preventScroll: true });
+  if (button) revealToolbarButton(button, rootRef.current);
+}
+
+function revealToolbarButton(button: HTMLElement, root: HTMLElement | null) {
+  if (!root) return;
+  const item = button.getBoundingClientRect(), bounds = root.getBoundingClientRect();
+  if (item.left < bounds.left + 6) root.scrollLeft -= bounds.left + 6 - item.left;
+  else if (item.right > bounds.right - 6) root.scrollLeft += item.right - bounds.right + 6;
 }
 
 function buttonClass(active: boolean) {
@@ -308,5 +350,7 @@ function buttonClass(active: boolean) {
 }
 
 function preserveSelection(event: PointerEvent<HTMLButtonElement>) {
-  event.preventDefault();
+  // Touch must retain native horizontal panning; the editor already freezes its
+  // selection for commands. A mouse press must not collapse that selection.
+  if (event.pointerType !== "touch") event.preventDefault();
 }

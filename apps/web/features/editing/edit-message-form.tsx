@@ -508,6 +508,7 @@ export function EditMessageForm({
       left: Math.round(left),
       top: Math.round(top),
       placement,
+      maxWidth: Math.floor(availableWidth),
     });
   }, [hideContextToolbar]);
 
