@@ -6,6 +6,10 @@ Opening a known PDF starts loading the public PDF.js module while the Viewer rea
 
 The text preview for PPTX/ODP validates the archive-wide directory budgets first, then inflates the slide XML and presentation relationships or the ODP `content.xml`. Media payloads are outside this preview, including their decode integrity. Downloads still return the original. Legacy `.ppt` is outside the existing format support.
 
+[Exact local experiments and limits](../evidence/markdown-light-2026-12-03/README.md)
+separate Worker decoding from end-to-end preview and controlled PDF latency from
+production timing. Neither change is deployed.
+
 ## Image presentation — 2026-11-07 source candidate
 
 The [image sizing/stability contract](IMAGE_READING_STABILITY_CONTRACT.md)

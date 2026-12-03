@@ -1,0 +1,260 @@
+{
+  "at": "2026-12-03T10:35:32.597Z",
+  "baseline": false,
+  "checks": [
+    {
+      "name": "only email in account identity",
+      "pass": true
+    },
+    {
+      "name": "320 light settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "320 dark settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "375 light settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "375 dark settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "960 light settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "960 dark settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "settings close restores its opener",
+      "pass": true
+    },
+    {
+      "name": "320 light import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "320 light import button remains visible with 4 mappings",
+      "pass": true
+    },
+    {
+      "name": "320 dark import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "320 dark import button remains visible with 4 mappings",
+      "pass": true
+    },
+    {
+      "name": "375 light import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "375 light import button remains visible with 4 mappings",
+      "pass": true
+    },
+    {
+      "name": "375 dark import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "375 dark import button remains visible with 4 mappings",
+      "pass": true
+    },
+    {
+      "name": "960 light import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "960 light import button remains visible with 4 mappings",
+      "pass": true
+    },
+    {
+      "name": "960 dark import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "960 dark import button remains visible with 4 mappings",
+      "pass": true
+    },
+    {
+      "name": "import action keyboard reachable",
+      "pass": true
+    },
+    {
+      "name": "secondary project actions remain accessible",
+      "pass": true
+    },
+    {
+      "name": "task list still opt-in",
+      "pass": true
+    },
+    {
+      "name": "short window can scroll to the primary action",
+      "pass": true
+    },
+    {
+      "name": "temporary network failure retains reconnect and disconnect",
+      "pass": true
+    },
+    {
+      "name": "not connected still offers login",
+      "pass": true
+    },
+    {
+      "name": "no browser script errors",
+      "pass": true
+    }
+  ],
+  "geometry": [
+    {
+      "width": 320,
+      "theme": "light",
+      "surface": "settings",
+      "top": 102.25,
+      "bottom": 697.75,
+      "scroll": 594,
+      "height": 594,
+      "fits": true
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "surface": "settings",
+      "top": 102.25,
+      "bottom": 697.75,
+      "scroll": 594,
+      "height": 594,
+      "fits": true
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "surface": "settings",
+      "top": 112.75,
+      "bottom": 687.25,
+      "scroll": 573,
+      "height": 573,
+      "fits": true
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "surface": "settings",
+      "top": 112.75,
+      "bottom": 687.25,
+      "scroll": 573,
+      "height": 573,
+      "fits": true
+    },
+    {
+      "width": 960,
+      "theme": "light",
+      "surface": "settings",
+      "top": 112.75,
+      "bottom": 687.25,
+      "scroll": 573,
+      "height": 573,
+      "fits": true
+    },
+    {
+      "width": 960,
+      "theme": "dark",
+      "surface": "settings",
+      "top": 112.75,
+      "bottom": 687.25,
+      "scroll": 573,
+      "height": 573,
+      "fits": true
+    },
+    {
+      "surface": "import",
+      "width": 320,
+      "theme": "light",
+      "catalogueHeight": 406,
+      "listHeight": 145,
+      "targetHeight": 256,
+      "actionTop": 744,
+      "actionBottom": 788,
+      "actionVisible": true,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 320,
+      "theme": "dark",
+      "catalogueHeight": 406,
+      "listHeight": 281,
+      "targetHeight": 256,
+      "actionTop": 744,
+      "actionBottom": 788,
+      "actionVisible": true,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 375,
+      "theme": "light",
+      "catalogueHeight": 410,
+      "listHeight": 281,
+      "targetHeight": 256,
+      "actionTop": 744,
+      "actionBottom": 788,
+      "actionVisible": true,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 375,
+      "theme": "dark",
+      "catalogueHeight": 410,
+      "listHeight": 281,
+      "targetHeight": 256,
+      "actionTop": 744,
+      "actionBottom": 788,
+      "actionVisible": true,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 960,
+      "theme": "light",
+      "catalogueHeight": 410,
+      "listHeight": 311,
+      "targetHeight": 256,
+      "actionTop": 744,
+      "actionBottom": 788,
+      "actionVisible": true,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 960,
+      "theme": "dark",
+      "catalogueHeight": 410,
+      "listHeight": 311,
+      "targetHeight": 256,
+      "actionTop": 744,
+      "actionBottom": 788,
+      "actionVisible": true,
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "source": {
+    "panel.html": "8917d140aa2a2558553ace5a5d74fced774685cd2b6363573490c6d9246879d1",
+    "panel.css": "180b9b1d40ba41bb5c54e162d59e76f228cfb73f0661e8824e6d91e1be15b6d9",
+    "panel.js": "e08541e3e2067a7bc63a90550a82d24a850ce9d03ef070013ca71a31f5eabd18",
+    "client.js": "479544e01d509eaf0cb9e4bd1269d30ada8a376983d0d7b2dbf61a7ed5aec233",
+    "center.html": "e9b5c630042feb78e12c3352792887b548a956e4d4a306ce1c16f1a206dabcab",
+    "center.css": "6cc37cfc54da136393c2100a3c760eaf9bb497a6b5a633c23114826251966404",
+    "center.js": "a683e7b19bfb2657303dbd45a76230a7a65be295823be24da2e380f195260393"
+  },
+  "boundary": "real unpacked extension; synthetic HTTP, local archive and authorization only",
+  "browser": "Edg/158.0.4370.45"
+}

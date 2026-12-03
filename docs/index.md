@@ -1,6 +1,10 @@
 # 文档导航
 
-- [当前生产 v0.1.29、插件 0.3.9：精确 CI、部署和唯一回滚集](evidence/reader-import-reading-2026-12-02/production.json) · [导入、附件和图表浏览器实测](evidence/reader-import-reading-2026-12-02/README.md)
+- [2026-12-03 本地未发布：Markdown 轻量化、文内返回、附件预览与插件布局](evidence/markdown-light-2026-12-03/README.md)
+
+- [最近发布记录 v0.1.30、插件 0.3.10：CI、部署和唯一回滚集](evidence/batch-reconcile-2026-12-03/production.json) · [批量导入实测](evidence/batch-reconcile-2026-12-03/README.md)
+
+- [历史 v0.1.29、插件 0.3.9：精确 CI、部署和唯一回滚集](evidence/reader-import-reading-2026-12-02/production.json) · [导入、附件和图表浏览器实测](evidence/reader-import-reading-2026-12-02/README.md)
 
 - [2026-11-30 已上线 v0.1.25：管理员额度、插件授权和取消回执、Markdown 锚点与 Mermaid（含截图、性能和失败记录）](evidence/reader-policy-markdown-2026-11-30/README.md)
 

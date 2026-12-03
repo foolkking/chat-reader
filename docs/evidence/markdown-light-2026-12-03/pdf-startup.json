@@ -1,0 +1,1469 @@
+{
+  "browser": "158.0.8127.37",
+  "rttMs": 45,
+  "startup": true,
+  "moduleDelayMs": 180,
+  "metadataDelayMs": 300,
+  "results": [
+    {
+      "kind": "vector",
+      "round": 0,
+      "early": false,
+      "chunkKiB": 64,
+      "loadMs": 2591,
+      "firstPageMs": 2668.800000011921,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 0,
+      "early": true,
+      "chunkKiB": 64,
+      "loadMs": 2170,
+      "firstPageMs": 2248.300000011921,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 1,
+      "early": true,
+      "chunkKiB": 64,
+      "loadMs": 2217.300000011921,
+      "firstPageMs": 2309.800000011921,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 1,
+      "early": false,
+      "chunkKiB": 64,
+      "loadMs": 2400.800000011921,
+      "firstPageMs": 2476.900000035763,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 2,
+      "early": false,
+      "chunkKiB": 64,
+      "loadMs": 2446.100000023842,
+      "firstPageMs": 2525,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 2,
+      "early": true,
+      "chunkKiB": 64,
+      "loadMs": 2219.300000011921,
+      "firstPageMs": 2311.100000023842,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 3,
+      "early": true,
+      "chunkKiB": 64,
+      "loadMs": 2180.300000011921,
+      "firstPageMs": 2258.399999976158,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 3,
+      "early": false,
+      "chunkKiB": 64,
+      "loadMs": 2457.100000023842,
+      "firstPageMs": 2534.600000023842,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 4,
+      "early": false,
+      "chunkKiB": 64,
+      "loadMs": 2384.300000011921,
+      "firstPageMs": 2463.699999988079,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    },
+    {
+      "kind": "vector",
+      "round": 4,
+      "early": true,
+      "chunkKiB": 64,
+      "loadMs": 2250.199999988079,
+      "firstPageMs": 2328.599999964237,
+      "hash": "8c8c0483d7ba0e0cbd69eb610475b6f9b52f08f95ca0f56b26f2a6f04d07ca16",
+      "pages": 30,
+      "requests": 33,
+      "bytes": 2117880,
+      "trace": [
+        {
+          "range": null,
+          "written": 0
+        },
+        {
+          "range": "bytes=0-65535",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6946816-6967543",
+          "written": 20728
+        },
+        {
+          "range": "bytes=6684672-6750207",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6488064-6553599",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6225920-6291455",
+          "written": 65536
+        },
+        {
+          "range": "bytes=6029312-6094847",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5767168-5832703",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5570560-5636095",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5308416-5373951",
+          "written": 65536
+        },
+        {
+          "range": "bytes=5046272-5111807",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4849664-4915199",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4587520-4653055",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4390912-4456447",
+          "written": 65536
+        },
+        {
+          "range": "bytes=4128768-4194303",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3932160-3997695",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3670016-3735551",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3473408-3538943",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3211264-3276799",
+          "written": 65536
+        },
+        {
+          "range": "bytes=3014656-3080191",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2752512-2818047",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2490368-2555903",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2293760-2359295",
+          "written": 65536
+        },
+        {
+          "range": "bytes=2031616-2097151",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1835008-1900543",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1572864-1638399",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1376256-1441791",
+          "written": 65536
+        },
+        {
+          "range": "bytes=1114112-1179647",
+          "written": 65536
+        },
+        {
+          "range": "bytes=917504-983039",
+          "written": 65536
+        },
+        {
+          "range": "bytes=655360-720895",
+          "written": 65536
+        },
+        {
+          "range": "bytes=458752-524287",
+          "written": 65536
+        },
+        {
+          "range": "bytes=196608-262143",
+          "written": 65536
+        },
+        {
+          "range": "bytes=65536-196607",
+          "written": 131072
+        }
+      ]
+    }
+  ]
+}

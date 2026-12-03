@@ -3,7 +3,29 @@
 流程图使用 SVG 文本避免独立图片裁字；已核实的正文附件链接按当前访问范围打开统一查看器。[对照证据](../evidence/reader-import-reading-2026-12-02/README.md)。
 
 
-Last synchronized: 2026-11-30 (candidate; not a release statement)
+Last synchronized: 2026-12-03 (local candidate; not a release statement)
+
+## Lightweight editing and table reading (local candidate)
+
+GFM table parsing is pinned to `micromark-extension-gfm-table@2.1.2`.
+The math-compatibility transformer collects its two source-wide display
+candidates once per document, keeping existing transformations and source positions.
+No changes to canonical Markdown, block/turn virtualization or KaTeX rendering.
+
+Existing editor action bands remain single-row within their host, using local
+horizontal overflow without shrinking targets or merging attachment actions.
+The existing table dialog supports complete strict TSV/CSV input, not the
+truncating attachment-preview parser. Literal cell encoding is verified with the
+real Markdown pipeline. Multiline/spacing or autolink cases not proven reversible
+retain the original input and cannot apply. Existing table budgets, frozen-source
+guards and a separate undoable edit transaction still apply.
+
+Within a `[data-reader-scroll-root="true"]` host, the original semantic `thead`
+is translated only inside its table bounds. A root-shared passive listener and
+animation frame batch geometry reads before writes; no cloned header, per-column
+measurement, table vertical scroller or React per-frame state is added.
+Other hosts retain their previous behavior.
+[Measurements, screenshots and unverified boundaries](../evidence/markdown-light-2026-12-03/README.md).
 
 <a id="document-fragments"></a>
 ## Internal document navigation and diagrams (local candidate)

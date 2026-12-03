@@ -1,0 +1,216 @@
+{
+  "at": "2026-12-03T10:06:32.727Z",
+  "baseline": true,
+  "checks": [
+    {
+      "name": "320 light settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "320 dark settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "375 light settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "375 dark settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "960 light settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "960 dark settings no horizontal clipping",
+      "pass": true
+    },
+    {
+      "name": "settings close restores its opener",
+      "pass": true
+    },
+    {
+      "name": "320 light import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "320 dark import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "375 light import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "375 dark import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "960 light import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "960 dark import no document overflow",
+      "pass": true
+    },
+    {
+      "name": "temporary network failure retains reconnect and disconnect",
+      "pass": true
+    },
+    {
+      "name": "not connected still offers login",
+      "pass": true
+    },
+    {
+      "name": "no browser script errors",
+      "pass": true
+    }
+  ],
+  "geometry": [
+    {
+      "width": 320,
+      "theme": "light",
+      "surface": "settings",
+      "top": 128.5,
+      "bottom": 671.5,
+      "scroll": 541,
+      "height": 541,
+      "fits": true
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "surface": "settings",
+      "top": 120.625,
+      "bottom": 679.375,
+      "scroll": 557,
+      "height": 557,
+      "fits": true
+    },
+    {
+      "width": 375,
+      "theme": "light",
+      "surface": "settings",
+      "top": 120.625,
+      "bottom": 679.375,
+      "scroll": 557,
+      "height": 557,
+      "fits": true
+    },
+    {
+      "width": 375,
+      "theme": "dark",
+      "surface": "settings",
+      "top": 120.625,
+      "bottom": 679.375,
+      "scroll": 557,
+      "height": 557,
+      "fits": true
+    },
+    {
+      "width": 960,
+      "theme": "light",
+      "surface": "settings",
+      "top": 120.625,
+      "bottom": 679.375,
+      "scroll": 557,
+      "height": 557,
+      "fits": true
+    },
+    {
+      "width": 960,
+      "theme": "dark",
+      "surface": "settings",
+      "top": 120.625,
+      "bottom": 679.375,
+      "scroll": 557,
+      "height": 557,
+      "fits": true
+    },
+    {
+      "surface": "import",
+      "width": 320,
+      "theme": "light",
+      "catalogueHeight": 270,
+      "listHeight": 162,
+      "targetHeight": 336,
+      "actionTop": 1214.328125,
+      "actionBottom": 1258.328125,
+      "actionVisible": false,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 320,
+      "theme": "dark",
+      "catalogueHeight": 270,
+      "listHeight": 298,
+      "targetHeight": 336,
+      "actionTop": 1214.328125,
+      "actionBottom": 1258.328125,
+      "actionVisible": false,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 375,
+      "theme": "light",
+      "catalogueHeight": 274,
+      "listHeight": 298,
+      "targetHeight": 336,
+      "actionTop": 1162.15625,
+      "actionBottom": 1206.15625,
+      "actionVisible": false,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 375,
+      "theme": "dark",
+      "catalogueHeight": 274,
+      "listHeight": 298,
+      "targetHeight": 336,
+      "actionTop": 1162.15625,
+      "actionBottom": 1206.15625,
+      "actionVisible": false,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 960,
+      "theme": "light",
+      "catalogueHeight": 290,
+      "listHeight": 208,
+      "targetHeight": 336,
+      "actionTop": 980.59375,
+      "actionBottom": 1024.59375,
+      "actionVisible": false,
+      "overflow": false
+    },
+    {
+      "surface": "import",
+      "width": 960,
+      "theme": "dark",
+      "catalogueHeight": 290,
+      "listHeight": 208,
+      "targetHeight": 336,
+      "actionTop": 980.59375,
+      "actionBottom": 1024.59375,
+      "actionVisible": false,
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "source": {
+    "panel.html": "5b3b4dfe5824cd1e2266ce804b37ce45b4dcd900146e8f065e0f464181b4fa79",
+    "panel.css": "21ff58eb9b80cd8f83289cbb65c98db879b460204f5fc955157c7eb2ba938bd6",
+    "panel.js": "2fc4f8c70deafa35a9645dcc3a9bcdf592b7e2a61fa9f5be4de10a71bb8d7f08",
+    "client.js": "08197edc4fa5be41899716d8e5b37ad4d876e82c5391e8c8c20e56aa585e1db1",
+    "center.html": "0302200812e48cd88abc42b99cc626365d1c0968cb98011149bc50a1fb4133ab",
+    "center.css": "0d74f27eccf7104430136bb746114ffcacbbc186cf6338fec0afd7dd136cba3a",
+    "center.js": "76b9c94748adefd0b5aaa552c0140e82412b54c2236ade5c52be314f53375f07"
+  },
+  "boundary": "real unpacked extension; synthetic HTTP, local archive and authorization only",
+  "browser": "Edg/158.0.4370.45"
+}

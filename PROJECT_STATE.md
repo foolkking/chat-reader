@@ -1,6 +1,6 @@
 # Project State
 
-**2026-12-03 本地未发布：** Markdown 文内标签跳转已接入既有“返回阅读”，覆盖 Reader、离线和 Share，保留 TOC 原检查点及脚注往返。独立分支 `codex/markdown-light-1203` 的代码提交 `c09b3bce`；[旧版失败回放、浏览器回归及未验证边界](docs/evidence/markdown-light-2026-12-03/fragment-return.md)。不代表下方生产或桌面插件已经更新。
+**2026-12-03 本地未发布：** 从确认的 `2c4fc515` 独立实施 GFM 2.1.2、数学扫描去重、工具栏单行、严格 TSV/CSV 转换、Reader 原表头固定、文内标签“返回阅读”及 PDF/PPTX/ODP 启动优化；插件独立分支提供 0.3.11 设置/导入布局及真实邮箱显示。Mermaid 只做实验，未改生产调度；公式密集滚动问题保留。[源码提交、性能对照、截图、测试与限制](docs/evidence/markdown-light-2026-12-03/README.md) · [文内返回失败回放](docs/evidence/markdown-light-2026-12-03/fragment-return.md)。未推送 CI、部署或替换桌面，下方发布记录不被本地测试覆盖。
 
 **当前生产：Reader v0.1.30，2026-12-03 01:25（北京时间）复核。** `king` Web/API/worker 为 `b0d8c7baa0ea`，数据库仍为 `20261130_0067`。桌面插件 `0.3.10 / 6a6929eca8d1` 已原位逐文件校验，Chrome 由用户重新加载。批量复用原包，只有缺件或有歧义的行需要处理；清除原件后可在服务端核实并安全重建。服务器现有且仅有前版 `v0.1.29` 的一套已实际恢复的数据和配套镜像。[浏览器前后对照和复现步骤](docs/evidence/batch-reconcile-2026-12-03/README.md) · [签名、CI、生产及桌面回执](docs/evidence/batch-reconcile-2026-12-03/production.json)。
 
