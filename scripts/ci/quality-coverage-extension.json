@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions.",
   "api": {
     "tests/test_extension_rebind.py": {
       "count": 4,
@@ -89,9 +89,9 @@
       "source_lf_sha256": "166964b5b2889d6e3ab1f7fa47728ae4a141adcd43598448ed201a3ad9810efa"
     },
     "tests/test_reader_extension.py": {
-      "count": 17,
+      "count": 19,
       "shard": 4,
-      "source_lf_sha256": "e34580d3be081149d3412b18a54153b1c4b72ca24bbac2e180c68db952d28684"
+      "source_lf_sha256": "f0b4b2a4c40a7537ddc4e6c42167b7f26bc42826c8dc0123d90adf3641c61b15"
     },
     "tests/test_reader_find.py": {
       "count": 6,
