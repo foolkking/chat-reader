@@ -575,10 +575,6 @@ jobs:
             ${{ runner.temp }}/reader-table-actions-browser/result.json
             ${{ runner.temp }}/reader-table-actions-browser/failure.json
             ${{ runner.temp }}/reader-table-actions-browser/*.png
-            ${{ runner.temp }}/append-dialog-browser/result.json
-            ${{ runner.temp }}/append-dialog-browser/*.png
-            ${{ runner.temp }}/mermaid-late-error-browser/result.json
-            ${{ runner.temp }}/mermaid-late-error-browser/*.png
             ${{ runner.temp }}/offline-recovery-browser/result.json
             ${{ runner.temp }}/offline-recovery-browser/failure.json
             ${{ runner.temp }}/offline-recovery-browser/*.png
@@ -596,6 +592,19 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Preserve fixed-subject append and late-diagram evidence
+        if: ${{ always() && inputs.shard == 3 }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: append-dialog-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/append-dialog-browser/result.json
+            ${{ runner.temp }}/append-dialog-browser/*.png
+            ${{ runner.temp }}/mermaid-late-error-browser/result.json
+            ${{ runner.temp }}/mermaid-late-error-browser/*.png
+          if-no-files-found: error
           retention-days: 14
 
       - name: Preserve merge attachment result evidence
