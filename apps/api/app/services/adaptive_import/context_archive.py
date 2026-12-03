@@ -59,7 +59,7 @@ def materialized_size(record, artifact):
         with zipfile.ZipFile(_artifact_path(record, artifact)) as archive:
             infos = archive.infolist()
             paths = {Path(i.filename).name: i for i in infos}
-            if candidate(paths, artifact.filename) or declares_context(archive, paths):
+            if candidate(paths, getattr(artifact, "filename", artifact.safe_filename)) or declares_context(archive, paths):
                 return sum(i.file_size for i in infos if "/assets/" not in "/" + i.filename)
     except (OSError, ValueError, zipfile.BadZipFile):
         pass

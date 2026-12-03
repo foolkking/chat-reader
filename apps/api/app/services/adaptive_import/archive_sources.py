@@ -105,7 +105,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
             if not info.is_dir()
         }
         from app.services.adaptive_import.context_archive import candidate, declares_context, inspect_context
-        if candidate(effective, artifact.filename) or declares_context(archive, effective):
+        if candidate(effective, getattr(artifact, "filename", artifact.safe_filename)) or declares_context(archive, effective):
             return inspect_context(archive, effective, artifact, wrapper)
         lowered = {path.casefold(): path for path in effective}
         primary_path = lowered.get("conversation.md")
