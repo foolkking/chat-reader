@@ -1,0 +1,416 @@
+{
+  "recordedAt": "2026-12-03T12:40:24.252Z",
+  "timezone": "Asia/Shanghai",
+  "status": "local_review_complete_not_released",
+  "reader": {
+    "codeCommit": "40d9ef160babb89daffcb510df3bbfa0614f5206",
+    "auditBeforeFix": "975072944b8b98b2dd3ae7874c0732315433c7bb",
+    "source": [
+      {
+        "path": "apps/api/app/services/extension_access.py",
+        "sha256": "ac8c3c0484ad9355e3fa270aa8a1f32dae929f37b44dd2ecce1acb352cc19535",
+        "gitBlob": "d14391a145c1ebe9200f042be529ff734d41bb7a"
+      },
+      {
+        "path": "apps/api/tests/test_reader_extension.py",
+        "sha256": "501d059ea1eaf317aa582109e6eb912b5a06e05e7d27ff74ee66fc52f4d991c4",
+        "gitBlob": "5c77997625ba39ad23aa6b38163a8263b211c9d3"
+      },
+      {
+        "path": "apps/web/app/globals.css",
+        "sha256": "4aed14f508398b32945eedba0b4b60937fb303fc805d17bc7b498fb0e90bd35c",
+        "gitBlob": "c08c4cd8352f87ff8980654f0c922a51bf0187bd"
+      },
+      {
+        "path": "apps/web/e2e/source-context-toolbar-contract.spec.ts",
+        "sha256": "9532113cd90706c8cf4a3742a361b16bffe72e5f6151ff2311169860f496c852",
+        "gitBlob": "ee3e5962a7aba3d20c3d65432d2f9793791a32bf"
+      },
+      {
+        "path": "apps/web/features/attachments/attachment-viewer.tsx",
+        "sha256": "c4d5383732493f15e9b7463acc13a4c89701989022aed3b392fc9a66b7938855",
+        "gitBlob": "23fe36396aa3195ee337b9a5941345111b7d6675"
+      },
+      {
+        "path": "apps/web/features/attachments/complex-attachment-worker.ts",
+        "sha256": "1be2c9a3e56a17e5aefd69bfcf316108fd166ab02ab302217b2ce65daa925578",
+        "gitBlob": "fe060746764f344d2e03f9422e08400f53df71b4"
+      },
+      {
+        "path": "apps/web/features/conversations/conversation-reader.tsx",
+        "sha256": "3f2c4bcfbc4c0d5482a2fefd71ebf677cf9ea427d8618288c84ac751abdc5eed",
+        "gitBlob": "79fdb1cc49147c394640cffb9c16c8a6d809d3aa"
+      },
+      {
+        "path": "apps/web/features/conversations/markdown-fragment.ts",
+        "sha256": "1c2d214276701f2924b20dd383c15428481ecd382b9ce3a2a02e556cd8acfc83",
+        "gitBlob": "b2b68b1e4d67b9c3e261bcfdbb8fd01405873ebb"
+      },
+      {
+        "path": "apps/web/features/conversations/markdown-table-export-actions.tsx",
+        "sha256": "49bdb6f3fc7a0d92087e128d023bb15bbd6d5d08bf5ea04c2730308db2eee61c",
+        "gitBlob": "35aa0e3b8ecddbb6b40427786b598534822adc09"
+      },
+      {
+        "path": "apps/web/features/conversations/reader-table-header.ts",
+        "sha256": "33185b72b90544a9ed543abee2de37525e2c6cfb4c2a59f7e39c6180cbe5477c",
+        "gitBlob": "88c877a95771d22449d5c856861a992f752d09e8"
+      },
+      {
+        "path": "apps/web/features/editing/delimited-import-probe.tsx",
+        "sha256": "4e7ce17c11a3ac7397e4b8e6d2e88557335f27b58f12745ba154a86846d83e3c",
+        "gitBlob": "f00b9527dbb4801807ef7af9603f440996394800"
+      },
+      {
+        "path": "apps/web/features/editing/delimited-table-import.ts",
+        "sha256": "2dc246a41a38e59218c4a9577eb8bef7dca2da662bfd71f0547b948d2057d9dc",
+        "gitBlob": "713e72bee77581c4fad20405f9207d996c3fa02e"
+      },
+      {
+        "path": "apps/web/features/editing/edit-message-form.tsx",
+        "sha256": "c37a5026088e34fa9a4588c644534ede0c0f6804a6c99c226eef3a9ae56f269c",
+        "gitBlob": "e7e584c4d107bf155d08dad438be1e56107dc506"
+      },
+      {
+        "path": "apps/web/features/editing/markdown-table-dialog.tsx",
+        "sha256": "b644ef9264f1f038871b4341223bd408c5a3da744091586a9c3d380aed688410",
+        "gitBlob": "762f5ab8032b3927c040e6a93a0099c786b05aad"
+      },
+      {
+        "path": "apps/web/features/editing/source-context-toolbar.tsx",
+        "sha256": "808d23c9d724d4f29e176d2ad358729f1ee0089af8af44488dc4710ed6c4cde7",
+        "gitBlob": "7b0835bcb03100bcbeaf04aa8f28da33ba62ca5b"
+      },
+      {
+        "path": "apps/web/features/editing/source-editor-workspace.tsx",
+        "sha256": "83727838a24e77ede7f9fda2bdd7f30f2589d5e8b2c4b3fbe1e411e5f5be990a",
+        "gitBlob": "5a859bda1e23819b2a0da5e9e26c3eb97306235a"
+      },
+      {
+        "path": "apps/web/features/rich-markdown/remark-ai-math-compatibility.ts",
+        "sha256": "41f686ba82e264492200f898195d17630eb402b0f8ea6fc7f9bc3b6db52a0377",
+        "gitBlob": "fc46ab098ef499e1028e8c5d2c1c72119e78c489"
+      },
+      {
+        "path": "apps/web/features/sharing/share-readonly-reader.tsx",
+        "sha256": "32cfb25b1f2500c0c935cc10035c931b13aa5d48a6493c05538449af77ebcd9b",
+        "gitBlob": "08e8e06b7ac3579dee5164d9d0ae6ba4c93efd34"
+      },
+      {
+        "path": "package.json",
+        "sha256": "f2dca05e2f6926ec0c8f7eff0e78143b6e393bf08da88f54ae4330ac7049e508",
+        "gitBlob": "cc28ebea30a2fac48dbbf3ecd2d4f2974c9c3b3a"
+      },
+      {
+        "path": "pnpm-lock.yaml",
+        "sha256": "b9bbfa2122f3d105458a8c6a0a9bb133a14b2437b86e86fc274c0c5d88bbfbf7",
+        "gitBlob": "83fe18070c29ee009a51d73ced941fa0a61cfdb0"
+      },
+      {
+        "path": "scripts/performance/markdown-light-compare.mjs",
+        "sha256": "3c7e7aaac45fd4997e09450d5097178fbc05bf1f45345903bd391ceae90d6706",
+        "gitBlob": "1b43bb99d22025486ecab087d46ec794911ca258"
+      },
+      {
+        "path": "scripts/performance/mermaid-scheduling-experiment.mjs",
+        "sha256": "a43f173e62764eadc9316738247499f0e8fd8493189a5be032b66ee955167237",
+        "gitBlob": "0ed52af3d0486be979b1bfd5a17d9936643cd4a0"
+      },
+      {
+        "path": "scripts/performance/pdf-range-compare.mjs",
+        "sha256": "cff94e9d14551fe42f19893ed0f6c5e9f0c3ffff89136e4ee22d0cda0f64e763",
+        "gitBlob": "71fc3f226df07e1ad51a379a648141b94f197959"
+      },
+      {
+        "path": "scripts/performance/presentation-preview-compare.mjs",
+        "sha256": "9f5b41a3b863028db0b741f6662780a0f0f5db0655475c1f9c3e0b43e5f8bd5f",
+        "gitBlob": "e3d31d11fe8ce10755aeaa50861acb66e61be366"
+      },
+      {
+        "path": "scripts/ux/attachment-reading.test.mjs",
+        "sha256": "e293fc718901223c295fc7e6367827b649b42348b432b3756bf057f44920ec82",
+        "gitBlob": "2282d86c48d491688d829133a1a02f82087616e6"
+      },
+      {
+        "path": "scripts/ux/complex-preview-bounds.test.mjs",
+        "sha256": "e06461d1d04c39efa7f0ebb7871fe942b23b64e22f98db6d55e30cd94bafe9a2",
+        "gitBlob": "b86a78d2f3b1bf699c3a39a20ec57e23eb392c34"
+      },
+      {
+        "path": "scripts/ux/delimited-table-import.test.mjs",
+        "sha256": "240d1aeb45838c7eee851c67dbf0c4906956df26f602aaedb2f30e42be965f32",
+        "gitBlob": "27c0ea5346d875b655a1b31adafc18dd2c377732"
+      },
+      {
+        "path": "scripts/ux/markdown-fragment-return.test.mjs",
+        "sha256": "08ff3631cdd888143c609b2c023863bc67c076ab926eaa5b29b8e0dcec008bdd",
+        "gitBlob": "05ef2c2ea434bd5b913e5453ab608bbfaecec7fe"
+      },
+      {
+        "path": "scripts/ux/markdown-light-browser-cases.mjs",
+        "sha256": "2463b10346e10d06046425f9cd5cdf410a99012fb2f58dd42b29136072371cc7",
+        "gitBlob": "55d3290f1c6ebb29e333b17523e87077c2876ed1"
+      },
+      {
+        "path": "scripts/ux/math-compatibility-scan.test.mjs",
+        "sha256": "05b376a22e4ccf1ee39a32e6689e55a121008f706abc449f292f984d46a38efc",
+        "gitBlob": "2c3a1dd7792a1baa4ca51070499e1d27e7990c16"
+      },
+      {
+        "path": "scripts/ux/reader-fragment-browser-cases.mjs",
+        "sha256": "f15182fbf34f0c024d3190f58f70610346a981b5f74dce905fcbbc10c6079be2",
+        "gitBlob": "be2f2e4da9daa7a2ff4102fb89bd126c2cfde6a3"
+      },
+      {
+        "path": "scripts/ux/reader-interaction-browser.mjs",
+        "sha256": "194b7b6a4bd9a5e57fc96d9eb08bf4005ff01cca757966c383dbb80bbecbe76a",
+        "gitBlob": "d0086c1addc4c5d857475f140b879cff5ebf0544"
+      },
+      {
+        "path": "scripts/ux/source-editor-table-browser.mjs",
+        "sha256": "dd2733174a38d2d3c8ec32ae8e7f65a07a920b5b59891ff58aa15c896f41395c",
+        "gitBlob": "3f6bbe7c1e8c5c4e5573cd3886751659ee7f3a21"
+      }
+    ]
+  },
+  "plugin": {
+    "revision": "8628b0e2634f62e93459f3710f9a76729c0e40f1",
+    "codeCommit": "b6ce5d5339cdcead5120c848025a01ebd6009530",
+    "source": [
+      {
+        "path": "reader/center.css",
+        "sha256": "6cc37cfc54da136393c2100a3c760eaf9bb497a6b5a633c23114826251966404",
+        "gitBlob": "749525be32cc72893e90b5eefd3c79a693f592c4"
+      },
+      {
+        "path": "reader/center.html",
+        "sha256": "e9b5c630042feb78e12c3352792887b548a956e4d4a306ce1c16f1a206dabcab",
+        "gitBlob": "f2b66f7170eff394cb149588579030727cbca335"
+      },
+      {
+        "path": "reader/center.js",
+        "sha256": "a683e7b19bfb2657303dbd45a76230a7a65be295823be24da2e380f195260393",
+        "gitBlob": "907396d81101bd53b20423db7c97789f87ba2096"
+      },
+      {
+        "path": "reader/client.js",
+        "sha256": "479544e01d509eaf0cb9e4bd1269d30ada8a376983d0d7b2dbf61a7ed5aec233",
+        "gitBlob": "5e716e4242d232e72041d7555826e48c7fa49e60"
+      },
+      {
+        "path": "reader/panel.css",
+        "sha256": "180b9b1d40ba41bb5c54e162d59e76f228cfb73f0661e8824e6d91e1be15b6d9",
+        "gitBlob": "f458400e60d0cdfb4118e1ec558e28dd397219cd"
+      },
+      {
+        "path": "reader/panel.html",
+        "sha256": "8917d140aa2a2558553ace5a5d74fced774685cd2b6363573490c6d9246879d1",
+        "gitBlob": "c6e1edd81992ed38a44b52557891e04ba5733b21"
+      },
+      {
+        "path": "reader/panel.js",
+        "sha256": "e08541e3e2067a7bc63a90550a82d24a850ce9d03ef070013ca71a31f5eabd18",
+        "gitBlob": "6f6d239969b9b4f4babadb00771894b6de399805"
+      },
+      {
+        "path": "scripts/package-reader.cjs",
+        "sha256": "4f41313ca3222a8aae3a10791d66f36f29d16887edc57366f73d6d05042da748",
+        "gitBlob": "06de53d7ab892eb6b949ee210883d8f5d59117d9"
+      },
+      {
+        "path": "scripts/reader-settings-layout-check.cjs",
+        "sha256": "c9875ceede89789d9c88896849263dde1ae4d6f2ce58ab8f5d649dc617426317",
+        "gitBlob": "4567c97e633bbb68e5ab005019a78cc2b6c4d82c"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "PERF-01",
+      "status": "fixed",
+      "evidence": "Trusted Markdown PDF occurrence links omitted initialKind; the unchanged actual handler regression failed undefined !== pdf before the one-line MIME hint.",
+      "verification": "Owner/share/offline, exact/normalized MIME, MIME lookalike, non-PDF, missing MIME, click-only open, same access scope/identity/permissions/trigger.",
+      "fixtureFailuresRetained": [
+        {
+          "path": "E:\\chat-reader-temp\\markdown-light-1203\\final-review\\pdf-link-before.log",
+          "sha256": "4379012828ba55dd8677ffe98c7725edbb33aff601ec514148912318b8dce35b",
+          "reason": "exports missing in initial test harness; not product evidence"
+        },
+        {
+          "path": "E:\\chat-reader-temp\\markdown-light-1203\\final-review\\pdf-link-before-product-fix.log",
+          "sha256": "62e383f50883ec80557837a806e0a099b6c68da637dd8a393052d8a77eff270e",
+          "reason": "useContext missing in initial test harness; not product evidence"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "node": {
+      "passed": 358,
+      "failed": 0,
+      "skipped": 0
+    },
+    "readerBrowser": 58,
+    "fragmentCasesWithinReader": 12,
+    "editorBrowser": 121,
+    "pluginBrowser": 27,
+    "lint": 0,
+    "typecheck": 0,
+    "build": 0
+  },
+  "commands": [
+    {
+      "name": "node",
+      "revision": "40d9ef160babb89daffcb510df3bbfa0614f5206",
+      "finishedAt": "2026-12-03T20:27:02.7639830+08:00",
+      "startedAt": "2026-12-03T20:26:57.9309328+08:00",
+      "exitCode": 0,
+      "command": "node --test scripts/ux/markdown-fragment-return.test.mjs scripts/ux/reader-navigation-alignment.test.mjs scripts/ux/reader-interaction-policy.test.mjs scripts/ux/chatgpt-rich-text.test.mjs scripts/ux/source-editor-table-tools.test.mjs scripts/ux/source-editor-table-context.test.mjs scripts/ux/source-editor-table-references.test.mjs scripts/ux/attachment-table-preview.test.mjs scripts/ux/markdown-fidelity-batch.test.mjs scripts/ux/math-compatibility-scan.test.mjs scripts/ux/delimited-table-import.test.mjs scripts/ux/complex-preview-bounds.test.mjs scripts/ux/attachment-reading.test.mjs"
+    },
+    {
+      "name": "lint",
+      "revision": "40d9ef160babb89daffcb510df3bbfa0614f5206",
+      "finishedAt": "2026-12-03T20:27:19.4079479+08:00",
+      "startedAt": "2026-12-03T20:27:02.8265372+08:00",
+      "exitCode": 0,
+      "command": "corepack pnpm run lint"
+    },
+    {
+      "name": "typecheck",
+      "revision": "40d9ef160babb89daffcb510df3bbfa0614f5206",
+      "finishedAt": "2026-12-03T20:27:47.6655649+08:00",
+      "startedAt": "2026-12-03T20:27:19.4165122+08:00",
+      "exitCode": 0,
+      "command": "corepack pnpm run typecheck"
+    },
+    {
+      "name": "build",
+      "revision": "40d9ef160babb89daffcb510df3bbfa0614f5206",
+      "finishedAt": "2026-12-03T20:28:38.4677685+08:00",
+      "startedAt": "2026-12-03T20:27:47.6685818+08:00",
+      "exitCode": 0,
+      "command": "corepack pnpm --filter web build"
+    },
+    {
+      "name": "readerBrowser",
+      "finishedAt": "2026-12-03T20:34:25.0992913+08:00",
+      "command": "node scripts/ux/reader-interaction-browser.mjs",
+      "exitCode": 0,
+      "revision": "40d9ef160babb89daffcb510df3bbfa0614f5206",
+      "startedAt": "2026-12-03T20:27:52.3583672+08:00"
+    },
+    {
+      "name": "editorBrowser",
+      "exitCode": 0,
+      "revision": "40d9ef160babb89daffcb510df3bbfa0614f5206",
+      "command": "node scripts/ux/source-editor-table-browser.mjs",
+      "startedAt": "2026-12-03T20:31:11.8400027+08:00",
+      "finishedAt": "2026-12-03T20:32:19.2192052+08:00"
+    },
+    {
+      "name": "pluginBrowser",
+      "command": "node scripts/reader-settings-layout-check.cjs",
+      "startedAt": "2026-12-03T20:29:48.9900940+08:00",
+      "revision": "8628b0e2634f62e93459f3710f9a76729c0e40f1",
+      "finishedAt": "2026-12-03T20:29:55.8185050+08:00",
+      "exitCode": 0
+    }
+  ],
+  "artifacts": [
+    {
+      "file": "review-reader-browser.json",
+      "sha256": "682d7477327cdd0d85a603dfd6970fbde4895d810ce76a4f5436a10a5751fbba",
+      "bytes": 1749341
+    },
+    {
+      "file": "review-editor-browser.json",
+      "sha256": "abefe17b7aeeee8c84d64f255455ae0df6ece3e8b9ffcbde09bb97ada3ca9453",
+      "bytes": 12743
+    },
+    {
+      "file": "review-plugin-layout.json",
+      "sha256": "7e0db8b8bf31665017c3d37b7ec5477e1c8d5d6dd7b98726d5c4173084c98198",
+      "bytes": 6083
+    },
+    {
+      "file": "review-pinned-header.json",
+      "sha256": "7db72fbaa2be043112c00df195366d46948a1ef4648fdf16e77f0e24bc96d309",
+      "bytes": 1332
+    },
+    {
+      "file": "review-single-line.json",
+      "sha256": "0cdb82fa1fb4f535ce499d83cdeafae64f8ab2fd4c6e8d6f985aa3bea3bc5ab2",
+      "bytes": 8924
+    },
+    {
+      "file": "review-fragment.png",
+      "sha256": "d074626135d5815f57451163b4903e16784f2ec30c519e22d946cf8febc43ec0",
+      "bytes": 56567
+    },
+    {
+      "file": "review-delimited-tail.png",
+      "sha256": "8f5a8cb1f9174b60ae4f0e8bb2423b388cb1931605f42ce7607f9660ef292efc",
+      "bytes": 106011
+    },
+    {
+      "file": "review-pinned-header.png",
+      "sha256": "54b9e95c27b427063d62361c3b788cda6b6d009c9676ac7a1adba6c0f32bc836",
+      "bytes": 24441
+    },
+    {
+      "file": "review-toolbar.png",
+      "sha256": "af104dbcb7ca398318d89074d57710a0a7cb49a2ca6ac128806eeca44b824e20",
+      "bytes": 26897
+    },
+    {
+      "file": "review-plugin-settings.png",
+      "sha256": "bf949801b4d55a01a85447bff0a4b9c338b450f33231340a862ab636ffd17c86",
+      "bytes": 27297
+    },
+    {
+      "file": "review-plugin-import.png",
+      "sha256": "7ff2a87d84168a8c220e585e6b8a6cc189069cadb2bc7eee972113a7c97a811b",
+      "bytes": 42614
+    },
+    {
+      "file": "review-pdf-link-before.log",
+      "sha256": "3a288125699b5ccc10337dfebbd9b3074c3bc9def713b27d043bcfd45a155962",
+      "bytes": 1051
+    },
+    {
+      "file": "review-pdf-link-after.log",
+      "sha256": "8f4de7e03b86ebee706d9f94b5920a9745ec524aa780ecd74515455b4cc6466f",
+      "bytes": 218
+    },
+    {
+      "file": "review-regression.log",
+      "sha256": "11ba8975357d85f3f728e493bbd48a2907ce0734c2b44205818859f054cd8207",
+      "bytes": 34493
+    }
+  ],
+  "preservation": {
+    "checkedAt": "2026-12-03T20:37:04.1368221+08:00",
+    "originalDevelopmentHead": "b2da4943998ca96bbf46432b133dbfe3474f6259",
+    "originalStatusUnchanged": true,
+    "releaseWorktreeHead": "2c4fc515e1726735a51c7d171a5475672243fbb3",
+    "desktopVersion": "0.3.10",
+    "candidateZipSha256": "08b0d61b07c63526fb06c9868005ca498fac6ae34d1787e70eb3e4bf6b95aad3",
+    "pluginHead": "8628b0e2634f62e93459f3710f9a76729c0e40f1"
+  },
+  "visualInspection": [
+    "review-fragment.png",
+    "review-delimited-tail.png",
+    "review-pinned-header.png",
+    "review-toolbar.png",
+    "review-plugin-settings.png",
+    "review-plugin-import.png"
+  ],
+  "boundaries": [
+    "Synthetic data and real local components/browser only; not production or real account acceptance.",
+    "Reader full-interaction gate does not add a full Reader table/focus-mode matrix; pinned-header geometry uses the dedicated shared-renderer fixture.",
+    "No new performance claim from this final functional rerun; the earlier separately recorded comparison experiments retain their original scope.",
+    "Excel/WPS real clipboard, native 200% zoom, real touch devices, complete offline/PWA, full API suite and CI remain unverified.",
+    "Mermaid scheduling not integrated; dense-math table scrolling intentionally remains unchanged.",
+    "No push, CI dispatch, production deployment or desktop replacement. Existing plugin dev-dependency ws audit warning remains."
+  ]
+}

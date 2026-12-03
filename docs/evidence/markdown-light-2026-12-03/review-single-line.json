@@ -1,0 +1,578 @@
+[
+  {
+    "zh": false,
+    "width": 280,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": false,
+    "width": 320,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": false,
+    "width": 375,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": false,
+    "width": 400,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": false,
+    "width": 559,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": false,
+    "width": 559,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": true,
+    "width": 280,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": true,
+    "width": 320,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": true,
+    "width": 375,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": true,
+    "width": 400,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": true,
+    "width": 559,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  },
+  {
+    "zh": true,
+    "width": 559,
+    "buttons": [
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      },
+      {
+        "top": 49,
+        "width": 40,
+        "bottom": 89
+      }
+    ],
+    "pageOverflow": false,
+    "selectionWidth": 257
+  }
+]
