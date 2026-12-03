@@ -1178,6 +1178,7 @@ function SafeMarkdownLink({ href, children, ...props }: { href?: string; childre
       data-occurrence-key={occurrenceKey} className="reader-attachment-link" onClick={event => viewer.open({
         source: access.kind === "share" ? "share" : access.kind === "offline" ? "offline" : "reader",
         scope: "single", items: [{ itemKey: occurrenceKey, attachmentId, occurrenceKey }], activeItemKey: occurrenceKey,
+        initialKind: attachment.mimeType?.split(";", 1)[0]?.trim().toLowerCase() === "application/pdf" ? "pdf" : undefined,
         access, permissions: { downloadOriginal: true, enumerateConversationImages: false, batchDownload: false }, trigger: event.currentTarget,
       })}><MarkdownLinkContext.Provider value={true}>{children}</MarkdownLinkContext.Provider></button>;
   }

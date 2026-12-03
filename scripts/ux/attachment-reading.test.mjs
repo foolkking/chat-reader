@@ -7,6 +7,7 @@ import { setImmediate } from "node:timers/promises";
 const appRequire = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const ts = appRequire("typescript");
 const source = ts.createSourceFile("attachment-viewer.tsx", readFileSync(new URL("../../apps/web/features/attachments/attachment-viewer.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const markdownSource = ts.createSourceFile("markdown-renderer.tsx", readFileSync(new URL("../../apps/web/features/conversations/markdown-renderer.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const complexSource = ts.createSourceFile("complex-attachment-viewer.tsx", readFileSync(new URL("../../apps/web/features/attachments/complex-attachment-viewer.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const policyUrl = new URL("../../apps/web/features/attachments/pdf-viewer-policy.ts", import.meta.url);
 const policy = {};
@@ -32,6 +33,11 @@ function find(predicate) {
   visit(source); assert.ok(result, "expected production fragment"); return result;
 }
 function fn(name) { return find(node => ts.isFunctionDeclaration(node) && node.name?.text === name); }
+function markdownFn(name) {
+  let result;
+  const visit = node => { if (!result && ts.isFunctionDeclaration(node) && node.name?.text === name) result = node; if (!result) ts.forEachChild(node, visit); };
+  visit(markdownSource); assert.ok(result, `expected markdown renderer function ${name}`); return result;
+}
 function complexFn(name) { const result = complexSource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name); assert.ok(result); return result; }
 function compile(fragment, scope, result) {
   const compiled = ts.transpileModule(fragment.replaceAll("import.meta.url", '"http://synthetic.test/viewer-module.js"'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -60,6 +66,44 @@ test("an explicit PDF open warms only the public renderer; no hint or non-PDF op
   context.open({ items: [], activeItemKey: "synthetic-pdf", initialKind: "pdf" });
   assert.equal(imports, 1); assert.equal(opened.activeItemKey, "synthetic-pdf");
   await flush(); // A failed warm-up is caught, not an unhandled rejection or a broken open.
+});
+test("trusted Markdown PDF links pass a normalized renderer hint to the scoped viewer", () => {
+  let contextValue, access;
+  const opened = [];
+  const attachmentContext = {};
+  const viewer = { open: value => opened.push(value) };
+  const SafeMarkdownLink = compile(markdownFn("SafeMarkdownLink").getText(markdownSource), {
+    useContext: context => context === attachmentContext ? contextValue : false,
+    MarkdownAttachmentContext: attachmentContext,
+    MarkdownLinkContext: { Provider: "markdown-link-provider" },
+    useAttachmentViewer: () => viewer,
+    useAttachmentAccess: () => access,
+    resolveAttachmentFromContext: (_context, href) => href === "cr-asset://trusted" ? contextValue.byKey.get("trusted-occurrence") : null,
+  }, "SafeMarkdownLink");
+  for (const kind of ["owner", "share", "offline"]) {
+    access = { kind };
+    for (const [mimeType, expectedKind] of [
+      ["application/pdf", "pdf"], [" Application/PDF ; charset=binary ", "pdf"],
+      ["application/pdfx", undefined], ["text/plain", undefined], [undefined, undefined],
+    ]) {
+      contextValue = { byId: new Map(), byKey: new Map([["trusted-occurrence", {
+        attachmentId: "synthetic-attachment", occurrenceKey: "trusted-occurrence", mimeType, displayName: "not-a-type-proof.pdf",
+      }]]) };
+      const before = opened.length, trigger = { id: `trusted-link-${kind}` };
+      const link = SafeMarkdownLink({ href: "cr-asset://trusted", children: "Open PDF" });
+      assert.equal(opened.length, before, "Rendering a link must not open a viewer or preload PDF.js.");
+      link.props.onClick({ currentTarget: trigger });
+      assert.equal(opened.length, before + 1);
+      const request = opened.at(-1);
+      assert.equal(request.initialKind, expectedKind,
+        `${kind}: MIME lookalikes and filename hints must not trigger PDF.js preloading.`);
+      assert.equal(request.access, access, "The caller's existing authorization scope is preserved.");
+      assert.equal(request.source, kind === "owner" ? "reader" : kind);
+      assert.deepEqual(request.items, [{ itemKey: "trusted-occurrence", attachmentId: "synthetic-attachment", occurrenceKey: "trusted-occurrence" }]);
+      assert.deepEqual(request.permissions, { downloadOriginal: true, enumerateConversationImages: false, batchDownload: false });
+      assert.equal(request.trigger, trigger);
+    }
+  }
 });
 const attachment = { id: "synthetic-preview", display_name: "synthetic.pdf", content_url: "/api/synthetic-preview", download_url: "/api/synthetic-download", asset_object: { byte_size: 100 }, resolution_status: "resolved" };
 
