@@ -8,9 +8,16 @@ import {
 } from "./mermaid-layout";
 
 export function DiagramReader({ code }: { code: string }) {
-  return <DiagramInstance key={code} code={code} />;
+  // Loading/error state belongs to each source, but an explicit reader choice
+  // to inspect the source must survive an edit. Never expand it on a late error.
+  const [sourceOpen, setSourceOpen] = useState(false);
+  return <DiagramInstance key={code} code={code} sourceOpen={sourceOpen} setSourceOpen={setSourceOpen} />;
 }
-function DiagramInstance({ code }: { code: string }) {
+function DiagramInstance({ code, sourceOpen, setSourceOpen }: {
+  code: string;
+  sourceOpen: boolean;
+  setSourceOpen: (open: boolean) => void;
+}) {
   const { resolvedTheme: theme, resolvedLocale } = usePreferences(),
     zh = resolvedLocale === "zh-CN";
   const root = useRef<HTMLDivElement>(null),
@@ -181,7 +188,8 @@ function DiagramInstance({ code }: { code: string }) {
             {zh ? "重新渲染" : "Retry rendering"}
           </button>
         ) : null}
-        <details className="text-xs text-secondary">
+        <details className="text-xs text-secondary" open={sourceOpen}
+          onToggle={(event) => setSourceOpen(event.currentTarget.open)}>
           <summary className="min-h-11 w-fit max-w-[55%] cursor-pointer content-center">
             {zh ? "图表源码" : "Diagram source"}
           </summary>
