@@ -181,10 +181,7 @@ function DiagramInstance({ code }: { code: string }) {
             {zh ? "重新渲染" : "Retry rendering"}
           </button>
         ) : null}
-        <details
-          open={error ? true : undefined}
-          className="text-xs text-secondary"
-        >
+        <details className="text-xs text-secondary">
           <summary className="min-h-11 w-fit max-w-[55%] cursor-pointer content-center">
             {zh ? "图表源码" : "Diagram source"}
           </summary>
@@ -196,15 +193,13 @@ function DiagramInstance({ code }: { code: string }) {
           >
             <code>{code}</code>
           </pre>
-        </details>
-        {error ? (
-          <details className="text-xs text-secondary">
+          {error ? <details className="mt-2 text-xs text-secondary">
             <summary className="w-fit cursor-pointer">
               {zh ? "错误详情" : "Error details"}
             </summary>
             <pre className="whitespace-pre-wrap break-words">{error}</pre>
-          </details>
-        ) : null}
+          </details> : null}
+        </details>
       </div>
       {drawing && expanded ? (
         <DiagramCanvas drawing={drawing} zh={zh} close={close} />

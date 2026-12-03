@@ -1,0 +1,158 @@
+// Actual modal, append picker, focus hook, React Query and application CSS.
+// Synthetic API adapters only; canonical writes are tested by the API suite.
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {dirname,join,resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+const repo=resolve(dirname(fileURLToPath(import.meta.url)),"../.."),web=join(repo,"apps/web");
+const require=createRequire(join(web,"package.json")),temp=process.env.RUNNER_TEMP??process.env.TEMP;
+assert.ok(temp);if(process.platform==="win32")assert.match(temp.replaceAll("\\","/"),/^(E:\/chat-reader-temp|C:\/Users\/86182\/Desktop\/wkkk)\//i);
+const out=join(temp,"append-dialog-browser");mkdirSync(out,{recursive:true});
+const path=p=>p.replaceAll("\\","/"),modulePath=p=>JSON.stringify(path(join(web,p)));
+writeFileSync(join(out,"loader.cjs"),`const ts=require(${JSON.stringify(require.resolve("typescript"))});module.exports=s=>ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText;`);
+writeFileSync(join(out,"adapters.tsx"),`
+import React from "react";
+export const usePreferences=()=>({resolvedLocale:window.locale,resolvedTheme:window.theme});
+export const getCurrentOfflineRuntimeUserId=()=>"00000000-0000-4000-8000-000000000001";
+export const authenticationGeneration=()=>1;
+export const AUTH_GENERATION_CHANGED_EVENT="synthetic-auth",OFFLINE_ACCESS_LOCKED_EVENT="synthetic-lock";
+export const useRouter=()=>({replace:()=>{throw Error("Modal navigated away")},push:()=>{throw Error("Modal navigated away")}});
+export default function dynamic(){return()=>null;}
+`);
+writeFileSync(join(out,"link.tsx"),`import React from "react";export default function Link(p){return <a {...p}/>;}`);
+writeFileSync(join(out,"mermaid-layout.ts"),`export const requestDiagram=(code,theme,callback)=>{window.resolveDiagram=callback;return()=>{window.resolveDiagram=null;};};`);
+const mermaidSource=process.env.MERMAID_BASELINE_SHA?join(out,"mermaid-reader.tsx"):join(web,"features/conversations/mermaid-reader.tsx");
+if(process.env.MERMAID_BASELINE_SHA)writeFileSync(mermaidSource,execFileSync("git",["show",`${process.env.MERMAID_BASELINE_SHA}:apps/web/features/conversations/mermaid-reader.tsx`],{cwd:repo}));
+writeFileSync(join(out,"api.ts"),`
+const call=(op,args={})=>window.mockApi(op,args);
+export class ApiRequestError extends Error{constructor(){super("private synthetic failure");this.status=503;}}
+export const getConversations=(q)=>call("list",q),getConversation=id=>call("target",{id});
+export const getAdaptiveUploadReceipt=key=>call("receipt",{key}),getTask=id=>call("task",{id});
+export const readConversationExportRequest=(source,key)=>call("exportReceipt",{source,key});
+export const submitConversationExport=(source,options,key)=>call("export",{source,options,key});
+export const appendImportApi={
+stage:(target,files,key)=>call("stage",{target,files:files.map(f=>f.name),key}),
+fromConversation:(target,source,artifact,key)=>call("from",{target,source,artifact,key}),
+status:id=>call("status",{id}), choices:(id,edition,volume,page)=>call("choices",{id,edition,volume,page}),
+targets:()=>{throw Error("Fixed subject offered target selection")},
+review:(id,body)=>call("review",{id,body}),
+confirm:(id,body,receipt,checks)=>call("confirm",{id,body,receipt,checks}),
+};`);
+writeFileSync(join(out,"entry.tsx"),`
+import React,{useState} from "react";import {createRoot} from "react-dom/client";import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import {AppendImportDialog} from ${modulePath("features/import/append-import-dialog.tsx")};
+import {DiagramReader} from ${JSON.stringify(path(mermaidSource))};
+const target="11111111-1111-4111-8111-111111111111";
+function App(){const [open,setOpen]=useState(false);return <><button id="opener" onClick={()=>setOpen(true)}>Append</button><p>Existing conversation remains mounted.</p><AppendImportDialog open={open} target={target} title={window.locale==="zh-CN"?"主体对话 · 恢复科研实验上下文与结果记录":"Subject conversation · Research context and results"} onClose={()=>setOpen(false)}/></>}
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{window.mermaidOnly?<div className="reader-prose" style={{padding:12}}><DiagramReader code={"flowchart LR\\n A[Start]-->B[Finish]"} /><p id="after-diagram">Reading position below diagram.</p></div>:<App/>}</QueryClientProvider>);
+`);
+const webpack=require("next/dist/compiled/webpack/webpack").webpack;
+const adapter=join(out,"adapters.tsx");
+await new Promise((yes,no)=>webpack({
+ mode:"production",context:repo,entry:join(out,"entry.tsx"),output:{path:out,filename:"bundle.js"},optimization:{minimize:false},
+ resolve:{extensions:[".tsx",".ts",".js"],modules:["node_modules",join(web,"node_modules"),join(repo,"node_modules")],alias:{
+ "react$":require.resolve("react"),"react/jsx-runtime$":require.resolve("react/jsx-runtime"),"react-dom$":require.resolve("react-dom"),"react-dom/client$":require.resolve("react-dom/client"),
+ "next/dynamic$":adapter,"next/navigation$":adapter,"next/link$":join(out,"link.tsx")}},
+ plugins:[new webpack.NormalModuleReplacementPlugin(/(?:preferences-provider|auth-client|offline-access|append-prepare-source)$/,r=>{r.request=adapter;}),
+ new webpack.NormalModuleReplacementPlugin(/mermaid-layout$/,r=>{r.request=join(out,"mermaid-layout.ts");}),
+ new webpack.NormalModuleReplacementPlugin(/\/lib\/api$/,r=>{r.request=join(out,"api.ts");})],
+ module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:join(out,"loader.cjs")}]},
+},(e,s)=>e||s.hasErrors()?no(e??Error(s.toString({all:false,errors:true}))):yes()));
+const styles=await require("postcss")([require("tailwindcss")({content:[path(join(web,"features/import/append*.tsx")),path(mermaidSource)]})])
+ .process(readFileSync(join(web,"app/globals.css"),"utf8"),{from:join(web,"app/globals.css")});
+const {chromium,expect}=require("@playwright/test"),browser=await chromium.launch({channel:process.env.PLAYWRIGHT_USE_BUNDLED_CHROMIUM==="1"?"chromium":"chrome"});
+const results=[],errors=[];
+try{
+ if(process.env.MERMAID_ONLY==="1"){
+  for(const width of [375,768,1440]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   await page.addInitScript(()=>{window.mermaidOnly=true;window.locale="en-US";window.theme="light";});
+   await page.route("https://append.synthetic/**",route=>{
+    const p=new URL(route.request().url()).pathname;
+    return route.fulfill({contentType:p==="/bundle.js"?"text/javascript":"text/html",body:p==="/bundle.js"?readFileSync(join(out,"bundle.js")):
+      `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles.css}</style><div id="root"></div><script src="/bundle.js"></script>`});
+   });
+   await page.goto("https://append.synthetic");await expect.poll(()=>page.evaluate(()=>!!window.resolveDiagram)).toBe(true);
+   const before=await page.locator("#after-diagram").boundingBox();
+   await page.screenshot({path:join(out,`${width}-diagram-before.png`)});
+   await page.evaluate(()=>window.resolveDiagram({error:"Synthetic offline chunk unavailable"}));
+   await expect(page.getByText("The diagram could not be rendered; the source is preserved.")).toBeVisible();
+   const after=await page.locator("#after-diagram").boundingBox();
+   await page.screenshot({path:join(out,`${width}-diagram-error.png`)});
+   results.push({width,delta:after.y-before.y,before,after});
+   await page.close();
+  }
+  writeFileSync(join(out,"diagram-result.json"),JSON.stringify(results,null,2));
+  for(const r of results)assert.ok(Math.abs(r.delta)<=2,`${r.width}px failed diagram shifted ${r.delta}px`);
+ }else{
+ for(const width of [375,768,1440])for(const zh of [true,false])for(const theme of ["light","dark"]){
+  const page=await browser.newPage({viewport:{width,height:900}});
+  page.on("pageerror",e=>errors.push(e.message));
+  await page.addInitScript(({zh,theme})=>{
+   window.locale=zh?"zh-CN":"en-US";window.theme=theme;window.calls=[];window.scenario="normal";
+   const target="11111111-1111-4111-8111-111111111111",source="22222222-2222-4222-8222-222222222222",iid="33333333-3333-4333-8333-333333333333",jid="44444444-4444-4444-8444-444444444444";
+   let staged=false,committed=false;
+   const status=()=>({id:iid,target,edition:"a".repeat(64),state:"READY",status:committed?"committed":"previewed",excerpt:false,sources:[{ordinal:0,title:"Synthetic source · 合成来源",count:80}],pending_receipt:null,
+     selection_capabilities:{ranges:true,max_ranges:4096,legacy_max_indexes:250},result:committed?{target,added:80,skipped:0,partial:window.scenario==="partial"}:null});
+   const task=()=>({job_id:jid,status:"committed",processed_items:80,total_items:80,result:{artifact_id:"55555555-5555-4555-8555-555555555555"}});
+   window.mockApi=async(op,args)=>{
+    window.calls.push({op,args});
+    if(op==="list")return Array.from({length:12},(_,i)=>({id:i===0?source:`00000000-0000-4000-8000-${String(i+10).padStart(12,"0")}`,title:`Research notes ${i+1}`,display_title:i===0?"来源对话 · Long experimental discussion with equations and attachments":"Synthetic archive "+i,message_count:80}));
+    if(op==="target")return{id:target,status:"active",display_title:"Subject conversation"};
+    if(op==="receipt")return{receipt:staged?{import_id:iid}:null};
+    if(op==="exportReceipt")return{task:null};
+    if(op==="export"||op==="task")return task();
+    if(op==="from"||op==="stage"){staged=true;return{id:iid};}
+    if(op==="status")return status();
+    if(op==="choices")return{page_size:40,items:Array.from({length:40},(_,i)=>({index:i+args.page*40,role:i%2?"assistant":"user",text:("Synthetic message 内容 "+i+" · ").repeat(3),assets:i===1?1:0}))};
+    if(op==="review")return{title:"Subject conversation",tail:{role:"assistant",text:"Existing tail remains unchanged."},receipt:"b".repeat(64),add:80,skip:0,changed:0,partial:window.scenario==="partial",missing:window.scenario==="partial"?2:0,live_share:window.scenario==="share"};
+    if(op==="confirm"){committed=true;return status();}
+    throw Error("Unexpected API "+op);
+   };
+   document.addEventListener("DOMContentLoaded",()=>{document.documentElement.dataset.theme=theme;});
+  },{zh,theme});
+  await page.route("https://append.synthetic/**",route=>{
+   const p=new URL(route.request().url()).pathname;
+   return route.fulfill({contentType:p==="/bundle.js"?"text/javascript":p==="/style.css"?"text/css":"text/html",
+    body:p==="/bundle.js"?readFileSync(join(out,"bundle.js")):p==="/style.css"?styles.css:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root"></div><script src="/bundle.js"></script>'});
+  });
+  await page.goto("https://append.synthetic");await page.locator("#opener").click();
+  const dialog=page.getByRole("dialog");await expect(dialog).toBeVisible();
+  await expect(page.getByRole("radio").first()).toBeVisible();
+  assert.equal(await page.getByRole("combobox").count(),0,"The current subject cannot be changed.");
+  await page.screenshot({path:join(out,`${width}-${zh?"zh":"en"}-${theme}-source.png`)});
+  await page.getByRole("radio").first().check();
+  await page.getByRole("button",{name:zh?"预览追加内容":"Preview content",exact:true}).click();
+  const append=page.getByRole("button",{name:zh?"追加 80 条消息":"Append 80 messages",exact:true});
+  await expect(append).toBeVisible({timeout:15000});
+  await expect(page.getByRole("checkbox").first()).toBeChecked();
+  assert.equal((await page.evaluate(()=>window.calls.filter(c=>c.op==="confirm"))).length,0);
+  await page.keyboard.press("Escape");await expect(dialog).not.toBeVisible();
+  await expect(page.locator("#opener")).toBeFocused();
+  await page.locator("#opener").click();await expect(append).toBeVisible();
+  const pane=dialog.locator(".overflow-y-auto").first();await pane.evaluate(e=>{e.scrollTop=e.scrollHeight;});
+  await expect(append).toBeInViewport();
+  await page.screenshot({path:join(out,`${width}-${zh?"zh":"en"}-${theme}-preview.png`)});
+  const bounds=await dialog.locator("section").first().boundingBox();
+  assert.ok(bounds.x>=-1&&bounds.x+bounds.width<=width+1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await append.click();
+  await expect(page.getByRole("button",{name:zh?"完成，返回阅读":"Done · return to reading"})).toBeVisible();
+  const calls=await page.evaluate(()=>window.calls);assert.equal(calls.filter(c=>c.op==="confirm").length,1);
+  assert.ok(calls.filter(c=>c.op==="from"||c.op==="review"||c.op==="confirm").every(c=>(c.args.target??c.args.body.target)==="11111111-1111-4111-8111-111111111111"));
+  results.push({width,zh,theme,fixedSubject:true,confirmations:1,bounds});
+  await page.getByRole("button",{name:zh?"完成，返回阅读":"Done · return to reading"}).click();await expect(dialog).not.toBeVisible();
+  // File input uses the same in-modal picker and no route navigation.
+  await page.locator("#opener").click();await page.getByRole("button",{name:zh?"上传文件":"Upload files",exact:true}).click();
+  await page.locator('input[type="file"]').setInputFiles({name:"synthetic.context.zip",mimeType:"application/zip",buffer:Buffer.from("synthetic API adapter only")});
+  await page.getByRole("button",{name:zh?"解析并选择内容":"Review file contents",exact:true}).click();
+  await expect(page.getByRole("button",{name:zh?"完成，返回阅读":"Done · return to reading"})).toBeVisible();
+  await page.close();
+ }
+ }
+ assert.deepEqual(errors,[]);writeFileSync(join(out,"result.json"),JSON.stringify({browser:browser.version(),results,errors},null,2));
+}finally{await browser.close();}
+console.log(process.env.MERMAID_ONLY==="1"?`${results.length} actual DiagramReader late-error geometry checks passed.`:
+  `${results.length} actual modal layouts + fixed-target/reopen/one-confirm/file-path checks passed.`);
