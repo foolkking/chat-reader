@@ -117,7 +117,7 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       await importer.getByTestId("import-file-input").setInputFiles({ name: "wrong.cr", mimeType: "application/octet-stream", buffer: Buffer.from("synthetic") });
       await expect(importer.getByRole("alert")).toContainText(/\.cr/);
       await expect(importer.getByTestId("preview-import-button")).toBeDisabled();
-      await importer.getByTestId("import-selected-files").getByRole("button", { name: /wrong\.cr/ }).click();
+      await importer.getByTestId("import-selected-files").getByRole("button", { name: /^(?:Remove file: wrong\.cr|移除文件：wrong\.cr)$/ }).click();
       // Context is a portable conversation, while .cr still belongs to backup.
       // Exercise the real exporter, upload, analysis and worker commit, not a
       // forged preview or a file-extension-only acceptance assertion.

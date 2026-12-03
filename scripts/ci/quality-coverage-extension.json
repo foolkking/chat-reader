@@ -606,7 +606,7 @@
     },
     "settings-presentation.spec.ts": {
       "previous_source_lf_sha256": "4ea973f934ee4ebc593f19cea9275e9782dae7d013082a267d2d207b1aa3a912",
-      "source_lf_sha256": "96ae241670eeb872e7bccdfa2b112b33856b01f4091388c642c03e828e287c82",
+      "source_lf_sha256": "5ac4e63d670194e1ba51a785b7314e2eb1954777a91ff37ad5c3a2bc353a90ea",
       "cases": [
         {
           "id": "b65ce3c7918d929f6ce4-7fb150d001a92b049e43",
@@ -663,7 +663,7 @@
           "project_id": ""
         }
       ],
-      "reason": "Use the approved ordinary-user Help contract (connection, offline startup and lease visible; versions absent) in all six existing presentations. The positive API version check moves to the expanded root-admin panel; no other interaction, deadline or case changes. User-approved Context restoration replaces filename rejection: retain .cr misrouting prevention and add real Context export/upload/commit and mobile fixed-subject append with live-share consent. All six native cases and deadlines retained."
+      "reason": "Use the approved ordinary-user Help contract (connection, offline startup and lease visible; versions absent) in all six existing presentations. The positive API version check moves to the expanded root-admin panel; no other interaction, deadline or case changes. User-approved Context restoration replaces filename rejection: retain .cr misrouting prevention and add real Context export/upload/commit and mobile fixed-subject append with live-share consent. All six native cases and deadlines retained. Scope invalid-file removal by its accessible action name (not filename alone, which also matches the replacement input); retain rejection/disabled assertions and the full native browser flow."
     }
   }
 }
