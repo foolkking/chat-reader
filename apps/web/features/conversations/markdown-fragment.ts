@@ -16,6 +16,15 @@ type Address = {
   note?: string;
   localHeading?: number;
 };
+export const MARKDOWN_FRAGMENT_NAVIGATION_EVENT = "chat-reader:markdown-fragment-navigation";
+export type MarkdownFragmentNavigationDetail = {
+  phase: "start" | "complete" | "cancel";
+  navigationId: number;
+  isCurrent?: () => boolean;
+  /** A window-scrolling host can reserve its own fixed reading toolbar. */
+  alignmentOffset?: number;
+};
+let nextNavigationId = 0;
 const owners = new WeakMap<
   HTMLElement,
   { message: string; find: (key: string) => Address | undefined }
@@ -130,6 +139,19 @@ export async function jumpMarkdownFragment(link: HTMLElement, href: string) {
   flights.get(area)?.abort();
   const ctl = new AbortController();
   flights.set(area, ctl);
+  const footnoteNavigation = link.hasAttribute("data-footnote-ref")
+    || link.hasAttribute("data-footnote-backref");
+  const navigationId = ++nextNavigationId;
+  const navigationDetail: MarkdownFragmentNavigationDetail = { phase: "start", navigationId };
+  let returnCheckpointStarted = false;
+  let returnCheckpointCompleted = false;
+  if (!footnoteNavigation) {
+    (root ?? doc).dispatchEvent(new CustomEvent<MarkdownFragmentNavigationDetail>(
+      MARKDOWN_FRAGMENT_NAVIGATION_EVENT,
+      { bubbles: true, detail: navigationDetail },
+    ));
+    returnCheckpointStarted = true;
+  }
   const cancel = () => ctl.abort();
   const returnTo = lastNote.get(doc);
   const back =
@@ -137,7 +159,7 @@ export async function jumpMarkdownFragment(link: HTMLElement, href: string) {
     returnTo?.definition === link.closest("li")?.id
       ? returnTo?.address
       : undefined;
-  const current = () => !ctl.signal.aborted && doc.isConnected;
+  const current = () => !ctl.signal.aborted && doc.isConnected && navigationDetail.isCurrent?.() !== false;
   const owner = flow && owners.get(flow),
     addr = back ?? owner?.find(k);
   let lease: Awaited<ReturnType<typeof acquireReaderBlockLease>> = null;
@@ -179,7 +201,7 @@ export async function jumpMarkdownFragment(link: HTMLElement, href: string) {
               "h1,h2,h3,h4,h5,h6,p,.katex-display",
             ) ?? next);
     }
-    const offset =
+    const offset = navigationDetail.alignmentOffset ??
       12 +
       (Number.parseFloat(
         getComputedStyle(root ?? document.documentElement).scrollPaddingTop,
@@ -193,6 +215,13 @@ export async function jumpMarkdownFragment(link: HTMLElement, href: string) {
       timeoutMs: 1500,
     });
     if (!result.ok || !current()) return false;
+    if (returnCheckpointStarted) {
+      (root ?? doc).dispatchEvent(new CustomEvent<MarkdownFragmentNavigationDetail>(
+        MARKDOWN_FRAGMENT_NAVIGATION_EVENT,
+        { bubbles: true, detail: { phase: "complete", navigationId } },
+      ));
+      returnCheckpointCompleted = true;
+    }
     if (link.hasAttribute("data-footnote-ref")) {
       const ix =
         link.closest<HTMLElement>("[data-block-type]")?.dataset.blockIndex;
@@ -215,6 +244,12 @@ export async function jumpMarkdownFragment(link: HTMLElement, href: string) {
     }, 1400);
     return true;
   } finally {
+    if (returnCheckpointStarted && !returnCheckpointCompleted) {
+      (root ?? doc).dispatchEvent(new CustomEvent<MarkdownFragmentNavigationDetail>(
+        MARKDOWN_FRAGMENT_NAVIGATION_EVENT,
+        { bubbles: true, detail: { phase: "cancel", navigationId } },
+      ));
+    }
     lease?.release();
     for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
       input.removeEventListener(name, cancel, true);

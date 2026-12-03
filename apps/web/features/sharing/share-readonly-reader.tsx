@@ -39,6 +39,7 @@ import { tocNavigationTarget } from "../conversations/reader-locator-target";
 import { ConversationSearchPanel, type ConversationSearchPanelState } from "../search/conversation-search-panel";
 import { applySearchHighlight } from "../conversations/reader-search-highlight";
 import type { ReaderSearchOptions } from "../../lib/reader-data-source";
+import { MARKDOWN_FRAGMENT_NAVIGATION_EVENT, type MarkdownFragmentNavigationDetail } from "../conversations/markdown-fragment";
 
 const ACTIVE_READING_OFFSET = 96;
 
@@ -58,6 +59,7 @@ export function ShareReadonlyReader({ token }: { token: string }) {
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [tocReturnPoint, setTocReturnPoint] = useState<ScrollAnchorSnapshot | null>(null);
   const tocReturnPointRef = useRef<ScrollAnchorSnapshot | null>(null);
+  const pendingFragmentReturnRef = useRef(new Map<number, { anchor: ScrollAnchorSnapshot | null; navigationToken: number }>());
   const [tocReturnError, setTocReturnError] = useState<string | null>(null);
   const [tocReturnBusy, setTocReturnBusy] = useState(false);
   const tocReturnAttemptRef = useRef<ScrollAnchorSnapshot | null>(null);
@@ -135,6 +137,45 @@ export function ShareReadonlyReader({ token }: { token: string }) {
   useEffect(() => {
     activeBlockIdRef.current = activeBlockId;
   }, [activeBlockId]);
+
+  useEffect(() => {
+    const pendingReturns = pendingFragmentReturnRef.current;
+    const onFragmentNavigation = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest("[data-shared-reader='true']") || !navigationVisit.active) return;
+      const detail = (event as CustomEvent<MarkdownFragmentNavigationDetail>).detail;
+      if (!detail || !Number.isSafeInteger(detail.navigationId)) return;
+      if (detail.phase === "start") {
+        const navigationToken = ++navigationTokenRef.current;
+        detail.isCurrent = () => navigationVisit.active && navigationTokenRef.current === navigationToken;
+        detail.alignmentOffset = ACTIVE_READING_OFFSET;
+        restoreAttemptedRef.current = true;
+        setPositionReady(true);
+        scrollIntentSequenceRef.current += 1;
+        userScrollIntentRef.current = false;
+        scrollDirectionRef.current = null;
+        const anchor = tocReturnPointRef.current ?? captureScrollAnchor(null, ACTIVE_READING_OFFSET);
+        pendingReturns.clear();
+        pendingReturns.set(detail.navigationId, { anchor, navigationToken });
+        return;
+      }
+      const pending = pendingReturns.get(detail.navigationId);
+      pendingReturns.delete(detail.navigationId);
+      if (detail.phase !== "complete" || !pending || pending.navigationToken !== navigationTokenRef.current || !navigationVisit.active) return;
+      const anchor = tocReturnPointRef.current ?? pending.anchor;
+      if (!anchor) return;
+      if (!tocReturnPointRef.current) {
+        tocReturnPointRef.current = anchor;
+        setTocReturnPoint(anchor);
+      }
+      setTocReturnError(null);
+    };
+    document.addEventListener(MARKDOWN_FRAGMENT_NAVIGATION_EVENT, onFragmentNavigation);
+    return () => {
+      document.removeEventListener(MARKDOWN_FRAGMENT_NAVIGATION_EVENT, onFragmentNavigation);
+      pendingReturns.clear();
+    };
+  }, [navigationVisit]);
 
   const shareQuery = useQuery({
     queryKey: ["shared-conversation", token],
@@ -501,7 +542,7 @@ export function ShareReadonlyReader({ token }: { token: string }) {
       if (!result.ok || !navigationVisit.active) {
         if (result.reason !== "cancelled") {
           setTocReturnError(zh
-            ? "未能恢复目录跳转前的位置；检查点仍保留，可重试或定位原消息。"
+            ? "未能恢复跳转前的位置；检查点仍保留，可重试或定位原消息。"
             : "Could not restore the position before navigation; the checkpoint is retained. Retry or locate the original message.");
         }
         return;
@@ -843,7 +884,7 @@ export function ShareReadonlyReader({ token }: { token: string }) {
   if (!payload) return <ShareState zh={zh} title={zh ? "分享不可用" : "Share unavailable"} detail={zh ? "服务未返回分享信息。" : "The server did not return share information."} />;
 
   return (
-    <main className="flex min-h-screen flex-col bg-page text-primary [--reader-sticky-top:5rem] [overflow-anchor:none]">
+    <main data-shared-reader="true" className="flex min-h-screen flex-col bg-page text-primary [--reader-sticky-top:5rem] [overflow-anchor:none]">
       <header className="sticky top-0 z-10 border-b border-ui bg-raised backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl flex-col justify-center px-4 sm:px-6">
           <p
@@ -864,7 +905,7 @@ export function ShareReadonlyReader({ token }: { token: string }) {
               {tocReturnPoint ? <button type="button" onClick={() => void returnToTocOrigin()}
                 disabled={tocReturnBusy}
                 aria-busy={tocReturnBusy}
-                aria-label={zh ? "返回目录跳转前的阅读位置" : "Return to the reading position before navigation"}
+                aria-label={zh ? "返回跳转前的阅读位置" : "Return to the reading position before navigation"}
                 title={zh ? "返回阅读位置" : "Return to reading position"}
                 className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2.5 text-xs font-medium text-primary hover:bg-subtle disabled:cursor-wait disabled:opacity-60">
                 <ArrowLeft className="h-4 w-4" /><span className="hidden sm:inline">{zh ? "返回阅读" : "Return"}</span>

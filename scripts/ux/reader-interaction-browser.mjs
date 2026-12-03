@@ -3,10 +3,12 @@
 // assistant-ui source forwarding to ReactMarkdown; code/Word are outside this fixture.
 // No user data, account, local API, CI dispatch, or deployment.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fragmentReturnCases } from "./reader-fragment-browser-cases.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."), web = join(root, "apps/web");
 const require = createRequire(join(web, "package.json"));
 const temp = resolve(process.env.RUNNER_TEMP ?? process.env.TEMP ?? "");
@@ -16,8 +18,21 @@ const out = join(temp, "reader-interaction-browser");
 mkdirSync(out, { recursive: true });
 const path = value => value.replaceAll("\\", "/");
 const modulePath = file => JSON.stringify(path(join(web, file)));
+// Optional regression replay. Load only the three changed navigation modules
+// from an exact local Git revision; all UI and test assertions stay identical.
+const replayRevision = process.env.READER_FRAGMENT_BASELINE_SHA;
+const replaySources = {};
+if (replayRevision) {
+  assert.match(replayRevision, /^[a-f0-9]{40}$/);
+  assert.equal(process.env.READER_FRAGMENT_ONLY, "1");
+  for (const file of ["features/conversations/conversation-reader.tsx", "features/conversations/markdown-fragment.ts",
+    "features/sharing/share-readonly-reader.tsx"])
+    replaySources[path(join(web, file))] = execFileSync("git", ["show", `${replayRevision}:apps/web/${file}`], { cwd: root, encoding: "utf8" });
+}
 writeFileSync(join(out, "loader.cjs"), `const ts=require(${JSON.stringify(require.resolve("typescript"))});
+const replay=${JSON.stringify(replaySources)};
 module.exports=function(s){
+ s=replay[this.resourcePath.replaceAll("\\\\","/")]??s;
  return ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText;};`);
 writeFileSync(join(out, "adapters.mjs"), `
 import React,{createContext,useContext,lazy,Suspense} from "react";
@@ -48,16 +63,26 @@ import React from "react";
 import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {ConversationReader} from ${modulePath("features/conversations/conversation-reader.tsx")};
+import {ShareReadonlyReader} from ${modulePath("features/sharing/share-readonly-reader.tsx")};
 import {InteractionDialogProvider} from ${modulePath("components/interaction-dialog-provider.tsx")};
 import {activateProtectedOfflineData} from ${modulePath("lib/offline-db.ts")};
 import {authorizeOfflineAccess} from ${modulePath("lib/offline-access.ts")};
 import {remoteReaderDataSource} from ${modulePath("lib/reader-data-source.ts")};
+import {captureScrollAnchor} from ${modulePath("features/conversations/reader-navigation.ts")};
+window.fragmentAnchor=()=>captureScrollAnchor(document.querySelector("[data-reader-scroll-root]"),window.fixtureShare?96:120);
 const id="synthetic", retention=window.fixtureKind==="retention", dense=window.fixtureKind!=="short";
 const count=retention?(window.fixtureCount??80):36;
 const messages=Array.from({length:count},(_,i)=>{
  const parts=retention?(i%2?["Synthetic capacity response "+i+".","Bounded paragraph for tier "+count+"."]:["Synthetic capacity prompt "+i+" seed 20260814."])
    :dense&&i===1?Array.from({length:72},(_,n)=>"Formula "+n+": $x_{"+n+"}^2+y^2=z^2$.\\n\\n$$\\\\sum_{k=1}^{n} k^2=\\\\frac{n(n+1)(2n+1)}{6}$$")
    :[i%2?"Short formula "+i+": $\\\\alpha_i+\\\\beta^2=\\\\gamma$.":"Synthetic prompt "+i];
+ if(window.fixtureKind==="fragment"&&i===1) parts.splice(0,parts.length,...Array.from({length:180},(_,n)=>{
+   if(n===0)return '<a id="b-st39"></a>[ST39](#st39) · [Missing](#not-present) · [Encoded](#%E4%B8%AD%E6%96%87%E6%A0%87%E9%A2%98) · Note[^note]\\n\\n[^note]: Synthetic footnote.';
+   if(n===70)return '<a id="st39"></a>\\n\\n### ST39 target\\n\\n[ST40](#st40)';
+   if(n===75)return '<a id="st40"></a>\\n\\n### ST40 target';
+   if(n===80)return '### 中文标题';
+   return ("Synthetic paragraph "+n+". ").repeat(8);
+ }));
  const text=parts.join("\\n\\n");
  return {id:"m"+i,conversation_id:id,role:i%2?"assistant":"user",order_key:String(i+1).padStart(6,"0"),ordinal:i+1,turn_index:Math.floor(i/2),
    block_count:parts.length,char_count:text.length,is_heavy:false,
@@ -77,6 +102,7 @@ window.syntheticTurn=turn;
 const index={conversation_id:id,items:messages.map(m=>({message_id:m.id,role:m.role,role_number:Math.floor((m.ordinal+1)/2),ordinal:m.ordinal,
   order_key:m.order_key,preview:"Synthetic message "+m.ordinal,turn_index:m.turn_index})),message_count:count,turn_count:count/2,limit:count,offset:0,total:count,has_previous:false,has_more:false};
 const toc={conversation_id:id,items:[],limit:100,offset:0,total:0,has_more:false};
+window.sharedFixture={conversation,index,toc};
 const source={mode:window.fixtureOffline?"offline":"remote",capabilities:{canonicalManagement:Boolean(window.fixtureCanonical),attachments:"read-only",share:false,export:false},
  getConversation:async()=>conversation,getReaderTurn:async(_,anchor)=>window.fixtureRemoteRequests
    ?remoteReaderDataSource.getReaderTurn(id,anchor):turn(anchor),
@@ -94,7 +120,7 @@ window.__chatReaderPerfProbe={};
 await activateProtectedOfflineData("11111111-1111-4111-8111-111111111111",{openDatabase:false});
 authorizeOfflineAccess("11111111-1111-4111-8111-111111111111",Infinity,()=>true);
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
- <InteractionDialogProvider><ConversationReader conversationId={id} dataSource={source}/></InteractionDialogProvider>
+ <InteractionDialogProvider>{window.fixtureShare?<ShareReadonlyReader token="synthetic-share"/>:<ConversationReader conversationId={id} dataSource={source}/>}</InteractionDialogProvider>
 </QueryClientProvider>);
 `);
 const webpack = require("next/dist/compiled/webpack/webpack").webpack;
@@ -126,10 +152,11 @@ const touchOnly=process.env.READER_TOUCH_ONLY==="1";
 const requestOnly=process.env.READER_REQUEST_ONLY==="1";
 const retentionOnly=process.env.READER_RETENTION_ONLY==="1";
 const coordinateOnly=process.env.READER_CAPACITY_COORDINATE_ONLY==="1";
+const fragmentOnly=process.env.READER_FRAGMENT_ONLY==="1";
 let current;
 try {
   for(const width of [1440,800,375]) for(const locale of ["en-US","zh-CN"]) for(const theme of ["light","dark"]) {
-    if(requestOnly||retentionOnly||coordinateOnly) continue;
+    if(requestOnly||retentionOnly||coordinateOnly||fragmentOnly) continue;
     if(touchOnly&&(width===1440||locale!=="en-US"||theme!=="light")) continue;
     const page=await browser.newPage({viewport:{width,height:900},hasTouch:true});
     current=page;
@@ -443,7 +470,7 @@ try {
     }
     await page.close();
   }
-  if(!touchOnly&&!retentionOnly&&!coordinateOnly) for(const width of [375,800,1440]) {
+  if(!touchOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly) for(const width of [375,800,1440]) {
     const page=await browser.newPage({viewport:{width,height:900}});
     current=page;
     page.on("pageerror",error=>errors.push(error.stack??error.message));
@@ -495,7 +522,7 @@ try {
     results.push({requestLifetime:true,width,initialTimeoutRetry:true,edgeTimeoutRetry:true,retainedBody:true});
     await page.close();
   }
-  if(!touchOnly&&!requestOnly&&!coordinateOnly) for(const [width,count,offline,protect] of [
+  if(!touchOnly&&!requestOnly&&!coordinateOnly&&!fragmentOnly) for(const [width,count,offline,protect] of [
     [375,80,false,false],[800,80,false,false],[1440,80,false,false],
     [800,80,true,false],[1440,160,false,false],[1440,80,false,true],
   ]) {
@@ -587,7 +614,7 @@ try {
   // execute the actual collector against the mounted Reader. A quiet pause
   // makes reclamation deterministic; neither that pause nor the negative
   // injections exist in reader-capacity.spec.ts's original release workload.
-  if(!touchOnly&&!requestOnly&&!retentionOnly) {
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!fragmentOnly) {
     const ts=require("typescript"),capacity=readFileSync(join(web,"e2e/reader-capacity.spec.ts"),"utf8");
     const ast=ts.createSourceFile("reader-capacity.spec.ts",capacity,ts.ScriptTarget.ES2022,true);
     const fn=ast.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==="runWheelTelemetry");
@@ -686,7 +713,7 @@ try {
   // A native compositor scroll can precede its passive wheel notification.
   // Delay only that notification in this fault control; never prevent the
   // browser default, change release wheel inputs, or fabricate scroll motion.
-  if(!touchOnly&&!requestOnly&&!retentionOnly) for(const delay of [0,180]) {
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!fragmentOnly) for(const delay of [0,180]) {
     const page=await browser.newPage({viewport:{width:1280,height:720}});
     current=page;page.on("pageerror",error=>errors.push(error.stack??error.message));
     let holdEdge=false, releaseEdge;
@@ -767,7 +794,7 @@ try {
       "An edge restoration must not undo native motion before passive wheel intent arrives.");
     await page.close();
   }
-  if(!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly) for(const [width,locale,theme] of [
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly) for(const [width,locale,theme] of [
     [375,"en-US","light"],[800,"zh-CN","light"],[1440,"en-US","dark"],
   ]) {
     const page=await browser.newPage({viewport:{width,height:900},hasTouch:true});
@@ -817,11 +844,14 @@ try {
     results.push({contextTaskNavigation:true,width,locale,theme,reopened:true,coldFocusedLink:true,targetScoped:true,readOnlyExcluded:true,scrollRetained:true});
     await page.close();
   }
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly)
+    await fragmentReturnCases({browser,expect,results,errors,out,bundle,styles:styles.css,html,katexRoot,
+      setCurrent:page=>{current=page;}});
   assert.deepEqual(errors,[]);
-  writeFileSync(join(out,"result.json"),JSON.stringify({status:"passed",results,errors},null,2));
+  writeFileSync(join(out,"result.json"),JSON.stringify({status:"passed",replayRevision,browser:browser.version(),results,errors},null,2));
   console.log(JSON.stringify({status:"passed",cases:results.length,out}));
 } catch(error) {
   if(current&&!current.isClosed()) {await current.screenshot({path:join(out,"failure.png")});writeFileSync(join(out,"failure.txt"),await current.locator("body").innerText());writeFileSync(join(out,"failure-state.json"),JSON.stringify(await current.evaluate(()=>({root:document.querySelector("[data-reader-scroll-root]")?.dataset,returnOrigin:window.returnOrigin,returnTrace:window.returnTrace,retentionTrace:window.retentionTrace})),null,2));}
-  writeFileSync(join(out,"result.json"),JSON.stringify({status:"failed",error:String(error),results,errors},null,2));
+  writeFileSync(join(out,"result.json"),JSON.stringify({status:"failed",replayRevision,browser:browser.version(),error:String(error),results,errors},null,2));
   throw error;
 } finally {await browser.close();}

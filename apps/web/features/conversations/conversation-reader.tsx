@@ -90,6 +90,7 @@ import {
 } from "../search/search-reading-queue";
 import { buildReaderTurnGroups } from "./reader-turn-folding";
 import { useReturnReadingCue } from "./use-return-reading-cue";
+import { MARKDOWN_FRAGMENT_NAVIGATION_EVENT, type MarkdownFragmentNavigationDetail } from "./markdown-fragment";
 
 const ACTIVE_READING_OFFSET = 120;
 const APP_TITLE = "chat-reader";
@@ -476,6 +477,7 @@ export function ConversationReader({
   const lastNavigationTargetRef = useRef<NavigateTarget | null>(null);
   const tocReturnPointRef = useRef<ScrollAnchorSnapshot | null>(null);
   const tocReturnIdentityRef = useRef({ conversationId, dataSource, accessGeneration: authenticationGeneration() });
+  const pendingFragmentReturnRef = useRef(new Map<number, { anchor: ScrollAnchorSnapshot | null; navigationToken: number }>());
   const [tocReturnPoint, setTocReturnPoint] = useState<ScrollAnchorSnapshot | null>(null);
   const [tocReturnError, setTocReturnError] = useState<string | null>(null);
   const [returnCueStartedAt, setReturnCueStartedAt] = useState(0);
@@ -483,6 +485,53 @@ export function ConversationReader({
   const [tocReturnPending, setTocReturnPending] = useState(false);
   const returnBusy = tocReturnPending || navigationStatus === "loading";
   const returnCue = useReturnReadingCue(returnCueStartedAt, Boolean(tocReturnPoint), returnBusy);
+  useEffect(() => {
+    const pendingReturns = pendingFragmentReturnRef.current;
+    const onFragmentNavigation = (event: Event) => {
+      const root = scrollContainerRef.current;
+      if (!root || event.target !== root) return;
+      const detail = (event as CustomEvent<MarkdownFragmentNavigationDetail>).detail;
+      if (!detail || !Number.isSafeInteger(detail.navigationId) || !ownsReaderReadRecovery(recentOwner)) return;
+      if (detail.phase === "start") {
+        cancelPreferenceTransitionRef.current();
+        focusTransitionRef.current += 1;
+        focusAnchorRef.current = null;
+        restoreAttemptedRef.current = true;
+        readingRestoreTokenRef.current += 1;
+        restoreInProgressRef.current = false;
+        scrollIntentSequenceRef.current += 1;
+        userScrollIntentRef.current = false;
+        const token = ++navigationTokenRef.current;
+        detail.isCurrent = () => navigationTokenRef.current === token && ownsReaderReadRecovery(recentOwner);
+        navigationInProgressRef.current = true;
+        const anchor = tocReturnPointRef.current ?? captureScrollAnchor(root, ACTIVE_READING_OFFSET);
+        pendingReturns.clear();
+        pendingReturns.set(detail.navigationId, { anchor, navigationToken: token });
+        return;
+      }
+      const pending = pendingReturns.get(detail.navigationId);
+      pendingReturns.delete(detail.navigationId);
+      if (!pending || pending.navigationToken !== navigationTokenRef.current) return;
+      navigationInProgressRef.current = false;
+      setNavigationStatus("idle");
+      setNavigationFailureReason(null);
+      if (detail.phase !== "complete") return;
+      const anchor = tocReturnPointRef.current ?? pending.anchor;
+      if (!anchor) return;
+      if (!tocReturnPointRef.current) {
+        tocReturnPointRef.current = anchor;
+        tocReturnIdentityRef.current = { conversationId, dataSource, accessGeneration: authenticationGeneration() };
+        setTocReturnPoint(anchor);
+      }
+      setTocReturnError(null);
+      setReturnCueStartedAt(Date.now());
+    };
+    document.addEventListener(MARKDOWN_FRAGMENT_NAVIGATION_EVENT, onFragmentNavigation);
+    return () => {
+      document.removeEventListener(MARKDOWN_FRAGMENT_NAVIGATION_EVENT, onFragmentNavigation);
+      pendingReturns.clear();
+    };
+  }, [conversationId, dataSource, recentOwner]);
   const previousTurnAnchorRef = useRef<string | null>(null);
   const nextTurnAnchorRef = useRef<string | null>(null);
   const focusAnchorRef = useRef<ReturnType<typeof captureScrollAnchor>>(null);
