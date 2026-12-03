@@ -168,11 +168,18 @@ def match_builtin(analysis: AnalysisResult, documents: list[SourceDocument]) -> 
 def normalize_builtin(key: str, documents: list[SourceDocument]):
     if key == "builtin:context-package-v1":
         from app.services.import_pipeline.canjson_parser import CanJsonParseError, parse_canjson_v2
+
         try:
-            return [parse_canjson_v2(documents[0].content, context_manifest=documents[0].context_manifest).conversation]
-          except CanJsonParseError as exc:
-            raise AdaptiveImportError("CONTEXT_PACKAGE_INVALID",
-                "Context 正文与清单不一致或包含无效引用；请重新导出后替换文件。", layer="archive") from exc
+            parsed = parse_canjson_v2(
+                documents[0].content, context_manifest=documents[0].context_manifest
+            )
+            return [parsed.conversation]
+        except CanJsonParseError as exc:
+            raise AdaptiveImportError(
+                "CONTEXT_PACKAGE_INVALID",
+                "Context 正文与清单不一致或包含无效引用；请重新导出后替换文件。",
+                layer="archive",
+            ) from exc
     if key in PRESETS:
         from app.services.adaptive_import.normalization import normalize_group
         return normalize_group(documents, mapping_for(key, analyze_documents(documents), documents), _builtin(key).name)
