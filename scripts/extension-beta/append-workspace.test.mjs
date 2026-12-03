@@ -20,10 +20,11 @@ class ApiRequestError extends Error{constructor(status=409,code=status===409?"AP
   this.details=code==="APPEND_REVIEW_CHANGED"?{review:{...review,receipt:"b".repeat(64)}}:undefined;
 }}
 function setup({count=1001,ranges=true,excerpt=true,submitted,conflict=false,zh=false,
-  failure=null,phase="",statusError=false,rejection,reviewData={},workspace=false,concealed=false}={}){
+  failure=null,phase="",statusError=false,rejection,reviewData={},workspace=false,concealed=false,dialog=false}={}){
   let cursor=0;const hooks=[],posts=[],cache=[],effects=[],focus=[],queries=[];
   const hook=(init)=>{const i=cursor++;if(!(i in hooks))hooks[i]=init();return hooks[i];};
   const react={...React,
+    useContext:()=>dialog?{done:noop,staged:noop,choose:noop}:null,
     useState:init=>{const state=hook(()=>({value:typeof init==="function"?init():init}));return[state.value,value=>{state.value=typeof value==="function"?value(state.value):value;}]},
     useRef:value=>hook(()=>({current:value})),useEffect:(fn,deps)=>{
       const last=hook(()=>({deps:null}));
@@ -94,6 +95,33 @@ test("new excerpt 251/1001 defaults to ALL, old unknown server never truncates t
     assert.match(setup({count,excerpt:false}).html(),new RegExp(`${count} messages · 0 selected`));
   }
   assert.match(setup({count:250,ranges:false}).html(),/250 messages · 250 selected/);
+});
+
+test("fixed-subject dialog selects all and one Append click reviews then confirms unambiguous content",async()=>{
+  const r=setup({dialog:true,excerpt:false});
+  assert.match(r.html(),/1001 messages · 1001 selected/);
+  assert.doesNotMatch(r.html(),/Find destination|Change conversation/);
+  r.buttons(r.render(),"Append 1001 messages")[0].props.onClick();await setImmediate();
+  assert.deepEqual(r.posts.map(p=>p.op),["review","confirm"]);
+  assert.equal(r.posts[1].body.target,"synthetic-target");
+  assert.deepEqual(r.posts[1].checks,{allow_share:false,allow_partial:false,allow_changed:false});
+});
+
+test("dialog missing assets, changed source or live sharing requires a local decision",async()=>{
+  for(const reviewData of [{partial:true,missing:2},{changed:1},{live_share:true}]){
+    const r=setup({dialog:true,reviewData});
+    r.buttons(r.render(),"Append 1001 messages")[0].props.onClick();await setImmediate();
+    assert.deepEqual(r.posts.map(p=>p.op),["review"]);
+    assert.equal(r.buttons(r.render(),"Append 1001 messages")[0].props.disabled,true);
+  }
+});
+
+test("dialog auto-confirm conflict never automatically approves a different tail",async()=>{
+  const r=setup({dialog:true,conflict:true});
+  r.buttons(r.render(),"Append 1001 messages")[0].props.onClick();await setImmediate();
+  assert.equal(r.posts.filter(p=>p.op==="confirm").length,1);
+  assert.match(r.html(),/The end or sharing changed/);
+  assert.match(r.html(),/1001 messages · 1001 selected/);
 });
 
 test("whole-source selection survives page switches and exclusions; one compact review/confirm",async()=>{

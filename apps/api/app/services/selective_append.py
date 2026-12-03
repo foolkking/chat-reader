@@ -57,6 +57,11 @@ def authorize(db, record, *, lock=False):
         raise HTTPException(404)
     if not get_feature_policy(db).allow_user_import:
         raise HTTPException(403, "Import is disabled.")
+    if source := mode.get("source"):
+        if not db.scalar(select(Conversation.id).where(
+                Conversation.id == uuid.UUID(source), Conversation.owner_user_id == record.owner_user_id,
+                Conversation.deleted_at.is_(None), Conversation.status == "active")):
+            raise HTTPException(404)
     if device := mode.get("device"):
         from app.services.extension_access import alive, principal_for
         q = select(ExtensionDevice).where(ExtensionDevice.id == uuid.UUID(device))

@@ -995,6 +995,9 @@ export type AppendChoice = {index:number;role:string;text:string;assets:number;t
 export type AppendInput = {target:string;edition:string;volume:number}&AppendSelection;
 export type AppendReview = {title:string;tail:{role:string;text:string|null}|null;live_share:boolean;receipt:string;add:number;skip:number;changed:number;missing:number;partial:boolean};
 export const appendImportApi = {
+  fromConversation:(cid:string,source:string,artifact:string,key:string,signal:AbortSignal)=>
+    fetchJson<{id:string}>(`/api/conversations/${encodeURIComponent(cid)}/append-imports/from-conversation`,{
+      ...jsonRequest("POST",{source,artifact}),headers:{"Content-Type":"application/json","Idempotency-Key":key},signal}),
   stage:(cid:string,files:File[],key:string,signal:AbortSignal) => {
     const data = new FormData(); for (const file of files) data.append("files",file);
     return fetchJson<{id:string}>(`/api/conversations/${encodeURIComponent(cid)}/append-imports`,{method:"POST",body:data,headers:{"Idempotency-Key":key},signal});

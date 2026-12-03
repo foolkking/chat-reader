@@ -3,6 +3,7 @@ import { releaseExportScope } from "../../lib/export-usage";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, BookmarkPlus, BookOpen, ChevronDown, ChevronUp, Download, FileInput, FileOutput, Focus, GitCompareArrows, ListTree, Merge, MessageSquareText, MoreHorizontal, Paperclip, Pencil, RefreshCw, Scissors, Search, Share2, X } from "lucide-react";
@@ -94,6 +95,7 @@ import { MARKDOWN_FRAGMENT_NAVIGATION_EVENT, type MarkdownFragmentNavigationDeta
 
 const ACTIVE_READING_OFFSET = 120;
 const APP_TITLE = "chat-reader";
+const AppendImportDialog=dynamic(()=>import("../import/append-import-dialog").then(m=>m.AppendImportDialog));
 
 // Source-to-reader navigation should preserve the relationship between the
 // two panes. Centering the located block gives the user enough surrounding
@@ -261,6 +263,9 @@ export function ConversationReader({
     ? searchAnnotationTarget.annotationId
     : requestedAnnotationId;
   const [tocRefreshOpen, setTocRefreshOpen] = useState(false);
+  const [appendDialogTarget,setAppendDialogTarget]=useState<string|null>(null);
+  const [appendDialogOpen,setAppendDialogOpen]=useState(false);
+  const closeAppendDialog=useCallback(()=>setAppendDialogOpen(false),[]);
   const [tocRefreshTask, setTocRefreshTask] = useState<{ task: BackgroundTaskRead; input: TocRefreshInput } | null>(null);
   const filesPreferenceReadyRef = useRef(false);
   const recentOwner = useMemo(() => ({ conversationId, dataSource, epoch: authenticationGeneration(), active: true, attempted: false }), [conversationId, dataSource]);
@@ -3402,8 +3407,8 @@ export function ConversationReader({
       onSelect: () => { void openUtilityPanel("export"); },
     } as ReaderHeaderAction] : []),
     ...(dataSource.mode === "remote" && canManageCanonical && conversationQuery.data?.status === "active" ? [{
-      id:"append-import",label:resolvedLocale === "zh-CN" ? "追加导入内容" : "Append imported messages",icon:FileInput,
-      onSelect:()=>router.push(`/conversations/${conversationId}/append`),
+      id:"append-import",label:resolvedLocale === "zh-CN" ? "追加内容" : "Append content",icon:FileInput,
+      onSelect:()=>{setAppendDialogTarget(conversationId);setAppendDialogOpen(true);},
     } as ReaderHeaderAction] : []),
     ...(canBrowseAttachments ? [{
       id: "conversation-files",
@@ -3999,6 +4004,9 @@ export function ConversationReader({
           await queryClient.invalidateQueries({ queryKey: ["conversations"] });
         }}
       /> : null}
+      {canManageCanonical&&dataSource.mode==="remote"&&appendDialogTarget===conversationId ? <AppendImportDialog key={conversationId}
+        open={appendDialogOpen} target={conversationId} title={conversation.display_title||conversation.title}
+        onClose={closeAppendDialog}/> : null}
       {canManageCanonical ? <MessageInsertDialog
         key={messageInsertTarget?.id ?? "closed"}
         open={Boolean(messageInsertTarget)}

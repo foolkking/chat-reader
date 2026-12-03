@@ -119,7 +119,11 @@ def write_choices(record, group, draft, ordinal, group_ordinal):
                     header = package_header(z)
     if (record.analysis_summary or {}).get("append_only", {}).get("device") and not header:
         invalid()
-    source = digest(["chatgpt", header["source_id"]]) if header else digest(["file", originals, group_ordinal])
+    internal = (record.analysis_summary or {}).get("append_only", {}).get("source")
+    if internal and (not draft.context_restore or draft.external_source_id != internal):
+        invalid()
+    source = (digest(["reader", str(record.owner_user_id), internal]) if internal else
+              digest(["chatgpt", header["source_id"]]) if header else digest(["file", originals, group_ordinal]))
     question = None
 
     def flush():
@@ -141,7 +145,7 @@ def write_choices(record, group, draft, ordinal, group_ordinal):
             signature = ref["source_metadata"]["item_digest"]
             full_fingerprint = ref["source_metadata"].get("fingerprint")
         else:
-            native, full_fingerprint = None, None
+            native, full_fingerprint = msg.source_message_id if internal else None, None
             # Original bytes and member path bind file identity. Normalize uploader-generated
             # attachment IDs so a second upload of the same actual file remains recognizable.
             text = msg.display_text
@@ -149,7 +153,12 @@ def write_choices(record, group, draft, ordinal, group_ordinal):
                 a = units.assets[aid]
                 text = text.replace("cr-asset://" + aid, "archive-member:" + str(
                     a.get("metadata", {}).get("archive_path") or a.get("original_filename") or aid))
-            signature = digest([msg.role, text])
+            signature = digest([msg.role, text, sorted(
+                [str(a), (units.assets[a].get("object") or {}).get("sha256"),
+                 (units.assets[a].get("object") or {}).get("byte_size"),
+                 bool(units.assets[a].get("metadata", {}).get("archive_artifact_id"))]
+                for a in {str(link["attachment_id"]) for link in links}
+            )]) if internal else digest([msg.role, text])
         item = digest(["id", native] if native else ["index", index])
         # A partial list must not imply that the previous selected question is the actual
         # parent of an answer. For excerpts the host supplies no invented parent edges.

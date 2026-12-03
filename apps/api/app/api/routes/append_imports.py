@@ -102,6 +102,75 @@ def metadata(r):
                         for b in (r.draft_summary or {}).get("append_choices", [])]}
 
 
+class ExistingSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: UUID
+    artifact: UUID
+
+
+@router.post("/api/conversations/{cid}/append-imports/from-conversation", status_code=201)
+def stage_conversation(cid: UUID, body: ExistingSource, request: Request,
+                       key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
+    """Stage an owned immutable export through the SAME append pipeline.
+
+    Export generation runs in the existing worker; neither browser memory nor
+    the request thread builds a conversation/attachment bundle. The artifact
+    row lock fences retention until the durable staged copy is committed.
+    """
+    from pathlib import Path
+    from starlette.datastructures import UploadFile
+    from app.core.config import get_settings
+    from app.api.routes.adaptive_imports import stage_import_session
+    from app.models.background_job import BackgroundJob
+    from app.services.adaptive_import.bounded_io import file_hash
+    from app.services.adaptive_import.upload_receipts import find_upload_request, request_import
+    from app.services.export_retention import owned_export, require_available, _safe_file
+    from app.services.exporting.context_package import CONTEXT_PACKAGE_FORMAT
+    from app.services.feature_policies import get_feature_policy
+
+    scope = ownership_scope_from_request(request)
+    if not get_feature_policy(db).allow_user_import:
+        raise HTTPException(403, {"code": "IMPORT_DISABLED"})
+    if cid == body.source:
+        raise HTTPException(409, {"code": "APPEND_SELF_SOURCE"})
+    mode = {"target": str(cid), "source": str(body.source), "export": str(body.artifact)}
+    previous = find_upload_request(db, scope, key)
+    if previous:
+        record = request_import(db, scope, previous)
+        if (record.analysis_summary or {}).get("append_only") != mode:
+            raise HTTPException(409, {"code": "IMPORT_UPLOAD_REQUEST_CONFLICT"})
+        service.authorize(db, record)
+        return {"id": str(record.id)}
+    for identity in (cid, body.source):
+        if not db.scalar(select(Conversation.id).where(
+                Conversation.id == identity, Conversation.owner_user_id == owner(request),
+                Conversation.deleted_at.is_(None), Conversation.status == "active")):
+            raise HTTPException(404)
+    artifact = owned_export(db, body.artifact, scope, lock=True)
+    require_available(artifact)
+    job = db.get(BackgroundJob, artifact.job_id)
+    if job is None or job.owner_user_id != scope.owner_user_id:
+        raise HTTPException(404)
+    payload = job.payload or {}
+    if (artifact.conversation_id != body.source or artifact.format != CONTEXT_PACKAGE_FORMAT
+            or payload.get("conversation_id") != str(body.source)
+            or payload.get("context_scope") != "full_conversation"
+            or payload.get("context_attachment_policy") != "include"):
+        raise HTTPException(409, {"code": "APPEND_SOURCE_CHANGED"})
+    try:
+        path = _safe_file(db, artifact, Path(get_settings().export_storage_dir).resolve())
+        if file_hash(path) != artifact.sha256:
+            raise ValueError("changed")
+        with path.open("rb") as handle:
+            result = stage_import_session(
+                [UploadFile(handle, filename=artifact.filename, size=artifact.byte_size)],
+                None, None, key, db, scope, append_only=mode,
+            )
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, {"code": "APPEND_SOURCE_CHANGED"}) from exc
+    return {"id": result["import_id"]}
+
+
 @router.get("/api/append-imports/{iid}")
 def status(iid: UUID, request: Request, response: Response, db: Session = DB):
     response.headers["Cache-Control"] = "private, no-store"
@@ -191,7 +260,7 @@ def reviewed(db, r, body, *, lock=False):
         raise HTTPException(409, {"code": "APPEND_NOT_READY"})
     failure = public_failure(r)
     if failure and failure["code"] in {
-        "READER_PACKAGE_INVALID", "SOURCE_CHANGED", "SOURCE_PATH_INVALID", "ZIP_SOURCE_CHANGED",
+        "READER_PACKAGE_INVALID", "CONTEXT_PACKAGE_INVALID", "SOURCE_CHANGED", "SOURCE_PATH_INVALID", "ZIP_SOURCE_CHANGED",
         "ZIP_CRC_INVALID", "ZIP_INVALID", "ZIP_MANIFEST_INVALID",
     }:
         # An intact choice spool is not proof that its durable draft/ZIP is
