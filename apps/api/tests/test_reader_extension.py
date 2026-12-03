@@ -51,6 +51,19 @@ def package(rows, *, partial=False, corrupt=False, file=b"example,2\n"):
 ROWS=[("user","A synthetic example"),("assistant","```md\n## User\n```\n\n[report](assets/report.csv)"),
       ("assistant","公式 $x^2$")]
 
+@pytest.mark.parametrize("email", ["reader@example.test", None])
+def test_grant_exposes_email_separately_from_legacy_display_name(email):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.services.extension_access import rotate_grant
+
+    grant = SimpleNamespace(id="synthetic-device")
+    user = SimpleNamespace(id="synthetic-user", display_name="Display name", normalized_email=email)
+    result = rotate_grant(grant, user, datetime.now(timezone.utc))
+    assert result["account"] == "Display name"  # Existing clients retain their contract.
+    assert result["email"] == email
+    assert result["user_id"] == user.id
+
 
 def test_pinned_exporter_golden_fixture_is_read_without_heading_inference():
     fixture=Path(__file__).parent/"fixtures"/"reader_extension_profile_v1.zip"

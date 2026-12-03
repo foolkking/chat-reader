@@ -147,7 +147,8 @@ def rotate_grant(grant, user, now):
     grant.access_hash, grant.refresh_hash = digest(access), digest(refresh)
     grant.access_until = now + timedelta(minutes=10)
     result = dict(access_token=access, refresh_token=refresh, expires_in=600, device_id=grant.id,
-                  user_id=user.id, account=user.display_name or user.normalized_email or "Reader", scopes=SCOPES)
+                  user_id=user.id, account=user.display_name or user.normalized_email or "Reader",
+                  email=user.normalized_email or None, scopes=SCOPES)
     return result
 
 
