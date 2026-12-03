@@ -43,6 +43,24 @@ function nodes(root) {
   return [root, ...nodes(root.props?.children)];
 }
 function named(root, name) { return nodes(root).filter(node => node.type === name); }
+test("an explicit PDF open warms only the public renderer; no hint or non-PDF open does not preload it", async () => {
+  let imports = 0, opened;
+  const provider = compile(fn("AttachmentViewerProvider").getText(source), {
+    useState: () => [null, value => { opened = value; }], useRef: () => ({ current: 0 }),
+    useCallback: f => f, useMemo: f => f(),
+    AttachmentViewerContext: { Provider: "context" }, AttachmentViewerOpenContext: { Provider: "open-context" },
+    AttachmentViewerShell: () => null,
+    loadPdfJs: () => { imports++; return Promise.reject(Error("synthetic cold import failure")); },
+  }, "AttachmentViewerProvider");
+  const root = provider({ children: null });
+  const context = nodes(root).find(n => n.type === "context").props.value;
+  assert.equal(imports, 0, "Mounting the provider does not preload.");
+  for (const initialKind of [undefined, "image", "presentation"]) context.open({ items: [], activeItemKey: "synthetic", initialKind });
+  assert.equal(imports, 0);
+  context.open({ items: [], activeItemKey: "synthetic-pdf", initialKind: "pdf" });
+  assert.equal(imports, 1); assert.equal(opened.activeItemKey, "synthetic-pdf");
+  await flush(); // A failed warm-up is caught, not an unhandled rejection or a broken open.
+});
 const attachment = { id: "synthetic-preview", display_name: "synthetic.pdf", content_url: "/api/synthetic-preview", download_url: "/api/synthetic-download", asset_object: { byte_size: 100 }, resolution_status: "resolved" };
 
 // Actual component/handler AST, with explicit hook/effect, DOM, PDF transport,

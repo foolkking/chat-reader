@@ -87,6 +87,10 @@ export function AttachmentViewerProvider({ children }: { children: ReactNode }) 
   const [session, setSession] = useState<AttachmentViewerSessionState | null>(null);
   const viewerSessionId = useRef(0);
   const open = useCallback((next: AttachmentViewerSession) => {
+    // Overlap the public renderer import with the scoped metadata request after
+    // an explicit open. This hint never fetches an attachment or starts a PDF
+    // worker; PdfViewer still owns authorization, errors, retries and disposal.
+    if (next.initialKind === "pdf") void loadPdfJs().catch(() => undefined);
     viewerSessionId.current += 1;
     setSession({
       ...next,

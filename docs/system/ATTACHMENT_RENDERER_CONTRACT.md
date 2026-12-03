@@ -1,5 +1,11 @@
 # Attachment Renderer Contract
 
+## Online preview startup (local candidate, December 3, 2026)
+
+Opening a known PDF starts loading the public PDF.js module while the Viewer reads its scoped metadata. Only the final attachment capability and content URL permit reading the PDF. Opening a different format or mounting the provider does not warm PDF.js. HTTP content remains on 64 KiB demand ranges.
+
+The text preview for PPTX/ODP validates the archive-wide directory budgets first, then inflates the slide XML and presentation relationships or the ODP `content.xml`. Media payloads are outside this preview, including their decode integrity. Downloads still return the original. Legacy `.ppt` is outside the existing format support.
+
 ## Image presentation — 2026-11-07 source candidate
 
 The [image sizing/stability contract](IMAGE_READING_STABILITY_CONTRACT.md)
