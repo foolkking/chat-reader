@@ -8,6 +8,8 @@ import { MarkdownTablePreview } from "../conversations/markdown-renderer";
 import { collectMarkdownTableReferenceContext } from "./markdown-table-reference-preview";
 import { needsMarkdownTableSourceAnalysis, type MarkdownTableSourceAnalysis } from "./markdown-table-source-analysis";
 import { MarkdownTableSourceProbe } from "./markdown-table-source-probe";
+import { applyDelimitedTableImport, buildImportedTable, decodeImportedCell, detectDelimitedImport, encodeImportedCell, type Delimiter } from "./delimited-table-import";
+import { DelimitedImportProbe } from "./delimited-import-probe";
 import {
   inspectMarkdownTable,
   changeMarkdownTableStructure,
@@ -56,6 +58,7 @@ type StructureTarget = { axis: "row" | "column"; index: number; trigger: HTMLBut
 type StructureUndo = { draft: TableDraft; page: number; byteLength: number };
 const STRUCTURE_HISTORY_BYTES = 2 * 1024 * 1024;
 const STRUCTURE_HISTORY_ENTRIES = 8;
+export type TableToolAction = MarkdownTableAction | { type: "import-delimited"; markdown: string };
 
 export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, onApply, restoreFocus }: {
   zh: boolean;
@@ -64,7 +67,7 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
   stale: boolean;
   onRefresh: () => void;
   onClose: () => void;
-  onApply: (action: MarkdownTableAction, context?: MarkdownTableSourceContext) => void;
+  onApply: (action: TableToolAction, context?: MarkdownTableSourceContext) => void;
   restoreFocus: () => HTMLElement | null;
 }) {
   const needsAnalysis = needsMarkdownTableSourceAnalysis(source);
@@ -76,8 +79,24 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
   const sourceContext = useMemo(() => ({
     ...range.context, source, rendered: analysis?.source === source ? analysis : undefined,
   }), [analysis, range.context, source]);
-  const original = useMemo(() => checkingSource ? null : inspectMarkdownTable(source, range.from, range.to, sourceContext),
+  const existing = useMemo(() => checkingSource ? null : inspectMarkdownTable(source, range.from, range.to, sourceContext),
     [checkingSource, range.from, range.to, source, sourceContext]);
+  const [importText, setImportText] = useState(() => source.slice(range.from, range.to));
+  const [delimiter, setDelimiter] = useState<Delimiter | "auto">("auto");
+  const [firstRowHeader, setFirstRowHeader] = useState(true);
+  const [importStarted, setImportStarted] = useState(range.from !== range.to);
+  const canImport = useMemo(() => !checkingSource && !existing && Boolean(applyDelimitedTableImport(
+    source, range.from, range.to, "| A | B |\n| --- | --- |\n|  |  |",
+  )), [checkingSource, existing, range.from, range.to, source]);
+  const deferredImportText = useDeferredValue(importText);
+  const imported = useMemo(() => !canImport || !importStarted ? null
+    : buildImportedTable(detectDelimitedImport(deferredImportText, delimiter), firstRowHeader),
+  [canImport, deferredImportText, delimiter, firstRowHeader, importStarted]);
+  const importMode = !existing && imported?.ok === true;
+  const original = existing ?? (importMode ? imported.model : null);
+  const targetSafe = !importMode || Boolean(applyDelimitedTableImport(source, range.from, range.to, imported.markdown));
+  const [importProof, setImportProof] = useState<{ markdown: string; valid: boolean } | null>(null);
+  const acceptImportProof = useCallback((markdown: string, valid: boolean) => setImportProof({ markdown, valid }), []);
   const referenceContext = useMemo(() => collectMarkdownTableReferenceContext(source, analysis ?? undefined), [analysis, source]);
   const initialMarkdown = useMemo(() => original ? serialize(original) : "", [original]);
   const [draft, setDraft] = useState<TableDraft | null>(original);
@@ -103,6 +122,9 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
   const [structureTarget, setStructureTarget] = useState<StructureTarget | null>(null);
   const [structureHistory, setStructureHistory] = useState<StructureUndo[]>([]);
   const [structureNotice, setStructureNotice] = useState("");
+  const importedValues = useMemo(() => importMode && draft
+    ? [draft.headers, ...draft.rows].map(row => row.map(cell => decodeImportedCell(cell.value))) : null, [draft, importMode]);
+  const importReady = !importMode || (targetSafe && importText === deferredImportText && importProof?.markdown === markdown && importProof.valid);
   useDialogFocus({ open: true, rootRef: dialogRef, onClose, restoreFocus });
   // Only the frozen opening snapshot can initialize this state. The read-only
   // context probe commits before editing becomes available; it never follows
@@ -235,7 +257,7 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
       && checkedPreview === previewMarkdown
       && verifiedPreview === null,
   );
-  const ready = Boolean(original && draft && draftValid && !rawInvalid && !stale && !previewPending
+  const ready = Boolean(original && draft && draftValid && importReady && !rawInvalid && !stale && !previewPending
     && renderedPreviewMarkdown === previewMarkdown && verifiedPreview === previewMarkdown);
   const canAddRow = Boolean(ready && draft && draft.rows.length + 3 <= MARKDOWN_TABLE_LIMITS.lines
     && draft.headers.length * (draft.rows.length + 3) <= MARKDOWN_TABLE_LIMITS.cells);
@@ -344,6 +366,11 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
   }, []);
 
   const changeCell = useCallback((row: number, column: number, value: string): boolean => {
+    if (importMode) {
+      const encoded = encodeImportedCell(value);
+      if (encoded === null) { setActionError(true); return false; }
+      value = encoded;
+    }
     const currentDraft = draftRef.current;
     if (!currentDraft || rawInvalidRef.current || sourceMarkdownNeedsParseRef.current) return false;
     // This value cannot fit the existing UTF-8 table budget even before any
@@ -373,7 +400,7 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
       setStructureNotice("");
     }
     return changed;
-  }, [replaceCanonicalRow, updateDraft]);
+  }, [importMode, replaceCanonicalRow, updateDraft]);
 
   const handleEditingChange = useCallback((row: number, column: number, editing: boolean, restoreCellFocus = false) => {
     if (restoreCellFocus) setCellFocusTarget({ row, column });
@@ -521,7 +548,7 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
       setActionError(true);
       return;
     }
-    onApply({ type: "replace", markdown: output }, sourceContext);
+    onApply({ type: importMode ? "import-delimited" : "replace", markdown: output }, sourceContext);
   }
 
   const renderCell = useCallback((row: number, column: number, content: ReactNode) => {
@@ -540,7 +567,7 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
     return <div className={`relative ${selected ? "bg-[var(--accent-soft)] ring-1 ring-inset ring-[var(--accent)]" : ""}`} data-table-structure-selected={selected ? "" : undefined}
       onFocusCapture={() => setActiveCell(current => current.row === actualRow && current.column === column ? current : { row: actualRow, column })}>
       <EditableTableCell
-      value={cell?.value ?? ""}
+      value={importMode ? decodeImportedCell(cell?.value ?? "") : cell?.value ?? ""}
       row={actualRow}
       column={column}
       disabled={rawInvalidRef.current}
@@ -554,7 +581,7 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
       onHorizontalNavigate={handleHorizontalNavigate}
     >{displayContent}</EditableTableCell>
     </div>;
-  }, [changeCell, editingCell, handleEditingChange, handleHorizontalNavigate, handleVerticalNavigate, structureTarget, zh]);
+  }, [changeCell, editingCell, handleEditingChange, handleHorizontalNavigate, handleVerticalNavigate, importMode, structureTarget, zh]);
 
   return (
     <div className="fixed inset-0 z-[240] flex items-end justify-center bg-[var(--overlay)] sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="source-editor-table-tool-title" aria-describedby={!original ? "source-editor-table-unavailable" : undefined} data-testid="source-editor-table-tool">
@@ -587,6 +614,25 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
         </header>
         <div className="min-h-0 overflow-y-auto px-4 py-3 sm:px-5" onScrollCapture={() => { if (structureTarget) closeStructureMenu(false); }}>
           {needsAnalysis ? <MarkdownTableSourceProbe source={source} onResult={acceptAnalysis} /> : null}
+          {canImport ? <div className="mb-3">
+            <label className="block text-sm font-medium text-primary">
+              {zh ? "粘贴 Excel / WPS、TSV 或 CSV" : "Paste Excel / WPS, TSV or CSV"}
+              <textarea data-testid="source-editor-table-delimited" value={importText} onChange={event => { setImportText(event.target.value); setImportStarted(true); }}
+                rows={3} spellCheck={false} className="mt-2 w-full rounded-lg border border-ui bg-surface p-2 font-mono text-sm" />
+            </label>
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs">
+              <label>{zh ? "分隔符" : "Separator"} <select aria-label={zh ? "分隔符" : "Separator"} value={delimiter} onChange={event => { setDelimiter(event.target.value as Delimiter | "auto"); setImportStarted(true); }} className="min-h-10 rounded border border-ui bg-surface px-2">
+                <option value="auto">{zh ? "自动" : "Automatic"}</option><option value={"\t"}>TSV</option><option value=",">CSV</option>
+              </select></label>
+              <label className="flex min-h-10 items-center gap-2"><input type="checkbox" checked={firstRowHeader} onChange={event => { setFirstRowHeader(event.target.checked); setImportStarted(true); }} />{zh ? "首行是表头" : "First row is header"}</label>
+              {!importStarted && importText ? <button type="button" className="min-h-10 underline" onClick={() => setImportStarted(true)}>{zh ? "预览转换" : "Preview conversion"}</button> : null}
+            </div>
+            {imported && !imported.ok ? <p role="alert" className="text-xs text-[var(--danger)]">{delimitedError(imported.error.code, zh)}
+              {imported.error.row ? ` · ${zh ? "行" : "row"} ${imported.error.row}` : ""}{imported.error.column ? ` / ${zh ? "列" : "column"} ${imported.error.column}` : ""}</p> : null}
+            {!targetSafe ? <p role="alert" className="text-xs text-[var(--danger)]">{zh ? "请选中完整的顶层文本行，或在空白行打开表格工具；原文未更改。" : "Select complete top-level lines or open the tool at a blank line. Source is unchanged."}</p> : null}
+            {importMode && importProof?.markdown === markdown && !importProof.valid ? <p role="alert" className="text-xs text-[var(--danger)]">{zh ? "不能无损表示这些单元格，原文未更改。" : "These cells cannot be represented without loss. Source is unchanged."}</p> : null}
+          </div> : null}
+          {importedValues ? <DelimitedImportProbe markdown={markdown} values={importedValues} onResult={acceptImportProof} /> : null}
           {draft ? (
             <>
               {pages > 1 ? <div ref={pagerRef} role="group" aria-label={zh ? "表格行分页" : "Table row pages"} className="mb-1 flex flex-wrap items-center justify-end gap-x-2 text-xs text-secondary">
@@ -634,6 +680,7 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
             <span className="mb-2 block text-sm font-medium text-primary">Markdown</span>
             <textarea
               value={markdown}
+              readOnly={importMode}
               rows={Math.min(6, Math.max(3, (draft?.rows.length ?? 0) + 2))}
               onChange={event => changeMarkdown(event.target.value)}
               onFocus={() => setCellFocusTarget(null)}
@@ -664,6 +711,19 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
       </section>
     </div>
   );
+}
+
+function delimitedError(code: string, zh: boolean) {
+  const messages: Record<string, [string, string]> = {
+    "invalid-quote": ["引号位置不正确，请检查原文。", "A quote is in an invalid position. Check the source."],
+    "unclosed-quote": ["引号未闭合，原文已保留。", "A quoted field is not closed. Source is retained."],
+    ragged: ["各行列数不一致，请检查原文。", "Rows have different column counts. Check the source."],
+    ambiguous: ["两种分隔符均可能成立，请选择 TSV 或 CSV。", "Both separators are plausible. Choose TSV or CSV."],
+    budget: ["内容超出表格工具上限，未截断或应用。", "The table exceeds editor limits. Nothing was truncated or applied."],
+    unrepresentable: ["此单元格含换行、控制字符或需保留的空格，暂不能无损转换。", "This cell contains line breaks, controls or significant whitespace and cannot be converted losslessly yet."],
+    "not-table": ["需要至少两行两列的规则数据；原文未更改。", "Use rectangular data with at least two rows and columns. Source is unchanged."],
+  };
+  return (messages[code] ?? messages["not-table"])[zh ? 0 : 1];
 }
 
 function TableStructureMenu({ target, zh, ready, canInsert, canDelete, onClose, onAction }: {

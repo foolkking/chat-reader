@@ -36,6 +36,7 @@ import {
 import { selectSourcePreviewAnchor, sourceAlignedPreviewScrollTop } from "./source-preview-scroll";
 import { applyMarkdownTableAction, type MarkdownTableSourceContext } from "./markdown-table-tools";
 import { TableToolDialog } from "./markdown-table-dialog";
+import { applyDelimitedTableImport } from "./delimited-table-import";
 import { draftMatchesSource, useSourceDraft } from "./use-source-draft";
 import { SourceDraftComparison } from "./source-draft-comparison";
 import { useInteractionDialog } from "../../components/interaction-dialog-provider";
@@ -1141,16 +1142,18 @@ export function EditMessageForm({
           restoreFocus={() => editorViewRef.current?.contentDOM ?? null}
             onApply={(action, context) => {
             const view = editorViewRef.current;
-            if (!view || editorRevisionRef.current !== tableTool.revision || view.state.doc.toString() !== text) {
+            if (!view || editorRevisionRef.current !== tableTool.revision || view.state.doc.toString() !== text || text !== tableTool.source) {
               setError(zh ? "编辑内容已变化，请重新打开表格工具。" : "The editor changed. Reopen the table tool before applying.");
               return;
             }
-              const result = applyMarkdownTableAction(text, tableTool.from, tableTool.to, action, context);
+              const result = action.type === "import-delimited"
+                ? applyDelimitedTableImport(tableTool.source, tableTool.from, tableTool.to, action.markdown)
+                : applyMarkdownTableAction(text, tableTool.from, tableTool.to, action, context);
             if (!result) {
               setError(zh ? "无法可靠识别表格范围，请选择完整的表格后重试。" : "The table range could not be identified reliably. Select the complete table and try again.");
               return;
             }
-            view.dispatch({ changes: { from: result.from, to: result.to, insert: result.insert }, selection: result.selection, scrollIntoView: true });
+            view.dispatch({ changes: { from: result.from, to: result.to, insert: result.insert }, selection: result.selection, scrollIntoView: true, annotations: isolateHistory.of("full") });
             setTableTool(null);
             view.focus();
           }}
