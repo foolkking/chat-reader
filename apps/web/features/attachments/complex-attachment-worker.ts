@@ -49,7 +49,18 @@ async function handleRequest({ requestId, kind, filename, bytes }: RequestMessag
     }
     validateCentralDirectory(source);
     let files: Record<string, Uint8Array>;
-    try { files = unzipSync(source); }
+    try {
+      // The existing presentation preview is text-only. Validate the complete
+      // archive budget above, but do not allocate/decompress its unused media,
+      // fonts or embedded documents. Keep every possible declared slide path;
+      // parsePresentation still owns ordering and fail-closed relationships.
+      files = unzipSync(source, kind === "presentation" ? {
+        filter: file => filename.toLowerCase().endsWith(".odp")
+          ? file.name === "content.xml"
+          : file.name === "ppt/presentation.xml" || file.name === "ppt/_rels/presentation.xml.rels"
+            || /^ppt\/slides\/[^/]+\.xml$/i.test(file.name),
+      } : undefined);
+    }
     catch { throw previewError("zip-invalid", "ZIP 内容无法解压。"); }
     const result = parseResult(kind, filename, files);
     self.postMessage({ requestId, ok: true, result });

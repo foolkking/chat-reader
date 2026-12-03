@@ -14,16 +14,57 @@ const repeat = (n, item) => Array.from({ length: n }, () => item).join("");
 // Actual worker handler + ZIP/XML parsers and installed fflate; self/message
 // delivery is a double. Not browser rendering, fidelity or hostile-file proof.
 const zipFiles = files => zipSync(Object.fromEntries(Object.entries(files).map(([path, value]) => [path, strToU8(value)])));
-async function workerReply(kind, filename, bytes) {
+async function workerReply(kind, filename, bytes, onInflated) {
   let reply;
   const self = { postMessage: message => { reply = message; } };
-  new Function("require", "exports", "self", compiled)(require, {}, self);
+  const imports = name => name === "fflate" && onInflated ? {
+    ...require(name), unzipSync(...args) {
+      const files = require(name).unzipSync(...args);
+      onInflated(files);
+      return files;
+    },
+  } : require(name);
+  new Function("require", "exports", "self", compiled)(imports, {}, self);
   self.onmessage({ data: { requestId: "synthetic-preview", kind, filename,
     bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) } });
   await setImmediate();
   assert.ok(reply);
   return reply;
 }
+
+test("presentation text preview inflates only XML, preserving custom declared slide paths and order", async () => {
+  const files = {
+    "ppt/presentation.xml": '<p:sldIdLst><p:sldId r:id="last"/><p:sldId r:id="first"/></p:sldIdLst>',
+    "ppt/_rels/presentation.xml.rels": '<Relationships><Relationship Id="last" Target="slides/slideFancy.xml"/><Relationship Id="first" Target="slides/slide1.xml"/></Relationships>',
+    "ppt/slides/slide1.xml": "<a:p><a:t>First</a:t></a:p>",
+    "ppt/slides/slideFancy.xml": "<a:p><a:t>末页</a:t></a:p>",
+    "ppt/media/picture.png": "Unused image bytes",
+    "ppt/embeddings/large.bin": "Unused embedded document",
+  };
+  let inflated;
+  const reply = await workerReply("presentation", "synthetic.pptx", zipFiles(files), files => { inflated = Object.keys(files); });
+  assert.equal(reply.ok, true);
+  assert.deepEqual(reply.result.slides.map(slide => slide.title), ["末页", "First"]);
+  assert.deepEqual(inflated.sort(), Object.keys(files).filter(path => path.endsWith(".xml") || path.endsWith(".rels")).sort());
+  const archive = await workerReply("archive", "synthetic.zip", zipFiles(files));
+  assert.equal(archive.result.entries.length, Object.keys(files).length, "Archive preview still sees original media.");
+});
+
+test("ODP ignores unused media but still validates the full expanded-byte budget", async () => {
+  let inflated;
+  const files = { "content.xml": "<draw:page><text:p>Original</text:p></draw:page>", "Pictures/unused.bin": "unused" };
+  const reply = await workerReply("presentation", "synthetic.ODP", zipFiles(files), files => { inflated = Object.keys(files); });
+  assert.equal(reply.ok, true); assert.deepEqual(inflated, ["content.xml"]);
+  const bytes = zipFiles(files), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Invalid size is in an excluded entry, not content.xml. Filtering must not
+  // bypass the archive-wide admission check before unzip starts.
+  for (let offset = 0; offset < bytes.byteLength - 46; offset++)
+    if (view.getUint32(offset, true) === 0x02014b50 && new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + view.getUint16(offset + 28, true))) === "Pictures/unused.bin")
+      view.setUint32(offset + 24, 17 * 1024 * 1024, true);
+  let unzips = 0;
+  const refused = await workerReply("presentation", "synthetic.odp", bytes, () => { unzips++; });
+  assert.equal(refused.ok, false); assert.equal(refused.errorCode, "zip-entry-size"); assert.equal(unzips, 0);
+});
 async function preview(kind, filename, files) {
   const reply = await workerReply(kind, filename, zipFiles(files));
   assert.equal(reply?.ok, true, reply?.error);
