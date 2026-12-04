@@ -1,0 +1,378 @@
+{
+  "verifiedAt": "2026-12-04T09:15:27.898473+08:00",
+  "reader": {
+    "host": "king",
+    "version": "v0.1.31",
+    "commit": "33ea2d2e0fb9aa056524a80c406e738b47bd8fb9",
+    "previous": "v0.1.30",
+    "schema": "20261130_0067",
+    "ci": [
+      {
+        "id": 47153037173,
+        "head_sha": "33ea2d2e0fb9aa056524a80c406e738b47bd8fb9",
+        "head_branch": "codex/markdown-light-1203",
+        "path": ".github/workflows/batch-markdown-candidate.yml",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-03T16:38:46Z",
+        "updated_at": "2026-12-03T17:06:57Z",
+        "jobs": [
+          {
+            "id": 144419441609,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (4) / suite"
+          },
+          {
+            "id": 144419441932,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (2) / suite"
+          },
+          {
+            "id": 144419441967,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web (1) / gates"
+          },
+          {
+            "id": 144419442203,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web (3) / gates"
+          },
+          {
+            "id": 144419442319,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (3) / suite"
+          },
+          {
+            "id": 144419442353,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web (2) / gates"
+          },
+          {
+            "id": 144419442713,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api (1) / suite"
+          }
+        ]
+      },
+      {
+        "id": 47158838085,
+        "head_sha": "33ea2d2e0fb9aa056524a80c406e738b47bd8fb9",
+        "head_branch": "v0.1.31",
+        "path": ".github/workflows/build-release-images.yml",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-03T17:08:01Z",
+        "updated_at": "2026-12-03T17:37:34Z",
+        "jobs": [
+          {
+            "id": 144440307991,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "image-preparation"
+          },
+          {
+            "id": 144440308724,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "reading-performance-comparison / compare"
+          },
+          {
+            "id": 144440308877,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality-shard-2 / gates"
+          },
+          {
+            "id": 144440308879,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-4 / suite"
+          },
+          {
+            "id": 144440309061,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-3 / matrix"
+          },
+          {
+            "id": 144440309249,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-1 / matrix"
+          },
+          {
+            "id": 144440309279,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-1 / suite"
+          },
+          {
+            "id": 144440309284,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-restore"
+          },
+          {
+            "id": 144440309393,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality-shard-1 / gates"
+          },
+          {
+            "id": 144440309512,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-2 / suite"
+          },
+          {
+            "id": 144440309528,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-2 / matrix"
+          },
+          {
+            "id": 144440309563,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality-shard-3 / suite"
+          },
+          {
+            "id": 144440309571,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality-shard-3 / gates"
+          },
+          {
+            "id": 144440309728,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality-shard-4 / matrix"
+          },
+          {
+            "id": 144455228945,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "api-quality"
+          },
+          {
+            "id": 144458086804,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "web-quality"
+          },
+          {
+            "id": 144459466568,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "settings-quality"
+          },
+          {
+            "id": 144459972428,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "build-images"
+          },
+          {
+            "id": 144460451190,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "inspect-release-artifact"
+          }
+        ]
+      },
+      {
+        "id": 47158803918,
+        "head_sha": "33ea2d2e0fb9aa056524a80c406e738b47bd8fb9",
+        "head_branch": "v0.1.31",
+        "path": ".github/workflows/publish-update.yml",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "created_at": "2026-12-03T17:07:50Z",
+        "updated_at": "2026-12-03T18:03:29Z",
+        "jobs": [
+          {
+            "id": 144440161903,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "qualify"
+          },
+          {
+            "id": 144460915575,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "program-acceptance"
+          },
+          {
+            "id": 144460915739,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "rehearse"
+          },
+          {
+            "id": 144477499735,
+            "status": "completed",
+            "conclusion": "success",
+            "name": "publish"
+          }
+        ]
+      }
+    ],
+    "signedImageArchive": {
+      "sha": "33ea2d2e0fb9aa056524a80c406e738b47bd8fb9",
+      "tag": "v0.1.31",
+      "run": 47158838085,
+      "artifact_id": 15756225108,
+      "archive_bytes": 178550039,
+      "archive_sha256": "78da701920640b2d55abd02e82b0559f3c681e4e53b3e684de2f0fbec28e10ce",
+      "expanded_bytes": 746006707,
+      "publish_run": 47158803918,
+      "release_id": 468142223,
+      "release_asset_id": 828386798,
+      "schema": "20261130_0067",
+      "roles": {
+        "api": "sha256:14ba81f222d73449aedf0fc3ae114ef6349e3096a2dd1e30c75de413b1a250c9",
+        "import-worker": "sha256:14ba81f222d73449aedf0fc3ae114ef6349e3096a2dd1e30c75de413b1a250c9",
+        "migrate": "sha256:14ba81f222d73449aedf0fc3ae114ef6349e3096a2dd1e30c75de413b1a250c9",
+        "web": "sha256:8d942dea0c5977d49bb71fd25bf50e53d644a49c0da4ae9d159abd9fce139275"
+      },
+      "enrolled_ed25519_verified": true,
+      "exact_ci_and_public_bytes_match": true,
+      "manifest_sha256": "a183c79620567b6d920a9ee7ed31ab311936279f6152b7c2f31368b5d547a56c"
+    },
+    "checkedAfterMaintenance": "2026-12-04T02:15:13.845566+08:00",
+    "checkedAfterRotation": "2026-12-04T09:14:11.243607+08:00",
+    "publicSameOriginAndInternalHealth": {
+      "exact_origin_web_api_marker": {
+        "api": true,
+        "web": true
+      },
+      "http": {
+        "/__updates/status": 404,
+        "/api/admin/runtime-status": 401,
+        "/api/health": 200,
+        "/login": 200
+      },
+      "schema": "20261130_0067",
+      "worker_heartbeat": "fresh"
+    },
+    "roleImages": {
+      "api": "sha256:14ba81f222d73449aedf0fc3ae114ef6349e3096a2dd1e30c75de413b1a250c9",
+      "import-worker": "sha256:14ba81f222d73449aedf0fc3ae114ef6349e3096a2dd1e30c75de413b1a250c9",
+      "postgres": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28",
+      "web": "sha256:8d942dea0c5977d49bb71fd25bf50e53d644a49c0da4ae9d159abd9fce139275"
+    },
+    "unchangedFromBaseline": {
+      "protected_config_fingerprint": true,
+      "postgres_identity": true,
+      "business_mount_fingerprints": true,
+      "unrelated_runtime_fingerprint": true
+    },
+    "smoke": {
+      "result": "verified",
+      "at": "2026-12-04T01:14:50.296006+00:00",
+      "revision": "33ea2d2e0fb9aa056524a80c406e738b47bd8fb9",
+      "api_and_worker_source_modules_each": 4,
+      "served_fixed_subject_chunk_matches_live_image": true,
+      "chunk_sha256": "f943d961803c96f7f46c3f7e3cc26d6fc5f8bd37ee93bb1656a4425033bac1e2",
+      "public_chunk_bytes": 11808,
+      "production_user_writes": 0
+    },
+    "updaterSucceededAt": "2026-12-04T02:15:03.596694+08:00",
+    "gatewayAfterMaintenance": {
+      "web": 200,
+      "api": 200,
+      "anonymousAppend": 401,
+      "privateNoStore": true
+    }
+  },
+  "rollback": {
+    "serverSets": 1,
+    "previousVersion": "v0.1.30",
+    "freshIndependentRestore": {
+      "schema": "20261130_0067",
+      "tables": 97,
+      "validated_foreign_keys": 160,
+      "invalid_foreign_keys": 0,
+      "actual_restore": true,
+      "five_components": true,
+      "volumes": {
+        "assets": {
+          "bytes_independently_reread": 1987713240,
+          "directories": 305,
+          "files": 4580,
+          "seconds": 148.66
+        },
+        "exports": {
+          "bytes_independently_reread": 0,
+          "directories": 211,
+          "files": 0,
+          "seconds": 0.06
+        },
+        "imports": {
+          "bytes_independently_reread": 2075412948,
+          "directories": 285,
+          "files": 1937,
+          "seconds": 115.96
+        },
+        "offline": {
+          "bytes_independently_reread": 1304580876,
+          "directories": 1,
+          "files": 64,
+          "seconds": 53.89
+        }
+      },
+      "manifest_sha256": "820f37aec1f725b7c910fae89b2ebc7e2e04ea37af238d137538eaef34570dce",
+      "postgres_image": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28"
+    },
+    "encryptedECopyReadBack": true,
+    "previousSetRetiredOnlyAfterFreshRestore": "v0.1.29",
+    "applicationRoleTagsCurrentAndRollback": 8,
+    "deploymentDownloadsRemaining": 0,
+    "frozenMembersOnE": 8,
+    "frozenMemberBytesOnE": 5061548679,
+    "verifiedBeforeRotation": "2026-12-04T09:06:28.976549+08:00",
+    "localRehearsal": {
+      "firstAttemptExit": 126,
+      "readOnlyNonrootProbeExit": 126,
+      "cause": "Public image root created at mode 0700 prevented the postgres user from traversing it.",
+      "repair": "Set the public program roots to 0755. Verified initdb, pg_ctl and pg_restore as postgres and restored into fresh encrypted scratch.",
+      "secondAttemptExit": 0
+    }
+  },
+  "desktop": {
+    "version": "0.3.11",
+    "previous": "0.3.10",
+    "commit": "8628b0e2634f62e93459f3710f9a76729c0e40f1",
+    "ci": {
+      "run": 47109894199,
+      "attempt": 1,
+      "job": 144265531201,
+      "referenceArtifact": 15720204294
+    },
+    "instanceZIP": "08b0d61b07c63526fb06c9868005ca498fac6ae34d1787e70eb3e4bf6b95aad3",
+    "neutralReference": "904e25458a991bf06145d2bb0999aaa76f323ec4569b85dd278396a04ff7300e",
+    "installedAt": "2026-12-04T09:15:07.9044233+08:00",
+    "installedFiles": 62,
+    "rollbackFiles": 62,
+    "inPlace": true,
+    "extensionId": "gihbiofiiflkckcmomddkkjkoifkddfi",
+    "browserStorageModified": false,
+    "browserReloadedByOperator": false
+  },
+  "verificationBoundaries": {
+    "isolatedSettingsStack": "6/6 real Chrome, Next production build, API, worker, PostgreSQL; fixed subject pre/post commit 2/4, source remains 2. Synthetic accounts only.",
+    "realChatGPTAccount": false,
+    "productionUserImportOrAppendReplayed": false,
+    "priorFailureNotErased": "47150385704/1: Web 2 mobile archive locale mismatch (124 passed, 1 failed). Original 375px single and 1440px bulk archive cases each repeated three times locally, all six passed. Trigger not established. Both exact-release CI runs passed."
+  }
+}

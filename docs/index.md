@@ -1,10 +1,10 @@
 # 文档导航
 
-- [2026-12-03 候选：Context 恢复、固定主体追加弹窗与图表失败位移修复](evidence/markdown-light-2026-12-03/context-append.md)
+- [2026-12-04 已上线的 Reader v0.1.31 和桌面插件 0.3.11，含 CI、恢复及安装回执](evidence/markdown-light-2026-12-03/production.json)
 
-- [2026-12-03 本地未发布：Markdown 轻量化、文内返回、附件预览与插件布局](evidence/markdown-light-2026-12-03/README.md)
+- [Context 恢复、向当前对话追加、图表晚到失败回放](evidence/markdown-light-2026-12-03/context-append.md) · [Markdown、文内返回、附件预览和插件布局实测](evidence/markdown-light-2026-12-03/README.md)
 
-- [最近发布记录 v0.1.30、插件 0.3.10：CI、部署和唯一回滚集](evidence/batch-reconcile-2026-12-03/production.json) · [批量导入实测](evidence/batch-reconcile-2026-12-03/README.md)
+- [上次发布 v0.1.30、插件 0.3.10 的 CI、部署和回滚记录](evidence/batch-reconcile-2026-12-03/production.json) · [批量导入实测](evidence/batch-reconcile-2026-12-03/README.md)
 
 - [历史 v0.1.29、插件 0.3.9：精确 CI、部署和唯一回滚集](evidence/reader-import-reading-2026-12-02/production.json) · [导入、附件和图表浏览器实测](evidence/reader-import-reading-2026-12-02/README.md)
 

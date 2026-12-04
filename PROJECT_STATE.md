@@ -1,15 +1,10 @@
 # Project State
 
-**2026-12-03 发布中，未部署：** Reader `d3c92173` 的 CI `47113488681/1` 因 Mermaid
-晚到失败使阅读位置移动而失败；原失败保留，正在提交修复与用户新增的 Context
-恢复/固定主体追加弹窗。当前对话固定为主体，来源只复制不删除。
-[包内容、105 项 API 回归、界面实测及未验证项](docs/evidence/markdown-light-2026-12-03/context-append.md)。
-插件 `8628b0e2634f` / 0.3.11 的 CI `47109894199/1` 已成功，桌面尚未替换。
-下段“未推送”是此前本地阶段记录；生产与桌面仍按 v0.1.30 / 0.3.10。
+**当前生产为 Reader v0.1.31，桌面插件为 0.3.11。** 2026-12-04 09:14（北京时间）复核 `king` 的 Web、API、worker 均为 `33ea2d2e0fb9`，worker 心跳正常，数据库为 `20261130_0067`。服务器只保留配套的 v0.1.30 回滚镜像和数据。插件 `8628b0e2634f` 于 09:15 原位替换，62 个文件全部读回。真实 ChatGPT 账号验收由用户重新加载 Chrome 扩展后进行。[签名、精确 CI、恢复及桌面回执](docs/evidence/markdown-light-2026-12-03/production.json)。
 
-**2026-12-03 本地未发布：** 从确认的 `2c4fc515` 独立实施 GFM 2.1.2、数学扫描去重、工具栏单行、严格 TSV/CSV 转换、Reader 原表头固定、文内标签“返回阅读”及 PDF/PPTX/ODP 启动优化；插件独立分支提供 0.3.11 设置/导入布局及真实邮箱显示。Mermaid 只做实验，未改生产调度；公式密集滚动问题保留。[源码提交、性能对照、截图、测试与限制](docs/evidence/markdown-light-2026-12-03/README.md) · [文内返回失败回放](docs/evidence/markdown-light-2026-12-03/fragment-return.md) · [完成度及效果复审](docs/evidence/markdown-light-2026-12-03/ux-final-review.md)：`40d9ef16` 补齐正文 PDF 链接预热，358 项专项、58 项 Reader、121 项编辑器浏览器及构建通过；插件布局复跑 27 项通过。未推送 CI、部署或替换桌面，下方发布记录不被本地测试覆盖。
+在当前对话打开「追加内容」即可选择已有对话或文件，将选中的消息及附件追加到当前对话末尾。独立导入支持按导出范围恢复 `.context.zip`。本版同时包含 Markdown 大表解析、源码工具栏、TSV/CSV、长表表头、文内标签返回以及 PDF 和演示文稿预览优化。公式密集表格连续滚动仍有绘制成本，Mermaid 调度实验未采用。[恢复范围、追加及失败回放](docs/evidence/markdown-light-2026-12-03/context-append.md) · [性能与样例](docs/evidence/markdown-light-2026-12-03/README.md) · [界面复审](docs/evidence/markdown-light-2026-12-03/ux-final-review.md)。
 
-**当前生产：Reader v0.1.30，2026-12-03 01:25（北京时间）复核。** `king` Web/API/worker 为 `b0d8c7baa0ea`，数据库仍为 `20261130_0067`。桌面插件 `0.3.10 / 6a6929eca8d1` 已原位逐文件校验，Chrome 由用户重新加载。批量复用原包，只有缺件或有歧义的行需要处理；清除原件后可在服务端核实并安全重建。服务器现有且仅有前版 `v0.1.29` 的一套已实际恢复的数据和配套镜像。[浏览器前后对照和复现步骤](docs/evidence/batch-reconcile-2026-12-03/README.md) · [签名、CI、生产及桌面回执](docs/evidence/batch-reconcile-2026-12-03/production.json)。
+**上次部署为 Reader v0.1.30，2026-12-03 01:25（北京时间）复核。** 当时 `king` 为 `b0d8c7baa0ea`，配套桌面插件为 `0.3.10 / 6a6929eca8d1`。批量复用原包，只有缺件或有歧义的行需要处理。清除原件后可在服务端核实并安全重建。当时保留的回滚版本为 v0.1.29。[浏览器对照](docs/evidence/batch-reconcile-2026-12-03/README.md) · [当次发布回执](docs/evidence/batch-reconcile-2026-12-03/production.json)。
 
 **历史部署：Reader v0.1.29，2026-12-02 18:24（北京时间）最终复核。** `king` Web/API/worker 均为 `fe8528300c7a`，数据库 `20261130_0067`。只留前版 v0.1.25 的一套已独立恢复的镜像和数据；桌面插件已原位更新为 0.3.9，浏览器重新加载由用户完成。[精确 CI、签名、桌面与生产回执](docs/evidence/reader-import-reading-2026-12-02/production.json) · [图表、附件及导入规则实测](docs/evidence/reader-import-reading-2026-12-02/README.md)。
 

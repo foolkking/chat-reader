@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-04 发布收尾。生产、部署手册及插件合同已同步 v0.1.31 / 0.3.11。回执包含两仓精确 CI、HTTPS 和运行中镜像核对、升级前数据库与四卷恢复、单份留存、桌面文件校验。原失败及隔离写入另有记录。[发布回执](evidence/markdown-light-2026-12-03/production.json) · [追加验收与失败记录](evidence/markdown-light-2026-12-03/context-append.md)。
+
 2026-12-03 补充：[Context 恢复及固定主体追加](evidence/markdown-light-2026-12-03/context-append.md)记录真实包范围、失败及局部证据；同步 API 和 ZIP 合同。CI、生产及桌面状态分开，不以构建成功替代交付。
 
 2026-12-03 本地实施汇总：[Markdown 轻量化、附件预览和插件布局](evidence/markdown-light-2026-12-03/README.md)保存独立提交、四组依赖/数学性能对照、严格转换边界、实验不合入决定及截图。[完成度及效果复审](evidence/markdown-light-2026-12-03/ux-final-review.md)与 [final-review.json](evidence/markdown-light-2026-12-03/final-review.json)记录先审后修的 PDF 正文入口缺口、精确 SHA 复跑和未验收范围。原始度量和校验摘要同目录；未覆盖下方生产状态，原工作树和桌面未改。
