@@ -493,7 +493,7 @@ def upload_receipt(key: UUID, request: Request, db: Session = DB):
 
 
 @api.get("/imports/{iid}")
-def import_state(iid: UUID, request: Request, db: Session = DB):
+def import_state(iid: UUID, request: Request, db: Session = DB, source_details: bool = False):
     from app.services.extension_import import inspect
     from app.services.adaptive_import.resource_wait import public_wait
     from app.services.extension_results import measured_units, public_append_status, public_failure, public_result
@@ -514,7 +514,8 @@ def import_state(iid: UUID, request: Request, db: Session = DB):
             "review": info, "wait": public_wait(record.analysis_summary),
             "conversation_id": saved.id if saved and not saved.deleted_at else None,
             "title": (saved.display_title or saved.title) if saved and not saved.deleted_at else None,
-            "source_digest": summary.get("extension_source_digest") if saved and not saved.deleted_at else None,
+            **({"source_digest": summary.get("extension_source_digest") if saved and not saved.deleted_at else None}
+               if source_details else {}),
             "result": public_result(db, record, saved), "failure": public_failure(record)}
 
 

@@ -7,7 +7,9 @@
 canonical 是否未改。未指定时保留旧响应，不代表当前网页已核实。
 `POST imports/{iid}/target {target,proof}` 只保存选择并返回新预览，实际提交事务才
 接管已清除的绑定。目标变更使旧回执失效，新的明确另存仍可处理。
-最终回执增加可空 `source_digest`。客户端需同时核实原始分支和 canonical 证据，
+`GET imports/{iid}?source_details=true` 按需返回可空 `source_digest`；
+未请求或显式为 false 时保持旧回执字段不变，选择性追加也保持原合同。
+客户端需同时核实原始分支和 canonical 证据，
 才能宣称最新。新选择要求 API/worker 同版，无 migration。
 [根因、测试、失败和发布边界](../evidence/source-update-2026-12-05/README.md)。
 

@@ -58,7 +58,14 @@ def test_orphan_copy_can_be_explicitly_selected_and_next_update_uses_same_target
     current = detail(c, h)
     assert current["conversation_id"] == cid and current["intact"] is True
     assert current["messages"] == 5 and len(current["source_digest"]) == 64
-    assert c.get(f"{EXT}/imports/{iid}", headers=h).json()["source_digest"] == current["source_digest"]
+    receipt_url = f"{EXT}/imports/{iid}"
+    receipt = c.get(receipt_url, headers=h).json()
+    extended = c.get(receipt_url, headers=h, params={"source_details": True})
+    assert extended.status_code == 200
+    assert extended.json() == {**receipt, "source_digest": current["source_digest"]}
+    assert "source_digest" not in receipt
+    assert c.get(receipt_url, headers=h, params={"source_details": False}).json() == receipt
+    assert c.get(receipt_url, headers={"Origin": h["Origin"]}, params={"source_details": True}).status_code == 401
     # Old clients retain their minimal receipt, not an implicit freshness claim.
     assert c.post(EXT + "/sources/status", headers=h, json={"source_id": "synthetic-conversation"}).json() == {"conversation_id": cid}
     iid, review = submit(c, h, [*rows, ("user", "Next")])

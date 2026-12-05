@@ -196,7 +196,7 @@
     "tests/test_extension_source_updates.py": {
       "count": 5,
       "shard": 3,
-      "source_lf_sha256": "825eb9c75c054200db6c6f3149f09994dbed667720a61a41be05f83ec9da62cc"
+      "source_lf_sha256": "1b81b5b6216aa7af39756c1c38872ae08beae423e147d6847f0b86b64f641e08"
     }
   },
   "api_fixture_revisions": {
