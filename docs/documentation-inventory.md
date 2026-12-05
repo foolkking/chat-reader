@@ -1,5 +1,9 @@
 # Markdown 文档台账
 
+2026-12-05：[增量更新候选](evidence/source-update-2026-12-05/README.md)记录清除绑定后的
+副本恢复、原始来源新旧证明、普通单聊提交意图恢复和本机回归。插件配套 0.3.16；
+当前尚未发布，生产与桌面未改。接口边界同步至浏览器插件合同。
+
 2026-12-04 发布收尾。生产、部署手册及插件合同已同步 v0.1.31 / 0.3.11。回执包含两仓精确 CI、HTTPS 和运行中镜像核对、升级前数据库与四卷恢复、单份留存、桌面文件校验。原失败及隔离写入另有记录。[发布回执](evidence/markdown-light-2026-12-03/production.json) · [追加验收与失败记录](evidence/markdown-light-2026-12-03/context-append.md)。
 
 2026-12-03 补充：[Context 恢复及固定主体追加](evidence/markdown-light-2026-12-03/context-append.md)记录真实包范围、失败及局部证据；同步 API 和 ZIP 合同。CI、生产及桌面状态分开，不以构建成功替代交付。

@@ -1,6 +1,11 @@
 # Project State
 
-**当前生产为 Reader v0.1.31，桌面插件为 0.3.11。** 2026-12-04 09:14（北京时间）复核 `king` 的 Web、API、worker 均为 `33ea2d2e0fb9`，worker 心跳正常，数据库为 `20261130_0067`。服务器只保留配套的 v0.1.30 回滚镜像和数据。插件 `8628b0e2634f` 于 09:15 原位替换，62 个文件全部读回。真实 ChatGPT 账号验收由用户重新加载 Chrome 扩展后进行。[签名、精确 CI、恢复及桌面回执](docs/evidence/markdown-light-2026-12-03/production.json)。
+**2026-12-05 增量更新候选，未发布。** 修复单聊提交意图恢复，分离来源新旧与历史
+缺件，为清除绑定后的同来源副本增加安全选择、原子恢复及后续追加。生产调查只读；
+桌面仍为原有 0.3.15，本候选 0.3.16 未替换。生产应用仍为 `33ea2d2e0fb9`，无迁移。
+[证据与交付边界](docs/evidence/source-update-2026-12-05/README.md)。下段为 12 月 4 日交付历史。
+
+**12 月 4 日交付记录：Reader v0.1.31、桌面插件 0.3.11。** 2026-12-04 09:14（北京时间）复核 `king` 的 Web、API、worker 均为 `33ea2d2e0fb9`，worker 心跳正常，数据库为 `20261130_0067`。服务器只保留配套的 v0.1.30 回滚镜像和数据。插件 `8628b0e2634f` 于 09:15 原位替换，62 个文件全部读回。真实 ChatGPT 账号验收由用户重新加载 Chrome 扩展后进行。[签名、精确 CI、恢复及桌面回执](docs/evidence/markdown-light-2026-12-03/production.json)。
 
 在当前对话打开「追加内容」即可选择已有对话或文件，将选中的消息及附件追加到当前对话末尾。独立导入支持按导出范围恢复 `.context.zip`。本版同时包含 Markdown 大表解析、源码工具栏、TSV/CSV、长表表头、文内标签返回以及 PDF 和演示文稿预览优化。公式密集表格连续滚动仍有绘制成本，Mermaid 调度实验未采用。[恢复范围、追加及失败回放](docs/evidence/markdown-light-2026-12-03/context-append.md) · [性能与样例](docs/evidence/markdown-light-2026-12-03/README.md) · [界面复审](docs/evidence/markdown-light-2026-12-03/ux-final-review.md)。
 

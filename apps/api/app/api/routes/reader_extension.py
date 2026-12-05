@@ -186,7 +186,7 @@ def capabilities(db: Session = DB):
             "capture": get_settings().reader_extension_capture and get_feature_policy(db).allow_user_import,
             "catalog_details": True, "catalog_names": True, "context_settings": True, "save_receipts": True, "source_lookup": True,
             "resumable_capture": True, "import_retry": True, "import_diagnostics": True, "cleared_source_rebind": True,
-            "selective_append_ranges": True, "web_import_project": True,
+            "selective_append_ranges": True, "web_import_project": True, "source_details": True,
             "selective_append": get_settings().reader_extension_capture and get_feature_policy(db).allow_user_import,
             "project_discovery": False, "account_discovery": False}
 
@@ -194,6 +194,7 @@ def capabilities(db: Session = DB):
 class SourceStatus(Strict):
     source_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
     binding_details: bool = False
+    source_details: bool = False
 
 
 @api.post("/sources/status")
@@ -207,6 +208,17 @@ def source_status(body: SourceStatus, request: Request, response: Response, db: 
                     .where(ExtensionSource.owner_user_id == owner, ExtensionSource.source_key == "chatgpt:" + body.source_id,
                            Conversation.owner_user_id == owner, Conversation.deleted_at.is_(None),
                            Conversation.status == "active"))
+    details = {}
+    if body.source_details:
+        from app.services.extension_import import canonical_stamp
+        from app.services.extension_targets import candidates, source_matches
+        binding = db.scalar(select(ExtensionSource).where(ExtensionSource.owner_user_id == owner,
+                            ExtensionSource.source_key == "chatgpt:" + body.source_id))
+        details = {"targets": candidates(db, owner, body.source_id, binding, request.state.auth.session_id),
+                   "matches": source_matches(db, owner, body.source_id),
+                   "source_digest": binding.source_digest if binding and cid else None,
+                   "messages": binding.message_count if binding and cid else None,
+                   "intact": bool(cid and canonical_stamp(db, cid) == binding.canonical_digest)}
     if body.binding_details:
         from app.services.extension_import import cleared_binding_proof, cleared_generation, other_source_record
         proof = None
@@ -217,8 +229,8 @@ def source_status(body: SourceStatus, request: Request, response: Response, db: 
             ))
             if binding and not other_source_record(db, owner, body.source_id):
                 proof = cleared_binding_proof(binding, request.state.auth.session_id)
-        return {"conversation_id": cid, "rebind": proof, "cleared_generation": cleared_generation(proof)}
-    return {"conversation_id": cid}
+        return {"conversation_id": cid, "rebind": proof, "cleared_generation": cleared_generation(proof), **details}
+    return {"conversation_id": cid, **details}
 
 
 @api.get("/projects")
@@ -502,6 +514,7 @@ def import_state(iid: UUID, request: Request, db: Session = DB):
             "review": info, "wait": public_wait(record.analysis_summary),
             "conversation_id": saved.id if saved and not saved.deleted_at else None,
             "title": (saved.display_title or saved.title) if saved and not saved.deleted_at else None,
+            "source_digest": summary.get("extension_source_digest") if saved and not saved.deleted_at else None,
             "result": public_result(db, record, saved), "failure": public_failure(record)}
 
 
@@ -517,6 +530,25 @@ class Decision(Strict):
     accept_share: bool = False
     separate: bool = False
     rebind: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class UpdateTarget(Strict):
+    target: UUID
+    proof: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@api.post("/imports/{iid}/target")
+def choose_update_target(iid: UUID, body: UpdateTarget, request: Request, db: Session = DB):
+    from app.services.extension_import import inspect
+    record = _record(db, request, iid, lock=True)
+    if record.status != "previewed" or record.session_state != "READY" or (record.analysis_summary or {}).get("append_only"):
+        raise HTTPException(409, "This import is not ready for target selection.")
+    record.analysis_summary = {**record.analysis_summary, "extension_target": body.model_dump(mode="json")}
+    info = inspect(db, record, lock=True)[0]
+    if not info.get("recovered_target"):
+        raise HTTPException(409, "The update target is no longer available.")
+    db.commit()
+    return {"review": info}
 
 
 @api.post("/imports/{iid}/commit", status_code=202)

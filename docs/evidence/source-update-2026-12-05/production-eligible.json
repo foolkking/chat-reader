@@ -1,0 +1,22 @@
+{
+  "at": "2026-12-05T06:35:36.491273+00:00",
+  "readOnly": true,
+  "sources": [
+    {
+      "sourceOrdinal": 1,
+      "bindingTombstone": true,
+      "active": 2,
+      "deleted": 0,
+      "other": 0,
+      "eligibleCopies": 1
+    },
+    {
+      "sourceOrdinal": 2,
+      "bindingTombstone": true,
+      "active": 1,
+      "deleted": 0,
+      "other": 0,
+      "eligibleCopies": 1
+    }
+  ]
+}

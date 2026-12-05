@@ -1,0 +1,71 @@
+{
+  "at": "2026-12-05T05:42:46.934619+00:00",
+  "readOnly": true,
+  "comparisons": [
+    {
+      "created": "2026-12-05T05:33:06.321309+00:00",
+      "currentCount": 5,
+      "bindingCount": 3,
+      "prefixDifferences": {},
+      "assetCount": 27,
+      "comparison": {
+        "action": "conflict",
+        "reason": "other_source_record",
+        "partial": true,
+        "live_share": false
+      }
+    },
+    {
+      "created": "2026-12-05T02:38:46.753258+00:00",
+      "currentCount": 3,
+      "bindingCount": 3,
+      "prefixDifferences": {},
+      "assetCount": 15,
+      "comparison": {
+        "action": "conflict",
+        "reason": "other_source_record",
+        "partial": true,
+        "live_share": false
+      }
+    },
+    {
+      "created": "2026-12-05T02:37:00.021069+00:00",
+      "currentCount": 5,
+      "bindingCount": 5,
+      "prefixDifferences": {},
+      "assetCount": 20,
+      "comparison": {
+        "action": "conflict",
+        "reason": "other_source_record",
+        "partial": true,
+        "live_share": false
+      }
+    },
+    {
+      "created": "2026-12-05T01:25:20.081040+00:00",
+      "currentCount": 5,
+      "bindingCount": 5,
+      "prefixDifferences": {},
+      "assetCount": 1,
+      "comparison": {
+        "action": "conflict",
+        "reason": "other_source_record",
+        "partial": true,
+        "live_share": false
+      }
+    },
+    {
+      "created": "2026-12-05T01:24:16.109204+00:00",
+      "currentCount": 5,
+      "bindingCount": 5,
+      "prefixDifferences": {},
+      "assetCount": 1,
+      "comparison": {
+        "action": "conflict",
+        "reason": "other_source_record",
+        "partial": true,
+        "live_share": false
+      }
+    }
+  ]
+}

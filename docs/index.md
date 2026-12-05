@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-05 未发布候选：当前对话增量更新、旧绑定恢复及本机验收](evidence/source-update-2026-12-05/README.md)
+
 - [2026-12-04 已上线的 Reader v0.1.31 和桌面插件 0.3.11，含 CI、恢复及安装回执](evidence/markdown-light-2026-12-03/production.json)
 
 - [Context 恢复、向当前对话追加、图表晚到失败回放](evidence/markdown-light-2026-12-03/context-append.md) · [Markdown、文内返回、附件预览和插件布局实测](evidence/markdown-light-2026-12-03/README.md)

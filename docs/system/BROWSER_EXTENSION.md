@@ -1,5 +1,16 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
+## 当前对话更新候选（2026-12-05，未发布）
+
+可选 `source_details` 扩展 `POST sources/status`：显式请求返回活动匹配数、
+有真实插件回执的目标候选（标题、保存时间、消息数、设备专属证明）、绑定摘要及
+canonical 是否未改。未指定时保留旧响应，不代表当前网页已核实。
+`POST imports/{iid}/target {target,proof}` 只保存选择并返回新预览，实际提交事务才
+接管已清除的绑定。目标变更使旧回执失效，新的明确另存仍可处理。
+最终回执增加可空 `source_digest`。客户端需同时核实原始分支和 canonical 证据，
+才能宣称最新。新选择要求 API/worker 同版，无 migration。
+[根因、测试、失败和发布边界](../evidence/source-update-2026-12-05/README.md)。
+
 Reader v0.1.31 的设备配对、交换和刷新成功响应包含可空 `email`，取当前授权账号的 `normalized_email`。历史字段 `account` 继续供旧客户端使用。设置页的邮箱只取 `email`，无邮箱时显示连接状态。账号与设备归属仍按既有 ID 核验。
 
 插件 0.3.11 设置按连接及导入分组，导入页优先保留选择区和导入按钮，低频项目管理折叠。2026-12-04 桌面安装目录已原位替换，实例 ZIP 的 62 个文件与桌面一致。加载新版需在 Chrome 的扩展程序页重新加载，再刷新 ChatGPT。[界面实测](../evidence/markdown-light-2026-12-03/ux-final-review.md) · [发布及桌面回执](../evidence/markdown-light-2026-12-03/production.json)。

@@ -124,6 +124,20 @@ def inspect(db, record, *, lock=False):
             state = "append"
     elif other_source_record(db, owner.id, head["source_id"]):
         state, reason = "conflict", "other_source_record"
+    from app.services.extension_targets import selected
+    try:
+        recovery = selected(db, record, binding, p, lock=lock)
+    except HTTPException:
+        # Observation must remain useful after a target is edited/deleted.
+        # The write path uses the same conflict receipt: an old append fails,
+        # but a NEW explicit separate-copy decision can still resolve the task.
+        recovery = None
+        state, reason = "conflict", "update_target_changed"
+    previous = binding.message_count if binding else 0
+    if recovery:
+        target, previous, prefix, count, digest = recovery
+        cid = target.id
+        state, reason = ("unchanged" if count == previous else "append"), None
     shares = []
     if state == "append":
         shares = sorted(str(v) for v in db.scalars(select(Share.id).where(Share.conversation_id == cid,
@@ -135,6 +149,8 @@ def inspect(db, record, *, lock=False):
         (archives[0].parsed_summary or {}).get("classification_version"), destination]).encode()).hexdigest()
     review_inputs = [str(record.id), source_proof, state, str(cid),
                      binding.source_digest if binding else None, shares, head["partial"]]
+    if recovery:
+        review_inputs.append(summary["extension_target"])
     prior_decision = summary.get("extension_decision") or {}
     if reason and (not prior_decision or "rebind" in prior_decision):
         review_inputs.extend([reason, str(binding.id) if binding else None])
@@ -143,10 +159,16 @@ def inspect(db, record, *, lock=False):
     # to offer a link to a removed or no-longer-owned conversation.
     openable = target.id if target is not None and target.deleted_at is None else None
     source_key = hashlib.sha256(("Reader source v1\0" + head["source_id"]).encode()).hexdigest()
+    targets = None
+    if reason in ("other_source_record", "update_target_changed"):
+        from app.services.extension_targets import candidates
+        targets = candidates(db, owner.id, head["source_id"], binding, grant_id)
     return (dict(action=state, **({"reason": reason} if reason else {}), project_id=destination, source_key=source_key,
+                 **({"targets": targets} if targets is not None else {}),
                  **({"cleared_generation": cleared_generation(cleared_binding_proof(binding, grant_id))} if reason == "cleared_target" else {}),
                  conversation_id=openable, live_share=bool(shares), partial=head["partial"],
-                 messages=count, previous=binding.message_count if binding else 0, receipt=receipt,
+                 **({"recovered_target": True, "target_proof": summary["extension_target"]["proof"]} if recovery else {}),
+                 messages=count, previous=previous, receipt=receipt,
                  source_proof=source_proof), key, digest, binding, target)
 
 
@@ -166,6 +188,7 @@ def persist(db, record, artifacts, draft, progress, verified):
     from app.services.conversation_revision import bump_offline_revision
     verify_archive_sources(record, verified)
     info, key, digest, binding, target = inspect(db, record, lock=True)
+    record.analysis_summary = {**record.analysis_summary, "extension_source_digest": digest}
     decision = (record.analysis_summary or {}).get("extension_decision") or {}
     # Another worker may just have applied exactly this immutable source. This
     # transition writes nothing to the conversation; never substitute a new
@@ -188,6 +211,12 @@ def persist(db, record, artifacts, draft, progress, verified):
         raise cp.CommitImportError("The cleared source or its destination has changed.")
     if (copy or bool(rebind)) != (info["action"] == "conflict"):
         raise cp.CommitImportError("The source no longer matches the reviewed save action.")
+    if info.get("recovered_target"):
+        if binding is None:
+            binding = ExtensionSource(owner_user_id=record.owner_user_id, source_key=key)
+        else:
+            binding.id = uuid.uuid5(binding.id, "target:" + str(target.id))
+        binding.conversation_id = target.id
     if info["action"] == "new" or copy or rebind:
         target = cp._persist_conversation(record, artifacts, draft, db, progress_callback=progress,
               total_messages=len(draft.messages), verified_archive_sources=verified)
@@ -198,10 +227,14 @@ def persist(db, record, artifacts, draft, progress, verified):
             binding = ExtensionSource(owner_user_id=record.owner_user_id, source_key=key, conversation_id=target.id)
         attach_project = True
     elif info["action"] == "unchanged":
+        if info.get("recovered_target"):
+            binding.source_digest, binding.canonical_digest = digest, canonical_stamp(db, target.id)
+            binding.message_count = info["messages"]
+            db.add(binding)
         write_outcome(db, record, target, "unchanged", 0, info["partial"])
         return target, False, False
     else:
-        skip = binding.message_count
+        skip = info["previous"]
         old_by_path = {a.metadata_.get("archive_path"): a.id for a in
                        db.scalars(select(Attachment).where(Attachment.conversation_id == target.id, Attachment.deleted_at.is_(None)))}
         reused, fresh = {}, []

@@ -1,0 +1,83 @@
+{
+  "recordedAt": "2026-12-05T07:31:06.202788+00:00",
+  "timezone": "Asia/Shanghai",
+  "ci": {
+    "status": "not_run",
+    "runId": null
+  },
+  "production": {
+    "status": "unchanged_read_only_investigation",
+    "version": "v0.1.31",
+    "applicationCommit": "33ea2d2e0fb9aa056524a80c406e738b47bd8fb9",
+    "migrationHead": "20261130_0067"
+  },
+  "desktop": {
+    "status": "unchanged",
+    "version": "0.3.15"
+  },
+  "realChatGPT": "not_run_user_acceptance_required",
+  "baseCommit": "fb79903997151512e026b0eb14f63b63ef378e46",
+  "branch": "codex/reader-source-update-1205",
+  "changedInputsLfSha256": {
+    "apps/api/app/api/routes/reader_extension.py": "2e9f57c0e041f0e6e90222b47c24b80f470551bd1c8a263c957821f9af741ea1",
+    "apps/api/app/services/extension_import.py": "8fc2861582368f8c2ff4f21385d93815c1300b10126b390affe06e3e508ac928",
+    "apps/api/app/services/extension_targets.py": "c62d9fb017c707b86a3216282253a41b92c2ffcf538ad717460178a4db472e3c",
+    "apps/api/tests/test_extension_source_updates.py": "825eb9c75c054200db6c6f3149f09994dbed667720a61a41be05f83ec9da62cc",
+    "scripts/ci/quality-coverage-extension.json": "d9d1b3573ccb15c8b9234ab29f7a87abf74f822df799744f90700fc9e4cbe360",
+    "scripts/ci/quality-coverage-extension.test.mjs": "7e6657450f04b2b114ffd1c3eef1bfd5130d52d69d70cc150b0767121737cc90",
+    "scripts/ci/quality-schedule.mjs": "6731d72e8299625be3ee846a33e399f74cb1382e6e993744d177c4f8f5faac26",
+    "scripts/ci/quality_schedule.py": "a781161d694999b23aa5f4640d8578cf26ac0ed8f847e00eeb3469ea4e2f192e",
+    "scripts/ci/test_api_shard_evidence.py": "417ffb466be70d27d7461de9e843b0a36faec8a0714408b7c9493f416f6e1057"
+  },
+  "postgresReplay": {
+    "engine": "PostgreSQL 17, disposable loopback-only cluster",
+    "fixture": "fresh per-test database, real Alembic head; same test assertions",
+    "command": "READER_SOURCE_REPLAY_DISPOSABLE=1 DATABASE_URL=<explicit disposable PG> python docs/evidence/source-update-2026-12-05/replay-postgres.py <new approved temp child>",
+    "testFiles": [
+      "test_extension_source_updates.py",
+      "test_extension_rebind.py",
+      "test_reader_extension.py"
+    ],
+    "passed": 28,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 134.35,
+    "exitCode": 0,
+    "log": "postgres-tests.log",
+    "productionDatabaseUsed": false
+  },
+  "coverageGate": {
+    "node": {
+      "command": "node --test scripts/ci/quality-coverage-extension.test.mjs",
+      "passed": 3,
+      "exitCode": 0
+    },
+    "python": {
+      "command": "python scripts/ci/test_api_shard_evidence.py",
+      "passed": 7,
+      "exitCode": 0
+    },
+    "additiveNewCases": 5,
+    "fullCiCollectionExpected": 7594,
+    "priorSkipsUnchanged": 3,
+    "fullCIExecutedThisTurn": false
+  },
+  "migration": {
+    "command": "python -m alembic heads",
+    "head": "20261130_0067",
+    "exitCode": 0,
+    "newMigration": false
+  },
+  "readOnlyInvestigation": [
+    "production-eligible.json",
+    "production-prefix-summary.json",
+    "production-copy-prefix-v2.json"
+  ],
+  "failuresAndRetries": "retained-attempts.json",
+  "boundaries": [
+    "No production writes, replays, deletion, deployment or desktop replacement.",
+    "API/worker regression uses real database and synthetic content; user-source end-to-end acceptance is pending.",
+    "Only optional extension contract/backend changed; Web full build/Playwright not rerun.",
+    "There is no guarantee of source-copy recovery for edited, reordered or unverifiable provenance."
+  ]
+}

@@ -1,0 +1,74 @@
+[
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\api-before.log",
+    "sha256": "3e7193a27d1b13bcff308ba412ea9fa8e7c581121a684f5770308f36bc1d7340",
+    "finishedAt": "2026-12-05T05:52:43.078245+00:00",
+    "outcome": "old source: three new regressions fail (source_details rejected 422)"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\api-after1.log",
+    "sha256": "0ee7ea9a392292fa38f2ef42aa1a504557cfc2b77b199ce907bbb53e39590f51",
+    "finishedAt": "2026-12-05T05:59:24.557362+00:00",
+    "outcome": "three failures: mixed generic/specific provenance; restrict to reader-chat-v1 refs"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\api-after2.log",
+    "sha256": "355e111fbbe6149867b603f1b50eb9431cf2cab25177838663f468f7ce611940",
+    "finishedAt": "2026-12-05T06:05:20.719996+00:00",
+    "outcome": "three source regressions pass after fix"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\api-final.log",
+    "sha256": "dd27f8d3edf074cdefd5ff4f7f8fd8ff15936e3f90101cbc340a2d00183c5a32",
+    "finishedAt": "2026-12-05T06:26:59.658470+00:00",
+    "outcome": "earlier intermediate SQLite source: 27 pass; not final revision certification"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\pg-final.log",
+    "sha256": "63c25c7471e73195dba18de827c1a131668c4d160bd91669ac9de7ebaa696584",
+    "finishedAt": "2026-12-05T06:40:45.642628+00:00",
+    "outcome": "26 pass, one replay harness failure: copied golden fixture absent"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\pg-final2.log",
+    "sha256": "aba66ee6b615a5f240ee47f2f9a1bfe28b0619e9afbf84d96027dba14d1cda88",
+    "finishedAt": "2026-12-05T06:47:32.238444+00:00",
+    "outcome": "27 pass after copying original tracked fixture; no assertion edits"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\pg-final3.log",
+    "sha256": "aaf3e7bab19503658fe38d0deb701c0e38106ca057382c890f1f4501aa37c448",
+    "finishedAt": "2026-12-05T07:01:36.303029+00:00",
+    "outcome": "27 pass intermediate"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\pg-release.log",
+    "sha256": "1efb68eeca811f0b729208a8e43bbe526e327c71c98feb8abc14bb070f18fe1c",
+    "finishedAt": "2026-12-05T07:07:08.564326+00:00",
+    "outcome": "28 pass after stale-choice regression and fix"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\pg-replay-final\\pytest.log",
+    "sha256": "5f913c8685304712f24d34ee01d1cd68d90dc9362a90bb5a550eb789788d8ed6",
+    "finishedAt": "2026-12-05T07:25:06.867212+00:00",
+    "outcome": "final documented PostgreSQL replay: 28/28 pass, 134.35 seconds"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\coverage-release-node.log",
+    "sha256": "d1d98e597661cdbb63246f6132b3715bf53e03a4268e07663e51641216aec57b",
+    "finishedAt": "2026-12-05T07:09:15.749062+00:00",
+    "outcome": "3/3 additive CI coverage manifest tests pass"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\coverage-release-python.log",
+    "sha256": "7aabb59477d21f57e31b9ca3f9b39eb87c4135b762b684492f893b50e7ec88a7",
+    "finishedAt": "2026-12-05T07:09:19.263378+00:00",
+    "outcome": "7/7 shard evidence tests pass"
+  },
+  {
+    "path": "E:\\chat-reader-temp\\source-update-1205\\migration-head.log",
+    "sha256": "91b0f9ffd75d82affeb241753b52cfd4b35d74c50e8ded8160d7712d5f8d969a",
+    "finishedAt": "2026-12-05T06:58:55.961876+00:00",
+    "outcome": "single unchanged head 20261130_0067"
+  }
+]
