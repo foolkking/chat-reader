@@ -1,6 +1,11 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
-## 当前对话更新候选（2026-12-05，未发布）
+## 当前对话更新（2026-12-05，Reader v0.1.32 / 插件 0.3.16 已交付）
+
+`king` API/worker 已同版，桌面原目录和 ZIP 已替换为 `c01b80c1fef7`，68 个文件独立
+读回。扩展 ID、权限和 Chrome 存储不变。用户须重新加载扩展并刷新 ChatGPT；
+生产真实对话的最终追加由用户验收，不把服务健康等同于账号验收。
+[精确 CI、签名及安装回执](../evidence/source-update-2026-12-05/production.json)。
 
 可选 `source_details` 扩展 `POST sources/status`：显式请求返回活动匹配数、
 有真实插件回执的目标候选（标题、保存时间、消息数、设备专属证明）、绑定摘要及
