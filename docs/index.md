@@ -1,6 +1,6 @@
 # 文档导航
 
-- [2026-12-06 平板多页与项目改名：本地候选、改前失败及验收边界](evidence/tablet-input-2026-12-06/README.md)
+- [当前交付 Reader v0.1.33、桌面插件 0.3.17：精确 CI、健康、单份恢复及桌面回执](evidence/tablet-input-2026-12-06/production.json) · [平板多页、改名及验收边界](evidence/tablet-input-2026-12-06/README.md) · [保留本地编辑的增量](system/BROWSER_EXTENSION.md#preserve-local-append)
 
 - [2026-12-05 已交付 Reader v0.1.32、桌面插件 0.3.16：精确 CI、签名、恢复及安装回执](evidence/source-update-2026-12-05/production.json) · [当前对话增量更新、旧绑定恢复及人工验收](evidence/source-update-2026-12-05/README.md)
 

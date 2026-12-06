@@ -1,5 +1,11 @@
 # 保留 Reader 本地编辑的增量候选 — 复核检查点
 
+**后续交付（2026-12-06 12:30 +08:00）：** Reader v0.1.33 / `ee3bbf6da806` 已部署，
+插件 0.3.17 / `099491e7737b` 已替换桌面。两端精确 CI、签名、独立恢复及文件读回见
+[最终回执](../tablet-input-2026-12-06/production.json)。隔离 PostgreSQL 的来源增量／
+恢复相关最终检查 39/39 通过；完整 API CI 为 7612 通过、3 个既有跳过。未代验真实账号。
+以下是当时未提交检查点；中止和失败记录原样保留，不使用旧基线认证新修复。
+
 Reader 工作树 `codex/reader-preserve-local-1205`，基线
 `ffa9b84c32012d40d0367f185b78ace40a7177bc`；插件工作树
 `codex/plugin-preserve-local-1205`，基线 `c01b80c1fef7dfb401c329bb3425cd8e909f1a4b`。

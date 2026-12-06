@@ -1,11 +1,17 @@
 # Markdown 文档台账
 
-2026-12-06 本地补充：[平板多页与改名交互](evidence/tablet-input-2026-12-06/README.md)
+2026-12-06 12:30 发布收尾：[生产及桌面回执](evidence/tablet-input-2026-12-06/production.json)
+记录 Reader v0.1.33 / `ee3bbf6da806` 和插件 0.3.17 / `099491e7737b` 的精确 CI、
+签名、API/worker 四模块核对、生产健康、前版五组件实际恢复及单份轮换、68 文件桌面
+替换。同步当前状态、部署手册、认证／导航及插件合同；保留旧失败和跳过，不将
+文档收尾提交作为已发布应用 SHA，也不将浏览器重新加载或真实平板验收改标通过。
+
+2026-12-06 发布前本地补充：[平板多页与改名交互](evidence/tablet-input-2026-12-06/README.md)
 记录 IndexedDB 队列阻塞、原生链接长按及输入事件泄漏的改前失败与改后回归；同步
 [认证合同](system/AUTHENTICATION_CONTRACT.md)及[导航合同](system/NAVIGATION_SEARCH_IMPORT_EXPERIENCE.md)。
 不代表真实平板、远端 CI 或生产已验证。
 
-2026-12-06 本地候选：[保留本地编辑的增量及菜单审查](evidence/preserve-local-2026-12-06/README.md)
+2026-12-06 发布前本地候选：[保留本地编辑的增量及菜单审查](evidence/preserve-local-2026-12-06/README.md)
 记录本轮双仓修改、基线失败、隔离 PostgreSQL 与浏览器检查；接口边界同步
 [插件合同](system/BROWSER_EXTENSION.md)。不是 CI 或生产验收。
 

@@ -1,6 +1,12 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
-## 保留 Reader 本地编辑的增量候选（2026-12-06，未发布）
+<a id="保留-reader-本地编辑的增量候选2026-12-06未发布"></a>
+<a id="preserve-local-append"></a>
+## 保留 Reader 本地编辑的增量（2026-12-06，已交付）
+
+Reader v0.1.33 / `ee3bbf6da806` 已部署，插件 0.3.17 / `099491e7737b` 已原位替换
+桌面。精确 CI、签名、生产只读能力及 68 文件读回见[交付回执](../evidence/tablet-input-2026-12-06/production.json)。
+浏览器重新加载、真实 ChatGPT 及平板操作仍由用户验收，未以 CI 或健康检查替代。
 
 新增 `capabilities.preserve_local_append`，`sources/status` 仅在请求 `source_details`
 时提供 `can_update`。它说明活动、同账号的绑定仍有来源游标，不证明网页最新，也不
