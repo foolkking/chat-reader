@@ -8,6 +8,7 @@ const test = base.extend<{ readerPlacementTrace: void }>({
     // timing-sensitive flows on failure. Trace options are worker-scoped.
     if (!info.title.endsWith("px: sidebar placement acknowledges before held reads and preserves the Reader")
       && !info.title.endsWith("px: sidebar rename confirms the live Reader before held refreshes finish")
+      && !info.title.endsWith("project deletion stops when archive membership changes during confirmation")
       && !info.title.startsWith("mixed-type search pagination retains the selected document and actual Enter destination")) {
       await use(); return;
     }

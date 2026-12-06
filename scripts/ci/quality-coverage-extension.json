@@ -211,7 +211,7 @@
     "tests/test_admin_upload_quotas.py": {
       "count": 25,
       "shard": 4,
-      "source_lf_sha256": "0be36097aed713f2032e9b5e784cf1645185a254ea86dd6d182250f9da42d9c4"
+      "source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d"
     },
     "tests/test_admin_quota_migration_postgres.py": {
       "count": 2,

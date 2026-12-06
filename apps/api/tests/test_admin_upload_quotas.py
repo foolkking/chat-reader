@@ -314,7 +314,14 @@ def test_lowering_limits_preserves_saved_notebooks_and_checklists(auth_client):
     assert saved.status_code == 200 and saved.json()["blocks"][0]["markdown"] == "abcd"
     saved = c.get("/api/user-feature-entries/offline-checklist")
     assert saved.status_code == 200 and saved.json()[0]["value"] == {**value, "include_assets": "small"}
-    assert c.put(entry_url, json={"expected_revision": 1, "value": value}).status_code == 409
+    rejected = c.put(entry_url, json={"expected_revision": 1, "value": value})
+    # A configured size/count violation is validation (422), not a stale
+    # revision conflict (409). Both the stored data and revision must survive.
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "Saved entry fields are invalid."
+    unchanged = c.get("/api/user-feature-entries/offline-checklist").json()[0]
+    assert unchanged["value"] == {**value, "include_assets": "small"}
+    assert unchanged["revision"] == 1
     assert c.put("/api/admin/features", json={"maximum_offline_checklist_targets": 0}).status_code == 200
     assert c.put(entry_url, json={"expected_revision": 1, "value": value}).status_code == 200
 
