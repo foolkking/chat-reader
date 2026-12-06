@@ -117,12 +117,32 @@ http {{
                                   "protocol": "http"}
                 connection.close()
             for path, size in [(paths[0], 521 * 1024 * 1024), (paths[1], 21 * 1024 * 1024)]:
-                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-                connection.request("POST", path, headers={"Content-Length": str(size)})
+                # The administrator now owns these limits. Send real bytes past
+                # both obsolete gateway ceilings, not a header-only request
+                # which would deadlock an intentionally streaming receiver.
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+                connection.putrequest("POST", path)
+                connection.putheader("Content-Length", str(size))
+                for key, value in headers.items():
+                    connection.putheader(key, value)
+                connection.endheaders()
+                chunk, digest, remaining = b"x" * (1024 * 1024), hashlib.sha256(), size
+                while remaining:
+                    piece = chunk[:min(remaining, len(chunk))]
+                    connection.send(piece)
+                    digest.update(piece)
+                    remaining -= len(piece)
                 response = connection.getresponse()
-                assert response.status == 413, response.status
-                response.read()
+                assert response.status == 200, (path, response.status)
+                assert json.loads(response.read()) == {"bytes": size, "digest": digest.hexdigest(),
+                    "origin": headers["Origin"], "cookie": headers["Cookie"], "protocol": "http"}
                 connection.close()
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            connection.request("POST", "/api/admin/runtime-status", headers={"Content-Length": str(61 * 1024**2)})
+            response = connection.getresponse()
+            assert response.status == 413, response.status
+            response.read()
+            connection.close()
             for path in ["/api/shares", paths[0] + "/other", "/api/admin/runtime-status",
                          f"/api/conversations/{fixture_id}/continuation/files"]:
                 connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
@@ -131,7 +151,7 @@ http {{
                 assert response.status == 418, (path, response.status)
                 response.read()
                 connection.close()
-            print("PASS: 5 large-body routes preserve bytes/auth headers; 2 size limits; 4 unrelated paths unchanged")
+            print("PASS: 5 large-body routes preserve bytes/auth headers; real 521/21 MiB policy-owned transfers; unrelated control ceiling and 4 paths unchanged")
         finally:
             process.terminate()
             process.wait(timeout=10)

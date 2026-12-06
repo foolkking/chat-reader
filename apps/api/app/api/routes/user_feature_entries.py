@@ -10,6 +10,7 @@ from app.schemas.user_feature_entries import UserFeatureEntryRead, UserFeatureEn
 from app.services.ownership import ownership_scope_from_request, subject_key_from_request
 from app.services.user_feature_entries import (
     UserFeatureEntryConflict,
+    UserFeatureEntryLimit,
     delete_entry,
     list_entries,
     write_entry,
@@ -35,7 +36,7 @@ def merge_conversation_tags(source_id: UUID, payload: TagMergeInput, request: Re
     except (UserFeatureEntryConflict, IntegrityError) as exc:
         db.rollback()
         raise HTTPException(409, detail="Tags changed. Read the current result before merging.") from exc
-    except ValidationError as exc:
+    except (ValidationError, UserFeatureEntryLimit) as exc:
         db.rollback()
         raise HTTPException(422, detail="Merged tag exceeds its conversation limit. No tags were changed.") from exc
 
@@ -84,7 +85,7 @@ def save_user_feature_entry(
     except LookupError as error:
         db.rollback()
         raise HTTPException(status_code=404, detail="User feature collection not found.") from error
-    except ValidationError as error:
+    except (ValidationError, UserFeatureEntryLimit) as error:
         db.rollback()
         raise HTTPException(status_code=422, detail="Saved entry fields are invalid.") from error
 

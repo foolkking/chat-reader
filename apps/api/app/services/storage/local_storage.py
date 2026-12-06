@@ -65,7 +65,7 @@ def save_import_file_stream(
     byte_size = 0
     try:
         if check_disk:
-            from app.services.fixed_append_upload import require_upload_space
+            from app.services.storage.disk_admission import require_upload_space
             source.seek(0, os.SEEK_END)
             require_upload_space(import_dir, source.tell())
             source.seek(0)

@@ -39,6 +39,10 @@ class UserFeatureEntryConflict(ValueError):
     pass
 
 
+class UserFeatureEntryLimit(ValueError):
+    pass
+
+
 def list_entries(db: Session, subject_key: str, collection: str) -> list[UserFeatureEntryRead]:
     _ensure_collection(collection)
     get_or_create_preferences(db, subject_key)
@@ -73,7 +77,7 @@ def write_entry(
     if size_field:
         field, quota = size_field
         if quotas[quota] and len(getattr(parsed, field)) > quotas[quota]:
-            raise UserFeatureEntryConflict("This selection exceeds the configured account limit.")
+            raise UserFeatureEntryLimit("This selection exceeds the configured account limit.")
     normalized_value = parsed.model_dump(mode="json")
     if collection == "saved-search":
         lock_feature_collection(db, subject_key, "conversation-tag")

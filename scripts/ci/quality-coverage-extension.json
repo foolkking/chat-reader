@@ -229,14 +229,19 @@
       "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
     },
     "tests/test_background_parallel_postgres.py": {
-      "count": 2,
+      "count": 3,
       "shard": 3,
-      "source_lf_sha256": "3fd3d9274464f09b093a0b60ac9917579ec236db00fc942e62669f79c55034b2"
+      "source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2"
     },
     "tests/test_context_parts.py": {
       "count": 9,
       "shard": 4,
       "source_lf_sha256": "21b5fae32b3128a0703495ecad3bc1f14ecf649b7ec815da4e5a9309ae978914"
+    },
+    "tests/test_bounded_asset_io.py": {
+      "count": 2,
+      "shard": 2,
+      "source_lf_sha256": "165d5e42fe19532674be9f13caec3f164c3bb98080e7c37f2bc2c567803addba"
     }
   },
   "api_fixture_revisions": {
@@ -543,6 +548,162 @@
         "tests/test_diagnostics.py::test_postgresql_diagnostics_limits_are_transaction_local"
       ],
       "reason": "User-approved authoritative admin/account quotas: set explicit policy instead of obsolete environment ceilings; preserve independent file/total checks, actual receipt assertions, all original cases, deadlines, security and skips."
+    },
+    "tests/test_attachment_bundle.py": {
+      "previous_source_lf_sha256": "51df00700a9dd53635e7af4ca7e50b3173f3654205a5846d9b4d2ad2ffa944df",
+      "source_lf_sha256": "deb5763c653e4fdba0b710421d179897fd6d02a789ee9c3fe854bebd619a6d2b",
+      "nodeids": [
+        "tests/test_attachment_bundle.py::test_real_worker_bytes_checksums_and_filename[canjson_bundle]",
+        "tests/test_attachment_bundle.py::test_real_worker_bytes_checksums_and_filename[markdown_bundle]",
+        "tests/test_attachment_bundle.py::test_canjson_bundle_can_omit_readable_annotation_projection",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[same_size_corruption]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[growth]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[write]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[rename]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[after_rename]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[commit]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[mkdir]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_expanded_bytes-50]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_compressed_bytes-50]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_object_bytes-100]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_entries-2]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_objects-0]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[canjson_max_messages-1]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[canjson_max_line_bytes-10]",
+        "tests/test_attachment_bundle.py::test_missing_asset_is_honest_partial_bundle",
+        "tests/test_attachment_bundle.py::test_writer_interruption_closes_the_original_serializer",
+        "tests/test_attachment_bundle.py::test_real_retry_expiry_and_regeneration_preserve_source_objects",
+        "tests/test_attachment_bundle.py::test_copy_reads_bounded_chunks_and_rechecks_hash"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+    },
+    "tests/test_plain_export_recovery.py": {
+      "previous_source_lf_sha256": "21332575adb5b7f1a79d528c7c5d64e6e0e14c3cef8954b5df7b9aae589a55aa",
+      "source_lf_sha256": "fb285ec00f77d23c9f4880915316a604a7c1823ae41782f989db0dbf01efc71b",
+      "nodeids": [
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[markdown_v2-none]",
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-none]",
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-gzip]",
+        "tests/test_plain_export_recovery.py::test_gzip_does_not_bypass_expanded_byte_budget",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[queued]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[processing]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[failed]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[cancelled]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[committed]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[limit]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[compressed]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[write]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[commit]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[after_rename]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[revoked]",
+        "tests/test_plain_export_recovery.py::test_source_rechecked_after_serialization",
+        "tests/test_plain_export_recovery.py::test_http_direct_compatibility_lookup_owner_scope_and_native_zip_delivery"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+    },
+    "tests/test_conversation_batch_export.py": {
+      "previous_source_lf_sha256": "ba9094f7fb5ad69190c05b8ebfc048afd6b6ab1b63f562892aa797f848b6d22e",
+      "source_lf_sha256": "9155b5ff2354471d1d6611ea8079547307df9344bc0da8efaef2f365c915b5ee",
+      "nodeids": [
+        "tests/test_conversation_batch_export.py::test_ordered_zip_persistent_job_and_policy_lifetime",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[foreign]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[missing]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[disabled]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[duplicate]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[empty]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[during_write]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[after_rename]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[commit]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[limit]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[mkdir]",
+        "tests/test_conversation_batch_export.py::test_expiry_reclaims_and_regenerates_original_order",
+        "tests/test_conversation_batch_export.py::test_http_schema_owner_delivery_and_download_type",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_entries]",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_compressed_bytes]",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_expanded_bytes]",
+        "tests/test_conversation_batch_export.py::test_queued_cancellation_writes_no_export"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+    },
+    "tests/test_context_export_integrity.py": {
+      "previous_source_lf_sha256": "2142132d5e0e72f8351a5c6d58504da67042a9abe3aecf915c36c241531ee586",
+      "source_lf_sha256": "0ef9dbcad86a1543ef83d16e7a9ab76989af0767f5c70e0d1e7f8acf5332115f",
+      "nodeids": [
+        "tests/test_context_export_integrity.py::test_context_worker_delivers_actual_checksums_and_source",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[same_size]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[write]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[growth]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[jsonl]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[rename]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[after_rename]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[commit]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[mkdir]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_expanded_bytes-50]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_compressed_bytes-50]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_object_bytes-100]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_entries-2]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_objects-0]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[canjson_max_messages-1]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[canjson_max_line_bytes-10]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[disabled]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[rejected]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[asset_deleted]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[asset_blocked]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[owner_changed]",
+        "tests/test_context_export_integrity.py::test_context_missing_object_remains_usable_raw_package",
+        "tests/test_context_export_integrity.py::test_temporary_context_is_not_removed_by_session_close",
+        "tests/test_context_export_integrity.py::test_reading_scope_limit_counts_selected_messages_and_preserves_sequence",
+        "tests/test_context_export_integrity.py::test_large_source_streams_bodies_and_jsonl_and_cancels_without_residue[False]",
+        "tests/test_context_export_integrity.py::test_large_source_streams_bodies_and_jsonl_and_cancels_without_residue[True]"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+    },
+    "tests/test_attachment_upload_api.py": {
+      "previous_source_lf_sha256": "6e4128877b9769f6ebea2143d946c8238cce608b2db6f9f6d3ff8d292621bd5b",
+      "source_lf_sha256": "befe62837d75dc832eb9ba7f54f7a323ea849937060d8a9f93020ae14ad83f3d",
+      "nodeids": [
+        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[False]",
+        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[True]",
+        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[False]",
+        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[True]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[True]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[43]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[8193]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500.5]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500]",
+        "tests/test_attachment_upload_api.py::test_large_attachment_returns_retryable_queue_capacity_response",
+        "tests/test_attachment_upload_api.py::test_large_attachment_disk_staging_does_not_require_parser_memory_reserve",
+        "tests/test_attachment_upload_api.py::test_attachment_upload_enforces_its_own_configured_limit_and_cleans_rejected_stage",
+        "tests/test_attachment_upload_api.py::test_disabled_scanner_upload_finalize_then_fast_message_save_and_unplaced_file",
+        "tests/test_attachment_upload_api.py::test_upload_rolls_back_when_base_version_is_stale",
+        "tests/test_attachment_upload_api.py::test_message_save_rejects_unresolved_upload_references_with_line_number",
+        "tests/test_attachment_upload_api.py::test_manual_conversation_create_rejects_active_transient_reference_without_writes",
+        "tests/test_attachment_upload_api.py::test_manual_message_insert_rejects_active_transient_reference_without_writes",
+        "tests/test_attachment_upload_api.py::test_message_save_allows_inline_code_fenced_code_and_bare_transient_uri_literals",
+        "tests/test_attachment_upload_api.py::test_message_save_rejects_legacy_implicit_upload_finalize",
+        "tests/test_attachment_upload_api.py::test_message_save_occurrence_contract_detach_and_lightweight_rebuild",
+        "tests/test_attachment_upload_api.py::test_hard_delete_preserves_asset_object_shared_by_another_conversation"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+    },
+    "tests/test_reading_tools_tags.py": {
+      "previous_source_lf_sha256": "7ee293ab6b0afeb52d8763e2e8ea814b9fa993ebe86fe36c9cd89e076b010de8",
+      "source_lf_sha256": "5b18f89fc9a80774206a82c689c661a9c116f1a5826c30b64a1bd54c75d22efb",
+      "nodeids": [
+        "tests/test_reading_tools_tags.py::test_tag_merge_unions_members_redirects_saved_search_and_preserves_conversations",
+        "tests/test_reading_tools_tags.py::test_tag_merge_conflict_and_oversize_are_atomic"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+    },
+    "tests/test_support_archives.py": {
+      "previous_source_lf_sha256": "9f49571b2f710bdfe0f837e6674288e9782e088948bb4d5b111c0fc7cd354ca7",
+      "source_lf_sha256": "a50887fbcf0210b0f92be2e858ebd2b433476d48670f1ab17d108804c52a3355",
+      "nodeids": [
+        "tests/test_support_archives.py::test_personal_history_is_scoped_recoverable_and_never_reapproves",
+        "tests/test_support_archives.py::test_system_support_roundtrip_remaps_accounts_and_bounds_grants",
+        "tests/test_support_archives.py::test_old_personal_archive_without_extension_is_readable"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
     }
   },
   "settings_fixture_revisions": {

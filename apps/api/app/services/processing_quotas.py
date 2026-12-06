@@ -68,9 +68,11 @@ def processing_values(values):
 
 @contextmanager
 def job_processing_policy(db, model, identity):
-    record = db.get(model, identity)
-    if record is None:
+    # Do not keep a second task's potentially large JSON summaries/payload alive
+    # throughout the worker execution merely to obtain its owner.
+    row = db.query(model.owner_user_id).filter(model.id == identity).first()
+    if row is None:
         yield
     else:
-        with processing_policy(db, record.owner_user_id):
+        with processing_policy(db, row.owner_user_id):
             yield

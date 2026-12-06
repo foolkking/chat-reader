@@ -82,6 +82,8 @@ def test_original_options_selected_messages_and_regeneration(state, format, comp
 
 
 def test_gzip_does_not_bypass_expanded_byte_budget(state, monkeypatch):
+    from export_budget_fixture import bind_export_budget
+    bind_export_budget(monkeypatch)
     factory, root, _, _ = state
     monkeypatch.setattr(get_settings(), "bundle_max_expanded_bytes", 1024)
     identity = queue(state, options={"format": "canjson_v2", "compression": "gzip"})
@@ -115,6 +117,8 @@ def test_failed_publication_never_leaves_partial_artifact(state, monkeypatch, po
     factory, root, owners, sources = state
     job_id = queue(state)
     if point in {"limit", "compressed"}:
+        from export_budget_fixture import bind_export_budget
+        bind_export_budget(monkeypatch)
         monkeypatch.setattr(get_settings(),
             "bundle_max_expanded_bytes" if point == "limit" else "bundle_max_compressed_bytes", 8)
     elif point == "commit":

@@ -1,0 +1,20 @@
+{
+  "at": "2026-12-07T03:53:24.197162+08:00",
+  "runs": [
+    {
+      "run": 47688142378,
+      "sha": "bda7a511f5cb9eb5a0c0b815ba3b75f9fd11a5dd"
+    },
+    {
+      "run": 47689908304,
+      "sha": "e7a98be67c219cd893bc17acd3eae76c36a1c39e"
+    },
+    {
+      "run": 47690604744,
+      "sha": "6bd4b78f9cd09cc0ccf6e41ce7a10d4efed25b7c"
+    }
+  ],
+  "allPassed": false,
+  "productionChanged": false,
+  "note": "Earlier runs retain failures. Final exact CI, disk admission, recovery and deployment are separate pending gates."
+}

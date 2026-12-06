@@ -102,6 +102,8 @@ def test_context_failure_removes_staging_and_published_files(bundle_state, monke
     ("bundle_max_object_bytes", 100), ("bundle_max_entries", 2), ("bundle_max_objects", 0),
     ("canjson_max_messages", 1), ("canjson_max_line_bytes", 10)])
 def test_context_limits_are_enforced_without_output(bundle_state, monkeypatch, setting, value):
+    from export_budget_fixture import bind_export_budget
+    bind_export_budget(monkeypatch)
     info = bundle_state
     identity = queue(info, "context_package")
     monkeypatch.setattr(get_settings(), setting, value)

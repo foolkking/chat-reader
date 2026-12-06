@@ -1,5 +1,4 @@
 """Bind owned uploaded parts before the ordinary Context import pipeline runs."""
-import hashlib
 import zipfile
 
 from app.services.context_protocol.multipart import PartsArchive, PartsError, read_header
@@ -66,12 +65,8 @@ def open_archive(record, artifact):
             if item is None or item.sha256 != member["sha256"]:
                 raise PartsError("Context 分包已变化，请重新选择完整的一组。")
             path = _artifact_path(record, item)
-            digest = hashlib.sha256()
-            with path.open("rb") as source:
-                while block := source.read(64 * 1024):
-                    checkpoint()
-                    digest.update(block)
-            if digest.hexdigest() != item.sha256:
+            from app.services.adaptive_import.bounded_io import file_hash
+            if file_hash(path) != item.sha256:
                 raise PartsError("Context 分包上传原件已变化，请重新选择完整的一组。")
             paths.append(path)
         settings = get_settings()

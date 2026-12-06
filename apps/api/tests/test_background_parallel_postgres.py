@@ -17,6 +17,24 @@ from test_attachment_bundle import queue
 pytestmark = pytest.mark.skipif(os.environ.get('SETTINGS_POSTGRES_INTEGRATION') != '1', reason='requires disposable PostgreSQL')
 
 
+def test_edit_queue_does_not_upgrade_against_active_index_deletion_fence(bundle_state):
+    info = bundle_state
+    cid = info['sources'][0]
+    with info['factory']() as indexing, info['factory']() as editing:
+        indexing.execute(text('SELECT id FROM conversations WHERE id=:id FOR KEY SHARE'), {'id': cid})
+        editing.execute(text('SET LOCAL lock_timeout=1500'))
+        editing.execute(text("UPDATE conversations SET display_title='Synthetic edited' WHERE id=:id"), {'id': cid})
+        job = queue_conversation_derived_rebuild(editing, conversation_id=cid,
+            idempotency_key='edit-while-indexing', rebuild_versions=False,
+            message_ids=[info['messages'][0]], ownership_scope=OwnershipScope(info['owners'][0]))
+        assert job.status == 'queued'
+        editing.commit()
+        # The worker may finish its statistics update after the edit releases
+        # its writer lock; neither side needed a FOR UPDATE lock upgrade.
+        indexing.execute(text('UPDATE conversations SET turn_count=turn_count WHERE id=:id'), {'id': cid})
+        indexing.commit()
+
+
 def test_context_serialization_commits_before_active_index_finishes(bundle_state, monkeypatch):
     info = bundle_state
     factory = info['factory']

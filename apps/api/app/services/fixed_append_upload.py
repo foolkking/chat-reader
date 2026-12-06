@@ -1,6 +1,5 @@
 """Disk admission for multipart staging of an authenticated fixed-target append."""
 import errno
-import shutil
 import tempfile
 import threading
 from contextlib import asynccontextmanager
@@ -12,9 +11,9 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.services.uploads import UploadLimitError
+from app.services.storage.disk_admission import require_upload_space
 
 
-_RESERVE = 32 * 1024 * 1024
 _CHECK_INTERVAL = 4 * 1024 * 1024
 _receivers = threading.BoundedSemaphore(2)
 
@@ -52,11 +51,6 @@ class AppendMultipartParser(MultiPartParser):
     def on_end(self):
         super().on_end()
         self.finished = True
-
-
-def require_upload_space(directory, incoming):
-    if shutil.disk_usage(directory).free < incoming + _RESERVE:
-        raise UploadLimitError("APPEND_STORAGE_FULL", "Insufficient space for this upload.", status_code=507)
 
 
 @asynccontextmanager

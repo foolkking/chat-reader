@@ -82,7 +82,9 @@ def test_system_support_roundtrip_remaps_accounts_and_bounds_grants(archive_db, 
     restored = configuration_target.get(SupportRequest, row.id)
     assert restored.owner_user_id != users[0].id
     grant = configuration_target.get(UserLimitOverride, restored.owner_user_id)
-    assert grant.import_size_mb == 100 and grant.updated_by_user_id == root
+    # Explicit account grants are no longer silently clamped by the obsolete
+    # gateway environment value (100). Preserve the archived 200-MiB grant.
+    assert grant.import_size_mb == 200 and grant.updated_by_user_id == root
     message = configuration_target.query(SupportMessage).filter_by(request_id=restored.id).one()
     assert message.author_user_id == root and message.mail_state == "NOT_REQUESTED"
     assert configuration_target.query(BackgroundJob).count() == 0

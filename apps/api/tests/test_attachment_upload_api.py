@@ -312,6 +312,12 @@ def test_attachment_upload_enforces_its_own_configured_limit_and_cleans_rejected
     monkeypatch.setenv("ALLOW_UNSCANNED_ATTACHMENTS", "true")
     monkeypatch.setenv("MAX_ATTACHMENT_FILE_SIZE_MB", "1")
     get_settings.cache_clear()
+    from app.services.feature_policies import get_feature_policy
+    generator = app.dependency_overrides[get_db]()
+    with next(generator) as db:
+        get_feature_policy(db).maximum_attachment_size_mb = 1
+        db.commit()
+    generator.close()
     session = _create_session(client, conversation_id, message)
 
     try:

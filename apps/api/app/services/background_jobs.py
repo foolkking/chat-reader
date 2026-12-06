@@ -487,7 +487,10 @@ def queue_conversation_derived_rebuild(
     # Serialize queue coalescing with another edit and with the worker claim.
     # A task already running keeps its immutable scope; later changes join a
     # follow-up, never the running task's old snapshot.
-    db.query(Conversation.id).filter(Conversation.id == conversation_id).with_for_update().one()
+    # NO KEY UPDATE serializes writers but does not upgrade an edit's existing
+    # row lock against the worker's KEY SHARE deletion fence. FOR UPDATE here
+    # forms a cycle when that worker is about to update conversation statistics.
+    db.query(Conversation.id).filter(Conversation.id == conversation_id).with_for_update(key_share=True).one()
     if message_ids is not None:
         message_ids = sorted(set(message_ids), key=str)
         if rebuild_versions or not message_ids:

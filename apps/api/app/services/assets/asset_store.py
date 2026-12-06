@@ -70,13 +70,15 @@ class LocalAssetStore(AssetStore):
                     byte_size += len(chunk)
                     if max_bytes is not None and byte_size > max_bytes:
                         raise ValueError("Asset exceeds the configured size limit.")
-                    from app.services.fixed_append_upload import require_upload_space
+                    from app.services.storage.disk_admission import require_upload_space
                     require_upload_space(directory, len(chunk))
                     digest.update(chunk)
                     destination.write(chunk)
                     from app.services.execution_control import business_progress
                     business_progress(byte_count=len(chunk))
-                    if byte_size % (4 * 1024 * 1024) < len(chunk):
+                    # Bound dirty file-cache accumulation too: the real cgroup
+                    # budget includes it, not just Python resident allocations.
+                    if byte_size % (1024 * 1024) < len(chunk):
                         from app.services.adaptive_import.memory_budget import streaming_budget
                         if streaming_budget():
                             from app.services.adaptive_import.bounded_io import release_file_cache

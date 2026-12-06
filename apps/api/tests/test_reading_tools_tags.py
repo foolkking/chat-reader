@@ -63,6 +63,8 @@ def test_tag_merge_conflict_and_oversize_are_atomic(auth_client):
     # Synthetic pre-existing memberships exercise the union bound without
     # manufacturing 2,001 message trees. The bound must reject before writes.
     with auth_middleware.SessionLocal() as db:
+        from app.services.feature_policies import get_feature_policy
+        get_feature_policy(db).maximum_batch_action_count = 2000
         db.get(UserFeatureEntry, UUID(source["id"])).value = {"name": "Source", "conversation_ids": [str(uuid4()) for _ in range(1001)]}
         db.get(UserFeatureEntry, UUID(target["id"])).value = {"name": "Target", "conversation_ids": [str(uuid4()) for _ in range(1000)]}
         db.commit()

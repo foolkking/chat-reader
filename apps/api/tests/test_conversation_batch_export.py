@@ -156,6 +156,8 @@ def test_failure_removes_partial_and_final_files(state, monkeypatch, point):
             if db.query(ExportArtifact).count():
                 raise RuntimeError("synthetic commit failure")
     elif point == "limit":
+        from export_budget_fixture import bind_export_budget
+        bind_export_budget(monkeypatch)
         monkeypatch.setattr(get_settings(), "bundle_max_expanded_bytes", 10)
     else:
         original = Path.mkdir
@@ -240,6 +242,8 @@ def test_http_schema_owner_delivery_and_download_type(state):
 
 @pytest.mark.parametrize("limit", ["bundle_max_entries", "bundle_max_compressed_bytes", "bundle_max_expanded_bytes"])
 def test_size_limits_fail_whole_job_then_retry_succeeds(state, monkeypatch, limit):
+    from export_budget_fixture import bind_export_budget
+    bind_export_budget(monkeypatch)
     factory, root, owners, sources = state
     original = getattr(get_settings(), limit)
     monkeypatch.setattr(get_settings(), limit, 1)
