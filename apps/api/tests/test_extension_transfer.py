@@ -119,7 +119,6 @@ def test_staged_chunks_recover_only_unacknowledged_suffix_and_recheck_binding(pa
 
 
 def test_transfer_permissions_policy_destination_and_old_receipt_are_not_bypassed(paired, monkeypatch):
-    from app.core.config import get_settings
     from app.models.administration import InstanceFeaturePolicy
     from app.models.import_record import ImportRecord
     from app.services import extension_transfer as tx
@@ -150,8 +149,9 @@ def test_transfer_permissions_policy_destination_and_old_receipt_are_not_bypasse
                       files={"files": ("reader.zip", data, "application/zip")})
     assert accepted.status_code == 201
     assert c.post(EXT + "/transfers/" + old, headers=h, json=binding).status_code == 409
-    monkeypatch.setenv("MAX_IMPORT_FILE_SIZE_MB", "1")
-    get_settings.cache_clear()
+    with auth_middleware.SessionLocal() as db:
+        db.get(InstanceFeaturePolicy, 1).maximum_import_size_mb = 1
+        db.commit()
     over = c.post(EXT + "/transfers/" + str(uuid.uuid4()), headers=h,
                   json={**binding, "size": 1024**2 + 1})
     assert over.status_code == 413 and over.json()["detail"]["code"] == "FILE_TOO_LARGE"

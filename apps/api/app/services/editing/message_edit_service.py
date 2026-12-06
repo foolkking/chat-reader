@@ -1411,9 +1411,11 @@ def _refresh_conversation_stats(
     conversation.turn_count = turns
     conversation.first_user_message = first_user
     conversation.content_hash = digest if count else None
+    # Materialization still updates the library's established activity order.
+    # Only the offline revision is suppressed for an asynchronous follow-up.
+    conversation.updated_at = utc_now()
+    conversation.sort_time = conversation.updated_at
     if bump_revision:
-        conversation.updated_at = utc_now()
-        conversation.sort_time = conversation.updated_at
         bump_offline_revision(conversation)
     db.flush()
 

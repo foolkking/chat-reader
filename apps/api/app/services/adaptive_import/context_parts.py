@@ -24,8 +24,17 @@ def bind_parts(record, archives):
                     header = read_header(archive, processing_quota("archive_catalog_mb") * 1024**2)
             except zipfile.BadZipFile:
                 continue  # Normal path reports the existing format failure.
+            except AdaptiveImportError as exc:
+                # This pass only groups Context parts. Keep the existing
+                # per-source handling of a damaged independent archive; its
+                # inspection below remains blocking for that source. Resource,
+                # integrity and unsafe-directory failures must still abort.
+                if exc.code != "ZIP_INVALID":
+                    raise
+                continue
             if header is None:
-                if (artifact.parsed_summary or {}).get("context_parts") or (artifact.parsed_summary or {}).get("context_part_of"):
+                summary = getattr(artifact, "parsed_summary", None) or {}
+                if summary.get("context_parts") or summary.get("context_part_of"):
                     raise PartsError("原分包已被不同来源替换，请重新选择整组分包。")
                 continue
             identity = header["set"].get("package_id")
@@ -54,7 +63,9 @@ def bind_parts(record, archives):
 def open_archive(record, artifact):
     from app.services.adaptive_import.archive_sources import _artifact_path
     from app.services.adaptive_import.memory_budget import checkpoint
-    members = (artifact.parsed_summary or {}).get("context_parts")
+    # Admission and legacy single-ZIP inspection also accept lightweight
+    # descriptors without persisted analysis metadata.
+    members = (getattr(artifact, "parsed_summary", None) or {}).get("context_parts")
     if not members:
         return zipfile.ZipFile(_artifact_path(record, artifact))
     by_id = {str(item.id): item for item in record.artifacts if item.source_type == "adaptive_archive"}
