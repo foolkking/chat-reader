@@ -140,15 +140,23 @@ export function PreferencesProvider({
   useEffect(() => {
     if (!privatePage) return;
     let active = true;
+    let readGeneration = 0;
     const db = offlineDb;
-    const subscription = liveQuery(() => readPreferenceState(db)).subscribe({ next: (state) => {
-      if (!active || !state) return;
-      setPreferenceSync(state); applyPreferences(effectivePreferences(state));
+    const subscription = liveQuery(() => readPreferenceState(db)).subscribe({ next: () => {
+      // An observable notification is an invalidation, not a committed receipt.
+      // Read behind pending writes so an optimistic/late bootstrap snapshot
+      // cannot replace the account preferences already confirmed by the server.
+      // Retire overlapping reads and preserve this subscription's account handle.
+      const generation = ++readGeneration;
+      void db.transaction("r", db.settings, () => readPreferenceState(db)).then((state) => {
+        if (!active || generation !== readGeneration || !state) return;
+        setPreferenceSync(state); applyPreferences(effectivePreferences(state));
+      }).catch(() => { if (active && generation === readGeneration) setPreferenceStorageError(true); });
     }, error: () => { if (active) setPreferenceStorageError(true); } });
     void initializePreferenceState(initialPreferences).then(async () => {
       if (active) { setPreferenceStorageError(false); await flushPreferenceSync({ refresh: true }); }
     }).catch(() => { if (active) setPreferenceStorageError(true); });
-    return () => { active = false; subscription.unsubscribe(); };
+    return () => { active = false; readGeneration += 1; subscription.unsubscribe(); };
   }, [applyPreferences, initialPreferences, privatePage, bootAttempt]);
 
   useEffect(() => {
