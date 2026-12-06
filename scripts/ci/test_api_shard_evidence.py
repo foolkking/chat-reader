@@ -61,14 +61,14 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 7594)
-        self.assertEqual(plan["api"]["expected_passed"], 7591)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 584)
+        self.assertEqual(plan["api"]["collected_count"], 7615)
+        self.assertEqual(plan["api"]["expected_passed"], 7612)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 605)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_reader_extension.py"], 19)
         for file, count in {
-            "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_extension_release_postgres.py": 18, "test_extension_retry.py": 18,
+            "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_extension_release_postgres.py": 18, "test_extension_retry.py": 18,
             "test_extension_transfer.py": 4, "test_extension_transfer_postgres.py": 2,
             "test_memory_probe_windows.py": 5, "test_reader_index_metadata.py": 19,
             "test_reader_long_message_storage.py": 83,

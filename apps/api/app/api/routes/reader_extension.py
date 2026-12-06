@@ -186,7 +186,7 @@ def capabilities(db: Session = DB):
             "capture": get_settings().reader_extension_capture and get_feature_policy(db).allow_user_import,
             "catalog_details": True, "catalog_names": True, "context_settings": True, "save_receipts": True, "source_lookup": True,
             "resumable_capture": True, "import_retry": True, "import_diagnostics": True, "cleared_source_rebind": True,
-            "selective_append_ranges": True, "web_import_project": True, "source_details": True,
+            "selective_append_ranges": True, "web_import_project": True, "source_details": True, "preserve_local_append": True,
             "selective_append": get_settings().reader_extension_capture and get_feature_policy(db).allow_user_import,
             "project_discovery": False, "account_discovery": False}
 
@@ -218,6 +218,7 @@ def source_status(body: SourceStatus, request: Request, response: Response, db: 
                    "matches": source_matches(db, owner, body.source_id),
                    "source_digest": binding.source_digest if binding and cid else None,
                    "messages": binding.message_count if binding and cid else None,
+                   "can_update": bool(cid and binding and binding.source_digest and binding.message_count > 0),
                    "intact": bool(cid and canonical_stamp(db, cid) == binding.canonical_digest)}
     if body.binding_details:
         from app.services.extension_import import cleared_binding_proof, cleared_generation, other_source_record

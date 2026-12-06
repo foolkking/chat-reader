@@ -3,12 +3,12 @@ import hashlib
 import json
 import uuid
 import zipfile
-from dataclasses import replace
+import time
 from datetime import datetime, timezone
-from itertools import islice
 
 from fastapi import HTTPException
 from sqlalchemy import select, or_, text
+from sqlalchemy.exc import DBAPIError
 
 from app.models.attachment import Attachment
 from app.models.conversation import Conversation
@@ -79,7 +79,37 @@ def cleared_generation(proof):
     return hashlib.sha256(proof.encode()).hexdigest() if proof else None
 
 
+class _TailMoved(Exception):
+    pass
+
+
 def inspect(db, record, *, lock=False):
+    if not lock:
+        return _inspect(db, record)
+    # A local insertion can finish while the tail/conversation locks are being
+    # acquired. Release this attempt's locks before trying the new tail; never
+    # acquire a new message lock after the conversation lock.
+    for attempt in range(3):
+        try:
+            with db.begin_nested():
+                return _inspect(db, record, lock=True)
+        except _TailMoved:
+            pass
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != "55P03":
+                raise
+        # All locks acquired inside the savepoint are released first. In
+        # particular, let a structural editor holding Conversation finish.
+        time.sleep(0.02 * (attempt + 1))
+    if record.status == "processing":
+        # Reuse the worker's durable bounded queue backoff. An occupied target
+        # is temporary contention, not content ambiguity or fresh user consent.
+        from app.services.uploads import UploadLimitError
+        raise UploadLimitError("UPLOAD_QUEUE_FULL", "The destination is busy with another write.", status_code=429)
+    raise HTTPException(409, "The destination is being edited. Check it again.")
+
+
+def _inspect(db, record, *, lock=False):
     from app.services.feature_policies import get_feature_policy
     grant_id = uuid.UUID(record.analysis_summary["extension_device"])
     stmt = select(ExtensionDevice).where(ExtensionDevice.id == grant_id)
@@ -97,11 +127,18 @@ def inspect(db, record, *, lock=False):
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key":int.from_bytes(
             hashlib.sha256(f"{owner.id}:{key}".encode()).digest()[:8], "big", signed=True)})
     stmt = select(ExtensionSource).where(ExtensionSource.owner_user_id == owner.id, ExtensionSource.source_key == key)
-    binding = db.scalar(stmt.with_for_update() if lock else stmt)
+    binding = db.scalar((stmt.with_for_update() if lock else stmt).execution_options(populate_existing=True))
     head, count, prefix, digest = source_summary(p, binding.message_count if binding else 0)
     cid = binding.conversation_id if binding else None
     statement = select(Conversation).where(Conversation.id == cid, Conversation.owner_user_id == owner.id)
-    target = db.scalar(statement.with_for_update() if lock else statement) if cid else None
+    tail_query = select(Message.id).where(Message.conversation_id == cid, Message.is_deleted.is_(False)
+                                         ).order_by(Message.order_key.desc()).limit(1)
+    # Match editing/selective append lock order: message before conversation.
+    tail = db.scalar(tail_query.with_for_update(of=Message, key_share=True)) if lock and cid else None
+    target = db.scalar((statement.with_for_update(nowait=True) if lock else statement)
+                       .execution_options(populate_existing=True)) if cid else None
+    if lock and cid and db.scalar(tail_query) != tail:
+        raise _TailMoved()
     state, reason = "new", None
     if binding:
         if cid is None:
@@ -114,8 +151,6 @@ def inspect(db, record, *, lock=False):
                 reason = "cleared_target"
         elif not target or target.status != "active" or target.deleted_at:
             state, reason = "conflict", "target_unavailable"
-        elif canonical_stamp(db, cid) != binding.canonical_digest:
-            state, reason = "conflict", "target_changed"
         elif count == binding.message_count and digest == binding.source_digest:
             state = "unchanged"
         elif count <= binding.message_count or prefix != binding.source_digest or head["lineage"] != "tree":
@@ -138,6 +173,11 @@ def inspect(db, record, *, lock=False):
         target, previous, prefix, count, digest = recovery
         cid = target.id
         state, reason = ("unchanged" if count == previous else "append"), None
+    if state == "append":
+        from app.services.extension_append import counts
+        _, changed = counts(db, cid, p, previous)
+        if changed:
+            state, reason = "conflict", "source_changed"
     shares = []
     if state == "append":
         shares = sorted(str(v) for v in db.scalars(select(Share.id).where(Share.conversation_id == cid,
@@ -172,19 +212,8 @@ def inspect(db, record, *, lock=False):
                  source_proof=source_proof), key, digest, binding, target)
 
 
-class Tail:
-    """Skip once during sequential iteration; no eager list slice in the bounded path."""
-    def __init__(self, seq, skip):
-        self.seq, self.skip = seq, skip
-    def __len__(self):
-        return len(self.seq) - self.skip
-    def __iter__(self):
-        return islice(iter(self.seq), self.skip, None)
-
-
 def persist(db, record, artifacts, draft, progress, verified):
     from app.services.canonical import persistence as cp
-    from app.services.canonical.stream_persistence import persist_stream_messages
     from app.services.conversation_revision import bump_offline_revision
     verify_archive_sources(record, verified)
     info, key, digest, binding, target = inspect(db, record, lock=True)
@@ -205,6 +234,7 @@ def persist(db, record, artifacts, draft, progress, verified):
             or info["live_share"] and not decision.get("accept_share")):
         raise cp.CommitImportError("Source, authorization or sharing changed. Review this import again.")
     copy = decision.get("separate") is True
+    added = 0
     rebind = decision.get("rebind")
     if rebind and (copy or info.get("reason") != "cleared_target" or
                    rebind != cleared_binding_proof(binding, record.analysis_summary["extension_device"])):
@@ -234,42 +264,19 @@ def persist(db, record, artifacts, draft, progress, verified):
         write_outcome(db, record, target, "unchanged", 0, info["partial"])
         return target, False, False
     else:
-        skip = info["previous"]
-        old_by_path = {a.metadata_.get("archive_path"): a.id for a in
-                       db.scalars(select(Attachment).where(Attachment.conversation_id == target.id, Attachment.deleted_at.is_(None)))}
-        reused, fresh = {}, []
-        for raw in draft.attachments:
-            if raw.get("record_type") == "attachment" and (path := raw.get("metadata",{}).get("archive_path")) in old_by_path:
-                reused[str(raw["id"])] = old_by_path[path]
-            else:
-                fresh.append(raw)
-        suffix = replace(draft, messages=Tail(draft.messages, skip) if draft.stream_records is not None else draft.messages[skip:],
-                         stream_records=Tail(draft.stream_records, skip) if draft.stream_records is not None else None,
-                         attachments=fresh)
-        ids = {**reused, **cp._persist_canjson_attachments(db, record, target, suffix, verified_archives=verified)}
-        if suffix.stream_records is not None:
-            persist_stream_messages(db, target, suffix, ids, progress, skip, len(draft.messages))
-        else:
-            messages = cp._rewrite_persistable_attachment_ids(suffix.messages, ids)
-            identity = cp._persist_messages(target, messages, db,
-                preserved_source_message_ids={m.source_message_id for m in messages}, progress_callback=progress,
-                processed_before=skip, total_messages=len(draft.messages))
-            cp._persist_canjson_private_content(db, target, suffix, identity, ids)
-        target.message_count = len(draft.messages)
-        target.turn_count = sum(m.role == "user" for m in draft.messages)
-        from app.services.canonical.stream_persistence import conversation_hash
-        from app.models.message_version import MessageVersion
-        target.content_hash = conversation_hash(db.execute(select(MessageVersion.plain_text).join(Message,
-            Message.current_version_id == MessageVersion.id).where(Message.conversation_id == target.id)
-            .order_by(Message.order_key).execution_options(yield_per=8)))
-        target.updated_at = datetime.now(timezone.utc)
-        bump_offline_revision(target)
+        from app.services.extension_append import append
+        archive = next(a for a in record.artifacts if a.source_type == "adaptive_archive")
+        added = append(db, record, target, draft, _artifact_path(record, archive),
+                       info["previous"], progress, verified)
+        if added:
+            target.updated_at = datetime.now(timezone.utc)
+            bump_offline_revision(target)
         attach_project = False
     if not copy:
         db.flush()
         binding.source_digest, binding.canonical_digest = digest, canonical_stamp(db, target.id)
         binding.message_count = info["messages"]
         db.add(binding)
-    write_outcome(db, record, target, "separate_copy" if copy else "created" if attach_project else "appended",
-                  info["messages"] if attach_project else info["messages"] - info["previous"], info["partial"])
-    return target, attach_project, True
+    write_outcome(db, record, target, "separate_copy" if copy else "created" if attach_project else "appended" if added else "unchanged",
+                  info["messages"] if attach_project else added, info["partial"])
+    return target, attach_project, bool(attach_project or added)

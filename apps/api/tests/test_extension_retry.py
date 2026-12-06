@@ -141,23 +141,31 @@ def test_retry_rechecks_real_append_failure_without_overwriting(paired, change):
             message = db.query(Message).filter_by(conversation_id=uuid.UUID(cid)).first()
             message.is_deleted = True
         db.commit()
-    run_queued(iid)  # Real canonical failure after audience/content changed.
+    run_queued(iid)
+    if change == "edited":
+        # Approved contract: local deletion is not a source conflict. Do not
+        # resurrect it or demand a new copy; append the source suffix once.
+        result = c.get(path, headers=h).json()
+        assert result["status"] == "committed" and result["conversation_id"] == cid
+        assert result["result"]["added_messages"] == 1
+        assert c.post(path + "/retry", headers=h).status_code == 409
+        with auth_middleware.SessionLocal() as db:
+            assert db.query(Conversation).count() == 1
+            assert db.query(Message).count() == 4
+            assert db.query(Message).filter_by(is_deleted=True).count() == 1
+        return
+    # A new live audience still invalidates the earlier consent.
     assert c.get(path, headers=h).json()["status"] == "failed"
     result = c.post(path + "/retry", headers=h)
     assert result.status_code == 202, result.text
     drive_analysis()
     current = c.get(path, headers=h).json()
     assert current["status"] == "previewed"
-    if change == "share":
-        assert current["review"]["live_share"]
-    else:
-        assert current["review"]["action"] == "conflict"
+    assert current["review"]["live_share"]
     assert c.post(path + "/commit", headers=h, json={"receipt": current["review"]["receipt"]}).status_code == 409
     with auth_middleware.SessionLocal() as db:
         assert db.query(Conversation).count() == 1
         assert db.query(Message).count() == 3
-        if change == "edited":
-            assert db.query(Message).filter_by(is_deleted=True).count() == 1
 
 
 @pytest.mark.parametrize("reason", ["device", "owner", "revoked", "source", "slot", "operation",
@@ -172,7 +180,11 @@ def test_retry_refuses_unauthorized_or_nonrecoverable_state(paired, reason):
         if reason == "device":
             record.analysis_summary = {**record.analysis_summary, "extension_device": str(uuid.uuid4())}
         elif reason == "owner":
-            record.owner_user_id = None
+            from app.models.user import User
+            other = User(normalized_email="other-owner@example.test")
+            db.add(other)
+            db.flush()
+            record.owner_user_id = other.id
         elif reason == "revoked":
             db.delete(db.get(ExtensionDevice, uuid.UUID(grant["device_id"])))
         elif reason == "source":
