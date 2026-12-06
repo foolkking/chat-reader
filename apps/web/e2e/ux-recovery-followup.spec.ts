@@ -13,6 +13,32 @@ const test = base.extend<{ readerPlacementTrace: void }>({
       await use(); return;
     }
     await context.tracing.start({ screenshots: true, snapshots: true });
+    if (info.title.endsWith("project deletion stops when archive membership changes during confirmation")) {
+      // Observe the existing failure without replacing receipts, clocks, event
+      // handlers or assertions. Only synthetic preference metadata is retained.
+      await context.addInitScript(() => {
+        const report = (operation: string, value: unknown) => console.info("preference-recovery-observation", JSON.stringify({ operation, value, at: performance.now() }));
+        const get = IDBObjectStore.prototype.get, put = IDBObjectStore.prototype.put;
+        const metadata = (row: { value?: { server?: { locale_mode?: string; field_revisions?: { locale_mode?: number } }; confirmed?: boolean; sequence?: number; changes?: Record<string, unknown> } } | undefined) => ({
+          locale: row?.value?.server?.locale_mode, revision: row?.value?.server?.field_revisions?.locale_mode,
+          confirmed: row?.value?.confirmed, sequence: row?.value?.sequence, pending: Object.keys(row?.value?.changes ?? {}),
+        });
+        IDBObjectStore.prototype.get = function (key) {
+          const request = get.call(this, key);
+          if (this.name === "settings" && key === "account-preferences:v1") request.addEventListener("success", () => report("read", metadata(request.result)));
+          return request;
+        };
+        IDBObjectStore.prototype.put = function (value, key) {
+          if (this.name === "settings" && value?.key === "account-preferences:v1") report("write", metadata(value));
+          return put.call(this, value, key);
+        };
+        const lang = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "lang");
+        if (lang?.get && lang.set) Object.defineProperty(HTMLElement.prototype, "lang", { ...lang, set(value: string) {
+          if (this === document.documentElement) report("language", { value, stack: new Error().stack });
+          lang.set!.call(this, value);
+        } });
+      });
+    }
     let failed = false;
     try { await use(); } catch (error) { failed = true; throw error; }
     finally {
