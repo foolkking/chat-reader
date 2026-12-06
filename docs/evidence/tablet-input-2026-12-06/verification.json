@@ -1,0 +1,199 @@
+{
+  "recorded_at": "2026-12-06T10:01:18.228440+08:00",
+  "recorded_at_utc": "2026-12-06T02:01:18.228440+00:00",
+  "status": "local-uncommitted-candidate-not-deployed",
+  "repository": "E:\\chat-reader-temp\\preserve-local-1205\\reader",
+  "base_head": "ffa9b84c32012d40d0367f185b78ace40a7177bc",
+  "branch": "codex/reader-preserve-local-1205",
+  "source_hash_encoding": "sha256 over UTF-8 source with CRLF normalized to LF; not a commit certification",
+  "source_lf_sha256": {
+    "apps/web/components/auth-boundary.tsx": "131ae241f75988863eaf66afb4908e565b171ba74a5ef771d1a4d183537555af",
+    "apps/web/components/list-row-gestures.ts": "9985b8d59a981d14041bb5842392c9435eb9421fdf047bb7d945e79f2336b126",
+    "apps/web/components/use-linear-selection.ts": "50eb1047ccf359fb40de0d2955619e4df74b5fe89bac45132214d9e303f1dd3d",
+    "apps/web/features/conversations/conversation-list.tsx": "a8cad46a9ba68d2637012cf2a35a3a854d2f48a7ba0010ddfb2063b7859304cf",
+    "apps/web/features/projects/project-action-menu.tsx": "c231608f6f58308a400a2a7f202e970c5bd4284099ba091db2e0300165350386",
+    "apps/web/features/projects/project-conversation-list.tsx": "d424c07ab0c5246c0aec2881192fd5aa33e200271c05fe4a733a2f88cd366988",
+    "apps/web/features/projects/project-settings-dialog.tsx": "e040b1956fee01d040c76cea4089b293e123b51293c5c3b726e2b7764b67caaf",
+    "apps/web/features/projects/project-sidebar.tsx": "95d50c7271bcc896b293c1ad1a5a0d75c8abc84b99e3ecc5aab9f1f323b9af82",
+    "apps/web/lib/auth-client.ts": "60d8b47ebfd91b961405cb5a8181f70e5baa54508132242c799168d12a718263",
+    "apps/web/e2e/auth-recovery.spec.ts": "fa9ca2cd423cafcbb65628c0889115a21c4578f994134c05760df076a0935f70",
+    "apps/web/e2e/tablet-project-interactions.spec.ts": "581addd4db5e2c1fde1957c983b0399e31c548bc34a96a41e560bd9ce0396715",
+    "apps/web/e2e/workspace-fixture.ts": "e40efa0411e36fcc3c54e4b503c883c2aede605c493b3dfb7fb37096a46b6591",
+    "scripts/ux/export-view-fixture.mjs": "e91e22c61fa97fa8f549247ca1b4541cbfe38e451a818a1a1054598db46e8f32",
+    "scripts/ux/sidebar-read-recovery.test.mjs": "33d00a088a13eba451ec96c4204bbaaa2dd3de3d99516a0beac63dac07fd0527",
+    "package.json": "32b41eda03e1fc9fc2a03820d09bb999af5f255aba7562f7e0735bcaa421b8a3",
+    "pnpm-lock.yaml": "62786b058a14f581cdf2d89328fd4f7e66fc863bbc4ab12ceda5c06828514f34"
+  },
+  "runtime": {
+    "node": "24.22.3",
+    "next": "16.4.5",
+    "react": "19.2.8",
+    "playwright": "1.62.0",
+    "browser": "installed Windows Edge, not Safari/iPad",
+    "api": "synthetic route fixtures",
+    "indexeddb": "real browser implementation"
+  },
+  "test_environment": {
+    "AUTH_ENABLED": "true",
+    "APP_ENV": "test",
+    "PLAYWRIGHT_BASE_URL": "http://127.0.0.1:34362",
+    "PLAYWRIGHT_REUSE_EXISTING_SERVER": "1",
+    "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "TEMP": "E:\\chat-reader-temp\\tablet-reader-1206",
+    "TMP": "E:\\chat-reader-temp\\tablet-reader-1206"
+  },
+  "next_build_id": "wZUcBw_0goDa6a_LQLjOM",
+  "checks": [
+    {
+      "id": "lint",
+      "command": "corepack pnpm run lint",
+      "exit_code": 0,
+      "counts": null,
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\web-lint.log",
+      "sha256": "abbd23b0464fafe6a9ec454df6a06c2914249f22b099bdd981ee39578c77aeba",
+      "completed_file_modified_utc": "2026-12-06T01:37:56.495615+00:00"
+    },
+    {
+      "id": "typecheck",
+      "command": "corepack pnpm run typecheck",
+      "exit_code": 0,
+      "counts": null,
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\typecheck.log",
+      "sha256": "ae007858a247be7aaac115bc37c7044741d87e82c724c2db5e12e617e91e7207",
+      "completed_file_modified_utc": "2026-12-06T01:36:00.968635+00:00"
+    },
+    {
+      "id": "production-build",
+      "command": "corepack pnpm --filter web build",
+      "exit_code": 0,
+      "counts": null,
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\production-build.log",
+      "sha256": "893c3880105e3f9b8d030c4afad950000d8942ad1531864c44fba4b62c95c1ee",
+      "completed_file_modified_utc": "2026-12-06T01:49:21.803273+00:00"
+    },
+    {
+      "id": "production-auth-tablet",
+      "command": "node node_modules/@playwright/test/cli.js test --config=playwright.config.ts e2e/auth-recovery.spec.ts e2e/tablet-project-interactions.spec.ts --output E:/chat-reader-temp/tablet-reader-1206/production-auth-tablet",
+      "exit_code": 0,
+      "counts": {
+        "passed": 24,
+        "failed": 0,
+        "skipped": 0
+      },
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\production-auth-tablet.log",
+      "sha256": "ef8c0c1d79a9992333400e29b073c8941f1c04e93296feb83184df74cb6af9a5",
+      "completed_file_modified_utc": "2026-12-06T01:53:04.479227+00:00"
+    },
+    {
+      "id": "ux-final",
+      "command": "node --test scripts/ux/*.test.mjs",
+      "exit_code": 0,
+      "counts": {
+        "passed": 2670,
+        "failed": 0,
+        "skipped": 0
+      },
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\ux-final.log",
+      "sha256": "5155719dbe4d494721370abcdd135da8038f31af52897ede0f0ba73a19c58d06",
+      "completed_file_modified_utc": "2026-12-06T01:59:53.598618+00:00"
+    },
+    {
+      "id": "coverage",
+      "command": "node --test scripts/ci/quality-coverage-extension.test.mjs",
+      "exit_code": 0,
+      "counts": {
+        "passed": 3,
+        "failed": 0
+      },
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\coverage.log",
+      "sha256": "c0b9250efd4f6aea923fab4793126b9ecf00e29ea4ba16cc7c217280ba82223e",
+      "completed_file_modified_utc": "2026-12-06T01:43:11.662921+00:00"
+    },
+    {
+      "id": "ci-python",
+      "command": "python -m pytest -q scripts/ci/test_api_shard_evidence.py --basetemp E:/chat-reader-temp/tablet-reader-1206/ci-py",
+      "exit_code": 0,
+      "counts": {
+        "passed": 7,
+        "failed": 0
+      },
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\ci-python.log",
+      "sha256": "6f567fd13c670517e691069c0fed47b0e0f4478ab389aff92fd8bfd76950920e",
+      "completed_file_modified_utc": "2026-12-06T01:49:06.692939+00:00"
+    },
+    {
+      "id": "diff-check",
+      "command": "git diff --check",
+      "exit_code": 0,
+      "counts": null,
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\diff-check.log",
+      "sha256": "c7036b67a394a8d2d6241ea5e9e33dffee5aa0d6da898dbd2419459f7b09d42e",
+      "completed_file_modified_utc": "2026-12-06T01:57:37.991619+00:00"
+    }
+  ],
+  "preserved_prior_attempts_and_additional_checks": [
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\before.log",
+      "sha256": "ff355901ef0dfffd218c8d812fd1e99302bacaa82d3ec1d414b6602d4ce3047d",
+      "completed_file_modified_utc": "2026-12-06T01:31:05.118617+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\rename-baseline.log",
+      "sha256": "25507a15815cee49c94629536df255de5f365dd57c9a9fbccabb2e08466ec1ab",
+      "completed_file_modified_utc": "2026-12-06T01:32:46.947620+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\after-interaction.log",
+      "sha256": "0aafe2e61c39831315e10ec64ef0af5bbd3900929af7a20159a0044540d1f803",
+      "completed_file_modified_utc": "2026-12-06T01:37:31.627486+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\row-regressions.log",
+      "sha256": "284a6a0f5f416999cf516de5cf3ce28b45c47bf0e9df41c8606f90ddebee7cbd",
+      "completed_file_modified_utc": "2026-12-06T01:35:56.699111+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\ux-suite.log",
+      "sha256": "38040f7aac9f2d3f173f774b756df178d4eb1efe36395b78d692efc9c3f9aaee",
+      "completed_file_modified_utc": "2026-12-06T01:40:57.169495+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\after-auth-and-tablet.log",
+      "sha256": "fc141c61b2dccc7cb018a65816c46c76bc3bf0fce0dac62a0f659b57f5bba87f",
+      "completed_file_modified_utc": "2026-12-06T01:43:57.151381+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\pg-five.log",
+      "sha256": "b1a6664daf7e1614244a1000e97292f8137070316bd7e050c0a07dd682b3a992",
+      "completed_file_modified_utc": "2026-12-06T01:38:34.164405+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\pg-five.xml",
+      "sha256": "74dbd00fac8952a2749ad671cd3898e6a34ec48f80f58af42a9c516896015887",
+      "completed_file_modified_utc": "2026-12-06T01:38:33.409966+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\plugin-final.log",
+      "sha256": "ceb9f42804843094c06eac932ccc6279d4bd27b4b06a59c1a949e309a69a3d14",
+      "completed_file_modified_utc": "2026-12-06T01:36:29.265489+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\api-interrupted.txt",
+      "sha256": "883d5eb3ebe6eab83a3723a16b241f369fb9980c95b7ae48ea70b2b6c6ad61e8",
+      "completed_file_modified_utc": "2026-12-06T01:58:33.451718+00:00"
+    },
+    {
+      "path": "E:\\chat-reader-temp\\tablet-reader-1206\\api-control.log",
+      "sha256": "59c9aaa09ef774b04cb3be7c866428be8d5af47edeb47d6220ae70517621b5e5",
+      "completed_file_modified_utc": "2026-12-06T01:58:13.019840+00:00"
+    }
+  ],
+  "unverified": [
+    "actual tablet OS context menu and soft keyboard",
+    "user original restriction message",
+    "full current API suite (SQLite batch interrupted; separate one test and PostgreSQL five passed)",
+    "remote exact-SHA CI",
+    "production deployment",
+    "desktop extension reload"
+  ]
+}

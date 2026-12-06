@@ -259,6 +259,6 @@ export function ProjectActionMenu({ project, onChanged, archive, recoveryOnly = 
       </>}
       <button role="menuitem" type="button" disabled={archive.blocked} className="flex min-h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-50" onClick={() => { close(); void archive.request(project); }}><Archive className="h-4 w-4" />{archive.state?.phase === "archiving" && archive.state.project.id === project.id ? (zh ? "正在归档…" : "Archiving…") : (zh ? "归档项目" : "Archive project")}</button>
     </div>, document.body) : null}
-    <ProjectSettingsDialog project={project} open={settingsOpen} onClose={() => setSettingsOpen(false)} onChanged={onChanged} />
+    <ProjectSettingsDialog project={project} open={settingsOpen} onClose={() => setSettingsOpen(false)} onChanged={onChanged} restoreFocus={() => buttonRef.current} />
   </div>;
 }

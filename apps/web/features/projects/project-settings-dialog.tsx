@@ -12,11 +12,12 @@ import { useUnsavedClose } from "../../components/use-unsaved-close";
 import { projectMutationError } from "./project-error-copy";
 import { ProjectSymbol, projectSymbols } from "./project-symbol";
 
-export function ProjectSettingsDialog({ project, open, onClose, onChanged }: {
+export function ProjectSettingsDialog({ project, open, onClose, onChanged, restoreFocus }: {
   project: ProjectRead;
   open: boolean;
   onClose: () => void;
   onChanged?: () => Promise<void> | void;
+  restoreFocus?: () => HTMLElement | null;
 }) {
   const queryClient = useQueryClient();
   const { resolvedLocale } = usePreferences();
@@ -56,7 +57,7 @@ export function ProjectSettingsDialog({ project, open, onClose, onChanged }: {
     dirty: name !== base.current.name || description !== (base.current.description ?? "") || color !== (base.current.color ?? "#0f766e") || icon !== (base.current.icon ?? "folder"),
     busy: mutation.isPending, onClose,
   });
-  useDialogFocus({ open, rootRef, onClose: requestClose });
+  useDialogFocus({ open, rootRef, onClose: requestClose, restoreFocus });
 
   useEffect(() => {
     if (!open) return;
@@ -79,7 +80,7 @@ export function ProjectSettingsDialog({ project, open, onClose, onChanged }: {
           <button type="button" disabled={mutation.isPending} onClick={() => void requestClose()} className="flex h-10 w-10 items-center justify-center rounded-lg text-secondary hover:bg-subtle" aria-label={zh ? "关闭" : "Close"}><X className="h-4 w-4" /></button>
         </header>
         <div className="min-h-0 overflow-y-auto"><fieldset disabled={mutation.isPending} className="grid min-w-0 gap-4 p-5">
-          <label className="text-sm font-medium text-primary">{zh ? "项目名称" : "Project name"}<input autoFocus value={name} maxLength={120} onChange={(event) => setName(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-ui bg-page px-3 text-primary outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--focus)]" /></label>
+          <label className="text-sm font-medium text-primary">{zh ? "项目名称" : "Project name"}<input data-dialog-initial-focus value={name} maxLength={120} onChange={(event) => setName(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-ui bg-page px-3 text-base text-primary outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--focus)] sm:text-sm" /></label>
           <label className="text-sm font-medium text-primary">{zh ? "项目简介" : "Description"}<textarea value={description} rows={4} onChange={(event) => setDescription(event.target.value)} className="mt-1 w-full resize-y rounded-lg border border-ui bg-page px-3 py-2 text-primary outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--focus)]" /></label>
           <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
             <label className="text-sm font-medium text-primary">{zh ? "颜色" : "Color"}<input type="color" value={color} onChange={(event) => setColor(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-ui bg-page p-1" /></label>

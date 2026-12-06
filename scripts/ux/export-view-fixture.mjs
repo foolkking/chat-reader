@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 
 const web = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const ts = web("typescript");
-// These two leaves are part of the list views, not mocks of selection or rendering.
+// Exercise the real dependencies of the list views in the isolated fixtures.
 function leaf(path) {
   const mod = { exports: {} };
   const src = readFileSync(new URL("../../apps/web/" + path, import.meta.url), "utf8");
@@ -17,7 +17,12 @@ function leaf(path) {
   return mod.exports;
 }
 
+export const rowGestureDependencies = {
+  "../../components/list-row-gestures": leaf("components/list-row-gestures.ts"),
+};
+
 export const exportViewDependencies = {
+  ...rowGestureDependencies,
   "../../lib/export-selection": leaf("lib/export-selection.ts"),
   "../../components/export-selected": leaf("components/export-selected.tsx"),
 };

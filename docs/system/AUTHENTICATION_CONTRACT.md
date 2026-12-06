@@ -1,5 +1,18 @@
 # Authentication and account contract
 
+## Parallel browser pages — local candidate, 2026-12-06
+
+An already authenticated online page must not wait for another tab's IndexedDB
+outbox transaction. `bindAuthenticatedOfflineContext` still validates the server
+identity, isolates the account and handles pending signout cleanup before granting
+access. Resuming AUTH-blocked outbox/preferences work then runs independently,
+with the captured account generation, abort signal and current server session
+checked inside transactions. It preserves operation IDs and notifies the existing
+outbox synchronizer after recovery; storage unavailability is not a failed login.
+There is no new page-count cap or change to device-grant policy. Explicit logout,
+local locking and genuine database-deletion conflicts retain their protections.
+See [local tests and tablet limitation](../evidence/tablet-input-2026-12-06/README.md).
+
 ## Current rule — implemented 2026-11-05, deployed 2026-11-06
 
 The approved product rule now separates server sessions from explicit trusted

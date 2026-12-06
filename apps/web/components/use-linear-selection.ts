@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { rowOwnsGesture } from "./list-row-gestures";
 
 export function useLinearSelection({
   ids,
@@ -87,8 +88,11 @@ export function useLinearSelection({
       onMouseEnter: () => setActiveId(id),
       onFocusCapture: () => setActiveId(id),
       onPointerDown: (event: ReactPointerEvent) => {
-        if (disabled || event.pointerType === "mouse") return;
+        longPressTargetRef.current = null;
         if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+        pointerStartRef.current = null;
+        if (disabled || event.pointerType === "mouse" || !rowOwnsGesture(event)) return;
         pointerStartRef.current = { x: event.clientX, y: event.clientY };
         longPressTimerRef.current = window.setTimeout(() => {
           longPressTargetRef.current = id;

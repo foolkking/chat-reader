@@ -229,7 +229,7 @@ const enCopy = {
   unavailable: "Unable to verify your session",
   connection: "The sign-in service did not respond. Check your connection and try again.",
   storageTitle: "Unable to open browser storage",
-  storageDescription: "This browser could not prepare your library. Close other library tabs and try again.",
+  storageDescription: "Browser storage is currently unavailable. Try again when it is available.",
   retry: "Try again",
   signIn: "Go to sign in",
 };
@@ -241,7 +241,7 @@ const zhCopy: typeof enCopy = {
   unavailable: "暂时无法验证登录状态",
   connection: "登录服务未能响应。请检查网络连接后重试。",
   storageTitle: "无法打开浏览器存储",
-  storageDescription: "浏览器无法准备资料库。请关闭其他资料库标签页后重试。",
+  storageDescription: "浏览器暂时无法读取本机资料库，请稍后重试。",
   retry: "重试",
   signIn: "前往登录",
 };

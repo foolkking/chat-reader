@@ -1,15 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { mockWorkspace, tabletSession as session, tabletUserId as userId } from "./workspace-fixture";
 
 test.use({ serviceWorkers: "block", locale: "en-US" });
 test.skip(process.env.AUTH_ENABLED !== "true", "Run with an auth-enabled Web build.");
 
-const userId = "00000000-0000-4000-8000-00000000000a";
-const session = {
-  authenticated: true, principal_id: `user:${userId}`, user_id: userId,
-  inactivity_expires_at: "2099-01-01T00:00:00Z", auth_mode: "multi_account",
-  email: "reader@example.test", display_name: "Test reader", role: "USER",
-  registration_mode: "CLOSED", password_reset_available: false,
-};
 const checking = /Checking your session|正在验证登录状态/;
 const unavailable = /Unable to verify your session|暂时无法验证登录状态/;
 const ready = /There are no conversations here yet|这里还没有对话/;
@@ -19,21 +13,46 @@ test.beforeEach(async ({ page, context, baseURL }) => {
     { name: "chat_reader_session", value: "synthetic-auth-recovery-session", url: baseURL!, httpOnly: true },
     { name: "chat_reader_session_present", value: "1", url: baseURL! },
   ]);
-  await page.route("**/api/**", async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname === "/api/auth/session") return route.fulfill({ json: session });
-    if (pathname === "/api/auth/setup/status") return route.fulfill({ json: { setup_required: false, registration_mode: "CLOSED" } });
-    if (pathname === "/api/offline/catalog") return route.fulfill({ json: { conversations: [], projects: [], catalog_revision: "synthetic" } });
-    if (pathname === "/api/preferences") return route.fulfill({ json: {
-      theme_mode: "light", locale_mode: "en-US", reader_width_mode: "standard",
-      reader_density_mode: "comfortable", reader_font_size_px: 17, section_toc_mode: "visible",
-      conversation_sort_mode: "recent_read", conversation_sort_direction: "desc",
-      project_sort_mode: "custom", project_sort_direction: "asc",
-      created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
-    } });
-    if (["/api/conversations", "/api/projects", "/api/recent-items", "/api/tasks/active", "/api/content-cleanup/scans/pending"].includes(pathname)) return route.fulfill({ json: [] });
-    return route.fulfill({ json: {} });
-  });
+  await mockWorkspace(page);
+});
+
+test("other pages of a signed-in tablet open while one page holds the offline outbox", async ({ page, context }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto("/");
+  await expect(page.getByText(ready)).toBeVisible();
+  // A background tab can retain an IndexedDB transaction. Only outbox work
+  // should have to wait for it, never an authenticated online page.
+  await page.evaluate(async id => {
+    const namespace = Array.from(new TextEncoder().encode(id), b => b.toString(16).padStart(2, "0")).join("");
+    const request = indexedDB.open(`chat-reader-offline-library--user-${namespace}`);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("outbox", "readwrite");
+      let held = true;
+      window.addEventListener("test:release-outbox", () => { held = false; }, { once: true });
+      tx.oncomplete = () => db.close();
+      tx.onabort = () => { db.close(); reject(tx.error); };
+      const keepOpen = () => {
+        tx.objectStore("outbox").get("tablet-probe").onsuccess = () => { resolve(); if (held) keepOpen(); };
+      };
+      keepOpen();
+    });
+  }, userId);
+  try {
+    const others = await Promise.all([context.newPage(), context.newPage()]);
+    await Promise.all(others.map(async other => {
+      await mockWorkspace(other);
+      await other.setViewportSize({ width: 820, height: 1180 });
+      await other.goto("/");
+      await expect(other.getByText(ready)).toBeVisible({ timeout: 12_000 });
+    }));
+    await expect(page.getByText(ready)).toBeVisible();
+  } finally {
+    await page.evaluate(() => window.dispatchEvent(new Event("test:release-outbox")));
+  }
 });
 
 test("trusted Library cold startup survives a missing cookie and an unavailable server", async ({ page, context }) => {

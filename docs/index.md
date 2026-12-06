@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-06 平板多页与项目改名：本地候选、改前失败及验收边界](evidence/tablet-input-2026-12-06/README.md)
+
 - [2026-12-05 已交付 Reader v0.1.32、桌面插件 0.3.16：精确 CI、签名、恢复及安装回执](evidence/source-update-2026-12-05/production.json) · [当前对话增量更新、旧绑定恢复及人工验收](evidence/source-update-2026-12-05/README.md)
 
 - [2026-12-04 已上线的 Reader v0.1.31 和桌面插件 0.3.11，含 CI、恢复及安装回执](evidence/markdown-light-2026-12-03/production.json)

@@ -32,6 +32,7 @@ import { formatActivityTime, fullActivityTime, sortTimeLabel } from "../../lib/a
 import { useBatchExport } from "../conversations/use-batch-export";
 import { SelectionModeButton, SelectionToolbar } from "../../components/selection-toolbar";
 import { useLinearSelection } from "../../components/use-linear-selection";
+import { rowDragListeners } from "../../components/list-row-gestures";
 import { ExportSelected, ExportContents } from "../../components/export-selected";
 import { selectionOrder } from "../../lib/export-selection";
 import { runBatchSelection, type BatchSelectionProgress, type BatchSelectionResult } from "../../lib/batch-selection";
@@ -595,7 +596,7 @@ function ReadingProgress({ value, zh }: { value: number; zh: boolean }) {
 
 function SortableProjectConversationRow({ id, enabled, children }: { id: string; enabled: boolean; children: ReactNode }) {
   const sortable = useSortable({ id, disabled: !enabled });
-  const dragProps = enabled ? { ...sortable.attributes, ...sortable.listeners } : {};
+  const dragProps = enabled ? { ...sortable.attributes, ...rowDragListeners(sortable.listeners) } : {};
   return <div ref={sortable.setNodeRef} data-testid={`project-conversation-sortable-row-${id}`} style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }} data-state={sortable.isDragging ? "dragging" : "hover"} {...dragProps} className={`reader-interactive-row relative outline-none ${sortable.isDragging ? "cursor-grabbing" : "cursor-pointer"}`}>{children}</div>;
 }
 

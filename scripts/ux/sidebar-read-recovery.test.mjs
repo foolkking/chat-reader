@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { rowGestureDependencies } from "./export-view-fixture.mjs";
 
 const appRequire = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const ts = appRequire("typescript"), React = appRequire("react"), jsx = appRequire("react/jsx-runtime");
@@ -75,6 +76,7 @@ async function fixture({ scope = "history", cached = true, rows = defaults[scope
   };
   const mutation = name => async input => { writes.push({ name, input }); throw new Error("A read-recovery test must not write"); };
   const mocks = {
+    ...rowGestureDependencies,
     react: { ...React, useState: initialValue => {
       const name = stateNames[stateIndex++];
       return React.useState(name === "expandedProjects" ? new Set(expanded ? [project.id] : []) : initialValue);

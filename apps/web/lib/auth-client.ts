@@ -13,7 +13,7 @@ import {
 } from "./offline-shell";
 import { authorizeOfflineAccess, authenticationGeneration, notifyAuthenticationFailure, captureOfflineAccess, assertOfflineAccess } from "./offline-access";
 import { deviceTrusted, setDeviceTrusted } from "./offline-device-trust";
-import { observeSessionResponse, pauseServerSession, serverSession, setServerSession } from "./server-session";
+import { canUseServer, observeSessionResponse, pauseServerSession, serverSession, setServerSession } from "./server-session";
 import { resetOfflineSearch } from "./offline-search";
 import { freezeOfflineWrites } from "./offline-write-guard";
 import { OfflinePendingChangedError, readOfflinePending } from "./offline-pending";
@@ -442,15 +442,34 @@ export async function bindAuthenticatedOfflineContext(session: AuthSessionState,
     // reads always require the persisted, account-bound server lease.
     return navigator.onLine ? (!storedUser || storedUser === userId) : hasCurrentOfflineLease() && storedUser === userId;
   });
-  // Resume the same durable operation IDs, not new writes after login.
+  signal?.throwIfAborted();
+  setServerSession({ status: "verified", userId, expiresAt, checkedAt: Date.now() });
+  // A suspended sibling tab may hold the outbox. The verified online page can
+  // already open, even while resuming existing offline work is waiting for IDB.
+  void resumeAuthenticatedOfflineWork(userId, signal);
+  return context;
+}
+
+async function resumeAuthenticatedOfflineWork(userId: string, signal?: AbortSignal): Promise<void> {
   try {
     const db = offlineDb, access = captureOfflineAccess();
-    await db.outbox.filter(row => row.last_error === "AUTH").modify({ last_error: null, attempts: 0, retry_after: 0 });
-    await db.transaction("rw", db.settings, async () => {
+    const check = () => {
       signal?.throwIfAborted();
       assertOfflineAccess(access);
+      if (!canUseServer(userId)) throw new DOMException("Session changed", "AbortError");
+    };
+    const resumed = await db.transaction("rw", db.outbox, async () => {
+      check();
+      const count = await db.outbox.filter(row => row.last_error === "AUTH").modify({ last_error: null, attempts: 0, retry_after: 0 });
+      check();
+      return count;
+    });
+    check();
+    if (resumed) window.dispatchEvent(new Event("chat-reader:outbox"));
+    await db.transaction("rw", db.settings, async () => {
+      check();
       const row = await db.settings.get("account-preferences:v1");
-      assertOfflineAccess(access);
+      check();
       const value = row?.value as { error?: string; attempts: number; retryAfter?: number } | undefined;
       if (row && value?.error === "AUTH") {
         delete value.error; delete value.retryAfter; value.attempts = 0;
@@ -459,9 +478,6 @@ export async function bindAuthenticatedOfflineContext(session: AuthSessionState,
       }
     });
   } catch { /* Storage availability must not turn a valid login into failure. */ }
-  signal?.throwIfAborted();
-  setServerSession({ status: "verified", userId, expiresAt, checkedAt: Date.now() });
-  return context;
 }
 
 export function refreshAuthenticatedOfflineLease(): void {
