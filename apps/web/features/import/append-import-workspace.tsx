@@ -268,7 +268,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
       </>}</section>}
     <section ref={selectionBox} tabIndex={-1} aria-label={tr("来源消息选择","Source message selection")} className="min-w-0 space-y-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]"><div className="min-w-0"><h2 className="[overflow-wrap:anywhere] font-semibold">{sourceTitle}</h2>
       <p role="status" aria-atomic="true" className="mt-1 text-sm text-secondary">{tr(`共 ${count} 条消息 · 已选 ${pickedCount} 条`,`${count} messages · ${pickedCount} selected`)}</p></div>
-      {!supportsRanges&&count>maxIndexes&&<p className="text-sm text-secondary">{tr(`此 Reader 一次最多选择 ${maxIndexes} 条，不会自动拆成多次追加。`,`This Reader supports up to ${maxIndexes} messages per selection; no automatic batch appends.`)}</p>}
+      {!supportsRanges&&count>maxIndexes&&<p className="text-sm text-secondary">{tr(`此 Reader 一次最多选择 ${maxIndexes} 条；升级后可使用范围选择，不会自动拆成多次追加。`,`This Reader supports up to ${maxIndexes} messages per selection. Upgrade to use ranges; no automatic batch appends.`)}</p>}
       <div role="group" aria-label={tr("消息选择操作","Message selection actions")} className="flex min-h-11 flex-wrap items-center justify-end gap-2">
         {(supportsRanges||count<=maxIndexes)&&<button type="button" className={plain} disabled={locked||!count||pickedCount===count}
           onClick={()=>selected([[0,count]])}>{tr(`全选 ${count} 条`,`Select all ${count}`)}</button>}

@@ -75,13 +75,18 @@ def build_multipart(output: Path, *, check: bool = False) -> None:
         source = ROOT / name
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-            for path in sorted(source.rglob('*')):
+            for path in sorted(source.rglob('*'), key=lambda p: p.relative_to(source).as_posix()):
                 if not path.is_file() or '__pycache__' in path.parts or path.suffix in {'.pyc', '.pyo'}:
                     continue
                 info = zipfile.ZipInfo(f'{name}/{path.relative_to(source).as_posix()}', date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o100644 << 16
-                archive.writestr(info, path.read_bytes())
+                content = path.read_bytes()
+                # The reviewed source archive must not depend on Windows Git
+                # checkout line endings; pinned user defaults are untouched.
+                if path.suffix in {'.py', '.md', '.yaml', '.yml', '.json', '.txt'}:
+                    content = content.replace(b'\r\n', b'\n')
+                archive.writestr(info, content)
         target = output / f'{name}-multipart.zip'
         if check:
             with zipfile.ZipFile(target) as actual, zipfile.ZipFile(buffer) as expected:
