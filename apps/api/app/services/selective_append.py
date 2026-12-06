@@ -264,6 +264,7 @@ def _persist(db, record, progress):
     last_question = db.scalar(select(Message.id).where(Message.conversation_id == cid, Message.is_deleted.is_(False),
                    Message.role == "user").order_by(Message.order_key.desc()).limit(1))
     here = {}
+    added_message_ids = []
     if last_question and info["add"]:
         for key in db.scalars(select(AppendItem.item_key).where(AppendItem.conversation_id == cid,
                     AppendItem.source_key == source["source"], AppendItem.message_id == last_question)):
@@ -300,6 +301,7 @@ def _persist(db, record, progress):
                     converted = cp._rewrite_persistable_attachment_ids(child.messages, {a: assets[a] for a in chosen_assets})[0]
                     identity = _persist_one(db, target, converted)
                     mid = identity[key][0]
+                    added_message_ids.append(mid)
                     if msg.role == "user":
                         last_question = mid
                         here = {row["item"]: mid}
@@ -326,7 +328,7 @@ def _persist(db, record, progress):
             .order_by(Message.order_key).execution_options(yield_per=8)))
         bump_offline_revision(target)
         db.flush()
-        rebuild_search_and_toc_for_conversation(db, cid)
+        rebuild_search_and_toc_for_conversation(db, cid, message_ids=added_message_ids)
     result = {"target": str(cid), "added": info["add"], "skipped": info["skip"], "partial": info["partial"] and bool(info["add"])}
     db.add(ConversationEvent(conversation_id=cid, event_type="messages_appended", created_by="import",
                              payload={"added": info["add"], "skipped": info["skip"], "import_id": str(record.id)}))

@@ -190,7 +190,7 @@ export function emailChangeError(cause: unknown, zh: boolean): string {
   return zh ? "无法完成操作，请检查网络后重试。输入已保留。" : "Unable to complete this action. Check your connection and retry. Your input is retained.";
 }
 
-export type AccountCapabilities = {
+export type AccountCapabilities = Partial<Record<import("./quota-fields").QuotaInstanceName, number>> & {
   role: "ADMIN" | "USER";
   allow_share_links: boolean;
   allow_public_share: boolean;

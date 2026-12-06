@@ -404,10 +404,10 @@ export function ConversationReader({
         setTocRefreshTask((current) => current?.task.job_id === task.job_id ? { ...current, task } : current);
         if (task.status === "committed") {
           if (tocRefreshTask.input.refreshDialogueIndex) {
-            await queryClient.invalidateQueries({ queryKey: ["conversation-index"] });
+            await queryClient.invalidateQueries({ queryKey: ["conversation-index"], predicate: query => query.queryKey[2] === conversationId });
           }
           if (tocRefreshTask.input.refreshSectionToc) {
-            await queryClient.invalidateQueries({ queryKey: ["toc"] });
+            await queryClient.invalidateQueries({ queryKey: ["toc"], predicate: query => tocRefreshTask.input.sectionScope === "all_conversations" || query.queryKey[2] === conversationId });
           }
           invalidateReaderSearch(queryClient, { conversationId, mode: dataSource.mode });
           window.setTimeout(() => setTocRefreshTask((current) => current?.task.job_id === task.job_id ? null : current), 6000);

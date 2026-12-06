@@ -57,6 +57,8 @@ class ExportRequest(BaseModel):
     context_scope: Literal["full_conversation", "reading_scope"] = "full_conversation"
     context_attachment_policy: Literal["include", "metadata_only"] = "include"
     continuation_policy: Literal["auto", "raw_only"] = "auto"
+    context_split: bool = False
+    context_excluded_attachment_ids: list[UUID] = Field(default_factory=list)
     start_message_id: UUID | None = None
 
     @field_validator("message_ids")
@@ -70,6 +72,10 @@ class ExportRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_format_options(self) -> "ExportRequest":
+        if self.format != "context_package" and (self.context_split or self.context_excluded_attachment_ids):
+            raise ValueError("Context splitting and attachment exclusions require Context format")
+        if len(set(self.context_excluded_attachment_ids)) != len(self.context_excluded_attachment_ids):
+            raise ValueError("Duplicate attachment exclusions")
         if self.format == "markdown_v2" and self.compression != "none":
             raise ValueError("Markdown v2 does not support compression")
         if self.format == "canjson_v2" and self.toc_mode != "none":

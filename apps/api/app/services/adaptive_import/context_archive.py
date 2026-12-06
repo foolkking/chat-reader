@@ -8,7 +8,7 @@ import zipfile
 from dataclasses import replace
 from pathlib import Path
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.context_protocol.manifest import normalize_manifest
 from app.services.context_protocol.safety import load_protocol_json
@@ -56,7 +56,8 @@ def materialized_size(record, artifact):
                 preflight_directory(source)
             except AdaptiveImportError:
                 return 0  # conservative normal admission, never the streaming lane
-        with zipfile.ZipFile(_artifact_path(record, artifact)) as archive:
+        from app.services.adaptive_import.context_parts import open_archive
+        with open_archive(record, artifact) as archive:
             infos = archive.infolist()
             paths = {Path(i.filename).name: i for i in infos}
             if candidate(paths, getattr(artifact, "filename", artifact.safe_filename)) or declares_context(archive, paths):
@@ -195,6 +196,7 @@ def enrich_draft(draft, catalog):
                 }
             else:
                 require(manifest.get("attachments", {}).get("policy") == "metadata_only"
+                        or (raw.get("omitted_by_request") is True and str(raw.get("id")) in manifest.get("attachments", {}).get("excluded_by_request_ids", []))
                         or (manifest["scope"]["kind"] == "offline_snapshot"
                             and raw.get("resolution_status") == "missing" and manifest.get("asset_completeness") == "partial"),
                         "清单声明的附件原件缺失，未恢复任何对话。")
@@ -223,7 +225,8 @@ def restore_files(db, record, conversation, descriptor):
     require(catalog.get("archive_kind") == "context_package")
     members = {m["path"]: m for m in catalog["members"]}
     payload = {}
-    with zipfile.ZipFile(_artifact_path(record, artifact)) as archive:
+    from app.services.adaptive_import.context_parts import open_archive
+    with open_archive(record, artifact) as archive:
         for name, path in CONTINUATION.items():
             if path in members:
                 payload[name] = _read_member_bytes(archive, archive.getinfo(members[path]["zip_path"]), MEMBER_LIMITS[name])

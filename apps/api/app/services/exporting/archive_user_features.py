@@ -9,7 +9,7 @@ from app.models.reading_content_baseline import ReadingContentBaseline, ReadingC
 from app.models.user_feature_entry import UserFeatureEntry
 from app.services.exporting.system_archive import SystemArchiveError, _decode_payload
 from app.services.preferences import get_or_create_preferences
-from app.services.user_feature_entries import COLLECTION_LIMITS, VALUE_SCHEMAS, lock_feature_collection, write_entry
+from app.services.user_feature_entries import COLLECTION_QUOTAS, VALUE_SCHEMAS, lock_feature_collection, write_entry
 from app.services.ownership import OwnershipScope
 
 MODELS = {
@@ -27,7 +27,9 @@ def archive_collection_counts(archive):
 
 def personal_collection_capacity(db, owner, incoming, digest, *, lock=False):
     """Advisory preview; the worker repeats it under the collection write locks."""
-    collections = sorted(name for name, count in incoming.items() if name in COLLECTION_LIMITS and count > 0)
+    from app.services.feature_policies import scoped_policy
+    quotas = scoped_policy(db, owner)
+    collections = sorted(name for name, count in incoming.items() if name in COLLECTION_QUOTAS and count > 0)
     if lock:
         # Tags must precede saved searches, matching tag removal's lock order.
         lock_names = set(collections)
@@ -42,11 +44,11 @@ def personal_collection_capacity(db, owner, incoming, digest, *, lock=False):
     ).group_by(UserFeatureEntry.collection).all()) if collections else {}
     capacities = [
         {"collection": name, "current": current.get(name, 0),
-         "incoming": 0 if restored else incoming[name], "limit": COLLECTION_LIMITS[name]}
+         "incoming": 0 if restored else incoming[name], "limit": quotas[COLLECTION_QUOTAS[name]]}
         for name in collections
     ]
     return {"collection_capacity": capacities, "can_restore": restored or all(
-        item["current"] + item["incoming"] <= item["limit"] for item in capacities
+        not item["limit"] or item["current"] + item["incoming"] <= item["limit"] for item in capacities
     )}
 
 

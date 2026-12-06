@@ -1,0 +1,118 @@
+"""Eligibility is not an execution receipt: process overlap is tested separately."""
+import uuid
+
+import pytest
+
+from app.services import worker_supervisor as supervisor
+from app.models.background_job import BackgroundJob
+from app.models.conversation import Conversation
+from test_incremental_derived_index import sample, session
+from test_import_preview_api import client  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def deterministic_memory(monkeypatch):
+    from app.services import extension_parallel
+    monkeypatch.setattr(extension_parallel, 'effective_total_memory_bytes', lambda: 640 * 1024**2)
+    monkeypatch.setattr(extension_parallel, 'available_memory_bytes', lambda: 520 * 1024**2)
+
+
+def make_job(db, cid, kind, **payload):
+    owner = db.get(Conversation, cid).owner_user_id
+    row = BackgroundJob(owner_user_id=owner, job_type=kind, status='queued', phase='queued',
+                        payload={'conversation_id': str(cid), **payload})
+    db.add(row)
+    db.flush()
+    return row
+
+
+def test_generic_export_can_join_unrelated_incremental_index(client, monkeypatch):
+    first, second = sample(client, 2), sample(client, 2)
+    monkeypatch.setattr(supervisor, 'parallel_backend_available', lambda db: True, raising=False)
+    with session() as db:
+        a = make_job(db, uuid.UUID(first['conversation']['id']), 'conversation_derived_rebuild', rebuild_versions=False,
+                     message_ids=[first['messages'][0]['id']])
+        b = make_job(db, uuid.UUID(second['conversation']['id']), 'conversation_export', export_format='context_package')
+        db.commit()
+        primary = supervisor.claim(db)
+        assert primary[1] == a.id
+        secondary = supervisor.claim(db, partner=primary[2])
+        assert secondary and secondary[1] == b.id
+
+
+def test_same_target_writer_stays_queued(client, monkeypatch):
+    created = sample(client, 2)
+    monkeypatch.setattr(supervisor, 'parallel_backend_available', lambda db: True, raising=False)
+    with session() as db:
+        cid = uuid.UUID(created['conversation']['id'])
+        a = make_job(db, cid, 'conversation_derived_rebuild', rebuild_versions=False,
+                     message_ids=[created['messages'][0]['id']])
+        b = make_job(db, cid, 'toc_refresh', refresh_section_toc=True, section_scope='current_conversation')
+        db.commit()
+        primary = supervisor.claim(db)
+        assert primary[1] == a.id
+        assert supervisor.claim(db, partner=primary[2]) is None
+        assert db.get(BackgroundJob, b.id).status == 'queued'
+
+
+def test_same_target_context_export_waits_for_statistics_not_search(client, monkeypatch):
+    created = sample(client, 2)
+    monkeypatch.setattr(supervisor, 'parallel_backend_available', lambda db: True, raising=False)
+    with session() as db:
+        cid = uuid.UUID(created['conversation']['id'])
+        a = make_job(db, cid, 'conversation_derived_rebuild', rebuild_versions=False,
+                     message_ids=[created['messages'][0]['id']])
+        b = make_job(db, cid, 'conversation_export', export_format='context_package')
+        db.commit()
+        primary = supervisor.claim(db)
+        assert supervisor.claim(db, partner=primary[2]) is None
+        a.phase = 'rebuilding_indexes'
+        db.commit()
+        assert supervisor.claim(db, partner=primary[2])[1] == b.id
+
+
+@pytest.mark.parametrize('reason', ['memory', 'instance', 'account', 'unknown'])
+def test_pressure_policy_and_unknown_work_remain_serial(client, monkeypatch, reason):
+    from app.models.administration import InstanceFeaturePolicy
+    from app.models.support_request import UserLimitOverride
+    from app.services import extension_parallel
+    created = sample(client, 2)
+    with session() as db:
+        cid = uuid.UUID(created['conversation']['id'])
+        a = make_job(db, cid, 'conversation_export', export_format='context_package')
+        b = make_job(db, cid, 'conversation_export', export_format='cr' if reason == 'unknown' else 'context_package')
+        if reason == 'instance':
+            db.get(InstanceFeaturePolicy, 1).maximum_background_tasks = 1
+        if reason == 'account':
+            db.add(UserLimitOverride(user_id=a.owner_user_id, background_tasks=1))
+        if reason == 'memory':
+            monkeypatch.setattr(extension_parallel, 'available_memory_bytes', lambda: 200 * 1024**2)
+        monkeypatch.setattr(supervisor, 'parallel_backend_available', lambda db: True)
+        db.commit()
+        primary = supervisor.claim(db)
+        assert supervisor.claim(db, partner=primary[2]) is None
+        assert db.get(BackgroundJob, b.id).status == 'queued'
+
+
+@pytest.mark.parametrize('state', ['processing', 'cancelling', 'committed'])
+def test_pressure_yields_without_losing_user_cancel_or_committed_result(client, state):
+    from app.models.task_execution_control import TaskExecutionControl
+    from app.services.execution_control import SECONDARY
+    from app.services.execution_reconciliation import reconcile
+    created = sample(client, 2)
+    with session() as db:
+        job = make_job(db, uuid.UUID(created['conversation']['id']), 'conversation_export', export_format='context_package')
+        job.status, job.attempt_count = state, 1
+        token = uuid.uuid4()
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        db.add(TaskExecutionControl(slot=SECONDARY, token=token, task_kind='job', task_id=job.id,
+            attempt=1, started_at=now, progress_at=now, stop_requested_at=now, stop_reason='parallel_resource'))
+        identity = job.id
+        db.commit()
+    assert reconcile('job', identity, token, session)
+    with session() as db:
+        job = db.get(BackgroundJob, identity)
+        assert job.status == {'processing': 'queued', 'cancelling': 'cancelled', 'committed': 'committed'}[state]
+        if state == 'processing':
+            assert job.payload['parallel_disabled'] and job.next_run_at and job.error_message is None

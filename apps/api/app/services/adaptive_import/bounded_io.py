@@ -10,7 +10,11 @@ from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.execution_control import business_progress
 
 CHUNK_BYTES = 64 * 1024
-MESSAGE_BYTES = 1024 * 1024
+MESSAGE_BYTES = 1024 * 1024  # IO checkpoint interval, not a content quota.
+
+def message_limit_bytes():
+    from app.services.processing_quotas import processing_quota
+    return processing_quota("markdown_message_mb") * 1024 * 1024
 
 
 def release_file_cache(handle, *, written: bool = False) -> None:
@@ -74,20 +78,34 @@ def file_hash(path: Path) -> str:
 
 def text_lines(path: Path):
     """Universal newlines, strict UTF-8, and a bound even without any newline."""
+    from app.core.config import get_settings
+    from app.services.uploads import require_analysis_memory_headroom
+    maximum = message_limit_bytes()
+    threshold = get_settings().upload_heavy_threshold_mb * 1024**2
     try:
         with path.open("r", encoding="utf-8-sig", newline=None) as source:
-            since_release = 0
-            while line := source.readline(MESSAGE_BYTES + 1):
-                size = len(line.encode("utf-8"))
-                if size > MESSAGE_BYTES:
+            since_release = size = 0
+            pieces = []
+            while piece := source.readline(CHUNK_BYTES):
+                length = len(piece.encode("utf-8"))
+                size += length
+                if size > maximum:
                     raise unit_too_large()
-                yield line
-                business_progress(byte_count=size)
-                since_release += size
+                if size > threshold and (not pieces or size // MESSAGE_BYTES != (size - length) // MESSAGE_BYTES):
+                    require_analysis_memory_headroom(size)
+                pieces.append(piece)
+                if piece.endswith("\n"):
+                    yield "".join(pieces)
+                    pieces.clear()
+                    size = 0
+                business_progress(byte_count=length)
+                since_release += length
                 if since_release >= MESSAGE_BYTES:
                     release_file_cache(source)
                     checkpoint()
                     since_release = 0
+            if pieces:
+                yield "".join(pieces)
             release_file_cache(source)
     except UnicodeDecodeError as exc:
         raise AdaptiveImportError("MARKDOWN_ENCODING_INVALID", "Markdown must be UTF-8.", layer="file") from exc
@@ -96,7 +114,7 @@ def text_lines(path: Path):
 def unit_too_large():
     return AdaptiveImportError(
         "IMPORT_MESSAGE_TOO_LARGE",
-        "One message exceeds the 1 MiB bounded-processing limit. Source files are retained; no message was truncated.",
+        "One message exceeds the configured Markdown processing quota. Source files are retained; no message was truncated.",
         layer="normalization", action="inspect_source",
     )
 

@@ -149,7 +149,7 @@ def edit_message(
     current_version = _get_current_version(db, message)
     timings["base_version_check_ms"] = round((time.perf_counter() - base_started) * 1000, 3)
     markdown_started = time.perf_counter()
-    clean_text = _validate_text(new_text)
+    clean_text = _validate_message_text(db, message.conversation_id, new_text)
     timings["request_validation_ms"] = round((time.perf_counter() - markdown_started) * 1000, 3)
 
     if base_version_id is not None and current_version.id != base_version_id:
@@ -259,7 +259,7 @@ def create_system_message_version(
     return _create_version(
         db=db,
         message=message,
-        text=_validate_text(text),
+        text=_validate_message_text(db, message.conversation_id, text),
         plain_text=plain_text,
         edit_type=edit_type,
         edit_reason=edit_reason,
@@ -300,8 +300,8 @@ def split_message(
     if split_offset <= 0 or split_offset >= len(text):
         raise MessageEditError("Split offset must be inside the message content.")
 
-    first_text = _validate_text(text[:split_offset])
-    second_text = _validate_text(text[split_offset:])
+    first_text = _validate_message_text(db, message.conversation_id, text[:split_offset])
+    second_text = _validate_message_text(db, message.conversation_id, text[split_offset:])
     reason = edit_reason or "split message"
     retained_counts = _verified_transform_reference_counts(db, [message], [current_version])
 
@@ -872,12 +872,19 @@ def _get_current_version(db: Session, message: Message) -> MessageVersion:
     return version
 
 
-def _validate_text(text: str) -> str:
+def _validate_message_text(db: Session, conversation_id: uuid.UUID, text: str) -> str:
+    from app.services.feature_policies import scoped_policy
+    conversation = db.get(Conversation, conversation_id)
+    maximum = scoped_policy(db, conversation.owner_user_id)["message_edit_chars"]
+    return _validate_text(text, maximum=maximum)
+
+
+def _validate_text(text: str, *, maximum: int = MAX_EDIT_TEXT_LENGTH) -> str:
     # Whitespace may be Markdown/code content. Validate without rewriting source
     # so saved text, dirty comparisons and upload-error line numbers agree.
     if not text.strip():
         raise MessageEditError("Message content cannot be empty.")
-    if len(text) > MAX_EDIT_TEXT_LENGTH:
+    if maximum and len(text) > maximum:
         raise MessageEditError("Message content is too large.")
     _ensure_no_transient_upload_references(text)
     return text
@@ -1296,7 +1303,7 @@ def _create_message_with_version(
     based_on_version_id: uuid.UUID | None,
     retained_missing_counts: dict[uuid.UUID, int] | None = None,
 ) -> tuple[Message, MessageVersion]:
-    clean_text = _validate_text(text)
+    clean_text = _validate_message_text(db, conversation_id, text)
     new_hash = content_hash(clean_text, role)
     message = Message(
         id=uuid.uuid4(),
@@ -1374,20 +1381,39 @@ def _refresh_conversation_stats(
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:
         return
-    messages = _active_messages(db, conversation_id)
-    conversation.message_count = len(messages)
-    conversation.turn_count = sum(1 for message in messages if message.role == "user")
-    first_user = next((message for message in messages if message.role == "user"), None)
-    first_version = _get_current_version(db, first_user) if first_user else None
-    conversation.first_user_message = first_version.plain_text if first_version else None
-    text_parts = []
-    for message in messages:
-        version = _get_current_version(db, message)
-        text_parts.append(version.plain_text)
-    conversation.content_hash = content_hash("\n".join(text_parts)) if text_parts else None
-    conversation.updated_at = utc_now()
-    conversation.sort_time = conversation.updated_at
+    # Preserve the historical canonical hash exactly. Only its plain-text
+    # projection is required: loading each ORM version also loaded display
+    # Markdown and the complete blocks JSON, with one query per message.
+    from app.services.canonical.stream_persistence import conversation_hash
+    db.flush()
+    rows = (db.query(Message.role, MessageVersion.plain_text,
+                     Message.current_version_id, MessageVersion.id.label('resolved_version_id'))
+            .outerjoin(MessageVersion, MessageVersion.id == Message.current_version_id)
+            .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+            .order_by(Message.order_key).yield_per(8))
+    count = turns = 0
+    first_user = None
+    def texts():
+        nonlocal count, turns, first_user
+        for row in rows:
+            if row.current_version_id is None:
+                raise MessageEditError("Message has no current version.")
+            if row.resolved_version_id is None:
+                raise MessageEditError("Current message version not found.", HTTPStatus.NOT_FOUND)
+            count += 1
+            if row.role == "user":
+                turns += 1
+                if first_user is None:
+                    first_user = row.plain_text
+            yield row
+    digest = conversation_hash(texts())
+    conversation.message_count = count
+    conversation.turn_count = turns
+    conversation.first_user_message = first_user
+    conversation.content_hash = digest if count else None
     if bump_revision:
+        conversation.updated_at = utc_now()
+        conversation.sort_time = conversation.updated_at
         bump_offline_revision(conversation)
     db.flush()
 
@@ -1538,7 +1564,7 @@ def insert_manual_messages(
     for role, text in messages:
         if role not in {"user", "assistant"}:
             raise MessageEditError("Only user and assistant messages can be inserted.", HTTPStatus.UNPROCESSABLE_ENTITY)
-        _validate_text(text)
+        _validate_message_text(db, conversation_id, text)
 
     _ensure_gapped_order_keys(db, active)
     active = _active_messages(db, conversation_id)

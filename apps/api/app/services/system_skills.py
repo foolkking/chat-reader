@@ -1,6 +1,7 @@
 """Bundled Skill registry plus root-admin owned override records."""
 
 from __future__ import annotations
+from app.services.processing_quotas import processing_quota
 
 import hashlib
 import uuid
@@ -230,6 +231,6 @@ def _content_values(name: str, content: str) -> tuple[str, str, str, int]:
     if not content.strip():
         raise ValueError("Skill content must not be empty.")
     encoded = content.encode("utf-8")
-    if len(encoded) > MAX_SKILL_BYTES:
-        raise ValueError("Skill content exceeds 512 KiB.")
+    if len(encoded) > processing_quota("skill_text_kib") * 1024:
+        raise ValueError("Skill content exceeds the configured text quota.")
     return clean_name, content, hashlib.sha256(encoded).hexdigest(), len(encoded)

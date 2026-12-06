@@ -53,3 +53,16 @@ def test_review_bundles_include_writer_without_touching_defaults(tmp_path):
     assert {name: (public / f'{name}.zip').read_bytes() for name in builder.NAMES} == before
     with pytest.raises(ValueError):
         builder.build_review(public)
+
+
+def test_multipart_distribution_is_separate_current_and_reproducible(tmp_path):
+    public = builder.ROOT.parents[1] / 'apps/web/public/skills'
+    before = {name: (public / f'{name}.zip').read_bytes() for name in builder.NAMES}
+    builder.build_multipart(tmp_path)
+    builder.build_multipart(tmp_path, check=True)
+    builder.build_multipart(public, check=True)
+    for name in builder.NAMES[:2]:
+        with zipfile.ZipFile(tmp_path / f'{name}-multipart.zip') as archive:
+            assert f'{name}/scripts/_context_package/multipart.py' in archive.namelist()
+            assert b'part-NNN-of-NNN' in archive.read(f'{name}/SKILL.md')
+    assert before == {name: (public / f'{name}.zip').read_bytes() for name in builder.NAMES}

@@ -9,6 +9,9 @@ import { measureImportImageLane } from "../import/image-import-lane";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { ApiRequestError, createAttachmentUploadSession, deleteAttachmentUploadItem, deleteConversationAttachment, editMessage, finalizeConversationAttachments, getAttachmentUploadSession, getMessage, getMessageSaveReceipt, getConversation, getConversationAttachments, getConversationReaderTurn, uploadAttachmentItem } from "../../lib/api";
 import { authenticationGeneration } from "../../lib/offline-access";
+import { getTask } from "../../lib/api";
+import { invalidateReaderIndexes } from "../../lib/reader-search-cache";
+import type { BackgroundTaskRead } from "../../lib/types";
 import type { AttachmentRead, MessageEditResponse, MessageListItem, NavigateTarget } from "../../lib/types";
 import { ContentCleanupDialog, type CleanupSourceSelection } from "../conversations/content-cleanup-panel";
 import { sourceEditorNavigationTarget } from "../conversations/reader-locator-target";
@@ -514,6 +517,18 @@ export function SourceEditorWorkspace({
     setRecoveredSave(null);
     void forgetSourceSave(message.id, attempt.operationId);
     releaseSavedUploadReceipts(attempt.text);
+    // Hand the exact job to the existing global task monitor. Closing the
+    // editor must not strand stale TOC data; a fast completed job is handled
+    // here, while queued/running jobs retain the normal recovery/polling path.
+    if (response.derived_job_id) {
+      void queryClient.fetchQuery({ queryKey: ["saved-message-derived-task", response.derived_job_id, generation],
+        queryFn: ({ signal }) => getTask(response.derived_job_id!, signal), retry: 2, staleTime: 0,
+      }).then(task => {
+        if (generation !== authenticationGeneration()) return;
+        if (task.status === "committed") invalidateReaderIndexes(queryClient, message.conversation_id);
+        else queryClient.setQueryData<BackgroundTaskRead[]>(["active-tasks"], (current = []) => [task, ...current.filter(item => item.job_id !== task.job_id)]);
+      }).catch(() => { if (generation === authenticationGeneration()) void queryClient.invalidateQueries({ queryKey: ["active-tasks"] }); });
+    }
     // Refresh/cache publication cannot undo the confirmed write.
     try {
       queryClient.setQueryData(

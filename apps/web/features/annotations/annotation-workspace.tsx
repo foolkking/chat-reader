@@ -1,4 +1,5 @@
 "use client";
+import { useAccountQuotas } from "../../lib/use-account-quotas";
 
 import { ArrowLeft, ArrowRight, BookmarkPlus, Check, CheckSquare2, Highlighter, Maximize2, MessageSquareText, Minimize2, Pin, PinOff, RotateCcw, Search, Square, Trash2, Underline, Strikethrough, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -97,6 +98,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   const queryClient = useQueryClient();
   const dialog = useInteractionDialog();
   const { resolvedLocale, annotationDefaultPosition, setAnnotationDefaultPosition } = usePreferences();
+  const quota = useAccountQuotas(repository.mode === "remote");
   const zh = resolvedLocale === "zh-CN";
   const refreshExportDependencies = () => {
     if (repository.mode === "remote") {
@@ -841,7 +843,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
         <option value="selected">{zh ? `已勾选（${selectedAnnotations.length}）` : `Selected (${selectedAnnotations.length})`}</option>
         <option value="all">{zh ? `全部已保存（${annotations.length}）` : `All saved (${annotations.length})`}</option>
       </select>
-      {exportIds && exportIds.length > 2000 ? <p role="alert" className="text-xs text-secondary">{zh ? "筛选导出最多 2000 条，请缩小范围或导出全部。" : "Select at most 2,000 marks, or export all."}</p> : <DirectExportDownload
+      {exportIds && exportIds.length > quota("maximum_export_selected_count") ? <p role="alert" className="text-xs text-secondary">{zh ? `筛选导出最多 ${quota("maximum_export_selected_count")} 条，可缩小范围或导出全部。` : `Select at most ${quota("maximum_export_selected_count")} marks, or export all.`}</p> : <DirectExportDownload
         href={`/api/conversations/${conversationId}/exports/annotations`} format="markdown" label={zh ? "导出 Markdown" : "Export Markdown"} compact
         disabled={exportScope !== "all" && (!reads.annotations.isReady() || !exportIds?.length)}
         requestBody={{ scope: exportScope, annotation_ids: exportIds, locale: zh ? "zh-CN" : "en" }}
@@ -1061,7 +1063,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     <p className="min-w-0 flex-1">{additionFeedback.status === "saving" ? (zh ? "正在加入笔记…" : "Adding to notes…")
       : additionFeedback.status === "checking" ? (zh ? "正在核对笔记与批注…" : "Checking notes and annotations…")
       : additionFeedback.status === "unknown" ? (zh ? "加入笔记尚未获确认，原选择已保留。先读取当前结果，再决定是否补齐。" : "Adding to notes was not confirmed. Original targets are retained. Check current notes before deciding whether to add missing references.")
-      : additionFeedback.capacity ? (zh ? `需要再加入 ${additionFeedback.missing} 项，但会超过笔记 5000 项上限。结束本次操作、整理笔记后再试。` : `Adding ${additionFeedback.missing} items would exceed the notebook's 5,000-item limit. Finish this operation and make room before retrying.`)
+      : additionFeedback.capacity ? (zh ? `需要再加入 ${additionFeedback.missing} 项，但会超过笔记 ${quota("maximum_notebook_blocks").toLocaleString("zh-CN")} 项上限。结束本次操作、整理笔记后再试。` : `Adding ${additionFeedback.missing} items would exceed the notebook's ${quota("maximum_notebook_blocks").toLocaleString("en-US")}-item limit. Finish this operation and make room before retrying.`)
       : (zh ? `原选择仍缺 ${additionFeedback.missing} 项引用，另有 ${additionFeedback.unavailable} 条批注当前不可用。仅补齐仍可用且缺少的引用。` : `${additionFeedback.missing} original references are missing; ${additionFeedback.unavailable} annotations are currently unavailable. Only available, missing references will be added.`)}</p>
     {additionFeedback.status !== "saving" ? <button type="button" className="btn-secondary min-h-11 px-3" disabled={additionFeedback.status === "checking"} onClick={() => void checkNoteAddition()}>{zh ? "核对笔记内容" : "Check current notes"}</button> : null}
     {additionFeedback.status === "review" ? <>
@@ -1117,7 +1119,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     const existing = new Set(current.blocks.flatMap(block => block.annotation_id ? [block.annotation_id] : []));
     const missing = request.references.filter(item => available.has(item.annotation_id) && !existing.has(item.annotation_id));
     const unavailable = request.references.filter(item => !available.has(item.annotation_id)).length;
-    return { current, missing, unavailable, capacity: current.blocks.length + missing.length > 5000 };
+    return { current, missing, unavailable, capacity: current.blocks.length + missing.length > quota("maximum_notebook_blocks") };
   }
 
   async function submitNoteAddition(request: NoteAddition) {

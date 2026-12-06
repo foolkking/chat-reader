@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar
 from sqlalchemy import insert, text
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.conversation import Conversation
 from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
@@ -945,7 +945,7 @@ def _persist_canjson_attachments(
                     source,
                     max_bytes=min(
                         get_settings().bundle_max_object_bytes,
-                        attachment_mb * 1024 * 1024,
+                        attachment_mb * 1024 * 1024 if attachment_mb else get_settings().bundle_max_object_bytes,
                     ),
                     quarantine=True,
                 )

@@ -36,7 +36,7 @@ def test_import_analysis_leaves_event_loop_available(monkeypatch, kind, workload
         monkeypatch.setattr(module, "get_feature_policy", lambda _: SimpleNamespace(allow_user_import=True))
         monkeypatch.setattr(module, "effective_import_size_mb", lambda *_: 1)
         # Stub only the authenticated quota lookup, not admission or parser scheduling.
-        monkeypatch.setattr(module, "scoped_policy", lambda *_: {"import_files": 5, "import_size_mb": 1, "import_total_mb": 2, "append_size_mb": 1})
+        monkeypatch.setattr(module, "scoped_policy", lambda *_args, **_options: {"import_files": 5, "import_size_mb": 1, "import_total_mb": 2, "append_size_mb": 1})
     monkeypatch.setattr("app.services.adaptive_import.service.scoped_policy", lambda *_: {"import_size_mb":1,"import_total_mb":2})
     monkeypatch.setattr(adaptive_imports, "begin_session", lambda *_args, **_kwargs: record)
     monkeypatch.setattr(adaptive_imports, "add_session_source_stream", lambda *_args, **_kwargs: None)

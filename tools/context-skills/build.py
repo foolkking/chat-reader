@@ -67,15 +67,43 @@ def build_review(output: Path) -> None:
                 archive.writestr(info, path.read_bytes())
 
 
+def build_multipart(output: Path, *, check: bool = False) -> None:
+    """Separate opt-in distribution; the user's supplied default ZIPs stay pinned."""
+    import io
+    build(ROOT.parents[1] / 'apps/web/public/skills', check=True)
+    for name in NAMES[:2]:
+        source = ROOT / name
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(source.rglob('*')):
+                if not path.is_file() or '__pycache__' in path.parts or path.suffix in {'.pyc', '.pyo'}:
+                    continue
+                info = zipfile.ZipInfo(f'{name}/{path.relative_to(source).as_posix()}', date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o100644 << 16
+                archive.writestr(info, path.read_bytes())
+        target = output / f'{name}-multipart.zip'
+        if check:
+            with zipfile.ZipFile(target) as actual, zipfile.ZipFile(buffer) as expected:
+                if actual.namelist() != expected.namelist() or any(actual.read(p) != expected.read(p) for p in expected.namelist()):
+                    raise ValueError(f'{name}: multipart distribution differs from source.')
+        else:
+            output.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(buffer.getvalue())
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--check', action='store_true', help='Verify existing artifacts without changing them.')
     parser.add_argument('--review', action='store_true', help='Package reviewed sources separately as .review.zip; never updates app defaults.')
+    parser.add_argument('--multipart', action='store_true', help='Build separate opt-in multipart-compatible bundles.')
     args = parser.parse_args()
-    if args.review and args.check:
+    if args.review and (args.check or args.multipart):
         parser.error('--review and --check are separate operations')
-    if args.review:
+    if args.multipart:
+        build_multipart(args.output, check=args.check)
+    elif args.review:
         build_review(args.output)
     else:
         build(args.output, check=args.check)

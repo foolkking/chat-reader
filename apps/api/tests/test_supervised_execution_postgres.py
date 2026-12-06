@@ -98,7 +98,7 @@ def test_all_job_progress_skips_own_row_lock(runtime, monkeypatch):
         progress_callback("reading", 25, 1, 4)
         progress_callback("writing", 50, 2, 4)
         assert time.monotonic() - start < 2
-        return SimpleNamespace(rebuilt_versions=1, rebuilt_blocks=1)
+        return SimpleNamespace(rebuilt_versions=1, rebuilt_blocks=1, indexed_messages=1, stage_ms={})
     monkeypatch.setattr(background_jobs, "rebuild_conversation_derived_data", work)
     process_background_job(task_id, factory, expected_execution=execution)
     with factory() as db:
@@ -242,7 +242,7 @@ def test_control_migration_roundtrip_keeps_one_head(isolated_schema):
     from sqlalchemy import inspect
     engine, migrate = isolated_schema
     migrate("head")
-    assert ScriptDirectory.from_config(Config("alembic.ini")).get_heads() == ["20261130_0067"]
+    assert ScriptDirectory.from_config(Config("alembic.ini")).get_heads() == ["20261207_0070"]
     assert str(next(c["type"] for c in inspect(engine).get_columns("imports") if c["name"] == "total_bytes")) == "BIGINT"
     extension_tables = {"extension_devices", "extension_sources", "conversation_append_items", "extension_pairings"}
     assert extension_tables <= set(inspect(engine).get_table_names())

@@ -1017,6 +1017,7 @@ export async function queueConversationBatchExport(conversationIds: string[], id
 }
 
 export type ExportArtifactStatus = {
+  parts?: Array<{ artifact_id: string; filename: string; byte_size: number; sha256: string; part_index: number }>;
   artifact_id: string; status: string; expires_at: string; server_now: string;
   retention_seconds: number | null; release_on_close: boolean; download_url: string | null;
 };
@@ -1312,6 +1313,8 @@ export type ConversationExportRequest = {
   compression?: "none" | "gzip";
   context_scope?: "full_conversation" | "reading_scope";
   context_attachment_policy?: "include" | "metadata_only";
+  context_split?: boolean;
+  context_excluded_attachment_ids?: string[];
   continuation_policy?: "auto" | "raw_only";
   start_message_id?: string | null;
 };

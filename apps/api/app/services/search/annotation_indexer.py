@@ -113,11 +113,13 @@ def _refresh_annotation_vector(db: Session, document_id: uuid.UUID) -> None:
                         "WHERE id=:id AND document_type='annotation'"), {"id": document_id})
 
 
-def sync_annotations_for_conversation(db: Session, conversation_id: uuid.UUID) -> AnnotationIndexResult:
+def sync_annotations_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> AnnotationIndexResult:
     result = AnnotationIndexResult()
     annotations = db.query(ConversationAnnotation).filter(
         ConversationAnnotation.conversation_id == conversation_id,
     ).yield_per(_BODY_READ_BATCH_SIZE)
+    if message_ids is not None:
+        annotations = annotations.filter(ConversationAnnotation.message_id.in_(message_ids))
     seen: set[uuid.UUID] = set()
     for annotation in annotations:
         result = AnnotationIndexResult(**{**result.__dict__, "scanned": result.scanned + 1})
@@ -125,7 +127,7 @@ def sync_annotations_for_conversation(db: Session, conversation_id: uuid.UUID) -
         action = sync_annotation_document(db, annotation)
         result = AnnotationIndexResult(**{**result.__dict__, action: getattr(result, action) + 1})
         business_progress(("search_annotations", conversation_id, result.scanned))
-    deleted = _prune_stale_documents(db, conversation_id, seen)
+    deleted = _prune_stale_documents(db, conversation_id, seen, message_ids=message_ids)
     result = AnnotationIndexResult(**{**result.__dict__, "deleted": result.deleted + deleted})
     db.flush()
     return result
@@ -155,7 +157,7 @@ def backfill_annotation_documents(db: Session) -> AnnotationIndexResult:
     return result
 
 
-def _prune_stale_documents(db: Session, conversation_id: uuid.UUID, seen: set[uuid.UUID]) -> int:
+def _prune_stale_documents(db: Session, conversation_id: uuid.UUID, seen: set[uuid.UUID], *, message_ids=None) -> int:
     """Delete stale IDs without reloading every quote/comment/search body.
 
     Keyset pages also avoid modifying a table while its read cursor is open.
@@ -166,6 +168,8 @@ def _prune_stale_documents(db: Session, conversation_id: uuid.UUID, seen: set[uu
         SearchDocument.conversation_id == conversation_id,
         SearchDocument.document_type == "annotation",
     )
+    if message_ids is not None:
+        query = query.filter(SearchDocument.message_id.in_(message_ids))
     after = None
     deleted = 0
     while True:

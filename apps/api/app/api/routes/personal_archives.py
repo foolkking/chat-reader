@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.tasks import background_job_read
 from app.core.database import get_db
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.background_job import BackgroundJob
 from app.schemas.task import BackgroundTaskRead
 from app.services.exporting.archive_jobs import (

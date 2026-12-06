@@ -1,0 +1,15 @@
+{
+  "at": "2026-12-06T18:44:46.725Z",
+  "fields": 59,
+  "checks": [
+    "all fields grouped once",
+    "20 GiB global save",
+    "unlimited save",
+    "keyboard details",
+    "390px no overflow",
+    "account zero distinct from inherit",
+    "real confirmation dialog"
+  ],
+  "requests": 4,
+  "errors": []
+}

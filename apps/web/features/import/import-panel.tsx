@@ -192,7 +192,7 @@ export function ImportPanel({
     : files.reduce((largest, file) => Math.max(largest, file.size), 0);
   const activeTotalBytes = inputMethod === "paste" ? activeFileBytes : files.reduce((bytes, file) => bytes + file.size, 0);
   const largestFileMiB = Math.ceil(activeFileBytes / (1024 * 1024));
-  const fileOverLimit = capabilities.data && largestFileMiB > capabilities.data.maximum_import_size_mb;
+  const fileOverLimit = capabilities.data && capabilities.data.maximum_import_size_mb > 0 && largestFileMiB > capabilities.data.maximum_import_size_mb;
 
   useEffect(() => onWorkspaceChange?.(Boolean(session)), [onWorkspaceChange, session]);
   useEffect(() => {
@@ -546,20 +546,20 @@ export function ImportPanel({
     if (capabilities.data && !capabilities.data.allow_user_import) return tr("管理员已关闭导入功能。");
     if (inputMethod === "paste") {
       if (!pastedText.trim()) return null;
-      if (capabilities.data && activeFileBytes > capabilities.data.maximum_import_size_mb * 1024 * 1024) return tr("粘贴文本不能超过当前上限 {0} MiB。", capabilities.data.maximum_import_size_mb);
+      if (capabilities.data && capabilities.data.maximum_import_size_mb > 0 && activeFileBytes > capabilities.data.maximum_import_size_mb * 1024 * 1024) return tr("粘贴文本不能超过当前上限 {0} MiB。", capabilities.data.maximum_import_size_mb);
       const pasteTotalLimit = capabilities.data?.maximum_import_total_mb;
-      if (pasteTotalLimit != null && activeTotalBytes > pasteTotalLimit * 1024 * 1024) return tr("粘贴文本超过本批导入上限 {0} MiB。", pasteTotalLimit);
+      if (pasteTotalLimit != null && pasteTotalLimit > 0 && activeTotalBytes > pasteTotalLimit * 1024 * 1024) return tr("粘贴文本超过本批导入上限 {0} MiB。", pasteTotalLimit);
       return null;
     }
-    if (capabilities.data && files.some((file) => file.size > capabilities.data.maximum_import_size_mb * 1024 * 1024)) return tr("单个文件不能超过当前上限 {0} MiB。", capabilities.data.maximum_import_size_mb);
+    if (capabilities.data && capabilities.data.maximum_import_size_mb > 0 && files.some((file) => file.size > capabilities.data.maximum_import_size_mb * 1024 * 1024)) return tr("单个文件不能超过当前上限 {0} MiB。", capabilities.data.maximum_import_size_mb);
     if (files.some(file => file.size === 0)) return zh ? "文件为空，请替换或移出待选列表。" : "This file is empty. Replace it or remove it from the selection.";
     const totalLimit = capabilities.data?.maximum_import_total_mb;
-    if (totalLimit != null && files.reduce((bytes, file) => bytes + file.size, 0) > totalLimit * 1024 * 1024) return tr("本批文件合计不能超过 {0} MiB，请分批导入。", totalLimit);
+    if (totalLimit != null && totalLimit > 0 && files.reduce((bytes, file) => bytes + file.size, 0) > totalLimit * 1024 * 1024) return tr("本批文件合计不能超过 {0} MiB，请分批导入。", totalLimit);
     return validateFiles(files, mode, tr, capabilities.data?.maximum_import_files);
   }, [activeFileBytes, activeTotalBytes, files, inputMethod, mode, pastedText, capabilities.data, tr, zh]);
   const selectedFileErrors = useMemo(() => files.map(file => validateFiles([file], mode, tr)
     ?? (file.size === 0 ? (zh ? "文件为空，请替换或移出待选列表。" : "This file is empty. Replace it or remove it from the selection.") : null)
-    ?? (capabilities.data && file.size > capabilities.data.maximum_import_size_mb * 1024 * 1024
+    ?? (capabilities.data && capabilities.data.maximum_import_size_mb > 0 && file.size > capabilities.data.maximum_import_size_mb * 1024 * 1024
       ? tr("单个文件不能超过当前上限 {0} MiB。", capabilities.data.maximum_import_size_mb) : null)), [files, mode, tr, capabilities.data, zh]);
   const targetProject = projects.data?.find((project) => project.id === targetProjectId);
   const destinationUnavailable = Boolean(targetProjectId && projects.isSuccess && !targetProject);
@@ -806,10 +806,10 @@ export function ImportPanel({
   const archiveCanCommit = Boolean(archivePreview?.can_commit ?? archivePreview?.archive_summary);
   const archiveCommitStarted = mode === "archive" && (commitMutation.isPending || Boolean(pendingImportId) || Boolean(commitControl));
   const importCompleted = commitResult?.status === "committed" && !pendingImportId;
-  const totalOverLimit = capabilities.data?.maximum_import_total_mb != null && activeTotalBytes > capabilities.data.maximum_import_total_mb * 1024 * 1024;
+  const totalOverLimit = capabilities.data?.maximum_import_total_mb != null && capabilities.data.maximum_import_total_mb > 0 && activeTotalBytes > capabilities.data.maximum_import_total_mb * 1024 * 1024;
   const sourceError = upload.receipt?.error;
   const formatError = sourceError instanceof ApiRequestError && ["SOURCE_UNSUPPORTED", "JSON_INVALID", "NO_MESSAGE_STRUCTURE", "MARKDOWN_ENCODING_INVALID", "MARKDOWN_FENCE_UNCLOSED"].includes(sourceError.code ?? "");
-  const showConversion = inputMethod === "files" && mode === "adaptive" && !upload.locked && !commitResult && capabilities.data?.allow_user_import && !fileOverLimit && !totalOverLimit && files.length <= (capabilities.data.maximum_import_files ?? 500)
+  const showConversion = inputMethod === "files" && mode === "adaptive" && !upload.locked && !commitResult && capabilities.data?.allow_user_import && !fileOverLimit && !totalOverLimit && (capabilities.data.maximum_import_files === 0 || files.length <= (capabilities.data.maximum_import_files ?? 500))
     && !files.some(file => /\.(?:cr|zip)$/i.test(file.name) || file.name.toLowerCase() === "skill.md")
     && (!sourceError || formatError);
 
@@ -916,7 +916,7 @@ export function ImportPanel({
       </ol> : null}
       {validationError && (inputMethod !== "files" || !selectedFileErrors.includes(validationError)) ? <ErrorLine message={validationError} /> : null}
       {capabilities.data ? <SupportLimitAction capabilities={capabilities.data} limit="import_size_mb" active={Boolean(fileOverLimit || !capabilities.data.allow_user_import)} requestedValue={largestFileMiB} returnFocus={() => previewButtonRef.current} onReturn={() => { void capabilities.refetch(); }} /> : null}
-      {capabilities.data ? <p className="text-xs text-secondary">{tr("当前单文件上限：")}{capabilities.data.maximum_import_size_mb} MiB</p> : capabilities.isError ? <div role="alert" className="text-sm text-secondary">{tr("无法读取导入限制。")}<button type="button" className="btn-secondary ml-2 min-h-11 px-3" onClick={() => void capabilities.refetch()}>{tr("重试")}</button></div> : <p role="status" className="text-sm text-secondary">{tr("正在读取导入限制…")}</p>}
+      {capabilities.data ? <p className="text-xs text-secondary">{tr("当前单文件上限：")}{capabilities.data.maximum_import_size_mb === 0 ? (zh ? "不限" : "Unlimited") : `${capabilities.data.maximum_import_size_mb} MiB`}</p> : capabilities.isError ? <div role="alert" className="text-sm text-secondary">{tr("无法读取导入限制。")}<button type="button" className="btn-secondary ml-2 min-h-11 px-3" onClick={() => void capabilities.refetch()}>{tr("重试")}</button></div> : <p role="status" className="text-sm text-secondary">{tr("正在读取导入限制…")}</p>}
       {mode === "adaptive" ? <ImportUploadFeedback key={upload.receipt?.requestId} control={upload} zh={zh} endCheck={() => {
         if (upload.receipt && upload.dismiss(upload.receipt)) { nextFileFocus.current = 0; reset("adaptive"); }
       }} leavePending={() => {
@@ -1034,7 +1034,7 @@ function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy, maxFiles
   if (extensions.includes(".cr")) return tr("请在设置的数据与备份中恢复 .cr 归档。");
   if (files.some((file) => file.name.toLowerCase() === "skill.md")) return tr("这是 Skill 文件，请在设置的 Skill 管理中上传。");
   if (extensions.some((extension) => ![".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"].includes(extension))) return tr("仅支持 JSON、Markdown、ZIP 或文本源文件。");
-  if (files.length > maxFiles) return tr("一次最多分析 {0} 个文件。", maxFiles);
+  if (maxFiles > 0 && files.length > maxFiles) return tr("一次最多分析 {0} 个文件。", maxFiles);
   return null;
 }
 

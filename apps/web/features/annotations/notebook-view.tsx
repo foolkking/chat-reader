@@ -1,4 +1,5 @@
 "use client";
+import { useAccountQuotas } from "../../lib/use-account-quotas";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -23,6 +24,7 @@ export function NotebookView({ notebook, conflicts, annotations, repository, onS
   saveBlocked?: boolean; canSave?: () => boolean; annotationsLoaded?: boolean;
 }) {
   const zh = usePreferences().resolvedLocale === "zh-CN", { confirm } = useInteractionDialog();
+  const quota = useAccountQuotas(repository.mode === "remote");
   const language = useRef(zh); language.current = zh;
   const conversationId = notebook?.conversation_id;
   const requestedDraft = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("notebookDraft");
@@ -173,11 +175,11 @@ export function NotebookView({ notebook, conflicts, annotations, repository, onS
       {draft.blocks.map((block, index) => {
         const annotation = annotations.find((item) => item.id === block.annotation_id);
         return <div key={block.id} draggable={!busy} onDragStart={() => { dragIndex.current = index; setDragging(block.id); }} onDragEnd={() => { dragIndex.current = null; setDragging(null); }} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (busy || dragIndex.current === null || dragIndex.current === index) return; const blocks = [...draft.blocks]; const [moved] = blocks.splice(dragIndex.current, 1); blocks.splice(index, 0, moved); dragIndex.current = null; setDragging(null); retain({ ...draft, blocks }); }} data-state={dragging === block.id ? "dragging" : undefined} className="reader-interactive-row flex gap-2 border-b border-ui pb-3">
-          <div className="min-w-0 flex-1">{block.type === "markdown" ? <textarea aria-label={`${zh ? "笔记正文" : "Notebook text"} ${index + 1}`} disabled={busy} value={block.markdown ?? ""} maxLength={50_000} onChange={(event) => retain({ ...draft, blocks: draft.blocks.map((item) => item.id === block.id ? { ...item, markdown: event.target.value } : item) })} onBlur={() => { if (dirty) void save(); }} className="min-h-24 w-full resize-y rounded-md border border-ui bg-page px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]" /> : annotation ? <button type="button" data-annotation-color={annotation.color ?? "yellow"} onClick={() => void onNavigate(annotationNavigationTarget(annotation))} className="annotation-quote w-full border-l-2 px-3 py-2 text-left text-sm leading-6">{annotation.quote || (zh ? "整条消息书签" : "Message bookmark")}</button> : <p className="text-sm text-[var(--danger)]">{annotationsLoaded ? (zh ? "引用的批注不可用" : "Annotation reference unavailable") : (zh ? "引用的批注尚未读取。" : "Referenced annotations have not loaded yet.")}</p>}</div>
+          <div className="min-w-0 flex-1">{block.type === "markdown" ? <textarea aria-label={`${zh ? "笔记正文" : "Notebook text"} ${index + 1}`} disabled={busy} value={block.markdown ?? ""} onChange={(event) => retain({ ...draft, blocks: draft.blocks.map((item) => item.id === block.id ? { ...item, markdown: event.target.value } : item) })} onBlur={() => { if (dirty) void save(); }} className="min-h-24 w-full resize-y rounded-md border border-ui bg-page px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]" /> : annotation ? <button type="button" data-annotation-color={annotation.color ?? "yellow"} onClick={() => void onNavigate(annotationNavigationTarget(annotation))} className="annotation-quote w-full border-l-2 px-3 py-2 text-left text-sm leading-6">{annotation.quote || (zh ? "整条消息书签" : "Message bookmark")}</button> : <p className="text-sm text-[var(--danger)]">{annotationsLoaded ? (zh ? "引用的批注不可用" : "Annotation reference unavailable") : (zh ? "引用的批注尚未读取。" : "Referenced annotations have not loaded yet.")}</p>}</div>
           <div className="flex flex-col gap-1"><button type="button" disabled={busy} onClick={() => retain({ ...draft, blocks: draft.blocks.filter((item) => item.id !== block.id) })} className="flex h-9 w-9 items-center justify-center rounded-md text-secondary hover:text-[var(--danger)]" aria-label={zh ? "从笔记移除" : "Remove from notes"}><Trash2 className="h-4 w-4" /></button><button disabled={busy || !index} className="min-h-9 text-xs text-secondary disabled:opacity-40" onClick={() => { const blocks = [...draft.blocks]; [blocks[index - 1], blocks[index]] = [blocks[index], blocks[index - 1]]; retain({ ...draft, blocks }); }} aria-label={zh ? "上移段落" : "Move block up"}>↑</button></div>
         </div>;
       })}
-      <button type="button" disabled={busy || draft.blocks.length >= 5000} onClick={() => retain({ ...draft, blocks: [...draft.blocks, { id: crypto.randomUUID(), type: "markdown", markdown: "" }] })} className="btn-secondary inline-flex min-h-9 items-center gap-2 px-3 text-sm"><Plus className="h-4 w-4" />{zh ? "插入说明" : "Add text block"}</button>
+      <button type="button" disabled={busy || draft.blocks.length >= quota("maximum_notebook_blocks")} onClick={() => retain({ ...draft, blocks: [...draft.blocks, { id: crypto.randomUUID(), type: "markdown", markdown: "" }] })} className="btn-secondary inline-flex min-h-9 items-center gap-2 px-3 text-sm"><Plus className="h-4 w-4" />{zh ? "插入说明" : "Add text block"}</button>
       {!draft.blocks.length ? <p className="py-6 text-center text-sm text-secondary">{zh ? "暂无精选笔记" : "No notebook items yet"}</p> : null}
     </> : null}
   </section>;

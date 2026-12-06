@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips.",
   "api": {
     "tests/test_extension_rebind.py": {
       "count": 4,
@@ -11,7 +11,7 @@
     "tests/test_scoped_quotas_and_grants.py": {
       "count": 11,
       "shard": 3,
-      "source_lf_sha256": "f5ae7974a06bda0cc0c77eaf37d03757a61c8a9b1981e29dd954fe522fda6fc3"
+      "source_lf_sha256": "5786bb118568c5abf55ff9cce434940986724d637a9c9c13c5dfc47935da3317"
     },
     "tests/test_merge_search_publication_postgres.py": {
       "count": 2,
@@ -21,7 +21,7 @@
     "tests/test_fixed_append_and_organize.py": {
       "count": 6,
       "shard": 3,
-      "source_lf_sha256": "94bbab6d33c7a721ccad44c5c8dea7da95942c6d4b858f813b85188d5fad3c04"
+      "source_lf_sha256": "b0ba79abdbfcda7a1044d6f9a5ae75eec9375320179ae2478aa6f7f134b9c214"
     },
     "tests/test_admin_updates.py": {
       "count": 9,
@@ -207,12 +207,42 @@
       "count": 5,
       "shard": 1,
       "source_lf_sha256": "9b7632356ce5aa6c736c0cbf8fde79f8ef5bf6ebe799edc3e61ba2bf7ef30d36"
+    },
+    "tests/test_admin_upload_quotas.py": {
+      "count": 25,
+      "shard": 4,
+      "source_lf_sha256": "0be36097aed713f2032e9b5e784cf1645185a254ea86dd6d182250f9da42d9c4"
+    },
+    "tests/test_admin_quota_migration_postgres.py": {
+      "count": 2,
+      "shard": 3,
+      "source_lf_sha256": "5320340989f85860a4f519eba518e1c9629dee88b6164233e2b6a295620c09eb"
+    },
+    "tests/test_incremental_derived_index.py": {
+      "count": 8,
+      "shard": 1,
+      "source_lf_sha256": "800506331292cbf08ef2194ebb3151c48082756f0662715baa8ac9869abcc075"
+    },
+    "tests/test_background_parallel.py": {
+      "count": 10,
+      "shard": 2,
+      "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
+    },
+    "tests/test_background_parallel_postgres.py": {
+      "count": 2,
+      "shard": 3,
+      "source_lf_sha256": "3fd3d9274464f09b093a0b60ac9917579ec236db00fc942e62669f79c55034b2"
+    },
+    "tests/test_context_parts.py": {
+      "count": 9,
+      "shard": 4,
+      "source_lf_sha256": "21b5fae32b3128a0703495ecad3bc1f14ecf649b7ec815da4e5a9309ae978914"
     }
   },
   "api_fixture_revisions": {
     "tests/test_import_responsiveness.py": {
       "previous_source_lf_sha256": "69a12e12bb1ba79336358c41b8d1590bac2215905ad3add7a3269b45f770fed5",
-      "source_lf_sha256": "595c1a7c93da5aa238778e6db92fad7cc33bc6ab7f636345fabbf76947d60936",
+      "source_lf_sha256": "98e56b2993698f555b42322f205616f1c0acd7dbd4e433634aa22c8ad3097b5d",
       "nodeids": [
         "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-adaptive-create]",
         "tests/test_import_responsiveness.py::test_import_analysis_leaves_event_loop_available[blocked-io-adaptive-replace]",
@@ -322,7 +352,7 @@
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "596204ef9aab0ac2b7e06b14348dbef59df242e6638c59e33a0ecdf3d38d3a9d",
-      "source_lf_sha256": "f35fcbfb066a1dd3428529bec3e59b95d7ec2229d9e1afc8deb131fba1fcd185",
+      "source_lf_sha256": "09835c87f5fc90546bb95e51f02100c584fbabe31e42382e76bdcd9db4bf0495",
       "nodeids": [
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
@@ -338,7 +368,7 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[1]",
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
-      "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion. Advance the expected sole head to 0067; keep real PostgreSQL migration and rollback checks."
+      "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion. Advance the expected sole head to 0070; keep real PostgreSQL migration and rollback checks."
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",
@@ -381,6 +411,138 @@
         "tests/test_merge_history_and_cancellation.py::test_merge_cancellation_rolls_back_target_conversation"
       ],
       "reason": "Explicit November 25 user-approved merge-only recovery semantics: keep all original case IDs and strict source audit, replace whole-task rejection for ordinary reference defects with valid target-only recovery or missing placeholders. Strengthen source preservation, no foreign asset access, target graph and receipt checks; cancellation/rollback gates and skips unchanged."
+    },
+    "tests/test_attachment_renderer_contract.py": {
+      "previous_source_lf_sha256": "c90037596baa03b84a00bb205ebd6772e2edc32ceb696abb95dde3754e78214b",
+      "source_lf_sha256": "e4137454d3ba654e390a005ce2348a790aa0b7bda5bc9e927152149bccccce29",
+      "nodeids": [
+        "tests/test_attachment_renderer_contract.py::test_capabilities_are_abstract_and_include_renderer_contract",
+        "tests/test_attachment_renderer_contract.py::test_text_search_cursor_is_bound_to_query_and_asset",
+        "tests/test_attachment_renderer_contract.py::test_batch_download_streams_distinct_business_attachments",
+        "tests/test_attachment_renderer_contract.py::test_batch_cannot_publish_after_scan_policy_changes"
+      ],
+      "reason": "User-approved authoritative admin/account quotas: set explicit policy instead of obsolete environment ceilings; preserve independent file/total checks, actual receipt assertions, all original cases, deadlines, security and skips."
+    },
+    "tests/test_support_requests.py": {
+      "previous_source_lf_sha256": "2d3f1f719e5331f4affc918e245102f809ecd77641201628f030f1ed1a6e8a36",
+      "source_lf_sha256": "7dd1e4c9b7d007b0e98a99fe5b01ccc76b3ca8df14edd5e1271d9ebcf72f2243",
+      "nodeids": [
+        "tests/test_support_requests.py::test_private_create_retries_roles_and_state_conflicts",
+        "tests/test_support_requests.py::test_approved_limits_enforce_real_upload_and_revoke",
+        "tests/test_support_requests.py::test_hard_bounds_feature_gate_and_mail_unavailable",
+        "tests/test_support_requests.py::test_mail_worker_has_separate_persisted_state[None-ACCEPTED]",
+        "tests/test_support_requests.py::test_mail_worker_has_separate_persisted_state[outcome1-FAILED]",
+        "tests/test_support_requests.py::test_mail_worker_has_separate_persisted_state[outcome2-UNKNOWN]",
+        "tests/test_support_requests.py::test_worker_crash_after_send_marker_is_not_replayed",
+        "tests/test_support_requests.py::test_mail_failure_can_retry_idempotently_with_three_attempt_ceiling",
+        "tests/test_support_requests.py::test_opt_in_notifications_use_real_local_smtp_without_private_body",
+        "tests/test_support_requests.py::test_approval_rollback_and_audit_do_not_store_private_text",
+        "tests/test_support_requests.py::test_personal_merge_limit_is_locked_when_accepted",
+        "tests/test_support_requests.py::test_combined_import_budget_rejects_before_publishing[/api/imports/preview]",
+        "tests/test_support_requests.py::test_combined_import_budget_rejects_before_publishing[/api/adaptive-import/sessions]"
+      ],
+      "reason": "User-approved authoritative admin/account quotas: set explicit policy instead of obsolete environment ceilings; preserve independent file/total checks, actual receipt assertions, all original cases, deadlines, security and skips."
+    },
+    "tests/test_adaptive_import_api.py": {
+      "previous_source_lf_sha256": "718d30955aa4228fa3657dd360136d763b199628226d32e81298c602a15caa50",
+      "source_lf_sha256": "ea2883e66755ab24d3a5e194f0aa5497f5e9aa10bff18425c2e38993c3ca764d",
+      "nodeids": [
+        "tests/test_adaptive_import_api.py::test_unknown_mapping_direct_import_then_same_structure_matches",
+        "tests/test_adaptive_import_api.py::test_native_json_is_a_builtin_profile",
+        "tests/test_adaptive_import_api.py::test_image_lane_snapshot_is_immutable_after_explicit_import_commit",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[../escape.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[/absolute.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[C:/drive.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[folder\\\\escape.md]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[../outside.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[/assets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets\\\\note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[C:/assets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets/\\x00note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[%2fassets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets/%252e%252e/note.txt]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[`[sample](assets/missing.txt)`]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[``[sample](assets/missing.txt) with ` backtick``]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[    [sample](assets/missing.txt)]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[> ```md\\n> [sample](assets/missing.txt)\\n> ```]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[- ~~~~md\\n  [sample](assets/missing.txt)\\n  ~~~~]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[```md\\n[sample](assets/missing.txt)\\n``` not a close\\n[more](assets/missing.txt)\\n```]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[<code>[sample](assets/missing.txt)</code>]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[`[sample](assets/missing.txt)\\nwith a continuation`]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[~~~html\\n<code>[sample](assets/missing.txt)</code>\\n~~~]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[[a `code` label](assets/real.txt)]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[`unmatched opener\\n\\n[actual](assets/real.txt)\\n\\nanother unmatched `]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[```md\\n`unmatched\\n```\\n\\n[actual](assets/real.txt)\\n\\n`unmatched]",
+        "tests/test_adaptive_import_api.py::test_zip_resource_scanner_does_not_build_per_character_objects",
+        "tests/test_adaptive_import_api.py::test_zip_attachment_assigned_to_another_document_is_inert_here",
+        "tests/test_adaptive_import_api.py::test_generic_markdown_zip_exposes_catalog_and_rejects_stale_classification",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_commit_persists_real_attachment_and_occurrence",
+        "tests/test_adaptive_import_api.py::test_image_zip_import_commits_one_private_fit_and_retains_original_bytes",
+        "tests/test_adaptive_import_api.py::test_zip_repeated_attachment_occurrences_follow_actual_blocks",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_advances_classification_and_rejects_old_preview",
+        "tests/test_adaptive_import_api.py::test_zip_mutation_commit_failure_restores_catalog_draft_and_owned_files[classify]",
+        "tests/test_adaptive_import_api.py::test_zip_mutation_commit_failure_restores_catalog_draft_and_owned_files[replace]",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_response_failure_does_not_delete_committed_source",
+        "tests/test_adaptive_import_api.py::test_mapping_preview_exposes_bounds_without_truncating_the_import",
+        "tests/test_adaptive_import_api.py::test_family_mapping_is_reused_and_validated_for_every_group",
+        "tests/test_adaptive_import_api.py::test_invalid_member_blocks_family_profile_verification",
+        "tests/test_adaptive_import_api.py::test_invalid_group_does_not_block_mapping_and_can_be_excluded",
+        "tests/test_adaptive_import_api.py::test_invalid_group_can_be_replaced_without_restarting_session",
+        "tests/test_adaptive_import_api.py::test_last_group_cannot_be_excluded_and_ready_session_can_be_regrouped",
+        "tests/test_adaptive_import_api.py::test_legacy_blocked_session_can_be_reanalyzed_in_place",
+        "tests/test_adaptive_import_api.py::test_drift_creates_revision_and_old_revision_remains_matchable",
+        "tests/test_adaptive_import_api.py::test_equivalent_settings_remap_reuses_the_existing_revision",
+        "tests/test_adaptive_import_api.py::test_disabled_and_deleted_profiles_do_not_auto_apply",
+        "tests/test_adaptive_import_api.py::test_different_mappings_for_equal_structure_stay_ambiguous_until_selection",
+        "tests/test_adaptive_import_api.py::test_markdown_noise_and_role_mapping",
+        "tests/test_adaptive_import_api.py::test_native_markdown_is_supported_without_mapping",
+        "tests/test_adaptive_import_api.py::test_native_markdown_session_is_ready_for_direct_import",
+        "tests/test_adaptive_import_api.py::test_rescue_instruction_document_is_not_mappable",
+        "tests/test_adaptive_import_api.py::test_context_package_document_with_role_labels_is_not_mappable",
+        "tests/test_adaptive_import_api.py::test_rescue_instruction_session_exposes_not_mappable_recovery",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_is_preserved_as_one_assistant_message[ordinary-document.md-# Deployment notes\\n\\nThis document describes a process.\\n\\n## Preconditions\\n\\nReview the configuration before continuing.\\n]",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_is_preserved_as_one_assistant_message[reference-manual.md-# Reference manual\\n\\n## Input format\\n\\nUse UTF-8 text.\\n\\n## Output format\\n\\nSave the converted file as Markdown.\\n]",
+        "tests/test_adaptive_import_api.py::test_empty_markdown_is_rejected_before_an_import_session_is_created",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_session_is_ready_for_direct_import",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_is_persisted_and_honored",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_can_be_changed_before_commit",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_rejects_unavailable_destination",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_update_rejects_unavailable_project",
+        "tests/test_adaptive_import_api.py::test_markdown_heading_roles_accept_trailing_colons_and_ignore_fenced_boundaries",
+        "tests/test_adaptive_import_api.py::test_markdown_chinese_line_labels_ignore_colon_ended_body_lines",
+        "tests/test_adaptive_import_api.py::test_markdown_model_emphasis_in_heading_is_decoration_not_role",
+        "tests/test_adaptive_import_api.py::test_json_markdown_order_id_and_role_timestamp_relations",
+        "tests/test_adaptive_import_api.py::test_unknown_role_is_never_silently_mapped",
+        "tests/test_adaptive_import_api.py::test_mixed_batch_with_unmatched_files_requires_group_resolution",
+        "tests/test_adaptive_import_api.py::test_json_markdown_pair_with_chinese_markdown_family_does_not_block_session",
+        "tests/test_adaptive_import_api.py::test_cancel_marks_session_and_removes_temporary_source",
+        "tests/test_adaptive_import_api.py::test_adaptive_upload_rejects_file_count_before_analysis",
+        "tests/test_adaptive_import_api.py::test_adaptive_upload_enforces_total_session_limit",
+        "tests/test_adaptive_import_api.py::test_adaptive_nginx_capacity_is_scoped_to_exact_route"
+      ],
+      "reason": "User-approved authoritative admin/account quotas: set explicit policy instead of obsolete environment ceilings; preserve independent file/total checks, actual receipt assertions, all original cases, deadlines, security and skips."
+    },
+    "tests/test_diagnostics.py": {
+      "previous_source_lf_sha256": "164d9359593c1a923a5f65233894994fc503b678715a48717aea0ebba1ad4e9e",
+      "source_lf_sha256": "35b0d1f9c15bf22eb9978b99087448794f92901c79db5566d4f0c3659f3a46a1",
+      "nodeids": [
+        "tests/test_diagnostics.py::test_internal_diagnostics_disabled_by_default",
+        "tests/test_diagnostics.py::test_internal_diagnostics_enabled_still_denies_non_loopback_client",
+        "tests/test_diagnostics.py::test_internal_diagnostics_returns_bounded_aggregates_without_sensitive_content",
+        "tests/test_diagnostics.py::test_timing_percentiles_are_bounded_and_empty_safe",
+        "tests/test_diagnostics.py::test_diagnostics_reports_recent_idle_worker_without_recent_job_activity",
+        "tests/test_diagnostics.py::test_health_remains_separate_from_diagnostics",
+        "tests/test_diagnostics.py::test_storage_usage_stops_at_the_configured_entry_budget",
+        "tests/test_diagnostics.py::test_public_gateway_configuration_conceals_internal_diagnostics",
+        "tests/test_diagnostics.py::test_import_preview_has_a_route_scoped_pair_upload_limit",
+        "tests/test_diagnostics.py::test_public_image_gateway_conceals_capability_uris_and_does_not_cache",
+        "tests/test_diagnostics.py::test_memory_pressure_defers_diagnostics_before_sql_or_scans[None]",
+        "tests/test_diagnostics.py::test_memory_pressure_defers_diagnostics_before_sql_or_scans[0]",
+        "tests/test_diagnostics.py::test_memory_pressure_defers_diagnostics_before_sql_or_scans[268435455]",
+        "tests/test_diagnostics.py::test_full_report_passes_explicit_storage_budgets",
+        "tests/test_diagnostics.py::test_postgresql_diagnostics_limits_are_transaction_local"
+      ],
+      "reason": "User-approved authoritative admin/account quotas: set explicit policy instead of obsolete environment ceilings; preserve independent file/total checks, actual receipt assertions, all original cases, deadlines, security and skips."
     }
   },
   "settings_fixture_revisions": {

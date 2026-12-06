@@ -16,7 +16,7 @@ from sqlalchemy import DateTime, Uuid, inspect, text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.conversation import Conversation

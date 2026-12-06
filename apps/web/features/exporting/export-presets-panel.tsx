@@ -1,4 +1,5 @@
 "use client";
+import { useAccountQuotas } from "../../lib/use-account-quotas";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Pencil, Save, Trash2, X } from "lucide-react";
@@ -19,6 +20,7 @@ export function ExportPresetsPanel({
   onApply: (value: PresetSettings) => void;
 }) {
   const { resolvedLocale } = usePreferences();
+  const quota = useAccountQuotas();
   const zh = resolvedLocale === "zh-CN";
   const queryClient = useQueryClient();
   const presets = useQuery({
@@ -102,7 +104,7 @@ export function ExportPresetsPanel({
         </select></label>:null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-secondary">{zh ? "只保存选项，不保存对话、任务或下载地址。" : "Stores options only—not conversations, jobs, or download URLs."}</p>
-        <button type="button" disabled={recovery.blocked || !presets.isSuccess || presets.data.length >= 20} onClick={() => { setSaveOpen((value) => !value); setError(""); }} className="btn-secondary inline-flex min-h-11 items-center gap-1.5 px-2.5 text-xs disabled:opacity-50">
+        <button type="button" disabled={recovery.blocked || !presets.isSuccess || presets.data.length >= quota("maximum_export_preset_count")} onClick={() => { setSaveOpen((value) => !value); setError(""); }} className="btn-secondary inline-flex min-h-11 items-center gap-1.5 px-2.5 text-xs disabled:opacity-50">
           <Save className="h-3.5 w-3.5" aria-hidden="true" />{zh ? "保存当前" : "Save current"}
         </button>
       </div>

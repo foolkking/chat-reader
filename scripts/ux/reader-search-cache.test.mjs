@@ -11,6 +11,21 @@ const compiled = ts.transpileModule(readFileSync(new URL("../../apps/web/lib/rea
 }).outputText;
 const key = (source = "remote:1:v7", id = "synthetic-a") => ["conversation-search", source, id, "needle", "message", "all"];
 
+test("derived completion invalidates only the affected conversation indexes", async () => {
+  const api = {}, client = new QueryClient();
+  new Function("exports", "window", compiled)(api, { dispatchEvent() {} });
+  try {
+    for (const name of ["toc", "conversation-index"]) for (const id of ["a", "b"])
+      client.setQueryData([name, "remote:1:v7", id], { items: [id] });
+    api.invalidateReaderIndexes(client, "a");
+    await setImmediate();
+    for (const name of ["toc", "conversation-index"]) {
+      assert.equal(client.getQueryState([name, "remote:1:v7", "a"]).isInvalidated, true);
+      assert.equal(client.getQueryState([name, "remote:1:v7", "b"]).isInvalidated, false);
+    }
+  } finally { client.clear(); }
+});
+
 test("content reset clears closed-panel pages but preserves other conversations and modes", async () => {
   const api = {}, events = [], client = new QueryClient();
   new Function("exports", "window", compiled)(api, { dispatchEvent: event => { events.push(event.detail); } });

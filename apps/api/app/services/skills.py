@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.services.processing_quotas import processing_quota
 
 import hashlib
 import uuid
@@ -155,7 +156,7 @@ def create_skill(db: Session, *, category: str, locale: str, name: str, content:
     if not clean_name: raise ValueError("Skill name is required.")
     if not content.strip(): raise ValueError("Skill file must not be empty.")
     size = len(content.encode("utf-8"))
-    if size > MAX_SKILL_BYTES: raise ValueError("Skill file exceeds 512 KiB.")
+    if size > processing_quota("skill_text_kib") * 1024: raise ValueError("Skill file exceeds the configured text quota.")
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
     subject = _subject(subject_key)
     lock_skill_scope(db, subject, category)

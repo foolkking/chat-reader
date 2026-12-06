@@ -315,10 +315,10 @@ def _memory_pressure_error() -> UploadLimitError:
     )
 
 
-async def read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+async def read_upload_bounded(upload: UploadFile, max_bytes: int | None) -> bytes:
     """Read a spooled upload in bounded chunks with an explicit hard limit."""
     declared_size = upload_size(upload)
-    if declared_size > max_bytes:
+    if max_bytes is not None and declared_size > max_bytes:
         raise UploadLimitError(
             "FILE_TOO_LARGE",
             f"{upload.filename or 'upload'} exceeds the configured per-file limit.",
@@ -327,11 +327,13 @@ async def read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
     await upload.seek(0)
     content = bytearray()
     while True:
-        chunk = await upload.read(min(1024 * 1024, max_bytes + 1 - len(content)))
+        chunk = await upload.read(min(1024 * 1024, max_bytes + 1 - len(content)) if max_bytes is not None else 1024 * 1024)
         if not chunk:
             return bytes(content)
+        if len(content) + len(chunk) > get_settings().upload_heavy_threshold_mb * _MIB:
+            require_analysis_memory_headroom(len(content) + len(chunk))
         content.extend(chunk)
-        if len(content) > max_bytes:
+        if max_bytes is not None and len(content) > max_bytes:
             raise UploadLimitError(
                 "FILE_TOO_LARGE",
                 f"{upload.filename or 'upload'} exceeds the configured per-file limit.",
@@ -339,10 +341,10 @@ async def read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
             )
 
 
-def read_upload_bounded_sync(upload: UploadFile, max_bytes: int) -> bytes:
+def read_upload_bounded_sync(upload: UploadFile, max_bytes: int | None) -> bytes:
     """Synchronous bounded reader for routes executed in FastAPI's thread pool."""
     declared_size = upload_size(upload)
-    if declared_size > max_bytes:
+    if max_bytes is not None and declared_size > max_bytes:
         raise UploadLimitError(
             "FILE_TOO_LARGE",
             f"{upload.filename or 'upload'} exceeds the configured per-file limit.",
@@ -351,11 +353,13 @@ def read_upload_bounded_sync(upload: UploadFile, max_bytes: int) -> bytes:
     upload.file.seek(0)
     content = bytearray()
     while True:
-        chunk = upload.file.read(min(1024 * 1024, max_bytes + 1 - len(content)))
+        chunk = upload.file.read(min(1024 * 1024, max_bytes + 1 - len(content)) if max_bytes is not None else 1024 * 1024)
         if not chunk:
             return bytes(content)
+        if len(content) + len(chunk) > get_settings().upload_heavy_threshold_mb * _MIB:
+            require_analysis_memory_headroom(len(content) + len(chunk))
         content.extend(chunk)
-        if len(content) > max_bytes:
+        if max_bytes is not None and len(content) > max_bytes:
             raise UploadLimitError(
                 "FILE_TOO_LARGE",
                 f"{upload.filename or 'upload'} exceeds the configured per-file limit.",

@@ -16,17 +16,16 @@ from urllib.parse import unquote, urlsplit
 
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings, processing_quota
 from app.models.import_record import ImportRecord
 from app.models.source_artifact import SourceArtifact
 from app.schemas.import_schema import SourceProfile
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.storage.local_storage import save_import_file, save_import_file_stream
+from app.services.adaptive_import.context_parts import open_archive
 
 
 CATALOG_VERSION = 1
-MAX_CATALOG_BYTES = 8 * 1024 * 1024
-MAX_CATALOG_LINKS = 32768
 MAX_REFERENCE_EXAMPLES = 20
 ARCHIVE_SOURCE_TYPE = "adaptive_archive"
 ARCHIVE_DOCUMENT_SOURCE_TYPE = "adaptive_archive_document"
@@ -55,9 +54,13 @@ def prepare_archive_sources(db: Session, record: ImportRecord) -> list[Path]:
     from app.services.adaptive_import.ordering import ordered_artifacts
     from app.services.adaptive_import.memory_budget import analysis_unit, processing_unit
     archives = [artifact for artifact in ordered_artifacts(record) if artifact.source_type == ARCHIVE_SOURCE_TYPE]
+    from app.services.adaptive_import.context_parts import bind_parts
+    bind_parts(record, archives)
     original_count = sum(artifact.source_type != ARCHIVE_DOCUMENT_SOURCE_TYPE for artifact in record.artifacts)
     for index, artifact in enumerate(archives, 1):
         summary = artifact.parsed_summary or {}
+        if summary.get("context_part_of"):
+            continue
         if summary.get("archive_catalog_version") == CATALOG_VERSION:
             continue
         try:
@@ -66,7 +69,8 @@ def prepare_archive_sources(db: Session, record: ImportRecord) -> list[Path]:
                 _require_importable_catalog(catalog)
                 stale_paths.extend(_replace_materialized_documents(db, record, artifact, catalog))
                 _write_catalog(record.id, artifact.id, catalog)
-                artifact.parsed_summary = {**_artifact_summary(catalog), "source_revision": int(summary.get("source_revision") or 0)}
+                artifact.parsed_summary = {**_artifact_summary(catalog), "source_revision": int(summary.get("source_revision") or 0),
+                    **({"context_parts": summary["context_parts"]} if summary.get("context_parts") else {})}
                 del catalog
         except AdaptiveImportError as exc:
             # Isolate an unreadable *independent* source as a blocking unit.
@@ -93,7 +97,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
         with archive_path.open("rb") as source:
             preflight_directory(source)
     try:
-        archive = zipfile.ZipFile(archive_path, "r")
+        archive = open_archive(record, artifact)
     except (OSError, zipfile.BadZipFile) as exc:
         raise AdaptiveImportError("ZIP_INVALID", "The ZIP file is damaged or unsupported.", layer="archive") from exc
 
@@ -347,7 +351,7 @@ def update_archive_classification(
             digest = file_hash(_artifact_path(record, artifact))
             if digest != artifact.sha256 or (catalog.get("source_sha256") and digest != catalog["source_sha256"]):
                 raise AdaptiveImportError("ZIP_SOURCE_CHANGED", "The retained ZIP source changed; review a replacement.", layer="archive")
-        with zipfile.ZipFile(_artifact_path(record, artifact)) as archive:
+        with open_archive(record, artifact) as archive:
             infos, wrapper = _validated_members(archive)
             present = {_effective_path(info.filename, wrapper): info for info in infos}
             if wrapper != catalog.get("wrapper_prefix") or any(
@@ -375,7 +379,7 @@ def update_archive_classification(
             })
         members = {member["member_id"]: member for member in catalog["members"]}
     from app.services.adaptive_import.memory_budget import streaming_budget
-    if streaming_budget() and sum(len(member.get("owner_document_ids") or []) for member in members.values()) > MAX_CATALOG_LINKS:
+    if streaming_budget() and sum(len(member.get("owner_document_ids") or []) for member in members.values()) > processing_quota("archive_catalog_links"):
         raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP ownership index exceeds its bounded limit.", layer="archive")
     for member in members.values():
         if member.get("use") != "attachment":
@@ -396,7 +400,8 @@ def update_archive_classification(
     _require_importable_catalog(catalog)
     stale_paths = _replace_materialized_documents(db, record, artifact, catalog)
     _write_catalog(record.id, artifact.id, catalog)
-    artifact.parsed_summary = {**_artifact_summary(catalog), "source_revision": int((artifact.parsed_summary or {}).get("source_revision") or 0)}
+    artifact.parsed_summary = {**(artifact.parsed_summary or {}), **_artifact_summary(catalog),
+        "source_revision": int((artifact.parsed_summary or {}).get("source_revision") or 0)}
     db.flush()
     db.expire(record, ["artifacts"])
     return stale_paths
@@ -473,7 +478,7 @@ def archive_missing_member(record: ImportRecord, attachment: dict[str, Any], ver
 def verify_archive_sources(record: ImportRecord, verified: set[str]) -> None:
     """Validate retained ZIPs before the first canonical write, including fileless ones."""
     for artifact in record.artifacts:
-        if artifact.source_type == ARCHIVE_SOURCE_TYPE:
+        if artifact.source_type == ARCHIVE_SOURCE_TYPE and not (artifact.parsed_summary or {}).get("context_part_of"):
             _verify_archive_source(record, artifact, archive_catalog(record, artifact.id), verified)
 
 
@@ -500,7 +505,7 @@ def _verify_archive_source(
         # the stronger source-bound catalog introduced with placeholders.
         if digest != artifact.sha256 or (catalog.get("source_sha256") and digest != catalog["source_sha256"]):
             raise AdaptiveImportError("ZIP_INVALID", "The retained ZIP source changed.", layer="archive")
-        with zipfile.ZipFile(_artifact_path(record, artifact)) as archive:
+        with open_archive(record, artifact) as archive:
             infos, wrapper = _validated_members(archive)
             present = {_effective_path(info.filename, wrapper) for info in infos}
             if any(item.get("availability") == "missing" and item["path"] in present for item in catalog["members"]):
@@ -537,7 +542,7 @@ def archive_member_stream(record: ImportRecord, attachment: dict[str, Any]):
     if not isinstance(zip_path, str) or not zip_path:
         raise AdaptiveImportError("ARCHIVE_MEMBER_NOT_FOUND", "The ZIP attachment is unavailable.", layer="archive")
     try:
-        archive = zipfile.ZipFile(_artifact_path(record, archive_artifact), "r")
+        archive = open_archive(record, archive_artifact)
     except (OSError, zipfile.BadZipFile) as exc:
         raise AdaptiveImportError("ZIP_INVALID", "The ZIP file is damaged or unavailable.", layer="archive") from exc
     try:
@@ -547,7 +552,7 @@ def archive_member_stream(record: ImportRecord, attachment: dict[str, Any]):
         raise AdaptiveImportError("ARCHIVE_MEMBER_NOT_FOUND", "The ZIP attachment is unavailable.", layer="archive") from exc
     from app.services.adaptive_import.memory_budget import BudgetedArchiveStream, current_budget
     if current_budget() is not None:
-        source = BudgetedArchiveStream(source, archive.fp)
+        source = BudgetedArchiveStream(source, getattr(archive, "fp", None))
     return archive, source, member
 
 
@@ -610,7 +615,7 @@ def _replace_materialized_documents(
     created_paths: list[Path] = []
     created: list[SourceArtifact] = []
     try:
-        with zipfile.ZipFile(_artifact_path(record, archive_artifact), "r") as archive:
+        with open_archive(record, archive_artifact) as archive:
             members = {
                 str(item["member_id"]): item
                 for item in catalog.get("members") or []
@@ -806,7 +811,7 @@ def _inspect_document_references(
 
     settings = get_settings()
     catalog_links = sum(len(member.get("referenced_by") or []) for member in catalog["members"])
-    if catalog_links > MAX_CATALOG_LINKS:
+    if catalog_links > processing_quota("archive_catalog_links"):
         raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP ownership index exceeds its bounded limit.", layer="archive")
     visible_messages = 0
     missing_references: set[str] = set()
@@ -849,7 +854,7 @@ def _inspect_document_references(
             target["reference_count"] += 1
             if document["member_id"] not in target["referenced_by"]:
                 catalog_links += 1
-                if catalog_links > MAX_CATALOG_LINKS:
+                if catalog_links > processing_quota("archive_catalog_links"):
                     raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP ownership index exceeds its bounded limit.", layer="archive")
                 target["referenced_by"].append(document["member_id"])
             # Extension does not determine use. Explicit exclusions/owners
@@ -1157,7 +1162,7 @@ def _read_manifest(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str,
     from app.services.adaptive_import.memory_budget import streaming_budget
     if streaming_budget():
         from app.services.adaptive_import.manifest_stream import read_manifest
-        if info.file_size > 4 * 1024 * 1024:
+        if info.file_size > processing_quota("archive_catalog_mb") * 1024**2:
             raise AdaptiveImportError("ZIP_MEMBER_TOO_LARGE", "The manifest exceeds its size limit.", layer="archive")
         try:
             with archive.open(info) as source:
@@ -1165,7 +1170,7 @@ def _read_manifest(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str,
         except (ValueError, UnicodeError) as exc:
             raise AdaptiveImportError("ZIP_MANIFEST_INVALID", "The manifest is invalid or exceeds its bounded metadata limit.", layer="archive") from exc
     try:
-        payload = json.loads(_read_member_bytes(archive, info, min(get_settings().bundle_max_object_bytes, 4 * 1024 * 1024)))
+        payload = json.loads(_read_member_bytes(archive, info, min(get_settings().bundle_max_object_bytes, processing_quota("archive_catalog_mb") * 1024**2)))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         return None
     return payload if isinstance(payload, dict) else None
@@ -1210,7 +1215,7 @@ def _disk_member(record, archive, info):
     try:
         from app.services.adaptive_import.memory_budget import BudgetedArchiveStream
         with archive.open(info) as source, path.open("xb") as target:
-            copy_stream(BudgetedArchiveStream(source, archive.fp), target,
+            copy_stream(BudgetedArchiveStream(source, getattr(archive, "fp", None)), target,
                         maximum=get_settings().bundle_max_object_bytes)
         yield path
     except zipfile.BadZipFile as exc:
@@ -1346,7 +1351,7 @@ def _write_catalog(import_id: uuid.UUID, artifact_id: uuid.UUID, catalog: dict[s
         catalog["catalog_file"] = path.name
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     encoded = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if streaming_budget() and len(encoded) > MAX_CATALOG_BYTES:
+    if streaming_budget() and len(encoded) > processing_quota("archive_catalog_mb") * 1024**2:
         raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP metadata exceeds its bounded limit.", layer="archive")
     try:
         with temporary.open("xb") as handle:
@@ -1368,7 +1373,7 @@ def _read_catalog(import_id: uuid.UUID, artifact_id: uuid.UUID, filename=None) -
             raise AdaptiveImportError("ARCHIVE_CATALOG_INVALID", "The ZIP preview is invalid.", layer="archive")
         path = selected
     try:
-        if path.stat().st_size > MAX_CATALOG_BYTES:
+        if path.stat().st_size > processing_quota("archive_catalog_mb") * 1024**2:
             raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP metadata exceeds its bounded limit.", layer="archive")
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:

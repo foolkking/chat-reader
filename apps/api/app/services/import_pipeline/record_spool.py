@@ -13,7 +13,13 @@ from pathlib import Path
 
 from app.services.adaptive_import.bounded_io import checkpoint, file_hash, release_file_cache, storage_error
 
-MAX_RECORD_BYTES = 16 * 1024 * 1024
+from app.services.processing_quotas import processing_quota
+
+MAX_RECORD_BYTES = 16 * 1024 * 1024  # Legacy default used by package compatibility callers.
+
+def _record_limit():
+    return processing_quota("spool_record_mb") * 1024**2
+
 _OFFSET = struct.Struct("<QQ")
 
 
@@ -108,8 +114,8 @@ class RecordSpool(Sequence):
         with self.path.open("rb") as data:
             since_release = 0
             for _ in range(self.count):
-                raw = data.readline(MAX_RECORD_BYTES + 1)
-                if not raw.endswith(b"\n") or len(raw) > MAX_RECORD_BYTES:
+                raw = data.readline(_record_limit() + 1)
+                if not raw.endswith(b"\n") or len(raw) > _record_limit():
                     raise ValueError("Invalid bounded draft record.")
                 yield self._decode(raw)
                 since_release += len(raw)
@@ -134,7 +140,7 @@ class RecordSpool(Sequence):
         if len(raw) != _OFFSET.size:
             raise ValueError("Invalid draft index.")
         start, size = _OFFSET.unpack(raw)
-        if not 0 < size <= MAX_RECORD_BYTES:
+        if not 0 < size <= _record_limit():
             raise ValueError("Invalid draft record length.")
         with self.path.open("rb") as data:
             data.seek(start)
@@ -211,7 +217,7 @@ class RecordSpool(Sequence):
                     for part in encoder.iterencode(record):
                         encoded = part.encode("utf-8")
                         size += len(encoded)
-                        if size + 1 > MAX_RECORD_BYTES:
+                        if size + 1 > _record_limit():
                             raise ValueError("Bounded draft record is too large.")
                         data.write(encoded)
                         digest.update(encoded)

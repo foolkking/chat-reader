@@ -112,7 +112,9 @@ def test_admin_can_lower_or_raise_without_affecting_other_users(auth_client):
     }
     result = c.put(addr, json=change, headers={"Idempotency-Key": "scoped-quota-one"})
     assert result.status_code == 200, result.text
+    from app.services.quota_fields import EXTRA
     assert result.json()["extra_effective"] == {
+        **{key: spec[3] for key, spec in EXTRA.items()},
         "import_files": 2,
         "append_size_mb": 1,
         "plugin_size_mb": 0,
@@ -307,7 +309,7 @@ def test_policy_lifetime_works_for_both_pairing_flows_and_does_not_renew_on_refr
     assert expiry(second["device_id"]) == until
 
 
-def test_zero_quotas_preserve_transport_bounds_and_support_partial_updates(auth_client):
+def test_zero_quotas_remove_product_bounds_and_support_partial_updates(auth_client):
     c = auth_client
     assert owner_login(c).status_code == 200
     assert (
@@ -357,7 +359,7 @@ def test_zero_quotas_preserve_transport_bounds_and_support_partial_updates(auth_
         == 200
     )
     caps = c.get("/api/auth/capabilities").json()
-    assert caps["maximum_import_files"] == 1000 and caps["maximum_import_size_mb"] > 0
+    assert caps["maximum_import_files"] == 0 and caps["maximum_import_size_mb"] == 0
     sign_in(c, tok)
     caps = c.get("/api/auth/capabilities").json()
     assert (

@@ -46,7 +46,7 @@ export async function readUploadReceipts(scope: string): Promise<Array<{ receipt
   const found = new Map<string, { receipt: UploadReceipt; file?: File }>();
   try {
     const access = captureOfflineAccess();
-    const rows = await bounded(offlineDb.settings.where("key").startsWith(prefix(scope)).limit(100).toArray());
+    const rows = await bounded(offlineDb.settings.where("key").startsWith(prefix(scope)).toArray());
     assertOfflineAccess(access);
     for (const row of rows) {
       const receipt = row.value as UploadReceipt;

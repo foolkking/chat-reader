@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import select, update, or_
 from sqlalchemy.orm import Session, aliased
 
 from app.models.conversation import Conversation
@@ -43,12 +43,20 @@ def delete_search_documents_for_conversation(db: Session, conversation_id: uuid.
 
 def rebuild_search_documents_for_conversation(
     db: Session, conversation_id: uuid.UUID, *, on_indexed: Callable[[int], None] | None = None,
+    message_ids=None,
 ) -> SearchIndexResult:
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.deleted_at is not None:
         return SearchIndexResult(conversation_count=0, indexed_count=0, heading_count=0)
 
-    delete_search_documents_for_conversation(db, conversation_id)
+    if message_ids is None:
+        delete_search_documents_for_conversation(db, conversation_id)
+    else:
+        db.query(SearchDocument).filter(SearchDocument.conversation_id == conversation_id,
+            or_(SearchDocument.document_type == "conversation",
+                SearchDocument.message_id.in_(message_ids) & SearchDocument.document_type.in_(
+                    ("message", "heading", "code", "attachment")))).delete(synchronize_session=False)
+        db.flush()
     indexed_count = 0
 
     conversation_text = " ".join(
@@ -97,7 +105,10 @@ def rebuild_search_documents_for_conversation(
         document_text_chars += 2 * len(conversation_text)
         indexed_count += 1
 
-    for row in _message_version_rows(db, conversation.id):
+    message_rows = _message_version_rows(db, conversation.id)
+    if message_ids is not None:
+        message_rows = message_rows.filter(Message.id.in_(message_ids))
+    for row in message_rows:
         # Search snippets use the rendered plain-text representation. Keep
         # Markdown source as the canonical authority, but do not leak its
         # presentation syntax into the result UI.
@@ -128,7 +139,10 @@ def rebuild_search_documents_for_conversation(
         indexed_count += 1
         publish_batch()
 
-    for heading in db.query(Heading).filter(Heading.conversation_id == conversation.id).yield_per(1 if streaming_budget() else 500):
+    heading_query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
+    if message_ids is not None:
+        heading_query = heading_query.filter(Heading.message_id.in_(message_ids))
+    for heading in heading_query.yield_per(1 if streaming_budget() else 500):
         search_text = f"{heading.text} {conversation.display_title}".strip()
         document_rows.append(
             {
@@ -178,6 +192,8 @@ def rebuild_search_documents_for_conversation(
         .order_by(Message.order_key.asc(), RenderBlock.block_index.asc())
         .yield_per(_read_batch())
     )
+    if message_ids is not None:
+        code_rows = code_rows.filter(Message.id.in_(message_ids))
     for row in code_rows:
         block_data = row.data if isinstance(row.data, dict) else {}
         code_text = (row.plain_text or str(block_data.get("text") or "")).strip()
@@ -207,7 +223,10 @@ def rebuild_search_documents_for_conversation(
         indexed_count += 1
         publish_batch()
 
-    for row in _attachment_rows(db, conversation.id):
+    attachment_rows = _attachment_rows(db, conversation.id)
+    if message_ids is not None:
+        attachment_rows = attachment_rows.filter(Message.id.in_(message_ids))
+    for row in attachment_rows:
         extracted = ""
         if row.extract_status == "available":
             try:
@@ -250,8 +269,11 @@ def rebuild_search_documents_for_conversation(
     publish_batch(force=True)
 
     db.flush()
-    sync_annotations_for_conversation(db, conversation.id)
-    sync_personal_content(db, conversation)
+    sync_annotations_for_conversation(db, conversation.id, message_ids=message_ids)
+    if message_ids is None:
+        sync_personal_content(db, conversation)
+    else:
+        _sync_navigation_metadata(db, conversation.id)
     return SearchIndexResult(conversation_count=1, indexed_count=indexed_count, heading_count=0)
 
 
@@ -271,14 +293,48 @@ def rebuild_search_documents_for_all(db: Session) -> SearchIndexResult:
     )
 
 
-def rebuild_search_and_toc_for_conversation(db: Session, conversation_id: uuid.UUID) -> SearchIndexResult:
-    toc_result = rebuild_headings_for_conversation(db, conversation_id)
-    search_result = rebuild_search_documents_for_conversation(db, conversation_id)
+def rebuild_search_and_toc_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> SearchIndexResult:
+    toc_result = rebuild_headings_for_conversation(db, conversation_id, message_ids=message_ids)
+    search_result = rebuild_search_documents_for_conversation(db, conversation_id, message_ids=message_ids)
     return SearchIndexResult(
         conversation_count=search_result.conversation_count,
         indexed_count=search_result.indexed_count,
         heading_count=toc_result.heading_count,
     )
+
+
+def _sync_navigation_metadata(db, conversation_id):
+    """Repair only shifted navigation fields, without rereading/indexing bodies."""
+    headings = {(h.message_id, h.block_index): h for h in db.query(
+        Heading.message_id, Heading.block_index, Heading.heading_index, Heading.slug, Heading.render_block_id,
+    ).filter_by(conversation_id=conversation_id)}
+    rows = db.query(SearchDocument.id, SearchDocument.document_type, SearchDocument.message_id,
+        SearchDocument.metadata_, SearchDocument.order_key, SearchDocument.turn_index,
+        Message.order_key.label("current_order"), Message.turn_index.label("current_turn"),
+    ).join(Message, Message.id == SearchDocument.message_id).filter(
+        SearchDocument.conversation_id == conversation_id, Message.is_deleted.is_(False))
+    patches = []
+    for row in rows.yield_per(100):
+        values = {"id": row.id}
+        if row.order_key != row.current_order:
+            values["order_key"] = row.current_order
+        if row.document_type != "heading" and row.turn_index != row.current_turn:
+            values["turn_index"] = row.current_turn
+        if row.document_type == "heading":
+            old = row.metadata_ or {}
+            h = headings.get((row.message_id, old.get("block_index")))
+            if h:
+                updated = {**old, "heading_index": h.heading_index, "slug": h.slug,
+                           "render_block_id": str(h.render_block_id) if h.render_block_id else None}
+                if updated != old:
+                    values["metadata_"] = updated
+        if len(values) > 1:
+            patches.append(values)
+        if len(patches) >= 100:
+            db.execute(update(SearchDocument), patches, execution_options={"synchronize_session": False})
+            patches.clear()
+    if patches:
+        db.execute(update(SearchDocument), patches, execution_options={"synchronize_session": False})
 
 
 def _message_version_rows(db: Session, conversation_id: uuid.UUID):

@@ -11,7 +11,7 @@ from dataclasses import fields, is_dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.core.observability import structured_event
 from app.models.import_record import ImportRecord
 from app.services.import_pipeline.canonical_draft import (
@@ -130,7 +130,8 @@ def iter_import_draft(record: ImportRecord, *, db=None):
     expected_messages = int((record.draft_summary or {}).get("message_count") or 0)
     actual_conversations = 0
     actual_messages = 0
-    max_line_bytes = max(1, get_settings().max_import_file_size_mb * 1024 * 1024 * 2)
+    from app.services.processing_quotas import processing_quota
+    max_line_bytes = processing_quota("draft_line_mb") * 1024**2
 
     # Legacy ZIP drafts have their own source-qualified small-ZIP policy.
     # Do not intercept it with the capacity-scaled generic unit lane.

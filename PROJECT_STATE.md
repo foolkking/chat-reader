@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-07 本地候选，未部署。** 管理员及账户共用 59 项扩展额度（另有普通单文件和合并额度）；单条编辑使用局部索引，安全的 Context 导出与索引可双槽，可选完整性分包。单一 head `20261207_0070`，需 API/worker/Web 与网关同版上线。[额度](docs/system/ADMINISTRATIVE_QUOTAS.md) · [索引、执行和分包](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md) · [验证及失败](docs/evidence/admin-quotas-2026-12-06/README.md)。
+
 **当前交付：Reader v0.1.33、桌面插件 0.3.17（2026-12-06）。** 北京时间 12:30
 独立核对 `king` Web/API/worker 均为 `ee3bbf6da806`，schema `20261130_0067`，
 对外健康、worker 心跳及只读增量能力合同通过。完整 CI `47596879583/1` 19/19、

@@ -98,6 +98,7 @@ function fixture({ saved, read, put, get, prepare, retry, confirm, invalidate } 
     transaction: async (_mode, _table, work) => work(),
   };
   const mocks = {
+    "../lib/use-account-quotas": { useAccountQuotas: online => { assert.equal(online, false); return () => Infinity; } },
     react,
     "@tanstack/react-query": { useQueryClient: () => ({ invalidateQueries: async () => {
       calls.invalidations++; if (invalidate) await invalidate();
@@ -227,7 +228,8 @@ test("annotation comment save failure also retains the merge through comparison 
         server: annotation(`Synthetic server comment ${count}`), copy: annotation("Synthetic conflict comment") };
     } });
   const commentInput = () => {
-    const node = find(f.tree, item => item.type === "textarea" && item.props.maxLength === 20_000);
+    const label = find(f.tree, item => item.type === "label" && text(item).includes("Merged comment"));
+    const node = label && find(label, item => item.type === "textarea");
     assert.ok(node, "Missing merged annotation comment");
     return node.props;
   };

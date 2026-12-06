@@ -130,10 +130,13 @@ def add_upload_item(
     try:
         staged = store.stage(
             source,
-            max_bytes=maximum * 1024 * 1024,
+            max_bytes=maximum * 1024 * 1024 or None,
             quarantine=True,
         )
     except ValueError as exc:
+        from app.services.uploads import UploadLimitError
+        if isinstance(exc, UploadLimitError):
+            raise AttachmentUploadError(str(exc), exc.status_code) from exc
         raise AttachmentUploadError(str(exc), 413) from exc
     if existing:
         try:

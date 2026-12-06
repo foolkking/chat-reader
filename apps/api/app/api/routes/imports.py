@@ -51,7 +51,7 @@ from app.services.storage.local_storage import save_import_file
 from app.services.exporting.cr_archive import CrArchiveError, inspect_cr_archive
 from app.services.assets.lifecycle import delete_asset_files, release_import_assets
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
-from app.services.feature_policies import scoped_policy, effective_import_size_mb, effective_import_total_mb, get_feature_policy
+from app.services.feature_policies import scoped_policy, effective_import_size_mb, get_feature_policy
 from app.services.uploads import UploadLimitError, bounded_upload_analysis_sync, read_upload_bounded_sync
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
@@ -97,7 +97,7 @@ def preview_import(
     if not policy.allow_user_import:
         raise HTTPException(status_code=403, detail="User import is disabled by the system administrator.")
     max_size_mb = effective_import_size_mb(db, ownership_scope.owner_user_id)
-    max_bytes = max_size_mb * 1024 * 1024
+    max_bytes = max_size_mb * 1024 * 1024 or None
     total_limit = scoped_policy(db, ownership_scope.owner_user_id)["import_total_mb"] * 1024 * 1024
     read_bytes = 0
     import_id = uuid.uuid4()
@@ -135,7 +135,7 @@ def preview_import(
                     detail={"code": exc.code, "message": str(exc)},
                 ) from exc
             read_bytes += len(content)
-            if read_bytes > total_limit:
+            if total_limit and read_bytes > total_limit:
                 raise HTTPException(413, detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The combined files exceed this deployment's import limit."})
             filename = upload.filename or "upload"
             extension = _extension(filename)
@@ -150,7 +150,7 @@ def preview_import(
                 )
             if not content:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-            if len(content) > max_bytes:
+            if max_bytes is not None and len(content) > max_bytes:
                 raise HTTPException(
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                     detail=f"File exceeds {max_size_mb}MB limit.",

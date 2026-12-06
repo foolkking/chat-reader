@@ -921,16 +921,20 @@ def _build_frozen_snapshot(db: Session, share: Share, conversation: Conversation
     heading_query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
     if share.scope == "selected_messages":
         heading_query = heading_query.filter(Heading.message_id.in_(_selected_message_ids(share)))
-    headings = heading_query.order_by(Heading.heading_index.asc()).limit(5001).all() if share.include_toc else []
-    if len(headings) > 5000:
-        raise ShareError("Frozen shares are limited to 5,000 headings.", HTTPStatus.UNPROCESSABLE_ENTITY, code="FROZEN_SHARE_LIMIT")
+    from app.services.feature_policies import scoped_policy
+    quotas = scoped_policy(db, conversation.owner_user_id)
+    heading_limit = quotas["frozen_share_headings"]
+    ordered = heading_query.order_by(Heading.heading_index.asc())
+    headings = (ordered.limit(heading_limit + 1) if heading_limit else ordered).all() if share.include_toc else []
+    if heading_limit and len(headings) > heading_limit:
+        raise ShareError("Frozen share exceeds the configured heading quota.", HTTPStatus.UNPROCESSABLE_ENTITY, code="FROZEN_SHARE_LIMIT")
     turn_ranges = _snapshot_turn_ranges([MessageListItem.model_validate(item) for item in items])
     conversation_data = _conversation_item(conversation).model_dump(mode="json")
     toc_data = [_toc_item(heading).model_dump(mode="json") for heading in headings]
     description = conversation.description_markdown if share.include_description else None
     payload = {"conversation": conversation_data, "messages": items, "toc": toc_data, "description": description}
-    if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 24 * 1024 * 1024:
-        raise ShareError("Frozen content exceeds the 24 MiB snapshot limit.", HTTPStatus.UNPROCESSABLE_ENTITY, code="FROZEN_SHARE_LIMIT")
+    if quotas["frozen_share_mb"] and len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > quotas["frozen_share_mb"] * 1024 * 1024:
+        raise ShareError("Frozen content exceeds the configured snapshot size.", HTTPStatus.UNPROCESSABLE_ENTITY, code="FROZEN_SHARE_LIMIT")
     db.add(ShareSnapshot(
         share_id=share.id,
         conversation=conversation_data,
@@ -945,9 +949,12 @@ def _build_frozen_snapshot(db: Session, share: Share, conversation: Conversation
 
 
 def _validate_frozen_content(db: Session, share: Share, query: Query) -> None:
-    if query.count() > 5000:
+    from app.services.feature_policies import scoped_policy
+    conversation = db.get(Conversation, share.conversation_id)
+    quotas = scoped_policy(db, conversation.owner_user_id)
+    if quotas["frozen_share_messages"] and query.count() > quotas["frozen_share_messages"]:
         raise ShareError(
-            "Frozen shares are limited to 5,000 messages. Use a live share or select a smaller range.",
+            "Frozen share exceeds the configured message quota. Use a live share or select a smaller range.",
             HTTPStatus.UNPROCESSABLE_ENTITY,
             code="FROZEN_SHARE_LIMIT",
         )
@@ -967,8 +974,17 @@ def _validate_frozen_content(db: Session, share: Share, query: Query) -> None:
         func.coalesce(func.sum(byte_length(RenderBlock.plain_text) + byte_length(RenderBlock.data)), 0),
     ).filter(RenderBlock.message_version_id.in_(version_ids)).one()
     # Bound bytes and object counts in SQL before hydrating immutable bodies.
-    if version_bytes + block_bytes > 24 * 1024 * 1024 or block_count > 50_000:
+    if (quotas["frozen_share_mb"] and version_bytes + block_bytes > quotas["frozen_share_mb"] * 1024 * 1024) or (quotas["frozen_share_blocks"] and block_count > quotas["frozen_share_blocks"]):
         raise ShareError("Frozen content exceeds the snapshot resource limit.", HTTPStatus.UNPROCESSABLE_ENTITY, code="FROZEN_SHARE_LIMIT")
+    # Raising a product quota cannot reserve nonexistent memory. Check before
+    # hydrating bodies, keeping the original SQL-first resource admission.
+    from app.services.uploads import require_analysis_memory_headroom, UploadLimitError
+    from app.core.config import get_settings
+    try:
+        if version_bytes + block_bytes > get_settings().upload_heavy_threshold_mb * 1024**2:
+            require_analysis_memory_headroom(version_bytes + block_bytes)
+    except UploadLimitError as exc:
+        raise ShareError("Insufficient memory for this snapshot; retry or use a live share.", HTTPStatus.TOO_MANY_REQUESTS, code=exc.code) from exc
     attachment = db.query(MessageVersionAttachment.id).filter(
         MessageVersionAttachment.message_version_id.in_(version_ids)
     ).first()

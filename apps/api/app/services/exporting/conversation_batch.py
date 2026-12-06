@@ -8,7 +8,7 @@ import zipfile
 
 from sqlalchemy import select
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.export_artifact import ExportArtifact

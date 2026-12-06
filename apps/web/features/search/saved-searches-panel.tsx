@@ -1,4 +1,5 @@
 "use client";
+import { useAccountQuotas } from "../../lib/use-account-quotas";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Pencil, RefreshCw, Save, Trash2, X } from "lucide-react";
@@ -18,6 +19,7 @@ export function SavedSearchesPanel({
   onApply: (value: SavedSearchValue) => void;
 }) {
   const { resolvedLocale } = usePreferences();
+  const quota = useAccountQuotas();
   const zh = resolvedLocale === "zh-CN";
   const queryClient = useQueryClient();
   const searches = useQuery({
@@ -83,12 +85,12 @@ export function SavedSearchesPanel({
       <div className="flex items-center justify-between gap-2">
         <h2 id="saved-searches-heading" className="min-w-0 text-sm font-semibold text-primary"><button type="button" className="inline-flex min-h-11 items-center gap-1 text-left" aria-expanded={listOpen} onClick={() => setListOpen(value => !value)}><ChevronDown aria-hidden className={`h-4 w-4 shrink-0 ${listOpen ? "" : "-rotate-90"}`} />{zh ? "已保存的搜索" : "Saved searches"}{searches.data?.length ? ` · ${searches.data.length}` : ""}</button></h2>
         <button type="button" aria-label={collapsedReadError ? (zh ? "重试读取已保存的搜索" : "Retry loading saved searches") : (zh ? "保存当前搜索" : "Save current search")}
-          disabled={recovery.blocked || (collapsedReadError ? searches.isFetching : !current.q.trim() || !searches.isSuccess || searches.data.length >= 20)}
+          disabled={recovery.blocked || (collapsedReadError ? searches.isFetching : !current.q.trim() || !searches.isSuccess || searches.data.length >= quota("maximum_saved_search_count"))}
           onClick={() => { if (collapsedReadError) { void searches.refetch(); return; } setSaveOpen((open) => !open); setError(""); }} className="btn-secondary inline-flex min-h-11 shrink-0 items-center gap-1.5 px-2 text-sm disabled:opacity-50">
           {collapsedReadError ? <><RefreshCw className="h-4 w-4" aria-hidden="true" />{zh ? "重试" : "Retry"}</> : <><Save className="h-4 w-4" aria-hidden="true" />{zh ? "保存搜索" : "Save search"}</>}
         </button>
       </div>
-      {saveOpen ? <p className="mt-1 text-xs text-secondary">{zh ? "只保存筛选条件，不保存搜索结果。最多 20 项；这些条件与你的账户同步，不记录搜索正文到诊断信息。" : "Saves filters, not result snapshots. Up to 20 per account; query conditions sync with your account and are excluded from diagnostic details."}</p> : null}
+      {saveOpen ? <p className="mt-1 text-xs text-secondary">{zh ? "只保存筛选条件，不保存搜索结果。这些条件与你的账户同步，不记录搜索正文到诊断信息。" : "Saves filters, not result snapshots. Query conditions sync with your account and are excluded from diagnostic details."}</p> : null}
       {saveOpen ? <form onSubmit={saveCurrent} className="mt-3 flex flex-wrap items-end gap-2">
         <label className="min-w-48 flex-1 text-xs font-medium text-secondary">
           {zh ? "名称" : "Name"}

@@ -1,6 +1,7 @@
 """Root-only system Skill, policy, backup and audit administration."""
 
 from __future__ import annotations
+from app.services.processing_quotas import processing_quota
 from app.services.skill_bundles import bundle_disposition
 
 import uuid
@@ -150,13 +151,61 @@ class FeaturePolicyUpdate(BaseModel):
     allow_user_skills: bool | None = None
     allow_skill_import: bool | None = None
     allow_user_import: bool | None = None
-    maximum_import_size_mb: int | None = Field(default=None, ge=0, le=10_240, strict=True)
+    maximum_import_size_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_merge_message_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
-    maximum_import_files: int | None = Field(default=None, ge=0, le=1000, strict=True)
+    maximum_message_edit_chars: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_saved_search_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_export_preset_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_reading_list_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_offline_checklist_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_conversation_tag_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_frozen_share_messages: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_frozen_share_headings: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_frozen_share_blocks: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_frozen_share_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_bundle_compressed_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_bundle_expanded_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_bundle_object_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_bundle_entries: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_bundle_objects: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_bundle_ratio: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_bundle_depth: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_canonical_messages: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_canonical_line_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_canonical_depth: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_canonical_ratio: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_skill_text_kib: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_skill_upload_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_skill_expanded_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_skill_member_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_skill_members: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_annotation_chars: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_notebook_block_chars: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_notebook_blocks: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_batch_action_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_share_selected_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_context_part_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_background_tasks: int | None = Field(default=None, ge=0, le=2, strict=True)
+    maximum_append_legacy_indexes: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_append_ranges: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_append_decision_kib: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_markdown_message_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_offline_compressed_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_offline_expanded_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_offline_entry_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_offline_checklist_targets: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_support_message_chars: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_attachment_queue_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_archive_catalog_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_archive_catalog_links: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_spool_record_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_content_request_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_draft_line_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_import_files: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_append_size_mb: int | None = Field(default=None, ge=-1, le=2147483647, strict=True)
     maximum_plugin_size_mb: int | None = Field(default=None, ge=-1, le=2147483647, strict=True)
-    maximum_import_total_mb: int | None = Field(default=None, ge=0, le=10240, strict=True)
-    maximum_attachment_size_mb: int | None = Field(default=None, ge=0, le=10240, strict=True)
+    maximum_import_total_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_attachment_size_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_attachment_batch_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_attachment_batch_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_export_batch_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
@@ -172,14 +221,14 @@ class SystemSkillCreate(BaseModel):
     category: str = Field(pattern="^(EXPORT_CONTEXT|CONVERSATION_RESCUE|CONTEXT_MAINTENANCE)$")
     locale: str = Field(pattern="^(zh-CN|en)$")
     name: str = Field(min_length=1, max_length=200)
-    content: str = Field(min_length=1, max_length=512 * 1024)
+    content: str = Field(min_length=1)
     default_enabled: bool = False
 
 
 class SystemSkillUpdate(BaseModel):
     base_revision: int | None = Field(default=None, ge=0)
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    content: str | None = Field(default=None, min_length=1, max_length=512 * 1024)
+    content: str | None = Field(default=None, min_length=1)
     status: str | None = Field(default=None, pattern="^(ACTIVE|DISABLED)$")
     default_enabled: bool | None = None
 
@@ -191,7 +240,7 @@ class BackupCreate(BaseModel):
 @router.get("/features")
 def read_features(request: Request, db: Session = Depends(get_db)) -> dict:
     require_root_admin(request, db)
-    return _policy_payload(get_feature_policy(db))
+    return _policy_payload(get_feature_policy(db), db)
 
 
 @router.put("/features")
@@ -218,7 +267,7 @@ def write_features(payload: FeaturePolicyUpdate, request: Request, db: Session =
             metadata={"changed_fields": list(changes)},
             request_id=request_id_from(request),
         )
-    result = _policy_payload(row)
+    result = _policy_payload(row, db)
     db.commit()
     return result
 
@@ -242,11 +291,11 @@ async def create_system_bundle(request: Request, category: str = Form(...), loca
                                name: str = Form(...), file: UploadFile = File(...),
                                default_enabled: bool = Form(False), db: Session = Depends(get_db)):
     actor = require_root_admin(request, db)
-    from app.services.skill_bundles import MAX_UPLOAD, parse_bundle, save_revision
+    from app.services.skill_bundles import parse_bundle, save_revision
+    from app.api.routes.skills import read_skill_upload
     if not (file.filename or '').lower().endswith(('.zip', '.md')):
         raise HTTPException(422, 'Upload a Skill ZIP or Markdown file.')
-    data = await file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD: raise HTTPException(413, 'Skill Bundle exceeds upload limit.')
+    data = await read_skill_upload(file)
     try:
         bundle = parse_bundle(data, file.filename or '')
         row = create_system_skill(db, actor_user_id=actor.id, category=category, locale=locale,
@@ -265,11 +314,11 @@ async def replace_system_bundle(skill_id: uuid.UUID, request: Request, file: Upl
                                 base_revision: int = Form(..., ge=0), db: Session = Depends(get_db)):
     actor = require_root_admin(request, db)
     row = _system_skill(db, skill_id)
-    from app.services.skill_bundles import MAX_UPLOAD, parse_bundle, save_revision
+    from app.services.skill_bundles import parse_bundle, save_revision
+    from app.api.routes.skills import read_skill_upload
     if not (file.filename or '').lower().endswith(('.zip', '.md')):
         raise HTTPException(422, 'Upload a Skill ZIP or Markdown file.')
-    data = await file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD: raise HTTPException(413, 'Skill Bundle exceeds upload limit.')
+    data = await read_skill_upload(file)
     try:
         from app.services.system_skills import lock_system_category
         lock_system_category(db, row.category)
@@ -617,8 +666,8 @@ def list_audit_events(
     ]
 
 
-def _policy_payload(row) -> dict:
-    return {**{field: getattr(row, field) for field in POLICY_FIELDS}, "updated_at": row.updated_at, "revision": feature_policy_revision(row), "deployment_bounds": deployment_bounds()}
+def _policy_payload(row, db=None) -> dict:
+    return {**{field: getattr(row, field) for field in POLICY_FIELDS}, "updated_at": row.updated_at, "revision": feature_policy_revision(row), "deployment_bounds": deployment_bounds(db)}
 
 
 def _system_skill(db: Session, skill_id: uuid.UUID) -> SystemSkill:

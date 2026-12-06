@@ -11,6 +11,7 @@ from app.services.adaptive_import.archive_sources import _artifact_path, archive
 from app.services.adaptive_import.reader_package import PROFILE, package_header
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.reader_preview import dialogue_preview
+from app.services.processing_quotas import processing_quota
 
 PAGE = 40
 MAX_SELECTION = 250
@@ -22,13 +23,13 @@ MAX_SELECTION_BYTES = 256 * 1024
 def selection_ranges(indexes=None, *, ranges=None, selected_count=None, count=None):
     """Canonical half-open coordinates; limits bound encoding, not message count."""
     if ranges is None:
-        if (not isinstance(indexes, list) or not indexes or len(indexes) > MAX_SELECTION
+        if (not isinstance(indexes, list) or not indexes or len(indexes) > processing_quota("append_legacy_indexes")
                 or selected_count is not None or any(type(i) is not int for i in indexes)
                 or len(set(indexes)) != len(indexes)):
             invalid()
         values = [[i, i + 1] for i in sorted(indexes)]
     else:
-        if (indexes is not None or not isinstance(ranges, list) or not ranges or len(ranges) > MAX_RANGES
+        if (indexes is not None or not isinstance(ranges, list) or not ranges or len(ranges) > processing_quota("append_ranges")
                 or type(selected_count) is not int or selected_count <= 0):
             invalid()
         values = ranges

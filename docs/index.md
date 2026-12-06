@@ -1,5 +1,7 @@
 # 文档导航
 
+**2026-12-07 本地候选，未部署。** 管理员及账户共用 59 项扩展额度（另有普通单文件和合并额度）；单条编辑使用局部索引，安全的 Context 导出与索引可双槽，可选完整性分包。单一 head `20261207_0070`，需 API/worker/Web 与网关同版上线。[额度](system/ADMINISTRATIVE_QUOTAS.md) · [索引、执行和分包](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md) · [验证及失败](evidence/admin-quotas-2026-12-06/README.md)。
+
 - [当前交付 Reader v0.1.33、桌面插件 0.3.17：精确 CI、健康、单份恢复及桌面回执](evidence/tablet-input-2026-12-06/production.json) · [平板多页、改名及验收边界](evidence/tablet-input-2026-12-06/README.md) · [保留本地编辑的增量](system/BROWSER_EXTENSION.md#preserve-local-append)
 
 - [2026-12-05 已交付 Reader v0.1.32、桌面插件 0.3.16：精确 CI、签名、恢复及安装回执](evidence/source-update-2026-12-05/production.json) · [当前对话增量更新、旧绑定恢复及人工验收](evidence/source-update-2026-12-05/README.md)

@@ -4,7 +4,7 @@
 
 ## 项目上下文
 
-- 这是 Next.js Web + FastAPI/PostgreSQL API + 单一选举监督 worker 的 monorepo。默认单槽；只有经服务端证明互不相依、资源充足的小插件导入可双槽，不能用多开 worker 替代任务租约。
+- 这是 Next.js Web + FastAPI/PostgreSQL API + 单一选举监督 worker 的 monorepo。经读写集合、账户政策及资源准入证明安全的小插件导入或局部索引/Context 导出可双槽，其他任务串行；不能用多开 worker 替代任务租约。见 `docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md`。
 - 浏览器使用同源 `/api/*`；Next.js 通过 `API_INTERNAL_URL` 转发到 FastAPI。
 - canonical 数据以 PostgreSQL、Alembic migration 和当前代码为准；导入原文不是渲染真值。
 - Reader、Share 和 Offline Reader 使用完整轮次语义；兼容的 message-window/block 接口不是主阅读路径。

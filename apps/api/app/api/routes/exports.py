@@ -1,3 +1,6 @@
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -19,7 +22,7 @@ router = APIRouter(prefix="/api/conversations", tags=["exports"])
 
 class AnnotationDocumentOptions(BaseModel):
     scope: Literal["all", "filtered", "selected"] = "all"
-    annotation_ids: list[uuid.UUID] | None = Field(default=None, max_length=2000)
+    annotation_ids: Annotated[list[uuid.UUID] | None, AfterValidator(quota_length("export_selected_count"))] = Field(default=None)
     locale: Literal["zh-CN", "en"] = "zh-CN"
 
     @model_validator(mode="after")

@@ -18,6 +18,8 @@ from app.models.skill_bundle import SkillBundleMember, SkillBundleRevision, Skil
 from app.models.user_skill import UserSkill
 from app.services.assets.asset_store import get_asset_store
 
+from app.services.processing_quotas import processing_quota
+
 MAX_UPLOAD = 16 * 1024 * 1024
 MAX_EXPANDED = 32 * 1024 * 1024
 MAX_MEMBER = 8 * 1024 * 1024
@@ -50,8 +52,8 @@ def _text(data: bytes) -> str:
         raise ValueError('Skill file must not be empty.')
     if any(c not in '\t\n\r' and unicodedata.category(c) == 'Cc' for c in text):
         raise ValueError('Skill file must be plain UTF-8 text.')
-    if len(data) > 512 * 1024:
-        raise ValueError('SKILL.md exceeds 512 KiB.')
+    if len(data) > processing_quota("skill_text_kib") * 1024:
+        raise ValueError('SKILL.md exceeds the configured text quota.')
     return text
 
 
@@ -71,21 +73,30 @@ def parse_bundle(data: bytes, filename: str) -> Bundle:
         raise ValueError('Skill Bundle could not be read safely.') from exc
 
 
-def _parse_bundle(data: bytes, filename: str, *, max_upload: int = MAX_UPLOAD) -> Bundle:
+def _parse_bundle(data: bytes, filename: str, *, max_upload: int | None = None) -> Bundle:
+    max_upload = processing_quota('skill_upload_mb') * 1024**2 if max_upload is None else max_upload
+    max_expanded = processing_quota('skill_expanded_mb') * 1024**2
+    max_member = processing_quota('skill_member_mb') * 1024**2
+    max_members = processing_quota('skill_members')
     if filename.lower().endswith('.md'):
         return legacy_bundle(_text(data))
     if not filename.lower().endswith('.zip'):
         raise ValueError('Only Skill Bundle (.zip) or legacy Markdown (.md) files are supported.')
     if len(data) > max_upload:
-        raise ValueError('Skill Bundle exceeds 16 MiB.')
+        raise ValueError('Skill Bundle exceeds the configured upload quota.')
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
         raise ValueError('Invalid Skill Bundle ZIP.') from exc
     with archive:
         infos = archive.infolist()
-        if len(infos) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_EXPANDED:
+        if len(infos) > max_members or sum(i.file_size for i in infos) > max_expanded:
             raise ValueError('Skill Bundle exceeds expanded size or member limits.')
+        from app.services.uploads import require_analysis_memory_headroom
+        from app.core.config import get_settings
+        expanded = sum(i.file_size for i in infos)
+        if expanded > get_settings().upload_heavy_threshold_mb * 1024**2:
+            require_analysis_memory_headroom(expanded)
         members, seen, roots = {}, set(), set()
         file_paths = {unicodedata.normalize('NFC', info.filename.rstrip('/')).casefold()
                       for info in infos if not info.is_dir()}
@@ -107,11 +118,11 @@ def _parse_bundle(data: bytes, filename: str, *, max_upload: int = MAX_UPLOAD) -
             roots.add(parts[0])
             if info.is_dir():
                 continue
-            if len(parts) < 2 or info.file_size > MAX_MEMBER:
+            if len(parts) < 2 or info.file_size > max_member:
                 raise ValueError('Skill Bundle requires one root directory and bounded members.')
             with archive.open(info) as stream:
-                body = stream.read(MAX_MEMBER + 1)
-            if len(body) != info.file_size or len(body) > MAX_MEMBER:
+                body = stream.read(max_member + 1)
+            if len(body) != info.file_size or len(body) > max_member:
                 raise ValueError('Skill Bundle member size mismatch.')
             members['/'.join(parts[1:])] = body
         if len(roots) != 1 or 'SKILL.md' not in members:
@@ -154,7 +165,7 @@ def _object(db, data):
         obj = db.query(SkillFileObject).filter_by(sha256=digest).one()
         read_member(obj)
         return obj
-    staged = store.stage(io.BytesIO(data), max_bytes=MAX_MEMBER)
+    staged = store.stage(io.BytesIO(data), max_bytes=len(data))
     try:
         store.promote(staged.path, key)
     finally:

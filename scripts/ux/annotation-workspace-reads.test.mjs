@@ -37,6 +37,9 @@ function runtime(extra = {}, desktop = false, observeWorkspace) {
   const document = { addEventListener: noop, removeEventListener: noop, body: { style: {} }, getElementById: () => null,
     querySelector: () => null, querySelectorAll: () => [] };
   const mocks = {
+    // Account capabilities are isolated from this read-ownership fixture;
+    // quota lookup and live policy changes have their own executable tests.
+    "../../lib/use-account-quotas": { useAccountQuotas: () => name => ({ maximum_notebook_blocks: 5000, maximum_export_selected_count: 100000 }[name] ?? Infinity) },
     "../../lib/api": { ApiRequestError },
     "../../lib/offline-access": { authenticationGeneration: () => generation, OfflineAccessError,
       AUTH_UNAUTHORIZED_EVENT: "auth", OFFLINE_ACCESS_LOCKED_EVENT: "lock" },

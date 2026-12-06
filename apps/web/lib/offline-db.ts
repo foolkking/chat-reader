@@ -473,14 +473,23 @@ const MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES = 512 * 1024 * 1024;
 const MAX_OFFLINE_ARCHIVE_ENTRY_BYTES = 256 * 1024 * 1024;
 const MAX_OFFLINE_ARCHIVE_EXPANDED_BYTES = 512 * 1024 * 1024;
 
-async function readOfflineArchiveBounded(response: Response, signal?: AbortSignal): Promise<Uint8Array> {
+function offlineArchiveBudget(response: Response) {
+  const parts = response.headers.get("X-Reader-Offline-Budget-MiB")?.split(",").map(Number);
+  if (parts?.length === 3 && parts.every(value => Number.isInteger(value) && value > 0 && value <= 2147483647)) {
+    return parts.map(value => value * 1024 ** 2);
+  }
+  // Older servers and pre-policy package responses retain their original budgets.
+  return [MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES, MAX_OFFLINE_ARCHIVE_ENTRY_BYTES, MAX_OFFLINE_ARCHIVE_EXPANDED_BYTES];
+}
+
+async function readOfflineArchiveBounded(response: Response, signal?: AbortSignal, maximum = MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES): Promise<Uint8Array> {
   const declaredBytes = Number(response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES) {
+  if (Number.isFinite(declaredBytes) && declaredBytes > maximum) {
     throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
   }
   if (!response.body) {
     const bytes = new Uint8Array(await withRequestDeadline(() => response.arrayBuffer(), signal, 30_000));
-    if (bytes.byteLength > MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES) {
+    if (bytes.byteLength > maximum) {
       throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
     }
     return bytes;
@@ -496,7 +505,7 @@ async function readOfflineArchiveBounded(response: Response, signal?: AbortSigna
       const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
       if (done) break;
       totalBytes += value.byteLength;
-      if (totalBytes > MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES) {
+      if (totalBytes > maximum) {
         throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
       }
       chunks.push(value);
@@ -579,15 +588,16 @@ export async function importOfflinePackage(packageId: string, response: Response
   const db = offlineDb;
   const context = getActiveOfflineStorageContext();
   if (!response.ok) throw new OfflinePackageImportError("DOWNLOAD", `Offline package download failed (${response.status}).`);
+  const [compressedLimit, entryLimit, expandedLimit] = offlineArchiveBudget(response);
   const declaredBytes = Number(response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES) {
+  if (Number.isFinite(declaredBytes) && declaredBytes > compressedLimit) {
     throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
   }
   const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
   if (declaredBytes > 0 && estimate?.quota !== undefined && estimate?.usage !== undefined && declaredBytes > estimate.quota - estimate.usage) {
     throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.");
   }
-  const compressed = await readOfflineArchiveBounded(response, options.signal);
+  const compressed = await readOfflineArchiveBounded(response, options.signal, compressedLimit);
   options.signal?.throwIfAborted();
   let entries: ReturnType<typeof unzipSync>;
   let expandedBytes = 0;
@@ -595,8 +605,8 @@ export async function importOfflinePackage(packageId: string, response: Response
   try {
     entries = unzipSync(compressed, { filter: (entry) => {
       if (!Number.isSafeInteger(entry.originalSize) || entry.originalSize < 0
-          || entry.originalSize > MAX_OFFLINE_ARCHIVE_ENTRY_BYTES
-          || expandedBytes + entry.originalSize > MAX_OFFLINE_ARCHIVE_EXPANDED_BYTES) {
+          || entry.originalSize > entryLimit
+          || expandedBytes + entry.originalSize > expandedLimit) {
         throw new OfflinePackageImportError("CAPACITY", "Offline package expands beyond the safe browser import limit.");
       }
       if (entryNames.has(entry.name)) {

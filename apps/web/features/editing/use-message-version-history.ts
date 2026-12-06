@@ -11,6 +11,7 @@ import {
 import { archiveRequestSignal } from "../../lib/archive-task-state";
 import { authenticationGeneration, AUTH_UNAUTHORIZED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT } from "../../lib/offline-access";
 import type { MessageListItem, MessageVersionHistoryResponse } from "../../lib/types";
+import { invalidateReaderIndexes } from "../../lib/reader-search-cache";
 
 type Scope = { messageId: string; conversationId: string; pathname: string | null; epoch: number; enabled: boolean };
 type Operation = { scope: Scope; controller: AbortController };
@@ -127,9 +128,7 @@ export function useMessageVersionHistory({
     update({ phase: "idle" });
   }
   function invalidateDerived() {
-    for (const name of ["toc", "conversation-index", "search", "conversation-search", "sidebar-search"]) {
-      void queryClient.invalidateQueries({ queryKey: [name] }).catch(() => undefined);
-    }
+    invalidateReaderIndexes(queryClient, scope.conversationId);
   }
 
   useEffect(() => {

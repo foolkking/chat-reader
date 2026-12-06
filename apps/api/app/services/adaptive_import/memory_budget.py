@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings, processing_quota
 from app.core.memory import effective_total_memory_bytes, process_resident_memory_bytes
 from app.services import uploads
 
@@ -274,8 +274,10 @@ def preflight_directory(source: BinaryIO) -> None:
                 or b"PK\x06\x07" in tail[max(0, offset - 20):offset]):
             raise AdaptiveImportError("ZIP_MEMBER_UNSUPPORTED", "Split and ZIP64 archives are not supported by bounded import.", layer="archive")
         if (offset + 22 + comment != len(tail) or start + length != size - len(tail) + offset
-                or count > get_settings().bundle_max_entries or length > 4 * MIB):
+                or count > get_settings().bundle_max_entries or length > processing_quota("archive_catalog_mb") * MIB):
             raise AdaptiveImportError("ZIP_ENTRY_LIMIT", "The ZIP directory exceeds the bounded metadata limit.", layer="archive")
+    except AdaptiveImportError:
+        raise
     except (ValueError, struct.error) as exc:
         raise AdaptiveImportError("ZIP_INVALID", "The ZIP directory is invalid.", layer="archive") from exc
     finally:

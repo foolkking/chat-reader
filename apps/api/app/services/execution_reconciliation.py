@@ -1,5 +1,5 @@
 """Run only after the old executor has exited or while owning its execution lease."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import sleep
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
@@ -42,6 +42,20 @@ def reconcile(kind, task_id, token, factory):
             # Keep failed work in its existing explicit retry flow; do not turn
             # deletion/restore into a terminal cancellation with no recovery.
             cancelled = control.stop_reason == "user" or row.status == "cancelling"
+            if kind == "job" and not cancelled and control.stop_reason == "parallel_resource":
+                from app.services.background_parallel import can_defer
+                if can_defer(row):
+                    # The old executor has released its fenced transaction.
+                    # Retry serially, without converting memory pressure into
+                    # a user error or repeatedly admitting the same pair.
+                    row.status, row.phase = "queued", "waiting_resources"
+                    row.next_run_at = now + timedelta(seconds=15)
+                    row.started_at = row.completed_at = None
+                    row.error_message = None
+                    row.payload = {**(row.payload or {}), "parallel_disabled": True}
+                    control.finished_at = now
+                    db.commit()
+                    return True
             row.status = row.phase = "cancelled" if cancelled else "failed"
             row.completed_at = row.heartbeat_at = now
             row.error_message = None if cancelled else ("TASK_STALLED" if control.stop_reason == "stalled" else "TASK_EXECUTION_INTERRUPTED")

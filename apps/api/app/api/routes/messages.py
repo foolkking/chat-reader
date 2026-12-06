@@ -162,6 +162,8 @@ def delete_message_endpoint(
             db,
             conversation_id=conversation_id,
             idempotency_key=f"message-delete:{message_id}:{result.message.deleted_at.isoformat()}",
+            rebuild_versions=False,
+            message_ids=[message_id],
             ownership_scope=scope,
         )
         db.commit()
@@ -196,6 +198,8 @@ def restore_deleted_message_endpoint(
             db,
             conversation_id=conversation_id,
             idempotency_key=f"message-restore:{message_id}:{result.message.order_key}",
+            rebuild_versions=False,
+            message_ids=[message_id],
             ownership_scope=scope,
         )
         db.commit()
@@ -338,6 +342,13 @@ def update_message(
                 payload={"request_hash": request_hash, "receipt": receipt.model_dump(mode="json")},
             ))
         timings.update(result.timings)
+        queue_started = time.perf_counter()
+        derived_job = queue_conversation_derived_rebuild(
+            db, conversation_id=result.message.conversation_id,
+            idempotency_key=f"message-edit-derived:{result.message.conversation_id}:{result.current_version.id}",
+            rebuild_versions=False, message_ids=[message_id], ownership_scope=scope,
+        )
+        timings["derived_queue_ms"] = round((time.perf_counter() - queue_started) * 1000, 3)
         commit_started = time.perf_counter()
         db.commit()
         timings["commit_ms"] = round((time.perf_counter() - commit_started) * 1000, 3)
@@ -358,22 +369,10 @@ def update_message(
         version_number=result.current_version.version_number,
         warnings=result.warnings,
         db=db,
+        derived_status="queued",
+        derived_job_id=derived_job.id,
     )
     timings["response_serialize_ms"] = round((time.perf_counter() - response_started) * 1000, 3)
-    queue_started = time.perf_counter()
-    try:
-        queue_conversation_derived_rebuild(
-            db,
-            conversation_id=message.conversation_id,
-            idempotency_key=f"message-edit-derived:{message.conversation_id}:{result.current_version.id}",
-            rebuild_versions=False,
-            ownership_scope=scope,
-        )
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        structured_event(logger, logging.WARNING, "derived_rebuild_queue_failed", conversation_id=str(message.conversation_id), error_class=type(exc).__name__)
-    timings["derived_queue_ms"] = round((time.perf_counter() - queue_started) * 1000, 3)
     timings["total_ms"] = round((time.perf_counter() - request_started) * 1000, 3)
     for name in (
         "base_version_check_ms",
@@ -454,6 +453,11 @@ def toggle_message_task(
             rebuild_derived=False,
             attachment_occurrences=occurrences,
         )
+        derived_job = queue_conversation_derived_rebuild(
+            db, conversation_id=result.message.conversation_id,
+            idempotency_key=f"message-task-derived:{result.message.conversation_id}:{result.current_version.id}",
+            message_ids=[message_id], ownership_scope=scope, rebuild_versions=False,
+        )
         db.commit()
     except MessageEditError as exc:
         db.rollback()
@@ -471,19 +475,9 @@ def toggle_message_task(
         version_number=result.current_version.version_number,
         warnings=result.warnings,
         db=db,
+        derived_status="queued",
+        derived_job_id=derived_job.id,
     )
-    try:
-        queue_conversation_derived_rebuild(
-            db,
-            conversation_id=message.conversation_id,
-            idempotency_key=f"message-task-derived:{message.conversation_id}:{result.current_version.id}",
-            ownership_scope=scope,
-            rebuild_versions=False,
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        structured_event(logger, logging.WARNING, "derived_rebuild_queue_failed", conversation_id=str(message.conversation_id), error_class=type(exc).__name__)
     return response
 
 
@@ -543,6 +537,7 @@ def select_message_version_endpoint(
                     f"message-version-select:{message_id}:{result.current_version.id}"
                 ),
                 rebuild_versions=False,
+                message_ids=[message_id],
                 ownership_scope=scope,
             )
         db.commit()
@@ -579,6 +574,7 @@ def delete_message_version_endpoint(
             conversation_id=result.message.conversation_id,
             idempotency_key=f"message-version-delete:{message_id}:{version_id}",
             rebuild_versions=False,
+            message_ids=[message_id],
             ownership_scope=scope,
         )
         db.commit()

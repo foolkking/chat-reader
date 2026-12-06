@@ -1340,8 +1340,15 @@ def test_adaptive_upload_enforces_total_session_limit(
     client: TestClient,
     monkeypatch,
 ) -> None:
-    monkeypatch.setenv("MAX_ADAPTIVE_IMPORT_TOTAL_MB", "1")
-    get_settings.cache_clear()
+    # Administrator policy, not an obsolete deployment ceiling, is authoritative.
+    from app.services.feature_policies import get_feature_policy
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        get_feature_policy(db).maximum_import_total_mb = 1
+        db.commit()
+    finally:
+        generator.close()
     padding = "x" * 600_000
     payload = json.dumps({"turns": [{"speaker": "human", "body": "Hello"}], "padding": padding}).encode()
 
@@ -1363,7 +1370,8 @@ def test_adaptive_nginx_capacity_is_scoped_to_exact_route() -> None:
     nginx = (root / "deploy" / "nginx-chat-reader.conf").read_text(encoding="utf-8")
     adaptive_location = nginx.split("location = /api/adaptive-import/sessions", 1)[1].split("location", 1)[0]
 
-    assert "client_max_body_size 520m;" in adaptive_location
+    assert "client_max_body_size 0;" in adaptive_location
     assert "proxy_request_buffering off;" in adaptive_location
     assert "proxy_pass http://127.0.0.1:8000;" in adaptive_location
-    assert nginx.count("client_max_body_size 520m;") == 5
+    assert nginx.count("client_max_body_size 0;") == 9
+    assert "client_max_body_size 60m;" in nginx

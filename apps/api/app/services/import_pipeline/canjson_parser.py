@@ -8,7 +8,7 @@ from io import BytesIO
 from collections.abc import Iterator
 from typing import Any
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.services.uploads import require_analysis_memory_headroom
 from app.services.import_pipeline.canonical_draft import (
     BLOCK_BUILDER_VERSION,
@@ -478,7 +478,7 @@ def _content_markdown(value: dict[str, Any]) -> str:
     if not isinstance(content, str):
         raise CanJsonParseError("CanJSON message version content_markdown is missing.")
     if len(content.encode("utf-8")) > get_settings().canjson_max_line_bytes:
-        raise CanJsonParseError("CanJSON message content exceeds the configured 32 MiB limit.")
+        raise CanJsonParseError("CanJSON message content exceeds the configured canonical line limit.")
     return content.replace("\r\n", "\n").replace("\r", "\n")
 
 

@@ -1,3 +1,6 @@
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -72,7 +75,7 @@ class CleanupRuleRead(BaseModel):
 class CleanupScanCreate(BaseModel):
     source: Literal["READER", "BATCH"] = "READER"
     scope_type: Literal["CURRENT_CONVERSATION", "SELECTED_CONVERSATIONS", "ALL_ACTIVE"]
-    conversation_ids: list[UUID] = Field(default_factory=list, max_length=5000)
+    conversation_ids: Annotated[list[UUID], AfterValidator(quota_length("batch_action_count"))] = Field(default_factory=list)
     message_id: UUID | None = None
     selection_start_offset: int | None = Field(default=None, ge=0)
     selection_end_offset: int | None = Field(default=None, ge=0)
@@ -157,7 +160,7 @@ class CleanupDecisionInput(BaseModel):
 
 
 class CleanupDecisionBatch(BaseModel):
-    decisions: list[CleanupDecisionInput] = Field(min_length=1, max_length=10000)
+    decisions: Annotated[list[CleanupDecisionInput], AfterValidator(quota_length("batch_action_count"))] = Field(min_length=1)
     protection_token: str | None = Field(default=None, min_length=65, max_length=100)
 
 
@@ -172,7 +175,7 @@ class CleanupFilteredDecision(BaseModel):
 
 class CleanupProtectionPreview(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    occurrence_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=10000)
+    occurrence_ids: Annotated[list[UUID] | None, AfterValidator(quota_length("batch_action_count"))] = Field(default=None, min_length=1)
     rule_id: UUID | None = None
     conversation_id: UUID | None = None
     selected_only: bool = False

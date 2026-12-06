@@ -83,7 +83,7 @@ class OfflineChecklistValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=80)
-    targets: list[OfflineChecklistTarget] = Field(min_length=1, max_length=50)
+    targets: list[OfflineChecklistTarget] = Field(min_length=1)
     include_assets: OfflineAssetMode = "small"
 
     @field_validator("name", mode="before")
@@ -103,7 +103,7 @@ class ConversationTagValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=40)
-    conversation_ids: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
+    conversation_ids: list[uuid.UUID] = Field(default_factory=list)
 
     @field_validator("name", mode="before")
     @classmethod

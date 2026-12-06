@@ -1,3 +1,4 @@
+from app.services.processing_quotas import processing_quota
 from app.services.skill_bundles import bundle_disposition
 import unicodedata
 import uuid
@@ -15,12 +16,20 @@ from app.schemas.skills import SkillDetail, SkillRead, SkillResolve, SkillSelect
 from app.services.skills import clear_skill_selection, create_skill, get_user_skill, list_skills, lock_skill_scope, resolve_skill, selected_id, update_selection
 from app.services.ownership import subject_key_from_request
 from app.services.feature_policies import get_feature_policy
-from app.services.skill_bundles import (MAX_UPLOAD, parse_bundle, save_revision, revision_query,
+from app.services.skill_bundles import (parse_bundle, save_revision, revision_query,
                                        member_rows, read_member, download_revision, legacy_bundle, encode_bundle)
 
 router = APIRouter(prefix="/api/skills", tags=["skills"])
 
 ALLOWED_TEXT_CONTROLS = frozenset({"\t", "\n", "\r"})
+
+
+async def read_skill_upload(file):
+    from app.services.uploads import read_upload_bounded, UploadLimitError
+    try:
+        return await read_upload_bounded(file, processing_quota("skill_upload_mb") * 1024**2)
+    except UploadLimitError as exc:
+        raise HTTPException(exc.status_code, {"code": exc.code, "message": str(exc)}) from exc
 
 
 def subject(request: Request) -> str:
@@ -54,9 +63,7 @@ async def upload_skill(request: Request, category: str = Form(...), locale: str 
         raise HTTPException(403, "User Skill import is disabled by the system administrator.")
     if not (file.filename or '').lower().endswith(('.zip', '.md')):
         raise HTTPException(422, 'Upload a Skill ZIP or Markdown file.')
-    limit = MAX_UPLOAD
-    raw = await file.read(limit + 1)
-    if len(raw) > limit: raise HTTPException(413, "Skill file exceeds the upload limit.")
+    raw = await read_skill_upload(file)
     try:
         bundle = parse_bundle(raw, file.filename or '')
         item = create_skill(db, category=category, locale=locale, name=name, content=bundle.content, subject_key=subject(request),
@@ -91,11 +98,9 @@ async def replace_bundle(skill_id: uuid.UUID, request: Request, file: UploadFile
     policy = get_feature_policy(db)
     if not policy.allow_user_skills or not policy.allow_skill_import:
         raise HTTPException(403, 'Skill replacement is disabled.')
-    data = await file.read(MAX_UPLOAD + 1)
     if not (file.filename or '').lower().endswith(('.zip', '.md')):
         raise HTTPException(422, 'Upload a Skill ZIP or Markdown file.')
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, 'Skill Bundle exceeds the upload limit.')
+    data = await read_skill_upload(file)
     try:
         save_revision(db, item, parse_bundle(data, file.filename or ''), base_revision=base_revision)
         db.commit(); db.refresh(item)

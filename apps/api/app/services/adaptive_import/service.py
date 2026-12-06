@@ -87,7 +87,7 @@ def begin_session(
     if file_count < 1:
         raise AdaptiveImportError("FILES_REQUIRED", "Choose at least one JSON, Markdown, or ZIP source file.", layer="file")
     max_files = scoped_policy(db, owner_user_id)["import_files"]
-    if file_count > max_files:
+    if max_files and file_count > max_files:
         raise AdaptiveImportError("FILE_COUNT_LIMIT", f"At most {max_files} files can be analyzed at once.", layer="file")
     record = ImportRecord(
         id=record_id or uuid.uuid4(),
@@ -118,9 +118,9 @@ def source_byte_limits(db: Session, record: ImportRecord) -> tuple[int | None, i
     summary = getattr(record, "analysis_summary", None) or {}
     if (summary.get("append_only") or {}).get("target") and not summary.get("extension_device"):
         return (policy["append_size_mb"] * 1024 * 1024 or None), None
-    if summary.get("extension_transfer"):
+    if summary.get("extension_transfer") or summary.get("extension_device"):
         return (policy["plugin_size_mb"] * 1024 * 1024 or None), None
-    return policy["import_size_mb"] * 1024 * 1024, policy["import_total_mb"] * 1024 * 1024
+    return (policy["import_size_mb"] * 1024 * 1024 or None), (policy["import_total_mb"] * 1024 * 1024 or None)
 
 
 def add_session_source(db: Session, record: ImportRecord, filename: str, content: bytes) -> None:
@@ -163,7 +163,7 @@ def add_session_source_stream(
     max_file_bytes: int | None,
     fixed_target: bool = False,
 ) -> None:
-    settings = get_settings()
+    _, total_limit = source_byte_limits(db, record)
     extension = _extension(filename)
     if extension not in {".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"}:
         raise AdaptiveImportError("SOURCE_UNSUPPORTED", f"Unsupported file extension: {extension or '(none)'}", layer="file")
@@ -171,14 +171,14 @@ def add_session_source_stream(
         record.id,
         filename,
         source,
-        max_bytes=max_file_bytes if fixed_target else min(max_file_bytes or settings.max_import_file_size_mb * 1024 * 1024, settings.max_import_file_size_mb * 1024 * 1024),
+        max_bytes=max_file_bytes,
         chunk_size=64 * 1024,
-        **({"check_disk": True} if fixed_target else {}),
+        check_disk=True,
     )
     if not stored.byte_size:
         _remove_source_path(_session_root(record.id) / stored.safe_filename)
         raise AdaptiveImportError("FILE_EMPTY", f"{filename} is empty.", layer="file")
-    if not fixed_target and record.total_bytes + stored.byte_size > settings.max_adaptive_import_total_mb * 1024 * 1024:
+    if total_limit is not None and record.total_bytes + stored.byte_size > total_limit:
         _remove_source_path(_session_root(record.id) / stored.safe_filename)
         raise AdaptiveImportError(
             "SESSION_TOO_LARGE",

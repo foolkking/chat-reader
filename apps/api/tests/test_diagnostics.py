@@ -258,23 +258,24 @@ def test_import_preview_has_a_route_scoped_pair_upload_limit() -> None:
     nginx = (root / "deploy" / "nginx-chat-reader.conf").read_text(encoding="utf-8")
     preview_location = nginx.split("location = /api/imports/preview", 1)[1].split("location /", 1)[0]
 
-    assert "client_max_body_size 520m;" in preview_location
+    assert "client_max_body_size 0;" in preview_location
     assert "proxy_request_buffering off;" in preview_location
     assert "proxy_pass http://127.0.0.1:8000;" in preview_location
     assert "location ^~ /api/attachment-upload-sessions/" in nginx
-    assert nginx.count("client_max_body_size 520m;") == 5
+    assert nginx.count("client_max_body_size 0;") == 9
+    assert "client_max_body_size 60m;" in nginx
     api_location = nginx.split("location /api/", 1)[1].split("location = /api/imports/preview", 1)[0]
     assert "proxy_request_buffering off;" in api_location
     assert "proxy_pass http://127.0.0.1:8000;" in api_location
-    assert nginx.count("proxy_request_buffering off;") == 8
-    # Eight original API/upload locations plus the explicit public-image read.
-    assert nginx.count("proxy_pass http://127.0.0.1:8000;") == 9
+    assert nginx.count("proxy_request_buffering off;") == 10
+    # Ten API/upload locations plus the explicit public-image read.
+    assert nginx.count("proxy_pass http://127.0.0.1:8000;") == 11
     for route in ("/api/me/archive/previews", "/api/system/archive/previews"):
         location = nginx.split(f"location = {route}", 1)[1].split("}", 1)[0]
-        assert "client_max_body_size 520m;" in location
+        assert "client_max_body_size 0;" in location
         assert "proxy_request_buffering off;" in location
         assert "proxy_pass http://127.0.0.1:8000;" in location
-    assert "client_max_body_size 520m;" in nginx
+    assert "client_max_body_size 0;" in nginx
 
 
 def test_public_image_gateway_conceals_capability_uris_and_does_not_cache() -> None:
@@ -286,7 +287,7 @@ def test_public_image_gateway_conceals_capability_uris_and_does_not_cache() -> N
     assert "proxy_cache off;" in location
     assert 'add_header Cache-Control "no-store" always;' in location
     assert "proxy_pass http://127.0.0.1:8000;" in location
-    assert "client_max_body_size 520m;" not in location
+    assert "client_max_body_size 0;" not in location
 
 
 @pytest.mark.parametrize("available", [None, 0, 256 * 1024**2 - 1])

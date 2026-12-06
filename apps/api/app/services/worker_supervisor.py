@@ -1,4 +1,4 @@
-"""One elected supervisor. A bounded, independent plugin import may share its execution interval."""
+"""One elected supervisor, two independently fenced slots when proven safe."""
 from datetime import datetime, timezone
 import logging
 import os
@@ -27,6 +27,10 @@ STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
 
 
+def parallel_backend_available(db):
+    return db.get_bind().dialect.name == "postgresql"
+
+
 def claim(db, *, partner=None):
     db.info["legacy_recovery_needed"] = True
     bound_worker_transaction(db)
@@ -37,10 +41,10 @@ def claim(db, *, partner=None):
     # Upgrade/restart can leave a legacy execution without a control record.
     # Let bounded stale recovery verify its own lease first. Never bypass it
     # simply because this new supervisor has a free control slot.
-    from app.services.extension_parallel import signature, independent, has_headroom
+    from app.services.background_parallel import signature, independent, has_headroom, policy_allows
     primary_signature = None
     if partner:
-        if db.get_bind().dialect.name != "postgresql" or not has_headroom():
+        if not parallel_backend_available(db):
             return None
         primary = db.get(TaskExecutionControl, SLOT)
         if not primary or primary.finished_at or primary.stop_requested_at or primary.token != partner:
@@ -62,14 +66,27 @@ def claim(db, *, partner=None):
         query = db.query(model).filter(model.status == "queued", eligible(model))
         if kind == "job":
             query = query.order_by((model.job_type == "content_noise_scan").asc())
-        query = query.order_by(model.queued_at, model.created_at, model.id).with_for_update(skip_locked=True)
+        query = query.order_by(model.queued_at, model.created_at, model.id)
         if partner:
-            for row in query.limit(8):
-                if independent(primary_signature, signature(db, kind, row)):
-                    candidates.append((kind, row))
-                    break
+            # Unsupported jobs must not hide compatible work further down the
+            # queue. Do not lock every skipped row: cancellation and other
+            # queue operations must remain available during admission.
+            if kind == "job":
+                query = query.filter(BackgroundJob.job_type.in_(("adaptive_import_analysis",
+                    "conversation_export", "conversation_derived_rebuild", "toc_refresh")))
+            for row in query.yield_per(8):
+                candidate = signature(db, kind, row)
+                if independent(primary_signature, candidate) and has_headroom(primary_signature, candidate) and policy_allows(db, primary_signature, candidate):
+                    locked = (db.query(model).filter(model.id == row.id,
+                              model.status == 'queued', eligible(model))
+                              .populate_existing().with_for_update(skip_locked=True).first())
+                    if locked is not None:
+                        candidate = signature(db, kind, locked)
+                        if independent(primary_signature, candidate) and has_headroom(primary_signature, candidate) and policy_allows(db, primary_signature, candidate):
+                            candidates.append((kind, locked))
+                            break
         else:
-            row = query.first()
+            row = query.with_for_update(skip_locked=True).first()
             if row:
                 candidates.append((kind, row))
     if not candidates:
@@ -82,7 +99,9 @@ def claim(db, *, partner=None):
         getattr(value[1], "job_type", "") == "content_noise_scan",
         value[1].queued_at or value[1].created_at,
     ))
-    db.info["bounded_plugin"] = db.get_bind().dialect.name == "postgresql" and signature(db, kind, task) is not None
+    from app.services.extension_parallel import signature as plugin_signature
+    db.info["bounded_plugin"] = parallel_backend_available(db) and plugin_signature(db, kind, task) is not None
+    db.info["parallel_candidate"] = parallel_backend_available(db) and signature(db, kind, task) is not None
     now = datetime.now(timezone.utc)
     token = uuid.uuid4()
     finish_wait(task, "analysis_summary" if kind == "import" else "result")
@@ -219,6 +238,7 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
     """Monitor one fenced identity. Optional partner admission uses an independent lease."""
     stop_started = None
     unavailable_reported = False
+    pressure_checked = 0.0
     while child.poll() is None:
         try:
             with factory() as db:
@@ -229,6 +249,13 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
                         request_stop(db, control, "shutdown")
                     elif _seconds(control.progress_at) >= stall_seconds:
                         request_stop(db, control, "stalled")
+                    elif slot == SECONDARY and control.task_kind == "job" and time.monotonic() - pressure_checked >= 1:
+                        from app.services.background_parallel import can_defer, under_pressure
+                        pressure_checked = time.monotonic()
+                        if under_pressure():
+                            task = db.get(BackgroundJob, control.task_id)
+                            if task and can_defer(task):
+                                request_stop(db, control, "parallel_resource")
                     if control.stop_requested_at and stop_started is None:
                         stop_started = time.monotonic()
                     db.commit()
@@ -307,6 +334,13 @@ def supervise_pair(child, token, reporter, shutdown):
     def admit():
         nonlocal thread, last
         now = time.monotonic()
+        if thread and not thread.is_alive():
+            thread.join()
+            # Releasing a process is not releasing its lease. Reconcile before
+            # another partner can reuse this slot, including crash/stop paths.
+            if not reconcile_slot(SECONDARY, SessionLocal, None):
+                return
+            thread = None
         if thread or shutdown.requested or reporter.superseded or (last is not None and now-last < 1):
             return
         last = now
@@ -411,6 +445,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                         with SessionLocal() as db:
                             identity = claim(db)
                             bounded = db.info.get("bounded_plugin", False)
+                            parallel = db.info.get("parallel_candidate", bounded)
                             execution = db.info.get("supervised_execution")
                             legacy_recovery_needed = db.info.get("legacy_recovery_needed", True)
                     if identity:
@@ -420,7 +455,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                             prepared = None
                         else:
                             child = spawn(*identity)
-                        (supervise_pair if bounded else supervise)(child, identity[2], reporter, shutdown)
+                        (supervise_pair if parallel else supervise)(child, identity[2], reporter, shutdown)
                         last_execution_exit_at = time.monotonic()
                         # Canonical outcome and lock release are checked on
                         # the next iteration before any further admission.

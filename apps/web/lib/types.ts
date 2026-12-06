@@ -472,6 +472,7 @@ export type CapabilitiesRead = {
     basic_preview_enabled: boolean;
     complex_preview_enabled: boolean;
     max_file_size_bytes: number;
+    max_pending_uploads?: number;
     viewer?: boolean;
     range?: boolean;
     imageDerivatives?: boolean;
@@ -896,6 +897,7 @@ export type BackgroundTaskRead = {
     message_count?: number;
     indexed_documents?: number;
     artifact_id?: string;
+    parts?: Array<{ artifact_id: string; filename: string; byte_size: number; sha256: string; part_index: number }>;
     filename?: string;
     byte_size?: number;
     download_url?: string;

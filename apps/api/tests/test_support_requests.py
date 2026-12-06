@@ -123,14 +123,14 @@ def test_hard_bounds_feature_gate_and_mail_unavailable(auth_client, monkeypatch)
     assert owner_login(auth_client).status_code == 200
     assert auth_client.put("/api/admin/features", json={"maximum_import_size_mb": 1}).status_code == 200
     identity, token = user(auth_client)
-    assert create(auth_client, kind="LIMIT", limits={"import_size_mb": 4}).status_code == 422
+    assert create(auth_client, kind="LIMIT", limits={"import_size_mb": 2147483648}).status_code == 422
     result = create(auth_client, kind="LIMIT", limits={"import_size_mb": 3}, notify_admin=True)
     assert result.status_code == 201, result.text
     row = result.json()
     assert row["messages"][0]["mail_state"] == "UNAVAILABLE"
-    assert row["limits"]["hard_bounds"]["import_size_mb"] == 3
+    assert row["limits"]["hard_bounds"]["import_size_mb"] == 2147483647
     assert owner_login(auth_client).status_code == 200
-    assert decision(auth_client, row, limits={"import_size_mb": 4}).status_code == 422
+    assert decision(auth_client, row, limits={"import_size_mb": 2147483648}).status_code == 422
     assert decision(auth_client, row, limits={"import_size_mb": 3}).status_code == 200
     assert auth_client.put("/api/admin/features", json={"allow_user_import": False}).status_code == 200
     sign_in(auth_client, token)
@@ -348,12 +348,17 @@ def test_combined_import_budget_rejects_before_publishing(auth_client, monkeypat
     get_settings.cache_clear()
     user(auth_client)
     caps = auth_client.get("/api/auth/capabilities").json()
-    assert caps["maximum_import_total_mb"] == caps["limit_hard_bounds"]["import_size_mb"] == 1
+    assert caps["maximum_import_total_mb"] == 0
+    assert caps["limit_hard_bounds"]["import_size_mb"] == 2147483647
+    with auth_middleware.SessionLocal() as db:
+        from app.services.feature_policies import get_feature_policy
+        get_feature_policy(db).maximum_import_total_mb = 1
+        db.commit()
     content = json.dumps({"metadata": {"powered_by": "ChatGPT Exporter"},
         "messages": [{"role": "Prompt", "say": "x" * (600 * 1024)}]}).encode()
     response = auth_client.post(endpoint, files=[("files", ("synthetic-a.json", content, "application/json")),
                                                 ("files", ("synthetic-b.json", content, "application/json"))])
     assert response.status_code == 413, response.text
-    assert response.json()["detail"]["code"] == "IMPORT_TOTAL_SIZE_LIMIT"
+    assert response.json()["detail"]["code"] == ("SESSION_TOO_LARGE" if endpoint.endswith("sessions") else "IMPORT_TOTAL_SIZE_LIMIT")
     with auth_middleware.SessionLocal() as db:
         assert db.query(ImportRecord).count() == 0

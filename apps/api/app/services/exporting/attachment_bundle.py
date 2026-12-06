@@ -16,7 +16,7 @@ from urllib.parse import quote
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
 from app.models.conversation import Conversation
 from app.models.export_artifact import ExportArtifact

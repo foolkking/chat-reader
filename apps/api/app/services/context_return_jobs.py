@@ -5,7 +5,7 @@ import hashlib
 import stat
 import uuid
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.services.assets.asset_store import LocalAssetStore

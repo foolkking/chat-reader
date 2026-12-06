@@ -319,7 +319,7 @@ def _job_task(job: BackgroundJob) -> BackgroundTaskRead:
     from app.models.export_artifact import ExportArtifact
     from app.services.export_retention import EXPORT_JOB_TYPES, artifact_status
     if job.job_type in EXPORT_JOB_TYPES and job.status == "committed" and (db := object_session(job)) is not None:
-        artifact = db.query(ExportArtifact).filter_by(job_id=job.id).one_or_none()
+        artifact = db.query(ExportArtifact).filter_by(job_id=job.id, part_index=1).one_or_none()
         if artifact is not None and artifact.scope_type != "archive_upload":
             current = artifact_status(artifact)
             result.update(artifact_status=current["status"], expires_at=current["expires_at"],

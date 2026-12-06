@@ -112,6 +112,12 @@ function fixture({ rows = [task()], locale = "en-US", placement = "center", stor
   }, dispatchEvent: event => { events.push(event); },
     setTimeout: fn => { timers.push(fn); return timers.length; } };
   const module = { exports: {} };
+  const cacheModule = {};
+  const cacheCompiled = ts.transpileModule(readFileSync(new URL("../../apps/web/lib/reader-search-cache.ts", import.meta.url), "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  new Function("exports", "window", cacheCompiled)(cacheModule, window);
+  mocks["../../lib/reader-search-cache"] = cacheModule;
   new Function("require", "exports", "window", "document", compiled)(name => {
     if (Object.hasOwn(mocks, name)) return mocks[name];
     if (name.startsWith(".")) throw Error(`Unexpected dependency ${name}`);

@@ -11,7 +11,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.models.user import User
@@ -194,7 +194,7 @@ def archive_task_result(db, job):
         ))
     if (job.payload or {}).get("parent_task_id"):
         result.setdefault("parent_task_id", job.payload["parent_task_id"])
-    artifact = db.query(ExportArtifact).filter_by(job_id=job.id).one_or_none()
+    artifact = db.query(ExportArtifact).filter_by(job_id=job.id, part_index=1).one_or_none()
     if job.job_type in {"personal_archive_export", "personal_archive_preflight", "system_archive_export", "system_archive_preflight"}:
         result["expires_at"] = _utc(artifact.expires_at).isoformat() if artifact else None
         result["artifact_available"] = False

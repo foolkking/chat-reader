@@ -151,7 +151,8 @@ def organize(db, cid, scope, expected=None):
         _refresh_conversation_stats(db, cid)
         result["conversation_revision"] = db.scalar(conversation_query.with_only_columns(Conversation.offline_revision))
         queue_conversation_derived_rebuild(db, conversation_id=cid, idempotency_key=f"organize:{edition}",
-                                           rebuild_versions=False, ownership_scope=scope)
+                                           rebuild_versions=False, ownership_scope=scope,
+                                           message_ids=[message.id for group in groups for message in group])
         db.add(ConversationEvent(conversation_id=cid, event_type="conversation_organized", created_by="user", payload=result))
         db.flush()
     return result

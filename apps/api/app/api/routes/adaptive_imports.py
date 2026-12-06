@@ -1,4 +1,7 @@
 from __future__ import annotations
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 
 import logging
 import uuid
@@ -8,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, or_
 from sqlalchemy.exc import SQLAlchemyError
@@ -68,7 +72,33 @@ from app.services.uploads import (
     upload_size,
 )
 
-router = APIRouter(tags=["adaptive-import"])
+class ImportUploadRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if self.endpoint.__name__ != "create_adaptive_import_session":
+            return handler
+
+        async def receive(request):
+            # Read before FastAPI spools the form. Use the same injectable DB
+            # provider as the handler, close it before receiving, then recheck
+            # in stage_import_session (policy may change during an upload).
+            from app.services.fixed_append_upload import upload_form
+            from starlette.concurrency import run_in_threadpool
+            from app.services.feature_policies import quota_bytes
+            from app.api.processing_policy import short_request_db
+            def policy():
+                with short_request_db(request) as db:
+                    return scoped_policy(db, ownership_scope_from_request(request).owner_user_id, initialize=False)
+            limits = await run_in_threadpool(policy)
+            async with upload_form(request, limits["import_files"], max_fields=2,
+                                   file_limit=quota_bytes(limits["import_size_mb"]),
+                                   total_limit=quota_bytes(limits["import_total_mb"])) as form:
+                request._form = form
+                return await handler(request)
+        return receive
+
+
+router = APIRouter(tags=["adaptive-import"], route_class=ImportUploadRoute)
 
 
 class GroupSpec(BaseModel):
@@ -77,7 +107,7 @@ class GroupSpec(BaseModel):
 
 
 class GroupingRequest(BaseModel):
-    groups: list[GroupSpec] = Field(min_length=1, max_length=500)
+    groups: Annotated[list[GroupSpec], AfterValidator(quota_length("import_files"))] = Field(min_length=1)
 
 
 class FamilyMappingRequest(BaseModel):
@@ -107,7 +137,7 @@ class ImportDestinationRequest(BaseModel):
 class ArchiveMemberChange(BaseModel):
     member_id: uuid.UUID
     use: str
-    owner_document_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    owner_document_ids: Annotated[list[uuid.UUID], AfterValidator(quota_length("import_files"))] = Field(default_factory=list)
 
 
 class ArchiveReferenceChange(BaseModel):
@@ -117,8 +147,8 @@ class ArchiveReferenceChange(BaseModel):
 
 class ArchiveClassificationRequest(BaseModel):
     expected_version: int = Field(ge=1)
-    changes: list[ArchiveMemberChange] = Field(default_factory=list, max_length=5000)
-    reference_changes: list[ArchiveReferenceChange] = Field(default_factory=list, max_length=5000)
+    changes: Annotated[list[ArchiveMemberChange], AfterValidator(quota_length("bundle_entries"))] = Field(default_factory=list)
+    reference_changes: Annotated[list[ArchiveReferenceChange], AfterValidator(quota_length("bundle_entries"))] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def require_distinct_changes(self):
@@ -270,13 +300,11 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
             target_project_id = None
     fixed_target = bool(append_only and append_only.get("target") and not device)
     limits = scoped_policy(db, ownership_scope.owner_user_id)
-    if len(files) > limits["import_files"]:
+    if limits["import_files"] and len(files) > limits["import_files"]:
         raise HTTPException(422, {"code": "FILE_COUNT_LIMIT", "max_files": limits["import_files"]})
-    size = limits["append_size_mb" if fixed_target else "import_size_mb"]
-    if device and limits["plugin_size_mb"]:
-        size = min(size, limits["plugin_size_mb"])  # Legacy multipart is also subject to the gateway.
+    size = limits["plugin_size_mb" if device else "append_size_mb" if fixed_target else "import_size_mb"]
     max_bytes = size * 1024 * 1024 if size else None
-    total_limit = None if fixed_target else get_settings().import_gateway_file_limit_mb * 1024 * 1024
+    total_limit = limits["import_total_mb"] * 1024 * 1024 if not fixed_target and not device and limits["import_total_mb"] else None
     sizes = [upload_size(item) for item in files]
     if max_bytes is not None and any(size > max_bytes for size in sizes):
         raise HTTPException(
@@ -286,10 +314,8 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
     if total_limit is not None and sum(sizes) > total_limit:
         raise HTTPException(
             status_code=413,
-            detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The combined files exceed this deployment's import limit."},
+            detail={"code": "SESSION_TOO_LARGE", "message": "The combined files exceed the configured import total."},
         )
-    if not fixed_target and sum(sizes) > limits["import_total_mb"] * 1024 * 1024:
-        raise HTTPException(413, {"code": "SESSION_TOO_LARGE", "message": "The import exceeds the session limit."})
     record: ImportRecord | None = None
     commit_attempted = False
     try:
@@ -642,7 +668,10 @@ def replace_adaptive_import_artifact(
     replacement_is_archive = (Path(file.filename or "replacement").suffix.casefold() == ".zip")
     from app.services.adaptive_import.service import source_byte_limits
     maximum, session_limit = source_byte_limits(db, record)
-    if get_settings().import_bounded_zip_enabled or session_limit is None:
+    # Upload quotas do not choose the execution protocol. In particular, a
+    # zero aggregate quota must not silently switch the legacy synchronous
+    # repair/rollback contract to 202 with a staged replacement left behind.
+    if get_settings().import_bounded_zip_enabled:
         from dataclasses import asdict
         from app.services.storage.local_storage import save_import_file_stream
         try:
@@ -653,7 +682,7 @@ def replace_adaptive_import_artifact(
                 raise AdaptiveImportError("SESSION_TOO_LARGE", "The replacement exceeds the session limit.", layer="file")
             with bounded_upload_staging_sync([file]):
                 stored, digest = save_import_file_stream(record.id, file.filename or "replacement", file.file,
-                                                        max_bytes=maximum, chunk_size=64 * 1024, check_disk=session_limit is None)
+                                                        max_bytes=maximum, chunk_size=64 * 1024, check_disk=True)
         except AdaptiveImportError as exc:
             raise _http_error(exc) from exc
         except UploadLimitError as exc:
@@ -663,7 +692,7 @@ def replace_adaptive_import_artifact(
             "stored": asdict(stored), "sha256": digest,
         })
     try:
-        max_bytes = effective_import_size_mb(db, ownership_scope.owner_user_id) * 1024 * 1024
+        max_bytes = maximum
         sizes = [
             int(getattr(item, "byte_size", 0) or 0)
             for item in record.artifacts

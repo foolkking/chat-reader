@@ -1,3 +1,6 @@
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 from datetime import datetime
 from uuid import UUID
 from typing import Literal
@@ -15,7 +18,7 @@ class ShareCreate(BaseModel):
     title: str | None = None
     description: str | None = None
     scope: str = "conversation"
-    selected_message_ids: list[UUID] = Field(default_factory=list)
+    selected_message_ids: Annotated[list[UUID], AfterValidator(quota_length("share_selected_count"))] = Field(default_factory=list)
     include_toc: bool = True
     include_metadata: bool = True
     include_description: bool = False
@@ -88,7 +91,7 @@ class ShareUpdate(BaseModel):
     locale: ResolvedLocale | None = None
     share_password: str | None = Field(default=None, min_length=12, max_length=1024)
     scope: Literal["conversation", "selected_messages"] | None = None
-    selected_message_ids: list[UUID] | None = Field(default=None, max_length=10000)
+    selected_message_ids: Annotated[list[UUID] | None, AfterValidator(quota_length("share_selected_count"))] = Field(default=None)
     include_toc: bool | None = None
     include_metadata: bool | None = None
     include_description: bool | None = None

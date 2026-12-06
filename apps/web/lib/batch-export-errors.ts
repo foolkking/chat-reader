@@ -1,7 +1,7 @@
 import { ApiRequestError } from "./api";
 
 export function exportNeedsAdjustment(code: string | null | undefined): boolean {
-  return ["PLAIN_EXPORT_LIMIT", "ATTACHMENT_EXPORT_LIMIT", "CONTEXT_EXPORT_LIMIT", "BATCH_EXPORT_LIMIT"].includes(code ?? "");
+  return Boolean(code?.startsWith("CONTEXT_SPLIT_")) || ["PLAIN_EXPORT_LIMIT", "ATTACHMENT_EXPORT_LIMIT", "CONTEXT_EXPORT_LIMIT", "BATCH_EXPORT_LIMIT"].includes(code ?? "");
 }
 
 export function batchExportFailureCode(error: unknown): string {
@@ -16,6 +16,7 @@ export function batchExportFailureCode(error: unknown): string {
 }
 
 export function batchExportError(code: string | null | undefined, zh: boolean): string {
+  if (code?.startsWith("CONTEXT_SPLIT_")) return zh ? "有文件或目录无法放入单包，未删减内容。请检查大附件并明确排除，或关闭分包后重新生成。" : "A file or index cannot fit one part. Nothing was removed. Review large attachments and exclude explicitly, or turn splitting off.";
   switch (code) {
     case "PLAIN_EXPORT_SOURCE_UNAVAILABLE": return zh ? "对话已删除或不可访问，请返回列表确认。" : "This conversation is no longer available. Check your list.";
     case "PLAIN_EXPORT_ACCOUNT_UNAVAILABLE": return zh ? "账户不可用，请重新登录。" : "Your account is unavailable. Sign in again.";

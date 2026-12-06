@@ -193,7 +193,8 @@ def process_import(
             progress_unavailable = True
 
     try:
-        with session_factory() as db:
+        from app.services.processing_quotas import job_processing_policy
+        with session_factory() as db, job_processing_policy(db, ImportRecord, import_id):
             if not try_import_execution_lock(db, import_id):
                 return None
             record = db.get(ImportRecord, import_id)

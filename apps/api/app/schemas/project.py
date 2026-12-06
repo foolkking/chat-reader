@@ -1,3 +1,6 @@
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 from datetime import datetime
 from uuid import UUID
 
@@ -65,11 +68,11 @@ class ConversationPinUpdate(BaseModel):
 
 
 class ProjectOrderUpdate(BaseModel):
-    project_ids: list[UUID] = Field(min_length=1, max_length=500)
+    project_ids: Annotated[list[UUID], AfterValidator(quota_length("batch_action_count"))] = Field(min_length=1)
 
 
 class ProjectConversationOrderUpdate(BaseModel):
-    conversation_ids: list[UUID] = Field(min_length=1, max_length=500)
+    conversation_ids: Annotated[list[UUID], AfterValidator(quota_length("batch_action_count"))] = Field(min_length=1)
 
 
 class ProjectPlacementRequest(BaseModel):

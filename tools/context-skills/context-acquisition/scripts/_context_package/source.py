@@ -44,6 +44,11 @@ class PackageSource:
             self.kind = "zip"
             self._zip = zipfile.ZipFile(self.path, "r")
             try:
+                from .multipart import read_header, sibling_paths, PartsArchive
+                header = read_header(self._zip)
+                if header is not None:
+                    self._zip.close()
+                    self._zip = PartsArchive(sibling_paths(self.path, header))
                 infos = self._zip.infolist()
                 if len(infos) > 100000 or sum(i.file_size for i in infos) > 2 * 1024**3:
                     raise PackageError("package resource limit exceeded")

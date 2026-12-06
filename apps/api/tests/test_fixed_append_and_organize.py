@@ -23,6 +23,7 @@ def test_fixed_append_ignores_generic_size_ceiling_and_binds_retry_bytes(paired,
     settings = get_settings()
     for key in ("max_import_file_size_mb", "import_gateway_file_limit_mb", "max_adaptive_import_total_mb"):
         monkeypatch.setattr(settings, key, 1)
+    assert c.put("/api/admin/features", json={"maximum_import_size_mb": 1, "maximum_append_size_mb": 0}).status_code == 200
     payload = b"# Synthetic\n\n" + b"x" * (12 * 1024**2 + 17)
     headers = {"Idempotency-Key": str(uuid.uuid4())}
     files = {"files": ("notes.md", payload, "text/markdown")}
@@ -60,7 +61,7 @@ def test_fixed_append_checks_owner_before_reading_and_honors_lower_admin_limit(p
     headers = {"Idempotency-Key": str(uuid.uuid4())}
     assert c.post(f"/api/conversations/{uuid.uuid4()}/append-imports", content=b"invalid", headers=headers).status_code == 404
     with auth_middleware.SessionLocal() as db:
-        get_feature_policy(db).maximum_import_size_mb = 1
+        get_feature_policy(db).maximum_append_size_mb = 1
         db.commit()
     assert c.post(f"/api/conversations/{cid}/append-imports", files={"files": ("x.md", b"x" * (1024**2 + 1))},
                   headers=headers).status_code == 413

@@ -270,8 +270,9 @@ function ConversationFilesWorkspace({
 
   async function uploadFiles(selectedFiles: File[], retryEntryId?: string) {
     if (!selectedFiles.length || actionLock.current || !receiptsReady) return;
-    if (!retryEntryId && uploadQueue.filter(entry => entry.status !== "committed").length + selectedFiles.length > 100) {
-      setError(zh ? "队列最多保留 100 个文件，请先处理已有条目。" : "This queue holds up to 100 files. Finish existing entries first.");
+    const maximum = capabilitiesQuery.data?.attachments.max_pending_uploads ?? 100;
+    if (!retryEntryId && maximum > 0 && uploadQueue.filter(entry => entry.status !== "committed").length + selectedFiles.length > maximum) {
+      setError(zh ? `队列最多保留 ${maximum} 个文件，请先处理已有条目。` : `This queue holds up to ${maximum} files. Finish existing entries first.`);
       return;
     }
     const previous = retryEntryId ? uploadQueue.find(entry => entry.id === retryEntryId) : undefined;

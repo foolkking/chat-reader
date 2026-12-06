@@ -3,7 +3,7 @@ from collections import deque
 from dataclasses import replace
 import re
 
-from app.services.adaptive_import.bounded_io import MESSAGE_BYTES, text_lines, unit_too_large
+from app.services.adaptive_import.bounded_io import message_limit_bytes, text_lines, unit_too_large
 from app.services.adaptive_import.normalization import _draft_conversation, _draft_message
 from app.services.adaptive_import.stream_markdown import decode_message
 from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
@@ -87,7 +87,7 @@ def _native(path, metadata):
                 break
             body.append(line)
             size += len(line.encode("utf-8"))
-            if size > MESSAGE_BYTES:
+            if size > message_limit_bytes():
                 raise unit_too_large()
         else:
             raise ValueError("Native message is not closed.")
@@ -169,7 +169,7 @@ def _transcript(path, metadata):
                     literal = html[1]
         body.append(line)
         size += len(line.encode("utf-8")) + 1
-        if size > MESSAGE_BYTES:
+        if size > message_limit_bytes():
             raise unit_too_large()
         previous = line
     if not current or not "\n".join(body).strip():

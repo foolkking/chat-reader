@@ -46,6 +46,11 @@ def configuration_queries(db):
             values["updated_at"] = datetime.now(timezone.utc)
             if name == "feature_policy":
                 values["maximum_import_size_mb"] = get_settings().max_import_file_size_mb
+                from app.services.processing_quotas import SETTING_FIELDS
+                from app.services.feature_policies import scoped_policy
+                from app.services.quota_fields import EXTRA
+                defaults = scoped_policy(db, initialize=False)
+                values.update({EXTRA[key][0]: defaults[key] for key in SETTING_FIELDS})
             else:
                 values["registration_mode"] = get_settings().auth_registration_mode
             rows[name] = _SnapshotPolicy(model(**values))
@@ -62,7 +67,7 @@ class _SnapshotPolicy:
 
 def validate_system_configuration(archive):
     """Validate settings before any identity, data or configuration write."""
-    from app.services.skills import MAX_SKILL_BYTES
+    from app.services.processing_quotas import processing_quota
     from app.services.system_skills import builtin_by_key
     from app.services.exporting.archive_preflight import PersonalArchive
 
@@ -85,7 +90,7 @@ def validate_system_configuration(archive):
             raise SystemArchiveError("Archive contains an invalid system Skill.")
         if row.get("content") is not None:
             body = row["content"].encode()
-            if not body.strip() or len(body) > MAX_SKILL_BYTES or len(body) != row.get("byte_size") or hashlib.sha256(body).hexdigest() != row.get("content_digest"):
+            if not body.strip() or len(body) > processing_quota("skill_text_kib") * 1024 or len(body) != row.get("byte_size") or hashlib.sha256(body).hexdigest() != row.get("content_digest"):
                 raise SystemArchiveError("Archive system Skill failed checksum or size validation.")
         elif row.get("byte_size") is not None or row.get("content_digest") is not None:
             raise SystemArchiveError("Archive contains invalid system Skill metadata.")
@@ -107,7 +112,7 @@ def validate_system_configuration(archive):
             if type(value) is not int or not lo <= value <= hi:
                 raise SystemArchiveError("Archive contains invalid resource limits.")
         count = row["maximum_merge_message_count"]
-        if not 0 <= row["maximum_import_size_mb"] <= 10_240 or type(count) is not int or not (count == 0 or 2 <= count <= 2147483647):
+        if not 0 <= row["maximum_import_size_mb"] <= 2147483647 or type(count) is not int or not (count == 0 or 2 <= count <= 2147483647):
             raise SystemArchiveError("Archive contains invalid feature limits.")
     for row in archive.rows("access_policy"):
         if row["registration_mode"] not in {"CLOSED", "INVITE_ONLY", "OPEN"}:

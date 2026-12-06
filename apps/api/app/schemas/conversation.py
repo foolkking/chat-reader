@@ -1,3 +1,6 @@
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -74,7 +77,7 @@ class DuplicateReviewResponse(BaseModel):
 
 class ConversationCreateMessage(BaseModel):
     role: Literal["user", "assistant"]
-    content_markdown: str = Field(min_length=1, max_length=200_000)
+    content_markdown: str = Field(min_length=1)
 
 
 class ConversationCreateRequest(BaseModel):
@@ -96,7 +99,7 @@ class ConversationCreateResponse(BaseModel):
 
 class MessageInsertMessage(BaseModel):
     role: Literal["user", "assistant"] | None = None
-    content_markdown: str = Field(min_length=1, max_length=200_000)
+    content_markdown: str = Field(min_length=1)
 
 
 class MessageInsertRequest(BaseModel):
@@ -130,7 +133,7 @@ class ConversationUpdate(BaseModel):
 
 
 class ConversationOrderUpdate(BaseModel):
-    conversation_ids: list[UUID] = Field(min_length=1, max_length=500)
+    conversation_ids: Annotated[list[UUID], AfterValidator(quota_length("batch_action_count"))] = Field(min_length=1)
 
 
 class ConversationPlacementRequest(BaseModel):

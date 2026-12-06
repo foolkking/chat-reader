@@ -1,4 +1,5 @@
 "use client";
+import { useAccountQuotas } from "../lib/use-account-quotas";
 
 import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,6 +13,7 @@ type Content = AnnotationRead | NotebookRead;
 const isNote = (value: Content): value is NotebookRead => "blocks" in value;
 
 export function OfflineConflictReview({ conflictKey, onBack, onDirtyChange }: { conflictKey: string; onBack: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+  const quota = useAccountQuotas(false);
   const zh = usePreferences().resolvedLocale === "zh-CN", { confirm } = useInteractionDialog(), queries = useQueryClient();
   const [preview, setPreview] = useState<ConflictPreview | null>(null), [merged, setMerged] = useState<Content | null>(null);
   // An unread/failed marker is not evidence for either a fresh or saved request.
@@ -122,11 +124,11 @@ export function OfflineConflictReview({ conflictKey, onBack, onDirtyChange }: { 
           <div className="flex flex-wrap gap-2"><button className="btn-secondary min-h-9 px-3 text-xs" disabled={busy} onClick={() => void saveDraft(preview.local)}>{zh ? "使用本机作为草稿" : "Use local as draft"}</button><button className="btn-secondary min-h-9 px-3 text-xs" disabled={busy} onClick={() => void saveDraft(preview.server)}>{zh ? "使用服务器作为草稿" : "Use server as draft"}</button></div>
           {isNote(merged) ? <>
             <label className="block text-xs">{zh ? "合并标题" : "Merged title"}<input className="mt-1 min-h-11 w-full rounded-md border border-ui bg-surface px-3 text-sm" maxLength={200} value={merged.title ?? ""} disabled={busy} onChange={(event) => void saveDraft({ ...merged, title: event.target.value })} /></label>
-            {merged.blocks.map((block, index) => <div key={block.id} className="space-y-2 border-t border-ui pt-3">{block.type === "markdown" ? <label className="block text-xs">{zh ? "合并正文" : "Merged text"} {index + 1}<textarea className="mt-1 min-h-28 w-full rounded-md border border-ui bg-surface p-3 text-sm" maxLength={50_000} disabled={busy} value={block.markdown ?? ""} onChange={(event) => void saveDraft({ ...merged, blocks: merged.blocks.map((item) => item.id === block.id ? { ...item, markdown: event.target.value } : item) })} /></label> : <p className="text-sm">{referenceLabel(block.annotation_id)}</p>}<button className="btn-secondary min-h-9 px-3 text-xs" disabled={busy} onClick={() => void saveDraft({ ...merged, blocks: merged.blocks.filter((item) => item.id !== block.id) })}>{zh ? "移除此段" : "Remove block"}</button></div>)}
-            <button className="btn-secondary min-h-9 px-3 text-sm" disabled={busy || merged.blocks.length >= 5000} onClick={() => void saveDraft({ ...merged, blocks: [...merged.blocks, { id: crypto.randomUUID(), type: "markdown", markdown: "" }] })}>{zh ? "添加正文段落" : "Add text block"}</button>
+            {merged.blocks.map((block, index) => <div key={block.id} className="space-y-2 border-t border-ui pt-3">{block.type === "markdown" ? <label className="block text-xs">{zh ? "合并正文" : "Merged text"} {index + 1}<textarea className="mt-1 min-h-28 w-full rounded-md border border-ui bg-surface p-3 text-sm" disabled={busy} value={block.markdown ?? ""} onChange={(event) => void saveDraft({ ...merged, blocks: merged.blocks.map((item) => item.id === block.id ? { ...item, markdown: event.target.value } : item) })} /></label> : <p className="text-sm">{referenceLabel(block.annotation_id)}</p>}<button className="btn-secondary min-h-9 px-3 text-xs" disabled={busy} onClick={() => void saveDraft({ ...merged, blocks: merged.blocks.filter((item) => item.id !== block.id) })}>{zh ? "移除此段" : "Remove block"}</button></div>)}
+            <button className="btn-secondary min-h-9 px-3 text-sm" disabled={busy || merged.blocks.length >= quota("maximum_notebook_blocks")} onClick={() => void saveDraft({ ...merged, blocks: [...merged.blocks, { id: crypto.randomUUID(), type: "markdown", markdown: "" }] })}>{zh ? "添加正文段落" : "Add text block"}</button>
           </> : <>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={merged.is_deleted} disabled={busy} onChange={(event) => void saveDraft({ ...merged, is_deleted: event.target.checked })} />{zh ? "删除此批注" : "Delete this annotation"}</label>
-            <label className="block text-xs">{zh ? "合并批注" : "Merged comment"}<textarea className="mt-1 min-h-32 w-full rounded-md border border-ui bg-surface p-3 text-sm" maxLength={20_000} disabled={busy || merged.is_deleted} value={merged.comment_markdown} onChange={(event) => void saveDraft({ ...merged, comment_markdown: event.target.value })} /></label>
+            <label className="block text-xs">{zh ? "合并批注" : "Merged comment"}<textarea className="mt-1 min-h-32 w-full rounded-md border border-ui bg-surface p-3 text-sm" disabled={busy || merged.is_deleted} value={merged.comment_markdown} onChange={(event) => void saveDraft({ ...merged, comment_markdown: event.target.value })} /></label>
           </>}
           <p role="status" className="text-xs text-secondary">{draftState === "saved" ? (zh ? "本机草稿已保存" : "Draft saved on this device") : draftState === "saving" ? (zh ? "正在保存草稿…" : "Saving draft…") : (zh ? "草稿保存失败，请重试保存。" : "Draft could not be saved. Retry saving.")}</p>
           {draftState === "failed" ? <button className="btn-secondary min-h-9 px-3 text-sm" onClick={() => void saveDraft(merged)}>{zh ? "重试保存草稿" : "Retry saving draft"}</button> : null}

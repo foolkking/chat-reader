@@ -14,7 +14,7 @@ from typing import Any, Callable
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
 from app.models.conversation import Conversation
@@ -59,6 +59,8 @@ def create_context_package(
     record_artifact: bool = True,
     include_continuation: bool = True,
     include_attachments: bool = True,
+    split: bool = False,
+    excluded_attachment_ids: list[str] | None = None,
     ownership_scope: OwnershipScope | None = None,
 ) -> ExportArtifact:
     cleanup_paths: list[Path] = []
@@ -70,6 +72,7 @@ def create_context_package(
                 progress_callback=progress_callback, subject_key=subject_key,
                 output_directory=output_directory, record_artifact=record_artifact,
                 include_continuation=include_continuation, include_attachments=include_attachments,
+                split=split, excluded_attachment_ids=excluded_attachment_ids or [],
                 ownership_scope=ownership_scope, cleanup_paths=cleanup_paths,
                 publication_db=db, resources=resources)
     except OSError as error:
@@ -85,7 +88,7 @@ def create_context_package(
 def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
     start_message_id, progress_callback, subject_key, output_directory,
     record_artifact, include_continuation, include_attachments, ownership_scope,
-    cleanup_paths: list[Path], publication_db, resources) -> ExportArtifact:
+    cleanup_paths: list[Path], publication_db, resources, split=False, excluded_attachment_ids=()) -> ExportArtifact:
     if scope_kind not in {"full_conversation", "reading_scope"}:
         raise ContextPackageError("Unsupported context package scope.")
     conversation = _require_source(db, conversation_id, ownership_scope)
@@ -117,7 +120,12 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
     message_seq = {identity: seq for seq, identity in enumerate(selected_message_ids, first_sequence)}
     selected_ids = selected_query.with_entities(Message.id).statement
     selected_versions = selected_query.with_entities(Message.current_version_id).statement
-    messages = selected_query.with_entities(Message, MessageVersion).order_by(Message.order_key).yield_per(100)
+    # Context needs canonical Markdown, not the derived block tree/plain text.
+    # Keep one small batch resident when an independent index job runs beside it.
+    from sqlalchemy.orm import defer
+    messages = selected_query.with_entities(Message, MessageVersion).options(
+        defer(MessageVersion.blocks), defer(MessageVersion.plain_text)
+    ).order_by(Message.order_key).yield_per(8)
     total = message_count
     package_id = uuid.uuid4()
     exported_at = datetime.now(timezone.utc)
@@ -146,6 +154,9 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
         attachment_query = attachment_query.filter(Attachment.id.in_(select(MessageVersionAttachment.attachment_id).where(
             MessageVersionAttachment.message_version_id.in_(selected_versions))))
     attachment_count = attachment_query.count()
+    excluded_attachment_ids = set(excluded_attachment_ids)
+    if excluded_attachment_ids - {str(row.id) for row in attachment_query.with_entities(Attachment.id)}:
+        raise ContextPackageError("CONTEXT_EXPORT_SOURCE_CHANGED")
     if attachment_count > get_settings().bundle_max_entries:
         raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
     attachment_ids = attachment_query.with_entities(Attachment.id).statement
@@ -270,7 +281,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
                     "sha256": asset.sha256,
                     "byte_size": asset.byte_size,
                 }
-                if include_attachments:
+                if include_attachments and str(attachment.id) not in excluded_attachment_ids:
                     if asset.byte_size > get_settings().bundle_max_object_bytes:
                         raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
                     asset_entries.setdefault(object_path, (asset, source_path))
@@ -295,10 +306,12 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
                 "source_type": attachment.source_type,
                 "source_attachment_id": attachment.source_attachment_id,
             },
+            "omitted_by_request": str(attachment.id) in excluded_attachment_ids,
         })
 
     if has_anchor_versions:
-        for version in anchor_versions.order_by(MessageVersion.message_id, MessageVersion.version_number).yield_per(100):
+        for version in anchor_versions.options(defer(MessageVersion.blocks), defer(MessageVersion.plain_text)).order_by(
+                MessageVersion.message_id, MessageVersion.version_number).yield_per(8):
             records.append({"record_type": "message_version", "message_id": str(version.message_id), **_version_payload(version)})
     annotation_ids = set()
     document_query = annotation_query(db, conversation.id, subject_key,
@@ -406,6 +419,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             else "complete"
         ),
         "attachments": {
+            "excluded_by_request_ids": sorted(excluded_attachment_ids),
             "requested": include_attachments,
             "policy": "include" if include_attachments else "metadata_only",
             "omitted_object_count": len(omitted_objects),
@@ -443,6 +457,56 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
                 manifest["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(), "byte_size": len(data)}
     if len(asset_entries) > get_settings().bundle_max_objects or 3 + len(asset_entries) + len(continuation_members) > get_settings().bundle_max_entries:
         raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
+    if split:
+        from app.services.processing_quotas import processing_quota
+        from app.services.exporting.context_parts import write_parts
+        members = {"conversation.canjsonl": jsonl_path, DOCUMENT_PATH: annotation_path,
+                   **continuation_members, **{name: path for name, (_, path) in asset_entries.items()}}
+        if sum(meta["byte_size"] for meta in manifest["files"].values()) > get_settings().bundle_max_expanded_bytes:
+            raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
+        parts = write_parts(manifest, members,
+            maximum=min(processing_quota("context_part_mb") * 1_000_000, get_settings().bundle_max_compressed_bytes),
+            directory=export_dir, stem=filename.removesuffix(".context.zip"),
+            cleanup_paths=cleanup_paths, progress=progress_callback)
+        if parts:
+            artifacts = []
+            for ordinal, (staged, final, part_filename) in enumerate(parts, 1):
+                _check_publication(publication_db, conversation_id, ownership_scope, source_owner,
+                    source_revision, source_dependencies, source_generation, subject_key,
+                    include_continuation, {asset.id for asset, _ in asset_entries.values()}, lock=False)
+                identity = uuid.uuid4()
+                cleanup_paths.append(final)
+                if record_artifact:
+                    track_archive_object(publication_db, LocalAssetStore(export_root), final.relative_to(export_root).as_posix())
+                published = publish_zip_artifact(staged, final, category="export", artifact_id=identity,
+                                                required_entries=("context-part.json", "README.md"))
+                artifact = ExportArtifact(id=identity, job_id=job_id, conversation_id=conversation.id,
+                    part_index=ordinal, format=CONTEXT_PACKAGE_FORMAT, filename=part_filename,
+                    storage_uri=str(final), sha256=published.sha256, byte_size=published.byte_size,
+                    expires_at=exported_at + timedelta(hours=24))
+                artifacts.append(artifact)
+                if record_artifact:
+                    publication_db.add(artifact)
+            _check_publication(publication_db, conversation_id, ownership_scope, source_owner,
+                source_revision, source_dependencies, source_generation, subject_key,
+                include_continuation, {asset.id for asset, _ in asset_entries.values()}, lock=record_artifact)
+            first = artifacts[0]
+            first.context_parts = artifacts
+            first.context_delivery = {"records": attachment_count, "files": len(asset_entries),
+                "partial": manifest["asset_completeness"] == "partial", "part_count": len(artifacts),
+                "current": "continuation/current.md" in continuation_members,
+                "index": "continuation/index.json" in continuation_members,
+                "continuation": manifest["extensions"]["chat_reader_continuation_export"]["status"]}
+            if record_artifact:
+                publication_db.add(ConversationEvent(id=uuid.uuid4(), conversation_id=conversation.id,
+                    event_type="context_package_exported", payload={"scope_kind": scope_kind,
+                    "message_count": message_count, "attachment_count": attachment_count,
+                    "part_count": len(artifacts)}, created_by="user"))
+                publication_db.flush()
+            for artifact in artifacts:
+                cleanup_paths.remove(Path(artifact.storage_uri))
+            _report(progress_callback, "publishing", 99, total, total)
+            return first
     def zip_progress(phase, _progress, processed, count):
         # The shared writer's generic progress starts at 10%; Context has already
         # finished serialization at 55%. Keep its visible progress monotonic.
@@ -473,6 +537,8 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
     try:
         if temporary.stat().st_size > get_settings().bundle_max_compressed_bytes:
             raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
+        if split and temporary.stat().st_size > processing_quota("context_part_mb") * 1_000_000:
+            raise ContextPackageError("CONTEXT_SPLIT_SIZE_MISMATCH")
         def check_source(*, lock=False):
             _check_publication(publication_db, conversation_id, ownership_scope, source_owner,
                 source_revision, source_dependencies, source_generation, subject_key,

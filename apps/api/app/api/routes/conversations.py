@@ -166,7 +166,8 @@ def insert_message_endpoint(
             expected_offline_revision=payload.expected_offline_revision,
         )
         queue_conversation_derived_rebuild(db, conversation_id=conversation_id,
-            idempotency_key=f"message-insert:{result.messages[0].id}", ownership_scope=scope, rebuild_versions=False)
+            idempotency_key=f"message-insert:{result.messages[0].id}", ownership_scope=scope, rebuild_versions=False,
+            message_ids=[message.id for message in result.messages])
         db.commit()
         db.refresh(result.conversation)
     except (MessageEditError, ProjectServiceError) as exc:

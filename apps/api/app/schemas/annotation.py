@@ -1,3 +1,6 @@
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -23,10 +26,10 @@ class AnnotationCreate(BaseModel):
     start_offset: int | None = Field(default=None, ge=0)
     end_block_index: int | None = Field(default=None, ge=0)
     end_offset: int | None = Field(default=None, ge=0)
-    quote: str | None = Field(default=None, max_length=20_000)
+    quote: Annotated[str | None, AfterValidator(quota_length("annotation_chars"))] = Field(default=None)
     prefix: str | None = Field(default=None, max_length=500)
     suffix: str | None = Field(default=None, max_length=500)
-    comment_markdown: str = Field(default="", max_length=20_000)
+    comment_markdown: Annotated[str, AfterValidator(quota_length("annotation_chars"))] = Field(default="")
     anchor_status: AnnotationAnchorStatusInput = "valid"
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -46,14 +49,14 @@ class AnnotationUpdate(BaseModel):
     base_revision: int = Field(ge=1)
     annotation_type: AnnotationType | None = None
     color: AnnotationColor | None = None
-    comment_markdown: str | None = Field(default=None, max_length=20_000)
+    comment_markdown: Annotated[str | None, AfterValidator(quota_length("annotation_chars"))] = Field(default=None)
     anchor_status: AnnotationAnchorStatusInput | None = None
     message_version_id: UUID | None = None
     start_block_index: int | None = Field(default=None, ge=0)
     start_offset: int | None = Field(default=None, ge=0)
     end_block_index: int | None = Field(default=None, ge=0)
     end_offset: int | None = Field(default=None, ge=0)
-    quote: str | None = Field(default=None, max_length=20_000)
+    quote: Annotated[str | None, AfterValidator(quota_length("annotation_chars"))] = Field(default=None)
     prefix: str | None = Field(default=None, max_length=500)
     suffix: str | None = Field(default=None, max_length=500)
     metadata: dict[str, Any] | None = None
@@ -135,7 +138,7 @@ class AnnotationInboxSummaryResponse(BaseModel):
 class NotebookBlock(BaseModel):
     id: UUID
     type: Literal["markdown", "annotation_reference"]
-    markdown: str | None = Field(default=None, max_length=50_000)
+    markdown: str | None = None
     annotation_id: UUID | None = None
 
     @model_validator(mode="after")
@@ -147,10 +150,14 @@ class NotebookBlock(BaseModel):
         return self
 
 
+class NotebookInputBlock(NotebookBlock):
+    markdown: Annotated[str | None, AfterValidator(quota_length("notebook_block_chars"))] = None
+
+
 class NotebookPut(BaseModel):
     id: UUID | None = None
     title: str | None = Field(default=None, max_length=200)
-    blocks: list[NotebookBlock] = Field(default_factory=list, max_length=5_000)
+    blocks: Annotated[list[NotebookInputBlock], AfterValidator(quota_length("notebook_blocks"))] = Field(default_factory=list)
     base_revision: int = Field(default=0, ge=0)
 
 
@@ -197,7 +204,7 @@ class SyncOperation(BaseModel):
 
 
 class AnnotationSyncRequest(BaseModel):
-    operations: list[SyncOperation] = Field(min_length=1, max_length=500)
+    operations: Annotated[list[SyncOperation], AfterValidator(quota_length("batch_action_count"))] = Field(min_length=1)
 
 
 class SyncOperationResult(BaseModel):

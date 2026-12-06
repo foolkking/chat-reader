@@ -20,7 +20,7 @@ class AssetStore(ABC):
     backend: str
 
     @abstractmethod
-    def stage(self, source: BinaryIO, *, max_bytes: int, quarantine: bool = True) -> StagedAsset:
+    def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
         raise NotImplementedError
 
     @abstractmethod
@@ -56,7 +56,7 @@ class LocalAssetStore(AssetStore):
         for name in ("objects", "derivatives", "quarantine", "temp"):
             (self.root / name).mkdir(parents=True, exist_ok=True)
 
-    def stage(self, source: BinaryIO, *, max_bytes: int, quarantine: bool = True) -> StagedAsset:
+    def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
         directory = self.root / ("quarantine" if quarantine else "temp")
         path = directory / f"{uuid.uuid4()}.part"
         digest = hashlib.sha256()
@@ -68,8 +68,10 @@ class LocalAssetStore(AssetStore):
                     if not chunk:
                         break
                     byte_size += len(chunk)
-                    if byte_size > max_bytes:
+                    if max_bytes is not None and byte_size > max_bytes:
                         raise ValueError("Asset exceeds the configured size limit.")
+                    from app.services.fixed_append_upload import require_upload_space
+                    require_upload_space(directory, len(chunk))
                     digest.update(chunk)
                     destination.write(chunk)
                     from app.services.execution_control import business_progress
@@ -167,7 +169,7 @@ class S3CompatibleAssetStore(AssetStore):
         self.cache_root = self.staging.root / "s3-cache"
         self.cache_root.mkdir(parents=True, exist_ok=True)
 
-    def stage(self, source: BinaryIO, *, max_bytes: int, quarantine: bool = True) -> StagedAsset:
+    def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
         return self.staging.stage(source, max_bytes=max_bytes, quarantine=quarantine)
 
     def object_key(self) -> str:

@@ -26,12 +26,12 @@ VALUE_SCHEMAS = {
     "offline-checklist": OfflineChecklistValue,
     "conversation-tag": ConversationTagValue,
 }
-COLLECTION_LIMITS = {
-    "saved-search": 20,
-    "export-preset": 20,
-    "reading-list": 500,
-    "offline-checklist": 20,
-    "conversation-tag": 100,
+COLLECTION_QUOTAS = {
+    "saved-search": "saved_search_count",
+    "export-preset": "export_preset_count",
+    "reading-list": "reading_list_count",
+    "offline-checklist": "offline_checklist_count",
+    "conversation-tag": "conversation_tag_count",
 }
 
 
@@ -64,6 +64,16 @@ def write_entry(
 ) -> UserFeatureEntryRead:
     schema = _ensure_collection(collection)
     parsed = schema.model_validate(value)
+    from app.services.feature_policies import scoped_policy
+    quotas = scoped_policy(db, ownership_scope.owner_user_id)
+    # Validate additions/edits, not existing entries during read/export or a
+    # full system restore. Lowering a quota must not make saved data unreadable.
+    size_field = {"offline-checklist": ("targets", "offline_checklist_targets"),
+                  "conversation-tag": ("conversation_ids", "batch_action_count")}.get(collection)
+    if size_field:
+        field, quota = size_field
+        if quotas[quota] and len(getattr(parsed, field)) > quotas[quota]:
+            raise UserFeatureEntryConflict("This selection exceeds the configured account limit.")
     normalized_value = parsed.model_dump(mode="json")
     if collection == "saved-search":
         lock_feature_collection(db, subject_key, "conversation-tag")
@@ -124,7 +134,8 @@ def write_entry(
                 UserFeatureEntry.collection == collection,
             )
         )
-        if count >= COLLECTION_LIMITS[collection]:
+        maximum = quotas[COLLECTION_QUOTAS[collection]]
+        if maximum and count >= maximum:
             raise UserFeatureEntryConflict("This collection is full. Remove an entry before adding another.")
         row = UserFeatureEntry(
             id=entry_id,

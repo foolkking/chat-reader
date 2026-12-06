@@ -1,3 +1,6 @@
+from typing import Annotated
+from pydantic import AfterValidator
+from app.services.processing_quotas import quota_length
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -77,7 +80,7 @@ class ConversationMergeRequestRead(BaseModel):
 
 
 class ConversationBatchDeleteRequest(BaseModel):
-    conversation_ids: list[UUID] = Field(min_length=1, max_length=5000)
+    conversation_ids: Annotated[list[UUID], AfterValidator(quota_length("batch_action_count"))] = Field(min_length=1)
 
 
 class ConversationBatchDeleteRequestRead(BaseModel):

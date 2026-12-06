@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, Uuid, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -11,6 +11,7 @@ from app.models.import_record import utc_now
 class ExportArtifact(Base):
     __tablename__ = "export_artifacts"
     __table_args__ = (
+        UniqueConstraint("job_id", "part_index", name="uq_export_artifact_job_part"),
         CheckConstraint("lifecycle_state IN ('active', 'reclaiming', 'retry', 'reclaimed')", name="ck_export_artifact_lifecycle"),
     )
 
@@ -19,8 +20,8 @@ class ExportArtifact(Base):
         Uuid(as_uuid=True),
         ForeignKey("background_jobs.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
     )
+    part_index: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("conversations.id", ondelete="CASCADE"),

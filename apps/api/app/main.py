@@ -1,4 +1,5 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+from app.api.processing_policy import ContentRequestBudget, request_processing_policy
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.health import router as health_router
@@ -47,6 +48,7 @@ settings = get_settings()
 configure_multipart_parser(settings)
 
 app = FastAPI(
+    dependencies=[Depends(request_processing_policy)],
     title="chat-reader API",
     version=API_VERSION,
     description="Canonical archive, search, editing, project, share, and export API for Chat Reader.",
@@ -59,6 +61,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(ContentRequestBudget)
 app.add_middleware(AuthenticationMiddleware)
 app.add_middleware(RequestObservabilityMiddleware)
 

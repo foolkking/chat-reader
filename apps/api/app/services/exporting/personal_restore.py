@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.archive_restore import ArchiveRestoreReceipt
 from app.models.attachment import AssetObject, Attachment
 from app.models.conversation import Conversation

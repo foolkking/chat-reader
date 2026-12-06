@@ -47,7 +47,7 @@ def validate_support_archive(archive):
         request_keys.add(key)
         owners[row["id"]] = row["owner_user_id"]
     for row in archive.rows("support_messages"):
-        if (row["author_role"] not in {"USER", "ADMIN", "IMPORTED"} or len(row["body"]) > 20000
+        if (row["author_role"] not in {"USER", "ADMIN", "IMPORTED"}
                 or not row["body"].strip() or row.get("notification_job_id") is not None
                 or row["mail_state"] not in {"NOT_REQUESTED", "UNAVAILABLE", "ACCEPTED", "FAILED", "UNKNOWN"}
                 or not 0 <= row["notification_attempts"] <= 3):

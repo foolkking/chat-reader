@@ -41,14 +41,14 @@ export function equalAppendRanges(left:ReadonlyArray<AppendRange>,right:Readonly
   return left.length===right.length&&left.every(([start,end],i)=>start===right[i][0]&&end===right[i][1]);
 }
 
-export function appendSelectionPayload(ranges:ReadonlyArray<AppendRange>,supportsRanges:boolean):AppendSelection {
+export function appendSelectionPayload(ranges:ReadonlyArray<AppendRange>,supportsRanges:boolean, limits={max_ranges:APPEND_RANGE_LIMIT,legacy_max_indexes:LEGACY_APPEND_LIMIT}):AppendSelection {
   const selected_count=appendSelectedCount(ranges);
-  if(!selected_count||ranges.length>APPEND_RANGE_LIMIT)throw new Error("Selection encoding limit");
-  if(selected_count<=LEGACY_APPEND_LIMIT){
+  if(!selected_count||ranges.length>limits.max_ranges)throw new Error("Selection encoding limit");
+  if(selected_count<=limits.legacy_max_indexes&&(!supportsRanges||selected_count<=LEGACY_APPEND_LIMIT)){
     const indexes:number[]=[];
     for(const [start,end] of ranges)for(let i=start;i<end;i++)indexes.push(i);
     return {indexes};
   }
-  if(!supportsRanges)throw new Error("Reader supports up to 250 selected messages");
+  if(!supportsRanges)throw new Error(`Reader supports up to ${limits.legacy_max_indexes} selected messages`);
   return {ranges:ranges.map(([start,end])=>[start,end]),selected_count};
 }

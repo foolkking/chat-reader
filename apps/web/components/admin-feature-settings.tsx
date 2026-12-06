@@ -7,7 +7,7 @@ import { ACCOUNT_CAPABILITIES_CHANGED_EVENT } from "../lib/auth-client";
 import { authenticationGeneration } from "../lib/offline-access";
 import { usePreferences } from "./preferences-provider";
 
-import { quotaFields } from "../lib/quota-fields";
+import { quotaFields, quotaGroups } from "../lib/quota-fields";
 import { AccountQuotaSettings } from "./admin-account-quotas";
 
 const fields = [
@@ -64,6 +64,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
 
   const announcePolicy = () => {
     void client.invalidateQueries({ queryKey: ["account-capabilities"] });
+    void client.invalidateQueries({ queryKey: ["capabilities"] });
     window.dispatchEvent(new Event(ACCOUNT_CAPABILITIES_CHANGED_EVENT));
   };
   const readLatest = async () => {
@@ -112,21 +113,28 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     access: zh ? "当前账户无法管理功能策略。" : "This account cannot manage feature policy.",
   };
   const display = (value: boolean | number | undefined) => typeof value === "boolean" ? (value ? (zh ? "允许" : "On") : (zh ? "关闭" : "Off")) : String(value);
-  const valid = policy && Number.isInteger(policy.maximum_import_size_mb) && policy.maximum_import_size_mb >= 0 && policy.maximum_import_size_mb <= 10240 && Number.isInteger(policy.maximum_merge_message_count) && (policy.maximum_merge_message_count === 0 || policy.maximum_merge_message_count >= 2) && policy.maximum_merge_message_count <= 2147483647 && quotaFields.every(([,k,,,lo,hi]) => policy[k] == null || (Number.isInteger(policy[k]) && policy[k]! >= lo && policy[k]! <= hi)) && Number.isInteger(policy.export_retention_minutes) && policy.export_retention_minutes >= 1 && policy.export_retention_minutes <= 60;
+  const valid = policy && Number.isInteger(policy.maximum_import_size_mb) && policy.maximum_import_size_mb >= 0 && policy.maximum_import_size_mb <= 2147483647 && Number.isInteger(policy.maximum_merge_message_count) && (policy.maximum_merge_message_count === 0 || policy.maximum_merge_message_count >= 2) && policy.maximum_merge_message_count <= 2147483647 && quotaFields.every(([,k,,,lo,hi]) => policy[k] == null || (Number.isInteger(policy[k]) && policy[k]! >= lo && policy[k]! <= hi)) && Number.isInteger(policy.export_retention_minutes) && policy.export_retention_minutes >= 1 && policy.export_retention_minutes <= 60;
   return <section className="space-y-4" aria-label={zh ? "功能与默认值" : "Features & defaults"}>
 
     {!policy && busy ? <p role="status">{zh ? "正在读取…" : "Loading…"}</p> : null}
     {policy ? <fieldset disabled={Boolean(busy || recovery)} className="space-y-4">
       {fields.map(([key, cn, en]) => <label key={key} className="flex min-h-11 items-center justify-between gap-3 border-b border-ui py-2 text-sm text-primary"><span>{zh ? cn : en}</span><input type="checkbox" checked={policy[key]} onChange={(event) => { setNotice(""); setPolicy({ ...policy, [key]: event.target.checked }); }} /></label>)}
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm text-secondary">{zh ? "普通导入单文件（MiB，0 为不另限）" : "Ordinary import per file (MiB; 0 for no product quota)"}<input type="number" min={0} max={10240} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+        <label className="text-sm text-secondary">{zh ? "普通导入单文件（MiB，0 为不限）" : "Ordinary import per file (MiB; 0 for no product quota)"}<input type="number" min={0} max={2147483647} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
         <label className="text-sm text-secondary">{zh ? "合并消息上限（0 为不限）" : "Merge message limit (0 for no limit)"}<input type="number" min={0} max={2147483647} value={policy.maximum_merge_message_count} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_merge_message_count: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
-        {quotaFields.map(([,k,cn,en,lo,hi])=>policy[k]===undefined?null:<label key={k} className="text-sm text-secondary">{zh?cn:en}<input type="number" min={lo} max={hi} step={1} value={policy[k]} onChange={e=>{setNotice("");setPolicy({...policy,[k]:Number(e.target.value)})}} className="input-base mt-2 min-h-11 w-full px-3 text-base"/></label>)}
+
       </div>
+      {quotaGroups.map(group => <details key={group.id} open={group.open} className="border-t border-ui">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">{zh ? group.zh : group.en}</summary>
+        <div className="grid gap-4 pb-4 sm:grid-cols-2">
+          {group.keys.map(name => quotaFields.find(([key]) => key === name)!).map(([,k,cn,en,lo,hi]) => policy[k] === undefined ? null : <label key={k} className="min-w-0 text-sm text-secondary">{zh ? cn : en}
+            <span className="ml-1 text-xs">{lo > 0 ? (zh ? `最小 ${lo}` : `Min ${lo}`) : lo < 0 ? (zh ? "−1 跟随单文件；0 为不限" : "−1 inherits per-file; 0 = unlimited") : (zh ? "0 为不限" : "0 = unlimited")}</span>
+            <input type="number" min={lo} max={hi} step={1} value={policy[k]} onChange={e => {setNotice("");setPolicy({...policy,[k]:Number(e.target.value)})}} className="input-base mt-2 min-h-11 w-full px-3 text-base" />
+          </label>)}
+        </div>
+      </details>)}
       {policy.deployment_bounds?<details className="text-xs text-secondary"><summary className="min-h-11 cursor-pointer content-center">{zh?"额度取值与服务器边界":"Quota values and server boundaries"}</summary>
-        <p>{zh?"追加和插件上传：−1 沿用原单文件策略，0 不另限大小。附件打包、选择导出、设备数、合并数为 0 表示不另设业务额度，整条导出不受指定消息数限制；普通单文件、总量或附件为 0 时仅受部署上限约束。每批文件数为 0 时仅受 multipart 协议上限（1000 个）约束。授权天数用于新配对，已有设备可在下方按账户调整。":"Append and extension: −1 follows the previous per-file policy, 0 adds no size quota. Zero removes the product quota for attachment download, explicit export selection, paired devices and merge. Whole-conversation exports do not use the explicit-message quota. Zero ordinary file, total or attachment size uses deployment bounds. Zero files uses the multipart transport ceiling (1,000 files). Change existing grants separately below."}</p>
-        <p>{zh?"普通上传网关 / 单文件 / 会话总量 / 单附件上限（MiB）：":"Ordinary gateway / file / session / attachment ceilings (MiB): "}{[policy.deployment_bounds.gateway_mb,policy.deployment_bounds.ordinary_file_mb,policy.deployment_bounds.ordinary_session_mb,policy.deployment_bounds.attachment_mb].join(" / ")}</p>
-        {policy.deployment_bounds.bundle_entries!=null?<dl className="grid gap-y-1 sm:grid-cols-[1fr_auto]">{[[zh?"安全归档：压缩 / 解压 / 单对象（MiB）":"Archive: compressed / expanded / object (MiB)",[policy.deployment_bounds.bundle_compressed_mib,policy.deployment_bounds.bundle_expanded_mib,policy.deployment_bounds.bundle_object_mib].join(" / ")],[zh?"归档条目 / 对象 / 压缩比 / 路径层数":"Entries / objects / compression ratio / path depth",[policy.deployment_bounds.bundle_entries,policy.deployment_bounds.bundle_objects,policy.deployment_bounds.compression_ratio,policy.deployment_bounds.path_depth].join(" / ")],[zh?"CanJSON / 上下文包：消息数 / 单行 MiB / JSON 深度 / 压缩比":"CanJSON/context: messages / line MiB / JSON depth / ratio",[policy.deployment_bounds.canonical_messages,policy.deployment_bounds.canonical_line_mib,policy.deployment_bounds.canonical_depth,policy.deployment_bounds.canonical_ratio].join(" / ")],[zh?"追加选择协议：旧索引数 / 区间数 / 请求 KiB":"Append encoding: legacy IDs / ranges / request KiB",[policy.deployment_bounds.legacy_append_indexes,policy.deployment_bounds.append_ranges,policy.deployment_bounds.append_decision_kib].join(" / ")],[zh?"插件上传：单块（MiB），不是总量":"Extension chunk (MiB), not total size",policy.deployment_bounds.extension_chunk_mib],[zh?"任务等待槽 / 内存预留（MiB）":"Queue slots / memory reserve (MiB)",[policy.deployment_bounds.worker_queue,policy.deployment_bounds.memory_reserve_mib].join(" / ")]].map(([label,val])=><div className="contents" key={label}><dt>{label}</dt><dd>{val}</dd></div>)}</dl>:null}
+        <p>{zh?"标有“0 为不限”的额度可取消；解析预算及授权时效需为正数。单文件与批次总量独立生效。账户留空继承系统值，可单独提高、降低或设为不限。追加和插件上传的 −1 跟随普通单文件额度。授权天数用于新配对，已有设备在账户中调整。实际空间、内存及格式安全校验仍会执行。":"Quotas marked “0 = unlimited” can be removed; parser budgets and grant lifetime require a positive value. Per-file and batch limits are independent. Blank account overrides inherit; accounts can have higher, lower or unlimited quotas. −1 follows the ordinary per-file quota. Grant days apply to new pairings. Actual storage, memory and format safety checks remain active."}</p>
         <p>{zh?"磁盘余量、内存、归档解压安全和单份 multipart 请求的解析预算不能由账户配额关闭。":"Quotas do not disable disk, memory, archive safety or multipart parser safeguards."}</p></details>:null}
       <div className="space-y-3 border-t border-ui pt-4">
         <h3 className="text-sm font-medium text-primary">{zh ? "临时导出文件" : "Temporary exports"}</h3>

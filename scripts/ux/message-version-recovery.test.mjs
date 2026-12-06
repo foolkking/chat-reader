@@ -84,6 +84,7 @@ function fixture({ enabled = true, cached = history(), onChanged } = {}) {
     getTask: (id, signal) => { calls.push({ kind: "task", id, signal }); return readTask(id); },
   };
   const window = {
+    dispatchEvent: event => { for (const callback of listeners.get(event.type) ?? []) callback(event); },
     addEventListener: (name, callback) => {
       if (!listeners.has(name)) listeners.set(name, new Set());
       listeners.get(name).add(callback);
@@ -120,6 +121,9 @@ function fixture({ enabled = true, cached = history(), onChanged } = {}) {
     },
   };
   const module = { exports: {} };
+  const cacheModule = {};
+  new Function("exports", "window", compile(readFileSync(new URL("../../apps/web/lib/reader-search-cache.ts", import.meta.url), "utf8")))(cacheModule, window);
+  mocks["../../lib/reader-search-cache"] = cacheModule;
   new Function("require", "exports", "window", compile(hookSource))(name => {
     if (Object.hasOwn(mocks, name)) return mocks[name];
     if (name.startsWith(".")) throw new Error(`Unexpected dependency ${name}`);

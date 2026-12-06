@@ -5,7 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from app.services.processing_quotas import processing_quota, quota_length, processing_values
+from app.api.processing_policy import short_request_db
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -28,14 +30,27 @@ class SelectionRoute(APIRoute):
         async def bounded(request):
             # Bound actual bytes, including chunked/incorrect Content-Length.
             # Upload staging retains its existing independent upload admission.
+            from app.services.feature_policies import scoped_policy
+            from app.services.uploads import UploadLimitError, require_analysis_memory_headroom
+            def policy():
+                with short_request_db(request) as db:
+                    return scoped_policy(db, owner(request), initialize=False)
+            limits = await run_in_threadpool(policy)
+            maximum = limits["append_decision_kib"] * 1024
             parts, size = [], 0
             async for part in request.stream():
                 size += len(part)
-                if size > choices.MAX_SELECTION_BYTES:
+                if size > maximum:
                     raise HTTPException(413, {"code": "APPEND_SELECTION_TOO_LARGE"})
+                if size >= 4 * 1024**2:
+                    try:
+                        await run_in_threadpool(require_analysis_memory_headroom, size)
+                    except UploadLimitError as exc:
+                        raise HTTPException(exc.status_code, {"code": exc.code}) from exc
                 parts.append(part)
             request._body = b"".join(parts)
-            return await handler(request)
+            with processing_values(limits):
+                return await handler(request)
         return bounded
 
 
@@ -73,12 +88,12 @@ async def stage(cid: UUID, request: Request, key: UUID = Header(alias="Idempoten
         if not get_feature_policy(db).allow_user_import:
             raise HTTPException(403, {"code": "IMPORT_DISABLED"})
 
-        return scoped_policy(db, owner(request))["import_files"]
+        return scoped_policy(db, owner(request))
 
-    max_files = await run_in_threadpool(authorize_target)
+    limits = await run_in_threadpool(authorize_target)
     # Return the DB connection while the client is still transmitting.
     await run_in_threadpool(db.rollback)
-    async with append_files(request, max_files) as files:
+    async with append_files(request, limits["import_files"], file_limit=limits["append_size_mb"] * 1024**2 or None) as files:
         await run_in_threadpool(authorize_target)
         result = await run_in_threadpool(stage_import_session, files, None, None, key, db,
                                          ownership_scope_from_request(request), append_only={"target": str(cid)})
@@ -97,7 +112,7 @@ def metadata(r):
             "edition": r.draft_sha256, "state": r.session_state, "status": r.status, "phase": r.phase,
             "progress": r.progress, "error": failure["code"] if failure else None, "failure": failure,
             "result": s.get("append_result"), "pending_receipt": decision.get("receipt"), "submitted_selection": submitted,
-            "selection_capabilities": {"ranges": True, "max_ranges": choices.MAX_RANGES, "legacy_max_indexes": choices.MAX_SELECTION},
+            "selection_capabilities": {"ranges": True, "max_ranges": processing_quota("append_ranges"), "legacy_max_indexes": processing_quota("append_legacy_indexes")},
             "sources": [{k: b[k] for k in ("ordinal", "title", "count")}
                         for b in (r.draft_summary or {}).get("append_choices", [])]}
 
@@ -224,8 +239,8 @@ class Selection(BaseModel):
     target: UUID
     edition: str = Field(pattern=r"^[a-f0-9]{64}$")
     volume: int = Field(ge=0)
-    indexes: list[int] | None = Field(default=None, min_length=1, max_length=choices.MAX_SELECTION)
-    ranges: list[tuple[RangeIndex, RangeIndex]] | None = Field(default=None, min_length=1, max_length=choices.MAX_RANGES)
+    indexes: Annotated[list[int] | None, AfterValidator(quota_length("append_legacy_indexes"))] = Field(default=None, min_length=1)
+    ranges: Annotated[list[tuple[RangeIndex, RangeIndex]] | None, AfterValidator(quota_length("append_ranges"))] = Field(default=None, min_length=1)
     selected_count: RangeIndex | None = None
 
     @model_validator(mode="after")

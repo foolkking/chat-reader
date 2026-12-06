@@ -39,7 +39,7 @@ class PreparedExportContent(Iterator[bytes]):
 
 
 def prepare_annotation_export(db: Session, conversation_id: UUID, *, annotation_ids=None, scope="all", locale="zh-CN", readable=False) -> StreamingExportResult:
-    from app.core.config import get_settings
+    from app.services.processing_quotas import get_settings
     from app.services.exporting.annotation_document import annotation_query, iter_document, annotation_record, readable_header, readable_entry
     from app.models.annotation import ConversationAnnotation
     stream = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
@@ -77,7 +77,7 @@ def prepare_annotation_export(db: Session, conversation_id: UUID, *, annotation_
 
 
 def prepare_direct_export(db: Session, conversation_id: UUID, options: ExportOptions) -> StreamingExportResult:
-    from app.core.config import get_settings
+    from app.services.processing_quotas import get_settings
     exporters = {
         "markdown": export_conversation_markdown_streaming,
         "markdown_v2": export_conversation_markdown_v2,

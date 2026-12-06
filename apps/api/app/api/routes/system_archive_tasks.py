@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.core.database import get_db
 from app.models.archive_restore import ArchiveRestoreAccount
 from app.models.background_job import BackgroundJob

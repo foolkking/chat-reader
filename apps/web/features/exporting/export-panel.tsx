@@ -9,6 +9,7 @@ import { captureOfflineAccess, assertOfflineAccess } from "../../lib/offline-acc
 import { usePreferences } from "../../components/preferences-provider";
 import { useClipboardCopy } from "../../components/use-clipboard-copy";
 import { ExportPresetsPanel } from "./export-presets-panel";
+import { useAccountQuotas } from "../../lib/use-account-quotas";
 import {
   getConversationAttachments,
   continuationApi,
@@ -20,7 +21,7 @@ import {
 
 type ConversationExportFormat = "context" | "canjson" | "markdown";
 type SkillLocale = "zh-CN" | "en";
-export type ExportPanelState = { format: ConversationExportFormat; includeContinuation: boolean; includeAttachments: boolean; includeDescription: boolean; includeAnnotations: boolean; includeNotebook: boolean; includeSourceRefs: boolean; selectedScope?: boolean; jobId: string | null; jobKey: string | null };
+export type ExportPanelState = { format: ConversationExportFormat; includeContinuation: boolean; includeAttachments: boolean; includeDescription: boolean; includeAnnotations: boolean; includeNotebook: boolean; includeSourceRefs: boolean; split?: boolean; excludedAttachmentIds?: string[]; selectedScope?: boolean; jobId: string | null; jobKey: string | null };
 
 export function ExportPanel({
   conversationId,
@@ -42,6 +43,10 @@ export function ExportPanel({
 }) {
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
+  const quota = useAccountQuotas();
+  const partMB = quota("maximum_context_part_mb");
+  const [split, setSplit] = useState(stateRef?.current?.split ?? false);
+  const [excludedAttachmentIds, setExcludedAttachmentIds] = useState<string[]>(stateRef?.current?.excludedAttachmentIds ?? []);
   const [format, setFormat] = useState<ConversationExportFormat>(stateRef?.current?.format ?? "context");
   const [includeContinuation, setIncludeContinuation] = useState(stateRef?.current?.includeContinuation ?? true);
   const [includeAttachments, setIncludeAttachments] = useState(stateRef?.current?.includeAttachments ?? false);
@@ -53,8 +58,8 @@ export function ExportPanel({
   const [jobId, setJobId] = useState<string | null>(stateRef?.current?.jobId ?? null);
   const [jobKey, setJobKey] = useState<string | null>(stateRef?.current?.jobKey ?? null);
   useEffect(() => {
-    if (stateRef) stateRef.current = { format, includeContinuation, includeAttachments, includeDescription, includeAnnotations, includeNotebook, includeSourceRefs, selectedScope, jobId, jobKey };
-  }, [stateRef, format, includeContinuation, includeAttachments, includeDescription, includeAnnotations, includeNotebook, includeSourceRefs, selectedScope, jobId, jobKey]);
+    if (stateRef) stateRef.current = { format, includeContinuation, includeAttachments, includeDescription, includeAnnotations, includeNotebook, includeSourceRefs, selectedScope, jobId, jobKey, split, excludedAttachmentIds };
+  }, [stateRef, format, includeContinuation, includeAttachments, includeDescription, includeAnnotations, includeNotebook, includeSourceRefs, selectedScope, jobId, jobKey, split, excludedAttachmentIds]);
   const continuationState = useQuery({
     queryKey: ["continuation", conversationId, "state"],
     queryFn: ({ signal }) => continuationApi.state(conversationId, signal),
@@ -74,7 +79,7 @@ export function ExportPanel({
   const plain = format !== "context" && !includeAttachments;
   const messageIds = plain && selectedScope ? selectedMessageIds : undefined;
   const selectionEmpty = Boolean(plain && selectedScope && !selectedMessageIds.length);
-  const currentKey = JSON.stringify({ conversationId, sourceRevision, continuationGeneration: needsContinuationState ? continuationState.data?.generation : null, format, includeAttachments, includeContinuation, messageIds, ...exportOptions });
+  const currentKey = JSON.stringify({ conversationId, sourceRevision, continuationGeneration: needsContinuationState ? continuationState.data?.generation : null, format, includeAttachments, includeContinuation, split, excludedAttachmentIds, messageIds, ...exportOptions });
   // A background refresh with cached, unchanged generation must not repeatedly
   // unmount a valid immutable download. A changed generation still breaks the key.
   const exportScope = `${maintenance ? "maintenance" : "export"}:${conversationId}`;
@@ -95,6 +100,8 @@ export function ExportPanel({
     format: "context_package", context_scope: "full_conversation",
     context_attachment_policy: includeAttachments ? "include" : "metadata_only",
     continuation_policy: includeContinuation ? "auto" : "raw_only",
+    context_split: split,
+    context_excluded_attachment_ids: includeAttachments && split ? excludedAttachmentIds : [],
   } : {
     format: format === "canjson" ? includeAttachments ? "canjson_bundle" : "canjson_v2"
       : includeAttachments ? "markdown_bundle" : "markdown_v2",
@@ -134,6 +141,17 @@ export function ExportPanel({
       />
 
       {attachmentsQuery.isError ? <button type="button" disabled={attachmentsQuery.isFetching} onClick={() => void attachmentsQuery.refetch()} className="min-h-10 text-sm text-accent">{zh ? "重试读取附件" : "Retry loading attachments"}</button> : null}
+      {format === "context" ? <OptionRow checked={split} onChange={setSplit}
+        label={zh ? "自动分包，方便上传" : "Split into upload-friendly parts"}
+        description={Number.isFinite(partMB) ? (zh ? `每包最多 ${partMB} MB；未超过时仍生成一个文件。` : `Up to ${partMB} MB per part; smaller exports remain one file.`) : (zh ? "按账户配置分包；未超过时仍生成一个文件。" : "Uses your account's part size; smaller exports remain one file.")} /> : null}
+      {format === "context" && split && includeAttachments && attachments.some(item => (item.asset_object?.byte_size ?? 0) > partMB * 1_000_000) ? <details className="rounded-lg border border-ui px-3">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm">{zh ? "检查较大的附件" : "Review large attachments"}</summary>
+        <p className="mb-2 text-xs text-secondary">{zh ? "以下原件可能无法放入单包。不会自动删除；可明确排除，或关闭分包。" : "These originals may not fit one part. Nothing is removed automatically. Exclude explicitly or turn splitting off."}</p>
+        {attachments.filter(item => (item.asset_object?.byte_size ?? 0) > partMB * 1_000_000).map(item => <label key={item.id} className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={excludedAttachmentIds.includes(item.id)} onChange={event => setExcludedAttachmentIds(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} />
+          <span className="min-w-0 break-words">{zh ? "排除：" : "Exclude: "}{item.display_name || item.original_filename}</span>
+        </label>)}
+      </details> : null}
       {maintenance ? null : format === "context" ? <OptionRow
         checked={includeContinuation}
         onChange={setIncludeContinuation}
@@ -159,7 +177,7 @@ export function ExportPanel({
         </div>
         <p>
           {format === "context"
-            ? (zh ? "一个供 AI 继续工作的 Context 文件，包含当前对话、简介、批注、笔记和附件记录；附件文件可选。" : "One Context file for continuing with AI: current conversation, description, annotations, notebook, and attachment records. File binaries are optional.")
+            ? (split ? (zh ? "按需生成多个独立 ZIP；整组保留对话顺序、附件位置和完整性清单。" : "Independent ZIP parts when needed, preserving message order, asset locations and integrity indexes.") : (zh ? "一个供 AI 继续工作的 Context 文件，包含当前对话、简介、批注、笔记和附件记录；附件文件可选。" : "One Context file for continuing with AI: current conversation, description, annotations, notebook, and attachment records. File binaries are optional."))
             : format === "canjson"
             ? includeAttachments
               ? (zh ? "结构化附件包包含当前对话、所选附加内容、附件元数据和可用文件；缺失文件保留记录。" : "The structured bundle contains the current conversation, selected secondary content, attachment metadata, and available files. Missing files remain recorded.")
@@ -178,7 +196,7 @@ export function ExportPanel({
         initialJobId={jobKey === currentKey ? jobId : null}
         plainHref={format !== "context" && !includeAttachments ? plainHref : undefined}
         onAccepted={task => { setJobId(task.job_id); setJobKey(currentKey); }}
-        renderDelivery={format === "context" ? control => <ContextPackageDelivery downloadUrl="" downloadControl={control}
+        renderDelivery={format === "context" ? control => <ContextPackageDelivery downloadUrl="" downloadControl={control} multipart={split}
           defaultSkillLocale={zh ? "zh-CN" : "en"} purpose={maintenance ? "maintenance" : "acquisition"} /> : undefined}
       />
       {!compact && unavailableCount > 0 ? <p className="text-xs leading-5 text-secondary">{zh ? "缺失文件仍保留在元数据中，附件完整性会标记为 partial。" : "Missing files remain in metadata and make asset completeness partial."}</p> : null}
@@ -198,7 +216,7 @@ export function ExportPanel({
   );
 }
 
-export function ContextPackageDelivery({ downloadUrl, downloadFilename, downloadControl, defaultSkillLocale, offline = false, purpose = "acquisition" }: { downloadUrl: string; downloadFilename?: string; downloadControl?: React.ReactNode; defaultSkillLocale: SkillLocale; offline?: boolean; purpose?: "acquisition" | "maintenance" }) {
+export function ContextPackageDelivery({ downloadUrl, downloadFilename, downloadControl, defaultSkillLocale, offline = false, purpose = "acquisition", multipart = false }: { downloadUrl: string; downloadFilename?: string; downloadControl?: React.ReactNode; defaultSkillLocale: SkillLocale; offline?: boolean; purpose?: "acquisition" | "maintenance"; multipart?: boolean }) {
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
   const skillLocale = defaultSkillLocale;
@@ -211,19 +229,19 @@ export function ContextPackageDelivery({ downloadUrl, downloadFilename, download
     assertOfflineAccess(access);
     return response?.ok ?? false;
   } });
-  const bundleUrl = offline ? cached.data ? offlineUrl : null : resolved.data?.bundle_url;
-  const request = purpose === "maintenance"
+  const bundleUrl = multipart && !offline ? `/skills/${purpose === "maintenance" ? "context-continuation-maintainer" : "context-acquisition"}-multipart.zip` : offline ? cached.data ? offlineUrl : null : resolved.data?.bundle_url;
+  const request = (multipart ? (zh ? "这是同一次导出的上下文分包。请核对包号、总数和校验清单，把全部分包放在同一目录，使用提供的新版 Skill 从第一包开始读取。尚缺的包请明确列出，不要误认为原件缺失或宣称已经读完。若实际只有一个文件，按普通 Context 包读取。\n\n" : "These files belong to one Context export. Check the part numbers, total and integrity index; place every part in one directory and use the supplied updated Skill on the first part. Report missing parts, and do not claim full coverage. If only one file was generated, read it as a normal Context package.\n\n") : "") + (purpose === "maintenance"
     ? (zh ? "请使用我提供的维护 Skill 更新这个 .context.zip 内的 Current 和 Index，保留原始对话和附件，输出新的 .context.zip。" : "Use the supplied maintenance Skill to update Current and Index in this .context.zip. Preserve the raw conversation and attachments and return a new .context.zip.")
-    : (zh ? "请使用我提供的接续 Skill 读取这个 .context.zip 并继续任务。" : "Use the supplied acquisition Skill to read this .context.zip and continue the task.");
+    : (zh ? "请使用我提供的接续 Skill 读取这个 .context.zip 并继续任务。" : "Use the supplied acquisition Skill to read this .context.zip and continue the task."));
   const { copy, state: copyState, manualRef } = useClipboardCopy(request);
   return <section className="space-y-3 border-t border-ui pt-3" data-testid="context-package-delivery">
-    <p className="text-xs text-secondary">{offline ? (zh ? "使用缓存的系统默认 Skill ZIP。" : "Uses the cached system-default Skill ZIP.") : resolved.data?.name}</p>
+    <p className="text-xs text-secondary">{offline ? (zh ? "使用缓存的系统默认 Skill ZIP。" : "Uses the cached system-default Skill ZIP.") : multipart ? (zh ? "使用支持分包的配套 Skill；原默认设置不变。" : "Use the multipart-compatible Skill; your default is unchanged.") : resolved.data?.name}</p>
     {downloadControl ?? <button type="button" className="btn-primary min-h-11 w-full px-3" onClick={() => { const link = document.createElement("a"); link.href = downloadUrl; link.download = downloadFilename ?? ""; link.click(); }}>{zh ? "下载上下文包" : "Download Context Package"}</button>}
     <div className="flex flex-wrap gap-3 text-sm">
       {bundleUrl ? <a href={bundleUrl} download className="min-h-11 py-3 text-accent">{purpose === "maintenance" ? (zh ? "下载维护 Skill" : "Download maintenance Skill") : (zh ? "下载接续 Skill" : "Download acquisition Skill")}</a> : null}
       <button type="button" disabled={copyState === "copying"} className="min-h-11 text-secondary disabled:opacity-50" onClick={() => void copy()}>{copyState === "copying" ? (zh ? "正在复制…" : "Copying…") : (zh ? "复制使用说明" : "Copy usage instructions")}</button>
     </div>
-    {resolved.isError ? <button type="button" onClick={() => void resolved.refetch()} className="text-sm text-[var(--danger)]">{zh ? "Skill 读取失败，重试" : "Skill unavailable; retry"}</button> : null}
+    {!multipart && resolved.isError ? <button type="button" onClick={() => void resolved.refetch()} className="text-sm text-[var(--danger)]">{zh ? "Skill 读取失败，重试" : "Skill unavailable; retry"}</button> : null}
     {offline && !cached.isPending && !cached.data ? <p className="text-xs text-secondary">{zh ? "此 Skill 尚未缓存，联网后可下载；上下文包仍可下载。" : "This Skill is not cached. Download it when online; your Context Package is still available."}</p> : null}
     {copyState === "copied" ? <p role="status" className="text-xs text-secondary">{zh ? "使用说明已复制" : "Usage instructions copied"}</p> : null}
     {copyState === "failed" ? <div className="space-y-2"><p role="alert" className="text-xs text-[var(--danger)]">{zh ? "无法复制，请选中下方说明手动复制。" : "Could not copy. Select the instructions below and copy them manually."}</p><textarea ref={manualRef} readOnly aria-label={zh ? "交给 AI 的使用说明" : "Instructions for your AI"} value={request} onFocus={event => event.currentTarget.select()} rows={5} className="w-full resize-y rounded-md border border-ui bg-surface p-3 text-sm leading-6 text-primary" /></div> : null}

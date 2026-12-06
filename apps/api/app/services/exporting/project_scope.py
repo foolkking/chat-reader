@@ -5,7 +5,7 @@ import uuid
 
 from sqlalchemy import func, select
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.conversation import Conversation
 from app.models.project import Project
 from app.models.project_conversation import ProjectConversation

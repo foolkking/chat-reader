@@ -1,7 +1,9 @@
 import hashlib
 from functools import lru_cache
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.orm import Session
+from app.core.database import get_db
 from pydantic import BaseModel
 
 from app.core.config import get_settings
@@ -26,6 +28,7 @@ class AttachmentCapabilities(BaseModel):
     basic_preview_enabled: bool
     complex_preview_enabled: bool
     max_file_size_bytes: int
+    max_pending_uploads: int
     viewer: bool
     range: bool
     imageDerivatives: bool
@@ -77,9 +80,13 @@ def read_app_info(response: Response) -> dict:
 
 
 @router.get("/api/capabilities", response_model=CapabilitiesResponse)
-def capabilities() -> CapabilitiesResponse:
+def capabilities(request: Request, response: Response, db: Session = Depends(get_db)) -> CapabilitiesResponse:
     settings = get_settings()
     scanner_provider = configured_scanner_name()
+    from app.services.feature_policies import scoped_policy
+    from app.services.ownership import ownership_scope_from_request
+    quotas = scoped_policy(db, ownership_scope_from_request(request).owner_user_id, initialize=False)
+    response.headers["Cache-Control"] = "private, no-store"
     return CapabilitiesResponse(
         attachments=AttachmentCapabilities(
             upload_enabled=settings.attachment_upload_enabled,
@@ -93,7 +100,8 @@ def capabilities() -> CapabilitiesResponse:
             complex_preview_enabled=bool(
                 settings.complex_attachment_preview_enabled and settings.attachment_preview_origin
             ),
-            max_file_size_bytes=settings.max_attachment_file_size_mb * 1024 * 1024,
+            max_file_size_bytes=quotas["attachment_size_mb"] * 1024 * 1024,
+            max_pending_uploads=quotas["attachment_queue_count"],
             viewer=True,
             range=True,
             imageDerivatives=True,

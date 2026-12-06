@@ -2,6 +2,7 @@ import re
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
@@ -23,10 +24,74 @@ def delete_headings_for_conversation(db: Session, conversation_id: uuid.UUID) ->
     db.flush()
 
 
-def rebuild_headings_for_conversation(db: Session, conversation_id: uuid.UUID) -> TocBuildResult:
+def rebuild_headings_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> TocBuildResult:
+    if message_ids is not None:
+        return _update_message_headings(db, conversation_id, message_ids)
     from app.services.adaptive_import.disk_counter import heading_counts
     with heading_counts() as counts:
         return _rebuild_headings(db, conversation_id, counts)
+
+
+def _update_message_headings(db, conversation_id, message_ids):
+    """Read blocks only for dirty messages; retain every other heading identity.
+
+    Global ordinals/duplicate slugs are a lightweight projection of headings,
+    not a reason to parse every answer again. Temporary negative ordinals let
+    both PostgreSQL and SQLite enforce the existing unique constraint while
+    insertions/deletions shift a suffix. All writes share the caller transaction.
+    """
+    db.query(Heading).filter(Heading.conversation_id == conversation_id,
+                            Heading.message_id.in_(message_ids)).delete(synchronize_session=False)
+    db.flush()
+    rows = []
+    for h in db.query(Heading).filter_by(conversation_id=conversation_id):
+        rows.append({"id": h.id, "message_id": h.message_id, "message_version_id": h.message_version_id,
+                     "render_block_id": h.render_block_id, "block_index": h.block_index,
+                     "heading_index": h.heading_index, "text": h.text, "level": h.level,
+                     "slug": h.slug, "order_key": h.order_key, "old": True})
+    for row in _heading_source_rows(db, conversation_id).filter(Message.id.in_(message_ids)):
+        title = _heading_text(row.data, row.plain_text)
+        if title:
+            rows.append({"id": uuid.uuid4(), "message_id": row.message_id,
+                         "message_version_id": row.message_version_id, "render_block_id": row.render_block_id,
+                         "block_index": row.block_index, "text": title, "level": _heading_level(row.data),
+                         "order_key": row.order_key, "old": False})
+    orders = dict(db.query(Message.id, Message.order_key).filter(
+        Message.conversation_id == conversation_id, Message.is_deleted.is_(False)))
+    rows.sort(key=lambda h: (orders.get(h["message_id"], h["order_key"]), h["block_index"]))
+    fallback_ordinals = {}
+    if any(not _slugify(h["text"]) for h in rows):
+        # Legacy fallback slugs counted empty heading blocks too. Preserve
+        # those existing anchors using a scalar-only ordinal projection.
+        source = (db.query(Message.id, RenderBlock.block_index)
+            .join(RenderBlock, RenderBlock.message_version_id == Message.current_version_id)
+            .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+                    RenderBlock.block_type == "heading")
+            .order_by(Message.order_key, RenderBlock.block_index))
+        fallback_ordinals = {(mid, block): ordinal for ordinal, (mid, block) in enumerate(source)}
+    counts = {}
+    updates, inserts = [], []
+    for index, h in enumerate(rows):
+        values = {"heading_index": index, "slug": _unique_slug(h["text"], fallback_ordinals.get((h["message_id"], h["block_index"]), index), counts),
+                  "order_key": orders.get(h["message_id"], h["order_key"])}
+        if h["old"]:
+            if any(h[k] != v for k, v in values.items()):
+                updates.append({"id": h["id"], **values})
+        else:
+            inserts.append({k: v for k, v in {**h, **values, "conversation_id": conversation_id,
+                                             "metadata_": {}}.items() if k != "old"})
+    if updates:
+        db.execute(update(Heading), [{"id": r["id"], "heading_index": -1-r["heading_index"]}
+                                     for r in updates], execution_options={"synchronize_session": False})
+        db.execute(update(Heading), updates, execution_options={"synchronize_session": False})
+    for start in range(0, len(inserts), 500):
+        insert_rows(db, Heading, inserts[start:start+500])
+    db.flush()
+    # ORM instances may already be held by a navigation/repair caller.
+    for obj in list(db.identity_map.values()):
+        if isinstance(obj, Heading):
+            db.expire(obj)
+    return TocBuildResult(1, len(rows))
 
 
 def _rebuild_headings(db: Session, conversation_id: uuid.UUID, slug_counts) -> TocBuildResult:

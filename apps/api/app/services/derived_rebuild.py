@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,6 +29,8 @@ class DerivedRebuildResult:
     conversation_id: uuid.UUID
     rebuilt_versions: int
     rebuilt_blocks: int
+    indexed_messages: int = 0
+    stage_ms: dict = field(default_factory=dict)
 
 
 def _lock_rebuild_target(db: Session, conversation_id: uuid.UUID) -> None:
@@ -47,10 +50,13 @@ def rebuild_conversation_derived_data(
     *,
     progress_callback=None,
     rebuild_versions: bool = True,
+    message_ids: list[uuid.UUID] | None = None,
     commit_batches: bool = False,
 ) -> DerivedRebuildResult:
     _lock_rebuild_target(db, conversation_id)
 
+    stage_ms = {}
+    started = time.perf_counter()
     version_ids = [
         row[0]
         for row in (
@@ -60,9 +66,7 @@ def rebuild_conversation_derived_data(
             .order_by(Message.order_key, MessageVersion.version_number)
             .all()
         )
-    ]
-    if not rebuild_versions:
-        version_ids = []
+    ] if rebuild_versions else []
     total = len(version_ids)
     rebuilt_versions = 0
     rebuilt_blocks = 0
@@ -121,7 +125,10 @@ def rebuild_conversation_derived_data(
     # Derived indexes and render blocks are rebuilt asynchronously after the
     # user mutation has committed. They must not create a second conversation
     # revision, otherwise the mutation response becomes stale immediately.
+    stage_ms["versions"] = round((time.perf_counter() - started) * 1000, 3)
+    started = time.perf_counter()
     refresh_conversation_stats(db, conversation_id, bump_revision=False)
+    stage_ms["statistics"] = round((time.perf_counter() - started) * 1000, 3)
     if commit_batches:
         # Separate the statistics write from the index rebuild as well.  This
         # gives a pending conversation delete a transaction boundary before
@@ -131,7 +138,16 @@ def rebuild_conversation_derived_data(
         progress_callback("rebuilding_indexes", 90, rebuilt_versions, total)
     if commit_batches:
         _lock_rebuild_target(db, conversation_id)
-    rebuild_search_and_toc_for_conversation(db, conversation_id)
+    started = time.perf_counter()
+    if message_ids is None:
+        rebuild_search_and_toc_for_conversation(db, conversation_id)
+    else:
+        rebuild_search_and_toc_for_conversation(db, conversation_id, message_ids=message_ids)
+    stage_ms["indexes"] = round((time.perf_counter() - started) * 1000, 3)
+    indexed_messages = len(message_ids) if message_ids is not None else db.query(Message.id).filter(
+        Message.conversation_id == conversation_id, Message.is_deleted.is_(False)).count()
+    if progress_callback:
+        progress_callback("rebuilding_indexes", 98, indexed_messages, indexed_messages)
     db.add(
         ConversationEvent(
             id=uuid.uuid4(),
@@ -145,12 +161,15 @@ def rebuild_conversation_derived_data(
                 "rebuilt_versions": rebuilt_versions,
                 "rebuilt_blocks": rebuilt_blocks,
                 "rebuild_versions": rebuild_versions,
+                "indexed_messages": indexed_messages,
+                "scope": "messages" if message_ids is not None else "conversation",
+                "stage_ms": stage_ms,
             },
             created_by="system",
         )
     )
     db.flush()
-    return DerivedRebuildResult(conversation_id, rebuilt_versions, rebuilt_blocks)
+    return DerivedRebuildResult(conversation_id, rebuilt_versions, rebuilt_blocks, indexed_messages, stage_ms)
 
 
 def _block_payload(index, block) -> dict:

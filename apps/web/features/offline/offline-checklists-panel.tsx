@@ -1,4 +1,5 @@
 "use client";
+import { useAccountQuotas } from "../../lib/use-account-quotas";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Download, Pencil, Plus, Save, Trash2, X } from "lucide-react";
@@ -22,6 +23,7 @@ export function OfflineChecklistsPanel({
   onRun: (value: OfflineChecklistValue) => Promise<void>;
 }) {
   const { resolvedLocale } = usePreferences();
+  const quota = useAccountQuotas(online);
   const zh = resolvedLocale === "zh-CN";
   const queryClient = useQueryClient();
   const checklists = useQuery({
@@ -71,7 +73,7 @@ export function OfflineChecklistsPanel({
   }
 
   function addTarget() {
-    if (!targetId || selectedKeys.has(`${scope}:${targetId}`) || targets.length >= 50) return;
+    if (!targetId || selectedKeys.has(`${scope}:${targetId}`) || targets.length >= quota("maximum_offline_checklist_targets")) return;
     setTargets((current) => [...current, { scope, id: targetId }]);
     setTargetId("");
   }
@@ -108,7 +110,7 @@ export function OfflineChecklistsPanel({
           <h2 id="offline-checklists-heading" className="text-sm font-semibold text-primary">{zh ? "离线常备清单" : "Offline checklists"}</h2>
           <p className="mt-0.5 text-xs text-secondary">{zh ? "保存范围与附件策略；更新时冻结当前 ID，逐项加入下载队列。" : "Saves scopes and asset policy; updating freezes the current IDs and queues them one by one."}</p>
         </div>
-        <button type="button" disabled={recovery.blocked || !checklists.isSuccess || checklists.data.length >= 20 || !catalog} onClick={() => { setOpen((value) => !value); setError(""); }} className="btn-secondary inline-flex min-h-9 items-center gap-1.5 px-2.5 text-xs disabled:opacity-50">
+        <button type="button" disabled={recovery.blocked || !checklists.isSuccess || checklists.data.length >= quota("maximum_offline_checklist_count") || !catalog} onClick={() => { setOpen((value) => !value); setError(""); }} className="btn-secondary inline-flex min-h-9 items-center gap-1.5 px-2.5 text-xs disabled:opacity-50">
           <Plus className="h-3.5 w-3.5" />{zh ? "新建清单" : "New checklist"}
         </button>
       </div>
@@ -117,7 +119,7 @@ export function OfflineChecklistsPanel({
         <div className="flex flex-wrap gap-2">
           <label className="min-w-36 flex-1 text-xs text-secondary">{zh ? "范围类型" : "Scope"}<select disabled={recovery.blocked} className="mt-1 min-h-10 w-full rounded-md border border-ui bg-page px-2.5 text-sm text-primary" value={scope} onChange={(event) => { setScope(event.target.value as typeof scope); setTargetId(""); }}><option value="conversation">{zh ? "对话" : "Conversation"}</option><option value="project">{zh ? "项目" : "Project"}</option></select></label>
           <label className="min-w-48 flex-[2] text-xs text-secondary">{zh ? "添加范围" : "Add target"}<select disabled={recovery.blocked} className="mt-1 min-h-10 w-full rounded-md border border-ui bg-page px-2.5 text-sm text-primary" value={targetId} onChange={(event) => setTargetId(event.target.value)}><option value="">{zh ? "选择…" : "Choose…"}</option>{available.map((item) => <option key={item.id} value={item.id} disabled={selectedKeys.has(`${scope}:${item.id}`)}>{item.label}</option>)}</select></label>
-          <button type="button" className="btn-secondary mt-5 inline-flex min-h-10 items-center gap-1 px-2.5 text-xs" disabled={recovery.blocked || !targetId || targets.length >= 50} onClick={addTarget}><Plus className="h-3.5 w-3.5" />{zh ? "加入" : "Add"}</button>
+          <button type="button" className="btn-secondary mt-5 inline-flex min-h-10 items-center gap-1 px-2.5 text-xs" disabled={recovery.blocked || !targetId || targets.length >= quota("maximum_offline_checklist_targets")} onClick={addTarget}><Plus className="h-3.5 w-3.5" />{zh ? "加入" : "Add"}</button>
         </div>
         {targets.length ? <ul className="flex flex-wrap gap-1.5">{targets.map((target) => <li key={`${target.scope}:${target.id}`} className="inline-flex max-w-full items-center gap-1 rounded-full bg-subtle px-2 py-1 text-xs text-primary"><span className="max-w-52 truncate">{labelForTarget(target, catalog, zh)}</span><button type="button" disabled={recovery.blocked} className="inline-flex h-5 w-5 items-center justify-center rounded-full text-secondary hover:text-primary" onClick={() => setTargets((current) => current.filter((item) => item.scope !== target.scope || item.id !== target.id))} aria-label={zh ? "移除范围" : "Remove target"}><X className="h-3 w-3" /></button></li>)}</ul> : <p className="text-xs text-secondary">{zh ? "至少加入一个项目或对话。" : "Add at least one project or conversation."}</p>}
         <label className="block text-xs text-secondary">{zh ? "附件策略" : "Attachments"}<select disabled={recovery.blocked} className="mt-1 min-h-10 w-full rounded-md border border-ui bg-page px-2.5 text-sm text-primary" value={includeAssets} onChange={(event) => setIncludeAssets(event.target.value as OfflineChecklistValue["include_assets"])}><option value="none">{zh ? "仅附件信息" : "Metadata only"}</option><option value="small">{zh ? "小附件（≤10 MiB）" : "Small files (≤10 MiB)"}</option><option value="all">{zh ? "全部附件" : "All attachments"}</option></select></label>

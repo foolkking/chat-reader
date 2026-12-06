@@ -83,9 +83,9 @@ def _validate_row(name, model, payload):
         from app.schemas.annotation import NotebookPut
         NotebookPut.model_validate({"title": payload.get("title"), "blocks": payload["blocks"]})
     if name == "skills":
-        from app.services.skills import MAX_SKILL_BYTES
+        from app.services.processing_quotas import processing_quota
         body = payload["content"].encode("utf-8")
-        if (len(body) > MAX_SKILL_BYTES or not body.strip() or len(body) != payload["byte_size"]
+        if (len(body) > processing_quota("skill_text_kib") * 1024 or not body.strip() or len(body) != payload["byte_size"]
                 or hashlib.sha256(body).hexdigest() != payload["content_digest"]
                 or payload["category"] not in {"EXPORT_CONTEXT", "CONVERSATION_RESCUE", "CONTEXT_MAINTENANCE"}
                 or payload["locale"] not in {"zh-CN", "en"} or payload["status"] not in {"ACTIVE", "DISABLED"}):

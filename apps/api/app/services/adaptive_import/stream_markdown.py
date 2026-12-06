@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
-from app.services.adaptive_import.bounded_io import MESSAGE_BYTES, checkpoint, text_lines, unit_too_large
+from app.services.adaptive_import.bounded_io import MESSAGE_BYTES, message_limit_bytes, checkpoint, text_lines, unit_too_large
 from app.services.adaptive_import.contracts import AdaptiveImportError, AnalysisResult
 from app.services.import_pipeline.canonical_draft import CanonicalDraftMessage, CanonicalDraftVersion
 from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
@@ -24,7 +24,7 @@ def analyze_path(document):
     from app.services.adaptive_import.contracts import SourceDocument
     path = document.path
     # Existing native/transcript detectors remain authoritative for bounded inputs.
-    if path.stat().st_size <= MESSAGE_BYTES:
+    if path.stat().st_size <= min(MESSAGE_BYTES, message_limit_bytes()):
         return analyze_documents([SourceDocument(document.artifact_id, document.filename,
                                                  document.extension, path.read_bytes())])
     buckets = {}
@@ -141,7 +141,7 @@ def sections(path: Path, boundary: dict, labels: set[str]):
             body, size = [], 0
         else:
             size += len(line.encode("utf-8")) + 1
-            if size > MESSAGE_BYTES:
+            if size > message_limit_bytes():
                 raise unit_too_large()
             body.append(line)
         if number % 256 == 0:
@@ -182,7 +182,7 @@ def _normalize_path(document, spec, profile_name, *, builtin_key=None):
 
     def records():
         if single:
-            if path.stat().st_size > MESSAGE_BYTES:
+            if path.stat().st_size > message_limit_bytes():
                 raise unit_too_large()
             text = path.read_bytes().decode("utf-8-sig")
             metadata["title"] = _markdown_title(text)
@@ -204,7 +204,7 @@ def _normalize_path(document, spec, profile_name, *, builtin_key=None):
             text = body.strip()
             if count == 0 and preamble:
                 text = f"{preamble}\n\n{text}".strip()
-            if len(text.encode("utf-8")) > MESSAGE_BYTES:
+            if len(text.encode("utf-8")) > message_limit_bytes():
                 raise unit_too_large()
             message = _draft_message(role, text, count,
                 boundary["timestamp"] if message_spec.get("timestamp") == "BOUNDARY_METADATA_TIMESTAMP" else None,
@@ -220,7 +220,7 @@ def _normalize_path(document, spec, profile_name, *, builtin_key=None):
         if not count:
             raise AdaptiveImportError("MARKDOWN_BOUNDARY_MISSING", "Configured Markdown boundaries were not found.", layer="normalization")
 
-    spool = RecordSpool.write(path.parent, records(), prefix="messages")
+    spool = RecordSpool.write(path.parent, records(), prefix="messages", spill_text=True)
     draft = _draft_conversation(metadata["title"] or Path(document.filename).stem, [], profile_name, source_type="adaptive_markdown")
     return [replace(draft, messages=MappedSequence(spool, lambda raw: decode_message(raw["message"])),
                     stream_records=spool, message_count=len(spool), turn_count=metadata["user"],
@@ -246,7 +246,7 @@ def resource_chunks(path: Path):
             buffer, size = [], 0
             checkpoint()
         size += len(line.encode("utf-8"))
-        if size > MESSAGE_BYTES:
+        if size > message_limit_bytes():
             raise unit_too_large()
         buffer.append(line)
         prefix = re.match(r"^(?: {0,3}>[ \t]?)*", line)[0]

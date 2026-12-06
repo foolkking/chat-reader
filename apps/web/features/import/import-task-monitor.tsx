@@ -22,6 +22,7 @@ import { SettingsFocusedDialog } from "../../components/settings-focused-dialog"
 import { useImportDialog } from "../../components/import-dialog-provider";
 import { fullActivityTime } from "../../lib/activity-time";
 import { authenticationGeneration } from "../../lib/offline-access";
+import { invalidateReaderIndexes } from "../../lib/reader-search-cache";
 
 import { ImportBatchManager } from "./import-batch-manager";
 
@@ -261,7 +262,12 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
           }));
         }
         setCompletedTask(result);
-        void invalidateReaderQueries(queryClient);
+        if (result.job_type === "conversation_derived_rebuild") {
+          if (result.status === "committed" && typeof result.result.conversation_id === "string")
+            invalidateReaderIndexes(queryClient, result.result.conversation_id);
+        } else {
+          void invalidateReaderQueries(queryClient);
+        }
         window.setTimeout(
           () => setCompletedTask((value) => (value?.job_id === result.job_id ? null : value)),
           result.status === "cancelled" ? 6000 : 10000,

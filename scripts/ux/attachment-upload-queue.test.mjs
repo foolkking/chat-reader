@@ -36,12 +36,13 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 
 // Actual extracted queue callbacks; API/XHR, React setters and lifecycle are
 // explicit adapters, not a browser network/permission acceptance.
-function fixture() {
+function fixture(maxPendingUploads = 100) {
   const calls = { sessions: 0, uploaded: [], finalized: [], checked: [] }, api = {};
   let sequence = 0, generation = 1, finalize = async () => {}, upload, files = [], refreshError = false;
   let session = { id: "synthetic-session", status: "open", expires_at: "2098-01-01T00:00:00Z", items: [] };
   const bindings = {
     ApiRequestError: class extends Error { constructor(message, status){super(message);this.status=status;} },
+    capabilitiesQuery: { data: { attachments: { max_pending_uploads: maxPendingUploads } } },
     conversationId: "synthetic-a", zh: false, crypto: { randomUUID: () => `synthetic-entry-${++sequence}` },
     authenticationGeneration: () => generation,
     createAttachmentUploadSession: async () => { calls.sessions++; return { ...session, id: `synthetic-session-${calls.sessions}` }; },
@@ -77,6 +78,16 @@ test("a third-file failure retains the first receipts and retry uploads only tha
   assert.equal(f.calls.uploaded.at(-1).file, files[2]);
   assert.equal(f.api.snapshot().queue[2].id, entries[2].id);
   assert.equal(f.api.snapshot().queue[2].status, "committed");
+});
+
+test("configured and unlimited attachment queues both accept more than the former 100-file cap", async () => {
+  for (const maximum of [250, 0]) {
+    const f = fixture(maximum);
+    await f.api.uploadFiles(Array.from({ length: 101 }, (_, i) => file(`synthetic-${i}.txt`)));
+    assert.equal(f.calls.uploaded.length, 101);
+    assert.equal(f.api.snapshot().queue.length, 101);
+    assert.ok(f.api.snapshot().queue.every(entry => entry.status === "committed"));
+  }
 });
 
 test("cancel preserves earlier completed files and leaves the active upload unconfirmed", async () => {

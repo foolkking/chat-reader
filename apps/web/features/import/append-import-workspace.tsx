@@ -166,9 +166,10 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const tr=(a:string,b:string)=>zh?a:b, cache=useQueryClient(),edition=meta.edition!;
   const submitted=meta.submitted_selection?.edition===edition&&meta.submitted_selection.volume===volume?meta.submitted_selection:null;
   const supportsRanges=meta.selection_capabilities?.ranges===true;
-  const maxRanges=Math.min(meta.selection_capabilities?.max_ranges??APPEND_RANGE_LIMIT,APPEND_RANGE_LIMIT);
+  const maxRanges=meta.selection_capabilities?.max_ranges??APPEND_RANGE_LIMIT;
+  const maxIndexes=meta.selection_capabilities?.legacy_max_indexes??LEGACY_APPEND_LIMIT;
   const [page,go]=useState(0),[picked,setPicked]=useState<AppendRange[]>(()=>submitted?appendSelectionRanges(submitted)
-    :(dialog||meta.excerpt)&&count>0&&(supportsRanges||count<=LEGACY_APPEND_LIMIT)?[[0,count]]:[]);
+    :(dialog||meta.excerpt)&&count>0&&(supportsRanges||count<=maxIndexes)?[[0,count]]:[]);
   const pickedCount=appendSelectedCount(picked);
   const [chosen,setChosen]=useState<{id:string;title:string|null}|null>(()=>!meta.target&&submitted?{id:submitted.target,title:null}:null), [q,search]=useState(""),[destPage,setDestPage]=useState(0);
   const [manualReview,setReview]=useState<AppendReview|null>(null),[dismissed,dismiss]=useState<string|null>(null),[note,setNote]=useState(""),[running,setRunning]=useState(false),[uncertain,setUncertain]=useState(false);
@@ -201,8 +202,8 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const selected=(values:AppendRange[])=>{
     if(locked)return;
     const next=mergeAppendRanges(values);
-    if(!supportsRanges&&appendSelectedCount(next)>LEGACY_APPEND_LIMIT){
-      setNote(tr("此 Reader 仅支持单次选择 250 条；请升级后再选择更多。当前勾选未变。","This Reader supports up to 250 messages per selection. Upgrade to select more. Your selection is unchanged."));return;
+    if(!supportsRanges&&appendSelectedCount(next)>maxIndexes){
+      setNote(tr(`此 Reader 当前允许单次选择 ${maxIndexes} 条；当前勾选未变。`,`This Reader currently allows ${maxIndexes} messages per selection. Your selection is unchanged.`));return;
     }
     if(next.length>maxRanges){
       setNote(tr(`选择过于零散，最多支持 ${maxRanges} 个连续区间。请合并相邻选择；当前勾选未变。`,
@@ -221,7 +222,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
         const now=await api.status(meta.id,ac.signal); if(!current())return;cache.setQueryData(taskKey,now);setUncertain(false);
         if(!busyState(now)&&!now.result){clearReview();setNote(tr("尚未确认成功，请重新核对末尾。","No confirmed result. Review the end again."));}
       }else{
-        const data:AppendInput={target,edition,volume,...appendSelectionPayload(picked,supportsRanges)};
+        const data:AppendInput={target,edition,volume,...appendSelectionPayload(picked,supportsRanges,{max_ranges:maxRanges,legacy_max_indexes:maxIndexes})};
         if(action==="review"){
           const r=await api.review(meta.id,data,ac.signal);
           if(!current())return;
@@ -267,9 +268,9 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
       </>}</section>}
     <section ref={selectionBox} tabIndex={-1} aria-label={tr("来源消息选择","Source message selection")} className="min-w-0 space-y-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]"><div className="min-w-0"><h2 className="[overflow-wrap:anywhere] font-semibold">{sourceTitle}</h2>
       <p role="status" aria-atomic="true" className="mt-1 text-sm text-secondary">{tr(`共 ${count} 条消息 · 已选 ${pickedCount} 条`,`${count} messages · ${pickedCount} selected`)}</p></div>
-      {!supportsRanges&&count>LEGACY_APPEND_LIMIT&&<p className="text-sm text-secondary">{tr("此 Reader 一次最多选择 250 条；升级后可选择更多，不会自动拆成多次追加。","This Reader supports up to 250 messages per selection. Upgrade to select more; no automatic batch appends.")}</p>}
+      {!supportsRanges&&count>maxIndexes&&<p className="text-sm text-secondary">{tr(`此 Reader 一次最多选择 ${maxIndexes} 条，不会自动拆成多次追加。`,`This Reader supports up to ${maxIndexes} messages per selection; no automatic batch appends.`)}</p>}
       <div role="group" aria-label={tr("消息选择操作","Message selection actions")} className="flex min-h-11 flex-wrap items-center justify-end gap-2">
-        {(supportsRanges||count<=LEGACY_APPEND_LIMIT)&&<button type="button" className={plain} disabled={locked||!count||pickedCount===count}
+        {(supportsRanges||count<=maxIndexes)&&<button type="button" className={plain} disabled={locked||!count||pickedCount===count}
           onClick={()=>selected([[0,count]])}>{tr(`全选 ${count} 条`,`Select all ${count}`)}</button>}
         <button type="button" className="inline-flex min-h-11 items-center rounded-lg border border-ui bg-surface px-3 text-sm font-medium text-accent hover:bg-subtle focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-50"
           disabled={locked||!choices.data?.items.length} onClick={()=>selected([...picked,...(choices.data?.items??[]).map((r):AppendRange=>[r.index,r.index+1])])}>{tr("全选本页","Select this page")}</button>

@@ -9,7 +9,7 @@ from datetime import datetime
 
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.import_pipeline.canonical_draft import CanonicalDraftMessage, content_hash, preview_text
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings, processing_quota
 
 PROFILE = "reader-chat-v1"
 INDEX = "reader/source.jsonl"
@@ -38,7 +38,7 @@ def _json(data):
 
 def package_header(z):
     info = z.getinfo("manifest.json")
-    require(info.file_size <= min(4 * 1024 * 1024, get_settings().bundle_max_object_bytes))
+    require(info.file_size <= min(processing_quota("archive_catalog_mb") * 1024**2, get_settings().bundle_max_object_bytes))
     m = _json(z.read(info))
     require(set(m) == {"version","source_id","title","lineage","messages","assets","partial"})
     require(m["version"] == PROFILE and isinstance(m["source_id"], str) and ID.fullmatch(m["source_id"]))

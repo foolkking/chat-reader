@@ -198,6 +198,8 @@ def queue_conversation_export(
     context_scope: str = "full_conversation",
     context_attachment_policy: str = "include",
     continuation_policy: str = "auto",
+    context_split: bool = False,
+    context_excluded_attachment_ids: list[str] | None = None,
     start_message_id: uuid.UUID | None = None,
     plain_options: dict | None = None,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
@@ -233,6 +235,8 @@ def queue_conversation_export(
         "context_scope": context_scope,
         "context_attachment_policy": context_attachment_policy,
         "continuation_policy": continuation_policy,
+        "context_split": context_split,
+        "context_excluded_attachment_ids": sorted(context_excluded_attachment_ids or []),
         "start_message_id": str(start_message_id) if start_message_id else None,
         **({"plain_options": plain_options} if plain_options is not None else {}),
     }
@@ -243,7 +247,7 @@ def queue_conversation_export(
             defaults = {"export_format": "cr_v2", "include_metadata": True, "include_source_refs": True,
                         "include_description": False, "include_annotations": False, "include_notebook": False,
                         "context_scope": "full_conversation", "context_attachment_policy": "include",
-                        "continuation_policy": "auto"}
+                        "continuation_policy": "auto", "context_split": False, "context_excluded_attachment_ids": []}
             if any(existing.payload.get(key, defaults.get(key)) != value for key, value in intent.items()):
                 raise MessageEditError("This request key was already used for different export options.", 409)
             return existing
@@ -474,11 +478,30 @@ def queue_conversation_derived_rebuild(
     conversation_id: uuid.UUID,
     idempotency_key: str | None,
     rebuild_versions: bool = True,
+    message_ids: list[uuid.UUID] | None = None,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> BackgroundJob:
     conversation = get_owned(db, Conversation, conversation_id, ownership_scope)
     if conversation is None or conversation.deleted_at is not None:
         raise MessageEditError("Conversation not found.", 404)
+    # Serialize queue coalescing with another edit and with the worker claim.
+    # A task already running keeps its immutable scope; later changes join a
+    # follow-up, never the running task's old snapshot.
+    db.query(Conversation.id).filter(Conversation.id == conversation_id).with_for_update().one()
+    if message_ids is not None:
+        message_ids = sorted(set(message_ids), key=str)
+        if rebuild_versions or not message_ids:
+            raise ValueError("A partial index request must name changed messages and preserve versions.")
+        owned_ids = {row[0] for row in db.query(Message.id).filter(
+            Message.conversation_id == conversation_id, Message.id.in_(message_ids))}
+        if owned_ids != set(message_ids):
+            raise MessageEditError("Message not found in conversation.", 404)
+        if idempotency_key:
+            # Replacing the current version or reselecting a prior version can
+            # reuse its UUID. A committed task for an older revision is not a
+            # receipt for this new edit.
+            revision = db.query(Conversation.offline_revision).filter_by(id=conversation_id).scalar()
+            idempotency_key = f"{idempotency_key}:revision:{revision}"
     if idempotency_key:
         existing = (
             db.query(BackgroundJob)
@@ -502,9 +525,11 @@ def queue_conversation_derived_rebuild(
                 # current-version state. Only merge into work that has not
                 # started; later mutations share one queued follow-up job.
                 BackgroundJob.status == "queued",
+                BackgroundJob.payload["conversation_id"].as_string() == str(conversation_id),
                 ownership_scope.predicate(BackgroundJob),
             )
             .order_by(BackgroundJob.created_at.desc())
+            .with_for_update()
             .all()
         )
         existing = next(
@@ -517,6 +542,11 @@ def queue_conversation_derived_rebuild(
             None,
         )
         if existing is not None:
+            previous = (existing.payload or {}).get("message_ids")
+            ids = sorted(set(previous) | {str(mid) for mid in message_ids}) if previous is not None and message_ids is not None else None
+            existing.payload = {**existing.payload, "message_ids": ids}
+            existing.total_items = len(ids) if ids is not None else conversation.message_count
+            db.flush()
             return existing
     job = BackgroundJob(
         id=uuid.uuid4(),
@@ -525,11 +555,12 @@ def queue_conversation_derived_rebuild(
         phase="queued",
         progress=0,
         processed_items=0,
-        total_items=conversation.message_count,
+        total_items=len(message_ids) if message_ids is not None else conversation.message_count,
         payload={
             "conversation_id": str(conversation.id),
             "title": conversation.display_title,
             "rebuild_versions": rebuild_versions,
+            "message_ids": [str(mid) for mid in message_ids] if message_ids is not None else None,
         },
         result={},
         idempotency_key=idempotency_key,
@@ -910,7 +941,8 @@ def process_background_job(
             progress_db.commit()
 
     try:
-        with session_factory() as db:
+        from app.services.processing_quotas import job_processing_policy
+        with session_factory() as db, job_processing_policy(db, BackgroundJob, job_id):
             job = db.get(BackgroundJob, job_id)
             if job is None:
                 return
@@ -1114,6 +1146,8 @@ def process_background_job(
                         scope_kind=str(payload.get("context_scope") or "full_conversation"),
                         include_attachments=payload.get("context_attachment_policy", "include") == "include",
                         include_continuation=payload.get("continuation_policy", "auto") == "auto",
+                        split=bool(payload.get("context_split")),
+                        excluded_attachment_ids=payload.get("context_excluded_attachment_ids", []),
                         start_message_id=(
                             uuid.UUID(str(payload["start_message_id"]))
                             if payload.get("start_message_id")
@@ -1423,6 +1457,7 @@ def process_background_job(
                     conversation_id,
                     progress_callback=report,
                     rebuild_versions=bool(payload.get("rebuild_versions", True)),
+                    message_ids=[uuid.UUID(value) for value in payload["message_ids"]] if payload.get("message_ids") is not None else None,
                     commit_batches=True,
                 )
                 job_result = {
@@ -1430,8 +1465,11 @@ def process_background_job(
                     "conversation_ids": [str(conversation_id)],
                     "rebuilt_versions": result.rebuilt_versions,
                     "rebuilt_blocks": result.rebuilt_blocks,
+                    "indexed_messages": result.indexed_messages,
+                    "rebuild_scope": "messages" if payload.get("message_ids") is not None else "conversation",
+                    "stage_ms": result.stage_ms,
                 }
-                processed_items = result.rebuilt_versions
+                processed_items = result.indexed_messages
             elif job.job_type == "toc_refresh":
                 from app.services.toc.toc_refresh import refresh_toc_data
                 conversation_id = uuid.UUID(payload["conversation_id"])

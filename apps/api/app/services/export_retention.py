@@ -62,10 +62,16 @@ def finalize_export_lifetime(db, job, result: dict, *, now=None) -> None:
         raise RuntimeError("Export publication is missing its final artifact")
     policy = get_feature_policy(db)
     timestamp = now or now_utc()
-    artifact.retention_seconds = policy.export_retention_minutes * 60
-    artifact.expires_at = timestamp + timedelta(seconds=artifact.retention_seconds)
-    artifact.release_on_close = policy.export_release_on_close
-    artifact.policy_updated_at = policy.updated_at
+    artifacts = db.query(ExportArtifact).filter_by(job_id=job.id).order_by(ExportArtifact.part_index).all()
+    for item in artifacts:
+        item.retention_seconds = policy.export_retention_minutes * 60
+        item.expires_at = timestamp + timedelta(seconds=item.retention_seconds)
+        item.release_on_close = policy.export_release_on_close
+        item.policy_updated_at = policy.updated_at
+    if len(artifacts) > 1:
+        result["parts"] = [{"artifact_id": str(item.id), "filename": item.filename,
+            "byte_size": item.byte_size, "sha256": item.sha256, "part_index": item.part_index}
+            for item in artifacts]
     result.update({"expires_at": artifact.expires_at.isoformat(), "artifact_status": "available",
                    "retention_seconds": artifact.retention_seconds, "release_on_close": artifact.release_on_close})
 
@@ -83,6 +89,7 @@ def regenerate_export(db, artifact, ownership_scope, key):
         options = {name: payload[name] for name in (
             "include_description", "include_annotations", "include_notebook", "include_metadata", "include_source_refs",
             "export_format", "context_scope", "context_attachment_policy", "continuation_policy", "plain_options",
+            "context_split", "context_excluded_attachment_ids",
         ) if name in payload}
         job = queue_conversation_export(db, conversation_id=uuid.UUID(payload["conversation_id"]),
             idempotency_key=request_key, ownership_scope=ownership_scope,
@@ -146,12 +153,20 @@ def artifact_status(artifact, *, now=None) -> dict:
                 status = "unavailable"
         except (OSError, ValueError):
             status = "unavailable"
-    return {"artifact_id": str(artifact.id), "status": status,
+    result = {"artifact_id": str(artifact.id), "status": status,
             "expires_at": utc(artifact.expires_at).isoformat(), "server_now": timestamp.isoformat(),
             "retention_seconds": artifact.retention_seconds, "release_on_close": artifact.release_on_close,
             "download_url": f"/api/exports/{artifact.id}/download" if status == "available" else None,
             "next_action": None if status == "available" else "regenerate",
             "failure_code": artifact.failure_code}
+    from sqlalchemy.orm import object_session
+    db = object_session(artifact)
+    if db is not None and artifact.part_index == 1:
+        parts = db.query(ExportArtifact).filter_by(job_id=artifact.job_id).order_by(ExportArtifact.part_index).all()
+        if len(parts) > 1:
+            result["parts"] = [{"artifact_id": str(item.id), "filename": item.filename,
+                "byte_size": item.byte_size, "sha256": item.sha256, "part_index": item.part_index} for item in parts]
+    return result
 
 
 def acquire_viewer(db, artifact, lease_id, *, now=None):

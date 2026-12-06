@@ -135,6 +135,9 @@ def download_offline_package(
     path = Path(package.storage_uri).resolve()
     if not path.is_relative_to(root) or not validate_final_artifact(path, expected_size=package.byte_size):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package file is missing.")
+    from app.services.feature_policies import scoped_policy
+    limits = scoped_policy(db, ownership_scope.owner_user_id, initialize=False)
+    budget = ",".join(str(limits[key]) for key in ("offline_compressed_mb", "offline_entry_mb", "offline_expanded_mb"))
     lease_id = acquire_offline_download(db, str(path))
     package.download_count += 1
     db.commit()
@@ -142,7 +145,7 @@ def download_offline_package(
         path,
         media_type="application/zip",
         filename=package.filename,
-        headers={"Cache-Control": "private, no-store"},
+        headers={"Cache-Control": "private, no-store", "X-Reader-Offline-Budget-MiB": budget},
         session_factory=sessionmaker(bind=db.get_bind(), autoflush=False),
         storage_uri=str(path),
         lease_id=lease_id,

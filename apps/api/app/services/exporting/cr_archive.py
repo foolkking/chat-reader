@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.sql import Select
 
-from app.core.config import get_settings
+from app.services.processing_quotas import get_settings
 from app.models.conversation import Conversation
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
