@@ -1,5 +1,21 @@
 # Data archive contract
 
+## Conversation integrity and reading position — local candidate, 2026-12-08
+
+Single-conversation archives write `chat-reader-archive` **v3** and still read
+v1/v2/v3; the API option `cr_v2` retains its historical name. Before preview
+fingerprinting or restore writes, the reader verifies the complete manifest
+member set, byte sizes and streamed SHA-256 digests, rejecting duplicate names.
+Checksums detect corruption, not authenticity. Existing resource limits,
+attachment scanning and transactional publication are unchanged.
+
+Export reading positions are scoped to the requesting subject. Restore assigns
+the importing owner and remaps message/version/block locator UUIDs into the new
+conversation while retaining offsets and literal reading labels. Optional
+description, annotations and notebook exports remain opt-in; description was
+not lost by the existing exporter. The initial contrary inference is retained
+and corrected in the [audit and restore evidence](../evidence/table-archive-offline-2026-12-08/README.md).
+
 ## 项目对话导出（v0.1.7 已上线，非项目备份）
 
 - 在项目或跨项目的对话列表中，**导出所选 N 条**使用明确勾选的稳定 ID，按选定顺序写包。排序、分页、加载更多不会缩小或扩大旧选择。项目内区分两种变化：仅移出本项目且仍可访问时，可明确保留原清单或仅导出仍在项目的部分；已删除或不再可访问时，不提供原清单，不返回该条标题，保留仍可用的勾选供再次确认。若全部不可用则不建任务。通用跨项目入口始终重新检查每个来源的所属权。

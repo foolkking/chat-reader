@@ -148,7 +148,7 @@ def create_cr_archive(
     checksums: dict[str, dict[str, Any]] = {}
 
     with _staged_archive(temporary) as archive:
-        conversation_payload = _conversation_payload(db, conversation)
+        conversation_payload = _conversation_payload(db, conversation, subject_key=subject_key)
         if include_description:
             conversation_payload["description_markdown"] = conversation.description_markdown
         checksums["conversation.json"] = _write_json(archive, "conversation.json", conversation_payload)
@@ -804,10 +804,13 @@ def _import_events(db: Session, archive: zipfile.ZipFile, target_id: uuid.UUID) 
         insert_rows(db, ConversationEvent, rows)
 
 
-def _conversation_payload(db: Session, conversation: Conversation) -> dict[str, Any]:
+def _conversation_payload(db: Session, conversation: Conversation, *, subject_key: str = "local:default") -> dict[str, Any]:
     relation = db.query(ProjectConversation).filter(ProjectConversation.conversation_id == conversation.id).one_or_none()
     project = db.get(Project, relation.project_id) if relation else None
-    reading = db.query(ReadingPosition).filter(ReadingPosition.conversation_id == conversation.id).one_or_none()
+    reading = db.query(ReadingPosition).filter(
+        ReadingPosition.conversation_id == conversation.id,
+        ReadingPosition.subject_key == subject_key,
+    ).one_or_none()
     return {
         "id": str(conversation.id),
         "title": conversation.title,
@@ -1129,11 +1132,30 @@ def _restore_reading_position(db: Session, conversation: Conversation, payload: 
     db.add(
         ReadingPosition(
             id=uuid.uuid4(), conversation_id=conversation.id,
+            subject_key=str(conversation.owner_user_id) if conversation.owner_user_id else "local:default",
             message_id=_mapped_id(conversation.id, "message", uuid.UUID(source_message)) if source_message else None,
             block_index=reading.get("block_index"), scroll_offset=int(reading.get("scroll_offset") or 0),
-            anchor_data=reading.get("anchor_data") or {},
+            anchor_data=_restore_reading_anchor(conversation.id, reading.get("anchor_data") or {}),
         )
     )
+
+
+def _restore_reading_anchor(target_id: uuid.UUID, anchor: dict[str, Any]) -> dict[str, Any]:
+    # Only remap the typed locator fields, never UUID-like literal labels or
+    # offsets. v1 anchors without these fields remain unchanged.
+    result = dict(anchor)
+    for field, kind in {
+        "message_id": "message", "current_version_id": "version",
+        "version_id": "version", "block_id": "block",
+    }.items():
+        if result.get(field):
+            try:
+                result[field] = str(_mapped_id(target_id, kind, uuid.UUID(str(result[field]))))
+            except (ValueError, TypeError, AttributeError):
+                # An obsolete locator cannot target another conversation;
+                # the existing message + block index fallback remains valid.
+                result[field] = None
+    return result
 
 
 def _artifact_path(artifact: SourceArtifact) -> Path:
@@ -1159,6 +1181,9 @@ def _open_validated_zip(path: Path) -> zipfile.ZipFile:
     if sum(info.file_size for info in infos) > settings.bundle_max_expanded_bytes:
         archive.close()
         raise CrArchiveError("Archive exceeds the expanded size limit.")
+    if len({info.filename for info in infos}) != len(infos):
+        archive.close()
+        raise CrArchiveError("Archive contains duplicate entries.")
     for info in infos:
         posix = PurePosixPath(info.filename)
         if posix.is_absolute() or ".." in posix.parts or info.is_dir():
@@ -1179,27 +1204,31 @@ def _validate_manifest(archive: zipfile.ZipFile, manifest: dict[str, Any]) -> No
     required = {"manifest.json", "conversation.json", *JSONL_ENTRIES}
     if manifest.get("version") == ARCHIVE_VERSION:
         required.update(ATTACHMENT_JSONL_ENTRIES)
-    if not required.issubset(set(archive.namelist())):
+    names = set(archive.namelist())
+    if not required.issubset(names):
         raise CrArchiveError("Archive is missing required entries.")
     entries = manifest.get("entries") if isinstance(manifest.get("entries"), dict) else {}
-    for name in ("conversation.json", *JSONL_ENTRIES, "annotations.jsonl", "notebook.json"):
-        if name not in archive.namelist():
-            continue
+    # All exported versions declare a checksum for every data member. Verify
+    # the complete set, including v3 objects and optional reader metadata,
+    # before duplicate decisions, database writes or asset promotion.
+    if set(entries) != names - {"manifest.json"}:
+        raise CrArchiveError("Archive manifest does not match its entries.")
+    for name in sorted(entries):
         entry = entries.get(name)
         if not isinstance(entry, dict):
             raise CrArchiveError(f"Archive manifest entry is invalid for {name}.")
         expected_bytes = entry.get("bytes")
         if not isinstance(expected_bytes, int) or archive.getinfo(name).file_size != expected_bytes:
             raise CrArchiveError(f"Archive size validation failed for {name}.")
-    if manifest.get("version") == ARCHIVE_VERSION:
-        for name, entry in entries.items():
-            if name in {"manifest.json", "conversation.json", *JSONL_ENTRIES, "annotations.jsonl", "notebook.json"}:
-                continue
-            if name not in archive.namelist() or not isinstance(entry, dict):
-                raise CrArchiveError(f"Archive manifest entry is missing for {name}.")
-            expected_bytes = entry.get("bytes")
-            if not isinstance(expected_bytes, int) or archive.getinfo(name).file_size != expected_bytes:
-                raise CrArchiveError(f"Archive size validation failed for {name}.")
+        digest = hashlib.sha256()
+        try:
+            with archive.open(name) as source:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
+            raise CrArchiveError("Archive integrity validation failed.") from exc
+        if digest.hexdigest() != entry.get("sha256"):
+            raise CrArchiveError(f"Archive checksum validation failed for {name}.")
 
 
 def _manifest_fingerprint(manifest: dict[str, Any]) -> str:

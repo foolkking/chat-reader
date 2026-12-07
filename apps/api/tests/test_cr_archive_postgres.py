@@ -57,7 +57,7 @@ def test_cr_body_cursor_and_bounded_search_copy_work_on_postgresql(isolated_sche
     os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
     reason="requires explicitly selected disposable PostgreSQL",
 )
-def test_cr_reference_roundtrip_uses_real_postgres_transactions(client, isolated_schema, monkeypatch):
+def test_cr_reference_roundtrip_uses_real_postgres_transactions(client, isolated_schema, monkeypatch, tmp_path):
     from app.core.database import get_db
     from app.main import app
     from app.models.user import User
@@ -85,6 +85,14 @@ def test_cr_reference_roundtrip_uses_real_postgres_transactions(client, isolated
     get_settings.cache_clear()
     try:
         roundtrip(client, "cr_restore", True)
+        from test_cr_archive_description import (
+            test_cr_archive_preserves_description_through_download_and_restore,
+            test_cr_reading_position_uses_owner_and_remaps_anchor_on_restore,
+        )
+        test_cr_archive_preserves_description_through_download_and_restore(client, tmp_path)
+        test_cr_reading_position_uses_owner_and_remaps_anchor_on_restore(client)
+        from test_offline_annotations_api import test_cr_v2_optional_private_entries_round_trip
+        test_cr_v2_optional_private_entries_round_trip(client)
     finally:
         app.dependency_overrides[get_db] = old
         get_settings.cache_clear()
