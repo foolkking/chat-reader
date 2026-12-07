@@ -1,6 +1,11 @@
 # Markdown 文档台账
 
-**2026-12-07 本地候选，未部署。** 管理员及账户共用 59 项扩展额度（另有普通单文件和合并额度）；单条编辑使用局部索引，安全的 Context 导出与索引可双槽，可选完整性分包。单一 head `20261207_0070`，需 API/worker/Web 与网关同版上线。[额度](system/ADMINISTRATIVE_QUOTAS.md) · [索引、执行和分包](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md) · [验证及失败](evidence/admin-quotas-2026-12-06/README.md)。
+**2026-12-07 发布收尾。** 同步项目状态、导航、部署手册、额度/索引/插件合同：
+Reader v0.1.35 / `c13e48be9f5c` / 0070 已上线，桌面插件 0.3.19 的 68 文件读回；
+新增[脱敏生产回执](evidence/admin-quotas-2026-12-06/production.json)，记录精确 CI、
+活动任务导致的提交前暂缓、迁移、网关、59 字段、真实隔离恢复及唯一 v0.1.33 回滚集。
+旧失败、跳过、容量阻塞及真实账号未验收保持原状态。只更新当前入口及必要运维差异，
+未重构文档目录；收尾文档提交不替代已发布应用 SHA。
 
 2026-12-06 12:30 发布收尾：[生产及桌面回执](evidence/tablet-input-2026-12-06/production.json)
 记录 Reader v0.1.33 / `ee3bbf6da806` 和插件 0.3.17 / `099491e7737b` 的精确 CI、

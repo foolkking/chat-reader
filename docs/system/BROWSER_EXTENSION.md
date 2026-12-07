@@ -1,5 +1,11 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
+**2026-12-07 当前交付：Reader v0.1.35 / 插件 0.3.19。** 插件
+`47f1ae05bdd3` / CI `47640858372/1` 成功；原桌面目录与实例 ZIP 的 68 文件独立读回，
+扩展 ID、权限及浏览器存储不变。E 盘保留可回滚的 0.3.18 ZIP。桌面文件更新不等于
+Chrome 已重新加载，真实多 ChatGPT 页面保存仍由用户验收。
+[双端交付及 SHA-256](../evidence/admin-quotas-2026-12-06/production.json)。下述旧版本为对应功能的历史交付记录。
+
 <a id="保留-reader-本地编辑的增量候选2026-12-06未发布"></a>
 <a id="preserve-local-append"></a>
 ## 保留 Reader 本地编辑的增量（2026-12-06，已交付）

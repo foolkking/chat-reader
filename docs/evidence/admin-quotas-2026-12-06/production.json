@@ -1,0 +1,814 @@
+{
+  "recorded_at": "2026-12-07T03:47:09.289890+00:00",
+  "reader": {
+    "release": {
+      "archive_bytes": 178991513,
+      "archive_sha256": "2a81b6b3b50c72195438baba28aced1d8856230ea141ffe85891efa700db6522",
+      "artifact_id": 16017196038,
+      "enrolled_ed25519_verified": true,
+      "exact_ci_and_public_bytes_match": true,
+      "expanded_bytes": 747582993,
+      "manifest_sha256": "d82e120b9980db408c9348ccc1d11680fc13b593b12fd75d21ce99c9a2244138",
+      "publish_run": 47715717795,
+      "release_asset_id": 843194180,
+      "release_id": 471664434,
+      "roles": {
+        "api": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+        "import-worker": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+        "migrate": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+        "web": "sha256:d95f5f6343425de96a712cc908f3269528484f5c36c12355e950616d7eb38345"
+      },
+      "run": 47715738249,
+      "schema": "20261207_0070",
+      "sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+      "tag": "v0.1.35"
+    },
+    "exact_ci": [
+      {
+        "jobs": [
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553387,
+            "name": "image-preparation",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553670,
+            "name": "settings-restore",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553682,
+            "name": "web-quality-shard-2 / gates",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553696,
+            "name": "api-quality-shard-3 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553720,
+            "name": "settings-quality-shard-3 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553724,
+            "name": "api-quality-shard-4 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553744,
+            "name": "settings-quality-shard-1 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553765,
+            "name": "api-quality-shard-2 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553802,
+            "name": "web-quality-shard-1 / gates",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553803,
+            "name": "reading-performance-comparison / compare",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553815,
+            "name": "settings-quality-shard-2 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553845,
+            "name": "settings-quality-shard-4 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553855,
+            "name": "api-quality-shard-1 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146276553870,
+            "name": "web-quality-shard-3 / gates",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146281823874,
+            "name": "settings-quality",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146285230241,
+            "name": "web-quality",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146290365032,
+            "name": "api-quality",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146290475447,
+            "name": "build-images",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146290701088,
+            "name": "inspect-release-artifact",
+            "status": "completed"
+          }
+        ],
+        "run": {
+          "conclusion": "success",
+          "created_at": "2026-12-06T22:35:41Z",
+          "event": "workflow_dispatch",
+          "head_branch": "codex/reader-upload-quotas-1206",
+          "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+          "id": 47711051941,
+          "path": ".github/workflows/build-release-images.yml",
+          "run_attempt": 1,
+          "status": "completed",
+          "updated_at": "2026-12-06T23:19:49Z"
+        }
+      },
+      {
+        "jobs": [
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435080,
+            "name": "settings-restore",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435251,
+            "name": "web-quality-shard-3 / gates",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435262,
+            "name": "api-quality-shard-3 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435330,
+            "name": "api-quality-shard-4 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435346,
+            "name": "image-preparation",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435353,
+            "name": "settings-quality-shard-1 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435369,
+            "name": "api-quality-shard-1 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435374,
+            "name": "web-quality-shard-2 / gates",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435423,
+            "name": "web-quality-shard-1 / gates",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435495,
+            "name": "reading-performance-comparison / compare",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435500,
+            "name": "api-quality-shard-2 / suite",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435520,
+            "name": "settings-quality-shard-4 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435537,
+            "name": "settings-quality-shard-2 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291435591,
+            "name": "settings-quality-shard-3 / matrix",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146296767237,
+            "name": "settings-quality",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146299579396,
+            "name": "web-quality",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146305517747,
+            "name": "api-quality",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146305600958,
+            "name": "build-images",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146305770543,
+            "name": "inspect-release-artifact",
+            "status": "completed"
+          }
+        ],
+        "run": {
+          "conclusion": "success",
+          "created_at": "2026-12-06T23:21:36Z",
+          "event": "workflow_dispatch",
+          "head_branch": "v0.1.35",
+          "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+          "id": 47715738249,
+          "path": ".github/workflows/build-release-images.yml",
+          "run_attempt": 1,
+          "status": "completed",
+          "updated_at": "2026-12-07T00:06:51Z"
+        }
+      },
+      {
+        "jobs": [
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146291365166,
+            "name": "qualify",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146306035569,
+            "name": "rehearse",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146306035609,
+            "name": "program-acceptance",
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+            "id": 146314414106,
+            "name": "publish",
+            "status": "completed"
+          }
+        ],
+        "run": {
+          "conclusion": "success",
+          "created_at": "2026-12-06T23:21:24Z",
+          "event": "push",
+          "head_branch": "v0.1.35",
+          "head_sha": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+          "id": 47715717795,
+          "path": ".github/workflows/publish-update.yml",
+          "run_attempt": 1,
+          "status": "completed",
+          "updated_at": "2026-12-07T00:32:10Z"
+        }
+      }
+    ],
+    "deployment": {
+      "action": "apply",
+      "check_end": "2026-12-07T10:52:44.076033+08:00",
+      "job": "f583d6ca8b784590974738465caa3cb3",
+      "observed_gate": false,
+      "outcome": "succeeded",
+      "phases": [
+        {
+          "at": "2026-12-07T10:45:15.511647+08:00",
+          "maintenance_gate": false,
+          "phase": "admission"
+        },
+        {
+          "at": "2026-12-07T10:45:35.551105+08:00",
+          "maintenance_gate": true,
+          "phase": "backup"
+        },
+        {
+          "at": "2026-12-07T10:52:24.043763+08:00",
+          "maintenance_gate": true,
+          "phase": "migration"
+        },
+        {
+          "at": "2026-12-07T10:52:28.051433+08:00",
+          "maintenance_gate": true,
+          "phase": "switching"
+        },
+        {
+          "at": "2026-12-07T10:52:36.067009+08:00",
+          "maintenance_gate": true,
+          "phase": "health"
+        },
+        {
+          "at": "2026-12-07T10:52:44.075724+08:00",
+          "maintenance_gate": false,
+          "phase": "succeeded"
+        }
+      ],
+      "published_revision": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+      "published_version": "v0.1.35",
+      "reason": "",
+      "timings_ms": {
+        "admission": 20357,
+        "backup": 406528,
+        "commit": 1635,
+        "draining": 2135,
+        "fencing": 379,
+        "health": 9134,
+        "migration": 4777,
+        "switching": 5932
+      },
+      "watch_start": "2026-12-07T10:45:15.510565+08:00"
+    },
+    "final_runtime": {
+      "available_bytes": 10629242880,
+      "backup_manifests": {
+        "chat-reader-20261207T024535Z": "ce4aabde6af7d0f40ee67beec41279938a3972b974c17cca4cdd5ae98d858a10"
+      },
+      "current_version": "v0.1.35",
+      "end": "2026-12-07T11:36:32.863490+08:00",
+      "fast_profile": false,
+      "gate": false,
+      "gateway_configuration_verified": true,
+      "health": {
+        "exact_origin_web_api_marker": {
+          "api": true,
+          "web": true
+        },
+        "http": {
+          "/__updates/status": 404,
+          "/api/admin/runtime-status": 401,
+          "/api/health": 200,
+          "/login": 200
+        },
+        "schema": "20261207_0070",
+        "worker_heartbeat": "fresh"
+      },
+      "host": "king",
+      "job_phase_before": "succeeded",
+      "mode": "after",
+      "production": {
+        "business_mount_fingerprints": {
+          "api": "a16f53bcdf7acafea1f0e3bcafa54f7a1f98156c11b6e5a531e253c6752d0dfb",
+          "import-worker": "a16f53bcdf7acafea1f0e3bcafa54f7a1f98156c11b6e5a531e253c6752d0dfb",
+          "postgres": "07bdc6ffb529ee1e7f89ea9cd2c451fa7218e694f50c3f01515654008c5bd9db",
+          "web": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "postgres_identity": "dd89d10af58a20f649739d86dd09c75c0363007cf70a2ab1ed2436feaa230a9c",
+        "protected_config_fingerprint": "9c877e789e2240dec9f10d22c3ccc82c92271f28103a69aaf62c11a9d44a3a9d",
+        "revisions": {
+          "api": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+          "import-worker": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+          "web": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d"
+        },
+        "role_images": {
+          "api": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "import-worker": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "postgres": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28",
+          "web": "sha256:d95f5f6343425de96a712cc908f3269528484f5c36c12355e950616d7eb38345"
+        },
+        "unrelated_containers": 5,
+        "unrelated_runtime_fingerprint": "2173708d502df0cf72fb0750c65b4b016af27f510845143524877655fb216fc5"
+      },
+      "result": "verified",
+      "start": "2026-12-07T11:36:30.727793+08:00"
+    },
+    "gateway": {
+      "actual_large_upload_performed": false,
+      "anonymous_edge_probes": [
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/imports/preview"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/adaptive-import/sessions"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/attachment-upload-sessions/{id}/items"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "PUT",
+          "path_template": "/api/adaptive-import/sessions/{id}/artifacts/{id}"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/extension/v1/imports"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/extension/v1/append-imports"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/me/archive/previews"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/system/archive/previews"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/conversations/{id}/continuation/returns"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/skills"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/admin/system-skills/bundle"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "POST",
+          "path_template": "/api/conversations/{id}/append-imports"
+        },
+        {
+          "anonymous_status": 401,
+          "body_sent_bytes": 0,
+          "declared_content_length": 2147483648,
+          "method": "PATCH",
+          "path_template": "/api/messages/{id}"
+        }
+      ],
+      "at": "2026-12-07T03:36:19.738676+00:00",
+      "enrollment_unchanged": true,
+      "new_worker_processes": 2,
+      "nginx_test": true,
+      "old_snippets_unchanged": true,
+      "previous_vhost_sha256": "fe5f699d3f7717051634b5939c57b413795e3fc0e65190893d6366d73d5887cb",
+      "production_user_writes": 0,
+      "result": "verified",
+      "revision": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d",
+      "rollback_vhost": "/etc/nginx/chat-reader-gateway-rollback-v035/site.conf",
+      "rollback_vhost_verified": true,
+      "schema": "20261207_0070",
+      "snippet_sha256": "c562c3c20d81edcdeff60c3a11a3ee827486bd13923edeab9f809a847f434ad5",
+      "tls_and_unrelated_configuration_unchanged": true,
+      "vhost_sha256": "d6d59954e34cb3bc3f710575c367e832fb446d1200633e6afe2f700fed79b2a2"
+    },
+    "installed_code_and_policy_smoke": {
+      "api_and_worker_source_modules_each": 16,
+      "at": "2026-12-07T03:36:28.257325+00:00",
+      "production_user_writes": 0,
+      "read_only_live_contract": {
+        "capabilities": {
+          "cleared_source_rebind": true,
+          "preserve_local_append": true,
+          "save_receipts": true,
+          "selective_append_ranges": true,
+          "source_details": true,
+          "source_lookup": true
+        },
+        "configured_background_tasks": 2,
+        "configured_context_part_mb_decimal": 480,
+        "extra_quota_fields_instance_and_account": 59,
+        "ordinary_file_and_merge_policy_present": true,
+        "policy_values_readable": true,
+        "receipt_details_default_false": true,
+        "schema": "20261207_0070",
+        "transaction_read_only": true
+      },
+      "real_account_task_replayed": false,
+      "result": "verified",
+      "revision": "c13e48be9f5c58727ccc13e5bcaa305ffeab655d"
+    }
+  },
+  "rollback": {
+    "retained_version": "v0.1.33",
+    "previous_sha": "ee3bbf6da8063e650b1d848826344efa47bb889f",
+    "data_manifest_sha256": "ce4aabde6af7d0f40ee67beec41279938a3972b974c17cca4cdd5ae98d858a10",
+    "encrypted_E_copy_authenticated": true,
+    "actual_isolated_restore": {
+      "actual_restore": true,
+      "at": 1796612937.610809,
+      "conversation_and_message_counts_positive": true,
+      "five_components": true,
+      "invalid_foreign_keys": 0,
+      "manifest_sha256": "ce4aabde6af7d0f40ee67beec41279938a3972b974c17cca4cdd5ae98d858a10",
+      "postgres_image": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28",
+      "runtime": "exact production PostgreSQL image, private Linux PID/IPC/mount/network namespaces, swap-disabled cgroup, isolated encrypted scratch",
+      "schema": "20261130_0067",
+      "tables": 97,
+      "validated_foreign_keys": 160,
+      "version": "v33",
+      "volumes": {
+        "assets": {
+          "bytes_independently_reread": 2275230063,
+          "directories": 305,
+          "files": 5363,
+          "seconds": 167.4
+        },
+        "exports": {
+          "bytes_independently_reread": 0,
+          "directories": 216,
+          "files": 0,
+          "seconds": 0.04
+        },
+        "imports": {
+          "bytes_independently_reread": 2555572832,
+          "directories": 343,
+          "files": 2353,
+          "seconds": 125.77
+        },
+        "offline": {
+          "bytes_independently_reread": 1304580876,
+          "directories": 1,
+          "files": 64,
+          "seconds": 49.37
+        }
+      }
+    },
+    "old_data_retirement": {
+      "at": "2026-12-07T11:34:51.254098+08:00",
+      "final_available": 10331697152,
+      "five_component_restore_checked_locally": true,
+      "initial_available": 5242834944,
+      "removed_backup": "v0.1.32",
+      "result": "verified",
+      "retained_backup": "v0.1.33",
+      "retained_manifest_sha256": "ce4aabde6af7d0f40ee67beec41279938a3972b974c17cca4cdd5ae98d858a10",
+      "server_backup_sets": 1
+    },
+    "old_images_retirement": {
+      "check_only": false,
+      "confirmed_database_backup_sets": 1,
+      "current_and_rollback_image_ids": {
+        "c13e48be9f5c58727ccc13e5bcaa305ffeab655d": {
+          "api": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "import-worker": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "migrate": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "web": "sha256:d95f5f6343425de96a712cc908f3269528484f5c36c12355e950616d7eb38345"
+        },
+        "ee3bbf6da8063e650b1d848826344efa47bb889f": {
+          "api": "sha256:f79c0c92d316361b167bf768708f9f7a7a1847982ae7cd64edcad9cb6fff7e9d",
+          "import-worker": "sha256:f79c0c92d316361b167bf768708f9f7a7a1847982ae7cd64edcad9cb6fff7e9d",
+          "migrate": "sha256:f79c0c92d316361b167bf768708f9f7a7a1847982ae7cd64edcad9cb6fff7e9d",
+          "web": "sha256:d21fe6b861ce312cbd2173906dcfbb6bee72d186aa2ca8181e160d76a82f9824"
+        }
+      },
+      "current_and_rollback_role_tags": 8,
+      "eligible_role_tags": 4,
+      "end": "2026-12-07T11:35:09.021202+08:00",
+      "postgres_untouched": true,
+      "result": "verified",
+      "retired_program_generations": 1,
+      "retired_role_tags": 4,
+      "start": "2026-12-07T11:34:57.746042+08:00",
+      "stopped_containers_checked": true
+    },
+    "transport_inventory": {
+      "at": "2026-12-07T11:35:11.616225+08:00",
+      "mode": "last-after-health",
+      "only_exact_signed_transport_files_unlinked": 0,
+      "removed_allocated_bytes": 0,
+      "remaining_original_archives": 0,
+      "jobs_receipts_and_other_children_unchanged": true,
+      "updater_state_unchanged": true,
+      "available_before": 10629128192,
+      "available_after": 10629128192,
+      "archive_sha256": "2a81b6b3b50c72195438baba28aced1d8856230ea141ffe85891efa700db6522",
+      "backup_or_docker_actions": false
+    }
+  },
+  "plugin": {
+    "version": "0.3.19",
+    "sha": "47f1ae05bdd3b0372bd92fd48daca3d78050a5e7",
+    "ci": {
+      "id": 47640858372,
+      "head_sha": "47f1ae05bdd3b0372bd92fd48daca3d78050a5e7",
+      "head_branch": "codex/plugin-multitab-1206",
+      "path": ".github/workflows/reader-contract.yml",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "updated_at": "2026-12-06T10:55:12Z",
+      "jobs": [
+        {
+          "id": 146054681226,
+          "name": "test",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "checked_at": "2026-12-07T02:50:50.555485+00:00"
+    },
+    "desktop_files_read_back": 68,
+    "zip_sha256": "36107357e2c13718f6be5ddefa16acc7533501924ed93fd0c604fab220cd046b",
+    "extension_id": "gihbiofiiflkckcmomddkkjkoifkddfi",
+    "desktop_directory": "C:\\Users\\86182\\Desktop\\chat-reader-0.2.0",
+    "rollback_zip_sha256": "06f3d1e9afaf213c17ddc07c996f468562a2d6084f891279cc55153fb8ccb18d",
+    "browser_storage_changed": false,
+    "browser_reload_verified": false,
+    "real_ChatGPT_acceptance": false
+  },
+  "approved_cleanup": {
+    "started_at": "2026-12-07T02:28:03.700027+00:00",
+    "free_before": 9135984640,
+    "steps": [
+      {
+        "operation": "dnf clean all",
+        "exit": 0,
+        "free_delta_bytes": 232730624
+      },
+      {
+        "operation": "lossless gzip of inactive rotated logs",
+        "files": 32,
+        "content_hashes_verified": true,
+        "estimated_block_savings_bytes": 399155200
+      },
+      {
+        "operation": "journalctl --vacuum-size=128M",
+        "exit": 0,
+        "free_delta_bytes": 780292096,
+        "active_journal_preserved": true
+      },
+      {
+        "operation": "docker image rm",
+        "tag": "xream/sub-store:2.36.53",
+        "id": "sha256:9b742a8b9ddfff0c094ef44a0d5189c79da9378ffb7cafe7c203d7461b7b4a6b",
+        "exit": 0,
+        "free_delta_bytes": 219455488
+      },
+      {
+        "operation": "docker image rm",
+        "tag": "metacubex/mihomo:v1.19.28",
+        "id": "sha256:69f758573310acf1aa78c4c6b2230fa315ae5dbb6abc4f4ff6b3098044b24214",
+        "exit": 0,
+        "free_delta_bytes": 85495808
+      },
+      {
+        "operation": "docker image rm",
+        "tag": "postgres:18-alpine",
+        "id": "sha256:bd1890816ae0b8ad4644f05728570d4be774e1f1490d7232f5084b52ea335183",
+        "exit": 0,
+        "free_delta_bytes": 304087040
+      },
+      {
+        "operation": "docker image rm",
+        "tag": "redis:8-alpine",
+        "id": "sha256:55563f45704d59e891b6aa643014bb6b562abf21909a44b3b297502415b68e29",
+        "exit": 0,
+        "free_delta_bytes": 116961280
+      }
+    ],
+    "result": "verified",
+    "containers_unchanged": true,
+    "production_and_rollback_untouched": true,
+    "free_after": 11274149888,
+    "completed_at": "2026-12-07T02:28:17.971037+00:00"
+  },
+  "retained_gate_failure": {
+    "stage": "before_apply_submission",
+    "reason": "active_work",
+    "open_task_units": 2,
+    "observation_at": "2026-12-07T10:42:17.060250+08:00",
+    "no_apply_accepted": true,
+    "later_idle_read_only_check": "2026-12-07T02:44:07.824185+00:00",
+    "no_production_task_cancelled": true
+  },
+  "verification_boundary": [
+    "Production migration, exact code, HTTP health and read-only policy are verified.",
+    "Declared-length probes send zero body bytes; not actual 2 GiB upload tests.",
+    "No production user import or indexing task replay; real account acceptance remains with user.",
+    "Full CI and signatures certify c13e48be9f5c58727ccc13e5bcaa305ffeab655d, not a later documentation commit.",
+    "Earlier failed, skipped and locally unverified tests remain in the existing evidence narrative."
+  ]
+}
