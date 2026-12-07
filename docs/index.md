@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-08 本地候选：空表入口、`.cr` 实际恢复与离线下载范围；未部署，完整 PWA 仍待验收](evidence/table-archive-offline-2026-12-08/README.md)
+
 **2026-12-07 当前交付：Reader v0.1.35 / 0070、桌面插件 0.3.19。**
 [精确 CI、生产网关/健康、E 盘独立恢复及单份回滚、桌面读回](evidence/admin-quotas-2026-12-06/production.json) ·
 [额度](system/ADMINISTRATIVE_QUOTAS.md) · [索引、双槽与分包](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md) ·

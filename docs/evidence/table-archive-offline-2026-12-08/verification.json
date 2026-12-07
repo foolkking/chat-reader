@@ -1,0 +1,165 @@
+{
+  "task_date": "2026-12-08",
+  "recorded_utc": "2026-12-07T18:31:36.036240+00:00",
+  "base": "3fe50b669711a8a2a6a5b4c758586ce7d994fa18",
+  "tested_source_commit": "2ccafdbb5c6c27a3502cad177329c7b386038111",
+  "commits": [
+    "2ccafdbb5c6c27a3502cad177329c7b386038111 fix(offline): require explicit bounded content download selection",
+    "b8b09368d414b50c00f83968f9395fc0a91b4aa8 fix(archive): validate CR integrity and restore scoped reading anchors",
+    "9ec1118e9aa5f8970bf09cb3ef5affad6ed513f8 fix(editor): restore safe blank table creation"
+  ],
+  "branch": "codex/reader-table-archive-offline-1208",
+  "runs": [
+    {
+      "command": "node --test scripts/ux/source-editor-table-tools.test.mjs scripts/ux/delimited-table-import.test.mjs scripts/ux/offline-download-plan.test.mjs",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 69,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\node-final.log",
+      "log_sha256": "629dee57c26c56df1e273bf7cff36ac8736a204ad26f7bdb8a86e9e7a4bd3885",
+      "ended_utc": "2026-12-07T18:09:38.205968+00:00"
+    },
+    {
+      "command": "node scripts/ux/source-editor-table-browser.mjs",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 123,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\browser-reviewed\\run.log",
+      "log_sha256": "a872c8bd193f184615606910deaa03cc408eace1c2cb1741a886a64ed36f9a31",
+      "ended_utc": "2026-12-07T18:15:58.240629+00:00"
+    },
+    {
+      "command": "node scripts/ux/offline-recovery-browser.mjs",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 12,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\offline-reviewed\\run.log",
+      "log_sha256": "b90c1d3c54fbce19d96c9310584ec7208feac4f333f84c8d60ab1bbfe99f74b5",
+      "ended_utc": "2026-12-07T18:26:31.969889+00:00"
+    },
+    {
+      "command": "python -m pytest -q tests/test_cr_archive.py tests/test_cr_archive_description.py tests/test_cr_archive_postgres.py tests/test_import_preview_failure_boundaries.py tests/test_export_memory_bounds.py --basetemp <task>/pytest-cr-verified",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 56,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\cr-verified.log",
+      "log_sha256": "9892dc8ef5784614eb498dd65969a731d971b21b8629a033bf087f2abde7db71",
+      "ended_utc": "2026-12-07T18:26:19.791537+00:00"
+    },
+    {
+      "command": "python -m pytest -q tests/test_personal_archive_jobs.py tests/test_personal_restore.py tests/test_personal_archive_jobs_postgres.py tests/test_personal_restore_postgres.py tests/test_personal_archive_auth.py tests/test_system_archive_integrity.py tests/test_archive_export_limits.py tests/test_offline_annotations_api.py --basetemp <task>/pytest-archive-extra",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 77,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\archive-extra.log",
+      "log_sha256": "bd049ebd746c3638ceac85c80dd049ab6a350619f91c08c268b7c0aca463ee1d",
+      "ended_utc": "2026-12-07T18:17:39.180387+00:00"
+    },
+    {
+      "command": "corepack pnpm run lint",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": null,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\lint.log",
+      "log_sha256": "4c8629fba00b3b5ec77ff5e8ed3546750a5566fcc6b2e8622ac1c0617deb1f83",
+      "ended_utc": "2026-12-07T18:09:35.251446+00:00"
+    },
+    {
+      "command": "corepack pnpm run typecheck",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": null,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\typecheck-final.log",
+      "log_sha256": "f8836f027c479a8ed18861757586ddc7f5b3d1d9b5be42be0f3597ac3e875bec",
+      "ended_utc": "2026-12-07T18:10:09.485306+00:00"
+    },
+    {
+      "command": "API_INTERNAL_URL=<isolated API> corepack pnpm --filter web build",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": null,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\web-build-isolated.log",
+      "log_sha256": "06e850fe42077e077f467aadbd23f54e2ee6df775c26aae3b68a778c9dad2e65",
+      "ended_utc": "2026-12-07T18:21:47.721854+00:00"
+    }
+  ],
+  "preserved_failures": [
+    {
+      "command": "node scripts/ux/source-editor-table-browser.mjs (new blank-entry case, old implementation)",
+      "status": "failed_missing_create_button",
+      "exit_code": 1,
+      "passed": null,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\browser-before\\run.log",
+      "log_sha256": "67799d3b5edc7450c6ab1735832faae4d7b773c49d710bb371094f62f5c3009c",
+      "ended_utc": "2026-12-07T17:48:48.284926+00:00"
+    },
+    {
+      "command": "pytest new description probe without include_description",
+      "status": "invalid_probe_corrected_not_product_defect",
+      "exit_code": 1,
+      "passed": null,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\description-before.log",
+      "log_sha256": "78c93ada579741e34b1543eb02ba40d2558c0d4d8a061b9dd33f9e6058d6dacf",
+      "ended_utc": "2026-12-07T17:46:13.904068+00:00"
+    },
+    {
+      "command": "pytest tests/test_cr_archive_description.py (before integrity and subject fixes)",
+      "status": "2_failed",
+      "exit_code": 1,
+      "passed": 1,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\cr-integrity-before.log",
+      "log_sha256": "73f64ecbf51c8bbd471fc332cae7f7a8350b97dc4e40445eb666def581285184",
+      "ended_utc": "2026-12-07T18:03:20.894004+00:00"
+    },
+    {
+      "command": "playwright library-offline default port",
+      "status": "blocked_port_3107_owned_by_another_service",
+      "exit_code": 1,
+      "passed": null,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\pwa\\run.log",
+      "log_sha256": "301bf6e20bf458e3bf50a12eeca2cb7526754bd088c3a253e1cec7461ac45126",
+      "ended_utc": "2026-12-07T18:14:45.118304+00:00"
+    },
+    {
+      "command": "8 selected library-offline Playwright tests on port 3149",
+      "status": "2_auth_fixture_failures_then_interrupted",
+      "exit_code": null,
+      "passed": 1,
+      "log": "E:\\chat-reader-temp\\reader-table-archive-offline-1208\\pwa\\selected-run.log",
+      "log_sha256": "9c8b8625fd94ff8bffff9d67967003a90d22e70331ed36b4fe8874496bacfc5b",
+      "ended_utc": "2026-12-07T18:19:03.471566+00:00"
+    }
+  ],
+  "earlier_pg_skip": "Final cr-verified enables SETTINGS_POSTGRES_INTEGRATION and POSTGRES_EXPORT_INTEGRATION against an explicitly created/migrated disposable database: 56 passed, 0 skipped.",
+  "pwa_retry": "New disposable API and Web build completed; tool policy rejected isolated Web restart. Full PWA not certified. No other service was stopped.",
+  "postgres": "17.10 Windows, real migrations and transactions; synthetic data only",
+  "node_test": "20.13.1",
+  "node_build": "24.22.3",
+  "python": "3.11.7",
+  "source_file_sha256": {
+    "apps/api/app/services/exporting/cr_archive.py": "9e2ce65a1c33c59af31d2dc6ba205af4d145196cfc4836a50b883387d1239cdc",
+    "apps/api/tests/test_cr_archive_description.py": "15cae626f8ca88065452571aeb061e908d0bf256e9d22021221eb9dc3fe8decb",
+    "apps/api/tests/test_cr_archive_postgres.py": "15c7b45459fb2928d4888fc433036825c29872e836f6e276aa25f0d285e5374d",
+    "apps/web/components/offline-sync-center.tsx": "3bff9b8edff9c0cd4b7709dfa530dec85d9c414c21d167975dbc01c27c08ae27",
+    "apps/web/components/use-offline-download-request.ts": "a16effcaf63527bd08e306218bcaa4da643523842399527c2ab644e89cfe2a42",
+    "apps/web/e2e/library-offline.spec.ts": "18533974038a0d10593cb31d02e7a66ca992860166d90aa7f7ae18b6d7e942fd",
+    "apps/web/e2e/settings-offline-center.spec.ts": "cb1d09dc94d0045d6ff59654a429ba4cc69fed3568e9aea8d81f27b37d9a9c90",
+    "apps/web/e2e/settings-offline-recovery.spec.ts": "0d40168138f34d35682f7475ce5e681e1f053c986691555fa251ca76868579fe",
+    "apps/web/features/editing/markdown-table-dialog.tsx": "356778bda78560e00d4e315595c3c0fccefd07d21a22126288573e764d72da33",
+    "apps/web/features/editing/markdown-table-tools.ts": "162a476754d3f49eed1959eba9560016fdbef109ce9bae07239f207c6baa43c7",
+    "apps/web/features/offline/library-shell.tsx": "cb7b9c57ebcf2b24ba9668f9a0ade39bd7e8a97b701da17aab2b0fcd560833ce",
+    "apps/web/lib/offline-download-plan.ts": "76456d83415b48bb2dbf9b2c505b45bb8482481a58848bc3486a76d13f3bc798",
+    "apps/web/lib/offline-downloads.ts": "8cb20847590d4aa6c01bd302e208f535fb9546d4470f0a31efb022cb77bb4a3e",
+    "docs/system/AI_RICH_MARKDOWN_CONTRACT.md": "5a0bc7e9a2138e0324ab3da301e520ff6f39e3995afbddc4e338a812ef1a8d26",
+    "docs/system/DATA_ARCHIVE_CONTRACT.md": "0f173a890db6acfb1eb8742ab06caeca7635aee31cbecff60fd02b4ad80b4c29",
+    "docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md": "16b778bd72f1f7a881056eec2f840e1d416fa1af30157b6c0b631f92ba45726f",
+    "scripts/ux/markdown-light-browser-cases.mjs": "15dc4aa21006e3a47cd0627fd3dfe47c6b81d0d9e7299ae8218f09c743dc23d1",
+    "scripts/ux/offline-download-plan.test.mjs": "f66ea65c881e12630f4d831a06f08956313dc61f0fe42b618ebd1586e76c653f",
+    "scripts/ux/offline-recovery-browser.mjs": "03ff0da4537f328e68bf646f913637c509bb71bc7312052128ab6bbf1cae690c",
+    "scripts/ux/source-editor-table-tools.test.mjs": "ad91ca4274a4564d5903e34c829b93bd9da77a44bf5ceea223ccdc076e78cc76"
+  },
+  "ci": "not requested or run",
+  "production": "not changed",
+  "desktop_plugin": "not changed",
+  "real_user_archive": "not supplied or modified"
+}

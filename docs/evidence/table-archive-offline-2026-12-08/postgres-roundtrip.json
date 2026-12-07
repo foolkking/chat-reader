@@ -1,0 +1,10 @@
+{
+  "fixture": "synthetic-only",
+  "archive_sha256": "8c14f094ffc64130c5df72c5b26ff54b5e884841003707b5fbc8b2a31474a915",
+  "archive_bytes": 5298,
+  "export_status": "committed",
+  "restore_http": 200,
+  "messages_equal": 2,
+  "description_equal": true,
+  "new_conversation": true
+}
