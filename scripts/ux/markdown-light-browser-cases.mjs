@@ -6,6 +6,44 @@ export async function markdownLightCases({ page, expect, run, startWorkspace, op
   const dialog = page.getByTestId("source-editor-table-tool");
   const workspace = page.getByTestId("floating-source-workspace");
   const apply = dialog.getByRole("button", { name: "Apply", exact: true });
+  await run("screenshot table: literal source explains the empty column; proper delimiters render two cells", async () => {
+    for (const correct of [false, true]) {
+      const source = "| 核心组件 | 源码位置 |\n| --- | --- |\n" + (correct
+        ? "| `BaseEnv` | `example/env.py` |"
+        : "| `BaseEnv<code> &#124; </code>example/env.py` |");
+      await startWorkspace(source, true);
+      await workspace.evaluate(element => { element.style.width = "min(1200px, 100vw)"; });
+      await workspace.getByTestId("source-editor-preview-toggle").click();
+      const preview = workspace.getByTestId("source-editor-rich-preview");
+      await expect(preview.locator("tbody td")).toHaveCount(2);
+      await expect(preview.locator("tbody td").last()).toHaveText(correct ? "example/env.py" : "");
+      await expect(preview.locator("tbody td").first()).toHaveText(correct ? "BaseEnv" : "BaseEnv<code> &#124; </code>example/env.py");
+      await page.screenshot({ path: join(out, correct ? "table-correct-source.png" : "table-literal-source.png") });
+    }
+  });
+  await run("blank table: empty document and selected prose insert without replacement, one Undo/Redo", async () => {
+    for (const [source, zh, width] of [["", false, 1440], ["Keep selected prose", true, 375]]) {
+      await startWorkspace(source, zh);
+      await page.setViewportSize({ width, height: 812 });
+      await page.evaluate(source => window.workspaceGate.select(0, source.length), source);
+      await openWorkspaceTable(false);
+      const create = dialog.getByRole("button", { name: zh ? "新建空表格" : "Create blank table", exact: true });
+      await expect(create).toBeInViewport();
+      await page.screenshot({ path: join(out, zh ? "blank-table-entry-mobile.png" : "blank-table-entry-desktop.png") });
+      await create.click();
+      await expect(dialog).toHaveCount(0);
+      const result = await page.evaluate(() => window.workspaceGate.source());
+      assert.ok(result.startsWith("|  |  |  |\n| --- | --- | --- |"));
+      assert.ok(result.endsWith(source));
+      assert.equal(result.split("\n").filter(line => line.startsWith("|")).length, 5);
+      await workspace.getByTestId("source-editor-undo").click();
+      await expect.poll(() => page.evaluate(() => window.workspaceGate.source())).toBe(source);
+      await workspace.getByTestId("source-editor-redo").click();
+      await expect.poll(() => page.evaluate(() => window.workspaceGate.source())).toBe(result);
+      assert.deepEqual(await page.evaluate(() => window.workspaceWrites), []);
+      await page.screenshot({ path: join(out, zh ? "blank-table-mobile.png" : "blank-table-desktop.png") });
+    }
+  });
   await run("delimited conversion: complete selection, literal cells, tail page, one Undo and Redo", async () => {
     const raw = "Name\tValue\tEmpty\n" + Array.from({ length: 75 }, (_, i) => `${i === 0 ? "001" : `row${i}`}\t${i === 74 ? "**literal**" : "=SUM(A1:A2)"}\t`).join("\n");
     const source = `Before\n\n${raw}\n\nAfter`;

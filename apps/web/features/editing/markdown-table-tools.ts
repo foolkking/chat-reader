@@ -70,6 +70,13 @@ export const MARKDOWN_TABLE_LIMITS = { lines: 5_000, columns: 200, cells: 50_000
 const { lines: MAX_LINES, columns: MAX_COLUMNS, cells: MAX_CELLS, bytes: MAX_BYTES } = MARKDOWN_TABLE_LIMITS;
 const textEncoder = new TextEncoder();
 const empty = (): MarkdownTableCell => ({ value: "", raw: "" });
+
+/** Creation is distinct from repairing a selected table. Never offer it inside
+ * a literal block; the existing context probe owns HTML boundary decisions. */
+export function canCreateMarkdownTable(source: string, offset: number, context?: MarkdownTableSourceContext): boolean {
+  return Number.isInteger(offset) && offset >= 0 && offset <= source.length
+    && !insideLiteralBlock(source, offset, context, source.includes("\r\n") ? "\r\n" : "\n");
+}
 const SIMPLE_TABLE_CELL_UNSAFE_RE = /[\\`*_~[\]<>$&\r\n]/;
 // GFM table padding is ASCII space/tab. NBSP, BOM and other Unicode spacing
 // inside a cell are its content, not expendable Markdown boundary padding.
@@ -274,7 +281,8 @@ export function applyMarkdownTableAction(source: string, from: number, to: numbe
       Array.from({ length: action.rows }, () => Array.from({ length: action.columns }, empty)), [], newline);
     // Create is an insertion operation, never a replacement: a toolbar
     // selection remains untouched even when the user opens Table tools from it.
-    const before = from > 0 && source[from - 1] !== "\n" ? newline + newline : "";
+    const prefix = source.slice(0, from);
+    const before = !prefix || prefix.endsWith(newline + newline) ? "" : prefix.endsWith(newline) ? newline : newline + newline;
     const after = from < source.length && source[from] !== "\n" ? newline + newline : "";
     return { from, to: from, insert: before + table + after, selection: { anchor: from + before.length + 2 } };
   }

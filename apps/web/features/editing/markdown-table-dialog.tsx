@@ -12,6 +12,7 @@ import { applyDelimitedTableImport, buildImportedTable, decodeImportedCell, dete
 import { DelimitedImportProbe } from "./delimited-import-probe";
 import {
   inspectMarkdownTable,
+  canCreateMarkdownTable,
   changeMarkdownTableStructure,
   inspectMarkdownTableDraft,
   isMarkdownTableCellValueValid,
@@ -81,6 +82,8 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
   }), [analysis, range.context, source]);
   const existing = useMemo(() => checkingSource ? null : inspectMarkdownTable(source, range.from, range.to, sourceContext),
     [checkingSource, range.from, range.to, source, sourceContext]);
+  const canCreate = useMemo(() => !checkingSource && !existing && canCreateMarkdownTable(source, range.from, sourceContext),
+    [checkingSource, existing, source, range.from, sourceContext]);
   const [importText, setImportText] = useState(() => source.slice(range.from, range.to));
   const [delimiter, setDelimiter] = useState<Delimiter | "auto">("auto");
   const [firstRowHeader, setFirstRowHeader] = useState(true);
@@ -614,6 +617,11 @@ export function TableToolDialog({ zh, source, range, stale, onRefresh, onClose, 
         </header>
         <div className="min-h-0 overflow-y-auto px-4 py-3 sm:px-5" onScrollCapture={() => { if (structureTarget) closeStructureMenu(false); }}>
           {needsAnalysis ? <MarkdownTableSourceProbe source={source} onResult={acceptAnalysis} /> : null}
+          {canCreate ? <button type="button" disabled={stale} onClick={() => onApply({ type: "create", columns: 3, rows: 3 }, sourceContext)}
+            className="btn-secondary mb-3 min-h-11 px-3 text-sm disabled:opacity-50"
+            title={zh ? "插入 3 列、3 行空表；保留选中文本，可继续增删行列。" : "Insert 3 columns and 3 empty rows; selected text is kept. Rows and columns remain editable."}>
+            {zh ? "新建空表格" : "Create blank table"}
+          </button> : null}
           {canImport ? <div className="mb-3">
             <label className="block text-sm font-medium text-primary">
               {zh ? "粘贴 Excel / WPS、TSV 或 CSV" : "Paste Excel / WPS, TSV or CSV"}

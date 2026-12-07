@@ -7,6 +7,14 @@ Last synchronized: 2026-12-03 (local candidate; not a release statement)
 
 ## Lightweight editing and table reading (local candidate)
 
+2026-12-08 local follow-up: the existing table dialog again exposes **Create blank
+table** at eligible non-literal cursors. It inserts a 3-column table with a header
+and 3 blank data rows, preserving selected prose in one undoable transaction.
+Code/HTML protection, stale-source guards and TSV/CSV conversion remain intact.
+Literal `<code> &#124; </code>` inside backticks is not a column separator; it is
+not silently decoded or used to guess a user's intended columns.
+[Regression and visual evidence](../evidence/table-archive-offline-2026-12-08/README.md).
+
 GFM table parsing is pinned to `micromark-extension-gfm-table@2.1.2`.
 The math-compatibility transformer collects its two source-wide display
 candidates once per document, keeping existing transformations and source positions.

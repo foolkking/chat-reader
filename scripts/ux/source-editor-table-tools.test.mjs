@@ -685,6 +685,26 @@ test("creates blank tables and inserts rows and columns as one replacement", () 
   assert.equal(column?.insert, "| A |  | B |\n| --- | :--- | --- |\n| 1 |  | 2 |");
 });
 
+test("blank insertion after a paragraph line leaves a real Markdown block boundary", () => {
+  const source = "Before\nAfter";
+  const result = applyMarkdownTableAction(source, 7, 7, { type: "create", columns: 2, rows: 1 });
+  const output = source.slice(0, result.from) + result.insert + source.slice(result.to);
+  assert.ok(output.startsWith("Before\n\n|"));
+  assert.ok(output.endsWith("\n\nAfter"));
+});
+
+test("literal HTML/entity inside a code cell is not guessed into a second column", () => {
+  const source = "| Component | Path |\n| --- | --- |\n| `BaseEnv<code> &#124; </code>example/env.py` |";
+  const render = children => renderToStaticMarkup(React.createElement(ReactMarkdown, { children, remarkPlugins: [remarkGfm] }));
+  const html = render(source);
+  assert.match(html, /<code>BaseEnv&lt;code&gt; &amp;#124; &lt;\/code&gt;example\/env.py<\/code>/);
+  assert.match(html, /<td><\/td>/);
+  const normalized = applyMarkdownTableAction(source, 0, source.length, { type: "normalize" });
+  assert.equal(render(normalized.insert), html);
+  const corrected = "| Component | Path |\n| --- | --- |\n| `BaseEnv` | `example/env.py` |";
+  assert.match(render(corrected), /<td><code>BaseEnv<\/code><\/td>\s*<td><code>example\/env.py<\/code><\/td>/);
+});
+
 test("rejects oversized or non-table fragments without truncating", () => {
   assert.ok(inspectMarkdownTable("| A | B |\n| --- | --- |\n| x | y |", 0, 0));
   assert.equal(inspectMarkdownTable("<table><tr><td colspan=\"2\">a</td></tr></table>", 12, 12), null);
