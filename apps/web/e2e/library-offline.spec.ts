@@ -57,6 +57,9 @@ for (const width of [375, 1440]) test(`${width}px: offline resource inspection c
   await seedOfflineFixture(page);
   await page.reload();
   await expect(page.locator("p:visible").filter({ hasText: /^离线测试对话$/ })).toBeVisible();
+  // The light default is now "none"; explicitly change the resource policy
+  // before arming the read failure so the subsequent selection triggers it.
+  await page.locator("label:visible").filter({ hasText: /离线附件|Offline attachments/ }).locator("select").selectOption("all");
   const update = page.locator("button:visible").filter({ hasText: /^(更新 1 个对话|Update 1 conversations)/ });
   await expect(update).toBeEnabled();
   await page.evaluate(() => {

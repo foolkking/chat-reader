@@ -1,7 +1,7 @@
 "use client";
 
 import { liveQuery } from "dexie";
-import { enqueueOfflineDownload, listOfflineDownloads, offlineDownloadFailureMessage, retryOfflineDownloadWithReview, usableOfflineRevisions, type OfflineDownload } from "../../lib/offline-downloads";
+import { listOfflineDownloads, offlineDownloadFailureMessage, retryOfflineDownloadWithReview, usableOfflineRevisions, type OfflineDownload } from "../../lib/offline-downloads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, FolderTree, HardDrive, Library, LoaderCircle, PanelLeftClose, RefreshCw, Search, Trash2, Wifi, WifiOff, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -25,6 +25,7 @@ import { SidebarPreferences } from "../../components/sidebar-preferences";
 import { usePreferences } from "../../components/preferences-provider";
 import { MobilePageHeader } from "../../components/mobile-page-header";
 import { useInteractionDialog } from "../../components/interaction-dialog-provider";
+import { useOfflineDownloadRequest } from "../../components/use-offline-download-request";
 import { useServerSession } from "../../lib/server-session";
 import { offlineAuthenticationRequired } from "../../lib/offline-access";
 import { trustCurrentDevice, getCurrentOfflineRuntimeUserId, lockBrowserAuthenticationState } from "../../lib/auth-client";
@@ -75,7 +76,7 @@ export function LibraryShell() {
   const [downloadFailure, setDownloadFailure] = useState<OfflineDownload | null>(null);
   const [retryingDownload, setRetryingDownload] = useState(false);
   const [storage, setStorage] = useState<{ persisted: boolean; quota: number | null; usage: number | null } | null>(null);
-  const [assetMode, setAssetMode] = useState<OfflineAssetMode>("all");
+  const [assetMode, setAssetMode] = useState<OfflineAssetMode>("none");
   const [desktopSidebarExpanded, setDesktopSidebarExpanded] = useState(true);
   const [readerFocusMode, setReaderFocusMode] = useState(false);
   const [query, setQuery] = useState("");
@@ -98,8 +99,6 @@ export function LibraryShell() {
   });
   const [downloadStatusError, setDownloadStatusError] = useState(false);
   const [downloadStatusRetry, setDownloadStatusRetry] = useState(0);
-  const lastAutoRefreshKeyRef = useRef<string | null>(null);
-  const autoRefreshRunningRef = useRef(false);
   const completedDownloadsRef = useRef("");
   const reloadSequenceRef = useRef(0);
   const reloadQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -397,9 +396,10 @@ export function LibraryShell() {
     } else setMobileOpen(true);
   }, [setLibrarySidebarExpanded]);
 
-  const runDownload = useCallback(async (scope: "conversation" | "project" | "all", scopeId?: string, _silent = false) => {
-    await enqueueOfflineDownload({ scope, scopeId, assetMode });
-  }, [assetMode]);
+  const requestDownload = useOfflineDownloadRequest(zh);
+  const runDownload = useCallback(async (scope: "conversation" | "project" | "all", scopeId?: string) => {
+    await requestDownload(scope, scopeId, assetMode);
+  }, [assetMode, requestDownload]);
 
   useEffect(() => {
     let active = true;
@@ -467,34 +467,8 @@ export function LibraryShell() {
       .finally(() => setRetryingDownload(false));
   }, [confirm, downloadFailure, failedDownload, retryingDownload, startDownload, zh]);
 
-  useEffect(() => {
-    const catalog = catalogQuery.data;
-    if (!catalog || !conversations.length || download || downloadFailure || autoRefreshRunningRef.current) return;
-    const changed = conversations.filter((local) => catalog.conversations.some((remote) => remote.id === local.id && remote.revision !== local.offline_revision));
-    const refreshKey = changed
-      .map((local) => `${local.id}:${catalog.conversations.find((remote) => remote.id === local.id)?.revision ?? "missing"}`)
-      .sort()
-      .join("|");
-    if (!refreshKey || lastAutoRefreshKeyRef.current === refreshKey) return;
-    lastAutoRefreshKeyRef.current = refreshKey;
-    autoRefreshRunningRef.current = true;
-    void (async () => {
-      let failed = false;
-      try {
-        for (const conversation of changed) {
-          try {
-            await runDownload("conversation", conversation.id, true);
-          } catch {
-            failed = true;
-          }
-        }
-        await reloadLocal();
-        if (failed) setError(zh ? "部分离线对话未能更新，旧版本已保留。可联网后手动重试。" : "Some offline conversations could not be updated. Older copies are retained; reconnect and retry.");
-      } finally {
-        autoRefreshRunningRef.current = false;
-      }
-    })();
-  }, [catalogQuery.data, conversations, download, downloadFailure, reloadLocal, runDownload, zh]);
+  // Catalog refresh is read-only. Only an explicit download action may enqueue
+  // changed conversations; the manager still resumes already accepted work.
 
   useEffect(() => {
     if (!searchIndexReady || searchComposing) return;
@@ -794,7 +768,7 @@ function LibrarySidebar({ onSearchComposition, searchPagination, online, catalog
       {localRead.phase === "error" ? <div role="alert" className="space-y-2 rounded-md bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"><p>{zh ? "无法读取本地离线资料。现有副本未被删除，请重试。" : "Could not read local offline copies. Existing copies were not deleted; retry the read."}</p><button type="button" onClick={onRetryLocalRead} disabled={localRead.refreshing} className="inline-flex min-h-9 items-center gap-1 rounded border border-[var(--danger)] px-2 font-medium disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" />{zh ? "重试读取" : "Retry local read"}</button></div> : null}
       {localRead.phase === "ready" && localRead.refreshError ? <div role="status" className="space-y-1 rounded-md bg-subtle px-3 py-2 text-xs text-secondary"><p>{zh ? "本地资料刷新失败，仍显示上次已读取的副本。" : "Local refresh failed; showing the last successfully read copies."}</p><button type="button" onClick={onRetryLocalRead} disabled={localRead.refreshing} className="inline-flex min-h-9 items-center gap-1 rounded border border-ui px-2 font-medium disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" />{zh ? "重试读取" : "Retry local read"}</button></div> : null}
       {localRead.phase !== "ready" ? <p role="status" className="flex items-center gap-2 rounded-md bg-subtle px-3 py-2 text-xs text-secondary"><LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />{zh ? "正在读取本地资料…" : "Reading local offline copies…"}</p> : null}
-      {online && catalog ? <label className="grid gap-1 text-xs text-secondary"><span>{zh ? "离线附件" : "Offline attachments"}</span><select value={assetMode} onChange={(event) => onAssetModeChange(event.target.value as OfflineAssetMode)} disabled={Boolean(download)} className="min-h-9 rounded-md border border-ui bg-surface px-2 text-sm text-primary disabled:opacity-50"><option value="none">{zh ? "仅附件信息" : "Metadata only"}</option><option value="small">{zh ? "小附件（≤10 MiB）" : "Small files (≤10 MiB)"}</option><option value="all">{zh ? "全部附件" : "All attachments"}</option></select></label> : null}
+      {online && catalog ? <label className="grid gap-1 text-xs text-secondary"><span>{zh ? "离线附件" : "Offline attachments"}</span><select value={assetMode} onChange={(event) => onAssetModeChange(event.target.value as OfflineAssetMode)} disabled={Boolean(download)} className="min-h-9 rounded-md border border-ui bg-surface px-2 text-sm text-primary disabled:opacity-50"><option value="none">{zh ? "正文及附件信息（不下载原件）" : "Text + file information (no originals)"}</option><option value="small">{zh ? "小附件（≤10 MiB）" : "Small files (≤10 MiB)"}</option><option value="all">{zh ? "全部附件" : "All attachments"}</option></select></label> : null}
       {online && catalog ? revisionCheckFailed ? <div className="space-y-2">
         <p role="status" className="text-xs text-secondary">{zh ? "无法检查离线资源。已下载的资料仍然保留，请重新检查。" : "Could not check offline resources. Downloaded copies are retained. Please retry the check."}</p>
         <button type="button" disabled={Boolean(download)} onClick={() => setRevisionAttempt((attempt) => attempt + 1)} className="btn-secondary flex min-h-11 w-full items-center justify-center gap-2 px-3 text-sm disabled:opacity-50"><RefreshCw aria-hidden="true" className="h-4 w-4" />{zh ? "重新检查离线资源" : "Retry resource check"}</button>
@@ -1052,6 +1026,8 @@ function metadataNumber(metadata: Record<string, unknown>, key: string): number 
 }
 
 function offlineDownloadErrorMessage(reason: unknown, zh: boolean): string {
+  if (reason instanceof Error && reason.message === "OFFLINE_TARGET_SCOPE_CHANGED") return zh ? "下载范围发生变化，请重新选择后再试。" : "The download scope changed. Review your selection and retry.";
+  if (reason instanceof Error && reason.message === "OFFLINE_TARGET_SCOPE_EMPTY") return zh ? "当前范围没有需要更新的对话，现有副本已保留。" : "No conversations in this scope need updating. Existing copies are retained.";
   if (reason instanceof OfflinePackageImportError) return offlineDownloadFailureMessage(reason.code, zh, false);
   if (reason instanceof ApiRequestError) {
     if (reason.status === 401) return zh ? "登录已过期，离线下载需要重新登录。" : "Your session expired. Sign in again to continue the offline download.";

@@ -14,6 +14,22 @@ const exports = {};
 new Function("require", "exports", compiled)(() => { throw new Error("Unexpected runtime dependency."); }, exports);
 const plan = exports.planOfflineConversationDownloads;
 
+test("confirmed batch IDs tolerate sorting but not expansion, removal or duplicates", () => {
+  const same = exports.sameOfflineDownloadTargets;
+  assert.ok(same(["a", "b"], ["b", "a"]));
+  assert.equal(same(["a"], ["a", "b"]), false);
+  assert.equal(same(["a", "b"], ["a"]), false);
+  assert.equal(same(["a", "a"], ["a", "b"]), false);
+  assert.equal(same(["a", "b"], ["a", "a"]), false);
+});
+
+test("entering Library checks revisions without automatically queueing every changed copy", () => {
+  const library = readFileSync(new URL("../../apps/web/features/offline/library-shell.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(library, /autoRefreshRunningRef|lastAutoRefreshKeyRef|for \(const conversation of changed\)/);
+  assert.match(library, /useState<OfflineAssetMode>\("none"\)/);
+  assert.match(library, /requestDownload\(scope, scopeId, assetMode\)/);
+});
+
 const catalog = () => {
   const conversations = Array.from({ length: 47 }, (_, index) => ({
     id: `conversation-${index + 1}`,

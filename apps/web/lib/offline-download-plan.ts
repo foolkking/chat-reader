@@ -2,6 +2,13 @@ import type { OfflineCatalogResponse } from "./types";
 
 export type OfflineDownloadScope = "conversation" | "project" | "all";
 
+export function sameOfflineDownloadTargets(expected: readonly string[], actual: readonly string[]): boolean {
+  const selected = new Set(expected);
+  return expected.length === actual.length && selected.size === expected.length
+    && new Set(actual).size === actual.length
+    && actual.every(id => selected.has(id));
+}
+
 export function planOfflineConversationDownloads(
   catalog: OfflineCatalogResponse,
   scope: OfflineDownloadScope,

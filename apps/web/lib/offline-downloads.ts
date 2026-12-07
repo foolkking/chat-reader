@@ -4,7 +4,7 @@ import { ApiRequestError, cancelTask, getOfflineCatalog, getTask, queueOfflinePa
 import { liveQuery } from "dexie";
 import { assertOfflineAccess, captureOfflineAccess, notifyAuthenticationFailure, authenticationGeneration } from "./offline-access";
 import { importOfflinePackage, inspectOfflineCopyAssets, offlineDb, OfflinePackageImportError } from "./offline-db";
-import { planOfflineConversationDownloads } from "./offline-download-plan";
+import { planOfflineConversationDownloads, sameOfflineDownloadTargets } from "./offline-download-plan";
 import { canUseServer } from "./server-session";
 import { offlineAuthenticationRequired } from "./offline-access";
 import { offlineConversationResult, offlineGenerationPollDelay, offlineQueueIsPaused } from "./offline-download-progress";
@@ -52,12 +52,15 @@ export async function usableOfflineRevisions(mode: OfflineAssetMode): Promise<Re
   return revisions;
 }
 
-export async function enqueueOfflineDownload(input: { scope: OfflineDownload["scope"]; scopeId?: string; assetMode: OfflineAssetMode }): Promise<OfflineDownload> {
+export async function enqueueOfflineDownload(input: { scope: OfflineDownload["scope"]; scopeId?: string; assetMode: OfflineAssetMode }, expectedTargetIds?: readonly string[]): Promise<OfflineDownload> {
   const access = captureOfflineAccess(), db = offlineDb;
   const catalog = await withRequestDeadline(() => getOfflineCatalog());
   const knownRevisions = await usableOfflineRevisions(input.assetMode);
   assertOfflineAccess(access);
   const targetConversationIds = planOfflineConversationDownloads(catalog, input.scope, input.scopeId, knownRevisions);
+  if (expectedTargetIds && !sameOfflineDownloadTargets(expectedTargetIds, targetConversationIds)) {
+    throw new Error("OFFLINE_TARGET_SCOPE_CHANGED");
+  }
   const label = input.scope === "conversation" ? catalog.conversations.find((item) => item.id === input.scopeId)?.display_title
     : input.scope === "project" ? catalog.projects.find((item) => item.id === input.scopeId)?.name : "";
   const result = await db.transaction("rw", db.settings, async () => {

@@ -1,5 +1,27 @@
 # PWA and Offline Resilience Contract
 
+## Explicit content download scope — local candidate, 2026-12-08
+
+Opening/reconnecting Library only checks remote revisions; it does not enqueue
+every changed local conversation. Already accepted jobs still resume under the
+existing receipt, pause and writer rules. This is not a change to application
+shell caching, local edits/outbox sync or account access policy.
+
+New Library/Offline Center requests default to complete text and attachment
+metadata, without fetching originals. Existing tasks keep their requested mode;
+lower-tier refreshes retain previously cached matching originals. Single
+conversation requests stay direct. Project/all requests review the changed
+conversation count, file policy and full-content estimate (not exact transfer
+bytes), then recheck the stable ID set before writing a queue record. Cancel or
+changed scope admits nothing. Saved checklists retain their explicit frozen
+selection and existing per-conversation execution. No arbitrary new batch cap,
+package format or Dexie migration is introduced.
+
+The actual queue/Dexie/component matrix passed; the supplementary production-build
+PWA run was blocked at its unauthenticated fixture by another local API's auth
+mode, and the isolated server restart was unavailable. It is not a successful
+PWA release gate. [Evidence and remaining acceptance](../evidence/table-archive-offline-2026-12-08/README.md).
+
 ## Bounded generation observation — source candidate, 2026-11-15
 
 A child first observed processing is polled every250ms for at most5 monotonic

@@ -130,6 +130,36 @@ try {
       await page.goto("https://offline-recovery.synthetic/");
       await page.bringToFront();
       await expect.poll(() => page.evaluate(() => Boolean(window.gate))).toBe(true);
+      const all = page.getByRole("button", { name: /^(下载／更新全部|Download \/ update all)$/ });
+      await expect(page.getByRole("combobox", { name: /下载附件|Download attachments/ })).toHaveValue("none");
+      await expect(all).toBeEnabled();
+      assert.equal((await page.evaluate(() => window.gate.snapshot())).downloads.length, 0);
+      await all.click();
+      const scopeDialog = page.getByRole("dialog");
+      await expect(scopeDialog).toContainText(locale === "zh-CN" ? "6 个对话" : "6 conversations");
+      await expect(scopeDialog).toContainText(locale === "zh-CN" ? "不下载附件原件" : "without file originals");
+      await page.screenshot({ path: join(out, `${width}-${locale}-${theme}-scope.png`), fullPage: true });
+      await scopeDialog.getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+      assert.equal((await page.evaluate(() => window.gate.snapshot())).downloads.length, 0);
+      await all.click();
+      await expect(scopeDialog).toBeVisible();
+      conversations.push({ ...conversations[0], id: "synthetic-late" });
+      await scopeDialog.getByRole("button", { name: /^(开始下载|Start download)$/ }).click();
+      await expect(page.getByRole("alert")).toContainText(locale === "zh-CN" ? "范围发生变化" : "scope changed");
+      assert.equal((await page.evaluate(() => window.gate.snapshot())).downloads.length, 0);
+      conversations.pop();
+      await all.click();
+      await scopeDialog.getByRole("button", { name: /^(开始下载|Start download)$/ }).click();
+      await expect.poll(async () => (await page.evaluate(() => window.gate.snapshot())).downloads.length).toBe(1);
+      const reviewed = (await page.evaluate(() => window.gate.snapshot())).downloads[0];
+      assert.equal(reviewed.assetMode, "none");
+      assert.equal(reviewed.targetConversationIds.length, 6);
+      // Stop the not-yet-started test batch through the real cancellation path.
+      await page.evaluate(async id => {
+        await window.gate.cancelOfflineDownload(id);
+        await window.gate.resumeOfflineDownloads(new AbortController().signal);
+      }, reviewed.id);
+      assert.equal(admissions.length, 0);
       const ids = await page.evaluate(async () => {
         await window.gate.seed("synthetic-2"); await window.gate.seed("synthetic-3");
         const first = await window.gate.enqueueOfflineDownload({ scope: "project", scopeId: "project-synthetic", assetMode: "all" });
@@ -206,7 +236,8 @@ try {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(overflow <= 1, `horizontal overflow: ${overflow}`);
       results.push({ width, locale, theme, admissions: admissions.length, retained_old_v1_v2: true, queue_pause: true,
-        scoped_retries: true, actual_dexie_and_package_import: true, focus_return: true });
+        scoped_retries: true, actual_dexie_and_package_import: true, focus_return: true,
+        default_no_originals: true, explicit_batch_review: true, cancel_admits_nothing: true, changed_scope_rejected: true });
     } catch (error) {
       await page.screenshot({ path: join(out, `${width}-${locale}-${theme}-failure.png`), fullPage: true });
       writeFileSync(join(out, "failure.json"), JSON.stringify({ width, locale, theme, message: error.stack, errors,

@@ -65,6 +65,7 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "en-US"]] 
         await route.fulfill({ response }).catch(() => undefined);
       });
       await dialog.getByRole("button", { name: /Download \/ update all|下载／更新全部/ }).click();
+      await page.getByRole("button", { name: /^(Start download|开始下载)$/ }).click();
       await expect.poll(() => admitted.length).toBe(1);
       await page.reload();
       await expect.poll(() => admitted.length).toBe(2);
@@ -76,6 +77,8 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "en-US"]] 
       await page.unroute("**/api/offline/packages");
       await openCenter();
       await expect(dialog.getByText(/(?:Cached files|已缓存附件) 0\/1\b/)).toBeVisible();
+      await expect(dialog.getByRole("combobox", { name: /Download attachments|下载附件/ })).toHaveValue("none");
+      await dialog.getByRole("combobox", { name: /Download attachments|下载附件/ }).selectOption("all");
       await dialog.getByRole("button", { name: /Check and update|检查并更新/ }).click();
       await expect.poll(async () => (await storedDownloads(page, userId)).filter((item) => item.state === "completed").length).toBe(2);
       await expect(dialog.getByText(/(?:Cached files|已缓存附件) 1\/1\b/)).toBeVisible();
@@ -136,6 +139,7 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "en-US"]] 
       await dialog.getByRole("button", { name: /^(Refresh|刷新)$/ }).click();
       await dialog.getByRole("combobox", { name: /Choose project|选择项目/ }).selectOption(projectId);
       await dialog.getByRole("button", { name: /Download project|下载项目/ }).click();
+      await page.getByRole("button", { name: /^(Start download|开始下载)$/ }).click();
       await expect.poll(async () => (await storedDownloads(page, userId)).filter((item) => item.state === "completed").length).toBe(4);
       await expect(dialog.getByText(/(?:Cached files|已缓存附件) 1\/1\b/)).toBeVisible();
       await dialog.getByRole("tab", { name: /Failures & conflicts|失败与冲突/ }).click();

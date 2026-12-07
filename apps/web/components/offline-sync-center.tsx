@@ -21,6 +21,7 @@ import { PendingChangesPanel } from "./pending-changes-panel";
 import { PreferenceSyncStatus } from "./preference-sync-status";
 import { ReadingPositionSyncStatus } from "./reading-position-sync-status";
 import type { OfflineDownloadTarget } from "../lib/types";
+import { useOfflineDownloadRequest } from "./use-offline-download-request";
 import { OfflineChecklistsPanel } from "../features/offline/offline-checklists-panel";
 
 type Copy = { conversation: OfflineConversationRecord; assets: Awaited<ReturnType<typeof inspectOfflineCopyAssets>> };
@@ -68,7 +69,7 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
   const zh = resolvedLocale === "zh-CN";
   const [tab, setTab] = useState<"copies" | "pending" | "failures">(initialConflictKey ? "failures" : "copies");
   const [online, setOnline] = useState(navigator.onLine);
-  const [mode, setMode] = useState<OfflineAssetMode>(initialTarget?.include_assets ?? "all");
+  const [mode, setMode] = useState<OfflineAssetMode>(initialTarget?.include_assets ?? "none");
   const rootRef = useRef<HTMLElement>(null);
   const entryNavigation = useRef(Boolean(initialJobId));
   const entryFocus = useRef<{ id: string; owner: Element | null } | null>(null);
@@ -302,7 +303,8 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
       });
     }
   }, [zh]);
-  const download = (scope: OfflineDownload["scope"], scopeId?: string) => action(() => enqueueOfflineDownload({ scope, scopeId, assetMode: mode }));
+  const requestDownload = useOfflineDownloadRequest(zh);
+  const download = (scope: OfflineDownload["scope"], scopeId?: string) => action(() => requestDownload(scope, scopeId, mode));
   const runChecklist = (value: import("../lib/types").OfflineChecklistValue) => action(async () => {
     // Freeze the selected IDs before queueing. A catalog refresh during the
     // loop must not expand or shrink the user's explicit checklist.
@@ -338,9 +340,9 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
   const downloadTarget = () => action(async () => {
     if (!initialTarget) return;
     const owner = document.activeElement;
-    const record = await enqueueOfflineDownload({ scope: initialTarget.scope,
-      scopeId: initialTarget.scope === "conversation" ? initialTarget.conversation_id! : initialTarget.scope === "project" ? initialTarget.project_id! : undefined,
-      assetMode: mode });
+    const record = await requestDownload(initialTarget.scope,
+      initialTarget.scope === "conversation" ? initialTarget.conversation_id! : initialTarget.scope === "project" ? initialTarget.project_id! : undefined, mode);
+    if (!record) return;
     setEntryDownloadId(record.id);
     setTab(downloadNeedsAttention(record) ? "failures" : "copies");
     setPage(0);
@@ -410,8 +412,8 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
       {tab === "copies" ? <>
 
         <div className="flex flex-wrap items-end gap-3">
-          <label className="min-w-40 flex-1 text-xs text-secondary">{zh ? "下载附件" : "Download attachments"}<select className="mt-1 min-h-11 w-full rounded-md border border-ui bg-surface px-3 text-sm text-primary" value={mode} onChange={(event) => setMode(event.target.value as OfflineAssetMode)}><option value="none">{zh ? "仅附件信息" : "Metadata only"}</option><option value="small">{zh ? "小附件（≤10 MiB）" : "Small files (≤10 MiB)"}</option><option value="all">{zh ? "全部附件" : "All attachments"}</option></select></label>
-          <button className="btn-primary inline-flex min-h-11 items-center gap-2 px-3 text-sm" disabled={!online || busy} onClick={() => void download("all")}><Download className="h-4 w-4" />{zh ? "下载／更新全部" : "Download / update all"}</button>
+          <label className="min-w-40 flex-1 text-xs text-secondary">{zh ? "下载附件" : "Download attachments"}<select className="mt-1 min-h-11 w-full rounded-md border border-ui bg-surface px-3 text-sm text-primary" value={mode} onChange={(event) => setMode(event.target.value as OfflineAssetMode)}><option value="none">{zh ? "正文及附件信息（不下载原件）" : "Text + file information (no originals)"}</option><option value="small">{zh ? "小附件（≤10 MiB）" : "Small files (≤10 MiB)"}</option><option value="all">{zh ? "全部附件" : "All attachments"}</option></select></label>
+          <button className="btn-secondary inline-flex min-h-11 items-center gap-2 px-3 text-sm" disabled={!online || busy || !catalog.data?.conversations.length} onClick={() => void download("all")}><Download className="h-4 w-4" />{zh ? "下载／更新全部" : "Download / update all"}</button>
         </div>
         {online && catalog.data?.projects.length ? <div className="flex flex-wrap gap-2"><select aria-label={zh ? "选择项目" : "Choose project"} className="min-h-11 min-w-0 flex-1 rounded-md border border-ui bg-surface px-3 text-sm" value={project} onChange={(event) => setProject(event.target.value)}><option value="">{zh ? "选择项目" : "Choose project"}</option>{catalog.data.projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button className="btn-secondary min-h-11 px-3 text-sm" disabled={!project || busy} onClick={() => void download("project", project)}>{zh ? "下载项目" : "Download project"}</button></div> : null}
         <OfflineChecklistsPanel catalog={catalog.data} online={online} busy={busy} onRun={runChecklist} />
@@ -427,7 +429,7 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
           <p className="text-xs text-secondary">{copy.conversation.message_count} {zh ? "条消息" : "messages"} · {zh ? "已缓存附件" : "Cached files"} {copy.assets.available}/{copy.assets.total} · {copy.assets.missing ? (zh ? `需补充 ${copy.assets.missing} 个附件` : `${copy.assets.missing} files missing`) : catalog.data?.conversations.some((row) => row.id === copy.conversation.id && row.revision !== copy.conversation.offline_revision) ? (zh ? "正文有更新" : "Content update available") : (zh ? "当前副本可用" : "Current copy available")}</p>
           <div className="flex flex-wrap gap-2"><button className="btn-secondary min-h-9 px-3 text-xs" disabled={!online || busy} onClick={() => void download("conversation", copy.conversation.id)}>{zh ? "检查并更新" : "Check and update"}</button><button className="btn-secondary min-h-9 px-3 text-xs" disabled={busy || !downloadsReady || activeDownload || !copy.assets.available} onClick={() => void remove(copy, true)}>{zh ? "仅清附件缓存" : "Clear cached files"}</button><button className="min-h-9 rounded-md px-3 text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-50" disabled={busy || !downloadsReady || activeDownload} onClick={() => void remove(copy, false)}>{zh ? "删除副本" : "Delete copy"}</button></div>
         </li>) : null}</ul>
-        {copiesReady && !localLoading && !total ? <p className="py-6 text-center text-sm text-secondary">{zh ? "还没有离线副本。联网后选择全部、项目，或从资料库下载单个对话。" : "No offline copies yet. Connect to download all, a project, or one conversation from the library."}</p> : null}
+        {copiesReady && !localLoading && !total ? <p className="py-6 text-center text-sm text-secondary">{zh ? "还没有离线副本。联网后选择项目，或从资料库下载所需对话。" : "No offline copies yet. Connect to choose a project or download the conversations you need from the library."}</p> : null}
       </> : tab === "pending" ? <>
         <PreferenceSyncStatus />
         {pendingReady || draftsReady || conflictsReady ? <>
