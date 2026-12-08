@@ -419,13 +419,18 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     if (!initialAnnotationId) return;
     initialMarkTab.current = null;
     setFocusedAnnotationId(initialAnnotationId);
+    // An explicit search replay owns the destination even if a different
+    // single annotation was open. Do not restore that older list position.
+    restoreListRef.current = false;
+    setDetailAnnotationId(null);
+    setTools(null);
     setView("all");
     setCurrentMessageOnly(false);
     setAnnotationQuery("");
     setTypeFilter("all");
     setColorFilter("all");
     setStatusFilter("all");
-  }, [initialAnnotationId, searchReplayKey, setFocusedAnnotationId]);
+  }, [initialAnnotationId, searchReplayKey, setFocusedAnnotationId, setDetailAnnotationId]);
 
   useEffect(() => {
     if (!initialAnnotationId || initialMarkTab.current === initialAnnotationId) return;

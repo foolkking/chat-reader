@@ -105,18 +105,21 @@ test("annotation replay resets only visibility filters and waits for a committed
   const calls = [];
   const reset = findEffect(workspace, "setFocusedAnnotationId(initialAnnotationId)");
   const setters = Object.fromEntries([
-    "setFocusedAnnotationId", "setView", "setCurrentMessageOnly", "setAnnotationQuery", "setTypeFilter", "setColorFilter", "setStatusFilter",
+    "setFocusedAnnotationId", "setDetailAnnotationId", "setTools", "setView", "setCurrentMessageOnly", "setAnnotationQuery", "setTypeFilter", "setColorFilter", "setStatusFilter",
   ].map(name => [name, value => calls.push([name, value])]));
-  runEffect(reset, { initialAnnotationId: "synthetic-annotation", initialMarkTab: { current: null }, ...setters });
+  const restoreListRef = { current: true };
+  runEffect(reset, { initialAnnotationId: "synthetic-annotation", initialMarkTab: { current: null }, restoreListRef, ...setters });
   assert.deepEqual(calls, [
-    ["setFocusedAnnotationId", "synthetic-annotation"], ["setView", "all"],
+    ["setFocusedAnnotationId", "synthetic-annotation"], ["setDetailAnnotationId", null], ["setTools", null], ["setView", "all"],
     ["setCurrentMessageOnly", false],
     ["setAnnotationQuery", ""], ["setTypeFilter", "all"], ["setColorFilter", "all"], ["setStatusFilter", "all"],
   ]);
+  assert.equal(restoreListRef.current, false, "explicit search must not restore the previous list's position");
   const scroll = findEffect(workspace, "document.getElementById(`annotation-${focusedAnnotationId}`)");
   let frames = 0, scrolls = 0;
   const bindings = {
     open: true, focusedAnnotationId: "synthetic-annotation", focusedAnnotationVisible: false,
+    detailAnnotationId: null, restoreListRef,
     window: { requestAnimationFrame: fn => { frames++; fn(); return frames; }, cancelAnimationFrame: () => undefined },
     document: { getElementById: id => {
       assert.equal(id, "annotation-synthetic-annotation");
@@ -126,6 +129,10 @@ test("annotation replay resets only visibility filters and waits for a committed
   runEffect(scroll, bindings); assert.equal(frames, 0);
   bindings.focusedAnnotationVisible = true;
   runEffect(scroll, bindings); assert.equal(scrolls, 1);
+  bindings.detailAnnotationId = "other-annotation";
+  runEffect(scroll, bindings); assert.equal(scrolls, 1, "no hidden list scrolling while reading a single item");
+  bindings.detailAnnotationId = null; restoreListRef.current = true;
+  runEffect(scroll, bindings); assert.equal(scrolls, 1, "return-to-list position restoration owns scrolling");
   assert.match(workspace.fn.getText(workspace.ast), /\[initialAnnotationId, searchReplayKey,/);
 });
 
