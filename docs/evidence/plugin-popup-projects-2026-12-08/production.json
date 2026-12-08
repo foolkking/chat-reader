@@ -1,0 +1,548 @@
+{
+  "recorded_at": "2026-12-08T22:30:03.686456+08:00",
+  "reader": {
+    "version": "v0.1.36",
+    "commit": "375b6e5528679a30778321e3b3d8fad28690f653",
+    "ci": [
+      {
+        "id": 48046272781,
+        "attempt": 1,
+        "sha": "375b6e5528679a30778321e3b3d8fad28690f653",
+        "jobs_passed": 19,
+        "conclusion": "success"
+      },
+      {
+        "id": 48054018881,
+        "attempt": 1,
+        "sha": "375b6e5528679a30778321e3b3d8fad28690f653",
+        "jobs_passed": 19,
+        "conclusion": "success"
+      },
+      {
+        "id": 48053970290,
+        "attempt": 1,
+        "sha": "375b6e5528679a30778321e3b3d8fad28690f653",
+        "jobs_passed": 4,
+        "conclusion": "success"
+      }
+    ],
+    "signed": {
+      "archive_bytes": 179032892,
+      "archive_sha256": "beae1c8b8acdcaac7a5fc69b07cdf027814c5968645b170314c22f4f98ae4a0b",
+      "artifact_id": 16168091865,
+      "enrolled_ed25519_verified": true,
+      "exact_ci_and_public_bytes_match": true,
+      "expanded_bytes": 747831082,
+      "manifest_sha256": "c8a342ab007305ca327b1c3108bf4a5a2e5fe6f049a3c654762384c9b231e659",
+      "publish_run": 48053970290,
+      "release_asset_id": 850472846,
+      "release_id": 473739083,
+      "roles": {
+        "api": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+        "import-worker": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+        "migrate": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+        "web": "sha256:18b2e37a59db8371c33e9f4d777234a4cd94d829c63f6de4b171fc041aab3c4e"
+      },
+      "run": 48054018881,
+      "schema": "20261208_0071",
+      "sha": "375b6e5528679a30778321e3b3d8fad28690f653",
+      "tag": "v0.1.36"
+    },
+    "production": {
+      "available_bytes": 10500558848,
+      "backup_manifests": {
+        "chat-reader-20261208T133745Z": "1feba84a3aac69411ab03f317ba09ab54a53f76c41853e116c95773319958d46"
+      },
+      "current_version": "v0.1.36",
+      "end": "2026-12-08T22:29:31.424581+08:00",
+      "fast_profile": false,
+      "gate": false,
+      "health": {
+        "exact_origin_web_api_marker": {
+          "api": true,
+          "web": true
+        },
+        "http": {
+          "/__updates/status": 404,
+          "/api/admin/runtime-status": 401,
+          "/api/health": 200,
+          "/login": 200
+        },
+        "schema": "20261208_0071",
+        "worker_heartbeat": "fresh"
+      },
+      "host": "king",
+      "job_phase_before": "succeeded",
+      "mode": "after",
+      "production": {
+        "business_mount_fingerprints": {
+          "api": "a16f53bcdf7acafea1f0e3bcafa54f7a1f98156c11b6e5a531e253c6752d0dfb",
+          "import-worker": "a16f53bcdf7acafea1f0e3bcafa54f7a1f98156c11b6e5a531e253c6752d0dfb",
+          "postgres": "07bdc6ffb529ee1e7f89ea9cd2c451fa7218e694f50c3f01515654008c5bd9db",
+          "web": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "postgres_identity": "dd89d10af58a20f649739d86dd09c75c0363007cf70a2ab1ed2436feaa230a9c",
+        "protected_config_fingerprint": "9c877e789e2240dec9f10d22c3ccc82c92271f28103a69aaf62c11a9d44a3a9d",
+        "revisions": {
+          "api": "375b6e5528679a30778321e3b3d8fad28690f653",
+          "import-worker": "375b6e5528679a30778321e3b3d8fad28690f653",
+          "web": "375b6e5528679a30778321e3b3d8fad28690f653"
+        },
+        "role_images": {
+          "api": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+          "import-worker": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+          "postgres": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28",
+          "web": "sha256:18b2e37a59db8371c33e9f4d777234a4cd94d829c63f6de4b171fc041aab3c4e"
+        },
+        "unrelated_containers": 5,
+        "unrelated_runtime_fingerprint": "2173708d502df0cf72fb0750c65b4b016af27f510845143524877655fb216fc5"
+      },
+      "result": "verified",
+      "start": "2026-12-08T22:29:29.632531+08:00"
+    },
+    "rollback_restore": {
+      "actual_restore": true,
+      "at": 1796739942.654419,
+      "conversation_and_message_counts_positive": true,
+      "five_components": true,
+      "invalid_foreign_keys": 0,
+      "manifest_sha256": "1feba84a3aac69411ab03f317ba09ab54a53f76c41853e116c95773319958d46",
+      "postgres_image": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28",
+      "runtime": "exact production PostgreSQL image, private Linux PID/IPC/mount/network namespaces, swap-disabled cgroup, isolated encrypted scratch",
+      "schema": "20261207_0070",
+      "tables": 97,
+      "validated_foreign_keys": 160,
+      "version": "v35",
+      "volumes": {
+        "assets": {
+          "bytes_independently_reread": 2394934720,
+          "directories": 305,
+          "files": 5944,
+          "seconds": 189.4
+        },
+        "exports": {
+          "bytes_independently_reread": 0,
+          "directories": 216,
+          "files": 0,
+          "seconds": 0.05
+        },
+        "imports": {
+          "bytes_independently_reread": 2697276824,
+          "directories": 355,
+          "files": 2443,
+          "seconds": 145.96
+        },
+        "offline": {
+          "bytes_independently_reread": 1304580876,
+          "directories": 1,
+          "files": 64,
+          "seconds": 56.36
+        }
+      }
+    },
+    "retention": {
+      "at": "2026-12-08T22:29:01.317898+08:00",
+      "final_available": 10203045888,
+      "five_component_restore_checked_locally": true,
+      "initial_available": 4548153344,
+      "removed_backup": "v0.1.33",
+      "result": "verified",
+      "retained_backup": "v0.1.35",
+      "retained_manifest_sha256": "1feba84a3aac69411ab03f317ba09ab54a53f76c41853e116c95773319958d46",
+      "server_backup_sets": 1
+    },
+    "image_retirement": {
+      "check_only": false,
+      "confirmed_database_backup_sets": 1,
+      "current_and_rollback_image_ids": {
+        "375b6e5528679a30778321e3b3d8fad28690f653": {
+          "api": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+          "import-worker": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+          "migrate": "sha256:857fb6ae6463c17d6f43c3e16cb75c7842ce058d60614f83cf1703644a3cacaf",
+          "web": "sha256:18b2e37a59db8371c33e9f4d777234a4cd94d829c63f6de4b171fc041aab3c4e"
+        },
+        "c13e48be9f5c58727ccc13e5bcaa305ffeab655d": {
+          "api": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "import-worker": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "migrate": "sha256:fb77c67bb458fb75027e5e96cac5cf11f1e82c316e85287e692ec8ff6c8682e0",
+          "web": "sha256:d95f5f6343425de96a712cc908f3269528484f5c36c12355e950616d7eb38345"
+        }
+      },
+      "current_and_rollback_role_tags": 8,
+      "eligible_role_tags": 4,
+      "end": "2026-12-08T22:29:22.286819+08:00",
+      "postgres_untouched": true,
+      "result": "verified",
+      "retired_program_generations": 1,
+      "retired_role_tags": 4,
+      "start": "2026-12-08T22:29:12.698760+08:00",
+      "stopped_containers_checked": true
+    },
+    "transport_cleanup": {
+      "at": "2026-12-08T22:29:25.096545+08:00",
+      "mode": "last-after-health",
+      "only_exact_signed_transport_files_unlinked": 0,
+      "removed_allocated_bytes": 0,
+      "remaining_original_archives": 0,
+      "jobs_receipts_and_other_children_unchanged": true,
+      "updater_state_unchanged": true,
+      "available_before": 10500558848,
+      "available_after": 10500558848,
+      "archive_sha256": "beae1c8b8acdcaac7a5fc69b07cdf027814c5968645b170314c22f4f98ae4a0b",
+      "backup_or_docker_actions": false
+    },
+    "authorized_cache_cleanup": {
+      "result": "verified",
+      "encrypted_journal_backup_readback": true,
+      "retired_archived_journals": 3,
+      "package_cache_cleaned": true,
+      "freed_bytes": 234225664,
+      "available_bytes": 10513764352,
+      "service_data_and_rollback_unchanged": true
+    },
+    "encrypted_journal_escrow": {
+      "sha256s": [
+        "3123de817c22651b55591236e7faf039be478e71c6c17efff741bac252977ed1",
+        "29d3812a1ecd46eb0cc2155fd5e1347f2ee86b44a63dcfd29fcd941ec758157f",
+        "d0d452be37c22325820b3a05b930218554b29580d643becb0a0b02d9796e233e"
+      ],
+      "bytes": 226492416,
+      "format": "AES256GCM authenticated 64 KiB records; Windows CurrentUser DPAPI",
+      "at": "2026-12-08T21:16:19.749069+08:00"
+    }
+  },
+  "plugin": {
+    "version": "0.3.21",
+    "commit": "630d6d195f176e4933adbc2846017d2e42f8ebfb",
+    "ci_run": 48076574632,
+    "ci_attempt": 1,
+    "ci_conclusion": "success",
+    "main_suite": {
+      "passed": 618,
+      "failed": 0,
+      "existing_private_fixture_skips": 63
+    },
+    "separate_navigation_gate": {
+      "passed": 46,
+      "failed": 0,
+      "skipped": 0
+    },
+    "main_suite_note": "--test-force-exit ended the concurrent navigation file before seven cases; the independent existing 46-case navigation gate completed all cases and its verifier passed. Do not call the main suite 625.",
+    "local_full_rerun": {
+      "passed": 625,
+      "failed": 0,
+      "existing_private_fixture_skips": 63
+    },
+    "desktop": {
+      "at": "2026-12-08T22:06:28.1334021+08:00",
+      "version": "0.3.21",
+      "commit": "630d6d195f176e4933adbc2846017d2e42f8ebfb",
+      "ciRun": 48076574632,
+      "ciAttempt": 1,
+      "target": "C:\\Users\\86182\\Desktop\\chat-reader-0.2.0",
+      "extensionId": "gihbiofiiflkckcmomddkkjkoifkddfi",
+      "origin": "https://chat.king.2bd.net",
+      "zipSHA256": "f68cbb4eb025a34c326da19bda213a3ca009020bbd06c33baa65d3c715525cb7",
+      "neutralCiSHA256": "bb0224d7d4ecf1c12676ae9374fad6e5d88dde942f42e36cd0dfc7bd87bc091c",
+      "rollback": "E:\\chat-reader-temp\\plugin-popup-fixes-1208\\desktop-rollback-0.3.20",
+      "rollbackZip": "E:\\chat-reader-temp\\plugin-popup-fixes-1208\\desktop-rollback-0.3.20.zip",
+      "fileCount": 69,
+      "desktopZipMembersMatch": true,
+      "browserStorageUntouched": true,
+      "chromeReload": "user action pending",
+      "operatorFailures": [
+        "Initial package build required an existing parent directory; created it and rebuilt without code changes"
+      ],
+      "files": [
+        {
+          "path": "append-picker.js",
+          "sha256": "aa1712a5a2ad48ae4c97e2a05858d0bffa83cfa0ee9ae68b15a8c41cc9d940d6"
+        },
+        {
+          "path": "archive-source.js",
+          "sha256": "2b4382e3b33ec9277e80b765d6a699c0eacd044838f7eaae32804290454e126d"
+        },
+        {
+          "path": "background.js",
+          "sha256": "42e5582f8cb8765656b0b4df531d209bfa95e7c7ce2436f3997a9406ef161db7"
+        },
+        {
+          "path": "batch-model.js",
+          "sha256": "49d60571972b50711bed0b2090d5da6b51b04c96e7d5e7819da89397decf0a70"
+        },
+        {
+          "path": "batch-worker.js",
+          "sha256": "31a96fb65d01f6e23b997b79526d058f9539d07e186e78c2dd5c01e79c978d40"
+        },
+        {
+          "path": "capture.js",
+          "sha256": "0a1d15ca6afc0a54bf590df441f035f9caa7087145714be6fde86cefefc19f64"
+        },
+        {
+          "path": "center-projects.js",
+          "sha256": "d5b66d39c348676983f10728778731238a2eb2ff49a7d6a464c87bf9e6b42525"
+        },
+        {
+          "path": "center-selection.js",
+          "sha256": "b7a3461fd83ef5401f03e3cb1124389defae17d6457f73275ecf72f1acfe40f8"
+        },
+        {
+          "path": "center.css",
+          "sha256": "f380f13c69ed21d13512b00137b65158274a20227a332a4c3be7d8e05cea3d98"
+        },
+        {
+          "path": "center.html",
+          "sha256": "0d019313ecb970f61bb4e67326ee9080ef8ba73bfc96f10090f58b18f2db7593"
+        },
+        {
+          "path": "center.js",
+          "sha256": "f9d810dcf4b3c90316a716b6ee1fa7ddf5b169309671a7f3c2e68b59ae66fbbe"
+        },
+        {
+          "path": "client.js",
+          "sha256": "8bc61f30ac4bab9f968642188633095382fb42df4cbebb711d530cc0aa5add1a"
+        },
+        {
+          "path": "config.js",
+          "sha256": "413c4b42cf28a718f600c6af99150b944f391d6e66042fff2bb2371cd538c774"
+        },
+        {
+          "path": "dil-render.js",
+          "sha256": "5d9374891f58c5a4fdc80d15a07af66568b1a350414f70680cf482eed0c9e4ef"
+        },
+        {
+          "path": "fast-text.js",
+          "sha256": "96eb15933fcc21642e545bffb06cf614dcb849dc619a23b2fec3399725a687cb"
+        },
+        {
+          "path": "frame.html",
+          "sha256": "744c7a2c221016b3348a71be88d260ef4b16e9f1fc9f9a98ebe3e59939aac95a"
+        },
+        {
+          "path": "frame.js",
+          "sha256": "64a4dda470b63d7c4894f3d81251448047d68efff2350c16db0f03214afc612d"
+        },
+        {
+          "path": "glyphs.js",
+          "sha256": "f54acfefd6aa182d1b3d79a66a10bd38e153204058c2ca3b6282746e509753c5"
+        },
+        {
+          "path": "host.html",
+          "sha256": "2df2cf000786b20cd4e94aaa9509a1ce002ecf76e254b67af8603124dc1d9331"
+        },
+        {
+          "path": "host.js",
+          "sha256": "2608fa097b7955a0ba38fa52fa7ea4bfed1d6c4f5a9f37b4a9d6622313c0d48c"
+        },
+        {
+          "path": "i18n.js",
+          "sha256": "71c776151b7eff621f768131aff3c9ea503fda0cb6c6e870a78f8d75fd25d0af"
+        },
+        {
+          "path": "icons/icon128.png",
+          "sha256": "75cc760f4362998a26644b9dd06d2b6fa37ee8257f63de735a47d4fdc3cd2dd3"
+        },
+        {
+          "path": "icons/icon16.png",
+          "sha256": "5485d3c170463390e92e1d365c477a68a4912a0e4a5abe819c98dd0efc817a0b"
+        },
+        {
+          "path": "icons/icon32.png",
+          "sha256": "af00d4fa6c9e7d34ee632738f96de0b56a23b88582ae3bb458a5544d5b638f12"
+        },
+        {
+          "path": "icons/icon48.png",
+          "sha256": "29d9732b824d3e51e85e981984516fd7aa25f98f2e205b35e9217c190100225f"
+        },
+        {
+          "path": "launcher.js",
+          "sha256": "d8dd6545b76a983188dff1232bd5b3fe2f00c9c12bdd9e6294d7be768f65f19b"
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "664c44eb8eb099d1d137bbf21d4101efeb213489937bc55c9b2f3b4a3b2ffc48"
+        },
+        {
+          "path": "licenses/JSZip-LICENSE.md",
+          "sha256": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4"
+        },
+        {
+          "path": "licenses/lucide-LICENSE.txt",
+          "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
+        },
+        {
+          "path": "licenses/marked-LICENSE.md",
+          "sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c"
+        },
+        {
+          "path": "licenses/otaliptus-MIT.txt",
+          "sha256": "b4665e15ad69c7c444e2e9214c10b45f139c221255510b867ef7fb071654f010"
+        },
+        {
+          "path": "locales/en.js",
+          "sha256": "ccfb7c94cb751407c130b15c7114560309d95c5042fd723e024799844c54bcd5"
+        },
+        {
+          "path": "locales/zh_CN.js",
+          "sha256": "fd879cb715d074415a210887e522e58e1eee773961f09b91aad7c8772f365179"
+        },
+        {
+          "path": "manifest.json",
+          "sha256": "5a811607d78a57240c7063e60cebbfc2508ce33b9470ccd89e9d7337e427ff2b"
+        },
+        {
+          "path": "native-scroll-main.js",
+          "sha256": "5d6bb3288843efaacf783f1016bc77be942260f1ad88ae326569d1d2fac64b9b"
+        },
+        {
+          "path": "native-scroll.js",
+          "sha256": "c069f33973905b290430b48d4ae70b25c2616f3c242fa0dd788fd20c012c3145"
+        },
+        {
+          "path": "outline-tree.js",
+          "sha256": "e3091853868ec2d8a75dfa61e39eaa90cc7270789fc38f7c4680d12cbaa2e343"
+        },
+        {
+          "path": "overlay.js",
+          "sha256": "b42b5146ce020e834c67245254192b3b651f7feec795c0d6e737f986063290c1"
+        },
+        {
+          "path": "package.js",
+          "sha256": "c7d5ae51df5689bfe9b209041c292f1e29466b21e5ac401353587eaf680d5222"
+        },
+        {
+          "path": "page-index.js",
+          "sha256": "4356b476f7d64ae0adb1e09c309f3de063a6e5de632121abc99149dcb6177123"
+        },
+        {
+          "path": "panel-export.js",
+          "sha256": "8873164e37bd5e046f034995c294edce64ca731d9fc1d569e8d1496b2b1a9205"
+        },
+        {
+          "path": "panel-jobs.js",
+          "sha256": "b15ef3f25b86fb7696c931d59046051468a7ad4f517d53aa69bd70c2ba166309"
+        },
+        {
+          "path": "panel.css",
+          "sha256": "2f54ab2248bb40e3dafc90c1ecb57ecaeed0c71916bc0269b05add335978b7d1"
+        },
+        {
+          "path": "panel.html",
+          "sha256": "db839f5e50efefbbc0d274ba70cb038c00cdad9b9ddd275296d66b5ba453d22c"
+        },
+        {
+          "path": "panel.js",
+          "sha256": "535ac73fbc05853db96fdd98574361ffa82059ca05b2fe835f9a8e945d917932"
+        },
+        {
+          "path": "progress.js",
+          "sha256": "d52f68d1c804c0fcf0defefb33f278c79e4f5cefb95f452a98da7e368d642860"
+        },
+        {
+          "path": "project-manager.js",
+          "sha256": "2f1be93c367cbb2f613f77bb42810680ef9aec03495871a96fd38f47dcbb12d6"
+        },
+        {
+          "path": "routes.js",
+          "sha256": "cf1d3aa03fa8f58f9d48de212db5f35b79c74f23d85e96239b808916347b5bef"
+        },
+        {
+          "path": "sha256.js",
+          "sha256": "b4a619895d7d843bf77bdd6a700cc1bdc99a1b5da942248aeb398fc355105d26"
+        },
+        {
+          "path": "site-diagnostics.js",
+          "sha256": "3444bd60396a0efe324f7c322e36f3d5796940aabb587602399cbf9b61b1f730"
+        },
+        {
+          "path": "source-actions.js",
+          "sha256": "ce35e58eec7975db7cb7341a8e2db89db3ebd9f843c90a82f81064554e1e4e39"
+        },
+        {
+          "path": "source-control.js",
+          "sha256": "b571386e1b5d59fb42304558eb1fc460b560dbbc093949d74fa948e7ac0185af"
+        },
+        {
+          "path": "source-dom.js",
+          "sha256": "05dc1852771aedcea388adab43958391eee9b465697369ead46a2d4c81a79491"
+        },
+        {
+          "path": "source-file.js",
+          "sha256": "df1fca58fe15e86756a94cd1d6cb2de72df860522f606aada8a7a339f5a5e585"
+        },
+        {
+          "path": "static-capture.js",
+          "sha256": "cce18ae94e58a5c20c5045761e0c2d36dd1d0023c2c522014347b43ee5375d3c"
+        },
+        {
+          "path": "static-dom.js",
+          "sha256": "cbff5a0d1979332b6669b30a2ed0ec8d91b6d3677ca5e20381ecdf24561c072a"
+        },
+        {
+          "path": "static-raster.js",
+          "sha256": "68914d66c82278a399d984615479ff7b4967dd31cd97420d76cc1b99dfd4da04"
+        },
+        {
+          "path": "static-sandbox.html",
+          "sha256": "5e792b653e2bf05b0626b31c9bbd2ecbeff730d6f2f5ecc1cfbcc7fe64000043"
+        },
+        {
+          "path": "static-sandbox.js",
+          "sha256": "88c675824cedabfd8583b0f7c80038175e21fe2b2309dd4c9b18d03889643201"
+        },
+        {
+          "path": "surface-state.js",
+          "sha256": "8754f5a93ba4061897e6c78c6aecd0fc99e8d10af90e04656ecb40a04f74298f"
+        },
+        {
+          "path": "surfaces.js",
+          "sha256": "3a1422f91091c0470404edaa44ab7b5c792ac6c85521544aee3b9d22d8bc7cab"
+        },
+        {
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "ad8960b86c472e226985ac6bdb78b9355af99c752b3539ea88c0dbf3d3fe7efe"
+        },
+        {
+          "path": "transfer-state.js",
+          "sha256": "5b0e2f4f1f14990dd0cd20781b1704579bcc9fd9e376e8ee60bb26b1ec9ff49e"
+        },
+        {
+          "path": "upload.js",
+          "sha256": "8aa575ca3906125f6352f4ac2891ebcc3ae80ba501a137213e11888a94dfb607"
+        },
+        {
+          "path": "vendor/fflate-0.8.3.js",
+          "sha256": "462ef8041fc970e3615a20a9dd2b2e3047a073b2da729ef4f02b634bba8b7b83"
+        },
+        {
+          "path": "vendor/fflate-LICENSE.txt",
+          "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551"
+        },
+        {
+          "path": "visible.js",
+          "sha256": "1d5c5288d4e471b2365acf22660c38bd1c572692542d977517656a869145bb00"
+        },
+        {
+          "path": "workspace.js",
+          "sha256": "c42757c6fcb26f876593a3240c44609d6721653fc8d5e449af0b067504b0f4b5"
+        },
+        {
+          "path": "zip-source.js",
+          "sha256": "0df02a3e216d33fa5d4f1f19685be47ebb87bad65ac08a82d8284e35db6a5870"
+        }
+      ]
+    }
+  },
+  "not_verified": [
+    "Chrome reload by user",
+    "personal ChatGPT source and long-conversation navigation",
+    "production account project mutations/import acceptance"
+  ],
+  "preserved_failures": [
+    "Earlier Reader CI failures remain in README and their exact run records.",
+    "New plugin failure-path test initially asserted the wrong existing English copy; corrected to its exact sentence.",
+    "Unchanged local card timing gate failed at 6.06 ms/card (<5 ms required); unchanged full rerun and exact CI passed.",
+    "First package invocation omitted its required parent directory; created task-owned directory and rebuilt.",
+    "Rotation preparation failed before any remote change because its older template expected 214 export directories; the actual prior restored set has 216. Derived both exact counts from the independently verified restore receipts; retained strict equality and the failed log."
+  ]
+}

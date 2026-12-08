@@ -1,5 +1,10 @@
 # Markdown 文档台账
 
+2026-12-08发布收尾：同步当前Reader v0.1.36/0071、插件0.3.21，新增
+[双端生产/桌面回执](evidence/plugin-popup-projects-2026-12-08/production.json)，
+含精确CI、签名、健康、E盘加密实际恢复及唯一v0.1.35回滚集。
+保留此前CI/本地失败与未验收项；本次文档提交不冒充已部署应用SHA。
+
 2026-12-08：新增[双端审查](evidence/plugin-popup-projects-2026-12-08/README.md)，同步设备权限0071、发布边界和接口合同；实际CI及部署回执另行登记。
 
 2026-12-08 本地候选：[表格、归档、离线专项](evidence/table-archive-offline-2026-12-08/README.md)

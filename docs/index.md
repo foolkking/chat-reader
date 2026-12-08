@@ -1,5 +1,9 @@
 # 文档导航
 
+**当前交付（2026-12-08）：Reader v0.1.36 / 0071、桌面插件0.3.21。**
+[生产健康、精确CI、独立恢复与单份回滚、桌面读回](evidence/plugin-popup-projects-2026-12-08/production.json)。
+浏览器重载和真实账号验收未代做；下方候选及旧“当前交付”为对应时间的历史检查点。
+
 - [2026-12-08 双端候选：插件浮窗、原位项目管理及权限审查](evidence/plugin-popup-projects-2026-12-08/README.md)
 
 - [2026-12-08 本地候选：空表入口、`.cr` 实际恢复与离线下载范围；未部署，完整 PWA 仍待验收](evidence/table-archive-offline-2026-12-08/README.md)
