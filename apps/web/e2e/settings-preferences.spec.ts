@@ -146,7 +146,10 @@ test("focus and annotation defaults follow the account into the Reader", async (
     await expect(reader.getByRole("button", { name: "Exit focus mode", exact: true }).first()).toBeVisible();
     await reader.getByRole("button", { name: "Exit focus mode", exact: true }).first().click();
     await reader.getByRole("button", { name: "Annotations", exact: true }).click();
-    await expect(reader.getByRole("button", { name: "Return to floating", exact: true })).toBeVisible();
+    const annotations = reader.getByRole("dialog", { name: "Annotations", exact: true });
+    await expect(annotations).toHaveAttribute("data-annotation-mode", "docked");
+    await annotations.getByRole("button", { name: "Annotation options", exact: true }).click();
+    await expect(annotations.getByRole("button", { name: "Float", exact: true })).toBeVisible();
   } finally { await a.close(); await b.close(); await admin.dispose(); }
 });
 

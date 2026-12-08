@@ -62,9 +62,11 @@ for (const width of [375, 1440]) test(`${width}px: real wrapped text position, b
     const panel = page.getByRole("dialog", { name: "Annotations", exact: true });
     await expect(panel.locator(`#annotation-${saved[0].id}`)).toBeVisible();
     await panel.getByRole("button", { name: "Manage", exact: true }).click();
+    await panel.getByRole("button", { name: "Annotation options", exact: true }).click();
+    await panel.getByRole("button", { name: "Export annotations…", exact: true }).click();
     await panel.getByLabel("Annotation export scope").selectOption("selected");
     await expect(panel.getByRole("button", { name: "Export Markdown", exact: true })).toBeDisabled();
-    await panel.locator(`#annotation-${saved[0].id}`).getByRole("button", { name: "Select annotation", exact: true }).click();
+    await panel.locator(`#annotation-${saved[0].id}`).getByRole("button", { name: "Select annotation", exact: true }).first().click();
     const downloaded = page.waitForEvent("download");
     await panel.getByRole("button", { name: "Export Markdown", exact: true }).click();
     const stream = await (await downloaded).createReadStream(), chunks: Buffer[] = [];

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
 const runLongReaderRegression = process.env.E2E_LONG_READER === "1";
@@ -377,7 +377,7 @@ test("far annotation jump and refresh restore hydrate heavy content", async ({ p
   await page.locator('[data-annotation-mode="floating"]').locator('[data-annotation-tab="all"]').click();
   const annotation = page.getByText(annotationQuote, { exact: true });
   await expect(annotation).toBeVisible();
-  await annotation.click();
+  await annotation.locator("xpath=ancestor::article").getByRole("button", { name: /^(定位原文|Locate source)$/ }).click();
 
   const targetBlock = page.locator(`#block-${targetMessageId}-${targetBlockIndex}`);
   const targetArticle = page.locator(`#message-${targetMessageId}`);
@@ -528,12 +528,13 @@ test("far annotation jump and refresh restore hydrate heavy content", async ({ p
   await expect(page.locator("article[data-message-id]").getByRole("button", { name: /立即展开|Expand now/ })).toHaveCount(0);
 });
 
-test("annotation actions dismiss outside or with Escape and restore the source anchor", async ({ page }) => {
+test("annotation workspace keeps one surface and Escape restores the source anchor", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/conversations/${conversationId}?annotations=open`);
   const workspace = page.locator('[data-annotation-mode="floating"]');
   await workspace.locator('[data-annotation-tab="all"]').click();
-  await page.getByText(annotationQuote, { exact: true }).click();
+  const annotationRow = workspace.locator("article").filter({ has: page.getByText(annotationQuote, { exact: true }) });
+  await annotationRow.getByRole("button", { name: /^(定位原文|Locate source)$/ }).click();
 
   const targetBlock = page.locator(`#block-${targetMessageId}-${targetBlockIndex}`);
   await expect(targetBlock).toBeVisible();
@@ -544,7 +545,7 @@ test("annotation actions dismiss outside or with Escape and restore the source a
     const url = new URL(request.url());
     if (url.pathname.endsWith(`/api/conversations/${conversationId}/reader-turn`)) repeatedLocatorRequests.push(request.url());
   });
-  await page.getByText(annotationQuote, { exact: true }).click();
+  await annotationRow.getByRole("button", { name: /^(定位原文|Locate source)$/ }).click();
   await expect(targetBlock).toBeVisible();
   // Reusing a mounted target avoids a fetch, not its local alignment lifecycle.
   // A second locate temporarily shows the locating banner; sampling its text
@@ -556,8 +557,11 @@ test("annotation actions dismiss outside or with Escape and restore the source a
 
   await page.mouse.click(point.x, point.y);
   const menu = page.getByRole("dialog", { name: "Annotation actions" });
-  await expect(menu).toBeVisible();
-  await expect(menu).toBeFocused();
+  // The approved redesign replaces the old second popup with the selected
+  // row of this same workspace. Outside the row, search remains interactive.
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: /^(批注|Annotations)$/ })).toHaveCount(1);
+  await expect(annotationRow).toHaveAttribute("aria-current", "true");
   const annotationSearch = workspace.getByPlaceholder(/搜索批注|Search annotations/);
   await annotationSearch.click();
   await expect(menu).toHaveCount(0);
@@ -568,11 +572,11 @@ test("annotation actions dismiss outside or with Escape and restore the source a
   await expect.poll(() => readingRangeError(targetBlock)).toBeLessThanOrEqual(24);
   const escapePoint = await annotationTextPoint(targetBlock, annotationQuote);
   await page.mouse.click(escapePoint.x, escapePoint.y);
-  await expect(menu).toBeVisible();
+  await expect(annotationRow).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(targetBlock).toBeFocused();
-  await expect(workspace).toBeVisible();
+  await expect(workspace).toHaveCount(0);
   expect(repeatedLocatorRequests).toHaveLength(0);
 });
 
@@ -601,9 +605,10 @@ test("failed annotation location preserves the current reader content", async ({
   });
   const workspace = page.locator('[data-annotation-mode="floating"]');
   await workspace.locator('[data-annotation-tab="all"]').click();
-  await page.getByText(annotationQuote, { exact: true }).click();
+  await workspace.locator("article").filter({ has: page.getByText(annotationQuote, { exact: true }) })
+    .getByRole("button", { name: /^(定位原文|Locate source)$/ }).click();
 
-  await expect(workspace.getByText("无法定位批注原文，当前正文保持不变。")).toBeVisible();
+  await expect(workspace.getByText(/未能定位，阅读位置已保留。|Could not locate source. Reading position retained./)).toBeVisible();
   await expect(page.getByRole("button", { name: /重新定位|Retry locate/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /定位到消息|Locate message/ })).toBeVisible();
   const preservedArticle = page.locator(`#message-${initialMessageId}`);
@@ -663,15 +668,19 @@ test("continuous wheel scrolling remains monotonic after virtual estimates warm 
   let readerTurnRequests = 0;
   let readingPositionWrites = 0;
   let readingPositionReceipts = 0;
+  const measuredPositionRequests = new Set<Request>();
   let submittedPosition: Record<string, unknown> | undefined;
   page.on("request", (request) => {
     if (request.url().includes("/reader-turn")) readerTurnRequests += 1;
     if (request.method() === "POST" && request.url().endsWith("/reading-position/sync")) {
+      measuredPositionRequests.add(request);
       readingPositionWrites += 1;
       submittedPosition = request.postDataJSON().position;
     }
   });
-  page.on("response", (response) => { if (response.url().endsWith("/reading-position/sync") && response.ok()) readingPositionReceipts += 1; });
+  // Count receipts for this measured request cohort, not a warmup request
+  // whose response crosses the observer boundary (seen in the CI trace).
+  page.on("response", (response) => { if (measuredPositionRequests.has(response.request()) && response.ok()) readingPositionReceipts += 1; });
   await page.evaluate(() => {
     const telemetry = {
       frames: [] as number[],

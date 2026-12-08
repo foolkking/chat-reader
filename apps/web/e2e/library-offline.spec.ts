@@ -661,7 +661,7 @@ test("offline annotation edits and deletion refresh Library search without reloa
 
   // Use the real annotation repository/Dexie write path. Native IndexedDB
   // fixture writes alone do not emit Dexie's liveQuery mutation notifications.
-  await row.locator("summary").filter({ hasText: /编辑与操作|Edit and actions/ }).click();
+  await row.getByRole("button", { name: /^(编辑评论|Edit comment)$/ }).click();
   await row.getByRole("textbox", { name: /^(评论|Comment)$/ }).fill("LifecycleFresh first edit");
   await row.getByRole("button", { name: /^(保存评论|Save comment)$/ }).click();
   await expect(row.getByText(/^(未保存的评论|Unsaved comment)$/)).toHaveCount(0);

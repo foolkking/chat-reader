@@ -104,7 +104,7 @@ for (const locale of ["zh-CN", "en-US"] as const) {
           const first = page.locator(`#annotation-${annotations[0].id}`);
           await expect(first).toBeVisible();
           if (scenario === "comment") {
-            await first.locator("summary").filter({ hasText: /编辑与操作|Edit and actions/ }).click();
+            await first.getByRole("button", { name: /^(编辑评论|Edit comment)$/ }).click();
             const input = first.getByRole("textbox", { name: /^(Comment|评论)$/ });
             await input.fill("Synthetic protected comment draft");
             await first.getByRole("button", { name: /^(Save comment|保存评论)$/ }).click();

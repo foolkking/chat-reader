@@ -182,6 +182,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   const [detailAnnotationId, setDetailAnnotationId] = useScopedState<string | null>(scopeKey, null);
   const [tools, setTools] = useState<"filters" | "export" | "window" | null>(null);
   const sourceOpenerRef = useRef<HTMLElement | null>(null);
+  const pendingNativeSelectionRef = useRef(false);
   const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
   const listScrollRef = useRef(0);
   const restoreListRef = useRef(false);
@@ -603,18 +604,20 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
           if (!detailAnnotationId && open) listScrollRef.current = workspaceScrollRef.current?.scrollTop ?? listScrollRef.current;
           setDetailAnnotationId(annotation.id); setTools(null); setSelectionMode(false);
         }
+        const origin = hitElement?.closest<HTMLElement>("[data-block-index]") ?? null;
+        if (origin && !origin.hasAttribute("tabindex")) origin.tabIndex = -1;
+        sourceOpenerRef.current = origin;
         if (!open) {
-          const origin = hitElement?.closest<HTMLElement>("[data-block-index]") ?? null;
-          if (origin && !origin.hasAttribute("tabindex")) origin.tabIndex = -1;
-          sourceOpenerRef.current = origin;
           setView("all"); onOpenChange(true);
         }
       }, 0);
     };
     let selectionTimer = 0;
     const captureNativeSelection = () => {
+      pendingNativeSelectionRef.current = true;
       window.clearTimeout(selectionTimer);
       selectionTimer = window.setTimeout(() => {
+        pendingNativeSelectionRef.current = false;
         if (!isCurrent()) return;
         const next = captureSelection(messages);
         if (next) setSelection(next);
@@ -625,9 +628,10 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     document.addEventListener("selectionchange", captureNativeSelection);
     // A late annotation read/virtual-turn update can replace this subscription
     // while the native-selection debounce is pending. Resume the existing
-    // selection rather than silently losing the creation toolbar.
-    const nativeSelection = window.getSelection();
-    if (nativeSelection && !nativeSelection.isCollapsed) captureNativeSelection();
+    // selection rather than silently losing the creation toolbar. Do not read
+    // getSelection() on ordinary renders: Chrome synchronously flushes layout
+    // of newly mounted formula blocks even when no selection event occurred.
+    if (pendingNativeSelectionRef.current) captureNativeSelection();
     return () => {
       window.clearTimeout(selectionTimer);
       document.removeEventListener("mouseup", capturePointerSelection);

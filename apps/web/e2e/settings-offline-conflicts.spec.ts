@@ -192,7 +192,7 @@ test("annotation merge removes its conflict and persists the canonical comment",
     // This conflict targets a known annotation, independently of which message
     // the real Reader position makes Current. Do not depend on initial geometry.
     await annotationPanel.getByRole("button", { name: "Bookmarks", exact: true }).click();
-    await annotationPanel.locator("summary").filter({ hasText: "Edit and actions" }).click();
+    await annotationPanel.getByRole("button", { name: "Edit comment", exact: true }).click();
     const comment = annotationPanel.getByPlaceholder("Markdown comment", { exact: true });
     await expect(comment).toHaveCount(1);
     await expect(comment).toBeVisible();
@@ -228,7 +228,7 @@ test("annotation merge removes its conflict and persists the canonical comment",
     expect(rows).toHaveLength(1); expect(rows[0].comment_markdown).toBe("Synthetic combined comment"); expect(rows[0].revision).toBe(3);
     await page.reload();
     await annotationPanel.getByRole("button", { name: "Bookmarks", exact: true }).click();
-    await annotationPanel.locator("summary").filter({ hasText: "Edit and actions" }).click();
+    await annotationPanel.getByRole("button", { name: "Edit comment", exact: true }).click();
     await expect(comment).toHaveCount(1);
     await expect(comment).toHaveValue("Synthetic combined comment");
   } finally { await context.close(); await admin.dispose(); }

@@ -207,10 +207,12 @@ test("navigation, search, reader layout, annotation modes, and screenshots", asy
   await page.goBack();
   await expect(page).not.toHaveURL(/annotation_layout=expanded/);
   await expect(workspace).toBeVisible();
-  await page.getByRole("button", { name: /固定到左侧栏|Dock to the left/ }).click();
+  await workspace.getByRole("button", { name: /批注选项|Annotation options/ }).click();
+  await page.getByRole("button", { name: /固定到左侧|Dock left/ }).click();
   await expect(page.locator('[data-annotation-mode="docked"]')).toBeVisible();
   await page.screenshot({ path: `${evidenceDir}/reader-annotation-docked-1440x900.png`, fullPage: true });
-  await page.getByRole("button", { name: /恢复为浮窗|Return to floating/ }).click();
+  await page.locator('[data-annotation-mode="docked"]').getByRole("button", { name: /批注选项|Annotation options/ }).click();
+  await page.getByRole("button", { name: /^(恢复浮窗|Float)$/ }).click();
   await expect(page.locator('[data-annotation-mode="floating"]')).toBeVisible();
 
   await page.getByRole("button", { name: /Message actions|消息操作/ }).click();
