@@ -674,6 +674,7 @@ test("offline annotation edits and deletion refresh Library search without reloa
   await expect(sidebar.getByRole("button", { name: /LifecycleFresh revised edit/ })).toHaveCount(1);
   await expect(sidebar.getByRole("button", { name: /LifecycleFresh first edit/ })).toHaveCount(0);
 
+  await row.locator("summary").filter({ hasText: /^(更多操作|More actions)$/ }).click();
   await row.getByRole("button", { name: /^(删除批注|Delete annotation)$/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^(删除|Delete)$/ }).click();
   await expect(row).toHaveCount(0);
