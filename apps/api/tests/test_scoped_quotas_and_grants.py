@@ -169,7 +169,9 @@ def test_admin_can_inspect_shorten_revoke_but_not_resurrect_a_grant(paired):
         "created_at",
         "last_refreshed_at",
         "status",
+        "project_management",
     }
+    assert g["project_management"] is False
     assert (
         c.put(item, json={"days": 2, "expected_expiry": g["expires_at"]}).status_code
         == 200
