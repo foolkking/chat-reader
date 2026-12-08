@@ -182,6 +182,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   const [detailAnnotationId, setDetailAnnotationId] = useScopedState<string | null>(scopeKey, null);
   const [tools, setTools] = useState<"filters" | "export" | "window" | null>(null);
   const sourceOpenerRef = useRef<HTMLElement | null>(null);
+  const sourceFocusRun = useRef(0);
   const pendingNativeSelectionRef = useRef(false);
   const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
   const listScrollRef = useRef(0);
@@ -467,6 +468,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   }, [leaveGuardRef, needsLeaveConfirmation, confirmLeave]);
   const closeWorkspace = async () => {
     if (!await confirmLeave()) return;
+    sourceFocusRun.current += 1;
     navigationRun.current += 1;
     setNavigationFeedback(idleNavigation);
     if (!detailAnnotationId) listScrollRef.current = workspaceScrollRef.current?.scrollTop ?? listScrollRef.current;
@@ -610,6 +612,17 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
         if (!open) {
           setView("all"); onOpenChange(true);
         }
+        // The existing non-modal focus policy only handles Escape inside the
+        // workspace. Explicitly selecting a body mark transfers focus to its
+        // row, including re-selecting the same ID while the list is open.
+        // A newer click, close, scope or focused control cancels this handoff.
+        const focusRun = ++sourceFocusRun.current;
+        const previousFocus = document.activeElement;
+        window.requestAnimationFrame(() => {
+          if (!isCurrent() || sourceFocusRun.current !== focusRun || document.activeElement !== previousFocus) return;
+          const row = document.getElementById(`annotation-${annotation.id}`);
+          if (row && workspaceRootRef.current?.contains(row)) row.focus({ preventScroll: true });
+        });
       }, 0);
     };
     let selectionTimer = 0;
@@ -1448,7 +1461,7 @@ function AnnotationList({ items, editable, commentsLoading, messages, focusedAnn
     const label = `${metadataRole === "user" ? (zh ? "用户" : "User") : metadataRole === "assistant" ? (zh ? "助手" : "Assistant") : metadataRole ?? (zh ? "消息" : "Message")} ${metadataNumber ?? ""}`;
     const blockIndex = hasUnresolvedAnchor(annotation) ? undefined : annotation.start_block_index ?? undefined;
     const selected = selectedAnnotationIds.has(annotation.id);
-    return <article id={`annotation-${annotation.id}`} key={annotation.id} aria-current={focusedAnnotationId === annotation.id ? "true" : undefined} className={`min-w-0 border-b border-ui pb-3 last:border-0 ${!detail ? "px-2" : ""} ${focusedAnnotationId === annotation.id && !detail ? "rounded-md ring-1 ring-inset ring-[var(--focus)]" : ""}`}>
+    return <article id={`annotation-${annotation.id}`} key={annotation.id} tabIndex={-1} aria-current={focusedAnnotationId === annotation.id ? "true" : undefined} className={`min-w-0 border-b border-ui pb-3 last:border-0 ${!detail ? "px-2" : ""} ${focusedAnnotationId === annotation.id && !detail ? "rounded-md ring-1 ring-inset ring-[var(--focus)]" : ""}`}>
       <div className="flex items-start gap-1">
         {selectionMode ? <button type="button" onClick={() => onToggleSelected(annotation.id)} className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-pressed={selected} aria-label={selected ? (zh ? "取消选择批注" : "Deselect annotation") : (zh ? "选择批注" : "Select annotation")}>{selected ? <CheckSquare2 className="h-4 w-4 text-accent" /> : <Square className="h-4 w-4" />}</button> : null}
         <button type="button" aria-label={selectionMode ? (zh ? "选择批注" : "Select annotation") : (zh ? "定位原文" : "Locate source")} onClick={() => selectionMode ? onToggleSelected(annotation.id) : void onNavigate(annotationNavigationTarget(annotation, blockIndex))} className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 px-1 text-left">

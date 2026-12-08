@@ -139,7 +139,12 @@ export async function annotationReadingCases({browser,expect,results,errors,out,
     }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.screenshot({path:join(out,`annotation-${width}-${theme}-workspace.png`)});
-    await panel.getByRole("button",{name:zh?"关闭":"Close",exact:true}).click();await expect(panel).toHaveCount(0);
+    if(width===1440) {
+      // Re-selecting the same mark while its list is already open must
+      // transfer focus, not require a changed annotation ID to do so.
+      await body.focus();await clickMark();await expect(card).toBeFocused();
+      await page.keyboard.press("Escape");await expect(panel).toHaveCount(0);await expect(body).toBeFocused();
+    } else {await panel.getByRole("button",{name:zh?"关闭":"Close",exact:true}).click();await expect(panel).toHaveCount(0);}
     await clickMark();await expect(card).toBeVisible();await page.keyboard.press("Escape");await expect(panel).toHaveCount(0);
     await expect(body).toBeFocused();
     // Keep the actual selection/create path, not a test-injected annotation.
