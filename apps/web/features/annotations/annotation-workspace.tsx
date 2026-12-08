@@ -1,7 +1,7 @@
 "use client";
 import { useAccountQuotas } from "../../lib/use-account-quotas";
 
-import { ArrowLeft, ArrowRight, BookmarkPlus, Check, CheckSquare2, Highlighter, Maximize2, MessageSquareText, Minimize2, Pin, PinOff, RotateCcw, Search, Square, Trash2, Underline, Strikethrough, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookmarkPlus, Check, CheckSquare2, Highlighter, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, Pin, PinOff, RotateCcw, Search, SlidersHorizontal, Square, Trash2, Underline, Strikethrough, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PointerEvent as ReactPointerEvent, RefObject, SetStateAction } from "react";
@@ -172,12 +172,19 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   const [selectionMode, setSelectionMode] = useState(false);
   const emptySelection = useMemo(() => new Set<string>(), []);
   const [selectedAnnotationIds, setSelectedAnnotationIds] = useScopedState<Set<string>>(scopeKey, emptySelection);
+  const [expandedQuoteIds, setExpandedQuoteIds] = useScopedState<Set<string>>(scopeKey, emptySelection);
   const [batchType, setBatchType] = useState<Exclude<AnnotationType, "bookmark">>("highlight");
   const [batchColor, setBatchColor] = useState<AnnotationColor>("yellow");
   const [focusedAnnotationId, setFocusedAnnotationId] = useScopedState<string | null>(scopeKey, null);
   const idleNavigation = useMemo(() => ({ status: "idle" as const, target: null }), []);
+  const navigationRun = useMemo(() => ({ current: 0 }), [scopeKey]);
   const [navigationFeedback, setNavigationFeedback] = useScopedState<{ status: "idle" | "loading" | "failed" | "stale"; target: NavigateTarget | null }>(scopeKey, idleNavigation);
-  const [contextAnnotation, setContextAnnotation] = useScopedState<{ annotation: AnnotationRead; x: number; y: number; returnFocus: HTMLElement | null } | null>(scopeKey, null);
+  const [detailAnnotationId, setDetailAnnotationId] = useScopedState<string | null>(scopeKey, null);
+  const [tools, setTools] = useState<"filters" | "export" | "window" | null>(null);
+  const sourceOpenerRef = useRef<HTMLElement | null>(null);
+  const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
+  const listScrollRef = useRef(0);
+  const restoreListRef = useRef(false);
   const [panelPinned, setPanelPinned] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [notebookDraftAtRisk, setNotebookDraftAtRisk] = useScopedState(scopeKey, false);
@@ -191,7 +198,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   const [reviewIndex, setReviewIndex] = useState(0);
   const searchReviewActivation = useMemo(() => ({ aligned: false }), [initialAnnotationId, searchReplayKey, scopeKey]);
   const [desktop, setDesktop] = useState(false);
-  const [panel, setPanel] = useState<PanelState>({ x: 0, y: 72, width: 400, height: 620 });
+  const [panel, setPanel] = useState<PanelState>({ x: 0, y: 72, width: 360, height: 620 });
   const panelRef = useRef(panel);
   const workspaceRootRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{ type: DragType; startX: number; startY: number; panel: PanelState } | null>(null);
@@ -454,19 +461,29 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   }, [leaveGuardRef, needsLeaveConfirmation, confirmLeave]);
   const closeWorkspace = async () => {
     if (!await confirmLeave()) return;
-    setExpanded(false); onOpenChange(false);
+    navigationRun.current += 1;
+    setNavigationFeedback(idleNavigation);
+    if (!detailAnnotationId) listScrollRef.current = workspaceScrollRef.current?.scrollTop ?? listScrollRef.current;
+    setExpanded(false); setDetailAnnotationId(null); setTools(null); onOpenChange(false);
   };
-  useDialogFocus({ open, rootRef: workspaceRootRef, onClose: () => { void closeWorkspace(); }, restoreFocus, modal: expanded });
+  useDialogFocus({ open, rootRef: workspaceRootRef, onClose: () => { void closeWorkspace(); },
+    restoreFocus: () => {
+      const origin = sourceOpenerRef.current;
+      // Consume the original source only when the workspace actually closes,
+      // not when its existing root enters/exits expanded reading.
+      if (!workspaceRootRef.current) sourceOpenerRef.current = null;
+      return origin?.isConnected ? origin : restoreFocus?.() ?? null;
+    }, modal: expanded });
   const resetFilters = () => {
     setAnnotationQuery(""); setCurrentMessageOnly(false); setTypeFilter("all"); setColorFilter("all"); setStatusFilter("all");
   };
   const switchView = async (next: typeof view) => {
     if (next === view) return;
     if (view === "notebook" && !await confirmLeave()) return;
-    resetFilters(); setView(next); setReviewIndex(0);
+    resetFilters(); setDetailAnnotationId(null); setTools(null); setView(next); setReviewIndex(0);
   };
   const revealBookmark = () => {
-    resetFilters(); setView("bookmarks"); setReviewMode("continuous"); setReviewIndex(0);
+    resetFilters(); setDetailAnnotationId(null); setTools(null); setView("bookmarks"); setReviewMode("continuous"); setReviewIndex(0);
     setFocusedAnnotationId(bookmarkNotice?.id ?? null); onOpenChange(true); setBookmarkNotice(null);
   };
   const openNotebookConflicts = async () => {
@@ -483,21 +500,30 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     if (isCurrentVisit()) setConflictKey(key);
   };
   useEffect(() => {
-    if (!open) return;
     const update = (event: Event) => {
       const change = (event as CustomEvent<unknown>).detail;
       if (change === "reading-position" || (change === "outbox-retry" && repository.mode === "offline")) return;
-      void reload().catch(() => undefined);
+      void reload(open ? undefined : "annotations").catch(() => undefined);
     };
     window.addEventListener(OFFLINE_SYNC_CHANGED_EVENT, update);
     return () => window.removeEventListener(OFFLINE_SYNC_CHANGED_EVENT, update);
   }, [open, reload, repository.mode]);
 
-  // Defer initial reads until the panel opens. Once loaded, annotations also
-  // support Reader highlights while the panel is closed.
+  // Text marks belong to the document, not to the panel's first opening.
+  // Notebook/conflict reads remain on demand; this never mounts extra turns.
   useEffect(() => {
-    if (!open) return;
-    void reload();
+    if (!open) {
+      setDetailAnnotationId(null); setTools(null);
+      navigationRun.current += 1; setNavigationFeedback(idleNavigation);
+    }
+  }, [open, setDetailAnnotationId, navigationRun, setNavigationFeedback, idleNavigation]);
+
+  useEffect(() => {
+    if (open) { void reload(); return; }
+    // Yield first reading/position work. A quick transition cancels this read,
+    // unlike a synchronous closed-panel fetch racing initial Reader requests.
+    const timer = window.setTimeout(() => void reload("annotations"), 150);
+    return () => window.clearTimeout(timer);
   }, [open, reload]);
   useEffect(() => {
     const media = window.matchMedia("(min-width: 768px)");
@@ -518,7 +544,12 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     };
     update();
     media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
+    const resize = () => {
+      const next = clampPanel(panelRef.current);
+      panelRef.current = next; setPanel(next);
+    };
+    window.addEventListener("resize", resize);
+    return () => { media.removeEventListener("change", update); window.removeEventListener("resize", resize); };
   }, []);
 
   useEffect(() => {
@@ -554,18 +585,25 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
         const next = captureSelection(messages);
         setSelection(next);
         if (next) return;
-        if (!desktop) return;
         const annotation = annotationAtPoint(event, annotations, hitElement);
         if (!annotation) return;
+        if (view === "notebook" && open) return; // Do not replace a notebook draft from a background click.
         setFocusedAnnotationId(annotation.id);
-        setView("all");
-        onOpenChange(true);
-        setContextAnnotation({
-          annotation,
-          x: clamp(event.clientX + 12, 8, window.innerWidth - 300),
-          y: clamp(event.clientY + 12, 8, window.innerHeight - 180),
-          returnFocus: hitElement?.closest<HTMLElement>("[data-block-index]") ?? null,
-        });
+        const matches = view === "all" && (!currentMessageOnly || annotation.message_id === focusedMessageId)
+          && (typeFilter === "all" || annotation.annotation_type === typeFilter)
+          && (colorFilter === "all" || annotation.color === colorFilter)
+          && (statusFilter === "all" || annotation.anchor_status === statusFilter)
+          && (!annotationQuery.trim() || `${annotation.quote ?? ""}\n${annotation.comment_markdown}`.toLocaleLowerCase().includes(annotationQuery.trim().toLocaleLowerCase()));
+        if (!open || detailAnnotationId || !matches) {
+          if (!detailAnnotationId && open) listScrollRef.current = workspaceScrollRef.current?.scrollTop ?? listScrollRef.current;
+          setDetailAnnotationId(annotation.id); setTools(null); setSelectionMode(false);
+        }
+        if (!open) {
+          const origin = hitElement?.closest<HTMLElement>("[data-block-index]") ?? null;
+          if (origin && !origin.hasAttribute("tabindex")) origin.tabIndex = -1;
+          sourceOpenerRef.current = origin;
+          setView("all"); onOpenChange(true);
+        }
       }, 0);
     };
     let selectionTimer = 0;
@@ -580,13 +618,19 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     document.addEventListener("mouseup", capturePointerSelection);
     document.addEventListener("keyup", captureKeyboardSelection);
     document.addEventListener("selectionchange", captureNativeSelection);
+    // A late annotation read/virtual-turn update can replace this subscription
+    // while the native-selection debounce is pending. Resume the existing
+    // selection rather than silently losing the creation toolbar.
+    const nativeSelection = window.getSelection();
+    if (nativeSelection && !nativeSelection.isCollapsed) captureNativeSelection();
     return () => {
       window.clearTimeout(selectionTimer);
       document.removeEventListener("mouseup", capturePointerSelection);
       document.removeEventListener("keyup", captureKeyboardSelection);
       document.removeEventListener("selectionchange", captureNativeSelection);
     };
-  }, [annotations, desktop, isCurrent, messages, onOpenChange, setSelection, setContextAnnotation, setFocusedAnnotationId]);
+  }, [annotations, isCurrent, messages, open, setSelection, setFocusedAnnotationId, setDetailAnnotationId,
+    detailAnnotationId, view, currentMessageOnly, focusedMessageId, typeFilter, colorFilter, statusFilter, annotationQuery, onOpenChange]);
 
   useEffect(() => {
     let frame = 0;
@@ -742,6 +786,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
         window.getSelection()?.removeAllRanges(); setSelection(null);
       }
       setView("all"); setFocusedAnnotationId(created.id);
+      setDetailAnnotationId(created.id); setTools(null); setSelectionMode(false);
     }
     if (request.input.annotation_type === "bookmark") setBookmarkNotice({ id: created.id, acknowledgedAt: Date.now() });
     publishCreation(null);
@@ -820,24 +865,36 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     setReviewIndex(index);
   }, [annotationQuery, colorFilter, initialAnnotationId, open, searchReviewActivation, statusFilter, typeFilter, view, visibleAnnotations]);
 
+  const detailAnnotation = detailAnnotationId ? annotations.find(item => item.id === detailAnnotationId) ?? null : null;
+  const activeFilterCount = Number(currentMessageOnly) + Number(typeFilter !== "all") + Number(colorFilter !== "all") + Number(statusFilter !== "all");
+  const returnToList = () => { restoreListRef.current = true; setDetailAnnotationId(null); setTools(null); };
+  useEffect(() => {
+    if (!open || detailAnnotationId || !restoreListRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (workspaceScrollRef.current) workspaceScrollRef.current.scrollTop = listScrollRef.current;
+      restoreListRef.current = false;
+      workspaceRootRef.current?.querySelector<HTMLInputElement>('input[data-annotation-search]')?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [detailAnnotationId, open]);
+
   const focusedAnnotationIndex = visibleAnnotations.findIndex((item) => item.id === focusedAnnotationId);
   const focusedAnnotationVisible = view !== "notebook" && focusedAnnotationIndex >= 0
     && (!expanded || reviewMode !== "single" || focusedAnnotationIndex === Math.min(reviewIndex, visibleAnnotations.length - 1));
   useEffect(() => {
-    if (!open || !focusedAnnotationVisible || !focusedAnnotationId) return;
+    if (!open || detailAnnotationId || restoreListRef.current || !focusedAnnotationVisible || !focusedAnnotationId) return;
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(`annotation-${focusedAnnotationId}`)?.scrollIntoView({ block: "nearest" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [focusedAnnotationId, focusedAnnotationVisible, open, searchReplayKey, view]);
+  }, [focusedAnnotationId, focusedAnnotationVisible, open, searchReplayKey, view, detailAnnotationId]);
 
   const selectedAnnotations = useMemo(() => annotations.filter(item => selectedAnnotationIds.has(item.id)), [annotations, selectedAnnotationIds]);
+  const windowOptions = <button type="button" aria-expanded={tools === "window" || tools === "export"} aria-label={zh ? "批注选项" : "Annotation options"} onClick={() => setTools(value => value === "window" || value === "export" ? null : "window")} className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-secondary hover:bg-subtle"><MoreHorizontal className="h-4 w-4" /></button>;
   const exportIds = exportScope === "all" ? null : (exportScope === "selected" ? selectedAnnotations : visibleAnnotations).map(item => item.id);
-  const viewTabs = <div className="grid shrink-0 grid-cols-3 border-b border-ui bg-subtle p-1">{(["all", "bookmarks", "notebook"] as const).map((item) => <button key={item} data-annotation-tab={item} type="button" onClick={() => void switchView(item)} className={`min-h-9 rounded px-2 text-xs font-medium ${view === item ? "bg-surface text-primary shadow-sm" : "text-secondary"}`}>{item === "all" ? (zh ? "批注" : "Annotations") : item === "bookmarks" ? (zh ? "书签" : "Bookmarks") : (zh ? "精选笔记" : "Notes")}</button>)}</div>;
-  const annotationExport = view !== "notebook" ? <div data-comment-actions className="shrink-0 border-b border-ui px-3 py-2">
-    <label className="flex min-h-11 items-center gap-2 text-xs text-secondary"><input type="checkbox" checked={currentMessageOnly} onChange={event => setCurrentMessageOnly(event.target.checked)} />{zh ? "仅当前消息" : "Current message only"}</label>
+  const viewTabs = <div className="grid shrink-0 grid-cols-3 border-b border-ui bg-subtle p-1">{(["all", "bookmarks", "notebook"] as const).map((item) => <button key={item} data-annotation-tab={item} aria-pressed={view === item} type="button" onClick={() => void switchView(item)} className={`min-h-9 rounded px-2 text-xs font-medium ${view === item ? "bg-surface text-primary shadow-sm" : "text-secondary"}`}>{item === "all" ? (zh ? "批注" : "Annotations") : item === "bookmarks" ? (zh ? "书签" : "Bookmarks") : (zh ? "精选笔记" : "Notes")}</button>)}</div>;
+  const annotationExport = view !== "notebook" ? <div hidden={tools !== "export" || Boolean(detailAnnotationId)} data-comment-actions className="shrink-0 border-b border-ui px-3 py-2">
     <div className="flex flex-wrap items-center gap-2">
-      {expanded ? <button type="button" className="min-h-11 rounded-md border border-ui px-3 text-xs" onClick={() => { setSelectionMode(value => !value); setSelectedAnnotationIds(new Set()); }}>{selectionMode ? (zh ? "完成" : "Done") : (zh ? "管理" : "Manage")}</button> : null}
       <select value={exportScope} onChange={event => setExportScope(event.target.value as typeof exportScope)} aria-label={zh ? "批注导出范围" : "Annotation export scope"} className="min-h-11 max-w-full rounded-md border border-ui bg-surface px-2 text-xs">
         <option value="filtered">{zh ? `当前筛选（${visibleAnnotations.length}）` : `Filtered (${visibleAnnotations.length})`}</option>
         <option value="selected">{zh ? `已勾选（${selectedAnnotations.length}）` : `Selected (${selectedAnnotations.length})`}</option>
@@ -905,7 +962,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
       const operation: DeleteRecovery = { ids: currentTargets.map(item => item.id), removed: [], confirmed: 0, needsCheck: false, status: "deleting" };
       publishDeletion(operation);
       onOpenChange(true);
-      setContextAnnotation(null);
+      setDetailAnnotationId(null);
       try {
         for (const annotation of currentTargets) {
           if (!isCurrent()) return;
@@ -983,7 +1040,6 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   async function updateAnnotationStyle(annotation: AnnotationRead, annotationType: Exclude<AnnotationType, "bookmark">, color: AnnotationColor) {
     if (!isCurrent() || annotation.annotation_type === "bookmark") return;
     await changeStyles([annotation], annotationType, color);
-    if (isCurrent() && !styleGate.needsCheck) setContextAnnotation(null);
   }
 
   async function applyBatchStyle() {
@@ -999,7 +1055,6 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     let confirmed = 0;
     styleGate.busy = true; setStyleFeedback({ status: "saving", confirmed, total: targets.length });
     onOpenChange(true);
-    setContextAnnotation(null);
     try {
       for (const original of targets) {
         if (!isCurrent()) return;
@@ -1126,7 +1181,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     if (!isCurrent() || additionGate.busy || deleteGate.busy || deleteGate.operation) return;
     additionGate.busy = true; publishNoteAddition({ ...request, status: "saving" });
     onOpenChange(true);
-    setContextAnnotation(null);
+    setDetailAnnotationId(null);
     try {
       const checked = inspectNoteAddition(request);
       if (!checked) { publishNoteAddition({ ...request, status: "unknown" }); return; }
@@ -1177,7 +1232,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
     if (action === "add" && (deleteGate.busy || deleteGate.operation)) return false;
     if (canUseNotebook()) { setNotebookActionNotice(null); return true; }
     setNotebookActionNotice({ scopeKey, action, returnView: view === "notebook" ? "all" : view });
-    setContextAnnotation(null);
+    setDetailAnnotationId(null);
     setView("notebook");
     onOpenChange(true);
     return false;
@@ -1185,9 +1240,13 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
 
   async function navigateFromAnnotation(target: NavigateTarget) {
     if (!isCurrent()) return;
+    const run = ++navigationRun.current;
+    if (target.annotationId) setFocusedAnnotationId(target.annotationId);
     setNavigationFeedback({ status: "loading", target });
-    const result = await onNavigate(target);
-    if (!isCurrent()) return;
+    let result: NavigationResult;
+    try { result = await onNavigate(target); }
+    catch { if (isCurrent() && run === navigationRun.current) setNavigationFeedback({ status: "failed", target }); return; }
+    if (!isCurrent() || run !== navigationRun.current) return;
     if (result.ok) {
       setNavigationFeedback({ status: result.fallback ? "stale" : "idle", target });
       // Keep the desktop workspace available for continued review; mobile
@@ -1195,7 +1254,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
       if (!desktop) onOpenChange(false);
       return;
     }
-    if (result.reason !== "cancelled") setNavigationFeedback({ status: "failed", target });
+    setNavigationFeedback(result.reason === "cancelled" ? idleNavigation : { status: "failed", target });
   }
 
   const creationTypes = desktop ? TEXT_TYPES : TEXT_TYPES.filter((type) => type.value !== "strikethrough");
@@ -1238,26 +1297,43 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
       <span className="mx-1 h-5 w-px bg-[var(--border)]" />
       {creationColors.map((color) => <button key={color.value} type="button" onClick={() => void createTextAnnotation(effectiveSelectionType, color.value)} className={`h-7 w-7 rounded ${color.className} ring-offset-2 hover:ring-2 hover:ring-[var(--focus)]`} aria-label={zh ? `创建${localizedAnnotationType(effectiveSelectionType, true)}，${localizedColor(color.value, true)}` : `Create ${localizedAnnotationType(effectiveSelectionType, false)} ${localizedColor(color.value, false)}`} title={localizedColor(color.value, zh)} />)}
     </div> : null}
-    {contextAnnotation && desktop ? <AnnotationContextMenu
-      key={contextAnnotation.annotation.id}
-      item={contextAnnotation.annotation}
-      x={contextAnnotation.x}
-      y={contextAnnotation.y}
-      returnFocus={contextAnnotation.returnFocus}
-      onClose={() => setContextAnnotation(null)}
-      onNavigate={() => { setContextAnnotation(null); void navigateFromAnnotation(annotationNavigationTarget(contextAnnotation.annotation)); }}
-      onDelete={() => void deleteAnnotations(new Set([contextAnnotation.annotation.id]))}
-      onStyle={(type, color) => void updateAnnotationStyle(contextAnnotation.annotation, type, color)}
-      onAddToNotebook={() => void addAnnotationToNotebook(contextAnnotation.annotation)}
-      onSelect={() => { setSelectionMode(true); setSelectedAnnotationIds((current) => new Set(current).add(contextAnnotation.annotation.id)); setContextAnnotation(null); }}
-    /> : null}
-    {open && !expanded ? <section ref={workspaceRootRef} role="dialog" aria-modal="false" tabIndex={-1} className={`fixed z-[110] flex min-h-0 flex-col overflow-hidden border border-ui bg-raised shadow-2xl ${panelPinned && desktop ? "inset-y-0 left-0 w-[min(22rem,32vw)] rounded-none" : "inset-x-2 bottom-2 top-16 rounded-md md:inset-auto"}`} style={desktop && !panelPinned ? { left: panel.x, top: panel.y, width: panel.width, height: panel.height } : undefined} aria-label={zh ? "批注" : "Annotations"} data-annotation-mode={panelPinned && desktop ? "docked" : "floating"}>
-      <header className="flex h-12 shrink-0 touch-none items-center gap-2 border-b border-ui px-3" onPointerDown={(event) => { if (panelPinned || (event.target as HTMLElement).closest("button")) return; beginPanelDrag("move", event); }}><MessageSquareText className="h-4 w-4 text-accent" /><h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{zh ? "批注" : "Annotations"}</h2>{desktop && !panelPinned ? <button type="button" onClick={resetPanelPosition} className="flex h-8 w-8 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? "重置批注窗口位置" : "Reset annotation window position"} title={zh ? "重置位置" : "Reset position"}><RotateCcw className="h-4 w-4" /></button> : null}{desktop ? <button type="button" onClick={() => { const next = !panelPinned; setPanelPinned(next); void setAnnotationDefaultPosition(next ? "docked" : "floating"); }} className="flex h-8 w-8 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={panelPinned ? (zh ? "恢复为浮窗" : "Return to floating") : (zh ? "固定到左侧栏" : "Dock to the left")} title={panelPinned ? (zh ? "恢复为浮窗" : "Return to floating") : (zh ? "固定到左侧栏" : "Dock to the left")}>{panelPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</button> : null}<button type="button" onClick={() => setExpanded(true)} className="flex h-8 w-8 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? "展开批注阅读" : "Expand annotation reading"} title={zh ? "展开阅读" : "Expand reading"}><Maximize2 className="h-4 w-4" /></button><button type="button" onClick={() => void closeWorkspace()} className="flex h-8 w-8 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? "关闭" : "Close"}><X className="h-4 w-4" /></button></header>
+    {open ? <section ref={workspaceRootRef} role="dialog" aria-modal={expanded ? "true" : "false"} tabIndex={-1}
+      className={`fixed flex min-h-0 flex-col overflow-hidden border-ui bg-raised ${expanded ? "inset-0 z-[150]" : panelPinned && desktop ? "inset-y-0 left-0 z-[110] w-[min(22rem,40vw)] border-r" : `inset-x-2 bottom-2 z-[110] rounded-xl border shadow-lg md:inset-auto ${detailAnnotationId ? "max-h-[60dvh]" : "top-16"}`}`}
+      style={desktop && !expanded && !panelPinned ? { left: panel.x, top: panel.y, width: panel.width,
+        height: detailAnnotationId ? undefined : panel.height, maxHeight: Math.min(panel.height, window.innerHeight - panel.y - PANEL_MARGIN) } : undefined}
+      aria-label={zh ? "批注" : "Annotations"} data-annotation-mode={expanded ? "expanded" : panelPinned && desktop ? "docked" : "floating"} data-annotation-view={detailAnnotationId ? "detail" : "list"}>
+      <header className="flex min-h-12 shrink-0 touch-none items-center gap-1 border-b border-ui px-3" onPointerDown={event => { if (expanded || panelPinned || (event.target as HTMLElement).closest("button")) return; beginPanelDrag("move", event); }}>
+        {detailAnnotationId ? <button type="button" onClick={returnToList} className="inline-flex min-h-11 min-w-0 flex-1 items-center gap-1.5 text-left text-sm font-medium text-accent"><ArrowLeft className="h-4 w-4 shrink-0" />{zh ? "全部批注" : "All annotations"}</button>
+          : <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{zh ? "批注" : "Annotations"}<span className="ml-2 text-xs font-normal text-secondary"> {reads.annotations.data !== null ? annotations.length : ""}</span></h2>}
+        {!detailAnnotationId && view === "notebook" ? windowOptions : null}
+        <button type="button" onClick={() => { setExpanded(value => !value); setTools(null); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={expanded ? (zh ? "退出展开阅读" : "Exit expanded reading") : (zh ? "展开批注阅读" : "Expand annotation reading")} title={expanded ? (zh ? "退出展开阅读" : "Exit expanded reading") : (zh ? "展开批注阅读" : "Expand annotation reading")}>{expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</button>
+        <button type="button" onClick={() => void closeWorkspace()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? "关闭" : "Close"}><X className="h-4 w-4" /></button>
+      </header>
+      {!detailAnnotationId ? viewTabs : null}
+      {!detailAnnotationId && view !== "notebook" ? <div className="flex shrink-0 items-center gap-1 border-b border-ui px-3 py-1">
+        <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2"><Search className="h-4 w-4 shrink-0 text-secondary" /><input data-annotation-search value={annotationQuery} onChange={event => setAnnotationQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-[var(--focus)]" aria-label={zh ? "搜索批注" : "Search annotations"} placeholder={zh ? "搜索批注" : "Search annotations"} /></label>
+        <button type="button" aria-expanded={tools === "filters"} aria-label={zh ? "筛选批注" : "Filter annotations"} onClick={() => setTools(value => value === "filters" ? null : "filters")} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md hover:bg-subtle ${activeFilterCount ? "text-accent" : "text-secondary"}`}><SlidersHorizontal className="h-4 w-4" />{activeFilterCount || null}</button>
+        <button type="button" onClick={() => { setSelectionMode(value => !value); setSelectedAnnotationIds(new Set()); }} className="min-h-11 shrink-0 rounded-md px-2 text-xs text-secondary hover:bg-subtle">{selectionMode ? (zh ? "完成" : "Done") : (zh ? "管理" : "Manage")}</button>
+        {windowOptions}
+      </div> : null}
+      <div hidden={tools !== "window" || Boolean(detailAnnotationId)} className={`${tools === "window" && !detailAnnotationId ? "flex" : "hidden"} max-h-[35dvh] shrink-0 flex-wrap items-center gap-1 overflow-y-auto border-b border-ui px-3 py-1`}>
+        {view !== "notebook" ? <button type="button" onClick={() => setTools("export")} className="min-h-11 px-2 text-xs text-accent">{zh ? "导出批注…" : "Export annotations…"}</button> : null}
+        {desktop && !expanded ? <><button type="button" onClick={() => { const next = !panelPinned; setPanelPinned(next); void setAnnotationDefaultPosition(next ? "docked" : "floating"); setTools(null); }} className="inline-flex min-h-11 items-center gap-1 px-2 text-xs text-secondary">{panelPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}{panelPinned ? (zh ? "恢复浮窗" : "Float") : (zh ? "固定到左侧" : "Dock left")}</button>
+        {!panelPinned ? <button type="button" onClick={() => { resetPanelPosition(); setTools(null); }} className="inline-flex min-h-11 items-center gap-1 px-2 text-xs text-secondary"><RotateCcw className="h-4 w-4" />{zh ? "重置位置" : "Reset position"}</button> : null}</> : null}
+      </div>
       {annotationExport}
-      {viewTabs}
-      {navigationFeedback.status !== "idle" ? <div className={`flex shrink-0 items-center gap-2 border-b border-ui px-3 py-2 text-xs ${navigationFeedback.status === "failed" ? "bg-[var(--danger-soft)] text-[var(--danger)]" : navigationFeedback.status === "stale" ? "bg-amber-50 text-amber-800" : "bg-subtle text-accent"}`} role="status"><span className="min-w-0 flex-1">{navigationFeedback.status === "loading" ? "正在按对话与章节位置加载批注原文…" : navigationFeedback.status === "stale" ? "原文已更改，已定位到最近的段落或消息。" : "无法定位批注原文，当前正文保持不变。"}</span>{navigationFeedback.status === "failed" && navigationFeedback.target ? <button type="button" onClick={() => void navigateFromAnnotation(navigationFeedback.target as NavigateTarget)} className="shrink-0 font-semibold underline">重试</button> : null}</div> : null}
-      {view !== "notebook" ? <div className="mx-3 mt-3 grid shrink-0 grid-cols-2 gap-2"><label className="col-span-2 flex min-h-9 min-w-0 items-center gap-2 rounded-md border border-ui bg-page px-2"><Search className="h-4 w-4 text-secondary" /><input value={annotationQuery} onChange={(event) => setAnnotationQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={zh ? "搜索批注" : "Search annotations"} /></label><select disabled={view === "bookmarks"} aria-label={zh ? "批注类型" : "Annotation type"} value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as AnnotationType | "all")} className="min-h-9 min-w-0 rounded-md border border-ui bg-page px-2 text-xs"><option value="all">{zh ? "全部类型" : "All types"}</option>{TEXT_TYPES.map((type) => <option key={type.value} value={type.value}>{localizedAnnotationType(type.value, zh)}</option>)}</select><select disabled={view === "bookmarks"} aria-label={zh ? "批注颜色" : "Annotation color"} value={colorFilter} onChange={(event) => setColorFilter(event.target.value as AnnotationColor | "all")} className="min-h-9 min-w-0 rounded-md border border-ui bg-page px-2 text-xs"><option value="all">{zh ? "全部颜色" : "All colors"}</option>{COLORS.map((color) => <option key={color.value} value={color.value}>{localizedColor(color.value, zh)}</option>)}</select><select aria-label={zh ? "锚点状态" : "Anchor status"} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as AnnotationRead["anchor_status"] | "all")} className="min-h-9 min-w-0 rounded-md border border-ui bg-page px-2 text-xs"><option value="all">{zh ? "全部状态" : "All status"}</option><option value="valid">{zh ? "正常" : "Valid"}</option><option value="remapped">{zh ? "已重定位" : "Remapped"}</option><option value="needs_review">{zh ? "需要检查" : "Needs review"}</option><option value="orphaned">{zh ? "原文缺失" : "Orphaned"}</option></select><button type="button" onClick={() => { setSelectionMode((current) => !current); setSelectedAnnotationIds(new Set()); }} className={`min-h-9 rounded-md border px-3 text-xs font-medium ${selectionMode ? "border-[var(--accent)] bg-[var(--accent-soft)] text-accent" : "border-ui text-secondary hover:bg-subtle"}`}>{selectionMode ? (zh ? "完成" : "Done") : (zh ? "管理" : "Manage")}</button></div> : null}
-      {view !== "notebook" && selectionMode ? <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 border-b border-ui pb-2 text-xs">
+      <div hidden={tools !== "filters" || Boolean(detailAnnotationId) || view === "notebook"} className="max-h-[35dvh] shrink-0 overflow-y-auto border-b border-ui px-3 py-2">
+        <div className="grid grid-cols-2 gap-2">
+          <select disabled={view === "bookmarks"} aria-label={zh ? "批注类型" : "Annotation type"} value={typeFilter} onChange={event => setTypeFilter(event.target.value as AnnotationType | "all")} className="min-h-11 min-w-0 rounded-md border border-ui bg-page px-2 text-xs"><option value="all">{zh ? "全部类型" : "All types"}</option>{TEXT_TYPES.map(type => <option key={type.value} value={type.value}>{localizedAnnotationType(type.value, zh)}</option>)}</select>
+          <select disabled={view === "bookmarks"} aria-label={zh ? "批注颜色" : "Annotation color"} value={colorFilter} onChange={event => setColorFilter(event.target.value as AnnotationColor | "all")} className="min-h-11 min-w-0 rounded-md border border-ui bg-page px-2 text-xs"><option value="all">{zh ? "全部颜色" : "All colors"}</option>{COLORS.map(color => <option key={color.value} value={color.value}>{localizedColor(color.value, zh)}</option>)}</select>
+          <select aria-label={zh ? "锚点状态" : "Anchor status"} value={statusFilter} onChange={event => setStatusFilter(event.target.value as AnnotationRead["anchor_status"] | "all")} className="min-h-11 min-w-0 rounded-md border border-ui bg-page px-2 text-xs"><option value="all">{zh ? "全部状态" : "All status"}</option><option value="valid">{zh ? "正常" : "Valid"}</option><option value="remapped">{zh ? "已重定位" : "Remapped"}</option><option value="needs_review">{zh ? "需要检查" : "Needs review"}</option><option value="orphaned">{zh ? "原文缺失" : "Orphaned"}</option></select>
+          <label className="flex min-h-11 items-center gap-2 text-xs text-secondary"><input type="checkbox" checked={currentMessageOnly} onChange={event => setCurrentMessageOnly(event.target.checked)} />{zh ? "仅当前消息" : "Current message only"}</label>
+        </div>
+      </div>
+      {!detailAnnotationId && view !== "notebook" && (activeFilterCount || annotationQuery) ? <div className="flex shrink-0 items-center justify-between gap-2 px-3 text-xs text-secondary"><span>{zh ? `${visibleAnnotations.length} 条结果` : `${visibleAnnotations.length} results`}</span><button type="button" className="min-h-11 text-accent" onClick={resetFilters}>{zh ? "清除筛选" : "Clear filters"}</button></div> : null}
+      {navigationFeedback.status !== "idle" ? <div className="flex shrink-0 items-center gap-2 border-b border-ui px-3 py-2 text-xs text-secondary" role="status"><span className="min-w-0 flex-1">{navigationFeedback.status === "loading" ? (zh ? "正在按对话定位原文…" : "Locating source…") : navigationFeedback.status === "stale" ? (zh ? "原文已变化，已定位到所属消息。" : "Source changed; located the owning message.") : (zh ? "未能定位，阅读位置已保留。" : "Could not locate source. Reading position retained.")}</span>{navigationFeedback.status === "failed" && navigationFeedback.target ? <button type="button" className="min-h-11 text-accent underline" onClick={() => void navigateFromAnnotation(navigationFeedback.target as NavigateTarget)}>{zh ? "重试" : "Retry"}</button> : null}</div> : null}
+      {!detailAnnotationId && expanded && view !== "notebook" ? <div className="flex shrink-0 items-center gap-1 border-b border-ui px-3 py-1"><button type="button" aria-pressed={reviewMode === "continuous"} onClick={() => { setReviewMode("continuous"); setReviewIndex(0); }} className="min-h-11 px-2 text-xs aria-pressed:bg-subtle">{zh ? "连续阅读" : "Continuous"}</button><button type="button" aria-pressed={reviewMode === "single"} onClick={() => { setReviewMode("single"); setReviewIndex(0); }} className="min-h-11 px-2 text-xs aria-pressed:bg-subtle">{zh ? "逐条回顾" : "Review one by one"}</button></div> : null}
+      {!detailAnnotationId && view !== "notebook" && selectionMode ? <div className="mx-3 mt-2 flex max-h-[30dvh] shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b border-ui pb-2 text-xs">
         <button type="button" onClick={() => setSelectedAnnotationIds(current => new Set([...current, ...visibleIds]))} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-secondary hover:bg-subtle"><CheckSquare2 className="h-4 w-4" />{zh ? "全选当前结果" : "Select visible"}</button>
         <button type="button" onClick={() => setSelectedAnnotationIds(current => { const next = new Set(current); for (const id of visibleIds) { if (next.has(id)) next.delete(id); else next.add(id); } return next; })} className="inline-flex min-h-11 items-center rounded-md px-2 text-secondary hover:bg-subtle">{zh ? "反选当前结果" : "Invert visible"}</button>
         <button type="button" onClick={() => setSelectedAnnotationIds(new Set())} className="inline-flex min-h-11 items-center rounded-md px-2 text-secondary hover:bg-subtle">{zh ? "清除" : "Clear"}</button>
@@ -1271,15 +1347,26 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
         {selectedAnnotations.length > styleCount ? <p className="w-full text-secondary">{zh ? "书签不参与样式修改。" : "Bookmarks keep their existing style."}</p> : null}
         {notebookReady && noteAdditionCount < selectedAnnotations.length ? <p className="w-full text-secondary">{zh ? "已在笔记中的批注不会重复添加。" : "Annotations already in notes will not be added again."}</p> : null}
       </div> : null}
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">{writeFeedback}{view === "notebook" ? notebookContent : <>{readFeedback("annotations")}{reads.annotations.data !== null ? <AnnotationList items={visibleAnnotations} editable={true} commentsLoading={commentStorage === "loading"} messages={messages} focusedAnnotationId={focusedAnnotationId} selectionMode={selectionMode} selectedAnnotationIds={selectedAnnotationIds} onToggleSelected={toggleSelected} onNavigate={navigateFromAnnotation} readCommentDraft={(id) => commentDraftsRef.current[id]} onDraftChange={changeCommentDraft} onSaveComment={saveComment} onDiscardComment={discardCommentDraft} onCheckComments={() => reload("annotations")} onStyle={updateAnnotationStyle} onDelete={(annotation) => deleteAnnotations(new Set([annotation.id]))} onAddToNotebook={addAnnotationToNotebook} /> : null}</>}</div>
-      {desktop ? <><button type="button" role="separator" aria-orientation="vertical" className="absolute bottom-0 left-0 top-12 z-20 w-2 cursor-col-resize touch-none bg-transparent hover:bg-[var(--accent)] focus:bg-[var(--accent)] focus:outline-none" onPointerDown={(event) => beginPanelDrag("resize-left", event)} onDoubleClick={() => { const next = defaultPanel(); panelRef.current = next; setPanel(next); writeStoredPanel(next); }} aria-label="从左侧调整批注窗口宽度" /><button type="button" role="separator" aria-orientation="vertical" className="absolute bottom-0 right-0 top-12 z-20 w-2 cursor-col-resize touch-none bg-transparent hover:bg-[var(--accent)] focus:bg-[var(--accent)] focus:outline-none" onPointerDown={(event) => beginPanelDrag("resize-right", event)} aria-label="从右侧调整批注窗口宽度" /><button type="button" role="separator" aria-orientation="horizontal" className="absolute bottom-0 left-0 right-6 z-20 h-2 cursor-row-resize touch-none bg-transparent hover:bg-[var(--accent)] focus:bg-[var(--accent)] focus:outline-none" onPointerDown={(event) => beginPanelDrag("resize-bottom", event)} aria-label="调整批注窗口高度" /><button type="button" className="absolute bottom-0 right-0 z-30 flex h-6 w-6 cursor-se-resize items-end justify-end p-0.5 text-secondary" onPointerDown={(event) => beginPanelDrag("resize-bottom-right", event)} aria-label="调整批注窗口大小"><Maximize2 className="h-3.5 w-3.5" /></button></> : null}
-    </section> : null}
-    {open && expanded ? <section ref={workspaceRootRef} role="dialog" aria-modal="true" tabIndex={-1} className="fixed inset-0 z-[150] flex min-h-0 flex-col bg-raised" aria-label={zh ? "批注阅读" : "Annotation reading"} data-annotation-mode="expanded">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-ui px-4"><MessageSquareText className="h-5 w-5 text-accent" /><h2 className="min-w-0 flex-1 truncate text-base font-semibold">{zh ? "批注阅读" : "Annotation reading"}</h2><button type="button" onClick={() => setExpanded(false)} className="inline-flex h-9 items-center gap-1 rounded-md border border-ui px-2 text-xs text-secondary hover:bg-subtle" aria-label={zh ? "退出展开阅读" : "Exit expanded reading"}><Minimize2 className="h-4 w-4" />{zh ? "退出" : "Exit"}</button><button type="button" onClick={() => void closeWorkspace()} className="flex h-9 w-9 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? "关闭" : "Close"}><X className="h-4 w-4" /></button></header>
-      {annotationExport}
-      {viewTabs}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ui px-4 py-3"><div className="flex items-center gap-1 rounded-md bg-subtle p-1"><button type="button" onClick={() => { setReviewMode("continuous"); setReviewIndex(0); }} className={`min-h-8 rounded px-3 text-xs ${reviewMode === "continuous" ? "bg-surface font-medium text-primary shadow-sm" : "text-secondary"}`}>{zh ? "连续阅读" : "Continuous"}</button><button type="button" onClick={() => { setReviewMode("single"); setReviewIndex(0); }} className={`min-h-8 rounded px-3 text-xs ${reviewMode === "single" ? "bg-surface font-medium text-primary shadow-sm" : "text-secondary"}`}>{zh ? "逐条回顾" : "Review one by one"}</button></div><div className="flex min-w-0 flex-1 items-center gap-2"><span className="text-xs text-secondary">{view === "notebook" ? (notebook?.title || (zh ? "精选笔记" : "Notes")) : `${visibleAnnotations.length} ${zh ? "条批注" : "annotations"}`}</span></div>{view !== "notebook" ? <div className="flex items-center gap-2"><select disabled={view === "bookmarks"} aria-label={zh ? "批注类型" : "Annotation type"} value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as AnnotationType | "all")} className="min-h-9 rounded-md border border-ui bg-page px-2 text-xs"><option value="all">{zh ? "全部类型" : "All types"}</option>{TEXT_TYPES.map((type) => <option key={type.value} value={type.value}>{localizedAnnotationType(type.value, zh)}</option>)}</select><button type="button" onClick={() => void switchView("notebook")} className="min-h-9 rounded-md border border-ui px-3 text-xs text-accent hover:bg-subtle">{zh ? "精选笔记" : "Notes"}</button></div> : <button type="button" onClick={() => void switchView("all")} className="min-h-9 rounded-md border border-ui px-3 text-xs text-accent hover:bg-subtle">{zh ? "全部批注" : "All annotations"}</button>}</div>
-      <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto w-full max-w-4xl p-4 md:p-8">{writeFeedback}{view === "notebook" ? notebookContent : <>{readFeedback("annotations")}{reads.annotations.data !== null ? <AnnotationList items={visibleAnnotations} editable={true} commentsLoading={commentStorage === "loading"} messages={messages} focusedAnnotationId={focusedAnnotationId} selectionMode={selectionMode} selectedAnnotationIds={selectedAnnotationIds} onToggleSelected={toggleSelected} onNavigate={navigateFromAnnotation} readCommentDraft={(id) => commentDraftsRef.current[id]} onDraftChange={changeCommentDraft} onSaveComment={saveComment} onDiscardComment={discardCommentDraft} onCheckComments={() => reload("annotations")} onStyle={updateAnnotationStyle} onDelete={(annotation) => deleteAnnotations(new Set([annotation.id]))} onAddToNotebook={addAnnotationToNotebook} reviewMode={reviewMode} reviewIndex={reviewIndex} onReviewIndexChange={setReviewIndex} /> : null}</>}</div></div>
+      <div ref={workspaceScrollRef} data-annotation-content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
+        <div className={expanded ? "mx-auto max-w-3xl" : ""}>{writeFeedback}
+        {view === "notebook" && !detailAnnotationId ? notebookContent : <>{readFeedback("annotations")}{reads.annotations.data !== null ? <>
+          {detailAnnotationId && !detailAnnotation ? <p className="py-4 text-sm text-secondary">{zh ? "这条批注已不可用，可返回全部批注。" : "This annotation is no longer available. Return to all annotations."}</p> : <AnnotationList
+            items={detailAnnotation ? [detailAnnotation] : visibleAnnotations} editable={true} commentsLoading={commentStorage === "loading"} messages={messages} focusedAnnotationId={focusedAnnotationId}
+            selectionMode={!detailAnnotationId && selectionMode} selectedAnnotationIds={selectedAnnotationIds} onToggleSelected={toggleSelected} onNavigate={navigateFromAnnotation}
+            readCommentDraft={id => commentDraftsRef.current[id]} onDraftChange={changeCommentDraft} onSaveComment={saveComment} onDiscardComment={discardCommentDraft} onCheckComments={() => reload("annotations")}
+            onStyle={updateAnnotationStyle} onDelete={annotation => deleteAnnotations(new Set([annotation.id]))} onAddToNotebook={addAnnotationToNotebook}
+            reviewMode={expanded && !detailAnnotationId ? reviewMode : "continuous"} reviewIndex={reviewIndex} onReviewIndexChange={setReviewIndex} detail={Boolean(detailAnnotationId)} bookmarks={view === "bookmarks"}
+            expandedQuoteIds={expandedQuoteIds} onToggleQuote={id => setExpandedQuoteIds(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; })}
+            filtered={Boolean(activeFilterCount || annotationQuery)} />}
+        </> : null}</>}
+        </div>
+      </div>
+      {desktop && !panelPinned && !expanded && !detailAnnotationId ? <>
+        <button type="button" role="separator" aria-orientation="vertical" aria-label={zh ? "从左侧调整批注窗口宽度" : "Resize annotations from left"} className="absolute bottom-0 left-0 top-12 z-20 w-2 cursor-col-resize touch-none bg-transparent hover:bg-[var(--accent)] focus:bg-[var(--accent)]" onPointerDown={event => beginPanelDrag("resize-left", event)} onDoubleClick={resetPanelPosition} />
+        <button type="button" role="separator" aria-orientation="vertical" aria-label={zh ? "从右侧调整批注窗口宽度" : "Resize annotations from right"} className="absolute bottom-0 right-0 top-12 z-20 w-2 cursor-col-resize touch-none bg-transparent hover:bg-[var(--accent)] focus:bg-[var(--accent)]" onPointerDown={event => beginPanelDrag("resize-right", event)} />
+        <button type="button" role="separator" aria-orientation="horizontal" aria-label={zh ? "调整批注窗口高度" : "Resize annotation height"} className="absolute bottom-0 left-0 right-6 z-20 h-2 cursor-row-resize touch-none bg-transparent hover:bg-[var(--accent)] focus:bg-[var(--accent)]" onPointerDown={event => beginPanelDrag("resize-bottom", event)} />
+        <button type="button" className="absolute bottom-0 right-0 z-30 flex h-6 w-6 cursor-se-resize items-end justify-end p-0.5 text-secondary" onPointerDown={event => beginPanelDrag("resize-bottom-right", event)} aria-label={zh ? "调整批注窗口大小" : "Resize annotations"}><Maximize2 className="h-3.5 w-3.5" /></button>
+      </> : null}
     </section> : null}
   </>;
 }
@@ -1300,7 +1387,7 @@ function AnnotationReadFeedback({ kind, status, hasData, unavailable, zh, onRetr
   </div>;
 }
 
-function AnnotationList({ items, editable, commentsLoading, messages, focusedAnnotationId, selectionMode, selectedAnnotationIds, onToggleSelected, onNavigate, readCommentDraft, onDraftChange, onSaveComment, onDiscardComment, onCheckComments, onStyle, onDelete, onAddToNotebook, reviewMode = "continuous", reviewIndex = 0, onReviewIndexChange }: {
+function AnnotationList({ items, editable, commentsLoading, messages, focusedAnnotationId, selectionMode, selectedAnnotationIds, onToggleSelected, onNavigate, readCommentDraft, onDraftChange, onSaveComment, onDiscardComment, onCheckComments, onStyle, onDelete, onAddToNotebook, reviewMode = "continuous", reviewIndex = 0, onReviewIndexChange, detail = false, filtered = false, bookmarks = false, expandedQuoteIds, onToggleQuote }: {
   items: AnnotationRead[];
   editable: boolean;
   commentsLoading: boolean;
@@ -1318,13 +1405,30 @@ function AnnotationList({ items, editable, commentsLoading, messages, focusedAnn
   onStyle: (annotation: AnnotationRead, annotationType: Exclude<AnnotationType, "bookmark">, color: AnnotationColor) => Promise<void>;
   onDelete: (annotation: AnnotationRead) => Promise<void>;
   onAddToNotebook: (annotation: AnnotationRead) => Promise<void>;
+  detail?: boolean;
+  filtered?: boolean;
+  bookmarks?: boolean;
+  expandedQuoteIds: Set<string>;
+  onToggleQuote: (id: string) => void;
   reviewMode?: "continuous" | "single";
   reviewIndex?: number;
   onReviewIndexChange?: (index: number) => void;
 }) {
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
-  if (!items.length) return <p className="py-8 text-center text-sm text-secondary">暂无批注</p>;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!editingId) return;
+    const editor = editorRef.current;
+    editor?.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+    const scroller = editor?.closest<HTMLElement>("[data-annotation-content]");
+    if (!editor || !scroller) return;
+    const rect = editor.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+    if (rect.bottom > bounds.bottom) scroller.scrollTop += Math.min(rect.top - bounds.top, rect.bottom - bounds.bottom) + 8;
+    else if (rect.top < bounds.top) scroller.scrollTop += rect.top - bounds.top - 8;
+  }, [editingId]);
+  if (!items.length) return <p className="py-6 text-center text-sm text-secondary">{filtered ? (zh ? "没有符合筛选的批注" : "No annotations match these filters") : bookmarks ? (zh ? "暂无书签，可从正文保存阅读位置。" : "No bookmarks yet. Save a reading position in the document.") : (zh ? "暂无批注，划选正文即可添加。" : "No annotations yet. Select text in the document to add one.")}</p>;
   const displayedItems = reviewMode === "single" ? [items[Math.min(reviewIndex, items.length - 1)]] : items;
   const currentIndex = Math.min(reviewIndex, items.length - 1);
   return <div className="space-y-4">{reviewMode === "single" ? <div className="flex items-center justify-between gap-2 border-b border-ui pb-3 text-xs text-secondary"><button type="button" disabled={currentIndex <= 0} onClick={() => onReviewIndexChange?.(Math.max(0, currentIndex - 1))} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-ui px-2 disabled:opacity-40"><ArrowLeft className="h-3.5 w-3.5" />{zh ? "上一条" : "Previous"}</button><span>{currentIndex + 1} / {items.length}</span><button type="button" disabled={currentIndex >= items.length - 1} onClick={() => onReviewIndexChange?.(Math.min(items.length - 1, currentIndex + 1))} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-ui px-2 disabled:opacity-40">{zh ? "下一条" : "Next"}<ArrowRight className="h-3.5 w-3.5" /></button></div> : null}{displayedItems.map((annotation) => {
@@ -1335,73 +1439,35 @@ function AnnotationList({ items, editable, commentsLoading, messages, focusedAnn
     const label = `${metadataRole === "user" ? (zh ? "用户" : "User") : metadataRole === "assistant" ? (zh ? "助手" : "Assistant") : metadataRole ?? (zh ? "消息" : "Message")} ${metadataNumber ?? ""}`;
     const blockIndex = hasUnresolvedAnchor(annotation) ? undefined : annotation.start_block_index ?? undefined;
     const selected = selectedAnnotationIds.has(annotation.id);
-    return <article id={`annotation-${annotation.id}`} key={annotation.id} className={`rounded-sm border-b border-ui pb-4 last:border-0 ${focusedAnnotationId === annotation.id ? "bg-[var(--accent-soft)] ring-2 ring-[var(--focus)]" : ""}`}>
+    return <article id={`annotation-${annotation.id}`} key={annotation.id} aria-current={focusedAnnotationId === annotation.id ? "true" : undefined} className={`min-w-0 border-b border-ui pb-3 last:border-0 ${!detail ? "px-2" : ""} ${focusedAnnotationId === annotation.id && !detail ? "rounded-md ring-1 ring-inset ring-[var(--focus)]" : ""}`}>
       <div className="flex items-start gap-1">
         {selectionMode ? <button type="button" onClick={() => onToggleSelected(annotation.id)} className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-pressed={selected} aria-label={selected ? (zh ? "取消选择批注" : "Deselect annotation") : (zh ? "选择批注" : "Select annotation")}>{selected ? <CheckSquare2 className="h-4 w-4 text-accent" /> : <Square className="h-4 w-4" />}</button> : null}
-        <button type="button" onClick={() => selectionMode ? onToggleSelected(annotation.id) : void onNavigate(annotationNavigationTarget(annotation, blockIndex))} className="min-w-0 flex-1 px-1 text-left">
+        <button type="button" aria-label={selectionMode ? (zh ? "选择批注" : "Select annotation") : (zh ? "定位原文" : "Locate source")} onClick={() => selectionMode ? onToggleSelected(annotation.id) : void onNavigate(annotationNavigationTarget(annotation, blockIndex))} className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 px-1 text-left">
          <div className="flex flex-wrap items-center gap-2 text-xs text-secondary"><span className={`h-2.5 w-2.5 rounded-full ${colorClass(annotation.color)}`} /><span>{label}</span><span className="rounded bg-subtle px-1.5 py-0.5">{localizedAnnotationType(annotation.annotation_type, zh)}</span>{sectionTitle ? <span className="min-w-0 truncate">{sectionTitle}</span> : null}{hasUnresolvedAnchor(annotation) ? <span className="text-[var(--danger)]">{zh ? "原文需要检查" : "Source needs review"}</span> : null}{annotation.conflict_of_id ? <span className="text-amber-600">{zh ? "冲突副本" : "Conflict copy"}</span> : null}</div>
-          <blockquote data-annotation-color={annotation.color ?? "yellow"} className="annotation-quote mt-2 border-l-2 px-3 py-2 text-sm leading-6 text-primary">{annotation.quote || annotationLocationLabel(annotation, zh)}</blockquote>
+         {!selectionMode ? <span className="inline-block shrink-0 text-xs text-accent">{zh ? "定位原文" : "Locate source"}</span> : null}
         </button>
       </div>
-       {annotation.prefix || annotation.suffix ? <details className="mt-2 text-xs text-secondary"><summary className="min-h-11 cursor-pointer py-3">{zh ? "查看保存时的上下文" : "Context when saved"}</summary><blockquote className="whitespace-pre-wrap border-l-2 border-ui pl-3 leading-6">{annotation.prefix}<mark className="bg-[var(--mark-bg)] text-[var(--mark-text)]">{annotation.quote}</mark>{annotation.suffix}</blockquote></details> : null}
-       {annotation.comment_markdown ? <div className="mt-2 text-sm"><MarkdownRenderer text={annotation.comment_markdown} /></div> : null}
-       {editable ? <details className="mt-2"><summary className="min-h-11 cursor-pointer py-3 text-xs text-secondary">{zh ? "编辑与操作" : "Edit and actions"}</summary>
-       {editable ? <div className="mt-2 flex flex-wrap items-center gap-2"><select value={annotation.annotation_type === "bookmark" ? "bookmark" : annotation.annotation_type} disabled={annotation.annotation_type === "bookmark"} onChange={(event) => void onStyle(annotation, event.target.value as Exclude<AnnotationType, "bookmark">, annotation.color ?? "yellow")} className="min-h-8 rounded-md border border-ui bg-page px-2 text-xs">{TEXT_TYPES.map((type) => <option key={type.value} value={type.value}>{localizedAnnotationType(type.value, zh)}</option>)}{annotation.annotation_type === "bookmark" ? <option value="bookmark">{localizedAnnotationType("bookmark", zh)}</option> : null}</select><AnnotationColorPicker value={annotation.color ?? "yellow"} disabled={annotation.annotation_type === "bookmark"} onChange={(color) => void onStyle(annotation, annotation.annotation_type as Exclude<AnnotationType, "bookmark">, color)} zh={zh} /></div> : null}
-       {editable ? <AnnotationCommentEditor annotation={annotation} readDraft={readCommentDraft} focused={focusedAnnotationId === annotation.id} zh={zh} loading={commentsLoading} onChange={onDraftChange} onSave={onSaveComment} onDiscard={onDiscardComment} onCheck={onCheckComments} /> : null}
-       {editable ? <button type="button" onClick={() => void onAddToNotebook(annotation)} className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-accent hover:bg-subtle"><BookmarkPlus className="h-3.5 w-3.5" />{zh ? "加入精选笔记" : "Add to notes"}</button> : null}
-       <button type="button" aria-label={zh ? "删除批注" : "Delete annotation"} onClick={() => void onDelete(annotation)} className="min-h-11 px-2 text-xs text-[var(--danger)]">{zh ? "删除" : "Delete"}</button>
-       </details> : null}
+       <AnnotationExcerpt item={annotation} zh={zh} expanded={expandedQuoteIds.has(annotation.id)} onToggle={() => onToggleQuote(annotation.id)} />
+       {annotation.comment_markdown && editingId !== annotation.id ? <div className="mt-3 break-words text-sm" data-annotation-comment><MarkdownRenderer text={annotation.comment_markdown} /></div> : null}
+       {editable ? <div className="mt-2 flex flex-wrap items-center gap-1" data-comment-actions>
+         <button type="button" aria-expanded={editingId === annotation.id} className="min-h-11 rounded-md px-2 text-xs text-accent hover:bg-subtle" onClick={() => setEditingId(current => current === annotation.id ? null : annotation.id)}>{editingId === annotation.id ? (zh ? "收起编辑" : "Close editor") : annotation.comment_markdown ? (zh ? "编辑评论" : "Edit comment") : (zh ? "添加评论" : "Add comment")}</button>
+         {readCommentDraft(annotation.id) ? <span className="text-xs text-secondary">{zh ? "草稿保留中" : "Draft retained"}</span> : null}
+         <details className="min-w-0 flex-1 text-xs text-secondary [&[open]]:basis-full"><summary className="min-h-11 cursor-pointer px-2 py-3">{zh ? "更多操作" : "More actions"}</summary><div className="space-y-2 pb-2">
+           {annotation.prefix || annotation.suffix ? <details><summary className="min-h-11 cursor-pointer py-3">{zh ? "查看保存时的上下文" : "Context when saved"}</summary><blockquote className="whitespace-pre-wrap break-words border-l-2 border-ui pl-3 leading-6">{annotation.prefix}<mark className="bg-[var(--mark-bg)] text-[var(--mark-text)]">{annotation.quote}</mark>{annotation.suffix}</blockquote></details> : null}
+           <div className="flex flex-wrap items-center gap-2"><select aria-label={zh ? "批注样式" : "Annotation style"} value={annotation.annotation_type} disabled={annotation.annotation_type === "bookmark"} onChange={event => void onStyle(annotation, event.target.value as Exclude<AnnotationType, "bookmark">, annotation.color ?? "yellow")} className="min-h-11 rounded-md border border-ui bg-page px-2 text-xs">{TEXT_TYPES.map(type => <option key={type.value} value={type.value}>{localizedAnnotationType(type.value, zh)}</option>)}{annotation.annotation_type === "bookmark" ? <option value="bookmark">{localizedAnnotationType("bookmark", zh)}</option> : null}</select><AnnotationColorPicker value={annotation.color ?? "yellow"} disabled={annotation.annotation_type === "bookmark"} onChange={color => void onStyle(annotation, annotation.annotation_type as Exclude<AnnotationType, "bookmark">, color)} zh={zh} /></div>
+           <div className="flex flex-wrap gap-1"><button type="button" onClick={() => void onAddToNotebook(annotation)} className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs text-accent hover:bg-subtle"><BookmarkPlus className="h-4 w-4" />{zh ? "加入精选笔记" : "Add to notes"}</button><button type="button" aria-label={zh ? "删除批注" : "Delete annotation"} onClick={() => void onDelete(annotation)} className="min-h-11 px-2 text-xs text-[var(--danger)]">{zh ? "删除" : "Delete"}</button></div>
+         </div></details>
+       </div> : null}
+       {editable && editingId === annotation.id ? <div ref={editorRef} data-annotation-edit><AnnotationCommentEditor annotation={annotation} readDraft={readCommentDraft} focused={focusedAnnotationId === annotation.id} zh={zh} loading={commentsLoading} onChange={onDraftChange} onSave={onSaveComment} onDiscard={onDiscardComment} onCheck={onCheckComments} /></div> : null}
     </article>;
   })}</div>;
 }
 
-function AnnotationContextMenu({ item, x, y, returnFocus, onClose, onNavigate, onDelete, onStyle, onAddToNotebook, onSelect }: {
-  item: AnnotationRead;
-  x: number;
-  y: number;
-  returnFocus: HTMLElement | null;
-  onClose: () => void;
-  onNavigate: () => void;
-  onDelete: () => void;
-  onStyle: (annotationType: Exclude<AnnotationType, "bookmark">, color: AnnotationColor) => void;
-  onAddToNotebook: () => void;
-  onSelect: () => void;
-}) {
-  const { resolvedLocale } = usePreferences();
-  const zh = resolvedLocale === "zh-CN";
-  const [type, setType] = useState<Exclude<AnnotationType, "bookmark">>(item.annotation_type === "bookmark" ? "highlight" : item.annotation_type);
-  const [color, setColor] = useState<AnnotationColor>(item.color ?? "yellow");
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    menuRef.current?.focus({ preventScroll: true });
-    return () => {
-      if (!returnFocus?.isConnected) return;
-      if (!returnFocus.hasAttribute("tabindex")) returnFocus.tabIndex = -1;
-      returnFocus.focus({ preventScroll: true });
-    };
-  }, [returnFocus]);
-  useEffect(() => {
-    const closeOnOutside = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) onClose();
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        onClose();
-      }
-    };
-    document.addEventListener("pointerdown", closeOnOutside);
-    window.addEventListener("keydown", closeOnEscape, true);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutside);
-      window.removeEventListener("keydown", closeOnEscape, true);
-    };
-  }, [onClose]);
-  return <div ref={menuRef} tabIndex={-1} className="fixed z-[130] w-64 rounded-md border border-ui bg-raised p-2 shadow-2xl outline-none" style={{ left: x, top: y }} role="dialog" aria-label="Annotation actions">
-    <div className="mb-2 flex items-center justify-between gap-2"><span className="min-w-0 truncate text-xs font-semibold">{localizedAnnotationType(item.annotation_type, zh)}</span><button type="button" onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-md text-secondary hover:bg-subtle" aria-label={zh ? "关闭" : "Close"}><X className="h-4 w-4" /></button></div>
-    <div className="space-y-2"><select value={type} disabled={item.annotation_type === "bookmark"} onChange={(event) => setType(event.target.value as Exclude<AnnotationType, "bookmark">)} className="min-h-8 w-full rounded-md border border-ui bg-page px-2 text-xs">{TEXT_TYPES.map((option) => <option key={option.value} value={option.value}>{localizedAnnotationType(option.value, zh)}</option>)}</select><AnnotationColorPicker value={color} disabled={item.annotation_type === "bookmark"} onChange={setColor} zh={zh} /></div>
-    <div className="mt-2 grid grid-cols-2 gap-2"><button type="button" onClick={onNavigate} className="min-h-8 rounded-md border border-ui px-2 text-xs text-secondary hover:bg-subtle">{zh ? "定位" : "Locate"}</button><button type="button" onClick={onSelect} className="min-h-8 rounded-md border border-ui px-2 text-xs text-secondary hover:bg-subtle">{zh ? "选择" : "Select"}</button><button type="button" disabled={item.annotation_type === "bookmark"} onClick={() => onStyle(type, color)} className="min-h-8 rounded-md border border-ui px-2 text-xs text-accent hover:bg-subtle disabled:opacity-40">{zh ? "保存样式" : "Save style"}</button><button type="button" onClick={onAddToNotebook} className="min-h-8 rounded-md border border-ui px-2 text-xs text-accent hover:bg-subtle">{zh ? "加入精选笔记" : "Add to notes"}</button><button type="button" onClick={onDelete} className="col-span-2 inline-flex min-h-8 items-center justify-center gap-1 rounded-md px-2 text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)]"><Trash2 className="h-3.5 w-3.5" />{zh ? "删除" : "Delete"}</button></div>
+function AnnotationExcerpt({ item, zh, expanded, onToggle }: { item: AnnotationRead; zh: boolean; expanded: boolean; onToggle: () => void }) {
+  const long = (item.quote?.length ?? 0) > 240 || (item.quote?.split("\n").length ?? 0) > 4;
+  return <div className="mt-2 min-w-0">
+    <blockquote data-annotation-color={item.color ?? "yellow"} className={`annotation-quote whitespace-pre-wrap break-words border-l-2 px-3 py-2 text-sm leading-6 text-primary ${long && !expanded ? "line-clamp-4" : ""}`}>{item.quote || annotationLocationLabel(item, zh)}</blockquote>
+    {long ? <button type="button" aria-expanded={expanded} className="min-h-11 px-1 text-xs text-accent underline" onClick={onToggle}>{expanded ? (zh ? "收起摘录" : "Collapse quote") : (zh ? "展开摘录" : "Show full quote")}</button> : null}
   </div>;
 }
 
@@ -1630,7 +1696,7 @@ function hasUnresolvedAnchor(annotation: AnnotationRead): boolean {
 
 function defaultPanel(): PanelState {
   const safeLeft = panelSafeLeft();
-  const width = Math.min(400, Math.max(1, window.innerWidth - safeLeft - PANEL_MARGIN));
+  const width = Math.min(360, Math.max(1, window.innerWidth - safeLeft - PANEL_MARGIN));
   const height = Math.min(620, Math.max(1, window.innerHeight - 72 - PANEL_MARGIN));
   return clampPanel({ x: window.innerWidth - width - 28, y: 72, width, height });
 }

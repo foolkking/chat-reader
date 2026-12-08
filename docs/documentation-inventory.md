@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-09：新增[批注复审证据](evidence/annotation-reading-2026-12-09/README.md)、改前审查及参考源码计划；同步USER_FLOWS当前候选，不把未部署状态写成上线。
+
 2026-12-08发布收尾：同步当前Reader v0.1.36/0071、插件0.3.21，新增
 [双端生产/桌面回执](evidence/plugin-popup-projects-2026-12-08/production.json)，
 含精确CI、签名、健康、E盘加密实际恢复及唯一v0.1.35回滚集。

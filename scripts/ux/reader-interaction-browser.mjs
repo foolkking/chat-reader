@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fragmentReturnCases } from "./reader-fragment-browser-cases.mjs";
+import { annotationReadingCases } from "./annotation-reading-browser-cases.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."), web = join(root, "apps/web");
 const require = createRequire(join(web, "package.json"));
 const temp = resolve(process.env.RUNNER_TEMP ?? process.env.TEMP ?? "");
@@ -145,6 +146,13 @@ const styles = await require("postcss")([require("tailwindcss")({
 })]).process(readFileSync(join(web, "app/globals.css"), "utf8"), { from: join(web, "app/globals.css") });
 const bundle = readFileSync(join(out, "bundle.js")), katexRoot = dirname(require.resolve("katex/dist/katex.min.css"));
 const html = '<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/katex/katex.min.css"><link rel="stylesheet" href="/style.css"><style>html,body,#root{height:100%;margin:0}</style><body><div id="root"></div><script src="/bundle.js"></script></body></html>';
+if(process.env.READER_ANNOTATIONS_ONLY==="1") {
+  // Reuse this exact component build for the local, explicitly synthetic visual
+  // review. The review server provides only fixture API records, never accounts.
+  writeFileSync(join(out,"style.css"),styles.css);
+  writeFileSync(join(out,"index.html"),html.replace('<script src="/bundle.js">','<script>window.fixtureKind="short";window.gateLocale="zh-CN";window.gateTheme=new URLSearchParams(location.search).get("theme")==="dark"?"dark":"light";document.documentElement.dataset.theme=window.gateTheme;</script><script src="/bundle.js">'));
+  writeFileSync(join(out,"katex-root.txt"),katexRoot);
+}
 const {chromium,expect}=require("@playwright/test");
 const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_USE_BUNDLED_CHROMIUM==="1"?"chromium":"chrome"});
 const results=[], errors=[];
@@ -153,10 +161,11 @@ const requestOnly=process.env.READER_REQUEST_ONLY==="1";
 const retentionOnly=process.env.READER_RETENTION_ONLY==="1";
 const coordinateOnly=process.env.READER_CAPACITY_COORDINATE_ONLY==="1";
 const fragmentOnly=process.env.READER_FRAGMENT_ONLY==="1";
+const annotationOnly=process.env.READER_ANNOTATIONS_ONLY==="1";
 let current;
 try {
   for(const width of [1440,800,375]) for(const locale of ["en-US","zh-CN"]) for(const theme of ["light","dark"]) {
-    if(requestOnly||retentionOnly||coordinateOnly||fragmentOnly) continue;
+    if(requestOnly||retentionOnly||coordinateOnly||fragmentOnly||annotationOnly) continue;
     if(touchOnly&&(width===1440||locale!=="en-US"||theme!=="light")) continue;
     const page=await browser.newPage({viewport:{width,height:900},hasTouch:true});
     current=page;
@@ -470,7 +479,7 @@ try {
     }
     await page.close();
   }
-  if(!touchOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly) for(const width of [375,800,1440]) {
+  if(!touchOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly&&!annotationOnly) for(const width of [375,800,1440]) {
     const page=await browser.newPage({viewport:{width,height:900}});
     current=page;
     page.on("pageerror",error=>errors.push(error.stack??error.message));
@@ -522,7 +531,7 @@ try {
     results.push({requestLifetime:true,width,initialTimeoutRetry:true,edgeTimeoutRetry:true,retainedBody:true});
     await page.close();
   }
-  if(!touchOnly&&!requestOnly&&!coordinateOnly&&!fragmentOnly) for(const [width,count,offline,protect] of [
+  if(!touchOnly&&!requestOnly&&!coordinateOnly&&!fragmentOnly&&!annotationOnly) for(const [width,count,offline,protect] of [
     [375,80,false,false],[800,80,false,false],[1440,80,false,false],
     [800,80,true,false],[1440,160,false,false],[1440,80,false,true],
   ]) {
@@ -614,7 +623,7 @@ try {
   // execute the actual collector against the mounted Reader. A quiet pause
   // makes reclamation deterministic; neither that pause nor the negative
   // injections exist in reader-capacity.spec.ts's original release workload.
-  if(!touchOnly&&!requestOnly&&!retentionOnly&&!fragmentOnly) {
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!fragmentOnly&&!annotationOnly) {
     const ts=require("typescript"),capacity=readFileSync(join(web,"e2e/reader-capacity.spec.ts"),"utf8");
     const ast=ts.createSourceFile("reader-capacity.spec.ts",capacity,ts.ScriptTarget.ES2022,true);
     const fn=ast.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==="runWheelTelemetry");
@@ -713,7 +722,7 @@ try {
   // A native compositor scroll can precede its passive wheel notification.
   // Delay only that notification in this fault control; never prevent the
   // browser default, change release wheel inputs, or fabricate scroll motion.
-  if(!touchOnly&&!requestOnly&&!retentionOnly&&!fragmentOnly) for(const delay of [0,180]) {
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!fragmentOnly&&!annotationOnly) for(const delay of [0,180]) {
     const page=await browser.newPage({viewport:{width:1280,height:720}});
     current=page;page.on("pageerror",error=>errors.push(error.stack??error.message));
     let holdEdge=false, releaseEdge;
@@ -794,7 +803,7 @@ try {
       "An edge restoration must not undo native motion before passive wheel intent arrives.");
     await page.close();
   }
-  if(!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly) for(const [width,locale,theme] of [
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly&&!annotationOnly) for(const [width,locale,theme] of [
     [375,"en-US","light"],[800,"zh-CN","light"],[1440,"en-US","dark"],
   ]) {
     const page=await browser.newPage({viewport:{width,height:900},hasTouch:true});
@@ -844,9 +853,11 @@ try {
     results.push({contextTaskNavigation:true,width,locale,theme,reopened:true,coldFocusedLink:true,targetScoped:true,readOnlyExcluded:true,scrollRetained:true});
     await page.close();
   }
-  if(!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly)
+  if(!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly&&!annotationOnly)
     await fragmentReturnCases({browser,expect,results,errors,out,bundle,styles:styles.css,html,katexRoot,
       setCurrent:page=>{current=page;}});
+  if(annotationOnly || (!touchOnly&&!requestOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly))
+    await annotationReadingCases({browser,expect,results,errors,out,bundle,styles:styles.css,html,katexRoot,setCurrent:page=>{current=page;}});
   assert.deepEqual(errors,[]);
   writeFileSync(join(out,"result.json"),JSON.stringify({status:"passed",replayRevision,browser:browser.version(),results,errors},null,2));
   console.log(JSON.stringify({status:"passed",cases:results.length,out}));

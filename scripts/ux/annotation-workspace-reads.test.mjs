@@ -849,9 +849,42 @@ test("late mobile annotation navigation cannot close a newly opened conversation
   const render = () => r.render("annotation-workspace.tsx", "AnnotationWorkspace", props);
   try { render(); r.flush(); await setImmediate(); let tree = render();
     const work = find(tree, item => item.type?.name === "AnnotationList").props.onNavigate({ annotationId: "saved" });
-    tree = render(); assert.ok(text(tree).includes("正在按对话")); props.conversationId = "synthetic-b";
-    tree = render(); assert.equal(text(tree).includes("正在按对话"), false);
+    // This runtime is en-US. The redesigned shared status is now localized;
+    // keep both the loading-state and cross-conversation isolation assertions.
+    tree = render(); assert.ok(text(tree).includes("Locating source")); props.conversationId = "synthetic-b";
+    tree = render(); assert.equal(text(tree).includes("Locating source"), false);
     pending.resolve({ ok: true }); await work; assert.deepEqual(changes, []);
+  } finally { r.dispose(); }
+});
+
+test("older annotation navigation cannot close a newer selection and cancellation clears loading", async () => {
+  const first = deferred(), second = deferred(), changes = [], r = runtime(), repo = repository();
+  const props = { conversationId: "synthetic-a", repository: repo.value, open: true, messages: [], activeMessageId: null,
+    onOpenChange: value => changes.push(value), onNavigate: target => target.annotationId === "first" ? first.promise : second.promise };
+  const render = () => r.render("annotation-workspace.tsx", "AnnotationWorkspace", props);
+  try {
+    render(); r.flush(); await setImmediate(); let tree = render();
+    const navigate = find(tree, item => item.type?.name === "AnnotationList").props.onNavigate;
+    const oldWork = navigate({ annotationId: "first" }), newWork = navigate({ annotationId: "second" });
+    first.resolve({ ok: true }); await oldWork;
+    assert.deepEqual(changes, [], "The older successful navigation cannot close the newer workspace");
+    tree = render(); assert.ok(text(tree).includes("Locating source"));
+    assert.equal(find(tree, item => item.type?.name === "AnnotationList").props.focusedAnnotationId, "second");
+    second.resolve({ ok: false, reason: "cancelled" }); await newWork;
+    assert.equal(text(render()).includes("Locating source"), false); assert.deepEqual(changes, []);
+  } finally { r.dispose(); }
+});
+
+test("annotation navigation exceptions retain the workspace and expose a retry", async () => {
+  const changes = [], r = runtime(), repo = repository();
+  const props = { conversationId: "synthetic-a", repository: repo.value, open: true, messages: [], activeMessageId: null,
+    onOpenChange: value => changes.push(value), onNavigate: async () => { throw new Error("Synthetic navigation failure"); } };
+  const render = () => r.render("annotation-workspace.tsx", "AnnotationWorkspace", props);
+  try {
+    render(); r.flush(); await setImmediate(); const tree = render();
+    await find(tree, item => item.type?.name === "AnnotationList").props.onNavigate({ annotationId: "first" });
+    assert.ok(text(render()).includes("Could not locate source")); assert.ok(button(render(), "Retry"));
+    assert.deepEqual(changes, []);
   } finally { r.dispose(); }
 });
 

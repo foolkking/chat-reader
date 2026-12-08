@@ -1,0 +1,26 @@
+[
+  {
+    "command": "node --test scripts/ux/annotation-workspace-reads.test.mjs scripts/ux/annotation-comment-drafts.test.mjs scripts/ux/annotation-sync-isolation.test.mjs scripts/ux/annotation-document-parity.test.mjs",
+    "startedUtc": "2026-12-08T17:31:26.3808909Z",
+    "endedUtc": "2026-12-08T17:31:33.7634313Z",
+    "exit": 0
+  },
+  {
+    "command": "corepack pnpm run typecheck",
+    "startedUtc": "2026-12-08T17:31:33.7919443Z",
+    "endedUtc": "2026-12-08T17:32:04.0579265Z",
+    "exit": 0
+  },
+  {
+    "command": "corepack pnpm run lint",
+    "startedUtc": "2026-12-08T17:32:04.0662020Z",
+    "endedUtc": "2026-12-08T17:32:19.6056780Z",
+    "exit": 0
+  },
+  {
+    "command": "corepack pnpm --filter web build",
+    "startedUtc": "2026-12-08T17:32:19.6069381Z",
+    "endedUtc": "2026-12-08T17:33:14.0994493Z",
+    "exit": 0
+  }
+]
