@@ -724,6 +724,8 @@
       "previous_source_lf_sha256": "45431e7fc0aada2c500a022c90c2a5e6fc1bea7f67b7ea7b9db8b9aab3425867",
       "source_lf_sha256": "c93d3c7b79eadd0aa093a5ed584f459e5d18474c043e1dbacbcfddf830e9c775",
       "nodeids": [
+        "tests/test_cr_archive_postgres.py::test_cr_attachment_lookup_does_not_distinct_json_entities_on_postgresql",
+        "tests/test_cr_archive_postgres.py::test_cr_body_cursor_and_bounded_search_copy_work_on_postgresql",
         "tests/test_cr_archive_postgres.py::test_cr_reference_roundtrip_uses_real_postgres_transactions"
       ],
       "reason": "Keep the existing real PostgreSQL roundtrip and all node IDs; additionally exercise private description, owner-scoped reading position and anchor remapping through download/restore. No assertion, skip, timeout or transaction gate removed."
