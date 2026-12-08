@@ -36,6 +36,8 @@ for (const action of ["copy", "files"] as const) {
           expect((await context.request.post(`${baseURL}/api/conversations/${id}/attachments`, { headers, data: { upload_item_ids: [(await file.json()).id] } })).status()).toBe(201);
         }
         await page.goto(`${baseURL}/library?conversationId=${id}&annotations=open`);
+        // Clearing cached files must first explicitly opt in to caching them.
+        if (action === "files") await page.getByRole("combobox", { name: "Offline attachments", exact: true }).selectOption("all");
         await page.getByRole("button", { name: "Download offline copy", exact: true }).click();
         await expect.poll(async () => (await readLocal(page, userId)).conversations.length).toBe(ids.length);
         await page.getByRole("button", { name: "Notes", exact: true }).click();

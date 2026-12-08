@@ -1192,6 +1192,31 @@
         }
       ],
       "reason": "Only add the approved explicit Start download interaction to the existing two bulk-download paths. All original test declaration locations, case identities, assertions, retry/cancel behavior and deadlines retained."
+    },
+    "settings-pending-cleanup.spec.ts": {
+      "previous_source_lf_sha256": "cba8ca1cbaafb2bede14ed14b0fd13181e9a3db93504d07b4ea0290b5ba7b2ec",
+      "source_lf_sha256": "41c2fdd9122b3d440fbb8d8cac3ff571368d64348e6257ac2600355b48504d2b",
+      "cases": [
+        {
+          "id": "84f208bb22b3ad48b974-70a084e08be1c21523f1",
+          "file": "settings-pending-cleanup.spec.ts",
+          "title": "scoped offline cleanup: copy, export and changed snapshot",
+          "line": 11,
+          "column": 7,
+          "project_id": "",
+          "timeout": 120000
+        },
+        {
+          "id": "84f208bb22b3ad48b974-d27ef39e50651d253c74",
+          "file": "settings-pending-cleanup.spec.ts",
+          "title": "scoped offline cleanup: files, export and changed snapshot",
+          "line": 11,
+          "column": 7,
+          "project_id": "",
+          "timeout": 120000
+        }
+      ],
+      "reason": "Explicitly choose all attachment originals before testing real cached-file cleanup. Original cases, source declaration locations, destructive/export assertions and 120s deadlines unchanged; default no-originals remains tested elsewhere."
     }
   }
 }

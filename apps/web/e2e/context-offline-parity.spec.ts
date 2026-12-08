@@ -123,6 +123,9 @@ for (const legacy of [false, true]) test(`${legacy ? "legacy optional-member com
     await route.fulfill({ response, body, headers });
   });
   await page.goto(`/library?conversationId=${id}`);
+  // Original-byte parity needs the reader's explicit attachment opt-in.
+  await expect(page.getByRole("combobox", { name: "Offline attachments", exact: true })).toHaveValue("none");
+  await page.getByRole("combobox", { name: "Offline attachments", exact: true }).selectOption("all");
   await page.getByRole("button", { name: "Download offline copy", exact: true }).click();
   await expect(page.locator(`[data-message-id="${message.id}"]`).first()).toBeVisible();
   await expect(page.locator("p:visible, span:visible", { hasText: /^(Offline ready|Existing offline version is available)/ }).first()).toBeVisible();
