@@ -358,7 +358,7 @@ for (const width of [375, 1440]) for (const long of [false, true]) for (const su
           : surface === "compare" ? `/compare?left=${fixture.id}&right=${other.id}` : `/library?conversationId=${fixture.id}`;
       await page.goto(url, { waitUntil: "domcontentloaded" });
       if (surface === "offline") {
-        await page.getByRole("button", { name: "Download offline copy", exact: true }).click();
+        await downloadOfflineOriginals(page);
         await expectOfflineCopyReady(page, fixture);
         // Offline attachment reads must not borrow the owner's online query cache.
         await page.route("**/api/attachments/**", route => route.abort());
@@ -481,7 +481,7 @@ for (const surface of ["reader", "share", "offline", "compare"] as const) {
     try {
       await page.goto(url, { waitUntil: "domcontentloaded" });
       if (surface === "offline") {
-        await page.getByRole("button", { name: "Download offline copy", exact: true }).click();
+        await downloadOfflineOriginals(page);
         await expectOfflineCopyReady(page, fixture);
         await page.route("**/api/attachments/**", route => route.abort());
         await context.setOffline(true);
@@ -743,7 +743,7 @@ test("explicit reading size updates online references but not an existing offlin
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/library?conversationId=${normal.id}`);
-  await page.getByRole("button", { name: "Download offline copy", exact: true }).click();
+  await downloadOfflineOriginals(page);
   await expectOfflineCopyReady(page, normal);
   const snapshot = async () => (await offlineEvidence(page, normal, normal.assets[1])).scale;
   expect(await snapshot()).toBe(25);
@@ -862,3 +862,21 @@ test("scrollbar and keyboard intent retire restoration; subsequent font/lane cha
   expect(Math.max(...evidence.frames.map(frame => Math.abs(frame.top - first)))).toBeLessThanOrEqual(2);
   expect(Math.abs(evidence.frames.at(-1)!.top - first)).toBeLessThanOrEqual(1);
 });
+
+async function downloadOfflineOriginals(page: Page) {
+  // Image/Viewer cases require actual bytes. Keep the new text-only default,
+  // and explicitly opt into originals through the same UI a reader uses.
+  const mode = page.getByRole("combobox", { name: "Offline attachments", exact: true });
+  const open = page.getByRole("button", { name: "Open sidebar", exact: true }).filter({ visible: true });
+  await expect(mode.or(open).first()).toBeVisible();
+  if (!await mode.isVisible()) await open.click();
+  await expect(mode).toHaveValue("none");
+  await mode.selectOption("all");
+  await expect(mode).toHaveValue("all");
+  if ((page.viewportSize()?.width ?? 1440) < 768) {
+    await page.locator("aside:visible").getByRole("button", { name: "Close", exact: true }).click();
+  }
+  const admitted = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === "/api/offline/packages");
+  await page.getByRole("button", { name: "Download offline copy", exact: true }).click();
+  expect((await admitted).postDataJSON()).toMatchObject({ include_assets: "all" });
+}
