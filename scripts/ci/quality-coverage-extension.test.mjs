@@ -11,8 +11,8 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.settings, base.settings);
   assert.deepEqual(active.web, base.web);
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
-  assert.equal(active.api.collected_count, base.api.collected_count + 664);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 664);
+  assert.equal(active.api.collected_count, base.api.collected_count + 683);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 683);
   for (const [file, count] of Object.entries({
     "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_reading_presets.py": 7, "test_extension_diagnostics.py": 34, "test_append_selection_ranges.py": 24,
     "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
@@ -90,7 +90,7 @@ test("reviewed Settings navigation adaptation preserves all original native case
     "pending signout: discard failure", "pending signout: export", "pending signout: password", "pending signout: sync",
   ]);
   assert.ok(signout.cases.every(item => item.timeout === 140_000));
-  const cases = () => new Map([...format.cases, ...help.cases, ...presentation.cases, ...bulk.cases, ...signout.cases].map(identity => [identity.id, { identity: structuredClone(identity) }]));
+  const cases = () => new Map(Object.values(schedule.settings_fixture_revisions).flatMap(entry => entry.cases).map(identity => [identity.id, { identity: structuredClone(identity) }]));
   validateReviewedSettingsCases(cases(), schedule);
   for (const mutate of [
     value => { value.delete(format.cases[0].id); },

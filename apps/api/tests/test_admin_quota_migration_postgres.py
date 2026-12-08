@@ -30,7 +30,7 @@ def test_quota_upgrade_preserves_explicit_values_and_refuses_lossy_downgrade(iso
     with pytest.raises(AssertionError, match="Restore legacy product quotas"):
         migrate("20261130_0067", "downgrade")
     with engine.begin() as db:
-        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261207_0070"
+        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261208_0071"
         assert db.scalar(sa.text("SELECT maximum_bundle_object_mb FROM instance_feature_policies")) == 512
         db.execute(sa.text("UPDATE instance_feature_policies SET maximum_bundle_object_mb=256"))
     migrate("20261130_0067", "downgrade")

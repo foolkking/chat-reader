@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { readAuthSession } from "../../lib/auth-client";
-type Device={id:string;name?:string;created_at:string;expires_at:string;last_refreshed_at?:string|null};
+type Device={id:string;name?:string;created_at:string;expires_at:string;last_refreshed_at?:string|null;project_management?:boolean};
 
 export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boolean}) {
   const [rows,setRows]=useState<Device[]|null>(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
@@ -31,6 +31,15 @@ export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boole
       const data=await res.json();setRows(data.items);setEnabled(data.enabled);
     }catch{setError(true);}finally{setBusy(false);}
   }
+  async function revokeProjects(id:string) {
+    if(locked.current)return;locked.current=true;setBusy(true);setError(false);
+    try{
+      const account=await readAuthSession();if(!account.authenticated||!account.user_id)throw Error();
+      const result=await fetch(`/api/extension-devices/${id}/project-access`,{method:"PUT",cache:"no-store",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({expected_user_id:account.user_id,allowed:false})});
+      if(!result.ok)throw Error();await refresh();
+    }catch{setError(true);}finally{locked.current=false;setBusy(false);}
+  }
   return <details open={expanded||undefined} className="border-t border-ui" onToggle={e=>{if(e.currentTarget.open&&rows===null&&!busy)void refresh();}}>
     <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{zh?"已授权的浏览器插件":"Authorized browser extensions"}</summary>
     {enabled?<form className="mb-3 space-y-2" onSubmit={e=>{e.preventDefault();void pair(!!preview);}}>
@@ -45,7 +54,8 @@ export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boole
     {rows?.length===0?<p className="text-xs text-secondary">{zh?"没有已授权的插件。":"No authorized extensions."}</p>:null}
     {rows?.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-ui py-1 text-xs">
       <span>{d.name||"Chat Reader"}<br/>{zh?"授权：":"Authorized: "}{new Date(d.created_at).toLocaleString()} · {zh?"到期：":"Expires: "}{new Date(d.expires_at).toLocaleString()}{d.last_refreshed_at?<><br/>{zh?"最近换发凭据：":"Last token refresh: "}{new Date(d.last_refreshed_at).toLocaleString()}</>:null}</span>
-      <button className="btn-secondary min-h-11 px-2" disabled={busy} onClick={()=>void refresh(d.id)}>{zh?"撤销授权":"Revoke access"}</button></div>)}
+      <div className="flex flex-wrap gap-2">{d.project_management?<button className="btn-secondary min-h-11 px-2" disabled={busy} onClick={()=>void revokeProjects(d.id)}>{zh?"关闭项目管理权限":"Turn off project management"}</button>:null}
+      <button className="btn-secondary min-h-11 px-2" disabled={busy} onClick={()=>void refresh(d.id)}>{zh?"撤销授权":"Revoke access"}</button></div></div>)}
     {!error&&rows?<button type="button" className="min-h-11 text-sm text-accent" disabled={busy} onClick={()=>void refresh()}>{zh?"刷新授权状态":"Refresh grant status"}</button>:null}
     {error?<button role="alert" className="min-h-11 text-sm text-accent" onClick={()=>void refresh()}>{zh?"状态未确认，重新读取":"Status unknown. Check again"}</button>:null}
   </details>;

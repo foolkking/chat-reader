@@ -1,5 +1,20 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
+## 插件内项目管理（2026-12-08 候选）
+
+新增 `capabilities.project_management` 与 `20261208_0071`。
+旧设备 `project_management=false`；一次同账户 Web 明确批准后，设备可创建、改名、
+归档/恢复自有普通项目，不可永久删除或改未分类项目，不获得管理其他用户的权限。
+`/extension/project-access/<device>/<owner>/<state>` 保留登录返回路径，结果回调只作关联，
+插件仍查询活跃权限；`PUT /api/extension-devices/<device>/project-access` 只接受 Web 会话。
+`/api/extension/v1/project-management` 接受原设备 Bearer，目录含活动/归档及版本。
+POST projects 使用客户端 UUID 幂等；PATCH projects/<id> 要求版本且只改 name/archived
+其中一项。DELETE access 只降低自身权限。没有永久删除接口，不移动对话。
+撤销、过期、密码变化、账户切换均重新核验；同设备旧 token 不可越过已完成的撤销。
+项目管理和返回目标选择在同一浮层，不触发采集、上传或自动导入。
+[审查、失败及验证边界](../evidence/plugin-popup-projects-2026-12-08/README.md)。
+
+
 **2026-12-07 当前交付：Reader v0.1.35 / 插件 0.3.19。** 插件
 `47f1ae05bdd3` / CI `47640858372/1` 成功；原桌面目录与实例 ZIP 的 68 文件独立读回，
 扩展 ID、权限及浏览器存储不变。E 盘保留可回滚的 0.3.18 ZIP。桌面文件更新不等于

@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-08 双端候选：插件浮窗、原位项目管理及权限审查](evidence/plugin-popup-projects-2026-12-08/README.md)
+
 - [2026-12-08 本地候选：空表入口、`.cr` 实际恢复与离线下载范围；未部署，完整 PWA 仍待验收](evidence/table-archive-offline-2026-12-08/README.md)
 
 **2026-12-07 当前交付：Reader v0.1.35 / 0070、桌面插件 0.3.19。**

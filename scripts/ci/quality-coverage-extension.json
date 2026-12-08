@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed.",
   "api": {
     "tests/test_extension_rebind.py": {
       "count": 4,
@@ -216,7 +216,7 @@
     "tests/test_admin_quota_migration_postgres.py": {
       "count": 2,
       "shard": 3,
-      "source_lf_sha256": "5320340989f85860a4f519eba518e1c9629dee88b6164233e2b6a295620c09eb"
+      "source_lf_sha256": "52390c933c8a2e2deb364699f3e7075ba81591c02936549342b1a4bb4a2065df"
     },
     "tests/test_incremental_derived_index.py": {
       "count": 8,
@@ -242,6 +242,21 @@
       "count": 2,
       "shard": 2,
       "source_lf_sha256": "165d5e42fe19532674be9f13caec3f164c3bb98080e7c37f2bc2c567803addba"
+    },
+    "tests/test_extension_projects.py": {
+      "count": 6,
+      "shard": 3,
+      "source_lf_sha256": "8b8356d4b610c4befb25a180f7a2c21d5be6f6c52cea744b3b3658d7b120d13d"
+    },
+    "tests/test_extension_projects_postgres.py": {
+      "count": 2,
+      "shard": 3,
+      "source_lf_sha256": "ca382fe56040d1d40d6dcd314fce8ea463101b22475caa96e04816d15449818b"
+    },
+    "tests/test_cr_archive_description.py": {
+      "count": 11,
+      "shard": 4,
+      "source_lf_sha256": "15cae626f8ca88065452571aeb061e908d0bf256e9d22021221eb9dc3fe8decb"
     }
   },
   "api_fixture_revisions": {
@@ -704,6 +719,14 @@
         "tests/test_support_archives.py::test_old_personal_archive_without_extension_is_readable"
       ],
       "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+    },
+    "tests/test_cr_archive_postgres.py": {
+      "previous_source_lf_sha256": "45431e7fc0aada2c500a022c90c2a5e6fc1bea7f67b7ea7b9db8b9aab3425867",
+      "source_lf_sha256": "c93d3c7b79eadd0aa093a5ed584f459e5d18474c043e1dbacbcfddf830e9c775",
+      "nodeids": [
+        "tests/test_cr_archive_postgres.py::test_cr_reference_roundtrip_uses_real_postgres_transactions"
+      ],
+      "reason": "Keep the existing real PostgreSQL roundtrip and all node IDs; additionally exercise private description, owner-scoped reading position and anchor remapping through download/restore. No assertion, skip, timeout or transaction gate removed."
     }
   },
   "settings_fixture_revisions": {
@@ -1002,6 +1025,173 @@
         }
       ],
       "reason": "Use the approved ordinary-user Help contract (connection, offline startup and lease visible; versions absent) in all six existing presentations. The positive API version check moves to the expanded root-admin panel; no other interaction, deadline or case changes. User-approved Context restoration replaces filename rejection: retain .cr misrouting prevention and add real Context export/upload/commit and mobile fixed-subject append with live-share consent. All six native cases and deadlines retained. Scope invalid-file removal by its accessible action name (not filename alone, which also matches the replacement input); retain rejection/disabled assertions and the full native browser flow."
+    },
+    "settings-offline-center.spec.ts": {
+      "previous_source_lf_sha256": "3a9d6d3564cd44dc9725b87c8ea76fcae419f9d5d1103e0e17730f8b7d2fc669",
+      "source_lf_sha256": "779cbe973b1cc0c8492a3807d06c5ca001b44e6079cc2acdf61fe432404a9056",
+      "cases": [
+        {
+          "id": "037c3aaceee359c07008-641393cdb09d6c653b5e",
+          "file": "settings-offline-center.spec.ts",
+          "title": "download resume, attachment tiers and cancellation at 375 zh-CN",
+          "line": 23,
+          "column": 7,
+          "timeout": 150000,
+          "project_id": ""
+        },
+        {
+          "id": "037c3aaceee359c07008-c9bea173f5a07de50ca3",
+          "file": "settings-offline-center.spec.ts",
+          "title": "download resume, attachment tiers and cancellation at 768 en-US",
+          "line": 23,
+          "column": 7,
+          "timeout": 150000,
+          "project_id": ""
+        },
+        {
+          "id": "037c3aaceee359c07008-a5f10fc986bb20bb509e",
+          "file": "settings-offline-center.spec.ts",
+          "title": "download resume, attachment tiers and cancellation at 1440 en-US",
+          "line": 23,
+          "column": 7,
+          "timeout": 150000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Follow the user-approved bounded offline selection: explicitly confirm the scoped download and opt into attachments. All three original native cases, deadlines, persistent queue/resume/offline assertions and cleanup retained; add assertion that attachment default is none."
+    },
+    "settings-offline-recovery.spec.ts": {
+      "previous_source_lf_sha256": "6413567d6b7521bae396f5e96ce631823d6aa9290ae3efeddcc37fceecec8a02",
+      "source_lf_sha256": "72691f4a1d22b21074d6bdd21f68de81456832d231203ea57a925599fe28d926",
+      "cases": [
+        {
+          "id": "5a5f4811e59803e2ffab-9a9ddbe1d2155e3da282",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "attachment failure guidance persists and rebuilds OFFLINE_ASSET_INTEGRITY",
+          "line": 101,
+          "column": 7,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-05cb9eaa4028e5d0e66a",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "first-copy OFFLINE_ASSET_INTEGRITY does not claim a retained copy (empty library)",
+          "line": 175,
+          "column": 9,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-eb80c0de22a94a784e57",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "first-copy OFFLINE_ASSET_INTEGRITY does not claim a retained copy (unrelated copy)",
+          "line": 175,
+          "column": 9,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-d6fdc6b3f92b9fa5d6fe",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "task center routes OFFLINE_ASSET_INTEGRITY to a real download on this device",
+          "line": 248,
+          "column": 7,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-759c7fd788767adf9ef6",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "attachment failure guidance persists and rebuilds OFFLINE_ASSET_IO",
+          "line": 101,
+          "column": 7,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-4ccb3bb0d7b94cede27d",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "first-copy OFFLINE_ASSET_IO does not claim a retained copy (empty library)",
+          "line": 175,
+          "column": 9,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-c05a50dac77da8fe2830",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "first-copy OFFLINE_ASSET_IO does not claim a retained copy (unrelated copy)",
+          "line": 175,
+          "column": 9,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-b3a4d6d31f8bfe2ca454",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "task center routes OFFLINE_ASSET_IO to a real download on this device",
+          "line": 248,
+          "column": 7,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-416c532f86cc54e8f67b",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "offline failures survive reload, rebuild and cancel without a connection at 375",
+          "line": 323,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-2cfa920818056616651d",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "offline failures survive reload, rebuild and cancel without a connection at 768",
+          "line": 323,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-9fb5d3acf7a6fbdf2d54",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "offline failures survive reload, rebuild and cancel without a connection at 1440",
+          "line": 323,
+          "column": 7,
+          "timeout": 180000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-a2866a78ce423061762a",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "a completed retry retains earlier cancellation recovery without a no-op download button",
+          "line": 438,
+          "column": 5,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-282cf16615a2cf4d28e3",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "cancel a lost admission receipt without a duplicate server job",
+          "line": 496,
+          "column": 5,
+          "timeout": 120000,
+          "project_id": ""
+        },
+        {
+          "id": "5a5f4811e59803e2ffab-e687273cfc71725d642a",
+          "file": "settings-offline-recovery.spec.ts",
+          "title": "removing the last offline copy on page two returns to the retained copies",
+          "line": 532,
+          "column": 5,
+          "timeout": 180000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Only add the approved explicit Start download interaction to the existing two bulk-download paths. All original test declaration locations, case identities, assertions, retry/cancel behavior and deadlines retained."
     }
   }
 }

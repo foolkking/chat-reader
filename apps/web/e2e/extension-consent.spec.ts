@@ -90,6 +90,32 @@ for (const locale of ["en-US", "zh-CN"] as const) {
   });
 }
 
+for (const locale of ["en-US", "zh-CN"] as const) {
+  test(`${locale}: optional project permission requires a matching account and explicit approval`, async ({ page, context, baseURL }) => {
+    const zh = locale === "zh-CN", device = "00000000-0000-4000-8000-00000000000d", attempt = "00000000-0000-4000-8000-0000000000aa";
+    await openConsent(page, context, baseURL!, locale, 403);
+    let requests = 0, matching = false;
+    await page.route("**/api/auth/session", route => route.fulfill({ json: matching ? session : { ...session, user_id: device } }));
+    await page.route("**/api/extension-devices", route => route.fulfill({ json: { enabled: true, items: [{ id: device, name: "Synthetic browser", project_management: false }] } }));
+    await page.route(`**/api/extension-devices/${device}/project-access`, async route => {
+      requests++;
+      expect(route.request().method()).toBe("PUT");
+      expect(route.request().postDataJSON()).toEqual({ expected_user_id: userId, allowed: true });
+      await route.fulfill({ json: { client, device, allowed: true } });
+    });
+    await page.route(`https://${client}.chromiumapp.org/reader-project-access**`, route => route.fulfill({ contentType: "text/html", body: "<p>Synthetic callback</p>" }));
+    await page.goto(`${baseURL}/extension/project-access/${device}/${userId}/${attempt}`);
+    const action = page.getByRole("button", { name: zh ? "授权并返回插件" : "Allow and return to extension" });
+    await expect(action).toBeDisabled();expect(requests).toBe(0);
+    matching = true;await page.reload();await expect(action).toBeEnabled();
+    await expect(page.getByText(zh ? /不能永久删除项目或对话/ : /cannot permanently delete projects or conversations/)).toBeVisible();
+    const size = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth }));
+    expect(size.page).toBeLessThanOrEqual(size.viewport);expect(requests).toBe(0);
+    await action.click();await expect(page).toHaveURL(`https://${client}.chromiumapp.org/reader-project-access#state=${attempt}&device=${device}`);
+    expect(requests).toBe(1);
+  });
+}
+
 test("an unrelated authorization error keeps the existing generic message", async ({ page, context, baseURL }) => {
   await openConsent(page, context, baseURL!, "en-US", 403);
   await page.getByRole("button", { name: "Authorize this device" }).click();

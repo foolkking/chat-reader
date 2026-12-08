@@ -130,6 +130,7 @@ def create_project(
     color: str | None,
     icon: str | None,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
+    project_id: uuid.UUID | None = None,
 ) -> Project:
     from app.services.navigation_order_lock import lock_navigation_order
     lock_navigation_order(db.connection(), ownership_scope.owner_user_id)
@@ -146,7 +147,7 @@ def create_project(
         .scalar()
     )
     project = Project(
-        id=uuid.uuid4(),
+        id=project_id or uuid.uuid4(),
         owner_user_id=ownership_scope.owner_user_id,
         name=clean_name,
         description=description,

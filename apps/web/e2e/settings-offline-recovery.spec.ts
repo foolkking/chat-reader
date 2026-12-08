@@ -513,8 +513,7 @@ test("cancel a lost admission receipt without a duplicate server job", async ({ 
       if (first) { first = false; await gate; }
       await route.fulfill({ response }).catch(() => undefined);
     });
-    await dialog.getByRole("button", { name: "Download / update all" }).click();
-    await page.getByRole("button", { name: "Start download", exact: true }).click();
+    await dialog.getByRole("button", { name: "Download / update all" }).click(); await page.getByRole("button", { name: "Start download", exact: true }).click();
     await expect.poll(() => admitted.length).toBe(1);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect.poll(async () => (await downloads(page, userId))[0]?.state, { timeout: 8_000 }).toBe("cancelled");
@@ -540,8 +539,7 @@ test("removing the last offline copy on page two returns to the retained copies"
     for (let index = 0; index < 21; index += 1) await createConversation(context, baseURL!, `Synthetic page ${String(index + 1).padStart(2, "0")}`);
     await page.goto(`${baseURL}/library`);
     const dialog = await openCenter(page);
-    await dialog.getByRole("button", { name: "下载／更新全部" }).click();
-    await page.getByRole("button", { name: "开始下载", exact: true }).click();
+    await dialog.getByRole("button", { name: "下载／更新全部" }).click(); await page.getByRole("button", { name: "开始下载", exact: true }).click();
     await expect.poll(async () => (await downloads(page, userId))[0]?.state).toBe("completed");
     expect((await readLocal(page, userId)).conversations).toHaveLength(21);
     await dialog.getByRole("button", { name: "下一页" }).click();

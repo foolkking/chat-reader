@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-08：新增[双端审查](evidence/plugin-popup-projects-2026-12-08/README.md)，同步设备权限0071、发布边界和接口合同；实际CI及部署回执另行登记。
+
 2026-12-08 本地候选：[表格、归档、离线专项](evidence/table-archive-offline-2026-12-08/README.md)
 记录改前失败、说明字段误判的撤回、PostgreSQL 恢复、浏览器组件回归及 PWA 环境失败。
 同步富文本、数据归档和离线合同；未更改生产、数据库版本或插件。

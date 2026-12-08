@@ -188,7 +188,7 @@ def capabilities(db: Session = DB):
             "resumable_capture": True, "import_retry": True, "import_diagnostics": True, "cleared_source_rebind": True,
             "selective_append_ranges": True, "web_import_project": True, "source_details": True, "preserve_local_append": True,
             "selective_append": get_settings().reader_extension_capture and get_feature_policy(db).allow_user_import,
-            "project_discovery": False, "account_discovery": False}
+            "project_management": True, "project_discovery": False, "account_discovery": False}
 
 
 class SourceStatus(Strict):
