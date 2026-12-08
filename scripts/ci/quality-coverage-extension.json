@@ -372,7 +372,7 @@
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "596204ef9aab0ac2b7e06b14348dbef59df242e6638c59e33a0ecdf3d38d3a9d",
-      "source_lf_sha256": "09835c87f5fc90546bb95e51f02100c584fbabe31e42382e76bdcd9db4bf0495",
+      "source_lf_sha256": "ccd5f3ebadf4007f80de5bcc05c26c1d77d0025eb8a366f40d79afd780081632",
       "nodeids": [
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
@@ -388,7 +388,7 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[1]",
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
-      "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion. Advance the expected sole head to 0070; keep real PostgreSQL migration and rollback checks."
+      "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion. Advance the expected sole head to 0070; keep real PostgreSQL migration and rollback checks. Advance the exact sole head to 0071 for opt-in device project permission; all previous upgrade/downgrade assertions and case identities remain unchanged."
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",

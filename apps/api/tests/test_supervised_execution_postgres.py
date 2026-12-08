@@ -242,7 +242,7 @@ def test_control_migration_roundtrip_keeps_one_head(isolated_schema):
     from sqlalchemy import inspect
     engine, migrate = isolated_schema
     migrate("head")
-    assert ScriptDirectory.from_config(Config("alembic.ini")).get_heads() == ["20261207_0070"]
+    assert ScriptDirectory.from_config(Config("alembic.ini")).get_heads() == ["20261208_0071"]
     assert str(next(c["type"] for c in inspect(engine).get_columns("imports") if c["name"] == "total_bytes")) == "BIGINT"
     extension_tables = {"extension_devices", "extension_sources", "conversation_append_items", "extension_pairings"}
     assert extension_tables <= set(inspect(engine).get_table_names())
