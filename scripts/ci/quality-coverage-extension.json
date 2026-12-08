@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment.",
   "api": {
     "tests/test_extension_rebind.py": {
       "count": 4,
@@ -1219,6 +1219,295 @@
         }
       ],
       "reason": "Explicitly choose all attachment originals before testing real cached-file cleanup. Original cases, source declaration locations, destructive/export assertions and 120s deadlines unchanged; default no-originals remains tested elsewhere."
+    },
+    "settings-annotation-composition.spec.ts": {
+      "previous_source_lf_sha256": "1e279f402befc341b0bb7a09c45d8df9721b4807f576cb5c481c1478e7b1f9b5",
+      "source_lf_sha256": "45cdb15d62abddad7b091e367731f2495b8592c048634d53f8fe79f73ced82a0",
+      "cases": [
+        {
+          "id": "eef8debcb338285ae416-515830340aa85379ac44",
+          "file": "settings-annotation-composition.spec.ts",
+          "title": "375px: real wrapped text position, bookmark reveal and selected export",
+          "line": 10,
+          "column": 38,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "eef8debcb338285ae416-5ab49db42410650889f6",
+          "file": "settings-annotation-composition.spec.ts",
+          "title": "1440px: real wrapped text position, bookmark reveal and selected export",
+          "line": 10,
+          "column": 38,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "eef8debcb338285ae416-99018bddc2164820d9cb",
+          "file": "settings-annotation-composition.spec.ts",
+          "title": "together cancels a tab, pane and close transition without losing a failed local notebook draft",
+          "line": 82,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "eef8debcb338285ae416-5242094644f3c4839322",
+          "file": "settings-annotation-composition.spec.ts",
+          "title": "375px zh-CN: text keeps the original input through an unknown write",
+          "line": 146,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "eef8debcb338285ae416-e440fde4df365939ca48",
+          "file": "settings-annotation-composition.spec.ts",
+          "title": "1440px en-US: text keeps the original input through an unknown write",
+          "line": 146,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "eef8debcb338285ae416-5d49be063fd5c9ad6488",
+          "file": "settings-annotation-composition.spec.ts",
+          "title": "1440px zh-CN: notes keeps the original input through an unknown write",
+          "line": 146,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "eef8debcb338285ae416-92fef904937eb3a0c89b",
+          "file": "settings-annotation-composition.spec.ts",
+          "title": "1440px en-US: notes keeps the original input through an unknown write",
+          "line": 146,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Use the existing options/export disclosure and explicit selection control; retain both native selection/bookmark/export-content cases. Approved single annotation workspace replaces redundant controls; no cases, retries, skips, budgets or result assertions removed."
+    },
+    "settings-annotation-writes.spec.ts": {
+      "previous_source_lf_sha256": "6f4533672c216727e2fc0634ce05da90e55b0f8081b272790222380465436eb2",
+      "source_lf_sha256": "6692d7351d0898034be4e16afb587045f21b82b33f83ce7f27f9a5d703c38ded",
+      "cases": [
+        {
+          "id": "0ecc2a27524e2bedde32-de7b2705d4e02def4fdd",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px zh-CN: comment recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0ecc2a27524e2bedde32-9204cf62b24a36f0bcb3",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px zh-CN: style recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0ecc2a27524e2bedde32-932f0b2859ad5a6f57d3",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px zh-CN: delete recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0ecc2a27524e2bedde32-7101c3b91b43b00cd3a8",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px zh-CN: bookmark recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0ecc2a27524e2bedde32-56e89fcb844234fd7d48",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px en-US: comment recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0ecc2a27524e2bedde32-0299e5851a5f2a8cff1a",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px en-US: style recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0ecc2a27524e2bedde32-16fd4e244c8ab27fd484",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px en-US: delete recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0ecc2a27524e2bedde32-829ea84adbae495b334b",
+          "file": "settings-annotation-writes.spec.ts",
+          "title": "1440px en-US: bookmark recovers without losing input or repeating confirmed writes",
+          "line": 11,
+          "column": 9,
+          "timeout": 90000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Open the directly visible comment editor; retain all eight real save/unknown-write/style/delete/bookmark assertions. Approved single annotation workspace replaces redundant controls; no cases, retries, skips, budgets or result assertions removed."
+    },
+    "settings-offline-conflicts.spec.ts": {
+      "previous_source_lf_sha256": "f38a18f8ca9e5e5aaddbc9f0d2b388b1128a29f4444082620628e5f8db1b6cd2",
+      "source_lf_sha256": "8f6dd1a15959dc951f8dabf03bb1d39d6e61efda9d12528cd15d4aba0aa6c90b",
+      "cases": [
+        {
+          "id": "9f61bf13314329b6ba42-daf943cd8078140e9fd2",
+          "file": "settings-offline-conflicts.spec.ts",
+          "title": "notebook conflict local at 375, durable comparison and receipt",
+          "line": 28,
+          "column": 7,
+          "timeout": 150000,
+          "project_id": ""
+        },
+        {
+          "id": "9f61bf13314329b6ba42-14d44e80b58bdd9532ae",
+          "file": "settings-offline-conflicts.spec.ts",
+          "title": "notebook conflict server at 768, durable comparison and receipt",
+          "line": 28,
+          "column": 7,
+          "timeout": 150000,
+          "project_id": ""
+        },
+        {
+          "id": "9f61bf13314329b6ba42-801dc77df6ad676b47d3",
+          "file": "settings-offline-conflicts.spec.ts",
+          "title": "notebook conflict merge at 1440, durable comparison and receipt",
+          "line": 28,
+          "column": 7,
+          "timeout": 150000,
+          "project_id": ""
+        },
+        {
+          "id": "9f61bf13314329b6ba42-d47b0b9e9f3512b93a57",
+          "file": "settings-offline-conflicts.spec.ts",
+          "title": "annotation merge removes its conflict and persists the canonical comment",
+          "line": 172,
+          "column": 5,
+          "timeout": 100000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Open the directly visible comment editor; preserve all offline conflict resolution, cross-account isolation and frozen case deadlines. Approved single annotation workspace replaces redundant controls; no cases, retries, skips, budgets or result assertions removed."
+    },
+    "settings-preferences.spec.ts": {
+      "previous_source_lf_sha256": "7f900dc18e8c2c7829aa99a310774dc08d8fd5c9b5517fd0fe98974ad4e2d7e9",
+      "source_lf_sha256": "8e6bfda5c4632d1d6d9b3e3241df329e608c75f63e9ecb91d770a94375bb2529",
+      "cases": [
+        {
+          "id": "4f6b07a2ab779aaf77a5-94b30294cf13ca01ad97",
+          "file": "settings-preferences.spec.ts",
+          "title": "cross-device field merge and local conflict choice",
+          "line": 35,
+          "column": 7,
+          "timeout": 100000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-5e85b9010f491caeeeb0",
+          "file": "settings-preferences.spec.ts",
+          "title": "cross-device field merge and server conflict choice",
+          "line": 35,
+          "column": 7,
+          "timeout": 100000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-7f52415c4d68dd847d0e",
+          "file": "settings-preferences.spec.ts",
+          "title": "preference sync retains lost response",
+          "line": 71,
+          "column": 7,
+          "timeout": 100000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-4f49d7e9704d4bc07a7c",
+          "file": "settings-preferences.spec.ts",
+          "title": "preference sync retains newer local edit",
+          "line": 71,
+          "column": 7,
+          "timeout": 100000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-a296d77d07c1cb7992f9",
+          "file": "settings-preferences.spec.ts",
+          "title": "legacy preferences migrate only for their owner and only once",
+          "line": 105,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-e1d440f3ce949c08266a",
+          "file": "settings-preferences.spec.ts",
+          "title": "focus and annotation defaults follow the account into the Reader",
+          "line": 133,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-270f07058550ed8ce7e2",
+          "file": "settings-preferences.spec.ts",
+          "title": "stalled preference requests release the sync lock and automatic retries stay bounded",
+          "line": 153,
+          "column": 5,
+          "timeout": 110000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-254cffa75df19b4f59be",
+          "file": "settings-preferences.spec.ts",
+          "title": "local and incoming layout preferences retain the real Reader anchor",
+          "line": 193,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-925cb573608b40b06d3b",
+          "file": "settings-preferences.spec.ts",
+          "title": "preference-only pending edits are exported and can be synced before signout",
+          "line": 255,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "4f6b07a2ab779aaf77a5-4d60e3270a6253df6f32",
+          "file": "settings-preferences.spec.ts",
+          "title": "failed local preference storage retains the selection and prevents signout until saved",
+          "line": 289,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Check the actual docked workspace and its options/Float control; preserve all preference defaults, account isolation, native declarations and deadlines. Approved single annotation workspace replaces redundant controls; no cases, retries, skips, budgets or result assertions removed."
     }
   }
 }
