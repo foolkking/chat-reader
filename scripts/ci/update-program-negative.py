@@ -118,6 +118,18 @@ def assert_bytes(imp, digest):
     assert code == 200 and any(a["sha256"] == digest and a["byte_size"] > 256 << 10 for a in artifacts)
 
 
+def print_diagnostic(label):
+    # Do not print container logs: they can contain opaque IDs and request paths.
+    import re
+    import subprocess
+    p.guard()
+    result=subprocess.run(["docker","logs","--tail","800","updatefixture-import-worker-1"],
+                          stdout=subprocess.PIPE,stderr=subprocess.STDOUT,check=True)
+    for line in result.stdout.decode("utf8","replace").splitlines():
+        if re.fullmatch(r"LABMEM (?:admission|selector|refused|incompatible|checkpoint)(?: -?[0-9]{1,17}){2,6} via [a-z_,]{1,400}",line):
+            print(label,line,flush=True)
+
+
 def main():
     p.guard()
     n.root = n.browser()
@@ -128,6 +140,7 @@ def main():
     control_id, control_sha = upload(no_delay, threading.Event())
     assert_bytes(control_id, control_sha)
     control_cid, control_error = commit_upload(control_id)
+    print_diagnostic("baseline")
     print("Control (no update) exporter commit: " + (control_error or "succeeded"), flush=True)
     p.cert("api")
     prepare()
@@ -148,6 +161,7 @@ def main():
     n.wait_job(job, {"succeeded"})
     assert_bytes(imp, digest)
     committed, error = commit_upload(imp)
+    print_diagnostic("overlap")
     code, created = n.request(
         n.root,
         "/api/conversations",

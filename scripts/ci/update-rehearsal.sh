@@ -32,6 +32,11 @@ for name in backup.sh backup_volume_reader.sh backup_stream.py verify_backup.sh 
 docker cp docker-compose.production.yml "$lab:/lab/source/docker-compose.production.yml"
 for file in update-lab.py update-configuration-lab.py rehearsal_process.py update-lab-negative.py update-program-lab.py update-program-negative.py; do docker cp "scripts/ci/$file" "$lab:/lab/source/scripts/ci/$file"; done
 docker exec -i "$lab" docker load < "$archive" >/dev/null
+if [[ ${3:-} == program ]]; then
+  python3 scripts/ci/investigate-program-memory.py "$sha" "$work/diagnostic-overlay" "$lab"
+  docker exec "$lab" mkdir -p /lab/overlay/api/overlay
+  docker cp "$work/diagnostic-overlay/app" "$lab:/lab/overlay/api/overlay/"
+fi
 docker exec "$lab" docker pull postgres:16-alpine >/dev/null
 if [[ ${3:-} == configuration-* ]]; then
   docker exec "$lab" python3 -B /lab/source/scripts/ci/update-lab.py setup-configuration "$sha" "${3#configuration-}"
