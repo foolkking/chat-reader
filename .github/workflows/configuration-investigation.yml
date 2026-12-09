@@ -9,6 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions: {actions: read, contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [complete, ingress, backup-full, compose, pointers, partial-pointers, role-health]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: {persist-credentials: false}
@@ -40,5 +44,6 @@ jobs:
               with zz.open(dest.name) as src,dest.open('xb') as out:shutil.copyfileobj(src,out,1<<20)
           assert digest(dest)=='8cfa276d1962e02929cf569c840fec2fabb33436c6e99da263c3c1d0865897d3'
           PY
-      - name: Reproduce the original positive path in the disposable official lab
-        run: bash scripts/ci/update-rehearsal.sh "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" 10a2431803ecf62abb3bbb4aa8e0c40c2d609499 configuration-complete
+      - name: Check the unmodified case assertions on the same qualified application
+        env: {CASE: '${{ matrix.case }}'}
+        run: bash scripts/ci/update-rehearsal.sh "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" 10a2431803ecf62abb3bbb4aa8e0c40c2d609499 "configuration-$CASE"
