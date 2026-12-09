@@ -10,6 +10,7 @@ test ! -e "$work/login.json"
 GOTOOLCHAIN=local go version
 (cd deploy/updater && GOTOOLCHAIN=local go test ./... && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o "$work/updater" .)
 python3 -m unittest discover -s scripts/ci -p 'test_update*.py'
+node --test scripts/ci/rehearsal-login.test.cjs
 corepack pnpm install --frozen-lockfile --ignore-scripts
 corepack pnpm --filter web exec playwright install --with-deps chromium
 # No outer socket/volumes mounted and no TCP listener for either Docker API.

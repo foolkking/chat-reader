@@ -4,6 +4,7 @@ const path = require("node:path"), fs = require("node:fs"), assert = require("no
 const { chromium } = createRequire(path.resolve(__dirname, "../../apps/web/package.json"))("@playwright/test");
 const origin=process.env.UPDATE_LAB_ALTERNATE_PORT==="32482"?"https://localhost:32482":"https://localhost:32481", args=process.argv.slice(2);
 const scope=process.env.UPDATE_LAB_PROGRAM, thermal=process.env.UPDATE_LAB_CACHE;
+const { rehearsalLogin } = require("./rehearsal-login.cjs");
 const crypto=require("node:crypto");
 const mark=(role,rev)=>crypto.createHash("sha256").update(`reader:${role}:${rev}`).digest("hex");
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -20,8 +21,21 @@ async function main(){
   const p=await ctx.newPage();p.setDefaultTimeout(20000);
   assert.equal((await ctx.request.get(origin+"/api/admin/updates")).status(),401);
   assert.equal((await ctx.request.get(origin+"/__updates/status")).status(),404);
-  await p.goto(origin+"/login");await p.locator("#login-email").fill(credential.email);await p.locator("#login-password").fill(credential.password);
-  await p.getByRole("button",{name:/^(Sign in|登录)$/}).click();await p.waitForURL(u=>u.pathname==="/");
+  await p.goto(origin+"/login");
+  await rehearsalLogin({
+    submit:async()=>{
+      await p.waitForFunction(()=>{const button=document.querySelector('button[type="submit"]');return button instanceof HTMLButtonElement&&!button.disabled;});
+      await p.locator("#login-email").fill(credential.email);await p.locator("#login-password").fill(credential.password);
+      const response=await Promise.all([
+        p.waitForResponse(r=>r.url()===origin+"/api/auth/login"&&r.request().method()==="POST"),
+        p.getByRole("button",{name:/^(Sign in|登录)$/}).click()
+      ]);
+      return response[0];
+    },
+    wait:delay,
+    record:value=>console.log("auth admission: "+JSON.stringify(value))
+  });
+  await p.waitForURL(u=>u.pathname==="/");
   const noOrigin=await ctx.request.post(origin+"/api/admin/updates/check",{headers:{Origin:"https://foreign.example.test"}});assert.equal(noOrigin.status(),403);
   let versionReads=0, checkedSystem=false;
   p.on("request",r=>{if(new URL(r.url()).pathname==="/api/admin/updates")versionReads++;});
