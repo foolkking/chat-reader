@@ -44,6 +44,14 @@ if [[ ${3:-} == configuration-* ]]; then
   exit 0
 fi
 docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py setup "$sha"
+if [[ ${3:-} == program ]]; then
+  for file in app/services/uploads.py app/services/import_pipeline/draft_store.py app/services/adaptive_import/memory_budget.py; do
+    input=$(sha256sum "$work/diagnostic-overlay/$file")
+    installed=$(docker exec "$lab" docker exec updatefixture-import-worker-1 sha256sum "/app/$file")
+    [[ "${input%% *}" == "${installed%% *}" ]]
+  done
+  echo 'diagnostic worker overlay: 3/3 actual running paths verified'
+fi
 umask 077; docker cp "$lab:/lab/browser-login.json" "$work/login.json"
 UPDATE_LAB_LOGIN="$work/login.json" UPDATE_LAB_METRICS="$RUNNER_TEMP/update-timings.json" node scripts/ci/update-lab-browser.cjs
 docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py verify

@@ -19,9 +19,11 @@ def run(*cmd): return subprocess.check_output(cmd)
 def instrument(name, expected, edits):
     rel = "app/services/" + name
     file = "apps/api/" + rel
-    assert run("git", "rev-parse",base+":"+file).decode().strip()==expected
+    # The checkout is intentionally shallow. These blob IDs were independently
+    # read from the exact v0.1.40 tag; also compare the bytes inside its archive.
+    assert run("git", "rev-parse","HEAD:"+file).decode().strip()==expected
     raw = run("git","show","HEAD:"+file)
-    assert raw == run("git","show",base+":"+file)
+    assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==expected
     # Prove the derivative actually starts from the matching files inside the immutable CI image.
     listed = run("docker","exec",lab,"docker","run","--rm","--pull=never","--network=none","--read-only","--cap-drop=ALL",
                  "--entrypoint","sha256sum","chat-reader-api:"+base,"/app/"+rel).decode().split()
