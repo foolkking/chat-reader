@@ -1940,8 +1940,10 @@ if __name__ == "__main__":
             location = "host.py:0"
             while tb:
                 name = os.path.basename(tb.tb_frame.f_code.co_filename)
-                if name in ("host.py", "gateway_config.py"):
+                if name in ("host.py", "gateway_config.py") and tb.tb_frame.f_code.co_name not in ("require","need"):
                     location = "{}:{}".format(name, tb.tb_lineno)
+                    if re.fullmatch("[a-z-]{1,40}", operation):
+                        sys.stderr.write("adapter refused {} at {}\n".format(operation, location))
                 tb = tb.tb_next
             if re.fullmatch("[a-z-]{1,40}", operation):
                 sys.stderr.write("adapter refused {} at {}\n".format(operation, location))

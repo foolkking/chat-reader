@@ -123,6 +123,24 @@ def command(op, expect=True):
         for line in p.stderr.splitlines():
             if re.fullmatch(rb"adapter refused [a-z-]{1,40} at (host|gateway_config)\.py:[0-9]+", line):
                 print(line.decode("ascii"), flush=True)
+        if op == "audit-configuration":
+            # Diagnostic branch only. Only this marked synthetic root is inspected.
+            # Never print config contents, endpoints, private material, env, or subprocess output.
+            disposable()
+            files = {"site":SITE,"fence":LIB/"nginx.conf","extra0":INCLUDES[0],"extra1":INCLUDES[1],
+                     "main":Path("/etc/nginx/nginx.conf"),"compose":COMPOSE,"source":ETC/"source.json","host":HOST,
+                     "env":LAB/"instance.env","socket":LIB/"api-socket.yml","beforehost":ETC/"gateway-before-host.json",
+                     "beforesite":ETC/"gateway-before.conf","approval":ETC/"gateway-approval.json"}
+            for label, path in files.items():
+                s=path.lstat()
+                unsafe=sum(bool(d.lstat().st_mode & 0o022) or d.lstat().st_uid!=0 or d.is_symlink() for d in path.parents)
+                print("lab-file",label,oct(s.st_mode & 0o777),s.st_uid==0,s.st_nlink,unsafe,flush=True)
+            spec=importlib.util.spec_from_file_location("observe_nginx_dump", LIB/"gateway_config.py")
+            g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
+            observed=g.nginx_dump()
+            for label in ("site","fence","extra0","extra1","main"):
+                path=files[label];part=observed.get(os.fsencode(str(path)));raw=path.read_bytes()
+                print("lab-dump",label,part in (raw,raw+b"\n",raw+b"\n\n"),len(part)-len(raw) if part is not None else -999,flush=True)
     check((p.returncode == 0) == expect, op + " unexpected outcome: " + str(p.returncode))
     return p.stdout
 

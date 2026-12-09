@@ -1,0 +1,44 @@
+name: Isolated registered-ingress diagnosis (no publication)
+on:
+  push:
+    branches: ['codex/reader-domain-audit-lab-1209']
+permissions: {}
+jobs:
+  reproduce:
+    if: github.repository_id == '1297627534' && github.ref == 'refs/heads/codex/reader-domain-audit-lab-1209'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions: {actions: read, contents: read}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - name: Read the exact qualified v0.1.40 application archive, not a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/verified-release"
+          mkdir "$work"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, shutil, subprocess, zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'verified-release'
+          repo='foolkking/chat-reader'
+          sha='10a2431803ecf62abb3bbb4aa8e0c40c2d609499'
+          def api(p): return json.loads(subprocess.check_output(['gh','api','repos/'+repo+'/'+p]))
+          r=api('actions/runs/48317458627')
+          assert (r['repository']['id'],r['id'],r['run_attempt'],r['head_sha'],r['head_branch'],r['conclusion'],r['display_title'])==(1297627534,48317458627,1,sha,'v0.1.40','success','Release qualification 48317417299-1')
+          a=api('actions/artifacts/16294993103')
+          assert not a['expired'] and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==sha and a['name']=='chat-reader-images-'+sha+'-1'
+          z=root/'input.zip'
+          with z.open('xb') as out:subprocess.run(['gh','api','repos/'+repo+'/actions/artifacts/16294993103/zip'],check=True,stdout=out)
+          def digest(f):
+              with f.open('rb') as fd:return hashlib.file_digest(fd,'sha256').hexdigest()
+          assert digest(z)=='4a0d7c1cf5a1724de166c8d4cb0a618b4e5570df293cbfc1fbd295ae1d0d01fa' and a['digest']=='sha256:'+digest(z) and z.stat().st_size==a['size_in_bytes']==179173170
+          dest=root/'chat-reader-images.tar.gz'
+          with zipfile.ZipFile(z) as zz:
+              assert zz.namelist().count(dest.name)==1 and zz.getinfo(dest.name).file_size==179112448
+              with zz.open(dest.name) as src,dest.open('xb') as out:shutil.copyfileobj(src,out,1<<20)
+          assert digest(dest)=='8cfa276d1962e02929cf569c840fec2fabb33436c6e99da263c3c1d0865897d3'
+          PY
+      - name: Reproduce the original positive path in the disposable official lab
+        run: bash scripts/ci/update-rehearsal.sh "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" 10a2431803ecf62abb3bbb4aa8e0c40c2d609499 configuration-complete
