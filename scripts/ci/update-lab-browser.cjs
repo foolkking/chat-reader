@@ -24,7 +24,6 @@ async function main(){
   await p.goto(origin+"/login");
   await rehearsalLogin({
     submit:async()=>{
-      await p.waitForFunction(()=>{const button=document.querySelector('button[type="submit"]');return button instanceof HTMLButtonElement&&!button.disabled;});
       await p.locator("#login-email").fill(credential.email);await p.locator("#login-password").fill(credential.password);
       const response=await Promise.all([
         p.waitForResponse(r=>r.url()===origin+"/api/auth/login"&&r.request().method()==="POST"),

@@ -13,6 +13,7 @@ python3 -m unittest discover -s scripts/ci -p 'test_update*.py'
 node --test scripts/ci/rehearsal-login.test.cjs
 corepack pnpm install --frozen-lockfile --ignore-scripts
 corepack pnpm --filter web exec playwright install --with-deps chromium
+node scripts/ci/rehearsal-login-browser.cjs
 # No outer socket/volumes mounted and no TCP listener for either Docker API.
 limits=()
 if [[ ${3:-} == program ]]; then limits=(--cpus 2 --memory 1900m --memory-swap 1900m); fi
