@@ -9,6 +9,7 @@
 
 | 步骤 | 运维动作与成功条件 |
 |---|---|
+| A 之前：仅处理与现役完全相同的检查缓存 | 普通“检查更新”有时会缓存现役版，即便网页没有显示新版。不要用再检查、清空 state 或重新登记来绕过拒绝。无 Candidate 时跳过；若有真正不同的候选、Prepared、正在运行或待恢复的作业，停止。仅当运维已确认并批准**这一份原始 state**，提供现役签名材料和下述限期批准，停协调器后单独运行 `updater archive-current-candidate`。成功只把这一项改为 null；原始 state 字节保存在 root 私有的 `candidate-<旧摘要>.before.json`，`.done` 记录新摘要。核对两者后，保持协调器停止直至 A 完成。 |
 | A. 只读审计 | 在原 updater 的 root 私有配置目录中放置以下固定文件（普通文件，无链接，0600）。`configuration-current.json` 及 `.json.sig` 必须是**现役**发行版的原始签名字节；`gateway-before-host.json` 为原 host.json，`gateway-before.conf` 为能重现已登记指纹的原 vhost。审核当前站点和实际 include 内容后才签准本机材料，不能用“刚测到的 hash”解释未知漂移。执行 `updater audit-configuration`；只输出两侧摘要及批准别名。已有 Candidate/Prepared 不会被静默清除。 |
 | A. 接纳网关 | `updater accept-configuration` 先保存原状态及证明，再记录事务意图，随后只更新 host.json 的保护名单/入口绑定和登记指纹。不会改 Nginx、重载站点、切镜像或开通别名登录。两文件间中断时保持协调器关闭，复核材料后重跑同一命令；第三种状态不采纳。 |
 | B. 准备 | 补齐原始 `configuration-target.json` 及 `.json.sig`、下述限期批准。管理员先在原协调器在线时用现有 `POST /api/admin/updates/ticket` 为指定 prepare ID 领取票据（近期认证、同源会话；不记录 Cookie），然后停止协调器。运行 `updater prepare-configuration`：再次核对来源、原始签名清单、镜像身份、配置和实际 Env，照常验证/预装制品，强制 full；现役继续运行。 |
@@ -16,6 +17,7 @@
 
 **批准格式**（字段名精确；摘要均为原始文件的 64 位小写 SHA-256，不能对 JSON 重排再算）：
 
+- 可选的 `candidate-archive-approval.json`（同目录、root:root、0600）：`version:1, state_sha256, current_manifest_sha256, expires`；期限为未来 24 小时内的 Unix 秒。仅限尚未接纳双域的非混装实例；清单、完整候选（包括 sidecar）、原状态和双锁全部匹配才归档。原件或完成回执损坏时保留现场；中断后仅在仍是原先精确前态或后态时重试。若此前已完成、候选又被检查更新写回，则拒绝重放。不要复制私有 state 到公开日志或提交仓库。
 - `gateway-approval.json`：`version:1, primary, alias, site, enrolled_site_sha256, site_sha256, host_sha256, includes`。前后 site 摘要分别对应封存旧文件与审核过的现文件；`includes` 为两个各含 `path,sha256` 的对象。不接收浏览器提供的域名、路径或摘要。
 - `alias-authorization.json`：`version:1, alias, current_manifest_sha256, target_manifest_sha256, prepare_id, apply_id, expires`。两个 ID 各为新生成的 32 位小写十六进制，expires 为未来 24 小时内的 Unix 秒；原 prepared 的 30 分钟时限仍适用。授权签名程序不等于授权配置更改，反之亦然。
 

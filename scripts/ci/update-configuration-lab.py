@@ -3,6 +3,7 @@
 Faults are external: stop the CLI parent while its real adapter owns the lock.
 No fault flags, test keys, test hosts or reduced admission thresholds in the updater.
 """
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import importlib.util
@@ -184,7 +185,8 @@ def both_fenced():
         check(status(origin, "/__updates/status") == 404, "ungated progress exposed")
 
 
-def issue_ticket(n, agent, job):
+@contextmanager
+def running_control(n, agent):
     ctl = subprocess.Popen(
         [str(LIB / "updater"), "control"],
         stdin=subprocess.DEVNULL,
@@ -199,10 +201,84 @@ def issue_ticket(n, agent, job):
             return code == 200 and result.get("revision") == state()["Current"]["archive_sha256"]
 
         wait_for(ready, "local command service unavailable", 40)
-        check(n.request(agent, "/api/admin/updates/ticket", {"id": job})[0] == 200, "existing admin ticket")
+        yield
     finally:
         ctl.terminate()
         ctl.wait(timeout=15)
+
+
+def issue_ticket(n, agent, job):
+    with running_control(n, agent):
+        check(n.request(agent, "/api/admin/updates/ticket", {"id": job})[0] == 200, "existing admin ticket")
+
+
+def archive_cached_incumbent(n, agent, baseline):
+    disposable()
+    cmd = "archive-current-candidate"
+    permit = ETC / "candidate-archive-approval.json"
+    signed = m.sha(ETC / "configuration-current.json")
+
+    def approval(data):
+        return json.dumps({
+            "version": 1, "state_sha256": digest(data), "current_manifest_sha256": signed,
+            "expires": int(time.time()) + 3600,
+        }).encode()
+
+    def discover():
+        with running_control(n, agent):
+            check(n.request(agent, "/api/admin/updates/check", {})[0] == 200, "signed feed check failed")
+        return STATE.read_bytes()
+
+    genuine = discover()
+    check(state()["Candidate"]["Release"]["version"] == "v1.1.0", "newer release was not cached")
+    private(permit, approval(genuine))
+    command(cmd, False)
+    check(STATE.read_bytes() == genuine and not list(ROOT.glob("candidate-*")), "newer candidate changed")
+    # Swap only the two signed, synthetic feeds; no direct journal writes.
+    save = LAB / "future-feed-for-archive"
+    n.switch_feed(LAB / "initial", save)
+    try:
+        duplicate = discover()
+    finally:
+        n.switch_feed(save, LAB / "initial")
+    check(state()["Candidate"]["Release"] == state()["Current"], "incumbent cache not reproduced")
+    command("audit-configuration", False)
+    command(cmd, False)  # permission still binds the previous observation
+    permit.write_bytes(approval(duplicate))
+    for name in ("coordinator.lock", "adapter.lock"):
+        with (ROOT / name).open("a") as held:
+            fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            command(cmd, False)
+    sig = ETC / "configuration-current.json.sig"
+    signature = sig.read_bytes()
+    sig.write_bytes(b"invalid")
+    try:
+        command(cmd, False)
+    finally:
+        sig.write_bytes(signature)
+    check(STATE.read_bytes() == duplicate and not list(ROOT.glob("candidate-*")), "refusal changed journal")
+    command(cmd)
+    saved = ROOT / ("candidate-" + digest(duplicate) + ".before.json")
+    done = ROOT / ("candidate-" + digest(duplicate) + ".done")
+    check(saved.read_bytes() == duplicate and done.read_text() == digest(baseline), "incomplete archive")
+    check(saved.stat().st_mode & 0o777 == 0o600 and STATE.read_bytes() == baseline, "changed unrelated state")
+    command(cmd)  # already committed: evidence and new state must still match
+    check(saved.read_bytes() == duplicate and STATE.read_bytes() == baseline, "invalid replay")
+    # Model loss of the final receipt after the state rename. Neither the
+    # sealed preimage nor the live state is rewritten during this recovery.
+    held = done.with_suffix(".receipt-held-by-fixture")
+    check(not held.exists(), "new private fault fixture required")
+    done.rename(held)
+    state_identity = (STATE.stat().st_ino, STATE.stat().st_mtime_ns)
+    archive_identity = (saved.stat().st_ino, saved.stat().st_mtime_ns)
+    command(cmd)
+    check(
+        done.read_bytes() == held.read_bytes()
+        and state_identity == (STATE.stat().st_ino, STATE.stat().st_mtime_ns)
+        and archive_identity == (saved.stat().st_ino, saved.stat().st_mtime_ns),
+        "receipt recovery changed state or original evidence",
+    )
+    print("cache: signed newer release refused; exact incumbent archived with original bytes", flush=True)
 
 
 def verify(case):
@@ -255,6 +331,11 @@ def verify(case):
                 ETC / ("configuration-" + name + ".json" + suffix),
                 (LAB / directory / ("update-v1.json" + suffix)).read_bytes(),
             )
+    n = load("update-lab-negative")
+    agent = n.browser()
+    if case == "complete":
+        n.login(agent, json.loads((LAB / "browser-login.json").read_bytes()))
+        archive_cached_incumbent(n, agent, oldstate)
     for name in ("coordinator.lock", "adapter.lock"):
         with (ROOT / name).open("a") as held:
             fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -298,11 +379,8 @@ def verify(case):
         "expires": int(time.time()) + 3600,
     }
     private(ETC / "alias-authorization.json", json.dumps(auth).encode())
-    n = load("update-lab-negative")
-    agent = n.browser()
-    n.login(
-        agent, json.loads((LAB / "browser-login.json").read_bytes())
-    )  # synthetic; never print a password or ticket
+    if case != "complete":
+        n.login(agent, json.loads((LAB / "browser-login.json").read_bytes()))
     if case == "partial-pointers":
         # Final rename of a new rollback pointer consumes the last free inode.
         # The next atomic replacement of current must get ENOSPC. Underlying
