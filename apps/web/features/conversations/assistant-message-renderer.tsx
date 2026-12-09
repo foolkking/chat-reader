@@ -24,7 +24,7 @@ import { inspectReaderViewportCoverage, inspectReaderViewportUnion, type ReaderV
 import { extractChatGptBareBracketMath, isChatGptBareBracketMath, normalizeChatGptMathBody } from "../rich-markdown/remark-ai-math-compatibility";
 import { detectChatGptRichText, withChatGptRichTextProfile } from "../rich-markdown/chatgpt-rich-text-compatibility";
 import { findLeadingThinkingBlocks } from "./thinking-summary";
-import { observeReadingViewport } from "./reading-viewport";
+import { observeReadingViewport, reconcileReadingViewport } from "./reading-viewport";
 import { VirtualImageLaneWidth } from "../attachments/image-presentation";
 import { resolveAttachmentCapability } from "../attachments/preview-adapter-registry";
 import { hasReaderMath, virtualizeReaderBlocks } from "./reader-render-policy";
@@ -354,6 +354,12 @@ function ElementVirtualizedBlocks({ messageId, blocks, isAssistant, highlightTar
   useSelectionBlockPinning(containerRef, blocks, indexByBlock, setSelectionPinnedIndexes);
   const virtualItems = virtualizer.getVirtualItems();
   const virtualFlow = buildVirtualFlow(virtualItems, scrollMargin, virtualizer.getTotalSize());
+  useLayoutEffect(() => {
+    // A measured row can move the witness while a trailing spacer keeps the
+    // observed outer height unchanged. Reconcile this commit before paint,
+    // not in the next scroll RAF after the displacement was already visible.
+    if (containerRef.current) reconcileReadingViewport(containerRef.current);
+  }, [virtualItems, scrollMargin]);
   useVisibleVirtualGapRecovery(
     containerRef,
     virtualItems,
@@ -456,6 +462,9 @@ function WindowVirtualizedBlocks({ messageId, blocks, isAssistant, highlightTarg
   useSelectionBlockPinning(containerRef, blocks, indexByBlock, setSelectionPinnedIndexes);
   const virtualItems = virtualizer.getVirtualItems();
   const virtualFlow = buildVirtualFlow(virtualItems, scrollMargin, virtualizer.getTotalSize());
+  useLayoutEffect(() => {
+    if (containerRef.current) reconcileReadingViewport(containerRef.current);
+  }, [virtualItems, scrollMargin]);
   useVisibleVirtualGapRecovery(
     containerRef,
     virtualItems,

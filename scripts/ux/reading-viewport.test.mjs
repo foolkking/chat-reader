@@ -6,6 +6,40 @@ const require = createRequire(new URL("../../apps/web/package.json", import.meta
 const ts = require("typescript");
 const compiled = ts.transpileModule(readFileSync(new URL("../../apps/web/features/conversations/reading-viewport.ts", import.meta.url), "utf8"),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+const rendererSource = readFileSync(new URL("../../apps/web/features/conversations/assistant-message-renderer.tsx", import.meta.url), "utf8");
+const rendererAst = ts.createSourceFile("renderer.tsx", rendererSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+for (const componentName of ["ElementVirtualizedBlocks", "WindowVirtualizedBlocks"]) {
+  test(`${componentName}: a natural-flow virtual commit preserves the anchor before paint, even when outer height stays constant`, () => {
+    const f = fixture(), content = f.content(f.root), release = f.observeReadingViewport(content);
+    f.root.flowTop = 1800; f.root.scrollTop = 1680; f.frame();
+    // A native gesture precedes a React commit: an estimate becomes a measured
+    // row above the witness, balanced by a trailing spacer. The observed outer
+    // box is unchanged, so there need not be any ResizeObserver notification.
+    f.root.scrollTop -= 18;
+    f.root.dispatchEvent(new Event("scroll"));
+    f.root.flowTop += 51;
+    const component = rendererAst.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === componentName);
+    const callbacks = [];
+    function visit(node) {
+      if (ts.isCallExpression(node) && node.expression.getText(rendererAst) === "useLayoutEffect"
+        && node.arguments[0]?.getText(rendererAst).includes("reconcileReadingViewport")) callbacks.push(node.arguments[0]);
+      ts.forEachChild(node, visit);
+    }
+    visit(component);
+    for (const callback of callbacks) {
+      const js = ts.transpileModule(`const effect = ${callback.getText(rendererAst)};`,
+        { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+      new Function("containerRef", "reconcileReadingViewport", `${js}; effect();`)({ current: content }, f.reconcileReadingViewport);
+    }
+    assert.equal(f.root.target.getBoundingClientRect().top, 138, "The next paint must contain only the native 18px motion, not a forward/back 51px jump.");
+    assert.equal(f.corrections.length, 1);
+    f.frame(); f.resize();
+    assert.equal(f.root.target.getBoundingClientRect().top, 138);
+    assert.equal(f.corrections.length, 1, "The old scheduled sample must not repeat or reverse the commit correction.");
+    release();
+  });
+}
 
 function fixture() {
   const observers = [], frames = new Map(), cancelled = [], corrections = [];
