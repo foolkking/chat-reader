@@ -50,6 +50,16 @@ missing while another task finishes. Low memory uses the existing disk spool,
 per-message writer and bounded file I/O; ample headroom retains the bulk parser.
 No dependency, schema, source format or production memory setting changes.
 
+<a id="exporter-draft-admission"></a>
+**Exporter v1 admission (December 9 candidate, not yet deployed):** The bulk estimate
+charges the larger of the proposed read and stored sources, as the actual parser
+does. A headroom sample does not reserve memory. If the first materializing read
+is refused for memory, a non-ZIP commit can try the separately admitted, fully
+validated bounded reader **before** returning any conversation. It does not
+resubmit the import, replay a prefix, bypass a busy lane, discard private fields,
+or borrow the slot held by a selective append. Insufficient bounded headroom still
+refuses the commit. [Measured controls and release boundary](../evidence/domain-plugin-2026-12-09/README.md#v040-gates).
+
 - Standalone `.md` / `.markdown` adaptive sources use the existing streamed
   Markdown parser when live headroom cannot satisfy normal admission. It reads
   bounded lines/messages and publishes the already-supported v2 internal draft.

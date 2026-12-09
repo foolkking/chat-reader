@@ -1,6 +1,6 @@
 # Project State
 
-**2026-12-09 20:32（北京时间）**：桌面插件已原位替换为 **0.3.24**，实例 ZIP 和 70 个文件独立读回，0.3.23 回滚保留；Chrome 重载与账号操作未代验。生产 Reader 仍为 **v0.1.36 / 0071**。已证实其更新检查缓存与现役清单完全相同，没有已准备的升级；[独立归档步骤](docs/system/ONLINE_UPDATES.md#registered-ingress)是待发布工具的能力，并非生产已归档或已升级。[脱敏交付记录](docs/evidence/domain-plugin-2026-12-09/README.md#desktop-delivery)
+**2026-12-09（北京时间）：生产仍是 Reader v0.1.36 / 0071。** 标签 `v0.1.40` 的 19 项资格全部通过，但发布演练有两项独立问题，签名发布被跳过；没有升级、归档现役检查缓存或清理备份。见[失败、隔离复现与候选修正](docs/evidence/domain-plugin-2026-12-09/README.md#v040-gates)和[双域运维边界](docs/system/ONLINE_UPDATES.md#registered-ingress)。[桌面扩展 0.3.24](docs/evidence/domain-plugin-2026-12-09/README.md#desktop-delivery) 已原位更新，70 个文件及实例 ZIP 已读回，0.3.23 回滚保留；浏览器重载及账号操作未代验。
 
 **2026-12-09 自部署分发候选，尚未部署：** 保留主地址并显式登记登录别名；插件从本站制作本站安装包，GitHub 不参与授权或业务请求。见[设计、配置与验收边界](docs/system/EXTENSION_DISTRIBUTION.md)及[本地回归、真实公开插件发布与失败保留](docs/evidence/domain-plugin-2026-12-09/README.md)。解压版仍需手动重新加载。 已补上[已登记双域的 root 迁移与失败恢复](docs/system/ONLINE_UPDATES.md#registered-ingress)；精确新提交的 CI、签名工具包演练和生产准入须另验，原生产不因候选代码改变。
 

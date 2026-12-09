@@ -14,6 +14,7 @@ from pathlib import Path
 import secrets
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -80,9 +81,19 @@ def fixture(api, web):
     )
     check(api == "127.0.0.1:18000" and web == "127.0.0.1:13000", "nested Docker endpoints")
     line = b"      PUBLIC_WEB_ORIGIN_ALIASES: ${PUBLIC_WEB_ORIGIN_ALIASES:-}\n"
+    # docker cp can retain the checkout UID. Rewriting that inode would leave
+    # the runner, not the lab operator, owning the enrolled configuration.
+    src = COMPOSE.lstat()
+    check(stat.S_ISREG(src.st_mode) and src.st_nlink == 1 and COMPOSE.resolve() == COMPOSE, "ordinary lab Compose required")
     before = COMPOSE.read_bytes()
     check(before.count(line) == 1, "cannot model legacy Compose")
-    COMPOSE.write_bytes(before.replace(line, b""))
+    staged = COMPOSE.with_name("operator-compose.new")
+    with staged.open("xb") as f:
+        os.fchmod(f.fileno(), 0o600)
+        s = os.fstat(f.fileno())
+        check(s.st_uid == s.st_gid == 0, "lab operator must own the legacy Compose")
+        f.write(before.replace(line, b""))
+    os.replace(staged, COMPOSE)
     for i, path in enumerate(INCLUDES):
         path.write_text("location = /fixture-check-" + str(i) + " { return 404; }\n")
     SITE.write_text(site("localhost", api, web))
@@ -348,6 +359,17 @@ def verify(case):
     sig.write_bytes(b"invalid")
     command("audit-configuration", False)
     sig.write_bytes(original_sig)
+    if case == "complete":
+        # Identical bytes owned by a non-root UID must still be rejected. This
+        # fault is confined to the disposable fixture, before any admission.
+        owned, unchanged_state = COMPOSE.lstat(), STATE.read_bytes()
+        check(owned.st_uid == owned.st_gid == 0 and stat.S_IMODE(owned.st_mode) == 0o600, "enrolled lab Compose ownership")
+        os.chown(COMPOSE, 65534, owned.st_gid)
+        try:
+            command("audit-configuration", False)
+        finally:
+            os.chown(COMPOSE, owned.st_uid, owned.st_gid)
+        check(COMPOSE.read_bytes() == oldcompose and STATE.read_bytes() == unchanged_state, "ownership control changed Compose bytes or registration")
     ok = json.loads(command("audit-configuration"))
     check(STATE.read_bytes() == oldstate and HOST.read_bytes() == oldhost, "audit mutated state or host")
     p = pause_parent("accept-configuration", "gateway-accept")

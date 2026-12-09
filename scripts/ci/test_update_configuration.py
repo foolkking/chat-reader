@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import importlib.util
+import inspect
 import json
 from pathlib import Path, PurePosixPath
 import tempfile
@@ -40,6 +41,38 @@ location / { proxy_pass http://reader; }
 """
         % (name, extra)
     ).encode()
+
+
+class RootRefusalDiagnostic(unittest.TestCase):
+    def test_location_is_the_rejecting_rule_not_the_shared_raise(self):
+        private = "fixture-private-value-must-not-appear"
+        for mod, rule, args in ((g, g.dns_origin, (private,)), (host, host.Host.role_image, ("api", {"revision": private}))):
+            with self.subTest(rule=rule.__name__):
+                try:
+                    rule(*args)
+                except ValueError as error:
+                    location = host.refusal_location(error)
+                else:
+                    self.fail("invalid fixture accepted")
+                source, lineno = location.split(":")
+                self.assertEqual(source, Path(mod.__file__).name)
+                lines, start = inspect.getsourcelines(rule)
+                self.assertIn(int(lineno), range(start, start + len(lines)))
+                self.assertNotIn(private, location)
+
+    def test_unrelated_error_exposes_neither_path_nor_message(self):
+        try:
+            raise ValueError("fixture-private-value")
+        except ValueError as error:
+            self.assertEqual(host.refusal_location(error), "host.py:0")
+        # A same-named file outside the installed adapter is not an approved rule.
+        other = Path(host.__file__).parent / "unrelated" / "gateway_config.py"
+        with self.assertRaises(ValueError):
+            try:
+                exec(compile("raise ValueError('synthetic')", str(other), "exec"), {})
+            except ValueError as error:
+                self.assertEqual(host.refusal_location(error), "host.py:0")
+                raise
 
 
 class Gateway(unittest.TestCase):

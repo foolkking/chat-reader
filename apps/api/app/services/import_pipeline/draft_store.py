@@ -6,7 +6,7 @@ import logging
 import os
 import uuid
 from collections.abc import Iterable
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import fields, is_dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -126,41 +126,71 @@ def iter_import_draft(record: ImportRecord, *, db=None):
             expires_at = expires_at.replace(tzinfo=timezone.utc)
         if expires_at <= datetime.now(timezone.utc):
             raise ImportDraftError("Import draft has expired.")
-    expected_conversations = int((record.draft_summary or {}).get("conversation_count") or 0)
-    expected_messages = int((record.draft_summary or {}).get("message_count") or 0)
-    actual_conversations = 0
-    actual_messages = 0
     from app.services.processing_quotas import processing_quota
     max_line_bytes = processing_quota("draft_line_mb") * 1024**2
 
     # Legacy ZIP drafts have their own source-qualified small-ZIP policy.
-    # Do not intercept it with the capacity-scaled generic unit lane.
-    if db is not None and not any(
-        item.source_type == "adaptive_archive" for item in record.artifacts
-    ):
-        from app.services import uploads
-        available = uploads.available_memory_bytes()
-        required = uploads._required_analysis_memory_bytes(
-            [min(path.stat().st_size, max_line_bytes)], get_settings(),
-        )
-        if available is not None and available < required:
-            from app.services.import_pipeline.draft_units import NotUnitCompatible, indexed_drafts
-            try:
-                with indexed_drafts(path, record, db, max_line_bytes) as drafts:
-                    yield from drafts
-                return
-            except NotUnitCompatible:
-                # No canonical write has occurred. Keep the original parser's
-                # admission and errors for unsupported/oversized unit shapes.
-                pass
-            except (KeyError, TypeError, ValueError, OSError) as exc:
-                if isinstance(exc, (ImportDraftError, UploadLimitError)):
-                    raise
-                from app.services.adaptive_import.bounded_io import storage_error
-                # Keep the established route/worker exception boundary while
-                # retaining the storage failure code through its causal chain.
-                raise ImportDraftError("Import draft unit validation failed.") from storage_error(exc)
+    if db is None or any(item.source_type == "adaptive_archive" for item in record.artifacts):
+        yield from _materialized_drafts(path, record, db, max_line_bytes)
+        return
 
+    from app.services import uploads
+    from app.services.adaptive_import.memory_budget import materialized_input_bytes, owns_materializing_lane
+    if owns_materializing_lane(db, record, stage="commit"):
+        # Selective append still needs its normal slot after this iterator. Its
+        # existing per-line recheck must not compete for a second slot.
+        yield from _materialized_drafts(path, record, db, max_line_bytes)
+        return
+    size = materialized_input_bytes(record, [min(path.stat().st_size, max_line_bytes)])
+    required = uploads._required_analysis_memory_bytes([size], get_settings())
+    available = uploads.available_memory_bytes()
+    tried_units = available is not None and available < required
+    if tried_units and (yield from _try_indexed_drafts(path, record, db, max_line_bytes)):
+        return
+
+    delivered = False
+    try:
+        with closing(_materialized_drafts(path, record, db, max_line_bytes)) as drafts:
+            for draft in drafts:
+                delivered = True
+                yield draft
+                del draft
+    except ImportDraftError as exc:
+        # The estimate is not a reservation. If the first real materialization
+        # was refused, a separately admitted, fully validated bounded reader may
+        # still fit. Never restart after returning a conversation or retry a write.
+        if (delivered or tried_units or not isinstance(exc.__cause__, UploadLimitError)
+                or exc.__cause__.code != "UPLOAD_MEMORY_PRESSURE"):
+            raise
+        first_refusal = exc
+    else:
+        return
+    # Do not attach a stale memory exception to a new integrity/storage error.
+    if not (yield from _try_indexed_drafts(path, record, db, max_line_bytes)):
+        raise first_refusal
+
+
+def _try_indexed_drafts(path, record, db, max_line_bytes):
+    from app.services.import_pipeline.draft_units import NotUnitCompatible, indexed_drafts
+    try:
+        with ExitStack() as stack:
+            try:
+                drafts = stack.enter_context(indexed_drafts(path, record, db, max_line_bytes))
+            except NotUnitCompatible:
+                return False  # Only pre-yield structural qualification can select another reader.
+            yield from drafts
+        return True
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        if isinstance(exc, (ImportDraftError, UploadLimitError)):
+            raise
+        from app.services.adaptive_import.bounded_io import storage_error
+        raise ImportDraftError("Import draft unit validation failed.") from storage_error(exc)
+
+
+def _materialized_drafts(path, record, db, max_line_bytes):
+    expected_conversations = int((record.draft_summary or {}).get("conversation_count") or 0)
+    expected_messages = int((record.draft_summary or {}).get("message_count") or 0)
+    actual_conversations = actual_messages = 0
     with path.open("rb") as handle, closing(
         _admitted_draft_lines(handle, max_line_bytes, record=record, db=db)
     ) as lines:

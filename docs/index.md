@@ -1,6 +1,6 @@
 # 文档导航
 
-- [多域名登录与按实例下载插件](system/EXTENSION_DISTRIBUTION.md) · [已登记宿主的双域迁移与恢复](system/ONLINE_UPDATES.md#registered-ingress)（候选，非上线回执）
+- [多域名登录与按实例下载插件](system/EXTENSION_DISTRIBUTION.md) · [已登记宿主的双域迁移与恢复](system/ONLINE_UPDATES.md#registered-ingress) · [为什么 v0.1.40 没有签名发布](evidence/domain-plugin-2026-12-09/README.md#v040-gates)
 
 - [2026-12-09 批注整体复审：统一窗口、草稿/焦点、附件行动；候选验证与截图](evidence/annotation-reading-2026-12-09/README.md)
 

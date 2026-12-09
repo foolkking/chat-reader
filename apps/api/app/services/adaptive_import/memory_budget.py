@@ -514,8 +514,7 @@ def import_analysis_admission(
         return
     # Context ZIPs materialize CanJSON, not Markdown. Charge expanded source
     # bytes even when the caller supplied compressed upload sizes.
-    calculated_sizes = [_source_memory_size(record, item) for item in record.artifacts]
-    source_sizes = [max(sum(sizes or []), sum(calculated_sizes))]
+    source_sizes = [materialized_input_bytes(record, sizes)]
     # ZIP inspection is always parsing, even below the legacy heavy-upload
     # size threshold. A failed qualification must not turn into a tiny-file
     # bypass (including ZIP -> text replacement of an existing archive).
@@ -545,7 +544,7 @@ def import_analysis_admission(
                 profile = _profile_for(record, stage=stage)
     if profile is None:
         identity = (id(db), record.id, stage)
-        if _normal_admission.get() == identity:
+        if owns_materializing_lane(db, record, stage=stage):
             # Selective append owns the normal slot through its final index
             # rebuild. A v1 draft iterator must check its (possibly larger)
             # materialization requirement, NOT wait for that same slot again.
@@ -586,6 +585,15 @@ def import_analysis_admission(
     finally:
         if lane is not None:
             lane.release()
+
+
+def materialized_input_bytes(record, sizes):
+    """Charge the larger of the requested working input and the stored sources."""
+    return max(sum(sizes or ()), sum(_source_memory_size(record, item) for item in record.artifacts))
+
+
+def owns_materializing_lane(db, record, *, stage):
+    return _normal_admission.get() == (id(db), record.id, stage)
 
 
 def _source_memory_size(record, artifact):

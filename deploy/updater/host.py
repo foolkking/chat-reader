@@ -77,6 +77,22 @@ def need(value):
     return value
 
 
+def refusal_location(exc):
+    # Only the last failing rule in the installed adapter, never its arguments
+    # or exception text. A shared require()/need() line identifies no rule.
+    location = "host.py:0"
+    directory = os.path.dirname(os.path.abspath(__file__))
+    allowed = {os.path.normcase(os.path.join(directory, name)): name for name in ("host.py", "gateway_config.py")}
+    tb = exc.__traceback__
+    while tb:
+        code = tb.tb_frame.f_code
+        name = allowed.get(os.path.normcase(os.path.abspath(code.co_filename)))
+        if name and code.co_name not in ("need", "require"):
+            location = "{}:{}".format(name, tb.tb_lineno)
+        tb = tb.tb_next
+    return location
+
+
 def id_valid(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{32}", value)
 
@@ -1936,13 +1952,6 @@ if __name__ == "__main__":
         # Root CLI diagnostics only. Never print exception text, request data,
         # paths from approvals, command output, environment or private URLs.
         if isinstance(locals().get("req"), dict) and req.get("inherited_adapter_lock") is True:
-            tb = exc.__traceback__
-            location = "host.py:0"
-            while tb:
-                name = os.path.basename(tb.tb_frame.f_code.co_filename)
-                if name in ("host.py", "gateway_config.py"):
-                    location = "{}:{}".format(name, tb.tb_lineno)
-                tb = tb.tb_next
             if re.fullmatch("[a-z-]{1,40}", operation):
-                sys.stderr.write("adapter refused {} at {}\n".format(operation, location))
+                sys.stderr.write("adapter refused {} at {}\n".format(operation, refusal_location(exc)))
         sys.exit(1)
