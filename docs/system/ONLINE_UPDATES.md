@@ -1,5 +1,31 @@
 # 网页升级与恢复
 
+<a id="registered-ingress"></a>
+## 已登记实例增加一个 HTTPS 登录别名（候选，须先验签新版工具包）
+
+适用范围很窄：一个原主域、一个已上线且经运维批准的 TLS 别名、两个 TLS server 使用一致的业务路由和维护围栏、恰有两个待纳入登记的 include。宿主为未启用只读程序 profile 的 Linux/amd64，采用原 Compose 的共享 API 环境 anchor。仅支持完整签名的非混装现役/目标，schema 和两项 ABI 相同。**不是通用重新登记工具。** 新安装直接按[分发合同](EXTENSION_DISTRIBUTION.md)配置，不需要迁移旧指纹。
+
+操作前保留独立信任根、已验证的镜像/数据回滚集及历史登记材料。只使用通过本次完整资格、配置演练及签名的同版 kit；安装时不覆盖业务 vhost、证书、环境或已定制的 Compose。协调器必须停用，进度服务和原业务保持在线；CLI 取 coordinator→adapter 两把锁。拿不到锁、有未处理任务/备份错误，或证据无法重现时，停止。不要删锁、删 state、手填指纹或切回单域绕行。
+
+| 步骤 | 运维动作与成功条件 |
+|---|---|
+| A. 只读审计 | 在原 updater 的 root 私有配置目录中放置以下固定文件（普通文件，无链接，0600）。`configuration-current.json` 及 `.json.sig` 必须是**现役**发行版的原始签名字节；`gateway-before-host.json` 为原 host.json，`gateway-before.conf` 为能重现已登记指纹的原 vhost。审核当前站点和实际 include 内容后才签准本机材料，不能用“刚测到的 hash”解释未知漂移。执行 `updater audit-configuration`；只输出两侧摘要及批准别名。已有 Candidate/Prepared 不会被静默清除。 |
+| A. 接纳网关 | `updater accept-configuration` 先保存原状态及证明，再记录事务意图，随后只更新 host.json 的保护名单/入口绑定和登记指纹。不会改 Nginx、重载站点、切镜像或开通别名登录。两文件间中断时保持协调器关闭，复核材料后重跑同一命令；第三种状态不采纳。 |
+| B. 准备 | 补齐原始 `configuration-target.json` 及 `.json.sig`、下述限期批准。管理员先在原协调器在线时用现有 `POST /api/admin/updates/ticket` 为指定 prepare ID 领取票据（近期认证、同源会话；不记录 Cookie），然后停止协调器。运行 `updater prepare-configuration`：再次核对来源、原始签名清单、镜像身份、配置和实际 Env，照常验证/预装制品，强制 full；现役继续运行。 |
+| B. 确认切换 | 如上重新启用协调器，为**不同的 apply ID** 领取票据并停止协调器；运行 `updater apply-configuration`。沿用 retained-images 空间门槛，双域真实拒写后才排空/停写。备份 PostgreSQL 和四卷并独立读回，将私有配置恢复材料封存在该备份旁，只给 api/migrate/import-worker 增加同一别名，不改 .env，不运行 migration。只有新角色、实际 Env、schema、卷、写入计数和指针均符合时才提交新版本及指纹。公开两域各验网页/API 构建、匿名管理拒绝和票据隔离；无凭证的登录探针不是用户登录。最后再启动协调器并独立验收。 |
+
+**批准格式**（字段名精确；摘要均为原始文件的 64 位小写 SHA-256，不能对 JSON 重排再算）：
+
+- `gateway-approval.json`：`version:1, primary, alias, site, enrolled_site_sha256, site_sha256, host_sha256, includes`。前后 site 摘要分别对应封存旧文件与审核过的现文件；`includes` 为两个各含 `path,sha256` 的对象。不接收浏览器提供的域名、路径或摘要。
+- `alias-authorization.json`：`version:1, alias, current_manifest_sha256, target_manifest_sha256, prepare_id, apply_id, expires`。两个 ID 各为新生成的 32 位小写十六进制，expires 为未来 24 小时内的 Unix 秒；原 prepared 的 30 分钟时限仍适用。授权签名程序不等于授权配置更改，反之亦然。
+
+**中断处理**：
+
+- 未开始维护且原版仍完全可证：root 可用 `discard-configuration` 撤销本次准备，不删除作业记录和备份；重新准备必须使用新 ID。网页不能消费配置计划或跨此版本对回滚。
+- 已围栏：保留围栏、进度、两组镜像和完整备份。`recover-configuration` 只接受已验证的完整新指针对：若 state 尚旧，仍需未过期的原批准、同一任务、新版健康收据、相同写入计数及两份新指针；若 state 已提交，只核对该精确现场及开放条件。它不补写缺的指针，不重建容器，不重设指纹。Compose 已变但角色未齐、单指针落盘、数据不符或无法证明时，转下方**隔离恢复**流程，不对现有卷就地恢复。
+- 完整备份位置不变；同级 `configuration-recovery/` 存放旧 Compose、环境、网关/签名材料、指针与摘要，含私有数据。它不是公开日志，也不替代数据和镜像。新版本独立健康、升级前数据及配套镜像实际恢复通过前，不退役唯一已验证恢复点。
+
+
 此功能是可选接入，不改变原[手动镜像部署流程](../deployment.md)。首次部署、老版本引入管理界面、变更更新源或更新宿主机工具仍由运维完成。发布标签不会自动更新任何实例。
 
 **已登记实例：** `king` 的 `v0.1.7` 使用经签名核验、兼容本机 Compose 2.27 的宿主适配器。此次扩展接入由运维在完整维护中调整两个配置项并重登记；网页不提供跨 schema 的程序回退。参见[当前生产与可用恢复点](../deployment.md#v017-production)。

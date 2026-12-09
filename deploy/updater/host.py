@@ -8,7 +8,9 @@ import hashlib
 import gzip
 import copy
 import datetime
+import functools
 import http.client
+import importlib.util
 import ipaddress
 import json
 import os
@@ -16,6 +18,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import zlib
@@ -35,6 +38,10 @@ PROFILE = ETC / "program-profile.enabled"
 SCRATCH = Path("/var/lib/chat-reader-program-scratch")
 ROLES = ("api", "import-worker", "web")
 DATA = {"/data/" + n for n in ("imports", "exports", "offline", "assets")}
+ALIAS = "PUBLIC_WEB_ORIGIN_ALIASES"
+ALIAS_ROLES = ("api", "migrate", "import-worker")
+GATEWAY_OPS = ("gateway-audit", "gateway-accept")
+APPEND_PROBE = "/api/conversations/00000000-0000-0000-0000-000000000000/append-imports"
 
 
 def docker_read(path):
@@ -74,6 +81,69 @@ def id_valid(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{32}", value)
 
 
+def sha(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def distinct_json(blob):
+    def distinct(pairs):
+        result = dict(pairs)
+        need(len(result) == len(pairs))
+        return result
+
+    return json.loads(blob, object_pairs_hook=distinct)
+
+
+@functools.lru_cache(maxsize=1)
+def gateway_module():
+    # python -I: do not import from cwd, PYTHONPATH, or an adjacent .pyc.
+    path = exact(LIB / "gateway_config.py")
+    for directory in path.parents:
+        s = directory.lstat()
+        need(stat.S_ISDIR(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o022)
+    s = path.lstat()
+    need(s.st_uid == 0 and s.st_nlink == 1 and not s.st_mode & 0o022 and s.st_size <= 256 << 10)
+    spec = importlib.util.spec_from_file_location("_reader_gateway", str(path))
+    mod = importlib.util.module_from_spec(spec)
+    exec(compile(path.read_bytes(), str(path), "exec"), mod.__dict__)
+    return mod
+
+
+def alias_compose(before, alias):
+    # Only the enrolled legacy plain mapping is supported. No generic YAML
+    # editor or environment interpolation. Compose itself must also verify the
+    # complete resolved document before AND after, for both signed releases.
+    gateway_module().dns_origin(alias)
+    anchor = b"    environment: &api-environment\n"
+    key = b"      PUBLIC_WEB_BASE_URL: ${PUBLIC_WEB_BASE_URL}\n"
+    need(before.count(anchor) == before.count(key) == 1 and ALIAS.encode() not in before)
+    need(len(re.findall(br"(?m)^\s*['\"]?PUBLIC_WEB_BASE_URL['\"]?\s*:", before)) == 1)
+    body = before.split(anchor, 1)[1].split(key, 1)
+    need(len(body) == 2 and all(line.startswith(b"      ") for line in body[0].splitlines()))
+    need(not re.search(br"(?m)^\s*['\"]?(?:include|extends|env_file|label_file|secrets|configs)['\"]?\s*:", before))
+    return before.replace(key, key + b'      PUBLIC_WEB_ORIGIN_ALIASES: "' + alias.encode("ascii") + b'"\n')
+
+
+def check_delta(before, after, alias):
+    need(all(ALIAS not in (s.get("environment") or {}) for s in before["services"].values()))
+    want = copy.deepcopy(before)
+    for role in ALIAS_ROLES:
+        env = want["services"][role]["environment"]
+        need(ALIAS not in env)
+        env[ALIAS] = alias
+    need(want == after)
+
+
+def environment(entries):
+    result = {}
+    need(isinstance(entries, list))
+    for item in entries:
+        key, value = item.split("=", 1)
+        need(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key) and key not in result)
+        result[key] = value
+    return result
+
+
 def exact(path, kind="file"):
     p = Path(path)
     need(p.is_absolute() and p.resolve() == p and (p.is_file() if kind == "file" else p.is_dir()))
@@ -83,7 +153,7 @@ def exact(path, kind="file"):
 def durable(path, data, mode=0o600):
     with tempfile.NamedTemporaryFile(dir=str(path.parent), delete=False) as f:
         os.chmod(f.name, mode)
-        f.write(data.encode())
+        f.write(data if isinstance(data, bytes) else data.encode())
         f.flush()
         os.fsync(f.fileno())
     os.replace(f.name, str(path))
@@ -244,7 +314,9 @@ def archive_admission(archive, release, measure_layers=False, retained=()):
 
 class Host:
     def __init__(self, req, enroll=False):
-        self.cfg = json.loads(exact(ETC / "host.json").read_text())
+        self.cfg = distinct_json(exact(ETC / "host.json").read_text())
+        self.configuration = req.get("configuration")
+        self.gateway_expected = req.get("gateway")
         self.old, self.new = req["old"], req["next"]
         self.dir = None if enroll else exact(req["directory"], "dir")
         if self.dir:
@@ -263,6 +335,7 @@ class Host:
             and u.hostname
             and not (u.username or u.password or u.path or u.query or u.fragment)
         )
+        self.origins = gateway_module().origins(c) if "ingress_binding" in c else (self.origin,)
         self.fp = req["fingerprint"]
         self.nginx = [exact(p) for p in c["protected_files"]]
         need(self.nginx)
@@ -298,15 +371,15 @@ class Host:
         need(re.fullmatch("[a-f0-9]{40}", rev))
         return rev, actual["image"] if actual else r["images"]["web" if role == "web" else "api"]
 
-    def run(self, args, env=None, timeout=300, quiet=False):
+    def run(self, args, env=None, timeout=300, quiet=False, input_bytes=None):
         cmd = subprocess.run(
             [str(x) for x in args],
-            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL if quiet else subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             cwd=str(self.base),
             env=dict(self.env, **(env or {})),
             timeout=timeout,
+            **({"stdin": subprocess.DEVNULL} if input_bytes is None else {"input": input_bytes})
         )
         need(cmd.returncode == 0)
         return "" if quiet else cmd.stdout.decode().strip()
@@ -323,7 +396,7 @@ class Host:
                 "--env-file",
                 self.envfile,
                 "-f",
-                self.compose,
+                "-" if kw.get("input_bytes") is not None else self.compose,
                 "-f",
                 LIB / "api-socket.yml",
             ]
@@ -438,7 +511,7 @@ class Host:
         )
         return actual["Id"]
 
-    def fingerprint(self):
+    def _fingerprint_runtime(self):
         cfg = json.loads(self.dc("config", "--format", "json"))
         services = cfg["services"]
         need(set(services) <= {"api", "web", "migrate", "import-worker", "postgres", "clamav"})
@@ -519,6 +592,10 @@ class Host:
                     )
                     h.update(name.encode())
         h.update(self.ctr("postgres").encode())
+        return h
+
+    def fingerprint(self):
+        h = self._fingerprint_runtime()
         for p in self.config_paths():
             blob = exact(p).read_bytes()
             h.update(hashlib.sha256(blob).digest())
@@ -692,18 +769,23 @@ class Host:
         )
         need(pairs == dict(line.split("=", 1) for line in self.pointertext(r).splitlines()))
 
-    def probe(self, path, code, build=None):
+    def probe(self, path, code, build=None, method="GET"):
+        return all(self._probe_at(origin, path, code, build, method) for origin in self.origins)
+
+    @staticmethod
+    def _probe_at(origin, path, code, build, method):
         # No redirects: a login redirect is not a successful health verification.
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *_):
                 return None
 
         try:
-            req = urllib.request.Request(self.origin + path, headers={"Cache-Control": "no-cache, no-store"})
-            with urllib.request.build_opener(NoRedirect).open(req, timeout=6) as r:
+            req = urllib.request.Request(origin + path, method=method, headers={"Cache-Control": "no-cache, no-store"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(req, timeout=6) as r:
                 return r.status == code and (build is None or r.headers.get("X-Chat-Reader-Build") == build)
         except urllib.error.HTTPError as e:
-            return e.code == code and build is None
+            with e:
+                return e.code == code and build is None
         except OSError:
             return False
 
@@ -752,13 +834,31 @@ class Host:
             "WHERE schemaname='public' AND relname<>'worker_runtime_states' ORDER BY relid"
         )
 
-    def reopen(self):
-        if GATE.exists():
-            need(self.gate_owned())
-            GATE.unlink()
-        if not (self.probe("/api/admin/runtime-status", 401) and self.probe("/login", 200)):
-            durable(GATE, self.dir.name, 0o640)
-            raise ValueError("ingress not healthy")
+    def fenced(self):
+        need(self.gate_owned() and self.probe("/api/auth/session", 503)
+             and self.probe("/api/imports/preview", 503) and self.probe("/__updates/status", 404))
+        if len(self.origins) > 1:
+            need(self.probe("/api/imports/preview", 503, method="POST") and
+                 self.probe(APPEND_PROBE, 503, method="POST"))
+
+    def reopen(self, release):
+        try:
+            if os.path.lexists(str(GATE)):
+                need(self.gate_owned())
+                GATE.unlink()
+                fd = os.open(str(GATE.parent), os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            if len(self.origins) > 1:
+                self.program_public(release)
+            else:
+                need(self.probe("/api/admin/runtime-status", 401) and self.probe("/login", 200))
+        except Exception:
+            if not os.path.lexists(str(GATE)):
+                durable(GATE, self.dir.name, 0o640)
+            raise
 
     def health(self, r):
         self.live(r)
@@ -779,6 +879,9 @@ class Host:
             )
         )
         need(self.probe("/api/health", 200) and self.probe("/__updates/status", 404))
+        if len(self.origins) > 1:
+            rev, _ = self.role_image("api", r)
+            need(self.probe("/api/health", 200, sha(("reader:api:" + rev).encode())))
         need(
             self.run(
                 [
@@ -1081,7 +1184,426 @@ class Host:
         else:
             raise ValueError("unknown program operation")
 
+    # Configuration operations are local protocol messages from the coordinator,
+    # not HTTP intents. It verifies Ed25519; the adapter binds that exact payload
+    # to the local source, image IDs, Docker Env, gateway and immutable job IDs.
+    def config_manifest(self, name, release):
+        raw = gateway_module().read_file(ETC / ("configuration-" + name + ".json"))
+        need(not release.get("installed_roles"))
+        need(distinct_json(raw) == {k: v for k, v in release.items() if k != "transition"})
+        return sha(raw)
+
+    def resolved(self, release, content=None):
+        return distinct_json(self.dc("config", "--format", "json", env=self.images(release), input_bytes=content))
+
+    def exact_env(self, release, cfg):
+        services = cfg["services"]
+        tags = self.images(release)
+        need(services["migrate"]["image"] == tags["API_IMAGE"])
+        for role, node in zip(ROLES + ("postgres",), self.nodes(ROLES + ("postgres",))):
+            if role != "postgres":
+                key = dict(zip(ROLES, ("API_IMAGE", "WORKER_IMAGE", "WEB_IMAGE")))[role]
+                need(services[role]["image"] == tags[key] and node["Image"] == self.image(role, release))
+            # Postgres isn't an application release image. Its exact incumbent
+            # container and four-volume layout are independently bound by the FP.
+            base = self.inspect("image", node["Image"])
+            need(base["Id"] == node["Image"])
+            expected = environment(base["Config"].get("Env") or [])
+            overrides = services[role].get("environment", {})
+            need(ALIAS not in expected and isinstance(overrides, dict)
+                 and all(isinstance(v, str) for v in overrides.values()))
+            expected.update(overrides)
+            need(environment(node["Config"]["Env"]) == expected)
+
+    def gateway_op(self, op):
+        need(not PROFILE.is_file() and not GATE.exists() and self.dir is None and self.old == self.new)
+        self.config_manifest("current", self.old)
+        mod = gateway_module()
+        gateway = mod.Gateway(self, ETC, LIB)
+        if "ingress_binding" not in self.cfg:
+            proof = gateway.audit()  # Validates the root approval before ANY alias probe.
+        else:
+            # The only admitted retry is the exact already-written post-state.
+            proof = self.gateway_expected
+            need(op == "gateway-accept" and sha(mod.read_file(ETC / "host.json")) == proof["after_host"]
+                 and self.cfg["ingress_binding"]["approval_sha256"] == proof["approval"]
+                 and self.origins == (self.origin, proof["alias"]))
+        if op == "gateway-accept":
+            need(proof == self.gateway_expected)
+        self.origins = (self.origin, proof["alias"])
+        self.pointer_matches(self.old)
+        self.exclusive()
+        self.protected()
+        self.exact_env(self.old, self.resolved(self.old))
+        self.health(self.old)
+        self.program_public(self.old)
+        if op == "gateway-accept":
+            need(gateway.accept(proof) == proof)
+        return json.dumps(proof)
+
+    def checked_plan(self, op):
+        need(not PROFILE.is_file())
+        p = self.configuration
+        auth_keys = "version alias current_manifest_sha256 target_manifest_sha256 prepare_id apply_id expires".split()
+        keys = set(auth_keys + "from target before_fp source_sha256".split())
+        need(isinstance(p, dict) and set(p) == (keys if op == "alias-plan" else keys | {"layout"}))
+        mod = gateway_module()
+        auth = ETC / "alias-authorization.json"
+        approved = distinct_json(mod.read_file(auth, private=True, limit=16384))
+        need(stat.S_IMODE(auth.lstat().st_mode) == 0o600 and approved == {k: p[k] for k in auth_keys}
+             and type(p["version"]) is int and p["version"] == 1
+             and type(p["expires"]) is int and 0 < p["expires"] - int(time.time()) <= 86400
+             and id_valid(p["prepare_id"]) and id_valid(p["apply_id"]) and p["prepare_id"] != p["apply_id"])
+        need(self.origins == (self.origin, p["alias"]) and self.cfg["ingress_binding"]["alias"] == p["alias"]
+             and re.fullmatch(r"[a-f0-9]{64}", self.fp) and p["before_fp"] == self.fp)
+        source = mod.read_file(ETC / "source.json")
+        need(sha(source) == p["source_sha256"])
+        for k in ("repository", "repository_id"):
+            need(distinct_json(source)[k] == self.old[k] == self.new[k])
+        need(p["from"] == self.old["archive_sha256"] != self.new["archive_sha256"] == p["target"]
+             and self.old["revision"] != self.new["revision"]
+             and all(self.old[k] == self.new[k] for k in ("schema", "provider_abi", "job_abi"))
+             and self.config_manifest("current", self.old) == p["current_manifest_sha256"]
+             and self.config_manifest("target", self.new) == p["target_manifest_sha256"])
+        if op == "alias-plan":
+            need(self.dir is None)
+        else:
+            need(set(p["layout"]) == {"before_compose", "after_compose", "before_seal", "after_seal"}
+                 and all(re.fullmatch(r"[a-f0-9]{64}", v) for v in p["layout"].values()))
+            need(self.dir.name == p["prepare_id" if op == "alias-stage" else "apply_id"])
+        return p
+
+    def preview_alias(self, before, alias):
+        mod = gateway_module()
+        after = alias_compose(before, alias)
+        # Unset locally, not even a second empty/interpolated source for this key.
+        need(ALIAS.encode() not in mod.read_file(self.envfile))
+        hashes = {}
+        configs = []
+        for label, release in (("old", self.old), ("target", self.new)):
+            old, new = self.resolved(release, before), self.resolved(release, after)
+            check_delta(old, new, alias)
+            need(self.resolved(release) == old)
+            tags = self.images(release)
+            for role, key in (("api", "API_IMAGE"), ("migrate", "API_IMAGE"),
+                              ("import-worker", "WORKER_IMAGE"), ("web", "WEB_IMAGE")):
+                need(old["services"][role]["image"] == tags[key])
+                old["services"][role].pop("image")
+            configs.append(old)
+            hashes[label] = sha(json.dumps(new, sort_keys=True).encode())
+        need(configs[0] == configs[1])  # varying the candidate may select images, not additional config
+        before_h, after_h = hashlib.sha256(), hashlib.sha256()
+        paths = self.config_paths()
+        need(len(set(paths)) == len(paths) and paths[0] == self.compose)
+        for path in paths:
+            data = mod.read_file(path)
+            if path == self.compose:
+                need(before == data)
+            before_h.update(hashlib.sha256(data).digest())
+            after_h.update(hashlib.sha256(after if path == self.compose else data).digest())
+        layout = dict(before_compose=sha(before), after_compose=sha(after),
+                      before_seal=before_h.hexdigest(), after_seal=after_h.hexdigest())
+        return layout, hashes
+
+    def alias_old(self):
+        self.pointer_matches(self.old)
+        self.exclusive()
+        self.exact_env(self.old, self.resolved(self.old))
+        need(self.schema() == self.old["schema"] and self.fingerprint() == self.fp)
+
+    def registered_gateway(self):
+        proof = self.gateway_expected
+        need(isinstance(proof, dict) and proof["after_fp"] == self.fp and proof["alias"] == self.origins[1])
+        gateway_module().Gateway(self, ETC, LIB).verify_accepted(proof)
+
+    def alias_prepare(self, op, p):
+        need(not GATE.exists())
+        self.alias_old()
+        self.registered_gateway()
+        before = gateway_module().read_file(self.compose)
+        layout, hashes = self.preview_alias(before, p["alias"])
+        if op == "alias-plan":
+            self.live(self.old)
+            self.program_public(self.old)
+            return json.dumps(layout)
+        need(layout == p["layout"])
+        receipt = distinct_json(exact(self.dir / "incumbent").read_bytes())
+        need(receipt == self.running_receipt(self.old) and receipt["config"] == layout["before_seal"])
+        stage = self.dir / "alias-stage"
+        need(not stage.exists() and not (self.dir / "alias-before.compose").exists())
+        durable(self.dir / "alias-before.compose", before)
+        durable(stage, json.dumps(dict(plan=p, views=hashes, incumbent=receipt, mounts=self.protected())))
+
+    def alias_context(self, p):
+        mod = gateway_module()
+        stage = JOBS / p["prepare_id"]
+        need(exact(self.dir / "staging-job").read_text() == stage.name and
+             distinct_json(mod.read_file(stage / "plan.json", private=True))["mode"] == "full")
+        staged = distinct_json(mod.read_file(stage / "alias-stage", private=True))
+        before = mod.read_file(stage / "alias-before.compose", private=True)
+        need(staged["plan"] == p and sha(before) == p["layout"]["before_compose"]
+             and staged["incumbent"] == distinct_json(mod.read_file(stage / "incumbent", private=True)))
+        return staged, before
+
+    def alias_backup(self, p, staged, before):
+        # The original backup op is the ONLY producer/verifier of the five data
+        # members. Attach confidential configuration material beside (never IN)
+        # its immutable set, so it survives even if the job journal is archived.
+        mod = gateway_module()
+        receipt = distinct_json(mod.read_file(self.dir / "backup" / "receipt", private=True))
+        need(re.fullmatch(r"chat-reader-[0-9]{8}T[0-9]{6}Z", receipt["directory"])
+             and receipt["mounts"] == staged["mounts"] == self.protected())
+        sub = self.backups / ("update-" + self.dir.name)
+        data = sub / receipt["directory"]
+        manifest = mod.read_file(data / "MANIFEST", limit=16384)
+        sums = mod.read_file(data / "SHA256SUMS", limit=16384)
+        need(sha(manifest) == receipt["manifest"] and manifest.endswith(sums)
+             and ("source_sha=" + self.old["revision"]).encode() in manifest.splitlines())
+        components = {"postgres.dump", "imports.tar.gz", "exports.tar.gz", "assets.tar.gz", "offline.tar.gz"}
+        lines = sums.decode("ascii").splitlines()
+        names = [need(re.fullmatch(r"[a-f0-9]{64}  ([a-z.]+)", line)).group(1) for line in lines]
+        need(len(names) == len(components) and set(names) == components and
+             {x.name for x in data.iterdir()} == components | {"MANIFEST", "SHA256SUMS", "postgres.toc"})
+        files = {}
+        for name in sorted(components | {"postgres.toc"}):
+            s = exact(data / name).lstat()
+            need(s.st_uid == 0 and not s.st_mode & 0o022 and s.st_nlink == 1 and s.st_size > 0)
+            files[name] = [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        info = dict(plan=p, data=receipt, sums=sha(sums), members=files, incumbent=staged["incumbent"],
+                    mounts=staged["mounts"], paths=[])
+        bundle = sub / "configuration-recovery"
+        bundle.mkdir(mode=0o700)
+        paths = self.config_paths() + [ETC / n for n in
+            ("gateway-before-host.json", "gateway-before.conf", "gateway-approval.json", "alias-authorization.json",
+             "configuration-current.json", "configuration-current.json.sig",
+             "configuration-target.json", "configuration-target.json.sig")]
+        paths += [self.pointer / "current-images.env"]
+        previous = self.pointer / "rollback-images.env"
+        info["had_rollback_pointer"] = os.path.lexists(str(previous))
+        if info["had_rollback_pointer"]:
+            paths.append(previous)
+        for i, path in enumerate(paths):
+            blob = mod.read_file(path)
+            need(path != self.compose or blob == before)
+            dst = bundle / ("%03d" % i)
+            durable(dst, blob)
+            need(mod.read_file(dst, private=True) == blob)
+            info["paths"].append([str(path), dst.name, sha(blob)])
+        raw = json.dumps(info, sort_keys=True).encode()
+        durable(bundle / "receipt", raw)
+        need(mod.read_file(bundle / "receipt", private=True) == raw)
+        # Persist the new subdirectory entries, not just the receipt's inode.
+        for directory in (sub, self.backups, self.dir, JOBS):
+            fd = os.open(str(directory), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        return sha(raw)
+
+    def verified_config_backup(self, plan):
+        mod = gateway_module()
+        sub = self.backups / ("update-" + self.dir.name)
+        bundle = sub / "configuration-recovery"
+        raw = mod.read_file(bundle / "receipt", private=True)
+        need(sha(raw) == exact(self.dir / "alias-configured").read_text() == exact(self.dir / "alias-intent").read_text())
+        info = distinct_json(raw)
+        need(info["plan"] == plan and info["data"] == distinct_json(mod.read_file(self.dir / "backup" / "receipt", private=True)))
+        data = sub / info["data"]["directory"]
+        need(sha(mod.read_file(data / "MANIFEST")) == info["data"]["manifest"] and
+             sha(mod.read_file(data / "SHA256SUMS")) == info["sums"])
+        for name, identity in info["members"].items():
+            s = exact(data / name).lstat()
+            need([s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns] == identity)
+        pointers = {}
+        for name, member, checksum in info["paths"]:
+            need(re.fullmatch(r"[0-9]{3}", member))
+            blob = mod.read_file(bundle / member, private=True)
+            need(sha(blob) == checksum)
+            if Path(name).parent == self.pointer:
+                pointers[Path(name).name] = blob
+        need("current-images.env" in pointers and ("rollback-images.env" in pointers) == info["had_rollback_pointer"])
+        return pointers
+
+    def config_commit_pointers(self, plan):
+        # A failed write leaves the known pair fenced. Never overwrite a
+        # pre-existing rollback pointer that changed outside this transaction.
+        before = self.verified_config_backup(plan)
+        mod = gateway_module()
+        for name in ("current-images.env", "rollback-images.env"):
+            path = self.pointer / name
+            actual = mod.read_file(path) if os.path.lexists(str(path)) else None
+            need(actual == before.get(name))
+        self.commit_pointers()
+        need(mod.read_file(self.pointer / "rollback-images.env") == self.pointertext(self.old).encode() and
+             mod.read_file(self.pointer / "current-images.env") == self.pointertext(self.new).encode())
+
+    def alias_op(self, op):
+        p = self.checked_plan(op)
+        if op in ("alias-plan", "alias-stage"):
+            return self.alias_prepare(op, p)
+        staged, before = self.alias_context(p)
+        inc, layout, f = staged["incumbent"], p["layout"], self.dir
+        after = alias_compose(before, p["alias"])
+        need(sha(after) == layout["after_compose"] and self.ctr("postgres") == inc["roles"][-1][0])
+        if op == "alias-preflight":
+            need(not GATE.exists() and not (f / "alias-preflight").exists())
+            self.alias_old()
+            need(self.running_receipt(self.old) == inc and self.protected() == staged["mounts"] and
+                 self.preview_alias(before, p["alias"]) == (layout, staged["views"]))
+            durable(f / "alias-preflight", p["target"])
+            return
+        need(exact(f / "alias-preflight").read_text() == p["target"] and
+             distinct_json(exact(f / "incumbent").read_bytes()) == inc and
+             self.protected() == staged["mounts"] and self.schema() == self.new["schema"] and
+             not (f / "schema-attempted").exists())
+        self.fenced()
+        if op == "alias-configure":
+            self.stopped()
+            self.live(self.old, False)
+            self.alias_old()
+            need([self.ctr(k) for k in ROLES + ("postgres",)] == [r[0] for r in inc["roles"]] and
+                 not (f / "candidate-started").exists() and not (f / "alias-intent").exists() and
+                 self.preview_alias(before, p["alias"]) == (layout, staged["views"]))
+            self.registered_gateway()
+            recovery = self.alias_backup(p, staged, before)
+            durable(f / "alias-intent", recovery)  # point of no automatic rollback, BEFORE replacing
+            need(self.file_seal() == layout["before_seal"])
+            gateway_module().replace_host(self.compose, before, after)
+            need(self.file_seal() == layout["after_seal"])
+            durable(f / "alias-configured", recovery)
+            return
+        recovery = gateway_module().read_file(self.backups / ("update-" + f.name) / "configuration-recovery" /
+                                              "receipt", private=True)
+        need(sha(recovery) == exact(f / "alias-intent").read_text() == exact(f / "alias-configured").read_text()
+             and self.file_seal() == layout["after_seal"] and self.compose.read_bytes() == after
+             and sha(json.dumps(self.resolved(self.new), sort_keys=True).encode()) == staged["views"]["target"])
+        if op == "alias-switching":
+            need(not (f / "candidate-started").exists())
+            self.exclusive()
+            self.live(self.old, False)
+            self.exact_env(self.old, self.resolved(self.old, before))
+            self.switch(inc, layout["after_seal"])
+        elif op in ("alias-health", "alias-commit", "alias-confirm-pointers"):
+            need(exact(f / "candidate-started").read_text() == self.new["revision"])
+            self.exact_env(self.new, self.resolved(self.new))
+            self.exclusive()
+            observed = self.fingerprint()  # only real files and running containers, never a projected FP
+            need(observed != self.fp and self.file_seal() == layout["after_seal"])
+            if op == "alias-health":
+                self.health(self.new)
+                self.origin_contract()
+                need(self.writers() == exact(f / "writers").read_text() and self.fingerprint() == observed)
+                durable(f / "health-receipt", json.dumps(self.running_receipt(self.new), sort_keys=True))
+                durable(f / "alias-health-fp", observed)
+            else:
+                need(observed == exact(f / "alias-health-fp").read_text())
+                if op == "alias-confirm-pointers":
+                    self.verified_config_backup(p)
+                    self.health(self.new)
+                    need(self.running_receipt(self.new) == distinct_json(exact(f / "health-receipt").read_bytes()) and
+                         self.writers() == exact(f / "writers").read_text() and
+                         self.fingerprint() == observed and self.gate_owned())
+                    for name, release in (("current-images.env", self.new), ("rollback-images.env", self.old)):
+                        need(gateway_module().read_file(self.pointer / name) == self.pointertext(release).encode())
+                else:
+                    self.config_commit_pointers(p)
+                return observed
+        else:
+            raise ValueError("unknown configuration operation")
+
+    def switch(self, incumbent, seal):
+        self.stopped()
+        need(self.gate_owned() and self.file_seal() == seal and
+             [self.ctr(k) for k in ROLES + ("postgres",)] == [r[0] for r in incumbent["roles"]] and
+             self.schema() == self.new["schema"])
+        for role in ROLES:
+            self.image(role, self.new)
+        durable(self.dir / "writers", self.writers())
+        durable(self.dir / "candidate-started", self.new["revision"])
+        self.up(self.new)
+
+    def commit_pointers(self):
+        f = self.dir
+        need(self.gate_owned() and self.running_receipt(self.new) == distinct_json(exact(f / "health-receipt").read_bytes())
+             and self.writers() == exact(f / "writers").read_text())
+        self.pointer_matches(self.old)
+        durable(self.pointer / "rollback-images.env", self.pointertext(self.old))
+        durable(self.pointer / "current-images.env", self.pointertext(self.new))
+
+    def origin_contract(self):
+        # Only loopback, an empty JSON form and no session. 422 means the
+        # request reached input validation, not that a user was logged in.
+        rev, _ = self.role_image("web", self.new)
+        marker = sha(("reader:web:" + rev).encode())
+        need(self.run(["docker", "exec", self.ctr("web"), "node", "-e",
+                       "fetch('http://127.0.0.1:3000/login',{redirect:'manual'}).then(r=>"
+                       "console.log(r.status,r.headers.get('x-chat-reader-build'))).catch(()=>process.exit(1))"],
+                      timeout=10) == "200 " + marker)
+        foreign = next(o for o in ("https://origin-check.invalid", "https://unregistered.invalid",
+                                    "https://another-origin.invalid") if o not in self.origins)
+        probe = (
+            "import http.client,sys\n"
+            "for origin in sys.argv[1:]:\n"
+            " c=http.client.HTTPConnection('127.0.0.1',8000,timeout=6)\n"
+            " c.request('POST','/api/auth/login',b'{}',{'Origin':origin,'Content-Type':'application/json'})\n"
+            " print(c.getresponse().status);c.close()"
+        )
+        need(self.run(["docker", "exec", self.ctr("api"), "python", "-c", probe] + list(self.origins) +
+                      [foreign], timeout=30).splitlines() == ["422", "422", "403"])
+
+    def committed_configuration(self):
+        # May run after a crash or after approval expiry: no configuration writes,
+        # image switches or migration. Only an exactly committed tuple can reopen.
+        f, mod = self.dir, gateway_module()
+        stage = exact(f / "staging-job").read_text()
+        need(id_valid(stage) and len(self.origins) == 2 and not (f / "schema-attempted").exists())
+        record = distinct_json(mod.read_file(JOBS / stage / "alias-stage", private=True))
+        plan = record["plan"]
+        need(plan["apply_id"] == f.name and plan["prepare_id"] == stage and
+             plan["alias"] == self.origins[1] and plan["target"] == self.new["archive_sha256"] and
+             plan["from"] == self.old["archive_sha256"] and
+             self.ctr("postgres") == record["incumbent"]["roles"][-1][0] and self.protected() == record["mounts"])
+        need(self.file_seal() == plan["layout"]["after_seal"] and
+             self.fingerprint() == self.fp == exact(f / "alias-health-fp").read_text() and
+             self.fp != plan["before_fp"])
+        self.verified_config_backup(plan)
+        self.pointer_matches(self.new)
+        need((self.pointer / "rollback-images.env").read_text() == self.pointertext(self.old))
+        self.exclusive()
+        self.exact_env(self.new, self.resolved(self.new))
+        self.health(self.new)
+        self.origin_contract()
+        need(self.running_receipt(self.new) == distinct_json(exact(f / "health-receipt").read_bytes()))
+        if GATE.exists():
+            self.fenced()
+            need(self.writers() == exact(f / "writers").read_text())
+            durable(f / "alias-authorized-open", self.fp)
+        else:
+            need(exact(f / "alias-authorized-open").read_text() == self.fp)
+        self.reopen(self.new)
+
     def do(self, op):
+        if op == "alias-discard":
+            need(self.dir is None and not GATE.exists() and self.old == self.new and len(self.origins) == 2)
+            self.alias_old()
+            self.health(self.old)
+            self.program_public(self.old)
+            return
+        if op == "configuration-committed":
+            try:
+                return self.committed_configuration()
+            except Exception:
+                # Only the coordinator calls this for a durably committed pair.
+                # If a crash interrupted reopening, never leave an unverified
+                # ingress open. Do not overwrite another owner's maintenance flag.
+                if not os.path.lexists(str(GATE)):
+                    durable(GATE, self.dir.name, 0o640)
+                raise
+        if op in GATEWAY_OPS:
+            return self.gateway_op(op)
+        if op.startswith("alias-"):
+            return self.alias_op(op)
         if op == "refresh-recovery":
             need(PROFILE.is_file() and not GATE.exists() and self.fingerprint() == self.fp)
             self.pointer_matches(self.old)
@@ -1212,14 +1734,12 @@ class Host:
         elif op == "fencing":
             need(not GATE.exists())
             durable(GATE, f.name, 0o640)
-            need(
-                self.probe("/api/auth/session", 503)
-                and self.probe("/api/imports/preview", 503)
-                and self.probe("/__updates/status", 404)
-            )
+            self.fenced()
         elif op == "draining":
             need(self.gate_owned())
             poll(self.idle, 180)
+            if len(self.origins) > 1:
+                self.fenced()
             # -1 waits indefinitely rather than killing an active transaction on timeout.
             self.run(
                 ["docker", "stop", "-t", "-1"] + [self.ctr(k) for k in ROLES],
@@ -1231,6 +1751,8 @@ class Host:
             self.stopped()
             self.exclusive()
             need(self.gate_owned())
+            if len(self.origins) > 1:
+                self.fenced()
             dest = f / "backup"
             dest.mkdir(mode=0o700)
             env = {
@@ -1270,19 +1792,7 @@ class Host:
             need(self.schema() == new["schema"])
         elif op == "switching":
             incumbent = json.loads(exact(f / "incumbent").read_text())
-            self.stopped()
-            need(
-                self.gate_owned()
-                and self.file_seal() == incumbent["config"]
-                and [self.ctr(k) for k in ROLES + ("postgres",)]
-                == [record[0] for record in incumbent["roles"]]
-                and self.schema() == new["schema"]
-            )
-            for role in ROLES:
-                self.image(role, new)
-            durable(f / "writers", self.writers())
-            durable(f / "candidate-started", new["revision"])
-            self.up(new)
+            self.switch(incumbent, incumbent["config"])
         elif op == "health":
             need(self.gate_owned())
 
@@ -1303,14 +1813,7 @@ class Host:
                 json.dumps(self.running_receipt(new), sort_keys=True),
             )
         elif op == "commit":
-            need(
-                self.gate_owned()
-                and self.running_receipt(new) == json.loads(exact(f / "health-receipt").read_text())
-                and self.writers() == exact(f / "writers").read_text()
-            )
-            self.pointer_matches(old)
-            durable(self.pointer / "rollback-images.env", self.pointertext(old))
-            durable(self.pointer / "current-images.env", self.pointertext(new))
+            self.commit_pointers()
         elif op in ("unfence", "reconcile-committed"):
             self.pointer_matches(new)
             need(self.running_receipt(new) == json.loads(exact(f / "health-receipt").read_text()))
@@ -1319,10 +1822,10 @@ class Host:
             if op == "reconcile-committed":
                 need(self.fingerprint() == self.fp)
                 self.health(new)
-            self.reopen()
+            self.reopen(new)
         elif op == "restore-old":
             need(
-                not (f / "schema-attempted").exists()
+                not (f / "alias-preflight").exists() and not (f / "schema-attempted").exists()
                 and self.schema() == old["schema"]
                 and self.fingerprint() == self.fp
             )
@@ -1359,7 +1862,7 @@ class Host:
                     need(self.inspect("container", self.ctr(role))["Image"] == self.image(role, old))
                 self.dc("start", *ROLES)
             self.health(old)
-            self.reopen()
+            self.reopen(old)
         else:
             raise ValueError("unknown operation")
 
@@ -1416,13 +1919,30 @@ if __name__ == "__main__":
         import fcntl  # Linux-only shipping adapter. Serialize surviving child operations after a daemon crash.
 
         operation = sys.argv[1]
-        req = json.load(sys.stdin)
-        with (JOBS.parent / "adapter.lock").open("a") as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            result = Host(
-                req, operation in ("enroll", "audit-hardening", "enroll-hardening", "refresh-recovery")
-            ).do(operation)
+        req = distinct_json(sys.stdin.read())
+        lockpath = JOBS.parent / "adapter.lock"
+        inherited = req.get("inherited_adapter_lock") is True
+        if operation in GATEWAY_OPS or operation.startswith("alias-"):
+            need(inherited and os.geteuid() == 0)
+        with (os.fdopen(3, "rb") if inherited else lockpath.open("a")) as lock:
+            if inherited:
+                need(os.geteuid() == 0 and os.path.samestat(os.fstat(3), lockpath.lstat()))
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | (fcntl.LOCK_NB if inherited else 0))
+            no_job = operation in GATEWAY_OPS + ("alias-plan", "alias-discard", "enroll", "audit-hardening", "enroll-hardening", "refresh-recovery")
+            result = Host(req, no_job).do(operation)
         if result:
             print(result)
-    except Exception:
+    except Exception as exc:
+        # Root CLI diagnostics only. Never print exception text, request data,
+        # paths from approvals, command output, environment or private URLs.
+        if isinstance(locals().get("req"), dict) and req.get("inherited_adapter_lock") is True:
+            tb = exc.__traceback__
+            location = "host.py:0"
+            while tb:
+                name = os.path.basename(tb.tb_frame.f_code.co_filename)
+                if name in ("host.py", "gateway_config.py"):
+                    location = "{}:{}".format(name, tb.tb_lineno)
+                tb = tb.tb_next
+            if re.fullmatch("[a-z-]{1,40}", operation):
+                sys.stderr.write("adapter refused {} at {}\n".format(operation, location))
         sys.exit(1)

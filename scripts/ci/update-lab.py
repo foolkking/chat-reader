@@ -8,7 +8,6 @@ import base64
 import gzip
 import hashlib
 import http.server
-import io
 import json
 import os
 from pathlib import Path
@@ -235,7 +234,7 @@ def fixture_version(base, rev, tag, folder, *, failure_schema=None, failed_start
     )
 
 
-def setup(base):
+def setup(base, configuration=False, failed_web=False):
     # Positive marker, private engine, fresh roots and NO preexisting containers/volumes.
     assert (LAB / "dedicated-engine").read_text().strip() == "disposable-nested-engine"
     assert (
@@ -269,7 +268,7 @@ def setup(base):
         p.chmod(0o750)
     LIB.chmod(0o755)
     (LIB.parent).chmod(0o755)
-    for f in ("host.py", "nginx.conf", "program-profile.yml", "prove_recovery.py", "program_scratch.py"):
+    for f in ("host.py", "gateway_config.py", "nginx.conf", "program-profile.yml", "prove_recovery.py", "program_scratch.py"):
         shutil.copyfile(DIST / "deploy/updater" / f, LIB / f)
     for f in (
         "preflight_release_space.sh",
@@ -316,7 +315,7 @@ def setup(base):
     print("fixture: creating two signed Docker versions", flush=True)
     a, b = (hashlib.sha1(("synthetic-" + base + x).encode()).hexdigest() for x in ("a", "b"))
     fixture_version(base, a, "v1.0.0", LAB / "initial")
-    fixture_version(base, b, "v1.1.0", LAB / "feed")
+    fixture_version(base, b, "v1.1.0", LAB / "feed", failed_start=failed_web)
     # Only synthetic non-running candidate tags in this newly created engine.
     # The old release's shared layers stay installed, as on an existing instance.
     run(
@@ -345,7 +344,7 @@ def setup(base):
         "-subj",
         "/CN=updater-fixture",
         "-addext",
-        "subjectAltName=DNS:localhost,DNS:api.github.com",
+        "subjectAltName=DNS:localhost,DNS:api.github.com" + (",DNS:reader-alias.test" if configuration else ""),
         "-addext",
         "basicConstraints=critical,CA:TRUE",
         "-keyout",
@@ -404,10 +403,14 @@ ssl_certificate /lab/cert.pem; ssl_certificate_key /lab/tls.key; include {LIB}/n
 location /api/ {{proxy_http_version 1.1;proxy_request_buffering off;proxy_pass http://{api_upstream};proxy_set_header Host $http_host;}}
 location / {{proxy_pass http://{web_upstream};proxy_set_header Host $http_host;}} }} }}"""
     )
-    launch(base)
+    if configuration:
+        # Only this second, newly created lab models an older enrolled Compose.
+        # Never rewrite an enrolled site's Compose or relax the existing lab.
+        run(sys.executable, DIST / "scripts/ci/update-configuration-lab.py", "fixture", api_upstream, web_upstream)
+    launch(base, configuration)
 
 
-def launch(base):
+def launch(base, configuration=False):
     assert (LAB / "dedicated-engine").read_text().strip() == "disposable-nested-engine" and not (
         LAB / "instance.env"
     ).exists()
@@ -415,8 +418,9 @@ def launch(base):
     ng = LAB / "nginx.conf"
     for p in ("/var/lib/nginx/tmp", "/var/lib/nginx/logs"):
         Path(p).mkdir(parents=True, exist_ok=True)
-    run("nginx", "-t", "-c", ng)
-    run("nginx", "-c", ng)
+    main = Path("/etc/nginx/nginx.conf") if configuration else ng
+    run("nginx", "-t", "-c", main)
+    run("nginx", "-c", main)
     # Separate fetch process, never a configurable upstream in the shipping binary.
     subprocess.Popen(
         [sys.executable, __file__, "feed"],
@@ -442,7 +446,7 @@ def launch(base):
             origin=ORIGIN,
             release_state=str(PTR),
             backups=str(LAB / "backups"),
-            protected_files=[str(ng), str(LIB / "nginx.conf")],
+            protected_files=[str(ng), str(LIB / "nginx.conf")] + ([str(main)] if configuration else []),
         ),
     )
     dc = [
@@ -516,6 +520,8 @@ def launch(base):
         ("progress", dict(user=65534, group=65534, extra_groups=[])),
         ("control", {}),
     ]:
+        if configuration and cmd == "control":
+            continue  # local configuration CLI owns coordinator.lock between administrator confirmations
         subprocess.Popen(
             [str(LIB / "updater"), cmd],
             stdin=subprocess.DEVNULL,
@@ -620,5 +626,7 @@ if __name__ == "__main__":
         verify()
     elif sys.argv[1] == "setup":
         setup(sys.argv[2])
+    elif sys.argv[1] == "setup-configuration":
+        setup(sys.argv[2], configuration=True, failed_web=sys.argv[3] == "role-health")
     elif sys.argv[1] == "launch":
         launch(sys.argv[2])

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI-only: this gate never uses deployment SSH, a production namespace, or release secrets.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ( $# == 2 || ( $# == 3 && $3 == program ) ) ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ( $# == 2 || ( $# == 3 && ( $3 == program || $3 =~ ^configuration-(complete|ingress|backup-full|compose|pointers|partial-pointers|role-health)$ ) ) ) ]]
 archive=$(realpath -e "$1"); sha=$2
 [[ "$archive" == "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" && "$sha" =~ ^[0-9a-f]{40}$ ]]
 root=$(pwd -P); lab="cr-update-lab-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; work=$(mktemp -d "$RUNNER_TEMP/update-lab.XXXXXX")
@@ -10,10 +10,12 @@ test ! -e "$work/login.json"
 GOTOOLCHAIN=local go version
 (cd deploy/updater && GOTOOLCHAIN=local go test ./... && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o "$work/updater" .)
 python3 -m unittest discover -s scripts/ci -p 'test_update*.py'
-node --test scripts/ci/rehearsal-login.test.cjs
-corepack pnpm install --frozen-lockfile --ignore-scripts
-corepack pnpm --filter web exec playwright install --with-deps chromium
-node scripts/ci/rehearsal-login-browser.cjs
+if [[ ${3:-} != configuration-* ]]; then
+  node --test scripts/ci/rehearsal-login.test.cjs
+  corepack pnpm install --frozen-lockfile --ignore-scripts
+  corepack pnpm --filter web exec playwright install --with-deps chromium
+  node scripts/ci/rehearsal-login-browser.cjs
+fi
 # No outer socket/volumes mounted and no TCP listener for either Docker API.
 limits=()
 if [[ ${3:-} == program ]]; then limits=(--cpus 2 --memory 1900m --memory-swap 1900m); fi
@@ -28,9 +30,14 @@ docker cp "$work/updater" "$lab:/lab/updater"
 docker cp "$root/deploy/updater" "$lab:/lab/source/deploy/"
 for name in backup.sh backup_volume_reader.sh backup_stream.py verify_backup.sh preflight_release_space.sh; do docker cp "$root/deploy/$name" "$lab:/lab/source/deploy/$name"; done
 docker cp docker-compose.production.yml "$lab:/lab/source/docker-compose.production.yml"
-for file in update-lab.py update-lab-negative.py update-program-lab.py update-program-negative.py; do docker cp "scripts/ci/$file" "$lab:/lab/source/scripts/ci/$file"; done
+for file in update-lab.py update-configuration-lab.py update-lab-negative.py update-program-lab.py update-program-negative.py; do docker cp "scripts/ci/$file" "$lab:/lab/source/scripts/ci/$file"; done
 docker exec -i "$lab" docker load < "$archive" >/dev/null
 docker exec "$lab" docker pull postgres:16-alpine >/dev/null
+if [[ ${3:-} == configuration-* ]]; then
+  docker exec "$lab" python3 -B /lab/source/scripts/ci/update-lab.py setup-configuration "$sha" "${3#configuration-}"
+  docker exec "$lab" python3 -B /lab/source/scripts/ci/update-configuration-lab.py verify "${3#configuration-}"
+  exit 0
+fi
 docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py setup "$sha"
 umask 077; docker cp "$lab:/lab/browser-login.json" "$work/login.json"
 UPDATE_LAB_LOGIN="$work/login.json" UPDATE_LAB_METRICS="$RUNNER_TEMP/update-timings.json" node scripts/ci/update-lab-browser.cjs
@@ -46,7 +53,7 @@ docker exec "$lab" python3 /lab/source/scripts/ci/update-lab-negative.py
 # Ship the same static updater executable that passed the isolated rehearsal.
 mkdir -p "$work/bootstrap/deploy/updater"
 install -m 0755 "$work/updater" "$work/bootstrap/deploy/updater/updater-linux-amd64"
-for name in install.sh host.py api-socket.yml nginx.conf program-profile.yml prove_recovery.py program_scratch.py chat-reader-program-scratch.service chat-reader-updater.service chat-reader-update-status.service; do
+for name in install.sh host.py gateway_config.py api-socket.yml nginx.conf program-profile.yml prove_recovery.py program_scratch.py chat-reader-program-scratch.service chat-reader-updater.service chat-reader-update-status.service; do
   cp "deploy/updater/$name" "$work/bootstrap/deploy/updater/$name"
 done
 install -m 0644 "$RUNNER_TEMP/verified-release/program-evidence.json" "$work/bootstrap/deploy/updater/program-evidence.json"

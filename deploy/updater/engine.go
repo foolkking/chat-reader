@@ -41,22 +41,28 @@ type staged struct {
 	JobID                        string
 	From, Fingerprint            string
 	Expires, DownloadMS, ReadyMS int64
-	Plan                         cutover `json:",omitempty"`
+	Plan                         cutover    `json:",omitempty"`
+	Configuration                *aliasPlan `json:",omitempty"`
 }
 type fastPair struct {
 	StageID string
 	Plan    cutover
 }
 type state struct {
-	Current      Release
-	Previous     *Release
-	Fingerprint  string
-	Candidate    *candidate
-	Prepared     *staged
-	Job          *job
-	Used         []string
-	FastPrevious *fastPair `json:",omitempty"`
-	LastFullMS   int64     `json:",omitempty"`
+	ConfigJobID     string `json:",omitempty"`
+	GatewayPending  string `json:",omitempty"`
+	GatewayAccepted string `json:",omitempty"`
+	// Crossing these two layouts is not an image-only rollback.
+	ConfigPrevious string `json:",omitempty"`
+	Current        Release
+	Previous       *Release
+	Fingerprint    string
+	Candidate      *candidate
+	Prepared       *staged
+	Job            *job
+	Used           []string
+	FastPrevious   *fastPair `json:",omitempty"`
+	LastFullMS     int64     `json:",omitempty"`
 }
 type intent struct {
 	Expected    string `json:"expected"`
@@ -97,14 +103,15 @@ type originSource interface {
 	download(candidate, string) error
 }
 type engine struct {
-	mu           sync.Mutex
-	c            Config
-	root, public string
-	st           state
-	h            deployHost
-	s            originSource
-	launch       func(func())
-	checkMu      sync.Mutex
+	mu            sync.Mutex
+	c             Config
+	root, public  string
+	st            state
+	h             deployHost
+	s             originSource
+	launch        func(func())
+	checkMu       sync.Mutex
+	configuration *aliasPlan // local CLI only; immutable for this invocation
 }
 
 var idRE = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -254,12 +261,21 @@ func (e *engine) view() view {
 			v.Blocked = "incompatible_release"
 		}
 	}
-	if s.Previous != nil && reversible(s.Current, *s.Previous) {
+	if s.Previous != nil && s.ConfigPrevious != identity(*s.Previous) && reversible(s.Current, *s.Previous) {
 		v.Previous = s.Previous.Version
 		v.PreviousID = identity(*s.Previous)
 		if s.FastPrevious != nil {
 			v.RollbackPlan = &s.FastPrevious.Plan
 		}
+	}
+	if s.Prepared != nil && s.Prepared.Configuration != nil {
+		// A root-only plan has no web confirmation action or transferable plan.
+		v.TargetID = ""
+		v.PreviousID = ""
+		v.Previous = ""
+		v.Preparation = ""
+		v.Plan = nil
+		v.RollbackPlan = nil
 	}
 	v.LastFullMS = s.LastFullMS
 	return v
@@ -270,7 +286,7 @@ func (e *engine) check() error {
 	}
 	defer e.checkMu.Unlock()
 	e.mu.Lock()
-	if blocked(e.st.Job) {
+	if blocked(e.st.Job) || (e.st.Prepared != nil && e.st.Prepared.Configuration != nil) {
 		e.mu.Unlock()
 		return errors.New("busy")
 	}
@@ -311,7 +327,7 @@ func (e *engine) start(action string, i intent) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := &e.st
-	if !idRE.MatchString(i.ID) {
+	if !e.configurationIntent(action, i) || !idRE.MatchString(i.ID) {
 		return errors.New("invalid_request")
 	}
 	if j := s.Job; j != nil && j.ID == i.ID {
@@ -338,7 +354,7 @@ func (e *engine) start(action string, i intent) error {
 			return errors.New("stale_preparation")
 		}
 	case "rollback":
-		if s.Previous == nil || !reversible(s.Current, *s.Previous) {
+		if s.Previous == nil || s.ConfigPrevious == identity(*s.Previous) || !reversible(s.Current, *s.Previous) {
 			return errors.New("unsafe_rollback")
 		}
 		c.Release = *s.Previous
@@ -354,6 +370,10 @@ func (e *engine) start(action string, i intent) error {
 	}
 	now := time.Now()
 	s.Job = &job{ID: i.ID, Action: action, Phase: "admission", Expected: i.Expected, Target: i.Target, Updated: now.Unix(), StartedMS: now.UnixMilli(), PhaseMS: now.UnixMilli()}
+	s.ConfigJobID = ""
+	if e.configuration != nil {
+		s.ConfigJobID = i.ID
+	}
 	s.Used = append(s.Used, i.ID)
 	if len(s.Used) > 128 {
 		s.Used = s.Used[len(s.Used)-128:]
@@ -392,12 +412,14 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 			e.phase("refused", "configuration_or_runtime")
 			return
 		}
-		fresh, x := e.s.check()
+		fresh, x := e.checkForPlan()
 		if x != nil || !reflect.DeepEqual(fresh, c) {
 			e.phase("refused", "source_changed")
 			return
 		}
-		if qualifies(old, next) {
+		if e.configuration != nil {
+			plan = cutover{Mode: "full", Reason: "configuration_change"}
+		} else if qualifies(old, next) {
 			reply, err := e.h.perform("classify-program", old, next, fp, dir)
 			if err != nil || strict([]byte(reply), &plan) != nil ||
 				!((plan.Mode == "full" && plan.Reason == "mutable_host") || (plan.Mode == "program" &&
@@ -428,7 +450,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		if e.phase("staging", "") != nil {
 			return
 		}
-		if call("stage") != nil {
+		if call("stage") != nil || (e.configuration != nil && call("alias-stage") != nil) {
 			e.phase("refused", "capacity_or_images")
 			return
 		}
@@ -439,7 +461,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 			return
 		}
 		e.mu.Lock()
-		e.st.Prepared = &staged{Candidate: c, JobID: id, From: identity(old), Fingerprint: fp, Expires: time.Now().Add(30 * time.Minute).Unix(), DownloadMS: e.st.Job.Times["downloading"], ReadyMS: time.Now().UnixMilli() - e.st.Job.StartedMS, Plan: plan}
+		e.st.Prepared = &staged{Configuration: e.configuration, Candidate: c, JobID: id, From: identity(old), Fingerprint: fp, Expires: time.Now().Add(30 * time.Minute).Unix(), DownloadMS: e.st.Job.Times["downloading"], ReadyMS: time.Now().UnixMilli() - e.st.Job.StartedMS, Plan: plan}
 		e.phaseLocked("prepared", "")
 		e.mu.Unlock()
 		return
@@ -461,16 +483,34 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		e.program(dir, old, next, fp, preparedID, plan, action)
 		return
 	}
-	if call("restart-preflight") != nil {
+	if call("restart-preflight") != nil || (e.configuration != nil && call("alias-preflight") != nil) {
 		e.phase("refused", "capacity_or_images")
 		return
 	}
+	newFP := fp
 	for _, p := range []string{"fencing", "draining", "backup", "migration", "switching", "health", "commit"} {
 		if e.phase(p, "") != nil {
 			return
 		}
-		if call(p) != nil {
-			if p != "commit" && call("restore-old") == nil {
+		op := p
+		if e.configuration != nil {
+			switch p {
+			case "switching", "health", "commit":
+				op = "alias-" + p
+			case "migration":
+				op = "alias-configure" // same-schema only: no migration command
+			}
+		}
+		reply, err := e.h.perform(op, old, next, fp, dir)
+		if op == "alias-commit" && err == nil {
+			if hashRE.MatchString(reply) && reply != fp {
+				newFP = reply
+			} else {
+				err = errConfiguration
+			}
+		}
+		if err != nil {
+			if e.configuration == nil && p != "commit" && call("restore-old") == nil {
 				e.phase("restored", "old_version_verified")
 				return
 			}
@@ -482,6 +522,10 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 	e.st.Previous = &old
 	e.st.FastPrevious = nil
 	e.st.Current = next
+	e.st.Fingerprint = newFP
+	if e.configuration != nil {
+		e.st.ConfigPrevious = identity(old)
+	}
 	e.st.Candidate = nil
 	e.st.Prepared = nil
 	err := e.save()
@@ -489,7 +533,11 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 	if err != nil {
 		return
 	}
-	if call("unfence") != nil {
+	finalOp := "unfence"
+	if e.configuration != nil {
+		finalOp = "configuration-committed"
+	}
+	if _, err = e.h.perform(finalOp, old, next, newFP, dir); err != nil {
 		e.phase("recovery_required", "preserve_and_recover")
 		return
 	}
@@ -513,9 +561,17 @@ func (e *engine) reconcile() error {
 		return e.reconcileProgram(dir)
 	}
 	if j.Phase == "commit" && identity(e.st.Current) == j.Target {
-		if _, x := e.h.perform("reconcile-committed", e.st.Current, e.st.Current, e.st.Fingerprint, dir); x == nil {
+		op, old := "reconcile-committed", e.st.Current
+		if e.st.ConfigPrevious == j.Expected && e.st.Previous != nil && identity(*e.st.Previous) == j.Expected {
+			op, old = "configuration-committed", *e.st.Previous
+		}
+		if _, x := e.h.perform(op, old, e.st.Current, e.st.Fingerprint, dir); x == nil {
 			return e.phase("succeeded", "")
 		}
+	}
+	if e.st.Prepared != nil && e.st.Prepared.Configuration != nil {
+		// Do not guess which role, Compose seal or pointer reached disk.
+		return e.phase("recovery_required", "preserve_and_recover")
 	}
 	if j.Phase != "commit" {
 		old := e.st.Current

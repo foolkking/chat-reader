@@ -19,14 +19,37 @@ import (
 	"time"
 )
 
-type host struct{}
+type host struct {
+	// Only the local root CLI constructs this envelope. No HTTP argument,
+	// environment variable or on-disk pending plan selects these capabilities.
+	lock    *os.File
+	gateway *gatewayProof
+	plan    *aliasPlan
+}
 
-func (host) perform(op string, old, next Release, fp, dir string) (string, error) {
+func (h host) perform(op string, old, next Release, fp, dir string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 	defer cancel()
-	data, _ := json.Marshal(map[string]any{"old": old, "next": next, "fingerprint": fp, "directory": dir})
+	payload := map[string]any{"old": old, "next": next, "fingerprint": fp, "directory": dir}
+	if h.gateway != nil {
+		payload["gateway"] = h.gateway
+	}
+	if h.plan != nil {
+		payload["configuration"] = h.plan
+	}
+	if h.lock != nil {
+		payload["inherited_adapter_lock"] = true
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/python3", "-I", helper, op)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "HOME=/root"}
+	if h.lock != nil {
+		cmd.ExtraFiles = []*os.File{h.lock}
+		cmd.Stderr = os.Stderr
+	}
 	cmd.Stdin = bytes.NewReader(data)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
@@ -228,7 +251,7 @@ func run() error {
 		e.st.Fingerprint = fp
 		return e.save()
 	}
-	if os.Args[1] != "control" && os.Args[1] != "audit-hardening" && os.Args[1] != "enroll-hardening" && os.Args[1] != "refresh-recovery" {
+	if !configCommand(os.Args[1]) && os.Args[1] != "control" && os.Args[1] != "audit-hardening" && os.Args[1] != "enroll-hardening" && os.Args[1] != "refresh-recovery" {
 		return errors.New("unknown command")
 	}
 	if err = readJSON(stateRoot+"/state.json", &e.st); err != nil {
@@ -237,8 +260,14 @@ func run() error {
 	if e.st.Current.Repository != c.Repository || e.st.Current.RepoID != c.RepoID {
 		return errors.New("enrolled source changed")
 	}
+	if configCommand(os.Args[1]) {
+		return e.configurationCommand(os.Args[1])
+	}
+	if e.st.GatewayPending != "" {
+		return errConfiguration
+	}
 	if os.Args[1] != "control" {
-		if blocked(e.st.Job) {
+		if (e.st.Prepared != nil && e.st.Prepared.Configuration != nil) || blocked(e.st.Job) {
 			return errors.New("unresolved update")
 		}
 		fp, x := e.h.perform(os.Args[1], e.st.Current, e.st.Current, e.st.Fingerprint, "")
@@ -256,7 +285,21 @@ func run() error {
 		}
 		return nil
 	}
-	if err = e.reconcile(); err != nil {
+	if active(e.st.Job) && e.st.ConfigJobID == e.st.Job.ID {
+		// A killed CLI may have left a Python adapter finishing a bounded
+		// operation. Never finalize its journal while it still owns this lock.
+		lock, x := lockAdapter()
+		if x != nil {
+			return x
+		}
+		e.h = host{lock: lock}
+		err = e.reconcile()
+		e.h = host{}
+		lock.Close()
+	} else {
+		err = e.reconcile()
+	}
+	if err != nil {
 		return err
 	}
 	return serve("/run/chat-reader-updater/control.sock", c.CommandGID, c.CommandUID, http.HandlerFunc(e.commands))

@@ -15,7 +15,7 @@ install -d -m 0755 "$lib"
 install -d -m 0700 /etc/chat-reader/updater /var/lib/chat-reader-updater /var/lib/chat-reader-updater/jobs
 install -d -o root -g cr-update-status -m 2750 /var/lib/chat-reader-update-progress
 install -m 0755 "$binary" "$lib/updater"
-for file in host.py nginx.conf program-profile.yml prove_recovery.py program_scratch.py; do install -m 0644 "$src/$file" "$lib/$file"; done
+for file in host.py gateway_config.py nginx.conf program-profile.yml prove_recovery.py program_scratch.py; do install -m 0644 "$src/$file" "$lib/$file"; done
 for file in preflight_release_space.sh backup.sh backup_volume_reader.sh verify_backup.sh backup_stream.py; do install -m 0644 "$src/../$file" "$lib/$file"; done
 gid="$(getent group cr-update-control | cut -d: -f3)"
 sed "s/__COMMAND_GID__/$gid/" "$src/api-socket.yml" > "$lib/api-socket.yml.new"

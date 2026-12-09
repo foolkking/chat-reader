@@ -1,5 +1,7 @@
 # 文档导航
 
+- [多域名登录与按实例下载插件](system/EXTENSION_DISTRIBUTION.md) · [已登记宿主的双域迁移与恢复](system/ONLINE_UPDATES.md#registered-ingress)（候选，非上线回执）
+
 - [2026-12-09 批注整体复审：统一窗口、草稿/焦点、附件行动；候选验证与截图](evidence/annotation-reading-2026-12-09/README.md)
 
 **当前交付（2026-12-08）：Reader v0.1.36 / 0071、桌面插件0.3.21。**

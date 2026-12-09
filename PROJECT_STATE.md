@@ -1,6 +1,6 @@
 # Project State
 
-**2026-12-09 自部署分发候选，尚未部署：** 保留主地址并显式登记登录别名；插件从本站制作本站安装包，GitHub 不参与授权或业务请求。见[设计、配置与验收边界](docs/system/EXTENSION_DISTRIBUTION.md)及[本地回归、真实公开插件发布与失败保留](docs/evidence/domain-plugin-2026-12-09/README.md)。解压版仍需手动重新加载。
+**2026-12-09 自部署分发候选，尚未部署：** 保留主地址并显式登记登录别名；插件从本站制作本站安装包，GitHub 不参与授权或业务请求。见[设计、配置与验收边界](docs/system/EXTENSION_DISTRIBUTION.md)及[本地回归、真实公开插件发布与失败保留](docs/evidence/domain-plugin-2026-12-09/README.md)。解压版仍需手动重新加载。 已补上[已登记双域的 root 迁移与失败恢复](docs/system/ONLINE_UPDATES.md#registered-ingress)；精确新提交的 CI、签名工具包演练和生产准入须另验，原生产不因候选代码改变。
 
 **2026-12-09 发布候选：批注统一工作区、插件独立附件行动。** 已完成改前审查、六组真实浏览器合成回归及107项批注测试；不新增框架、迁移或权限。分支 CI `48214362200/1` 成功；`v0.1.38` qualification 成功，但签名发布演练因基准重复登录触发真实限流而失败，未发布、未部署。已定位并修复候选：只对明确登录429按服务端冷却时间重试一次，业务更新不重放；须为新 SHA 重新完成分支 CI、标签资格、发布演练及容量准入。
 [改动、失败保留、截图及边界](docs/evidence/annotation-reading-2026-12-09/README.md)。

@@ -3,8 +3,11 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -49,4 +52,73 @@ func lockHost() (func(), error) {
 		return nil, e
 	}
 	return func() { f.Close() }, nil
+}
+
+// All configuration inputs have fixed names in a private root-owned directory.
+// Trusted ancestors cannot be replaced by an unprivileged process between checks.
+func privateParent(path string) error {
+	dir := filepath.Dir(path)
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return errors.New("invalid configuration path")
+	}
+	for p := dir; ; p = filepath.Dir(p) {
+		i, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if !i.IsDir() || i.Sys().(*syscall.Stat_t).Uid != 0 || i.Mode().Perm()&0022 != 0 || (p == dir && i.Mode().Perm() != 0700) {
+			return errors.New("untrusted configuration directory")
+		}
+		if p == "/" {
+			return nil
+		}
+	}
+}
+
+func privateOpen(path string, flags int, lock bool) (*os.File, error) {
+	if err := privateParent(path); err != nil {
+		return nil, err
+	}
+	fd, err := syscall.Open(path, flags|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	i, err := f.Stat()
+	if err == nil {
+		s := i.Sys().(*syscall.Stat_t)
+		if i.Mode().IsRegular() && s.Uid == 0 && s.Gid == 0 && s.Nlink == 1 &&
+			(i.Mode().Perm() == 0600 || (lock && i.Mode().Perm()&0022 == 0)) {
+			return f, nil
+		}
+	}
+	f.Close()
+	return nil, errors.New("untrusted configuration file")
+}
+
+func privateRead(path string, limit int64) ([]byte, error) {
+	f, err := privateOpen(path, syscall.O_RDONLY, false)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(b)) > limit {
+		return nil, errors.New("invalid configuration input")
+	}
+	return b, nil
+}
+
+func lockAdapter() (*os.File, error) {
+	f, err := privateOpen(stateRoot+"/adapter.lock", syscall.O_RDWR|syscall.O_CREAT, true)
+	if err == nil {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err != nil {
+			f.Close()
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }

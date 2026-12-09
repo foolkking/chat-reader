@@ -231,6 +231,12 @@ type candidate struct {
 }
 
 func (s *source) check() (candidate, error) {
+	return s.checkManifest("")
+}
+
+// A root-authorized configuration change binds the original signed bytes, not
+// merely a version name, archive ID or parsed JSON reserialization.
+func (s *source) checkManifest(expected string) (candidate, error) {
 	var result candidate
 	path := "/repos/" + s.c.Repository
 	b, e := s.read(path, "application/vnd.github+json", 128<<10)
@@ -287,6 +293,9 @@ func (s *source) check() (candidate, error) {
 	raw, e := s.read(s.asset(files[manifestName].ID), "application/octet-stream", 128<<10)
 	if e != nil {
 		return result, e
+	}
+	if expected != "" && (hash(raw) != expected || distinctJSON(raw) != nil) {
+		return result, errors.New("configuration_manifest_changed")
 	}
 	sig, e := s.read(s.asset(files[manifestName+".sig"].ID), "application/octet-stream", 512)
 	if e != nil {

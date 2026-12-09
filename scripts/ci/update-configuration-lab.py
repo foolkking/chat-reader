@@ -1,0 +1,486 @@
+"""Release gate; *only* the separately marked, disposable nested Docker host.
+
+Faults are external: stop the CLI parent while its real adapter owns the lock.
+No fault flags, test keys, test hosts or reduced admission thresholds in the updater.
+"""
+import fcntl
+import hashlib
+import importlib.util
+import json
+import os
+import re
+from pathlib import Path
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
+    out = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(out)
+    return out
+
+
+m = load("update-lab")
+ROOT, ETC, LAB, LIB = m.ROOT, m.ETC, m.LAB, m.LIB
+SITE, HOST, STATE = LAB / "nginx.conf", ETC / "host.json", ROOT / "state.json"
+COMPOSE = m.DIST / "docker-compose.production.yml"
+ALIAS = "https://reader-alias.test:" + str(m.PORT)
+ORIGINS = (m.ORIGIN, ALIAS)
+INCLUDES = [LAB / "attachment.conf", LAB / "admin.conf"]
+GATE = m.PUBLIC / "maintenance"
+
+
+def check(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def disposable():
+    check(
+        os.geteuid() == 0
+        and Path("/.dockerenv").is_file()
+        and (LAB / "dedicated-engine").read_text() == "disposable-nested-engine"
+        and m.REPO == "fixture/chat-reader"
+        and m.ORIGIN == "https://localhost:32481",
+        "isolated configuration lab required",
+    )
+
+
+def site(name, api, web):
+    return f"""server {{
+  listen {socket.gethostbyname(socket.gethostname())}:443 ssl;
+  listen 127.0.0.1:{m.PORT} ssl;
+  server_name {name};
+  ssl_certificate /lab/cert.pem;
+  ssl_certificate_key /lab/tls.key;
+  include {LIB}/nginx.conf;
+  include {INCLUDES[0]};
+  include {INCLUDES[1]};
+  location /api/ {{proxy_http_version 1.1; proxy_request_buffering off; proxy_pass http://{api}; proxy_set_header Host $http_host;}}
+  location / {{proxy_pass http://{web}; proxy_set_header Host $http_host;}}
+}}
+"""
+
+
+def fixture(api, web):
+    disposable()
+    check(
+        not HOST.exists() and not STATE.exists() and not (LAB / "reader-alias.vhost").exists(),
+        "already enrolled",
+    )
+    check(api == "127.0.0.1:18000" and web == "127.0.0.1:13000", "nested Docker endpoints")
+    line = b"      PUBLIC_WEB_ORIGIN_ALIASES: ${PUBLIC_WEB_ORIGIN_ALIASES:-}\n"
+    before = COMPOSE.read_bytes()
+    check(before.count(line) == 1, "cannot model legacy Compose")
+    COMPOSE.write_bytes(before.replace(line, b""))
+    for i, path in enumerate(INCLUDES):
+        path.write_text("location = /fixture-check-" + str(i) + " { return 404; }\n")
+    SITE.write_text(site("localhost", api, web))
+    (LAB / "reader-alias.vhost").write_text(site("reader-alias.test", api, web))
+    Path("/etc/nginx/nginx.conf").write_text(
+        "user nobody; worker_processes 1; pid /lab/nginx.pid; error_log /lab/nginx-error.log;\n"
+        "events {worker_connections 128;} http {access_log off; client_body_temp_path /lab/nginx-client-body; "
+        "proxy_temp_path /lab/nginx-proxy-temp; include /lab/nginx.conf;}\n"
+    )
+    with Path("/etc/hosts").open("a") as f:
+        f.write("\n127.0.0.1 reader-alias.test\n")
+
+
+def state():
+    return json.loads(STATE.read_bytes())
+
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def private(path, data):
+    check(path.parent == ETC and not path.exists(), "fixed new approval material only")
+    with path.open("xb") as f:
+        os.fchmod(f.fileno(), 0o600)
+        f.write(data)
+
+
+def command(op, expect=True):
+    p = subprocess.run(
+        [str(LIB / "updater"), op],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=1800,
+    )
+    if (p.returncode == 0) != expect:
+        for line in p.stderr.splitlines():
+            if re.fullmatch(rb"adapter refused [a-z-]{1,40} at (host|gateway_config)\.py:[0-9]+", line):
+                print(line.decode("ascii"), flush=True)
+    check((p.returncode == 0) == expect, op + " unexpected outcome: " + str(p.returncode))
+    return p.stdout
+
+
+def wait_for(test, message, seconds=300):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        if test():
+            return
+        time.sleep(0.025)
+    raise RuntimeError(message)
+
+
+def pause_parent(cli, operation):
+    # Only this Popen's child, matched by its complete executable argv.
+    p = subprocess.Popen(
+        [str(LIB / "updater"), cli],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    wanted = [b"/usr/bin/python3", b"-I", os.fsencode(LIB / "host.py"), operation.encode(), b""]
+
+    def hold():
+        check(p.poll() is None, cli + " exited before " + operation)
+        for pid in Path(f"/proc/{p.pid}/task/{p.pid}/children").read_text().split():
+            try:
+                if Path("/proc", pid, "cmdline").read_bytes().split(b"\0") == wanted:
+                    os.kill(p.pid, signal.SIGSTOP)
+                    return True
+            except FileNotFoundError:
+                pass
+        return False
+
+    wait_for(hold, "did not observe actual adapter " + operation, 1200)
+    return p
+
+
+def kill_held(p):
+    os.kill(p.pid, signal.SIGKILL)
+    check(p.wait(timeout=20) == -signal.SIGKILL, "CLI kill not observed")
+
+
+def status(origin, path, data=None, source=None):
+    headers = {"Origin": source or origin, "Content-Type": "application/json"}
+    req = urllib.request.Request(origin + path, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        with e:
+            return e.code
+
+
+def both_fenced():
+    for origin in ORIGINS:
+        for path in (
+            "/api/imports/preview",
+            "/api/conversations/00000000-0000-0000-0000-000000000000/append-imports",
+        ):
+            check(status(origin, path, b"{}") == 503, "write ingress not fenced")
+        check(status(origin, "/__updates/status") == 404, "ungated progress exposed")
+
+
+def issue_ticket(n, agent, job):
+    ctl = subprocess.Popen(
+        [str(LIB / "updater"), "control"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+
+        def ready():
+            check(ctl.poll() is None, "control exited")
+            code, result = n.request(agent, "/api/admin/updates")
+            return code == 200 and result.get("revision") == state()["Current"]["archive_sha256"]
+
+        wait_for(ready, "local command service unavailable", 40)
+        check(n.request(agent, "/api/admin/updates/ticket", {"id": job})[0] == 200, "existing admin ticket")
+    finally:
+        ctl.terminate()
+        ctl.wait(timeout=15)
+
+
+def verify(case):
+    disposable()
+    check(
+        case
+        in {"complete", "ingress", "backup-full", "compose", "pointers", "partial-pointers", "role-health"},
+        "unknown fault case",
+    )
+    check(
+        state()["Current"]["version"] == "v1.0.0" and state()["Prepared"] is None and not GATE.exists(),
+        "initial state",
+    )
+    oldhost, oldstate, oldsite, oldcompose = (
+        HOST.read_bytes(),
+        STATE.read_bytes(),
+        SITE.read_bytes(),
+        COMPOSE.read_bytes(),
+    )
+    original = m.snapshot()
+    pg = original["postgres"]
+    private(ETC / "gateway-before-host.json", oldhost)
+    private(ETC / "gateway-before.conf", oldsite)
+    newsite = oldsite + (LAB / "reader-alias.vhost").read_bytes()
+    SITE.write_bytes(newsite)
+    m.run("nginx", "-t")
+    m.run("nginx", "-s", "reload")
+
+    def ready():
+        try:
+            return all(status(o, "/login") == 200 and status(o, "/api/health") == 200 for o in ORIGINS)
+        except OSError:
+            return False
+
+    wait_for(ready, "live TLS gateways failed")
+    approval = {
+        "version": 1,
+        "primary": m.ORIGIN,
+        "alias": ALIAS,
+        "site": str(SITE),
+        "enrolled_site_sha256": digest(oldsite),
+        "site_sha256": digest(newsite),
+        "host_sha256": digest(oldhost),
+        "includes": [{"path": str(f), "sha256": m.sha(f)} for f in INCLUDES],
+    }
+    private(ETC / "gateway-approval.json", json.dumps(approval).encode())
+    for name, directory in (("current", "initial"), ("target", "feed")):
+        for suffix in ("", ".sig"):
+            private(
+                ETC / ("configuration-" + name + ".json" + suffix),
+                (LAB / directory / ("update-v1.json" + suffix)).read_bytes(),
+            )
+    for name in ("coordinator.lock", "adapter.lock"):
+        with (ROOT / name).open("a") as held:
+            fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            command("audit-configuration", False)
+    sig = ETC / "configuration-current.json.sig"
+    original_sig = sig.read_bytes()
+    sig.write_bytes(b"invalid")
+    command("audit-configuration", False)
+    sig.write_bytes(original_sig)
+    ok = json.loads(command("audit-configuration"))
+    check(STATE.read_bytes() == oldstate and HOST.read_bytes() == oldhost, "audit mutated state or host")
+    p = pause_parent("accept-configuration", "gateway-accept")
+    wait_for(lambda: m.sha(HOST) == ok["after_host"], "host CAS did not reach disk")
+    kill_held(p)
+    check(
+        state()["GatewayPending"] and state()["Fingerprint"] == ok["before_fp"],
+        "no durable cross-file intent",
+    )
+    command("control", False)
+    command("accept-configuration")
+    expected = json.loads(oldstate)
+    committed = state()
+    expected.update(Fingerprint=ok["after_fp"], GatewayAccepted=committed["GatewayAccepted"])
+    check(
+        committed == expected and SITE.read_bytes() == newsite,
+        "registration replaced unrelated history or gateway",
+    )
+    print(
+        "gateway: real dual TLS, both locks, signature refusal, killed between host and state, exact resume",
+        flush=True,
+    )
+
+    prepare, apply = secrets.token_hex(16), secrets.token_hex(16)
+    auth = {
+        "version": 1,
+        "alias": ALIAS,
+        "current_manifest_sha256": m.sha(ETC / "configuration-current.json"),
+        "target_manifest_sha256": m.sha(ETC / "configuration-target.json"),
+        "prepare_id": prepare,
+        "apply_id": apply,
+        "expires": int(time.time()) + 3600,
+    }
+    private(ETC / "alias-authorization.json", json.dumps(auth).encode())
+    n = load("update-lab-negative")
+    agent = n.browser()
+    n.login(
+        agent, json.loads((LAB / "browser-login.json").read_bytes())
+    )  # synthetic; never print a password or ticket
+    if case == "partial-pointers":
+        # Final rename of a new rollback pointer consumes the last free inode.
+        # The next atomic replacement of current must get ENOSPC. Underlying
+        # pointer bytes remain intact beneath this test-only tmpfs.
+        check({p.name for p in m.PTR.iterdir()} == {"current-images.env"}, "fresh fixture pointer directory")
+        current = (m.PTR / "current-images.env").read_bytes()
+        m.run("mount", "-t", "tmpfs", "-o", "size=1m,nr_inodes=32,mode=0700", "none", m.PTR)
+        (m.PTR / "current-images.env").write_bytes(current)
+        for i in range(32):
+            if os.statvfs(m.PTR).f_favail == 1:
+                break
+            (m.PTR / ("fault-inode-" + str(i))).touch(exist_ok=False)
+        check(os.statvfs(m.PTR).f_favail == 1, "cannot establish exact pointer write failure")
+    if case == "backup-full":
+        dest = LAB / "backups"
+        check(not any(dest.iterdir()), "fresh fault-only backup volume required")
+        m.run("mount", "-t", "tmpfs", "-o", "size=16g,mode=0700", "none", dest)
+    sentinel = LAB / "backups" / "preserve-fixture"
+    sentinel.write_bytes(b"preserve")
+    command("prepare-configuration", False)  # no ticket
+    issue_ticket(n, agent, prepare)
+    command("prepare-configuration")
+    check(
+        state()["Prepared"]["Plan"]["mode"] == "full"
+        and COMPOSE.read_bytes() == oldcompose
+        and not GATE.exists(),
+        "preparation changed running configuration",
+    )
+    issue_ticket(n, agent, apply)
+    job = ROOT / "jobs" / apply
+    if case == "complete":
+        command("apply-configuration")
+    elif case in ("partial-pointers", "role-health"):
+        command("apply-configuration", False)
+        check(
+            state()["Job"]["phase"] == "recovery_required" and (job / "candidate-started").exists(),
+            "did not reach real candidate switch",
+        )
+        if case == "partial-pointers":
+            check(
+                (job / "alias-health-fp").is_file()
+                and os.statvfs(m.PTR).f_favail == 0
+                and (m.PTR / "current-images.env").read_bytes()
+                == (m.PTR / "rollback-images.env").read_bytes(),
+                "not the expected half-persisted pair",
+            )
+        else:
+            check(
+                not (job / "health-receipt").exists() and not (m.PTR / "rollback-images.env").exists(),
+                "unhealthy web role advanced commit",
+            )
+        command("recover-configuration", False)
+    elif case in ("ingress", "backup-full"):
+        p = pause_parent("apply-configuration", "alias-preflight")
+        wait_for(lambda: (job / "alias-preflight").is_file(), "preflight failure")
+        if case == "ingress":
+            hosts = Path("/etc/hosts")
+            content = hosts.read_bytes()
+            check(content.count(b"127.0.0.1 reader-alias.test") == 1, "synthetic alias")
+            hosts.write_bytes(content.replace(b"127.0.0.1 reader-alias.test", b"127.0.0.3 reader-alias.test"))
+        else:
+            # Real ENOSPC after the normal retained-image admission; never fill a host disk.
+            m.run("mount", "-t", "tmpfs", "-o", "remount,size=12k", "none", LAB / "backups")
+        os.kill(p.pid, signal.SIGCONT)
+        check(p.wait(timeout=600) != 0, "fault did not refuse")
+        if case == "ingress":
+            hosts.write_bytes(content)
+            check(not (job / "backup").exists(), "unreachable origin was ignored before drain")
+            check(
+                m.run("docker", "inspect", "-f", "{{.State.Running}}", "updatefixture-api-1").strip()
+                == b"true",
+                "old writers stopped",
+            )
+        check(
+            not (job / "alias-intent").exists() and COMPOSE.read_bytes() == oldcompose,
+            "applied configuration after refusal",
+        )
+    else:
+        op = "alias-configure" if case == "compose" else "alias-commit"
+        p = pause_parent("apply-configuration", op)
+        target = state()["Candidate"]["Release"]["revision"]
+        wait_for(
+            lambda: (job / "alias-configured").is_file()
+            if case == "compose"
+            else ("RELEASE_SHA=" + target + "\n").encode() in (m.PTR / "current-images.env").read_bytes(),
+            "configuration fault boundary was not reached",
+            600,
+        )
+        kill_held(p)
+        both_fenced()
+        check(
+            state()["Current"]["version"] == "v1.0.0" and state()["Fingerprint"] == ok["after_fp"],
+            "state committed before parent resume",
+        )
+        command("recover-configuration", case == "pointers")
+        if case == "compose":
+            check(
+                not (job / "candidate-started").exists() and not (job / "schema-attempted").exists(),
+                "partial cutover replayed",
+            )
+
+    check(
+        SITE.read_bytes() == newsite
+        and m.sha(LAB / "instance.env") == original[str(LAB / "instance.env")]
+        and m.run("docker", "inspect", "-f", "{{.Id}}", "updatefixture-postgres-1").decode().strip() == pg
+        and sentinel.read_bytes() == b"preserve",
+        "gateway, baseline configuration, existing backup or PG replaced",
+    )
+    sql = 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select n from update_fixture"'
+    check(
+        m.run("docker", "exec", "updatefixture-postgres-1", "sh", "-ec", sql).strip() == b"7129",
+        "PG sentinel",
+    )
+    if case in ("complete", "pointers"):
+        s = state()
+        check(
+            not GATE.exists()
+            and s["Job"]["phase"] == "succeeded"
+            and s["Previous"]["version"] == "v1.0.0"
+            and s["Current"]["version"] == "v1.1.0"
+            and s["Fingerprint"] != ok["after_fp"]
+            and s["Prepared"] is None
+            and s["ConfigPrevious"] == s["Previous"]["archive_sha256"],
+            "incomplete persisted pair",
+        )
+        check(
+            len(list((LAB / "backups").glob("update-*/chat-reader-*/MANIFEST"))) == 1,
+            "expected precisely one complete new backup",
+        )
+        for origin in ORIGINS:
+            check(
+                status(origin, "/api/auth/login", b"{}") == 422
+                and status(origin, "/api/auth/login", b"{}", "https://unregistered.invalid") == 403,
+                "incorrect public origin boundary",
+            )
+            check(
+                status(origin, "/api/admin/runtime-status") == 401
+                and status(origin, "/__updates/status") == 404,
+                "public access",
+            )
+            new_agent = (
+                n.browser()
+                if origin == m.ORIGIN
+                else urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+            )
+            req = urllib.request.Request(
+                origin + "/api/auth/login",
+                data=(LAB / "browser-login.json").read_bytes(),
+                headers={"Origin": origin, "Content-Type": "application/json"},
+            )
+            with new_agent.open(req, timeout=10) as r:
+                check(r.status == 200, "synthetic login")
+        m.run(
+            "docker",
+            "exec",
+            "updatefixture-api-1",
+            "sh",
+            "-ec",
+            'for n in imports exports offline assets; do test "$(cat /data/$n/update-fixture)" = "synthetic-update-preservation-$n"; done',
+        )
+        command("apply-configuration", False)
+    else:
+        both_fenced()
+        check(
+            sentinel.exists()
+            and state()["Current"]["version"] == "v1.0.0"
+            and not (job / "schema-attempted").exists(),
+            "unexpected replay",
+        )
+    print("configuration case passed:", case, flush=True)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    disposable()
+    if sys.argv[1] == "fixture" and len(sys.argv) == 4:
+        fixture(*sys.argv[2:])
+    elif sys.argv[1] == "verify" and len(sys.argv) == 3:
+        verify(sys.argv[2])
+    else:
+        raise SystemExit("unknown lab operation")

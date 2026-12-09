@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-09：在[在线更新合同](system/ONLINE_UPDATES.md#registered-ingress)补齐已登记双域、一次完整维护和失败恢复；[部署入口](deployment.md)保留容量与唯一回滚集边界。没有新增第二份部署手册。
+
 2026-12-09：新增[多域名与自部署插件分发合同](system/EXTENSION_DISTRIBUTION.md)及[专项证据](evidence/domain-plugin-2026-12-09/README.md)，区分网页入口、业务后端与发行源，记录授权隔离、失败恢复、版本检查和浏览器重载边界；为本地候选，不代表生产上线。
 
 2026-12-09：新增[批注复审证据](evidence/annotation-reading-2026-12-09/README.md)、改前审查及参考源码计划；同步USER_FLOWS当前候选，不把未部署状态写成上线。

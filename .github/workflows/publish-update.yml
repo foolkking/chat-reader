@@ -91,8 +91,27 @@ jobs:
           path: ${{ runner.temp }}/program-samples
           if-no-files-found: warn
           retention-days: 14
+  configuration-acceptance:
+    needs: qualify
+    runs-on: ubuntu-latest
+    permissions: {actions: read, contents: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [complete, ingress, backup-full, compose, pointers, partial-pointers, role-health]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          EXACT_RUN: ${{ needs.qualify.outputs.run }}
+        run: python3 scripts/ci/publish_update.py materialize "$EXACT_RUN"
+      - name: Real two-origin cutover and failure boundary
+        env:
+          CASE: ${{ matrix.case }}
+        run: bash scripts/ci/update-rehearsal.sh "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" "$GITHUB_SHA" "configuration-$CASE"
   publish:
-    needs: [qualify, rehearse, program-acceptance]
+    needs: [qualify, rehearse, program-acceptance, configuration-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: signed-releases
