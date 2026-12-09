@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.health import router as health_router
 from app.api.routes.reader_extension import router as extension_web_router, api as extension_router
+from app.api.routes.extension_distribution import router as extension_distribution_router
 from app.api.routes.extension_projects import web as extension_project_web, api as extension_project_api
 from app.api.routes.append_imports import router as append_import_router
 from app.api.routes.imports import router as imports_router
@@ -68,6 +69,7 @@ app.add_middleware(RequestObservabilityMiddleware)
 
 app.include_router(health_router)
 app.include_router(extension_web_router)
+app.include_router(extension_distribution_router)
 app.include_router(extension_router)
 app.include_router(extension_project_web)
 app.include_router(extension_project_api)

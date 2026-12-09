@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from urllib.parse import urlsplit
 import re
 from datetime import timedelta
 
@@ -12,6 +11,7 @@ from starlette.responses import JSONResponse, Response
 
 from app.core.config import Settings, get_settings
 from app.core.database import SessionLocal
+from app.core.web_origins import match_request_web_origin
 from app.services.auth import SESSION_COOKIE_NAME, SESSION_PRESENCE_COOKIE_NAME, SessionAuthentication, authenticate_session, session_rejection_reason
 
 PUBLIC_PATHS = frozenset({
@@ -64,7 +64,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
         path = request.url.path
         if request.method not in SAFE_METHODS and path != "/api/internal/diagnostics":
-            if not _same_origin(request, settings.public_web_base_url):
+            if match_request_web_origin(settings, request) is None:
                 return _json_error(403, "Cross-origin request denied.")
 
         # Share capabilities are a deliberate public-by-link surface. The
@@ -158,30 +158,6 @@ def _passive_request(request: Request) -> bool:
         request.headers.get("X-Chat-Reader-Background") == "1"
         or path in {"/api/tasks/active", "/api/imports/active", "/api/content-cleanup/scans/pending", "/api/offline/catalog"}
         or bool(re.fullmatch(r"/api/(?:tasks/[^/]+|imports/[^/]+/status|adaptive-import/sessions/[^/]+)", path))
-    )
-
-
-def _same_origin(request: Request, public_web_base_url: str) -> bool:
-    origin = request.headers.get("origin")
-    if not origin:
-        return False
-    expected = urlsplit(public_web_base_url)
-    try:
-        actual = urlsplit(origin)
-    except ValueError:
-        return False
-    return (
-        actual.scheme.casefold(),
-        actual.netloc.casefold(),
-        actual.path,
-        actual.query,
-        actual.fragment,
-    ) == (
-        expected.scheme.casefold(),
-        expected.netloc.casefold(),
-        "",
-        "",
-        "",
     )
 
 

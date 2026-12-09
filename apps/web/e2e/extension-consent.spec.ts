@@ -1,4 +1,8 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 test.use({ serviceWorkers: "block" });
 test.skip(process.env.AUTH_ENABLED !== "true", "Run with an auth-enabled Web build.");
@@ -19,6 +23,89 @@ const session = {
   registration_mode: "CLOSED" as const,
   password_reset_available: false,
 };
+
+const neutral = "https://reader.example.test";
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const canonicalZip = (members: Record<string, Uint8Array>) => zipSync(members, { level: 6, mtime: new Date(2000, 0, 1) });
+async function neutralArchive() {
+  // CI uses a non-executable fixture; local cross-repo acceptance can also
+  // exercise the exact packaged extension, without running any of its code.
+  if (process.env.READER_TEST_NEUTRAL_ZIP) return readFile(process.env.READER_TEST_NEUTRAL_ZIP);
+  const m = JSON.parse(await readFile(path.resolve("../api/tests/fixtures/extension_distribution_manifest.json"), "utf8"));
+  return Buffer.from(canonicalZip({
+    "background.js": strToU8("// synthetic"), "config.js": strToU8(`globalThis.READER_ORIGIN="${neutral}";\n`),
+    "frame.html": strToU8("<p>Fixture</p>"), "manifest.json": strToU8(JSON.stringify(m, null, 2)),
+    "native-scroll-main.js": strToU8("// synthetic"), "source.js": strToU8("// synthetic"),
+    "static-sandbox.html": strToU8("<p>Fixture</p>"),
+  }));
+}
+
+for (const lang of ["zh-CN", "en-US"] as const) {
+  test(`${lang}: the download from this Reader binds only this site and preserves every other member`, async ({ page, context, baseURL }, info) => {
+    const url = new URL(baseURL!);
+    if (lang === "en-US" && url.hostname === "127.0.0.1") url.hostname = "localhost";
+    const origin = url.origin, zh = lang === "zh-CN", packet = await neutralArchive();
+    const before = unzipSync(packet), m = JSON.parse(strFromU8(before["manifest.json"])), pin = sha(packet);
+    const network: string[] = [];
+    page.on("request", r => network.push(r.url()));
+    await openConsent(page, context, origin, lang, 403);
+    if (!zh) await page.setViewportSize({ width: 1152, height: 768 });
+    const calls: string[] = [];
+    await page.route("**/api/extension-devices", route => route.fulfill({ json: { enabled: true, distribution_enabled: true, items: [] } }));
+    await page.route("**/api/extension-distribution/*", async route => {
+      const req = route.request(), name = new URL(req.url()).pathname.split("/").pop()!;
+      expect(req.method()).toBe("POST"); expect((await req.allHeaders()).origin).toBe(origin);
+      calls.push(name);
+      if (name === "status") return route.fulfill({ json: { version: m.version, origin, sha256: pin, stale: false } });
+      expect(req.postDataJSON()).toEqual({ version: m.version, sha256: pin });
+      return route.fulfill({ body: packet, headers: { "Content-Type": "application/octet-stream", "X-Reader-Install-Origin": origin } });
+    });
+    await page.goto(origin + "/extension/devices#install");
+    const action = page.getByRole("button", { name: zh ? "下载安装包" : "Download ZIP" });
+    await expect(action).toBeEnabled(); expect(calls).toEqual(["status"]);
+    // The address remains an installation/security constraint, not permanent UI copy.
+    await expect(page.locator("#install")).not.toContainText(new URL(origin).host);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("installer-ready.png") });
+    const ready = page.waitForEvent("download"); await action.focus(); await page.keyboard.press("Enter");
+    const download = await ready;
+    const file = info.outputPath(download.suggestedFilename()); await download.saveAs(file);
+    const bytes = await readFile(file), members = unzipSync(bytes), rebased = JSON.parse(strFromU8(members["manifest.json"]));
+    expect(rebased.key).toBe(m.key); expect(rebased.host_permissions).toEqual([origin + "/*", ...m.host_permissions.slice(1)]);
+    expect(rebased.content_security_policy.extension_pages).toBe(m.content_security_policy.extension_pages.replace(neutral, origin));
+    expect(strFromU8(members["config.js"])).toBe(`globalThis.READER_ORIGIN="${origin}";\n`);
+    // Independently reverse only the three permitted changes. Compare the entire canonical ZIP.
+    rebased.content_security_policy.extension_pages = m.content_security_policy.extension_pages;
+    rebased.host_permissions[0] = m.host_permissions[0];
+    members["manifest.json"] = strToU8(JSON.stringify(rebased, null, 2)); members["config.js"] = before["config.js"];
+    expect(sha(canonicalZip(members))).toBe(pin); expect(sha(bytes)).not.toBe(pin);
+    await page.getByText(zh ? "如何安装或更新" : "Installation and updates", { exact: true }).click();
+    await expect(page.getByText(sha(bytes), { exact: true })).toBeVisible();
+    await expect(page.getByLabel(zh ? "插件配对短码" : "Extension pairing code")).toBeEnabled();
+    expect(calls).toEqual(["status", "template"]);
+    expect(network.some(u => /https?:\/\/[^/]*(?:github\.com|githubusercontent\.com)/.test(u))).toBe(false);
+  });
+}
+
+test("installer recovers in place from unavailable, changed and corrupt releases without approving a device", async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin, packet = await neutralArchive(), hash = sha(packet);
+  await openConsent(page, context, origin, "en-US", 403);
+  await page.route("**/api/extension-devices", route => route.fulfill({ json: { enabled: true, distribution_enabled: true, items: [] } }));
+  let checks = 0, attempts = 0, downloads = 0;
+  page.on("download", () => { downloads++; });
+  await page.route("**/api/extension-distribution/status", route =>
+    ++checks === 1 ? route.fulfill({ status: 503 }) : route.fulfill({ json: { version: checks === 2 ? "0.3.24" : "0.3.25", origin, sha256: hash, stale: true } }));
+  await page.route("**/api/extension-distribution/template", route =>
+    ++attempts === 1 ? route.fulfill({ status: 409 }) : route.fulfill({ body: "corrupt", headers: { "X-Reader-Install-Origin": origin } }));
+  await page.goto(origin + "/extension/devices");
+  await page.getByRole("button", { name: "Check again" }).click();
+  const action = page.getByRole("button", { name: "Download ZIP" });
+  await expect(page.getByText(/Last verified release/)).toBeVisible(); await action.click();
+  await expect(page.getByText(/The release changed/)).toBeVisible(); expect(attempts).toBe(1);
+  await action.click(); await expect(page.getByText(/No installer was created/)).toBeVisible();
+  expect(downloads).toBe(0); expect(checks).toBe(3); expect(attempts).toBe(2);
+  await expect(page.getByLabel("Extension pairing code")).toBeEnabled();
+});
 
 async function openConsent(
   page: Page,

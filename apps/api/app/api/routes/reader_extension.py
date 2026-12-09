@@ -90,7 +90,11 @@ def devices(request: Request, db: Session = DB):
     auth = getattr(request.state, "auth", None)
     if not auth:
         raise HTTPException(401)
-    return access.grant_inventory(db, auth.user_id)
+    from app.services.extension_template import EXTENSION_ID
+    inventory = access.grant_inventory(db, auth.user_id)
+    settings = get_settings()
+    return {**inventory, "distribution_enabled": bool(inventory["enabled"] and settings.reader_extension_release_enabled
+                                                      and EXTENSION_ID in settings.reader_extension_ids)}
 
 
 @router.delete("/api/extension-devices/{device_id}", status_code=204)

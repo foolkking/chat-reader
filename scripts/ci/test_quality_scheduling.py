@@ -199,6 +199,75 @@ class QualitySchedulingTests(unittest.TestCase):
             with self.subTest(kind=kind), self.assertRaises(AssertionError):
                 check(changed)
 
+    def test_extension_gate_requires_all_thirteen_device_and_installer_cases(self):
+        # Ten retained device cases plus two site-bound installers and recovery.
+        # This additional gate must not be mistaken for the frozen fourteen-gate union.
+        name = "Browser extension pairing and authorization recovery"
+        evidence = "Preserve device authorization native results"
+        expected = {
+            "name": name,
+            "if": "${{ inputs.shard == 3 }}",
+            "env": {
+                "PLAYWRIGHT_USE_BUNDLED_CHROMIUM": "1",
+                "AUTH_ENABLED": "true",
+                "PLAYWRIGHT_JSON_OUTPUT_NAME": "${{ runner.temp }}/extension-consent.json",
+            },
+            "run": "\n".join([
+                "pnpm --filter web exec playwright test --config=playwright.config.ts e2e/extension-consent.spec.ts",
+                "python - <<'PY'",
+                "import json, os",
+                "from pathlib import Path",
+                'report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "extension-consent.json").read_text())',
+                'stats = report["stats"]',
+                "# Ten existing device cases plus two bound installers and one recovery flow.",
+                'assert stats["expected"] == 13',
+                'assert stats["unexpected"] == stats["flaky"] == stats["skipped"] == 0',
+                'assert not report["errors"]',
+                "PY", "",
+            ]),
+        }
+
+        def check(web):
+            validate_dag(self.main)
+            runner = web["jobs"]["gates"]
+            self.assertNotIn("if", runner)
+            self.assertNotIn("continue-on-error", runner)
+            self.assertEqual(named(runner["steps"], name), expected)
+            self.assertEqual(named(runner["steps"], evidence), {
+                "name": evidence,
+                "if": "${{ always() && inputs.shard == 3 }}",
+                "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                "with": {
+                    "name": "extension-consent-${{ github.sha }}-${{ github.run_attempt }}",
+                    "path": "${{ runner.temp }}/extension-consent.json",
+                    "if-no-files-found": "error",
+                    "retention-days": 14,
+                },
+            })
+
+        check(self.web)
+        mutations = (
+            lambda steps: steps.remove(named(steps, name)),
+            lambda steps: steps.append(copy.deepcopy(named(steps, name))),
+            lambda steps: named(steps, name).update({"if": "${{ inputs.shard == 1 }}"}),
+            lambda steps: named(steps, name).update({"continue-on-error": True}),
+            lambda steps: named(steps, name)["env"].update(AUTH_ENABLED="false"),
+            lambda steps: named(steps, name).update(run=expected["run"].replace("== 13", "== 10")),
+            lambda steps: named(steps, name).update(run=expected["run"].replace("== 13", ">= 13")),
+            lambda steps: named(steps, name).update(run=expected["run"].replace(' == stats["skipped"]', "")),
+            lambda steps: named(steps, name).update(run=expected["run"].replace('assert not report["errors"]', "")),
+            lambda steps: named(steps, name).update(run=expected["run"].replace("e2e/extension-consent.spec.ts", "e2e/extension-consent.spec.ts --grep installer")),
+            lambda steps: named(steps, name).update(run=expected["run"] + "exit 0\n"),
+            lambda steps: steps.remove(named(steps, evidence)),
+            lambda steps: named(steps, evidence)["with"].update({"if-no-files-found": "ignore"}),
+            lambda steps: named(steps, evidence)["with"].update(path="other.json"),
+        )
+        for index, mutate in enumerate(mutations):
+            changed = copy.deepcopy(self.web)
+            mutate(changed["jobs"]["gates"]["steps"])
+            with self.subTest(mutation=index), self.assertRaises(AssertionError):
+                check(changed)
+
     def test_web_gate_partition_and_all_node_browser_evidence_paths_are_retained(self):
         original_ids = [gate for group in self.contract["web_gate_groups"] for gate in group]
         self.assertEqual(len(original_ids), 14)

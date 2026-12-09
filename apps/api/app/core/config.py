@@ -1,8 +1,10 @@
 from functools import lru_cache
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AfterValidator, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.web_origins import require_https_origin
 
 
 class Settings(BaseSettings):
@@ -19,6 +21,7 @@ class Settings(BaseSettings):
     # Private beta only: exact Chrome/Edge application IDs, never wildcards.
     reader_extension_ids: list[str] = Field(default_factory=list, alias="READER_EXTENSION_IDS")
     reader_extension_capture: bool = Field(default=True, alias="READER_EXTENSION_CAPTURE")
+    reader_extension_release_enabled: bool = Field(default=True, alias="READER_EXTENSION_RELEASE_ENABLED")
 
     @field_validator("reader_extension_ids", mode="before")
     @classmethod
@@ -99,6 +102,9 @@ class Settings(BaseSettings):
     bundle_max_compression_ratio: int = Field(default=100, alias="BUNDLE_MAX_COMPRESSION_RATIO")
     bundle_max_path_depth: int = Field(default=4, alias="BUNDLE_MAX_PATH_DEPTH")
     public_web_base_url: str = Field(default="http://localhost:3000", alias="PUBLIC_WEB_BASE_URL")
+    public_web_origin_aliases: tuple[Annotated[str, AfterValidator(require_https_origin)], ...] = Field(
+        default=(), alias="PUBLIC_WEB_ORIGIN_ALIASES",
+    )
     import_commit_inline: bool = Field(default=False, alias="IMPORT_COMMIT_INLINE")
     import_worker_poll_seconds: float = Field(default=1.0, alias="IMPORT_WORKER_POLL_SECONDS")
     import_stale_after_seconds: int = Field(default=300, alias="IMPORT_STALE_AFTER_SECONDS")
@@ -141,6 +147,13 @@ class Settings(BaseSettings):
         extra="ignore",
         populate_by_name=True,
     )
+
+    @field_validator("public_web_origin_aliases", mode="before")
+    @classmethod
+    def parse_web_origin_aliases(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip(" \t") for item in value.split(",")] if value.strip(" \t") else ()
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

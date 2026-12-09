@@ -382,10 +382,38 @@ password is verified separately and issues only a Share-scoped unlock cookie.
 Owner application APIs, private attachment content, export downloads, offline
 package downloads and import/job business APIs remain owner-session protected.
 
-Unsafe browser requests require an exact same-origin `Origin` matching
-`PUBLIC_WEB_BASE_URL`. This complements the session cookie's `SameSite=Lax`
-setting and rejects cross-origin mutations. Authenticated and authentication
-responses are non-cacheable. `/api/health` stays a coarse public infrastructure
+**Reader web origins (source contract).** Login and unsafe web requests require
+one `Origin` matching the origin of `PUBLIC_WEB_BASE_URL` or an explicitly
+configured `PUBLIC_WEB_ORIGIN_ALIASES` entry. Unset or empty means primary only;
+the primary URL still generates absolute share, invitation, verification and
+reset links. The legacy HTTP development primary is supported.
+
+Aliases are comma-separated **HTTPS origins of this same Reader instance**:
+ASCII/Punycode host (or IP literal) and optional port, with no trailing slash,
+wildcard, credentials, path, query or fragment. Invalid entries fail settings
+validation. Compare the whole origin (ASCII scheme/host case-insensitive);
+the browser's serialized form of a configured origin is accepted, including
+omission of an explicit default port. An absent, opaque (`null`), multiple or
+unlisted origin is not trusted. Neither `Host`, forwarded headers nor CORS
+origins add trust. `app.core.web_origins.match_web_origin(settings, origin)`
+returns the browser-serialized origin derived from trusted configuration on a
+match, never the header or the raw config spelling; otherwise it returns `None`.
+For example, configuring `HTTPS://MixedCase:443` returns `https://mixedcase`,
+suitable for a literal comparison with `window.location.origin`.
+
+This authorizes an origin, **not** a user or plugin. Session and presence
+cookies remain host-only: signing in on one hostname does not sign in another.
+Device RPCs under `/api/extension/v1/` retain their separate origin and grant
+checks. Admin update writes repeat the web-origin check and retain root and
+recent-login requirements. The host updater still checks its enrolled primary
+origin and configuration fingerprint. When the updater is enabled, enforce
+its maintenance fence on every Reader hostname. Serve `/__updates/` on any
+alias used to monitor updates: its host-only ticket will not follow a redirect
+to another hostname. Configuration changes on enrolled installations follow
+the [updater contract](ONLINE_UPDATES.md).
+
+Authentication responses and authenticated requests' responses are
+non-cacheable. `/api/health` stays a coarse public infrastructure
 endpoint; detailed diagnostics remains outside the browser password boundary and
 is protected by the Release L SSH plus API-loopback operator boundary.
 

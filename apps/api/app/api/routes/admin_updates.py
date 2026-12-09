@@ -12,9 +12,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.core.auth_middleware import _same_origin
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.web_origins import match_request_web_origin
 from app.services.administration import record_admin_audit, require_root_admin
 
 router = APIRouter(prefix="/api/admin/updates", tags=["root-administration"])
@@ -68,7 +68,7 @@ def _call(op, body=None):
 
 def _guard(request, db, write=False, recent=False):
     actor = require_root_admin(request, db)
-    if write and not _same_origin(request, get_settings().public_web_base_url):
+    if write and match_request_web_origin(get_settings(), request) is None:
         raise HTTPException(403, detail="ORIGIN_DENIED")
     if recent:
         auth = getattr(request.state, "session_authentication", None)

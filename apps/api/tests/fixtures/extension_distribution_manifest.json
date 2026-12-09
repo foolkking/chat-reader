@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "Chat Reader",
+  "version": "0.3.24",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuFHiMpAxOE0N87dQyVYjPr7gpVRctDx75MSF/RC0oBw0Gkp1MTt3+iwVCkNHERqVXX6mG4ZUy7Hvor4MDpz7odPyveF7U3XDWRtuiHckwcAfoww7g/nDXLE1FsBLM4hVtGoQupJcImS8dprEP+Jl9K2M/DI7+JC2MA16NDsESmBfeV07GalITB4L+cUi2grJrZ7hQqkh5deZWYpfMpFzLpEgE/ge60a/ppsiV+D09+Tp6rSCjoo2+EceCMNYXR4KWagxuJqi7pt65sBB5qCIIegfTDOY0b6lRrOllEPrXeomtRFggXKnoP9fcCV9wFd7tPxvW+kMn8ZcBrk2wFLD4QIDAQAB",
+  "description": "Synthetic neutral distribution fixture, not an installable application.",
+  "action": {"default_title": "Chat Reader"},
+  "icons": {},
+  "permissions": ["identity", "storage", "offscreen", "downloads", "alarms"],
+  "host_permissions": ["https://reader.example.test/*", "https://chatgpt.com/*", "https://images.openai.com/*"],
+  "background": {"service_worker": "background.js"},
+  "sandbox": {"pages": ["static-sandbox.html"]},
+  "web_accessible_resources": [{"resources": ["frame.html"], "matches": ["https://chatgpt.com/*"], "use_dynamic_url": true}],
+  "content_scripts": [
+    {"matches": ["https://chatgpt.com/*"], "js": ["source.js"]},
+    {"matches": ["https://chatgpt.com/*"], "world": "MAIN", "js": ["native-scroll-main.js"]}
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://reader.example.test https://images.openai.com",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; frame-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "incognito": "not_allowed"
+}

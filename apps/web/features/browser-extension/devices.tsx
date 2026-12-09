@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { readAuthSession } from "../../lib/auth-client";
+import { ExtensionInstaller } from "./extension-installer";
 type Device={id:string;name?:string;created_at:string;expires_at:string;last_refreshed_at?:string|null;project_management?:boolean};
 
 export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boolean}) {
   const [rows,setRows]=useState<Device[]|null>(null),[error,setError]=useState(false),[busy,setBusy]=useState(false);
   const [enabled,setEnabled]=useState(false),[code,setCode]=useState(""),[notice,setNotice]=useState("");
+  const [open,setOpen]=useState(expanded),[installable,setInstallable]=useState(false);
   const [preview,setPreview]=useState<{user:string;account:string;name:string;code:string}|null>(null);
   const locked=useRef(false),version=useRef(0);
   useEffect(()=>()=>{version.current++;},[]);
@@ -28,7 +30,7 @@ export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boole
     try{
       if(id&&!(await fetch(`/api/extension-devices/${id}`,{method:"DELETE"})).ok)throw Error();
       const res=await fetch("/api/extension-devices",{cache:"no-store"});if(!res.ok)throw Error();
-      const data=await res.json();setRows(data.items);setEnabled(data.enabled);
+      const data=await res.json();setRows(data.items);setEnabled(data.enabled);setInstallable(data.distribution_enabled===true);
     }catch{setError(true);}finally{setBusy(false);}
   }
   async function revokeProjects(id:string) {
@@ -40,8 +42,9 @@ export function ExtensionDevices({zh,expanded=false}:{zh:boolean;expanded?:boole
       if(!result.ok)throw Error();await refresh();
     }catch{setError(true);}finally{locked.current=false;setBusy(false);}
   }
-  return <details open={expanded||undefined} className="border-t border-ui" onToggle={e=>{if(e.currentTarget.open&&rows===null&&!busy)void refresh();}}>
+  return <details open={open} className="border-t border-ui" onToggle={e=>{setOpen(e.currentTarget.open);if(e.currentTarget.open&&rows===null&&!busy)void refresh();}}>
     <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{zh?"已授权的浏览器插件":"Authorized browser extensions"}</summary>
+    {open&&installable?<ExtensionInstaller zh={zh}/>:null}
     {enabled?<form className="mb-3 space-y-2" onSubmit={e=>{e.preventDefault();void pair(!!preview);}}>
       <label className="block text-sm" htmlFor="reader-device-code">{zh?"插件配对短码":"Extension pairing code"}</label>
       <input id="reader-device-code" className="min-h-11 w-40 rounded-md border border-ui bg-surface px-3 font-mono uppercase" autoCapitalize="characters"
