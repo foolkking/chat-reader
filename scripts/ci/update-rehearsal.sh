@@ -30,7 +30,7 @@ docker cp "$work/updater" "$lab:/lab/updater"
 docker cp "$root/deploy/updater" "$lab:/lab/source/deploy/"
 for name in backup.sh backup_volume_reader.sh backup_stream.py verify_backup.sh preflight_release_space.sh; do docker cp "$root/deploy/$name" "$lab:/lab/source/deploy/$name"; done
 docker cp docker-compose.production.yml "$lab:/lab/source/docker-compose.production.yml"
-for file in update-lab.py update-configuration-lab.py update-lab-negative.py update-program-lab.py update-program-negative.py; do docker cp "scripts/ci/$file" "$lab:/lab/source/scripts/ci/$file"; done
+for file in update-lab.py update-configuration-lab.py rehearsal_process.py update-lab-negative.py update-program-lab.py update-program-negative.py; do docker cp "scripts/ci/$file" "$lab:/lab/source/scripts/ci/$file"; done
 docker exec -i "$lab" docker load < "$archive" >/dev/null
 docker exec "$lab" docker pull postgres:16-alpine >/dev/null
 if [[ ${3:-} == configuration-* ]]; then

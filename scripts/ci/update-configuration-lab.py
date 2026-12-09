@@ -20,6 +20,8 @@ import time
 import urllib.error
 import urllib.request
 
+from rehearsal_process import adapter_child, adapter_idle, request_sent
+
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
@@ -146,14 +148,11 @@ def pause_parent(cli, operation):
 
     def hold():
         check(p.poll() is None, cli + " exited before " + operation)
-        for pid in Path(f"/proc/{p.pid}/task/{p.pid}/children").read_text().split():
-            try:
-                if Path("/proc", pid, "cmdline").read_bytes().split(b"\0") == wanted:
-                    os.kill(p.pid, signal.SIGSTOP)
-                    return True
-            except FileNotFoundError:
-                pass
-        return False
+        child = adapter_child(p.pid, wanted)
+        if child is None or not request_sent(p.pid, child):
+            return False
+        os.kill(p.pid, signal.SIGSTOP)  # only the Popen we own, never a discovered child
+        return True
 
     wait_for(hold, "did not observe actual adapter " + operation, 1200)
     return p
@@ -162,6 +161,10 @@ def pause_parent(cli, operation):
 def kill_held(p):
     os.kill(p.pid, signal.SIGKILL)
     check(p.wait(timeout=20) == -signal.SIGKILL, "CLI kill not observed")
+    # Observing a host/pointer rename does not mean the orphan has finished
+    # post-write verification. A refusal below must be a journal refusal, not
+    # the incidental EWOULDBLOCK of the preceding adapter operation.
+    wait_for(lambda: adapter_idle(ROOT / "adapter.lock"), "orphan adapter still holds its lock")
 
 
 def status(origin, path, data=None, source=None):
