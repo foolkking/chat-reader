@@ -1,5 +1,9 @@
 # Project State
 
+**2026-12-11 05:38（北京时间）：`v0.1.43` 精确发布门禁失败，未发布、未部署。** 标签 `v0.1.43` 指向 `2deed79723845da499aafd2b8a88a2075fbb1c1a`；资格 run `48644559454/1` 最终 15 成功、1 失败、3 跳过。唯一失败为 Web shard 3 的 Reader 批注 Escape 焦点恢复测试：点击正文锚点后，测试未等待异步的批注行焦点交接便按下 Escape，60 秒后 source block 仍未获焦点；同一 job 后续缺失 `extension-consent.json` 的证据保存步骤也失败，分别保留，不把后者归因为已证实的单一原因。发布 run `48644516576/1` 最终失败，配置/程序验收及签名发布均跳过；远端没有 `v0.1.43` Release。本次没有触达生产。
+
+已在精确分支提交并 SSH 推送 `36fa1ca90ea7a17258d23374361671391dbdd2d5`：测试现在先断言 annotation row 实际获得焦点，再发送 Escape，未移除原有“Escape 恢复 source block 焦点”断言。ESLint 与单测 discovery 均 exit 0；新的完整精确资格 run `48652554031/1` 现仍在运行，因此修复尚未获 CI 认证，不能据此打新标签。除 CI 外，生产最近一次网关审计仍拒绝组合健康探针（具体子探针未记录）；需等候资格结果并按门禁复核后再考虑部署。详见[精确失败、trace与后续运行证据](docs/evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json)及[测试记录](docs/testing.md#reader-escape-focus-handoff-and-v0143-release-2026-12-11)。
+
 **2026-12-11 04:45（北京时间）：认证演练断言修正的精确分支 CI 已通过。** 提交 `e8762ace69c57678e5649b348e31be497140a5f4`（父提交 `ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7`）在 `48634873132/1` 对应精确 SHA，19/19 job 成功、0失败。修正是让 15 分钟仍有效的根管理员会话成功取更新票据，同时保留普通用户拒绝。此前 `v0.1.42` 的发布演练失败记录仍保留；该标签不重跑/覆盖，未产生签名 Release，生产无本轮写入。新的 release tag、标签资格、签名发布及生产门禁仍待执行。[失败及后续 CI 回执](docs/evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json)。
 
 **2026-12-11 03:53（北京时间）本地复验补充：** 更正后的隔离负向夹具及 updater 相关单测工作树 AST/Ruff 通过；`test_update*.py` 最终 **39/39** 通过，未跳过或放宽断言。首轮 Windows 本地命令因 Git `gzip.exe` 不在 `PATH` 而失败（38通过、1环境错误）；一次临时 shim 试跑因把 `subprocess.Popen` 替成普通函数而引发 4 个导入错误，两次原日志均保留。最终用任务临时 harness 仅将该子进程的 `gzip` 命令映射到已安装绝对路径，未改进程/全局 `PATH`、项目代码或断言。补丁 SHA-256 `a94eabd7dc5f4e651a15a687a204f2d30afacece4af242f67888a6fa023fd3f8`，基于提交 `ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7` 的未提交工作树；尚不是精确远端 CI。

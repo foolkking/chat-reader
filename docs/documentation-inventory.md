@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-11（北京时间）：`v0.1.43` 精确资格与发布均失败、未部署；保存 Reader Escape 焦点竞态的失败 trace、原始作业日志和完整跳过状态。同步当前状态、测试说明及同一 CI JSON 回执。后续焦点同步补丁 `36fa1ca9` 已推送，但精确 run `48652554031/1` 仍在运行，尚未认证；生产网关健康门禁也未通过。
+
 2026-12-11（北京时间）：在线更新认证/候选恢复提交的精确CI完成：coverage extension按原 shard 登记18项更新回归，四个API与三个Web shard全部通过；首轮 source-pin 拒绝及未归因Reader焦点失败保留。API合计7882通过、原有3项跳过。同步[当前状态](../PROJECT_STATE.md)、[测试记录](testing.md#admin-update-exact-ci-2026-12-11)及[两轮CI回执](evidence/domain-plugin-2026-12-09/ci-admin-update-2026-12-11.json)。未签名发布、未部署、未改DNS或回滚集。
 
 2026-12-11（北京时间）：`v0.1.42` 资格19/19通过，但发布演练发现 15 分钟有效根会话仍被旧负向夹具错误预期成403；更新器实际返回200符合免重新登录要求。发布 job 跳过，标签未重跑、无签名发布/部署。修正后的精确分支提交 `e8762ace69c57678e5649b348e31be497140a5f4` 在 `48634873132/1` 以19/19通过；新 release tag 的资格、签名和生产门禁仍待验证。同步[状态](../PROJECT_STATE.md)、[测试](testing.md#admin-update-exact-ci-2026-12-11)及[失败/后续CI回执](evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json)。

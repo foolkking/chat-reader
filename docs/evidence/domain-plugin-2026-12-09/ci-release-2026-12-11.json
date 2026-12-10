@@ -121,7 +121,7 @@
   "release_and_production": {
     "signed_release_created": false,
     "production_mutation_started": false,
-    "note": "The failed tag remains; do not rerun, retag, overwrite or deploy from this attempt. A corrected test must be committed, pass exact-source CI and use a new release version."
+    "note": "v0.1.42 and v0.1.43 are failed immutable attempts; neither produced a signed Release or production mutation. Do not retry, retag, overwrite or deploy from either. The next test-ordering correction is commit 36fa1ca90ea7a17258d23374361671391dbdd2d5; exact qualification 48652554031/1 was still in progress at the receipt timestamp. A fresh release version requires its exact full qualification and all release gates. Production admission additionally remains blocked by the last known combined gateway-health refusal."
   },
   "correction_pending_at_record_time": {
     "change": "Require the aged but still-valid root session to receive HTTP 200 with ready=true from the ticket API; retain the real non-root 404 refusal.",
@@ -129,5 +129,115 @@
     "commit_sha_at_record_time": null,
     "exact_ci_at_record_time": "pending",
     "new_release_tag_at_record_time": null
+  },
+  "latest_release_attempt_v0_1_43": {
+    "recorded_at": "2026-12-11T05:37:58+08:00",
+    "tag": {
+      "name": "v0.1.43",
+      "tag_object_sha": "5378512d8211922ee6392141da216af968c018b7",
+      "peeled_commit_sha": "2deed79723845da499aafd2b8a88a2075fbb1c1a",
+      "remote_ref_confirmed_over_ssh": true,
+      "release_object_found": false
+    },
+    "qualification": {
+      "run_id": 48644559454,
+      "attempt": 1,
+      "event": "workflow_dispatch",
+      "started_at_utc": "2026-12-10T20:50:36Z",
+      "completed_at_utc": "2026-12-10T21:33:54Z",
+      "head_sha": "2deed79723845da499aafd2b8a88a2075fbb1c1a",
+      "conclusion": "failure",
+      "jobs_total": 19,
+      "jobs_success": 15,
+      "jobs_failed": 1,
+      "jobs_skipped": 3,
+      "failed_job": {
+        "id": 149502976534,
+        "name": "web-quality-shard-3 / gates",
+        "started_at_utc": "2026-12-10T20:50:42Z",
+        "completed_at_utc": "2026-12-10T21:01:12Z",
+        "failed_step": "Focused online browser and security checks",
+        "failed_step_number": 47,
+        "failed_step_started_at_utc": "2026-12-10T20:58:18Z",
+        "failed_step_completed_at_utc": "2026-12-10T21:01:01Z",
+        "test": "reader-restoration.spec.ts: annotation workspace keeps one surface and Escape restores the source anchor",
+        "observed": "Playwright toBeFocused timed out after 60 seconds; the source block remained inactive after Escape.",
+        "cause_assessment": "The component schedules focus to the annotation row on the next animation frame; the test sent Escape after checking only an already-true selected-row attribute. A test-ordering race is supported by source and trace, but remains a hypothesis until the new exact run completes."
+      },
+      "additional_failed_step": {
+        "name": "Preserve device authorization native results",
+        "number": 64,
+        "observed": "extension-consent.json was absent; whether this is solely a consequence of the earlier browser failure was not established."
+      },
+      "preserved_job_log": {
+        "local_path": "E:/chat-reader-temp/deploy-reader-20261211/qualification-web3-149502976534.log",
+        "bytes": 185067,
+        "sha256": "6f7f709675a5427c51adf5c8fc27e951eb8eac234bd93846085a7c6299a80294"
+      },
+      "workflow_artifact": {
+        "id": 16456157010,
+        "name": "web-quality-shard-3-2deed79723845da499aafd2b8a88a2075fbb1c1a-1",
+        "size_in_bytes": 56104391,
+        "digest": "sha256:4db51f9c61846aa4c045ec7699bf5f27309dbfadcd960e45c82d8fe2d66adc27",
+        "trace_local_path": "E:/chat-reader-temp/deploy-reader-20261211/ci-artifacts/v0143-web-shard-3/chat-reader/chat-reader/apps/web/test-results/focused-online-security/reader-restoration-annotat-1d167--restores-the-source-anchor/trace.zip",
+        "trace_bytes": 50177469,
+        "trace_sha256": "982e91f51f86bc8352c58119eb3ee26f87b4e06e49575b4f5725646f2e67b0d6"
+      }
+    },
+    "release_workflow": {
+      "run_id": 48644516576,
+      "attempt": 1,
+      "event": "push",
+      "head_sha": "2deed79723845da499aafd2b8a88a2075fbb1c1a",
+      "started_at_utc": "2026-12-10T20:50:23Z",
+      "completed_at_utc": "2026-12-10T21:34:37Z",
+      "conclusion": "failure",
+      "failed_job": {
+        "id": 149502806022,
+        "name": "qualify"
+      },
+      "skipped_jobs": [
+        "program-acceptance",
+        "configuration-acceptance",
+        "rehearse",
+        "publish"
+      ],
+      "signed_release_created": false
+    },
+    "following_test_fix": {
+      "commit_sha": "36fa1ca90ea7a17258d23374361671391dbdd2d5",
+      "committed_at": "2026-12-11T05:31:12+08:00",
+      "branch": "codex/reader-domain-download-1209",
+      "remote_branch_sha_verified_over_ssh": true,
+      "change": "Assert the annotation row receives focus before pressing Escape; retain the existing source-block focus assertion after Escape.",
+      "local_validation": {
+        "eslint_command": "corepack pnpm --filter web exec eslint e2e/reader-restoration.spec.ts --max-warnings=0",
+        "eslint_exit_code": 0,
+        "playwright_discovery_command": "corepack pnpm --filter web exec playwright test --config=playwright.config.ts e2e/reader-restoration.spec.ts --grep \"annotation workspace keeps one surface\" --list",
+        "playwright_discovery_exit_code": 0,
+        "discovered_tests": 1
+      },
+      "exact_branch_qualification": {
+        "run_id": 48652554031,
+        "attempt": 1,
+        "event": "workflow_dispatch",
+        "head_sha": "36fa1ca90ea7a17258d23374361671391dbdd2d5",
+        "started_at_utc": "2026-12-10T21:32:47Z",
+        "status_at_record_time": "in_progress",
+        "conclusion_at_record_time": null,
+        "as_of": "2026-12-10T21:37:58+08:00"
+      }
+    },
+    "production": {
+      "mutation_performed_this_turn": false,
+      "current_release_attempt_deployed": false,
+      "last_known_independent_admission_blocker": "A prior read-only gateway audit rejected the combined public-health probe; exact failed subprobe was not captured. No bypass or production retry was performed."
+    },
+    "safety": {
+      "failed_tag_immutable_not_retried": true,
+      "dns_or_hosts_touched_this_turn": false,
+      "rollback_set_or_server_images_touched_this_turn": false,
+      "user_import_data_touched": false
+    }
   }
 }

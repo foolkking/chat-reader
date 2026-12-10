@@ -59,6 +59,40 @@ branch CI, not a signed release or production deployment. `v0.1.42` remains a
 failed, unpublished tag; a new tag's exact qualification, signed publication,
 and production admission are still required.
 
+## Reader Escape focus handoff and v0.1.43 release — 2026-12-11
+
+Immutable tag `v0.1.43` points to exact commit
+`2deed79723845da499aafd2b8a88a2075fbb1c1a`. Qualification run `48644559454/1`
+finished **failure** with 15 successful, 1 failed and 3 skipped jobs. The failed
+Web shard 3 (`149502976534`) timed out at
+`reader-restoration.spec.ts:578`: after clicking the source block and pressing
+Escape, the block was not focused. The component schedules the annotation-row
+focus handoff on an animation frame; the test previously checked only the
+already-true selected-row attribute before sending Escape. This supports a
+test-ordering race hypothesis, not a proven application-only diagnosis. The
+same job's later preservation step also failed because `extension-consent.json`
+was absent; its relationship to the browser assertion is not established.
+Both failures and the Playwright trace are retained in the
+[release receipt](evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json).
+
+Release run `48644516576/1` ended **failure** after that exact qualification;
+program/configuration acceptance and `publish` were skipped. No signed Release
+exists for `v0.1.43`, and no production mutation was performed. The tag is not
+retried or overwritten.
+
+The next branch commit `36fa1ca90ea7a17258d23374361671391dbdd2d5` adds an explicit
+`expect(annotationRow).toBeFocused()` before Escape, then retains the original
+Escape-to-source-block focus assertion. This strengthens and orders the tested
+behavior; it does not skip or relax the failure. ESLint and targeted Playwright
+test discovery passed locally. Full exact-source qualification
+`48652554031/1` was still **in progress** at the receipt timestamp, so the change
+is not yet certified and must not be used to create another release tag.
+
+Even after CI succeeds, production deployment remains gated: the last known
+gateway audit rejected its combined health probe, with the exact failed
+subprobe not captured. Recheck it through the approved updater flow; do not
+bypass the health or rollback gates.
+
 ## Reader native input and late restore
 
 `reader-fast-find.ts` holds the real saved-position GET across a warm client-side
