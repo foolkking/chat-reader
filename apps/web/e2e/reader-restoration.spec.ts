@@ -573,6 +573,10 @@ test("annotation workspace keeps one surface and Escape restores the source anch
   const escapePoint = await annotationTextPoint(targetBlock, annotationQuote);
   await page.mouse.click(escapePoint.x, escapePoint.y);
   await expect(annotationRow).toHaveAttribute("aria-current", "true");
+  // Selecting a body mark hands keyboard focus back to its annotation row on
+  // the next animation frame. Wait for that observable handoff before Escape;
+  // otherwise the key can race the non-modal workspace's outside-focus guard.
+  await expect(annotationRow).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(targetBlock).toBeFocused();
