@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-11T03:44:59+08:00",
+  "tag": {
+    "name": "v0.1.42",
+    "object_sha": "ed1666ca6e4f5e42438733779bf38327927be295",
+    "peeled_commit_sha": "ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7",
+    "remote_ref_confirmed": true
+  },
+  "qualification": {
+    "run_id": 48618452618,
+    "attempt": 1,
+    "head_sha": "ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7",
+    "started_at_utc": "2026-12-10T18:37:51Z",
+    "completed_at_utc": "2026-12-10T19:22:34Z",
+    "conclusion": "success",
+    "jobs_total": 19,
+    "jobs_success": 19,
+    "jobs_failed": 0
+  },
+  "release_workflow": {
+    "run_id": 48618402749,
+    "attempt": 1,
+    "event": "push",
+    "head_sha": "ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7",
+    "started_at_utc": "2026-12-10T18:37:35Z",
+    "completed_at_utc": "2026-12-10T19:44:38Z",
+    "conclusion": "failure",
+    "jobs_total": 11,
+    "successful_jobs": [
+      "qualify",
+      "program-acceptance",
+      "configuration-acceptance (compose)",
+      "configuration-acceptance (pointers)",
+      "configuration-acceptance (complete)",
+      "configuration-acceptance (backup-full)",
+      "configuration-acceptance (partial-pointers)",
+      "configuration-acceptance (ingress)",
+      "configuration-acceptance (role-health)"
+    ],
+    "failed_jobs": [
+      {
+        "job_id": 149442219917,
+        "name": "rehearse",
+        "failed_step": "Isolated host updater acceptance (ephemeral runner)",
+        "step_started_at_utc": "2026-12-10T19:23:59Z",
+        "step_completed_at_utc": "2026-12-10T19:27:43Z"
+      }
+    ],
+    "publish_job": {
+      "job_id": 149457184162,
+      "conclusion": "skipped"
+    }
+  },
+  "failure": {
+    "file_at_tested_sha": "scripts/ci/update-lab-negative.py",
+    "line_at_tested_sha": 180,
+    "scenario": "A valid root-admin session in the isolated disposable database was aged to 15 minutes, beyond the former 10-minute freshness gate, then requested an update ticket.",
+    "expected_http_status": 403,
+    "observed_http_status": 200,
+    "assertion": "ticket unexpected HTTP 200",
+    "interpretation": "The rehearsal fixture asserted the removed freshness policy. HTTP 200 is consistent with the intended behavior for a still-valid root-admin session; this was not an application auth failure.",
+    "other_auth_boundary": "The preceding real non-root read/check and ticket requests passed their required 404 refusals."
+  },
+  "preserved_log": {
+    "local_path": "E:/chat-reader-temp/deploy-reader-20261211/job-149442219917-logs.bin",
+    "bytes": 69418,
+    "sha256": "60ca25a90942ecb4a8a384c32c3e7267d7c2eb796814721ffd3a875e0fc99346"
+  },
+  "workflow_artifact": {
+    "id": 16444634786,
+    "name": "update-timing-48618402749-1.zip",
+    "sha256": "a375163acfc0c972894eefd3cd39366b7d7f0c9e379694ede8bd0a35d3e59be5"
+  },
+  "subsequent_local_validation": {
+    "recorded_at": "2026-12-11T03:53:22+08:00",
+    "base_commit_sha": "ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7",
+    "tested_file_working_tree_patch_sha256": "a94eabd7dc5f4e651a15a687a204f2d30afacece4af242f67888a6fa023fd3f8",
+    "python_ast": "passed",
+    "ruff": "passed",
+    "update_related_unittest_suite": {
+      "final_command": "python -B E:/chat-reader-temp/deploy-reader-20261211/fix-validation/run-update-unittests-subclass.py",
+      "final_exit_code": 0,
+      "final_tests_passed": 39,
+      "skipped": 0,
+      "final_log_sha256": "9957d2dccedc7e96b804304166ac4ddf5125fffafe5e3574f5b49dcca1b34974",
+      "environment_adapter": "Task-local Popen subclass mapped only the gzip executable to the installed C:/Program Files/Git/usr/bin/gzip.exe; PATH and project tests were unchanged.",
+      "retained_attempts": [
+        {
+          "exit_code": 1,
+          "log_sha256": "a999e3d70cfdd6903279f1e7faf73982d88049e9ad0059ae585d6d2fb1760587",
+          "result": "38 passed, one error because gzip was unavailable on the original Windows PATH."
+        },
+        {
+          "exit_code": 1,
+          "log_sha256": "0ee43c6c1a0547d6a0d27bc6584c65de4067114c06734feb86bfc52b0cbb6147",
+          "result": "An intermediate temporary wrapper replaced Popen with a function and broke asyncio subclass imports; preserved and not counted as a pass."
+        }
+      ]
+    },
+    "exact_commit_ci": "pending"
+  },
+  "release_and_production": {
+    "signed_release_created": false,
+    "production_mutation_started": false,
+    "note": "The failed tag remains; do not rerun, retag, overwrite or deploy from this attempt. A corrected test must be committed, pass exact-source CI and use a new release version."
+  },
+  "correction_pending_at_record_time": {
+    "change": "Require the aged but still-valid root session to receive HTTP 200 with ready=true from the ticket API; retain the real non-root 404 refusal.",
+    "new_commit_sha": null,
+    "exact_ci": "pending",
+    "new_release_tag": null
+  }
+}

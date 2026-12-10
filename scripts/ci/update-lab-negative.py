@@ -168,7 +168,9 @@ def main():
         "non-root read/check",
     )
     check(request(reader, "/api/admin/updates/ticket", {"id": "a" * 32})[0] == 404, "non-root mutation")
-    # Age only this lab's sessions (never print token digests).
+    # Age only this throwaway lab's sessions past the former 10-minute freshness
+    # gate. A still-valid root session must remain able to obtain its update
+    # ticket without logging in again; do not weaken the non-root 404 above.
     run(
         "docker",
         "exec",
@@ -177,9 +179,13 @@ def main():
         "-ec",
         'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "update auth_sessions set created_at=now()-interval \'15 minutes\'"',
     )
-    post("ticket", {"id": "b" * 32}, 403)
+    stale_session_ticket = post("ticket", {"id": "b" * 32})
+    check(
+        stale_session_ticket == {"ready": True},
+        "valid root session older than 10 minutes could not request update ticket",
+    )
     login(root, root_creds)
-    print("PASS: real non-root and expired root confirmation", flush=True)
+    print("PASS: real non-root refusal and valid aged root session without re-login", flush=True)
 
     raw = P / "feed/update-v1.json"
     sig = P / "feed/update-v1.json.sig"

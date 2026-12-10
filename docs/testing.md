@@ -26,6 +26,32 @@ focus failure did not recur, but its original failure remains recorded. This is
 CI qualification only—not a signed release, deployment, or production update.
 [Run receipts and exact shard counts](evidence/domain-plugin-2026-12-09/ci-admin-update-2026-12-11.json).
 
+The first `v0.1.42` signed-release attempt used exact source SHA
+`ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7`. Its tag qualification passed all
+19 jobs; the release workflow `48618402749/1` completed as **failure** because
+the isolated negative-auth rehearsal still expected HTTP 403 after aging a
+valid root session by 15 minutes. The exact API returned HTTP 200, which is the
+intended behavior after removing the former 10-minute freshness gate. The
+program acceptance and all seven configuration cases passed; `publish` was
+skipped. The immutable `v0.1.42` tag was not retried or replaced, and this
+attempt created no signed release and made no production change.
+
+The retained fixture now requires that the aged, still-valid root session
+obtain the update ticket (`200` and `{"ready":true}`) while preserving the
+ordinary-user `404` refusal. This is an explicit test of the approved behavior,
+not a relaxed authorization check. The correction is not covered by the older
+green run; its new exact commit and fresh release gates remain required. See
+[the release failure receipt](evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json).
+
+On the Windows worktree, Python AST and Ruff passed and the updater-related
+`test_update*.py` suite passed **39/39** after a task-local test harness mapped
+only the `gzip` subprocess to the already-installed absolute binary. The
+unmodified invocation's missing-`gzip` failure (38 passed, one environment
+error) and an intermediate incompatible harness attempt are retained; no
+assertions were changed and no tests were skipped. This is local unit evidence,
+not Linux rehearsal or exact-commit CI; see the task-local validation record
+under `E:/chat-reader-temp/deploy-reader-20261211/fix-validation/`.
+
 ## Reader native input and late restore
 
 `reader-fast-find.ts` holds the real saved-position GET across a warm client-side
