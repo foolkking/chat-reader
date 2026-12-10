@@ -1,5 +1,7 @@
 # 多域名登录与按实例分发插件
 
+**2026-12-11 在线更新流程 CI 收尾：** 提交 `a98f3dbd` 与 coverage登记提交 `e5ed8301` 已推送；精确CI `48595952278/1` 在 `e5ed8301bd5093d53183a7fe8e218306c90ee57a` 全部7个job通过（API7882通过、原3项skip，更新认证18项通过）。首轮失败保留，未发布或部署。见[两轮CI、源哈希修复和失败保留](ci-admin-update-2026-12-11.json)。生产仍为v0.1.36，网关审计、Candidate清理及生产切换条件仍未解决。
+
 **2026-12-10 续接：** [v0.1.41 精确签名发布、E 盘实际恢复及服务器重复副本移除](offhost-rollback-2026-12-10.md)。
 生产仍为 v0.1.36；网关审计原始[403/1010失败](offhost-rollback-2026-12-10.md#gateway-blocker)保留。
 用户确认域名对为`chat.king.2bd.net`和`foolkkk.cv`；13:22查明[生产机两个递归DNS交替返回旧答案并传至应用容器](offhost-rollback-2026-12-10.md#dns-resolution-blocker)。

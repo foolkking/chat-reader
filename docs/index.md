@@ -1,7 +1,8 @@
 # 文档导航
 
-- [2026-12-10 本地双域接入 Candidate 迁移工具：同一源码复跑Go updater tests/vet/Linux构建、API46项、Web lint/typecheck、39项更新器门禁及5项合成浏览器流程通过；精确CI与签名发布待完成，生产未部署](system/ONLINE_UPDATES.md#registered-ingress)
-- [2026-12-10 本地修复在线更新认证：取消10分钟重新登录限制，保留根管理员/同源/签名门禁；同一源码46项API专项、Web lint/typecheck和5项合成Chrome流程复跑通过；完整API旧失败未分类，未发布/未部署](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)
+- [2026-12-11 在线更新认证与候选恢复：精确 CI 全7个job通过，API7882通过/原3项skip；首轮失败保留；未签名发布/未部署](evidence/domain-plugin-2026-12-09/ci-admin-update-2026-12-11.json)
+- [2026-12-10 本地双域接入 Candidate 迁移工具：Go updater tests/vet/Linux构建、API专项、Web lint/typecheck、更新器门禁及合成浏览器流程通过；精确CI结果见上，签名发布和生产未部署](system/ONLINE_UPDATES.md#registered-ingress)
+- [2026-12-10 本地修复在线更新认证：取消10分钟重新登录限制，保留根管理员/同源/签名门禁；专项API、Web lint/typecheck和合成Chrome流程通过，精确全量CI见上；未发布/未部署](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)
 
 - [2026-12-10：网页更新近期认证拒绝、恢复入口缺失](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-recovery-2026-12-10) · [16:31确认新版候选缓存与双域接续冲突，生产未切换](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-candidate-recheck-2026-12-10)
 

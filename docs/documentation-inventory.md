@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-11（北京时间）：在线更新认证/候选恢复提交的精确CI完成：coverage extension按原 shard 登记18项更新回归，四个API与三个Web shard全部通过；首轮 source-pin 拒绝及未归因Reader焦点失败保留。API合计7882通过、原有3项跳过。同步[当前状态](../PROJECT_STATE.md)、[测试记录](testing.md#admin-update-exact-ci-2026-12-11)及[两轮CI回执](evidence/domain-plugin-2026-12-09/ci-admin-update-2026-12-11.json)。未签名发布、未部署、未改DNS或回滚集。
+
 2026-12-10 23:36（北京时间）：在基线 `9182f32` 的同一未提交工作树复跑更新修复门禁：Go updater tests/vet/Linux构建、API 46项、Web lint/typecheck、更新器Python 39项和合成浏览器5场景通过；精确CI与生产仍未完成，旧全量API失败未分类。更新同一脱敏回执，未触碰DNS、生产或回滚集。见[认证与流程复验](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)及[候选迁移回执](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#candidate-migration-local-2026-12-10)。
 
 2026-12-10 23:36（北京时间）：在同一基线工作树复跑更新流程门禁：Go updater tests/vet/Linux静态构建、API46项、Web lint/typecheck、更新器Python39项及合成浏览器5场景通过；精确CI、签名发布和生产更新未完成，旧全量API失败标记未分类。既有首次测试、gzip环境失败及恢复结果均保留；生产、DNS和E盘唯一回滚集未触碰。见[认证流程复验](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)与[Candidate迁移回执](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#candidate-migration-local-2026-12-10)。

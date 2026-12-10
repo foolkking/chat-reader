@@ -1,5 +1,31 @@
 # Testing
 
+## Admin update exact CI — 2026-12-11
+
+The root-admin update and signed-candidate recovery change is at code commit
+`a98f3dbd2caabeb23f81d66d9177b4e5956fa213`. Its first qualification run
+`48585953780/1` is retained as **failed**: all API shards and Web shard 1 were
+stopped by the source-bound schedule because `tests/test_admin_updates.py` had
+changed without a matching coverage-extension digest/count; Web shard 3 also
+reported one Reader source-focus timeout. The API suite did not execute in that
+attempt. The Reader failure was not modified by this patch, its cause was not
+established, and it was not erased by the later run.
+
+The reviewed coverage extension now binds the updated test source and its 18
+collected cases to the **same shard 3**. The frozen 7010-case base and its 7007
+expected passes remain unchanged; the active schedule is 7885 collected / 7882
+expected passes with the same three original skips. No quality assertion,
+threshold, shard assignment or skip policy was relaxed. The Python API evidence
+suite (7 tests) and Node coverage-extension suite (3 tests) pass locally.
+
+Exact rerun `48595952278/1` verified source SHA
+`e5ed8301bd5093d53183a7fe8e218306c90ee57a` and finished successfully: all four
+API and all three Web jobs passed. API totals were 7882 passed, 3 original
+skips and 0 failures; all 18 admin update cases passed. The earlier Reader
+focus failure did not recur, but its original failure remains recorded. This is
+CI qualification only—not a signed release, deployment, or production update.
+[Run receipts and exact shard counts](evidence/domain-plugin-2026-12-09/ci-admin-update-2026-12-11.json).
+
 ## Reader native input and late restore
 
 `reader-fast-find.ts` holds the real saved-position GET across a warm client-side

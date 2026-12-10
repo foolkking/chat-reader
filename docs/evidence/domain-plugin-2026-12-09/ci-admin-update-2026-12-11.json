@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-11T01:25:16+08:00",
+  "purpose": "Preserve exact CI failure, source-bound coverage repair, and successful rerun for the root-admin online update change.",
+  "initial_run": {
+    "run_id": "48585953780",
+    "attempt": 1,
+    "source_sha": "a98f3dbd2caabeb23f81d66d9177b4e5956fa213",
+    "ref": "codex/reader-domain-download-1209",
+    "event": "workflow_dispatch",
+    "workflow": "Reader batch and Markdown candidate",
+    "started_at": "2026-12-10T15:54:20Z",
+    "completed_at": "2026-12-10T16:12:41Z",
+    "conclusion": "failure",
+    "jobs": {
+      "api (1) / suite": "failure",
+      "api (2) / suite": "failure",
+      "api (3) / suite": "failure",
+      "api (4) / suite": "failure",
+      "web (1) / gates": "failure",
+      "web (2) / gates": "success",
+      "web (3) / gates": "failure"
+    },
+    "primary_failures": [
+      {
+        "jobs": [
+          "api (1) / suite",
+          "api (2) / suite",
+          "api (3) / suite",
+          "api (4) / suite",
+          "web (1) / gates"
+        ],
+        "step_or_hook": "source-bound API coverage validation",
+        "message": "Original API test changed: tests/test_admin_updates.py",
+        "interpretation": "The full API shards stopped before collecting or executing their planned tests because the additive coverage extension still pinned the prior source digest and count. Downstream missing-evidence messages were consequences of the early stop."
+      },
+      {
+        "job": "web (3) / gates",
+        "step": "Focused online browser and security checks",
+        "test": "apps/web/e2e/reader-restoration.spec.ts — annotation workspace keeps one surface and Escape restores the source anchor",
+        "assertion": "Expected restored source block to be focused; received inactive after the 60-second assertion timeout.",
+        "interpretation": "This Reader test and its source files were not modified by the update patch. Root cause was not established; the same job passed in the complete rerun. The first failure remains preserved, not reclassified."
+      }
+    ]
+  },
+  "coverage_repair": {
+    "test_file": "apps/api/tests/test_admin_updates.py",
+    "source_lf_sha256_before": "d3fe97e563fda817de2ea8079a786f27b955ddfcd4058f5c5f7ea7bfccd96f57",
+    "source_lf_sha256_after": "6b069a707178f9a343203c8795f5acba23da81a706562f80bb9be153bb6d9b93",
+    "collected_cases_before": 9,
+    "collected_cases_after": 18,
+    "shard_before": 3,
+    "shard_after": 3,
+    "base_schedule_collected_cases": 7010,
+    "base_schedule_expected_passes": 7007,
+    "active_schedule_collected_cases_before": 7876,
+    "active_schedule_expected_passes_before": 7873,
+    "active_schedule_collected_cases_after": 7885,
+    "active_schedule_expected_passes_after": 7882,
+    "original_allowed_skips": 3,
+    "skip_policy_changed": false,
+    "shard_assignment_changed": false,
+    "quality_gate_assertions_or_thresholds_weakened": false,
+    "coverage_extension_sha256_after": "e024637ed31b630694862014ecf68c6884ee98920365d27a5918d2eadfb41ccd",
+    "local_validation": {
+      "python_command": "python -m unittest discover -s scripts/ci -p 'test_api_shard_evidence.py' -v",
+      "python_result": "7 passed",
+      "node_command": "node --test scripts/ci/quality-coverage-extension.test.mjs",
+      "node_result": "3 passed"
+    }
+  },
+  "rerun": {
+    "run_id": "48595952278",
+    "attempt": 1,
+    "source_sha": "e5ed8301bd5093d53183a7fe8e218306c90ee57a",
+    "ref": "codex/reader-domain-download-1209",
+    "event": "workflow_dispatch",
+    "workflow": "Reader batch and Markdown candidate",
+    "started_at": "2026-12-10T16:41:48Z",
+    "completed_at": "2026-12-10T17:25:16Z",
+    "conclusion": "success",
+    "jobs": {
+      "api (1) / suite": "success",
+      "api (2) / suite": "success",
+      "api (3) / suite": "success",
+      "api (4) / suite": "success",
+      "web (1) / gates": "success",
+      "web (2) / gates": "success",
+      "web (3) / gates": "success"
+    },
+    "api_shard_results": {
+      "api (1) / suite": { "passed": 1270, "skipped": 0 },
+      "api (2) / suite": { "passed": 4300, "skipped": 2 },
+      "api (3) / suite": { "passed": 1280, "skipped": 0 },
+      "api (4) / suite": { "passed": 1032, "skipped": 1 }
+    },
+    "api_totals": { "passed": 7882, "skipped": 3, "failed": 0 },
+    "admin_update_cases": { "passed": 18, "failed": 0, "shard": 3 },
+    "reader_restoration_test_from_initial_run": "not repeated as a failure; all three Web jobs succeeded",
+    "deployment_or_production_changes": false
+  }
+}
