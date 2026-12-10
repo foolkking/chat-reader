@@ -52,6 +52,13 @@ assertions were changed and no tests were skipped. This is local unit evidence,
 not Linux rehearsal or exact-commit CI; see the task-local validation record
 under `E:/chat-reader-temp/deploy-reader-20261211/fix-validation/`.
 
+The correction was committed as `e8762ace69c57678e5649b348e31be497140a5f4`.
+Exact branch run [`48634873132/1`](https://github.com/foolkking/chat-reader/actions/runs/48634873132)
+completed on that SHA with **19/19 jobs successful and 0 failures**. This is
+branch CI, not a signed release or production deployment. `v0.1.42` remains a
+failed, unpublished tag; a new tag's exact qualification, signed publication,
+and production admission are still required.
+
 ## Reader native input and late restore
 
 `reader-fast-find.ts` holds the real saved-position GET across a warm client-side

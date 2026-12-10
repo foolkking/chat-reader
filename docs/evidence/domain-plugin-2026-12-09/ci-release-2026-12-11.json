@@ -100,6 +100,24 @@
     },
     "exact_commit_ci": "pending"
   },
+  "corrected_commit_and_branch_ci": {
+    "commit_sha": "e8762ace69c57678e5649b348e31be497140a5f4",
+    "parent_sha": "ab6d4e6c0719a0cf7ead3ee6ac6bd6df857795d7",
+    "committed_at": "2026-12-11T03:58:27+08:00",
+    "branch": "codex/reader-domain-download-1209",
+    "run_id": 48634873132,
+    "attempt": 1,
+    "event": "workflow_dispatch",
+    "started_at_utc": "2026-12-10T20:00:42Z",
+    "completed_at_utc": "2026-12-10T20:44:52Z",
+    "head_sha_verified": "e8762ace69c57678e5649b348e31be497140a5f4",
+    "conclusion": "success",
+    "jobs_total": 19,
+    "jobs_success": 19,
+    "jobs_failed": 0,
+    "release_tag_qualification": "not run for this branch event",
+    "signed_release_or_production_deployment": "not performed"
+  },
   "release_and_production": {
     "signed_release_created": false,
     "production_mutation_started": false,
@@ -107,8 +125,9 @@
   },
   "correction_pending_at_record_time": {
     "change": "Require the aged but still-valid root session to receive HTTP 200 with ready=true from the ticket API; retain the real non-root 404 refusal.",
-    "new_commit_sha": null,
-    "exact_ci": "pending",
-    "new_release_tag": null
+    "recorded_at": "2026-12-11T03:44:59+08:00",
+    "commit_sha_at_record_time": null,
+    "exact_ci_at_record_time": "pending",
+    "new_release_tag_at_record_time": null
   }
 }
