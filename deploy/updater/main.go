@@ -207,7 +207,7 @@ func serve(sock string, gid, uid int, h http.Handler) error {
 }
 func run() error {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || len(os.Args) != 2 {
-		return errors.New("usage: updater enroll | control | progress")
+		return errors.New("usage: updater enroll | control | progress | <configuration-command>")
 	}
 	if os.Args[1] == "progress" {
 		return serve("/run/chat-reader-update-status/status.sock", -1, -1, progress(publicRoot))

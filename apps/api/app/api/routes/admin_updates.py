@@ -5,7 +5,6 @@ import http.client
 import json
 import re
 import socket
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -66,22 +65,10 @@ def _call(op, body=None):
         conn.close()
 
 
-def _guard(request, db, write=False, recent=False):
+def _guard(request, db, write=False):
     actor = require_root_admin(request, db)
     if write and match_request_web_origin(get_settings(), request) is None:
         raise HTTPException(403, detail="ORIGIN_DENIED")
-    if recent:
-        auth = getattr(request.state, "session_authentication", None)
-        created = auth.session.created_at if auth else None
-        if (
-            not created
-            or not 0
-            <= (
-                datetime.now(timezone.utc) - created.replace(tzinfo=created.tzinfo or timezone.utc)
-            ).total_seconds()
-            <= 600
-        ):
-            raise HTTPException(403, detail="FRESH_LOGIN_REQUIRED")
     return actor
 
 
@@ -100,7 +87,7 @@ def check_update(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/ticket")
 def monitor_ticket(body: Ticket, request: Request, response: Response, db: Session = Depends(get_db)):
-    _guard(request, db, write=True, recent=True)
+    _guard(request, db, write=True)
     token = _call("ticket", body.model_dump()).get("ticket", "")
     if not isinstance(token, str) or not re.fullmatch("[a-f0-9]{64}", token):
         raise HTTPException(503, detail="UPDATER_UNAVAILABLE")
@@ -124,7 +111,7 @@ def start_update(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    actor = _guard(request, db, write=True, recent=True)
+    actor = _guard(request, db, write=True)
     # Commit an intent, not a false success, before the independent host may stop the API.
     record_admin_audit(
         db,

@@ -1,5 +1,12 @@
 # 文档导航
 
+- [2026-12-10 本地双域接入 Candidate 迁移工具：同一源码复跑Go updater tests/vet/Linux构建、API46项、Web lint/typecheck、39项更新器门禁及5项合成浏览器流程通过；精确CI与签名发布待完成，生产未部署](system/ONLINE_UPDATES.md#registered-ingress)
+- [2026-12-10 本地修复在线更新认证：取消10分钟重新登录限制，保留根管理员/同源/签名门禁；同一源码46项API专项、Web lint/typecheck和5项合成Chrome流程复跑通过；完整API旧失败未分类，未发布/未部署](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)
+
+- [2026-12-10：网页更新近期认证拒绝、恢复入口缺失](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-recovery-2026-12-10) · [16:31确认新版候选缓存与双域接续冲突，生产未切换](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-candidate-recheck-2026-12-10)
+
+- [2026-12-10：v0.1.41 已发布未部署；正常网关审计仍拒绝、协调器已恢复](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#gateway-recheck-2026-12-10) · [域名与解析历史证据](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#dns-resolution-blocker) · [父区委派更正](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#dns-correction) · [当前恢复位置和依赖](deployment.md#king-one-rollback)
+
 - [多域名登录与按实例下载插件](system/EXTENSION_DISTRIBUTION.md) · [已登记宿主的双域迁移与恢复](system/ONLINE_UPDATES.md#registered-ingress) · [为什么 v0.1.40 没有签名发布](evidence/domain-plugin-2026-12-09/README.md#v040-gates)
 
 - [2026-12-09 批注整体复审：统一窗口、草稿/焦点、附件行动；候选验证与截图](evidence/annotation-reading-2026-12-09/README.md)

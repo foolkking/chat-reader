@@ -5,19 +5,23 @@
 
 适用范围很窄：一个原主域、一个已上线且经运维批准的 TLS 别名、两个 TLS server 使用一致的业务路由和维护围栏、恰有两个待纳入登记的 include。宿主为未启用只读程序 profile 的 Linux/amd64，采用原 Compose 的共享 API 环境 anchor。仅支持完整签名的非混装现役/目标，schema 和两项 ABI 相同。**不是通用重新登记工具。** 新安装直接按[分发合同](EXTENSION_DISTRIBUTION.md)配置，不需要迁移旧指纹。
 
+**当前阻塞与候选限制（2026-12-10）：** 生产仍是旧 updater；`archive-approved-candidate` 只存在于本地候选，不能在生产运行。Go 1.26.3 的本地 updater tests/vet、Linux/amd64 交叉构建与39项更新器 Python 测试通过；但没有该精确源码的远端 CI、签名发布或部署。此前真实 `gateway-audit` 已在 `host.py:897` 的组合健康门禁拒绝（两域各需 `/api/health` 200、`/__updates/status` 404）；旧回执没有分别记录子探针结果，因此具体失败端点仍未知。归档只绕过有新版Candidate时的前置状态拒绝，不改变/绕过该健康检查。不得手工改生产 state 或从此文档复制批准文件来操作。
+
 操作前保留独立信任根、已验证的镜像/数据回滚集及历史登记材料。只使用通过本次完整资格、配置演练及签名的同版 kit；安装时不覆盖业务 vhost、证书、环境或已定制的 Compose。协调器必须停用，进度服务和原业务保持在线；CLI 取 coordinator→adapter 两把锁。拿不到锁、有未处理任务/备份错误，或证据无法重现时，停止。不要删锁、删 state、手填指纹或切回单域绕行。
 
 | 步骤 | 运维动作与成功条件 |
 |---|---|
-| A 之前：仅处理与现役完全相同的检查缓存 | 普通“检查更新”有时会缓存现役版，即便网页没有显示新版。不要用再检查、清空 state 或重新登记来绕过拒绝。无 Candidate 时跳过；若有真正不同的候选、Prepared、正在运行或待恢复的作业，停止。仅当运维已确认并批准**这一份原始 state**，提供现役签名材料和下述限期批准，停协调器后单独运行 `updater archive-current-candidate`。成功只把这一项改为 null；原始 state 字节保存在 root 私有的 `candidate-<旧摘要>.before.json`，`.done` 记录新摘要。核对两者后，保持协调器停止直至 A 完成。 |
+| A 之前：归档与现役完全相同的检查缓存 | 普通“检查更新”有时会缓存现役版，即便网页没有显示新版。不要用再检查、清空 state 或重新登记来绕过拒绝。无 Candidate 时跳过；若有真正不同的候选、Prepared、正在运行或待恢复的作业，不得用本命令。仅当运维已确认并批准**这一份原始 state**，提供现役签名材料和下述旧版限期批准，停协调器后单独运行 `updater archive-current-candidate`。成功只把这一项改为 null；原始 state 字节保存在 root 私有的 `candidate-<旧摘要>.before.json`，`.done` 记录新摘要。核对两者后，保持协调器停止直至 A 完成。 |
+| A 之前：迁移真实的签名候选（仅限当前双域接入阻塞） | 只在确认为真实新版 Candidate 阻塞首次网关接纳时使用；不得作为通用丢弃/清理命令。准备本机 root 私有签名材料和绑定原始 state、现役与目标清单、sidecar、Asset ID 的新批准文件，先由运维审核这些精确身份。停协调器后运行 `updater archive-approved-candidate`。命令离线执行，不调用宿主 adapter、不访问发布源；仅把 Candidate 置为 null，保留其他 state 字节；root 私有保存原 state、确定性 intent 和完成摘要。核对后仍保持协调器停止，直至 A 完成。任一哈希、签名、状态、锁、维护标记或回执不一致都拒绝，不改写成“期望状态”。 |
 | A. 只读审计 | 在原 updater 的 root 私有配置目录中放置以下固定文件（普通文件，无链接，0600）。`configuration-current.json` 及 `.json.sig` 必须是**现役**发行版的原始签名字节；`gateway-before-host.json` 为原 host.json，`gateway-before.conf` 为能重现已登记指纹的原 vhost。审核当前站点和实际 include 内容后才签准本机材料，不能用“刚测到的 hash”解释未知漂移。执行 `updater audit-configuration`；只输出两侧摘要及批准别名。已有 Candidate/Prepared 不会被静默清除。 |
 | A. 接纳网关 | `updater accept-configuration` 先保存原状态及证明，再记录事务意图，随后只更新 host.json 的保护名单/入口绑定和登记指纹。不会改 Nginx、重载站点、切镜像或开通别名登录。两文件间中断时保持协调器关闭，复核材料后重跑同一命令；第三种状态不采纳。 |
-| B. 准备 | 补齐原始 `configuration-target.json` 及 `.json.sig`、下述限期批准。管理员先在原协调器在线时用现有 `POST /api/admin/updates/ticket` 为指定 prepare ID 领取票据（近期认证、同源会话；不记录 Cookie），然后停止协调器。运行 `updater prepare-configuration`：再次核对来源、原始签名清单、镜像身份、配置和实际 Env，照常验证/预装制品，强制 full；现役继续运行。 |
+| B. 准备 | 补齐原始 `configuration-target.json` 及 `.json.sig`、下述限期批准。有效根管理员会话在同源请求中用现有 `POST /api/admin/updates/ticket` 为指定 prepare ID 领取票据（不记录 Cookie；无需在操作前 10 分钟内重新登录），然后停止协调器。运行 `updater prepare-configuration`：再次核对来源、原始签名清单、镜像身份、配置和实际 Env，照常验证/预装制品，强制 full；现役继续运行。 |
 | B. 确认切换 | 如上重新启用协调器，为**不同的 apply ID** 领取票据并停止协调器；运行 `updater apply-configuration`。沿用 retained-images 空间门槛，双域真实拒写后才排空/停写。备份 PostgreSQL 和四卷并独立读回，将私有配置恢复材料封存在该备份旁，只给 api/migrate/import-worker 增加同一别名，不改 .env，不运行 migration。只有新角色、实际 Env、schema、卷、写入计数和指针均符合时才提交新版本及指纹。公开两域各验网页/API 构建、匿名管理拒绝和票据隔离；无凭证的登录探针不是用户登录。最后再启动协调器并独立验收。 |
 
 **批准格式**（字段名精确；摘要均为原始文件的 64 位小写 SHA-256，不能对 JSON 重排再算）：
 
 - 可选的 `candidate-archive-approval.json`（同目录、root:root、0600）：`version:1, state_sha256, current_manifest_sha256, expires`；期限为未来 24 小时内的 Unix 秒。仅限尚未接纳双域的非混装实例；清单、完整候选（包括 sidecar）、原状态和双锁全部匹配才归档。原件或完成回执损坏时保留现场；中断后仅在仍是原先精确前态或后态时重试。若此前已完成、候选又被检查更新写回，则拒绝重放。不要复制私有 state 到公开日志或提交仓库。
+- 真实新版 Candidate 使用**独立**文件，绝不扩宽上述同版命令：同目录 root:root、0600 的 `candidate-migration-target.json` / `.sig` 为该候选的原始发行清单及 Ed25519 签名；如该发行版有配对证明，还必须同时提供 `candidate-migration-transition-v1.json` / `.sig`，无 sidecar 时两文件都不得存在。现役仍由 `configuration-current.json` / `.json.sig` 验证。新批准文件 `candidate-migration-approval.json` 字段必须精确为 `version:1, state_sha256, current_manifest_sha256, candidate_manifest_sha256, candidate_transition_sha256, candidate_asset_id, expires`；摘要按对应原始字节算 SHA-256，缺少 sidecar 时其摘要固定为 `SHA256(empty bytes)`，Asset ID 必须与所批准的原 state 中数字完全相同。`expires` 是未来 24 小时以内的 Unix 秒。程序独立验签并逐字段对照完整 Candidate；同时要求新版、更高版本、来源兼容、同 schema/ABI、无混装、无 Prepared/活动/恢复作业、无网关记录及无 maintenance。其封存证据为 `candidate-migration-<state_sha256>.before.json`、`.intent.json`、`.done`；`.done` 是 intent 的 SHA-256。中断仅允许在同一原始字节前态或确定性后态续跑；已完成后若 Candidate 被重新检查写回，拒绝重放。证据缺失/损坏、字段变化或锁未取得时停止保留现场；不得手动清 Candidate、改审批哈希或删回执。不要把原 state/审批内容复制到公开日志或提交仓库。
 - `gateway-approval.json`：`version:1, primary, alias, site, enrolled_site_sha256, site_sha256, host_sha256, includes`。前后 site 摘要分别对应封存旧文件与审核过的现文件；`includes` 为两个各含 `path,sha256` 的对象。不接收浏览器提供的域名、路径或摘要。
 - `alias-authorization.json`：`version:1, alias, current_manifest_sha256, target_manifest_sha256, prepare_id, apply_id, expires`。两个 ID 各为新生成的 32 位小写十六进制，expires 为未来 24 小时内的 Unix 秒；原 prepared 的 30 分钟时限仍适用。授权签名程序不等于授权配置更改，反之亦然。
 
@@ -40,7 +44,7 @@
 
 先点 **下载并验证**，期间旧服务继续提供读写。准备成功后 30 分钟内可选择 **重启并升级**。未确认、包损坏、盘满、来源改变、发现定制挂载或不支持的 Provider 均不会触发准备阶段停服。过期需重新准备。下载时间是流式传输、落盘和 SHA-256 的时间；“含验证总计”还包含运行态准入、签名复核、解包检查和镜像预装。不是倒计时或服务时限。
 
-确认重启不再访问发布源、不再 `docker load`、不编译。**确认框会区分「仅换程序」和「完整维护」。** 前者列出需要替换的角色和已恢复验证的数据备份时间；后者说明不能走快路径的原因，并显示本机上一次完整操作耗时（如有）。旧实例/旧发布仍走完整维护。最近登录超过 10 分钟需要重新登录根管理员。状态不明先看独立进度页，不重复提交。
+确认重启不再访问发布源、不再 `docker load`、不编译。**确认框会区分「仅换程序」和「完整维护」。** 前者列出需要替换的角色和已恢复验证的数据备份时间；后者说明不能走快路径的原因，并显示本机上一次完整操作耗时（如有）。旧实例/旧发布仍走完整维护。操作要求有效根管理员会话和同源请求，但不再要求会话创建时间在 10 分钟内；用户无需为了更新重新登录。根管理员权限、同源校验、显式确认、更新器票据、签名和生产安全门禁均保留。若仍收到 `FRESH_LOGIN_REQUIRED`，表示线上 API 尚未包含此修复；该请求会在对应更新操作送达宿主更新器前被拒绝，先部署含修复的版本，不要反复提交。状态不明先看独立进度页，不重复提交。
 
 | 确认框 | 确认后发生什么 | 失败或回滚 |
 |---|---|---|

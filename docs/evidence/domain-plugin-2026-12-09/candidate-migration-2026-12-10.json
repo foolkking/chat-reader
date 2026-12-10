@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-10T22:53:15+08:00",
+  "timezone": "Asia/Shanghai",
+  "task": "Local implementation and verification of root-only signed-candidate migration archive",
+  "repository": {
+    "path": "E:/chat-reader-temp/domain-plugin-release-1209/reader",
+    "branch": "codex/reader-domain-download-1209",
+    "base_commit": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+    "clean_commit_created": false,
+    "patch_snapshot_sha256": "7a5c964229182c832b633881bcd934e03bf3b3e0bc428529e22b5346004391b6",
+    "prior_worktree_edits_preserved": true
+  },
+  "implementation": {
+    "command": "archive-approved-candidate",
+    "scope": "Offline root-only archive of one exact signed newer Candidate before gateway registration; Candidate field only is changed to null.",
+    "legacy_command": "archive-current-candidate remains limited to a Candidate exactly equal to Current.",
+    "approvals": [
+      "raw state SHA-256",
+      "verified signed Current manifest raw SHA-256",
+      "verified signed Candidate manifest raw SHA-256",
+      "optional signed transition raw SHA-256 or SHA256(empty)",
+      "candidate asset ID",
+      "expiry <=24h"
+    ],
+    "safety": [
+      "coordinator and adapter locks held by existing CLI path",
+      "CAS against exact original or exact projected state",
+      "root-private before/intent/done evidence",
+      "reject Prepared/active/recovery jobs/gateway state/maintenance/mixed layout",
+      "no network, feed, host adapter, or HTTP invocation",
+      "completed archive cannot replay over a repopulated Candidate"
+    ],
+    "changed_files": [
+      {
+        "path": "deploy/updater/candidate_archive.go",
+        "sha256": "93190698df1b4aa1dfecda4f85235864b411a005150e15c989609864365ce343"
+      },
+      {
+        "path": "deploy/updater/candidate_archive_test.go",
+        "sha256": "ecce039e4691fb08c6c94b9e928240cba1cf7f38b18dc152542a43de1a35d366"
+      },
+      {
+        "path": "deploy/updater/configuration.go",
+        "sha256": "cdf7013258d0bb338e1089d65ec312b05d1c15ad5913d674b42b87d4c889be42"
+      },
+      {
+        "path": "deploy/updater/main.go",
+        "sha256": "a57e0be4f2ec5f91859ec0aa31f2e46ffb7e65591d18e108fba5371b957e1a49"
+      }
+    ]
+  },
+  "verification": {
+    "go": {
+      "version": "go1.26.3 windows/amd64",
+      "sdk": "E:/JetBrains.GoLand.PJ/sdk/go1.26.3",
+      "gofmt": {
+        "command": "gofmt -w <four changed Go files>; gofmt -d <same files>",
+        "result": "formatted; final diff empty"
+      },
+      "test": {
+        "command": "cd deploy/updater; GOTOOLCHAIN=local go test -count=1 ./...",
+        "start": "2026-12-10T22:48:00.2526031+08:00",
+        "end": "2026-12-10T22:48:06.1278518+08:00",
+        "exit": 0,
+        "result": "ok chat-reader/updater; 3.761s"
+      },
+      "vet": {
+        "command": "cd deploy/updater; GOTOOLCHAIN=local go vet ./...",
+        "start": "2026-12-10T22:49:02.7780124+08:00",
+        "end": "2026-12-10T22:49:06.4125528+08:00",
+        "exit": 0
+      },
+      "linux_test_cross_compile": {
+        "command": "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o <task-temp>/updater-linux-amd64.test ./...",
+        "start": "2026-12-10T22:49:06.4134713+08:00",
+        "end": "2026-12-10T22:49:06.8373702+08:00",
+        "exit": 0,
+        "bytes": 14831701,
+        "sha256": "ed3916c5f4abe36954b4d929d5fb9ff56ae8e2dab7c7b602cfc0601118d131a1",
+        "executed_on_linux": false
+      },
+      "linux_build": {
+        "command": "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o <task-temp>/updater-linux-amd64 .",
+        "start": "2026-12-10T22:49:06.8382324+08:00",
+        "end": "2026-12-10T22:49:07.0948331+08:00",
+        "exit": 0,
+        "bytes": 13231415,
+        "sha256": "429fed6d095931547665455e44d1b1dfb1dd5864a41874387bc29b1eda3008b6"
+      },
+      "initial_test_failure": {
+        "start": "2026-12-10T22:26:25.2260795+08:00",
+        "end": "2026-12-10T22:26:48.917888+08:00",
+        "exit": 1,
+        "classification": "New negative-test fixture/expectation errors (omitempty removed empty layout maps; same-version fixture was actually a later release). Fixtures corrected; failure not deleted.",
+        "preserved_log": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/candidate-archive-17/go-test-initial-failure.txt"
+      }
+    },
+    "updater_python_ci": {
+      "initial": {
+        "command": "python -B -m unittest discover -s scripts/ci -p 'test_update*.py'",
+        "start": "2026-12-10T22:31:19.0989632+08:00",
+        "end": "2026-12-10T22:31:21.6458931+08:00",
+        "exit": 1,
+        "result": "39 tests, one error: Git GNU gzip was not on subprocess PATH"
+      },
+      "rerun": {
+        "command": "python -B <task-temp>/run_update_ci_tests.py",
+        "start": "2026-12-10T22:34:50.350719+08:00",
+        "end": "2026-12-10T22:34:52.7264165+08:00",
+        "exit": 0,
+        "result": "39 tests OK; process-started Python added existing Git GNU tools for subprocesses; expected corrupt-archive negative test printed gzip/tar diagnostics",
+        "log": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/candidate-archive-17/python-update-ci-tests-with-gzip.txt"
+      }
+    },
+    "repository_diff_check": {
+      "command": "git diff --check",
+      "start": "2026-12-10T22:53:14.6846893+08:00",
+      "end": "2026-12-10T22:53:14.9588965+08:00",
+      "exit": 0,
+      "note": "Git emitted existing LF/CRLF working-copy notices only."
+    },
+    "wsl_linux_execution": "Not run: configured custom WSL distro could not mount its registered VHD path (ERROR_PATH_NOT_FOUND); cross-compilation is not represented as Linux runtime test.",
+    "resumed_local_rerun": {
+      "recorded_at": "2026-12-10T23:36:15.9447742+08:00",
+      "base_commit": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+      "combined_source_patch_sha256": "cdd2f94607e6b817822310813bda5bb426df7a7a2901c11994d271f6703b6a25",
+      "go": {
+        "version": "go version go1.26.3 windows/amd64",
+        "test": "go test -count=1 ./...",
+        "test_exit": 0,
+        "vet": "go vet ./...",
+        "vet_exit": 0,
+        "linux_amd64_cgo0_build_exit": 0,
+        "build_sha256": "429fed6d095931547665455e44d1b1dfb1dd5864a41874387bc29b1eda3008b6",
+        "started": "2026-12-10T23:07:48.0145368+08:00",
+        "ended": "2026-12-10T23:07:52.6049379+08:00",
+        "not_executed_on_linux": true
+      },
+      "updater_python": {
+        "result": "39 tests OK",
+        "exit": 0,
+        "started": "2026-12-10T23:14:45.3893862+08:00",
+        "ended": "2026-12-10T23:14:48.0005636+08:00",
+        "note": "Expected gzip/tar diagnostics emitted by corrupt-archive negative test",
+        "log": "E:\\chat-reader-temp\\admin-update-flow-20261210-2301\\updater-python-ci\\tests.log"
+      },
+      "api_related_checks": "46 passed",
+      "web_lint_exit": 0,
+      "web_typecheck_exit": 0,
+      "synthetic_browser": "5 scenarios passed",
+      "linux_test_executed": false,
+      "exact_remote_ci_executed": false
+    }
+  },
+  "unresolved": {
+    "exact_commit_ci": "Not queried or run; source is uncommitted and patch digest is local only.",
+    "release": "No commit, push, tag, signing, or release.",
+    "production": "No remote mutation. Latest previously documented read-only updater probe was 2026-12-10 19:28:31 +08:00, v0.1.36; not refreshed in this turn.",
+    "gateway": "Earlier audit refused at host.py:897 composite probe (/api/health must be 200 and /__updates/status must be 404 on both configured origins). Its receipt lacks per-probe outcome; exact failing condition remains unknown. This new command does not change that gate.",
+    "api_full_suite": "Earlier run collected 7,880 tests and was interrupted near 2%; one older quiet-run failure remains unclassified."
+  },
+  "untouched": [
+    "production state and services",
+    "DNS/hosts/domain delegation",
+    "E: sole validated rollback set and paired images",
+    "user imports/data",
+    "other pre-existing worktree changes"
+  ],
+  "evidence_temp": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/candidate-archive-17",
+  "latest_reverified_at": "2026-12-10T23:36:15.9447742+08:00",
+  "latest_verification_temp": "E:/chat-reader-temp/admin-update-flow-20261210-2301"
+}

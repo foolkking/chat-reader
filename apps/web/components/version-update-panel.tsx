@@ -52,12 +52,15 @@ export function VersionUpdatePanel() {
     const target = operation === "rollback" ? state.previous_id : state.target_id;
     if (!target) return;
     const id = crypto.randomUUID().replaceAll("-", "");
-    await follow(id); // Cookie receipt must reach the browser before the host may fence the application.
     let result: State;
-    try { result = await request<State>("/" + operation, { id, expected: state.revision, target, ...(operation==="apply" && state.preparation ? {preparation:state.preparation} : {}) }); }
+    try {
+      await follow(id); // Cookie receipt must reach the browser before the host may fence the application.
+      result = await request<State>("/" + operation, { id, expected: state.revision, target, ...(operation==="apply" && state.preparation ? {preparation:state.preparation} : {}) });
+    }
     catch (e) {
       if (e instanceof Error && (e.message === "UPDATE_STATE_CHANGED" || e.message === "FRESH_LOGIN_REQUIRED")) {
-        setMonitor(false); setAction(null); setState(await request<State>(""));
+        setMonitor(false); setAction(null);
+        try { setState(await request<State>("")); } catch { /* Preserve the original operation failure. */ }
       }
       throw e;
     }
@@ -84,7 +87,7 @@ export function VersionUpdatePanel() {
     {state?.prepared && !ongoing && <p role="status" className="text-sm">{copy("已就绪，可选择重启。","Ready. Restart when convenient.")} {copy("传输","Transfer")} {((state.download_ms ?? 0)/1000).toFixed(1)}s · {copy("含验证总计","Total with verification")} {((state.ready_ms ?? 0)/1000).toFixed(1)}s</p>}
     {state?.blocked && <p role="status" className="text-sm">{copy("此版本与当前数据库或扩展不兼容，不能升级。","This release is incompatible with the current database or extensions.")}</p>}
     {recovery && <p role="alert" className="text-sm">{copy("需人工恢复。保留现场和备份，不要降库或删除数据卷。","Manual recovery required. Preserve the instance and backups; do not downgrade or delete volumes.")}</p>}
-    {error && <p role="alert" className="text-sm text-[var(--danger)]">{error === "FRESH_LOGIN_REQUIRED" ? copy("请重新登录根管理员账户，再确认此操作。","Sign in again as the root administrator before confirming.") : error === "UPDATER_UNAVAILABLE" ? copy("宿主机更新器未接入或暂不可用。现有部署不受影响。","The host updater is not connected or is unavailable. Your existing deployment is unaffected.") : monitor ? copy("操作结果未确认。先查看进度，不要再次提交。","Outcome unconfirmed. Check progress before submitting again.") : copy("无法确认更新状态，请重新检查。","Could not verify the update state. Check again.")}</p>}
+    {error && <p role="alert" className="text-sm text-[var(--danger)]">{error === "FRESH_LOGIN_REQUIRED" ? copy("服务器仍运行旧版更新 API，本次请求在更新操作启动前被拒绝。请先部署此修复版本；不需要重新登录。","The server is still running an older update API and rejected this request before starting the update. Deploy this fix; do not sign in again.") : error === "UPDATER_UNAVAILABLE" ? copy("宿主机更新器未接入或暂不可用。现有部署不受影响。","The host updater is not connected or is unavailable. Your existing deployment is unaffected.") : monitor ? copy("操作结果未确认。先查看进度，不要再次提交。","Outcome unconfirmed. Check progress before submitting again.") : copy("无法确认更新状态，请重新检查。","Could not verify the update state. Check again.")}</p>}
     {monitor && <a href={progress} className="min-h-11 py-2 text-sm text-accent underline">{copy("查看独立更新进度","View independent update progress")}</a>}
     {action ? <div className="grid gap-2 rounded-md border border-ui p-3">
       <p className="text-sm">{action === "apply" ? copy("重启并切换到","Restart into") : copy("确认回滚到","Roll back to")} <strong>{action === "apply" ? state?.target : state?.previous}</strong>？</p>

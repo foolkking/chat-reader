@@ -40,12 +40,45 @@ def test_update_api_requires_root_identity(auth_client: TestClient) -> None:
     auth_client.cookies.set(SESSION_PRESENCE_COOKIE_NAME, "1")
     assert auth_client.get("/api/admin/updates").status_code == 404
     assert auth_client.post("/api/admin/updates/check", json={}).status_code == 404
+    assert auth_client.post("/api/admin/updates/ticket", json={"id": "a" * 32}).status_code == 404
+    assert auth_client.post(
+        "/api/admin/updates/prepare",
+        json={"id": "b" * 32, "expected": "c" * 40, "target": "d" * 64},
+    ).status_code == 404
+    assert auth_client.post(
+        "/api/admin/updates/apply",
+        json={"id": "e" * 32, "expected": "f" * 40, "target": "a" * 64, "preparation": "b" * 32},
+    ).status_code == 404
+    assert auth_client.post(
+        "/api/admin/updates/rollback",
+        json={"id": "c" * 32, "expected": "d" * 40, "target": "e" * 64},
+    ).status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/check", {}),
+        ("/ticket", {"id": "a" * 32}),
+        ("/prepare", {"id": "b" * 32, "expected": "c" * 40, "target": "d" * 64}),
+        (
+            "/apply",
+            {
+                "id": "e" * 32,
+                "expected": "f" * 40,
+                "target": "a" * 64,
+                "preparation": "b" * 32,
+            },
+        ),
+        ("/rollback", {"id": "c" * 32, "expected": "d" * 40, "target": "e" * 64}),
+    ],
+)
 @pytest.mark.parametrize("origin", ["", "https://attacker.example"])
-def test_update_check_rejects_missing_or_foreign_origin(
+def test_update_writes_reject_missing_or_foreign_origin(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    body: dict[str, str],
     origin: str,
 ) -> None:
     _root(auth_client)
@@ -58,8 +91,8 @@ def test_update_check_rejects_missing_or_foreign_origin(
 
     monkeypatch.setattr("app.api.routes.admin_updates._call", unexpected_call)
     response = auth_client.post(
-        "/api/admin/updates/check",
-        json={},
+        "/api/admin/updates" + path,
+        json=body,
         headers={"Origin": origin},
     )
     assert response.status_code == 403
@@ -109,9 +142,11 @@ def test_update_intent_rejects_extra_fields_before_host_call(
     assert calls == []
 
 
-def test_update_intent_requires_recent_root_login(
+@pytest.mark.parametrize("operation", ["prepare", "apply", "rollback"])
+def test_existing_root_session_can_update_without_recent_login_and_is_audited(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    operation: str,
 ) -> None:
     _root(auth_client)
     raw_token = auth_client.cookies.get(SESSION_COOKIE_NAME)
@@ -125,42 +160,29 @@ def test_update_intent_requires_recent_root_login(
         session.created_at = datetime.now(timezone.utc) - timedelta(minutes=11)
         db.commit()
 
-    calls: list[object] = []
-    monkeypatch.setattr(
-        "app.api.routes.admin_updates._call",
-        lambda *args, **kwargs: calls.append(args) or {"accepted": True},
-    )
-    response = auth_client.post(
-        "/api/admin/updates/prepare",
-        json={"id": "d" * 32, "expected": "e" * 40, "target": "f" * 64},
-    )
-    assert response.status_code == 403
-    assert response.json()["detail"] == "FRESH_LOGIN_REQUIRED"
-    assert calls == []
-
-
-def test_update_intent_is_audited_before_the_fixed_host_operation(
-    auth_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _root(auth_client)
     intent = {"id": "1" * 32, "expected": "2" * 40, "target": "3" * 64}
     calls: list[tuple[str, object]] = []
 
     def fake_call(action, body=None):
         calls.append((action, body))
-        return {"accepted": True}
+        return {"ticket": "a" * 64} if action == "ticket" else {"accepted": True}
 
     monkeypatch.setattr("app.api.routes.admin_updates._call", fake_call)
-    response = auth_client.post("/api/admin/updates/prepare", json=intent)
+    ticket = auth_client.post(
+        "/api/admin/updates/ticket",
+        json={"id": intent["id"]},
+    )
+    response = auth_client.post(f"/api/admin/updates/{operation}", json=intent)
 
+    assert ticket.status_code == 200
+    assert ticket.json() == {"ready": True}
     assert response.status_code == 202
     assert response.json() == {"accepted": True}
-    assert calls == [("prepare", intent)]
+    assert calls == [("ticket", {"id": intent["id"]}), (operation, intent)]
     with auth_middleware.SessionLocal() as db:
         audit = (
             db.query(AdminAuditLog)
-            .filter_by(action="release_prepare_requested", resource_type="release")
+            .filter_by(action=f"release_{operation}_requested", resource_type="release")
             .one()
         )
         assert audit.resource_id == intent["id"]

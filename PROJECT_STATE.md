@@ -1,5 +1,33 @@
 # Project State
 
+**2026-12-10 本地 updater 候选：新增仅供真实签名新版 Candidate 的 root-only 迁移归档命令；本地回归已通过，未发布或部署。** 独立 `archive-approved-candidate` 绑定原始 state 摘要、现役/候选签名清单、可选签名 transition sidecar、候选 Asset ID 和短期 root 批准；只精确替换 Candidate 字段，并在双锁下保存 before/intent/done。旧 `archive-current-candidate` 仍只接受与现役完全相同的检查缓存。Go 1.26.3 `gofmt`、`go test ./...`、`go vet ./...`、Linux/amd64 updater 构建通过；更新器发布 Python 门禁39项通过。首次新增测试有失败，修正错误的测试夹具/预期后重跑通过，失败记录保留。验收合同和差异边界见[在线更新流程](docs/system/ONLINE_UPDATES.md#registered-ingress)与[本地候选回执](docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#candidate-migration-local-2026-12-10)。生产仍为 `v0.1.36`；新 updater 未签名发布/部署，生产state、域名解析及 E 盘唯一回滚集均未触碰。此前生产 `gateway-audit` 的组合健康探针拒绝仍独立未解决。
+
+**2026-12-10 23:36（北京时间）同一源码本地复验：** 基线 `9182f32ce036ce16a4d4849101d6638e7b0b448d` 未变；更新 API 三模块46项、Web lint/typecheck、更新器Python39项、Go updater tests/vet及Linux/amd64静态构建、合成浏览器5场景均通过，`git diff --check` exit 0。七个代码文件补丁 SHA-256 `cdd2f94607e6b817822310813bda5bb426df7a7a2901c11994d271f6703b6a25`。旧全量API失败标记仍未分类；完整API、精确远端CI、Linux实际测试、签名发布和生产更新均未完成。原始日志和脱敏复验证据见[认证复验回执](docs/evidence/domain-plugin-2026-12-09/update-auth-no-reauth-2026-12-10.json)。
+
+**2026-12-10 21:10（北京时间）：移除在线更新的10分钟重新认证门槛；仅本地候选，尚未发布或部署。** 发布工作树基线仍是已签名的 `v0.1.41 / 9182f32ce036ce16a4d4849101d6638e7b0b448d`；API 现在只要求有效根管理员与同源请求，不再检查 `session.created_at` 是否在600秒内。保留审计、短期更新票据、用户确认、签名、updater状态守卫和回滚保护。更新面板把取票与操作放在同一恢复处理内；若旧服务器仍返回 `FRESH_LOGIN_REQUIRED`，明确告知此请求未启动更新、要部署修复版本且不用重复登录。
+
+验证：最终 `test_admin_updates.py` **18 passed**（20:42:39–20:43:23 +08:00）；三组更新 API、apply 确认及同源/别名测试合计 **46 passed**（20:41:02–20:42:01 +08:00）。11分钟前创建的根管理员会话成功取票并调用 prepare/apply/rollback；普通用户和无效来源仍被拒。Web `typecheck` 与 `lint` 均exit 0；限定忽略基线测试夹具的 Ruff F811 后，其余检查exit 0。实装版本更新 React 面板的合成 Chrome/Playwright 回归5项通过：375px 上完整 prepare、显式确认、apply 和进度跳转；375/1440px 上ticket与prepare拒绝路径均停止后续动作并给出正确旧API提示，无控制台错误/横向溢出。该测试mock API，不是生产E2E。**当时**未发现 Go 工具，updater Go 测试未运行；没有真实下载/镜像预装/生产切换验收。整套API未完成：pnpm转发参数的首条命令未收集测试；第一次同源测试的4项仅因错误期待路由层错误文案而失败，修正后专项全过；此前完整套件在约1%处观察到一个无详细报告的失败标记，随后中断，仍未分类。21:04:27–21:10:50 +08:00以 `-x -vv` 对7,880项再跑一次，完成整个 `test_admin_updates.py` 且未观察到失败，进到约2%后为限制本机运行时而主动中断；这不是全量通过，也没有解释此前失败。**22:49北京时间补充：** 从GoLand的本机SDK配置找到此前漏查的 Go 1.26.3；updater `go test -count=1 ./...`、`go vet ./...`、Linux/amd64交叉编译与39项更新器Python门禁通过，首轮测试/工具缺失失败均保留。Linux运行时、精确远端CI和生产发布仍未验收。详见[修复与候选证据](docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#candidate-migration-local-2026-12-10)。
+
+19:28:31北京时间只读updater状态exit 0：生产仍为 `v0.1.36 / 375b6e5528679a30778321e3b3d8fad28690f653`，协调器与进度服务active、无维护/Prepared、网关未接纳/未pending；state摘要与16:31字段核对相同。该检查没有读应用HTTP健康、没有查询DNS，也没有写生产。20:35北京时间只读内置浏览器实见的“运行状态→版本更新”仍显示网页/API revision `375b6e552867`、API `0.12.0`、当前 `v0.1.36`、可用 `v0.1.41`，并显示旧文案“请重新登录根管理员账户，再确认此操作”；可见“检查更新/查看最近更新进度”按钮。只观察未点击，未发起更新请求；此观察不单独确认该错误具体出现在取票还是prepare阶段。新代码仍是未提交本地改动，不含在已签名v0.1.41中；尚无此源码对应CI或新签名Release。现役API因此仍保留旧认证门槛，不能宣称生产已修好；不通过伪造登录、直接改容器或绕过updater签名来启动。双域配置迁移的Candidate/网关审计条件仍是独立未解决项。E盘唯一已验证回滚集未动。
+
+**2026-12-10 16:31（北京时间）补充：state差异已定位到新版检查缓存。** 只读对照已封存原态及其完成回执，除Candidate外全部顶层字段相同；当前Candidate为精确 `v0.1.41 / 9182f32ce036ce16a4d4849101d6638e7b0b448d`，不是现役缓存。读取期间state摘要稳定为 `909e56942f70b78df7b8a87ddc28263e9d3f9538f3019b3e0af1b90c06220a6f`。尚未确定写入者/请求；不再把差异笼统描述为未知漂移。配置网关接纳要求无Candidate，现有归档命令又只接受与现役完全相同的缓存，因此不能套用旧归档或普通网页prepare推进双域迁移。生产及原作业未变，认证恢复与迁移接续仍待修复；详见[16:31补充证据](docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-candidate-recheck-2026-12-10)。
+
+**2026-12-10 15:55（北京时间）：生产仍为 v0.1.36；网页更新被近期认证门禁拒绝，未开始本次准备。** 对照现役精确源码，`/ticket` 和 `/prepare` 均要求根管理员会话创建时间距今不超过600秒；截图无法区分哪一请求拒绝，但两处均在宿主操作之前检查。15:55:51北京时间（07:55:51 UTC）只读状态 exit 0：协调器/进度均 active、无维护、无 Prepared，末次作业仍为旧部署，双域仍未接纳。state SHA 已从15:02的 `73168e…11f1c1` 变为15:19及15:55的 `909e56…220a6f`，原因尚未核对；不得直接改写旧操作脚本守卫或重放归档。v0.1.41与现役更新面板字节相同，认证恢复交互尚未修复。本轮未执行准备/切换、未查询或修改DNS、未动唯一回滚集。详见[诊断与续接边界](docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-recovery-2026-12-10)。
+
+**2026-12-10 13:41（北京时间）：v0.1.41 仍未部署；正常网关审计再次拒绝。** 按原签名更新器流程运行 `audit-configuration`，exit 1，安全拒绝位置 `host.py:897`；未查询或改动 DNS，也未绕过检查。暂停步骤 exit 0 后，恢复协调器 exit 0；05:41:16 UTC（13:41:16北京时间）独立只读状态确认协调器/进度均 active、无维护、state SHA-256 仍为 `73168e0572fd620c139c0199ef48a401e82281d0faee688283fc7c696e11f1c1`，生产仍为 `v0.1.36 / 375b6e5528679a30778321e3b3d8fad28690f653`。双域未接纳、未授权、未准备、未切换；E盘唯一已验证回滚集保留。详见[本次审计、恢复和状态回执](docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#gateway-recheck-2026-12-10)及[脱敏 JSON](docs/evidence/domain-plugin-2026-12-09/gateway-continuation-2026-12-10.json)。
+
+**2026-12-10 13:22（北京时间）：发布与离机恢复保全检查点；v0.1.41 已签名发布，生产仍是 v0.1.36 / 0071。**
+精确提交 `9182f32ce036ce16a4d4849101d6638e7b0b448d` 的分支、标签资格各19/19，发布11/11；不是本次实时查询。
+唯一 v0.1.35 恢复集已重新加密保全至 E 盘长期目录，实际恢复97表、160外键、8,451文件后，
+才移除服务器重复副本，释放5.48 GiB；配套镜像仍保留。签名包空间预估余量约4.87 GiB，
+用户已确认域名对为`chat.king.2bd.net`和`foolkkk.cv`。父区/权威及外部递归`1.1.1.1`、`8.8.8.8`均确认别名指向源站；
+服务器NetworkManager DNS `100.100.2.136/.138`对别名仍返回互相矛盾的旧NS/A，HTTPS在源站200与旧Cloudflare地址403/1010间切换；API/Web/worker容器同样转发到这两个上游。
+这不是已证实的Cloudflare控制台防护问题。签名工具安装、精确缓存归档完成；截至13:13协调器/进度在线、无维护，**双域未接纳、未准备、未切换**。
+13:22检查点当时提出先处理生产机递归DNS；本次按用户要求未做额外DNS查询，也未固定hosts或更改解析器。13：41正常正式审计仍拒绝，最新状态以本条首段和续接回执为准。只改更新器进程会绕过应用容器同一解析路径，不能作为门禁绕行。
+[DNS差异、原审计失败与续接守卫](docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#dns-resolution-blocker)
+[发布、异机恢复和独立保全回执](docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md)
+· [恢复位置与依赖](docs/deployment.md#king-one-rollback)。此前失败与历史检查点仍保留。
+
 **2026-12-09（北京时间）：生产仍是 Reader v0.1.36 / 0071。** 标签 `v0.1.40` 的 19 项资格全部通过，但发布演练有两项独立问题，签名发布被跳过；没有升级、归档现役检查缓存或清理备份。见[失败、隔离复现与候选修正](docs/evidence/domain-plugin-2026-12-09/README.md#v040-gates)和[双域运维边界](docs/system/ONLINE_UPDATES.md#registered-ingress)。[桌面扩展 0.3.24](docs/evidence/domain-plugin-2026-12-09/README.md#desktop-delivery) 已原位更新，70 个文件及实例 ZIP 已读回，0.3.23 回滚保留；浏览器重载及账号操作未代验。
 
 **2026-12-09 自部署分发候选，尚未部署：** 保留主地址并显式登记登录别名；插件从本站制作本站安装包，GitHub 不参与授权或业务请求。见[设计、配置与验收边界](docs/system/EXTENSION_DISTRIBUTION.md)及[本地回归、真实公开插件发布与失败保留](docs/evidence/domain-plugin-2026-12-09/README.md)。解压版仍需手动重新加载。 已补上[已登记双域的 root 迁移与失败恢复](docs/system/ONLINE_UPDATES.md#registered-ingress)；精确新提交的 CI、签名工具包演练和生产准入须另验，原生产不因候选代码改变。

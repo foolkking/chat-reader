@@ -156,7 +156,7 @@ func (a aliasApproval) valid(now int64) bool {
 }
 
 func configCommand(op string) bool {
-	return contains([]string{"archive-current-candidate", "audit-configuration", "accept-configuration", "prepare-configuration", "apply-configuration", "discard-configuration", "recover-configuration"}, op)
+	return contains([]string{"archive-current-candidate", "archive-approved-candidate", "audit-configuration", "accept-configuration", "prepare-configuration", "apply-configuration", "discard-configuration", "recover-configuration"}, op)
 }
 func (e *engine) checkForPlan() (candidate, error) {
 	if e.configuration == nil {
@@ -233,6 +233,9 @@ func (e *engine) configurationCommand(op string) error {
 	}
 	if op == "archive-current-candidate" {
 		return e.archiveCurrentCandidate(current)
+	}
+	if op == "archive-approved-candidate" {
+		return e.archiveApprovedCandidate(current)
 	}
 	if op == "audit-configuration" || op == "accept-configuration" {
 		return e.registerGateway(op, h)

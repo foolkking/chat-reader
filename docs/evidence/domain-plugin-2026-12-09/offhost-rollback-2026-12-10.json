@@ -1,0 +1,445 @@
+{
+  "schema_version": 1,
+  "compiled_utc": "2026-12-10T03:52:57.649993+00:00",
+  "evidence_cutoff_utc": "2026-12-10T03:46:54.901001+00:00",
+  "production_revision": {
+    "revision": "375b6e5528679a30778321e3b3d8fad28690f653",
+    "schema": "20261208_0071",
+    "version": "v0.1.36"
+  },
+  "source_sha": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+  "release_tag": "v0.1.41",
+  "new_release_deployed": false,
+  "current_actions_live_query": false,
+  "publication": {
+    "at": "2026-12-09T18:10:34.306370+00:00",
+    "source": "foolkking/chat-reader",
+    "revision": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+    "tag": "v0.1.41",
+    "qualification": "48356154742",
+    "publish_run": "48356095702",
+    "release_id": 475615338,
+    "published_at": "2026-12-09T18:07:51Z",
+    "release_sha256": "1a08618f8e2d337f0fcbd8b42c54eac451e6a227de9164832d2bfece23b1202b",
+    "assets": {
+      "chat-reader-images.tar.gz": {
+        "id": 856595797,
+        "sha256": "sha256:527dfd993b87a736bcf277d8aafe782ff7ae0d74d4dcddd4d7ce8877d8ba2814",
+        "size": 179103768
+      },
+      "chat-reader-updater-linux-amd64.tar.gz": {
+        "id": 856595798,
+        "sha256": "sha256:3ae97bf07884926a9b1ddd53e727a66af6ce6589007006716bcccda53f403d4c",
+        "size": 7161085
+      },
+      "program-evidence.json": {
+        "id": 856595860,
+        "sha256": "sha256:5f0937d567fff5f7ef83976fa5aae1b9dceb4374798650e76bb4145e28d6e47c",
+        "size": 322
+      },
+      "update-v1.json": {
+        "id": 856595796,
+        "sha256": "sha256:1a08618f8e2d337f0fcbd8b42c54eac451e6a227de9164832d2bfece23b1202b",
+        "size": 3333
+      },
+      "update-v1.json.sig": {
+        "id": 856595799,
+        "sha256": "sha256:367d8060e0c297bddccb7c76b95100740ada94ad52cf3f33444e40759925ff54",
+        "size": 88
+      },
+      "updater-kit.sha256": {
+        "id": 856595795,
+        "sha256": "sha256:edc6c91e7cfabc1464c24d25aff87b147c1ef6b9d307b5de854cb11c68351b5b",
+        "size": 105
+      },
+      "updater-kit.sha256.sig": {
+        "id": 856595852,
+        "sha256": "sha256:cc2776c2b9c9dcd5152d932ac210dd964d8eed36d44ebef6d283fa7cbb7f0b7c",
+        "size": 88
+      }
+    },
+    "kit_files": {
+      "deploy/backup_stream.py": "fe33ea4b67220243df59e90d3eadedd2339d52a2bf5fcfdf6a5400bcd2783925",
+      "deploy/updater/chat-reader-update-status.service": "dc7e7f107807b4cdd1c20eed6cadae83d5a8dc281c6ec145b1b67bdfe75f5b8b",
+      "deploy/updater/chat-reader-updater.service": "090a09d53223ee29cec5e35795e87609958267d47eb6ca80023f3d422a8721d8",
+      "deploy/updater/gateway_config.py": "67625509cafc96fabea71dd7100ec9e6ef55aa8ecb703624e11441e85ef73ad6",
+      "deploy/updater/program-evidence.json": "5f0937d567fff5f7ef83976fa5aae1b9dceb4374798650e76bb4145e28d6e47c",
+      "deploy/updater/install.sh": "fe739a100758d7b0191bdbf3349e3fce8e9760781d9ae4480b41b02d6250c68a",
+      "deploy/updater/host.py": "b963422dacf38c8883845ff25f2052a9a8c6ad87b5cbd6187f6d2d970fd88b27",
+      "deploy/updater/program-profile.yml": "a1052ef673a555d3adae020a20bc5f580baae0bd900e9914c716ddcce2413f3b",
+      "deploy/updater/updater-linux-amd64": "7442c2a09f563995cbcbd218624cd65a13ed1fb85545817b11c581c61de24bbf",
+      "deploy/updater/prove_recovery.py": "a4a1663a6d4037b87c3629723e85cde6aa97d681ddeccc0c82ddddee6f8b87bf",
+      "deploy/updater/api-socket.yml": "9b1a30142230428871026e88a2f59194bdadb567d25b32066079e4650b37e8e8",
+      "deploy/updater/nginx.conf": "904a77f214af6894fe5e0a5c87af3b9ba1611cfa5531cb3379af521b7e7d3391",
+      "deploy/updater/chat-reader-program-scratch.service": "4a904a69d8f09ca34bfb71dfa9ccc5e7f4ffa909b1e876a7dbcf33851e410f61",
+      "deploy/updater/program_scratch.py": "5cf53c61be211c6146ff5f7de1bda26bb9ec0d5ec490a9e21313a7bf57097dd3",
+      "deploy/verify_backup.sh": "ce01b4bf3a25c53df735300b36d5a9c8f76bfc5ec4174e093bbcbe5b35c24523",
+      "deploy/backup_volume_reader.sh": "cecdf0a2c6749a49d1a36f4c061e54aa55dbddd0a7bb26f9fdb1614e552d1c01",
+      "deploy/preflight_release_space.sh": "34c8df1640bf579ec789ce46f5326eb3966ed68d1f7b8d63a5a165bdc46e1495",
+      "deploy/backup.sh": "ec590253bb6efc60221d46777bacd41915799a96710e42493102e0a5bde4f384"
+    },
+    "ghcr": {
+      "api": "sha256:1b0c3bbac76dff2dd3fed1d9f8263dd97670db9eb8796997e8e63fb6ac66eb7e",
+      "web": "sha256:fb4feffdfff2c25370183b3ce5b5b7c8d8255aabcad60ab022a8e44b6ba07295"
+    },
+    "public_key_sha256": "360cc2e019b6e810498993385e6fa3d38ac14295df13967fb066c8f0b9cbdce5"
+  },
+  "publish_gates": {
+    "at": "2026-12-09T18:09:29.143+00:00",
+    "run": "48356095702",
+    "attempt": 1,
+    "revision": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+    "tag": "v0.1.41",
+    "qualification": "48356154742",
+    "cases": {
+      "backup-full": {
+        "job": 148521994895,
+        "pass_marker_count": 1,
+        "log_sha256": "faef076468a656ef1f8fc7bd1f23e7af9d337ddd094fa3cda5739d7d0239e78b"
+      },
+      "complete": {
+        "job": 148521994933,
+        "pass_marker_count": 1,
+        "log_sha256": "a690f50d21f0bf0becd6893268bed103038b4da5099a1c644b8dd9a6d5fe9037"
+      },
+      "compose": {
+        "job": 148521994856,
+        "pass_marker_count": 1,
+        "log_sha256": "630d6ffd06d4c4431b2446c2cc9c2d9885669fc63045cfe0ce5e8b8dfb2a961b"
+      },
+      "ingress": {
+        "job": 148521994777,
+        "pass_marker_count": 1,
+        "log_sha256": "7bec09894aff593a6c009289e928d70979fc4b1a00cdffdf17b05f781b32ea03"
+      },
+      "partial-pointers": {
+        "job": 148521994923,
+        "pass_marker_count": 1,
+        "log_sha256": "9f80d3531fef0df893ece99260f9f31820e6854767591997487e7cffad912546"
+      },
+      "pointers": {
+        "job": 148521994980,
+        "pass_marker_count": 1,
+        "log_sha256": "d2cc65a08ed96bd41f64d91853589d19054838d719f13194bfb4b826e8e17cb2"
+      },
+      "role-health": {
+        "job": 148521995533,
+        "pass_marker_count": 1,
+        "log_sha256": "6bd7bd3636de0b04ff53c4e7cd5f0b6dc526c263d962732f812b176c07d8dbe6"
+      }
+    },
+    "job_ids": {
+      "qualify": 148489631778,
+      "program-acceptance": 148521994505,
+      "rehearse": 148521994671,
+      "configuration-acceptance (ingress)": 148521994777,
+      "configuration-acceptance (compose)": 148521994856,
+      "configuration-acceptance (backup-full)": 148521994895,
+      "configuration-acceptance (partial-pointers)": 148521994923,
+      "configuration-acceptance (complete)": 148521994933,
+      "configuration-acceptance (pointers)": 148521994980,
+      "configuration-acceptance (role-health)": 148521995533,
+      "publish": 148538628298
+    },
+    "artifacts": {
+      "program-timings-48356095702-1": {
+        "id": 16316616757,
+        "sha256": "sha256:1fc6151062dc201810056c56f0cf0ec3aeaa25f5e49abc66e1f25a55755659fe",
+        "size": 147816
+      },
+      "update-timing-48356095702-1": {
+        "id": 16315352369,
+        "sha256": "sha256:39952c5447365cf3b841e27e0264fbc64264c46bc9746883db1700262581a388",
+        "size": 533
+      },
+      "updater-kit-48356095702-1": {
+        "id": 16313879492,
+        "sha256": "sha256:7dc36d64e89fdda408f36f8c226d2ce6a5427ba7f8f250b425eea0f50c8312e6",
+        "size": 7154063
+      }
+    },
+    "kit_sha256": "3ae97bf07884926a9b1ddd53e727a66af6ce6589007006716bcccda53f403d4c"
+  },
+  "offhost_restore": {
+    "at_utc": "2026-12-10T03:40:48.219221+00:00",
+    "restore": {
+      "actual_restore": true,
+      "at": 1796874047.563977,
+      "conversation_and_message_counts_positive": true,
+      "five_components": true,
+      "invalid_foreign_keys": 0,
+      "manifest_sha256": "1feba84a3aac69411ab03f317ba09ab54a53f76c41853e116c95773319958d46",
+      "postgres_image": "sha256:de3a4eab8fdfa507ea92aac488b916b08089e515db49b055fe71dfa271ba3a28",
+      "runtime": "exact production PostgreSQL image, private Linux PID/IPC/mount/network namespaces, swap-disabled cgroup, isolated encrypted scratch",
+      "schema": "20261207_0070",
+      "tables": 97,
+      "validated_foreign_keys": 160,
+      "version": "v35",
+      "volumes": {
+        "assets": {
+          "bytes_independently_reread": 2394934720,
+          "directories": 305,
+          "files": 5944,
+          "seconds": 173.49
+        },
+        "exports": {
+          "bytes_independently_reread": 0,
+          "directories": 216,
+          "files": 0,
+          "seconds": 0.06
+        },
+        "imports": {
+          "bytes_independently_reread": 2697276824,
+          "directories": 355,
+          "files": 2443,
+          "seconds": 130.87
+        },
+        "offline": {
+          "bytes_independently_reread": 1304580876,
+          "directories": 1,
+          "files": 64,
+          "seconds": 45.24
+        }
+      }
+    },
+    "receipt": {
+      "mode": "restore",
+      "start_utc": "2026-12-10T03:32:15.775045+00:00",
+      "end_utc": "2026-12-10T03:40:48.214221+00:00",
+      "exit": 0,
+      "command": [
+        "wsl",
+        "--system",
+        "-u",
+        "root",
+        "--exec",
+        "unshare",
+        "--mount",
+        "--net",
+        "--pid",
+        "--ipc",
+        "--fork",
+        "--mount-proc",
+        "/bin/bash",
+        "/mnt/e/chat-reader-backups/king/v0.1.35-before-v0.1.36-20261208/rehearsal-v35/guest.sh",
+        "restore"
+      ],
+      "log": "E:\\chat-reader-temp\\reader-resume-single-20261210\\king-storage\\restore-v35\\restore-1796873535775045500.log",
+      "scripts": {
+        "assemble.sh": "e4655bfbee5d69035cb6bab6454e3451a02d8e770854febad766147c48316379",
+        "rehearsal-v35\\dmtask.py": "950323ba70c4804f6a4f3d8f7e1f0c5b87041d48a27c0669baf35d1d993dabb5",
+        "rehearsal-v35\\guest.sh": "ed3f185f179adf126b726cda4040e315ce9e310874f2e52665ae91005814d3a6",
+        "rehearsal-v35\\restore_guest.py": "5501c817b5581fa25a353d9858ea40fa63bc1f595173755059bb2bfb5dab0aa7"
+      },
+      "production_writes": 0
+    },
+    "data_index_sha256": "7f12fb00b857575abb52399ffa5df82fcc3db06ff5c1c528f7a6af69eab4038f",
+    "program_proof_sha256": "e3ee3a4b237830316b0fe6ea182638618926a93d9c40be97c205ed62e44edeb8",
+    "runtime_sha256": "515b35e3841caa968ae2525a24cdad4208e1c3acb7a79d16d71f589d3330327a",
+    "requires_current_windows_profile_for_dpapi": true
+  },
+  "server_duplicate_removal": {
+    "at_utc": "2026-12-10T03:44:54.017187+00:00",
+    "mode": "remove",
+    "manifest_sha256": "1feba84a3aac69411ab03f317ba09ab54a53f76c41853e116c95773319958d46",
+    "allocated_bytes": 5887602688,
+    "available_before_bytes": 9738588160,
+    "removed_members": [
+      "MANIFEST",
+      "SHA256SUMS",
+      "assets.tar.gz",
+      "exports.tar.gz",
+      "imports.tar.gz",
+      "offline.tar.gz",
+      "postgres.dump",
+      "postgres.toc"
+    ],
+    "state_unchanged": true,
+    "server_images_retained": true,
+    "sole_recovery_set_retired": false,
+    "offhost_proof": {
+      "mode": "remove",
+      "operator_authorized_duplicate_removal": true,
+      "actual_restore": true,
+      "tables": 97,
+      "validated_foreign_keys": 160,
+      "invalid_foreign_keys": 0,
+      "files_restored": 8451,
+      "manifest_sha256": "1feba84a3aac69411ab03f317ba09ab54a53f76c41853e116c95773319958d46",
+      "offhost_directory": "E:/chat-reader-backups/king/v0.1.35-before-v0.1.36-20261208",
+      "restore_receipt_sha256": "5ef62c33d4775f5746ad908d91533c4579d1fc5d4863c281025f054d5cb6ab45",
+      "program_receipt_sha256": "e3ee3a4b237830316b0fe6ea182638618926a93d9c40be97c205ed62e44edeb8",
+      "local_readback_receipt_sha256": "ecf698cad9731c48c8c7d30d894669df51b30815fd6b043687e3faa8d238aebb",
+      "local_readback_utc": "2026-12-10T03:44:00.885073+00:00"
+    },
+    "available_after_bytes": 15626190848,
+    "observed_free_increase_bytes": 5887602688
+  },
+  "independent_preservation": {
+    "at_utc": "2026-12-10T03:46:52.715063+00:00",
+    "independent_remote_locator": {
+      "at_utc": "2026-12-10T03:46:54.901001+00:00",
+      "locator_sha256": "cc9eeba741f1b2786da5d87691787351eefcc097ffeb3fa654448489e179e419",
+      "mode": "remove",
+      "old_data_directory_absent": true,
+      "manifest_sha256": "1feba84a3aac69411ab03f317ba09ab54a53f76c41853e116c95773319958d46",
+      "offhost_directory": "E:/chat-reader-backups/king/v0.1.35-before-v0.1.36-20261208",
+      "restore_receipt_sha256": "5ef62c33d4775f5746ad908d91533c4579d1fc5d4863c281025f054d5cb6ab45",
+      "member_count": 8
+    },
+    "runtime_identity_mounts_images_unchanged": true,
+    "protected_configuration_and_installed_helpers_unchanged": true,
+    "unrelated_containers_unchanged": true,
+    "unrelated_count": 5,
+    "rollback_images_retained": true,
+    "worker_heartbeat_fresh": true,
+    "current": {
+      "revision": "375b6e5528679a30778321e3b3d8fad28690f653",
+      "schema": "20261208_0071",
+      "version": "v0.1.36"
+    },
+    "https_loopback_sni_probes": {
+      "chat.king.2bd.net": {
+        "/__updates/status": {
+          "curl_exit": 0,
+          "status": 404,
+          "tls_verification_enabled": true
+        },
+        "/api/admin/updates": {
+          "curl_exit": 0,
+          "status": 401,
+          "tls_verification_enabled": true
+        },
+        "/api/health": {
+          "curl_exit": 0,
+          "matches_current_build": true,
+          "status": 200,
+          "tls_verification_enabled": true
+        },
+        "/login": {
+          "curl_exit": 0,
+          "matches_current_build": true,
+          "status": 200,
+          "tls_verification_enabled": true
+        }
+      },
+      "foolkkk.cv": {
+        "/__updates/status": {
+          "curl_exit": 0,
+          "status": 404,
+          "tls_verification_enabled": true
+        },
+        "/api/admin/updates": {
+          "curl_exit": 0,
+          "status": 401,
+          "tls_verification_enabled": true
+        },
+        "/api/health": {
+          "curl_exit": 0,
+          "matches_current_build": true,
+          "status": 200,
+          "tls_verification_enabled": true
+        },
+        "/login": {
+          "curl_exit": 0,
+          "matches_current_build": true,
+          "status": 200,
+          "tls_verification_enabled": true
+        }
+      }
+    },
+    "new_release_deployed": false,
+    "raw_before": "runtime-1796873741620252900.json",
+    "raw_after": "runtime-1796874302986866100.json"
+  },
+  "signed_budget_projection": {
+    "at": "2026-12-10T03:45:32.602037+00:00",
+    "revision": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+    "tag": "v0.1.41",
+    "qual": "48356154742",
+    "pub": "48356095702",
+    "snapshot": "snapshot-1796874329717763100.json",
+    "minimum_stage_margin_kib": 5107759,
+    "restart_load_and_growth_margin_kib": 5458476,
+    "dnf_cache_kib": 233840,
+    "signed_preflight_estimate_only": true,
+    "actual_admission_run": false,
+    "no_writes": true
+  },
+  "failed_attempts": {
+    "at_utc": "2026-12-10T03:33:56.006764+00:00",
+    "events": [
+      {
+        "command": "run-readonly.py inventory",
+        "attempts": 2,
+        "exit": 1,
+        "diagnosis": "Second attempt traceback identified newline-containing pre-existing path; du output changed to NUL record delimiting; neither attempt modified server."
+      },
+      {
+        "command": "prepare-programs.py",
+        "attempt": 1,
+        "exit": 1,
+        "diagnosis": "PostgreSQL docker save by immutable image ID has RepoTags=null; tag-display metadata now accepts null as no aliases. Signature, archive digest, config and layer verification unchanged; complete program verification rerun passed."
+      },
+      {
+        "command": "retire-duplicate.py check",
+        "attempt": 1,
+        "exit": 1,
+        "diagnosis": "Host Python 3.6 lacks datetime.fromisoformat. Failed before acquiring the adapter lock or any write. Switched to strict UTC strptime parsing; the same 600-second freshness bound remains."
+      },
+      {
+        "command": "Remove-Item for this task detached encrypted scratch",
+        "attempt": 1,
+        "exit": null,
+        "diagnosis": "Tool policy rejected the command before execution. No alternative deletion method attempted. The 5 GiB encrypted temporary scratch file remains; durable escrow is unaffected."
+      }
+    ],
+    "old_local_v35_directory": "User confirmed it was cleaned; no reliance on old local copies for removal.",
+    "updated_utc": "2026-12-10T03:43:10.539983+00:00"
+  },
+  "raw_evidence": {
+    "restore": {
+      "path": "E:\\chat-reader-backups\\king\\v0.1.35-before-v0.1.36-20261208\\restore-verified.json",
+      "sha256": "5ef62c33d4775f5746ad908d91533c4579d1fc5d4863c281025f054d5cb6ab45"
+    },
+    "removal": {
+      "path": "E:\\chat-reader-backups\\king\\v0.1.35-before-v0.1.36-20261208\\server-duplicate-removed.json",
+      "sha256": "8fd8af0607f4db1286df0df788fc01789e3ac90584cae8179d34afba7a4ef71c"
+    },
+    "preservation": {
+      "path": "E:\\chat-reader-backups\\king\\v0.1.35-before-v0.1.36-20261208\\post-move-preservation.json",
+      "sha256": "c1e09ff3ce0c96acd5270b3172299c444eb844e6f5757de0309aa27316a4e036"
+    },
+    "failures": {
+      "path": "E:\\chat-reader-temp\\reader-resume-single-20261210\\king-storage\\failed-attempts.json",
+      "sha256": "c03c3d54c9c265afd71d4f8539f7e640ee8840bb2d030360d9cf7071d0e94e31"
+    },
+    "projection": {
+      "path": "E:\\chat-reader-temp\\domain-plugin-release-1209\\candidate-archive-1209\\admission-v0.1.41\\projection-1796874332602037500.json",
+      "sha256": "6ec3a2b2d6be754d114ac770464a40d688b8b30d90100db08282cafce0a75566"
+    },
+    "publication": {
+      "path": "E:\\chat-reader-temp\\domain-plugin-release-1209\\candidate-archive-1209\\publication-v0.1.41\\accepted-1796839834306370300.json",
+      "sha256": "44181e5e8b0fba4c920c6753ed439d9bf62c8faea900591b2b5448042f6d5018"
+    },
+    "publish_gates": {
+      "path": "E:\\chat-reader-temp\\domain-plugin-release-1209\\candidate-archive-1209\\publish-48356095702\\accepted-1796839769143192600.json",
+      "sha256": "d753e49b2c4bd5782bf9499950373e9e9ddf3a1031b6d16a840d6c6cb7f7360b"
+    }
+  },
+  "operator_scripts": {
+    "run-readonly.py": "199925918bb0101037efec89752111e38d53c0a1c926ecadd5a0fc5e28011286",
+    "retire-duplicate.py": "e4b06bacb84f1a278464b81b1ac7e92e21a9092864e17951d95b8fc59e692e30",
+    "retire-duplicate.remote.py": "8f3339f6737da0404c9437453143c7cbc61537cb75a07c9fe6f6fc0cf2a07be2",
+    "prepare-escrow.py": "67e6906e7543d25352e7e65b0366c627c7fb1649842cafa267d6dee19e223259",
+    "prepare-programs.py": "b0f00e1aaf826d3532e5597a323cd8e3ad0eadc51e78f7f72b3b6efaa1363dc4"
+  },
+  "remaining_gates": [
+    "real recent root-authenticated prepare and distinct apply tickets",
+    "verified same-version host kit and narrow configuration transaction",
+    "actual stage and retained-images admission",
+    "full maintenance and new .36 consistent backup",
+    "new-version independent health",
+    "actual restore of new .36 rollback set before .35 retirement"
+  ]
+}

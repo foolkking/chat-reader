@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "kind": "local_update_auth_freshness_removal",
+  "recorded_at_beijing": "2026-12-10T19:28:31.280925+08:00",
+  "repository": {
+    "base_commit": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+    "base_tag": "v0.1.41",
+    "patch_committed": false,
+    "new_release_created": false
+  },
+  "changed_files_sha256": {
+    "apps/api/app/api/routes/admin_updates.py": "4dca1ae36a09af20f3055d4a3b5572cfd1c96d21553405ca1a4f8d2619c4d752",
+    "apps/api/tests/test_admin_updates.py": "e15044178325995531909385f73e4a01b1f6dfd312c352e34af38ac8ea3a10bb",
+    "apps/web/components/version-update-panel.tsx": "ffe06de8c4903f858fd3683bd8ee6fd2b4a4fb89692c665170cdc4c93d47fdba",
+    "docs/system/ONLINE_UPDATES.md": "985293bbcc6f500cc1c5a87d7ee8930add2e738b1bac17839f882ceec7dd114b",
+    "docs/system/AUTHENTICATION_CONTRACT.md": "a33846082c4eb9a8254270674d5868c63d06c02695df0596c817820ff1761070",
+    "PROJECT_STATE.md": "1a1922d9a938ba04fafd308de3be63cc4ff6f95d2eeb82ef954b0a7dc8ac478e",
+    "docs/deployment.md": "8ab59f8e18e233ed7accf0669472d68f077aff8ede5df5212be1d74cda53206f",
+    "docs/documentation-inventory.md": "a678c30c69340b5bd27e365da74081d6eebb7bc98b019d84b0f1f79d380a913a",
+    "docs/index.md": "5be8360c5852e23f047fa7c177d34777284a5e6332b6de47b40d6d4573f11674",
+    "docs/evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md": "1535363105fd69a05502760c6d3d9e27e2db6926f677ec1a8fb822947069afd6"
+  },
+  "behavior": {
+    "removed": "600-second session-created-at check on POST /api/admin/updates/ticket, /prepare, /apply and /rollback.",
+    "retained": [
+      "valid root administrator session and role check",
+      "same-origin checks for state-changing requests",
+      "admin audit before prepare/apply/rollback host operation",
+      "short-lived updater monitor ticket",
+      "explicit user confirmation",
+      "signature verification, state guards, backup and rollback protections"
+    ],
+    "legacy_error": "FRESH_LOGIN_REQUIRED now explains that the server is old, the update action was rejected before starting, and the user should deploy the fix rather than sign in again."
+  },
+  "verification": {
+    "focused_api": {
+      "command": "python -m pytest -q --tb=short -p no:cacheprovider --basetemp <task-temp> tests/test_admin_updates.py",
+      "started_beijing": "2026-12-10T20:42:39.5290094+08:00",
+      "finished_beijing": "2026-12-10T20:43:23.11275+08:00",
+      "exit_code": 0,
+      "result": "18 passed",
+      "raw_log": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/update-module-final-14/pytest.log"
+    },
+    "web_typecheck": {
+      "command": "corepack pnpm run typecheck",
+      "exit_code": 0,
+      "finished_beijing": "2026-12-10T18:59:53.1072285+08:00"
+    },
+    "web_lint": {
+      "command": "corepack pnpm run lint",
+      "exit_code": 0,
+      "finished_beijing": "2026-12-10T18:59:53.1072285+08:00"
+    },
+    "full_api_suite": {
+      "status": "not_completed",
+      "detail": "Full suite remains incomplete. An earlier quiet run emitted one failure marker at about 1% and was interrupted around 2% before pytest emitted the failing case details; it remains unclassified and is neither attributed to nor dismissed as unrelated to this patch. The bounded verbose rerun on 2026-12-10 21:04:27–21:10:50 +08:00 collected 7,880 items, completed the full test_admin_updates.py module without an observed failure, then was intentionally interrupted near 2%; this is not a full-suite pass and does not explain the earlier marker. The final focused update module passed 18 tests, and update/apply-confirmation/auth-origin suites passed 46 tests. An earlier pnpm argument-forwarding attempt collected zero tests (exit 4). An earlier focused attempt had four failures only because the test expected route-layer ORIGIN_DENIED while middleware correctly returned generic 403; corrected assertions preserve 403 and no-updater-call checks.",
+      "failed_attempt_logs": [
+        "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/auth-gate-tests-03/pytest.log",
+        "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/api-full-tests-01/pytest.log"
+      ],
+      "interrupted_run_logs": [
+        "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/api-full-tests-02/pytest.log",
+        "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/api-first-failure-diagnosis-01/pytest.log",
+        "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/api-suite-diagnosis-16/pytest.log"
+      ]
+    },
+    "web_build": "not_run",
+    "exact_ci_for_modified_source": "not_run",
+    "api_flow_regression": {
+      "command": "python -m pytest -q --tb=short -p no:cacheprovider --basetemp <task-temp> tests/test_admin_updates.py tests/test_program_update_confirmation.py tests/test_auth_web_origins.py",
+      "started_beijing": "2026-12-10T20:41:02.2916571+08:00",
+      "finished_beijing": "2026-12-10T20:42:01.0081161+08:00",
+      "exit_code": 0,
+      "result": "46 passed in 54.25s",
+      "raw_log": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/api-flow-final-13/pytest.log",
+      "coverage": "11-minute-old root session obtains monitor ticket and is audited for prepare/apply/rollback. Missing/foreign origins and normal users are rejected for check/ticket/prepare/apply/rollback without updater calls."
+    },
+    "ruff": {
+      "command": "ruff check --no-cache --ignore F811 apps/api/app/api/routes/admin_updates.py apps/api/tests/test_admin_updates.py",
+      "exit_code": 0,
+      "raw_log": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/api-flow-final-13/ruff.log",
+      "note": "F811 is an existing pytest fixture-import convention in the baseline test module. Baseline reproduced the warning; no fixture/import semantics were changed."
+    },
+    "updater_go_tests": {
+      "status": "not_run",
+      "reason": "Go executable is unavailable on PATH in this environment; no Go updater test result is claimed."
+    },
+    "browser_e2e": {
+      "status": "passed_synthetic_browser_only",
+      "command": "node E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/ui-flow-12/version-update-panel-browser.mjs",
+      "finished_beijing": "2026-12-10T20:27:29.7873761+08:00",
+      "exit_code": 0,
+      "browser": "Installed Chrome 158.0.8127.37; actual VersionUpdatePanel mounted with synthetic API transport.",
+      "scenarios": [
+        "375px normal path: /ticket -> /prepare; explicit confirmation; new ticket -> /apply; preparation receipt bound; progress navigation.",
+        "375px and 1440px old FRESH_LOGIN_REQUIRED at ticket: no prepare/apply; error explains old API and no re-login.",
+        "375px and 1440px old FRESH_LOGIN_REQUIRED at prepare: no apply; same recovery copy."
+      ],
+      "result": "5 scenarios passed; zero page errors; no horizontal overflow in tested widths. Synthetic transport is not production E2E.",
+      "raw_log": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/ui-flow-12/browser.log",
+      "script_sha256": "37757f8a3955d0afb3ab76c1666051e93d848d81843f5e6ac0a64a9eb0e11135",
+      "screenshots": [
+        {
+          "path": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/ui-flow-12/mounted-ui/legacy-ticket-error.png",
+          "sha256": "1053c927984f89788ac2659771cfa06f5039e3c4ae67a42a7e35e24e37bff6"
+        },
+        {
+          "path": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/ui-flow-12/mounted-ui/legacy-prepare-error.png",
+          "sha256": "1053c927984f89788ac2659771cfa06f5039e3c4ae67a42a7e35e24e37bff6"
+        }
+      ]
+    },
+    "bounded_api_rerun": {
+      "command": "python -m pytest -x -vv --tb=short -p no:cacheprovider --basetemp <task-temp> (apps/api)",
+      "collected": 7880,
+      "started_beijing": "2026-12-10T21:04:27.5175511+08:00",
+      "interrupted_beijing": "2026-12-10T21:10:50.279878+08:00",
+      "exit_code": 1,
+      "classification": "intentional Ctrl-C at about 2%; not a test failure and not a full-suite pass",
+      "observed": "The entire test_admin_updates.py module completed with no observed failure.",
+      "prior_failure": "The earlier quiet run single F marker remains unclassified.",
+      "log": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/api-suite-diagnosis-16/pytest.log"
+    }
+  },
+  "production_read_only_status": {
+    "observed_at_utc": "2026-12-10T11:28:31.280925Z",
+    "version": "v0.1.36",
+    "revision": "375b6e5528679a30778321e3b3d8fad28690f653",
+    "state_sha256": "909e56942f70b78df7b8a87ddc28263e9d3f9538f3019b3e0af1b90c06220a6f",
+    "control": "active",
+    "progress": "active",
+    "maintenance": false,
+    "prepared": false,
+    "gateway_pending": false,
+    "gateway_accepted": false,
+    "status_exit_code": 0,
+    "ssh_stderr_bytes": 0,
+    "receipt": "operator-status-1796902106787568100.json",
+    "receipt_sha256": "785687ccd98a91f99a3ec856a6fdad014857ac5860f63671e1a3755b773a5afd"
+  },
+  "deployment": {
+    "application_patch_deployed": false,
+    "production_write_performed": false,
+    "dns_queried_or_changed": false,
+    "rollback_set_touched": false,
+    "reason": "Production v0.1.36 still executes the old freshness gate. This local patch is not included in signed v0.1.41 and has no exact CI or new signed release. No signature, update-state, or identity gate was bypassed. The 42 tests mock the host boundary; they do not verify real download, image staging, or cutover."
+  },
+  "recorded_followup_beijing": "2026-12-10T21:10:50.279878+08:00",
+  "production_ui_read_only_observation": {
+    "recorded_beijing": "2026-12-10T20:35:46.1965788+08:00",
+    "source": "Read-only accessibility snapshot of the already-open Codex in-app browser tab; no controls activated.",
+    "visible_update_panel": {
+      "web_revision": "375b6e552867",
+      "api_version": "0.12.0",
+      "api_revision": "375b6e552867",
+      "current_version": "v0.1.36",
+      "available_version": "v0.1.41",
+      "legacy_message": "请重新登录根管理员账户，再确认此操作。",
+      "buttons": [
+        "检查更新",
+        "查看最近更新进度"
+      ]
+    },
+    "limitation": "Snapshot confirms the old UI remains open; it does not identify whether the earlier denial occurred at ticket or prepare, nor does it independently re-fetch server state.",
+    "no_action_taken": true
+  },
+  "web_search_used": false,
+  "dns_query_or_change_during_followup": false,
+  "resumed_local_verification": {
+    "schema_version": 1,
+    "recorded_at": "2026-12-10T23:36:15.9447742+08:00",
+    "timezone": "Asia/Shanghai",
+    "worktree": "E:/chat-reader-temp/domain-plugin-release-1209/reader",
+    "branch": "codex/reader-domain-download-1209",
+    "base_commit": "9182f32ce036ce16a4d4849101d6638e7b0b448d",
+    "source_patch_sha256": "cdd2f94607e6b817822310813bda5bb426df7a7a2901c11994d271f6703b6a25",
+    "source_files_sha256": {
+      "apps/api/app/api/routes/admin_updates.py": "4dca1ae36a09af20f3055d4a3b5572cfd1c96d21553405ca1a4f8d2619c4d752",
+      "apps/api/tests/test_admin_updates.py": "e15044178325995531909385f73e4a01b1f6dfd312c352e34af38ac8ea3a10bb",
+      "apps/web/components/version-update-panel.tsx": "ffe06de8c4903f858fd3683bd8ee6fd2b4a4fb89692c665170cdc4c93d47fdba",
+      "deploy/updater/candidate_archive.go": "93190698df1b4aa1dfecda4f85235864b411a005150e15c989609864365ce343",
+      "deploy/updater/candidate_archive_test.go": "ecce039e4691fb08c6c94b9e928240cba1cf7f38b18dc152542a43de1a35d366",
+      "deploy/updater/configuration.go": "cdf7013258d0bb338e1089d65ec312b05d1c15ad5913d674b42b87d4c889be42",
+      "deploy/updater/main.go": "a57e0be4f2ec5f91859ec0aa31f2e46ffb7e65591d18e108fba5371b957e1a49"
+    },
+    "verification": {
+      "updater_go": {
+        "version": "go version go1.26.3 windows/amd64",
+        "test": "go test -count=1 ./...",
+        "test_exit": 0,
+        "vet": "go vet ./...",
+        "vet_exit": 0,
+        "linux_amd64_cgo0_build_exit": 0,
+        "build_sha256": "429fed6d095931547665455e44d1b1dfb1dd5864a41874387bc29b1eda3008b6",
+        "started": "2026-12-10T23:07:48.0145368+08:00",
+        "ended": "2026-12-10T23:07:52.6049379+08:00",
+        "not_executed_on_linux": true
+      },
+      "api": {
+        "command": "python -m pytest -q --tb=short -p no:cacheprovider --basetemp <task-temp> tests/test_admin_updates.py tests/test_program_update_confirmation.py tests/test_auth_web_origins.py",
+        "result": "46 passed",
+        "exit": 0,
+        "started": "2026-12-10T23:08:23.9261339+08:00",
+        "ended": "2026-12-10T23:09:25.2198397+08:00",
+        "log": "E:\\chat-reader-temp\\admin-update-flow-20261210-2301\\api-updates\\pytest.log"
+      },
+      "web": {
+        "lint_exit": 0,
+        "typecheck_exit": 0,
+        "started": "2026-12-10T23:09:48.0125577+08:00",
+        "ended": "2026-12-10T23:11:22.890447+08:00",
+        "commands": [
+          "corepack pnpm run lint",
+          "corepack pnpm run typecheck"
+        ]
+      },
+      "updater_python": {
+        "result": "39 tests OK",
+        "exit": 0,
+        "started": "2026-12-10T23:14:45.3893862+08:00",
+        "ended": "2026-12-10T23:14:48.0005636+08:00",
+        "note": "Expected gzip/tar diagnostics emitted by corrupt-archive negative test",
+        "log": "E:\\chat-reader-temp\\admin-update-flow-20261210-2301\\updater-python-ci\\tests.log"
+      },
+      "synthetic_browser": {
+        "result": "5 scenarios passed",
+        "exit": 0,
+        "started": "2026-12-10T23:15:09.658876+08:00",
+        "ended": "2026-12-10T23:15:21.5803608+08:00",
+        "harness": "E:/chat-reader-temp/reader-resume-single-20261210/continue-1337/ui-flow-12/version-update-panel-browser.mjs",
+        "harness_sha256": "37757f8a3955d0afb3ab76c1666051e93d848d81843f5e6ac0a64a9eb0e11135",
+        "log": "E:\\chat-reader-temp\\admin-update-flow-20261210-2301\\web-browser\\browser.log",
+        "screenshots": [
+          {
+            "sha256": "1053c927984f89788acad2659771cfa06f5039e3c4ae67a42a7e35e24e37bff6",
+            "name": "legacy-prepare-error.png",
+            "bytes": 15170
+          },
+          {
+            "sha256": "1053c927984f89788acad2659771cfa06f5039e3c4ae67a42a7e35e24e37bff6",
+            "name": "legacy-ticket-error.png",
+            "bytes": 15170
+          }
+        ],
+        "boundary": "Real VersionUpdatePanel mounted in local Chromium; API transport was synthetic, not production"
+      },
+      "whitespace_check": {
+        "command": "git diff --check",
+        "exit": 0,
+        "checked_at": "2026-12-10T23:33:51.1669472+08:00",
+        "log": "E:\\chat-reader-temp\\admin-update-flow-20261210-2301\\final-diff-check.log"
+      }
+    },
+    "not_run": [
+      "complete API suite (prior failure marker remains unclassified and prior run interrupted near 2%)",
+      "exact-source remote CI",
+      "Linux runtime execution of updater tests",
+      "signed release",
+      "production update or HTTP E2E",
+      "DNS query or change"
+    ],
+    "mutations": {
+      "dns": false,
+      "rollback_set": false,
+      "commit": false,
+      "production": false,
+      "push": false
+    }
+  }
+}

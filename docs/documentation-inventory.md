@@ -1,5 +1,32 @@
 # Markdown 文档台账
 
+2026-12-10 23:36（北京时间）：在基线 `9182f32` 的同一未提交工作树复跑更新修复门禁：Go updater tests/vet/Linux构建、API 46项、Web lint/typecheck、更新器Python 39项和合成浏览器5场景通过；精确CI与生产仍未完成，旧全量API失败未分类。更新同一脱敏回执，未触碰DNS、生产或回滚集。见[认证与流程复验](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)及[候选迁移回执](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#candidate-migration-local-2026-12-10)。
+
+2026-12-10 23:36（北京时间）：在同一基线工作树复跑更新流程门禁：Go updater tests/vet/Linux静态构建、API46项、Web lint/typecheck、更新器Python39项及合成浏览器5场景通过；精确CI、签名发布和生产更新未完成，旧全量API失败标记未分类。既有首次测试、gzip环境失败及恢复结果均保留；生产、DNS和E盘唯一回滚集未触碰。见[认证流程复验](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)与[Candidate迁移回执](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#candidate-migration-local-2026-12-10)。
+
+2026-12-10 21:10（北京时间）：认证候选的46项相关API、Web类型检查/lint、5项合成Chrome流程维持通过；新增完整API有界复跑记录：7,880项收集后到约2%主动中断，旧quiet运行的失败标记仍未分类。生产v0.1.36未变；未发布、部署、查DNS或改回滚集。见[修复与边界证据](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-no-reauth-local-fix-2026-12-10)。
+
+2026-12-10 16:31（北京时间）：追加[Candidate差异核对](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-candidate-recheck-2026-12-10)。只读确认新版v0.1.41缓存及其余顶层字段不变，具体写入请求仍未识别；更新当前入口和同一JSON，保留15:55尚未完成字段核对的历史检查点。未修改状态或重放归档。
+
+2026-12-10 15:55（北京时间）：新增[更新认证恢复诊断](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-recovery-2026-12-10)及[脱敏回执](evidence/domain-plugin-2026-12-09/update-auth-recovery-2026-12-10.json)，同步状态、部署和导航。区分现役源码、未修复的签名候选、截图与独立生产状态；state摘要变化原因未核对，不重放归档或改写守卫。更正13:41检查点中的UTC标签为05:41 UTC，原失败保留。未修改应用、测试、生产配置或认证期限。
+
+2026-12-10 13:41（北京时间）：[继续执行正常网关审计仍被拒绝](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#gateway-recheck-2026-12-10)，新增脱敏回执及协调器恢复后的独立状态核验。没有接纳、授权、准备或切换；未额外查询或修改DNS，原失败保留。
+
+2026-12-10 13:22（北京时间）：用户确认域名对为`chat.king.2bd.net`与`foolkkk.cv`；新增父区、权威、递归、正常HTTPS及容器DNS路径对照，
+定位403由生产机解析交错旧地址触发；同步状态、部署与入口，保留审计/探测失败，未更改NetworkManager或应用配置。
+
+2026-12-10 12:54（北京时间）：[根区→父区→当前权威DNS追踪](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#dns-correction)
+更正此前未查父区即推断Cloudflare在管的结论，新增脱敏DNS回执；同步状态、部署、导航及续接条件。
+原403和两次审计失败不删除、不改标通过；未更改服务器解析器、DNS/CDN、业务配置或目标别名。
+
+2026-12-10 12:45（北京时间）：补记[签名工具安装、现役缓存归档和公网403阻塞](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#gateway-blocker)，
+附独立脱敏准入回执，同步当前状态、部署和导航。保留两次审计失败；未把安装工具写成部署成功，
+未重构历史文档或修改应用、DNS/CDN及恢复集。
+
+2026-12-10：新增[签名发布及异机恢复证据](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md)和配套脱敏 JSON，
+同步状态入口、导航和[单份轮换位置](deployment.md#king-one-rollback)。区分已发布、空间预估、实际恢复及未部署；
+记录 E 盘长期目录、DPAPI 用户依赖和服务器本地恢复副本已迁出，保留旧失败，不修改应用或发布标签。
+
 2026-12-09：[双域发布证据](evidence/domain-plugin-2026-12-09/README.md#v040-gates)区分标签资格、失败的发布门槛与隔离诊断；[导入合同](system/ADAPTIVE_IMPORT_CONTRACT.md#exporter-draft-admission)记录 v1 草稿首次读取拒绝时的可选路径及不得重放的边界。
 
 2026-12-09：在[在线更新合同](system/ONLINE_UPDATES.md#registered-ingress)补齐已登记双域、同版检查缓存的独立授权归档、一次完整维护和失败恢复；[部署入口](deployment.md)保留容量与唯一回滚集边界。没有新增第二份部署手册。

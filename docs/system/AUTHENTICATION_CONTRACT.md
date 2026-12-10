@@ -404,9 +404,11 @@ suitable for a literal comparison with `window.location.origin`.
 This authorizes an origin, **not** a user or plugin. Session and presence
 cookies remain host-only: signing in on one hostname does not sign in another.
 Device RPCs under `/api/extension/v1/` retain their separate origin and grant
-checks. Admin update writes repeat the web-origin check and retain root and
-recent-login requirements. The host updater still checks its enrolled primary
-origin and configuration fingerprint. When the updater is enabled, enforce
+checks. Admin update writes repeat the web-origin check and require a valid
+root administrator session, but do not impose a recent-login window. Explicit
+user confirmation and the host updater's independent signed-operation gates
+remain required. The host updater still checks its enrolled primary origin and
+configuration fingerprint. When the updater is enabled, enforce
 its maintenance fence on every Reader hostname. Serve `/__updates/` on any
 alias used to monitor updates: its host-only ticket will not follow a redirect
 to another hostname. Configuration changes on enrolled installations follow

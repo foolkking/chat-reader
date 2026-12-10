@@ -1,5 +1,11 @@
 # 多域名登录与按实例分发插件
 
+**2026-12-10 续接：** [v0.1.41 精确签名发布、E 盘实际恢复及服务器重复副本移除](offhost-rollback-2026-12-10.md)。
+生产仍为 v0.1.36；网关审计原始[403/1010失败](offhost-rollback-2026-12-10.md#gateway-blocker)保留。
+用户确认域名对为`chat.king.2bd.net`和`foolkkk.cv`；13:22查明[生产机两个递归DNS交替返回旧答案并传至应用容器](offhost-rollback-2026-12-10.md#dns-resolution-blocker)。
+12:54[父区追踪更正](offhost-rollback-2026-12-10.md#dns-correction)：实际为Hola委派，不能据此前证据要求修改Cloudflare防护。
+工具安装及现役缓存归档已完成，但未接纳、准备或切换；空间预估充足不等于部署成功。下文保留此前候选和失败检查点。
+
 2026-12-09，发布前审查记录。Reader 基于 `f218fb663004a09bbc309c135379e244574ae273`；本页不是生产部署回执。实现合同见 [EXTENSION_DISTRIBUTION](../../system/EXTENSION_DISTRIBUTION.md)。
 
 ## 问题与改动
