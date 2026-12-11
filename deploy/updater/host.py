@@ -40,7 +40,7 @@ ROLES = ("api", "import-worker", "web")
 DATA = {"/data/" + n for n in ("imports", "exports", "offline", "assets")}
 ALIAS = "PUBLIC_WEB_ORIGIN_ALIASES"
 ALIAS_ROLES = ("api", "migrate", "import-worker")
-GATEWAY_OPS = ("gateway-audit", "gateway-accept")
+GATEWAY_OPS = ("gateway-audit", "gateway-accept", "gateway-rotate-audit", "gateway-rotate-accept")
 APPEND_PROBE = "/api/conversations/00000000-0000-0000-0000-000000000000/append-imports"
 
 
@@ -125,28 +125,60 @@ def gateway_module():
     return mod
 
 
-def alias_compose(before, alias):
-    # Only the enrolled legacy plain mapping is supported. No generic YAML
+def alias_compose(before, alias, previous_alias=""):
+    # Only the exact enrolled plain mapping is supported. No generic YAML
     # editor or environment interpolation. Compose itself must also verify the
     # complete resolved document before AND after, for both signed releases.
     gateway_module().dns_origin(alias)
     anchor = b"    environment: &api-environment\n"
     key = b"      PUBLIC_WEB_BASE_URL: ${PUBLIC_WEB_BASE_URL}\n"
-    need(before.count(anchor) == before.count(key) == 1 and ALIAS.encode() not in before)
+    alias_line = re.compile(br'(?m)^      PUBLIC_WEB_ORIGIN_ALIASES: "([^"\r\n]+)"\n')
+    matches = list(alias_line.finditer(before))
+    need(
+        before.count(anchor) == before.count(key) == 1
+        and len(matches) <= 1
+        and before.count(ALIAS.encode()) == len(matches)
+    )
     need(len(re.findall(br"(?m)^\s*['\"]?PUBLIC_WEB_BASE_URL['\"]?\s*:", before)) == 1)
+    need(not re.search(br"(?m)^\s*['\"]?(?:include|extends|env_file|label_file|secrets|configs)['\"]?\s*:", before))
     body = before.split(anchor, 1)[1].split(key, 1)
     need(len(body) == 2 and all(line.startswith(b"      ") for line in body[0].splitlines()))
-    need(not re.search(br"(?m)^\s*['\"]?(?:include|extends|env_file|label_file|secrets|configs)['\"]?\s*:", before))
-    return before.replace(key, key + b'      PUBLIC_WEB_ORIGIN_ALIASES: "' + alias.encode("ascii") + b'"\n')
+    line = b'      PUBLIC_WEB_ORIGIN_ALIASES: "' + alias.encode("ascii") + b'"\n'
+    if not matches:
+        need(previous_alias == "")
+        return before.replace(key, key + line)
+    current = matches[0].group(1).decode("ascii")
+    gateway_module().dns_origin(current)
+    need(previous_alias == current and previous_alias != alias)
+    return before[:matches[0].start()] + line + before[matches[0].end():]
 
 
-def check_delta(before, after, alias):
-    need(all(ALIAS not in (s.get("environment") or {}) for s in before["services"].values()))
+def check_delta(before, after, alias, previous_alias=""):
     want = copy.deepcopy(before)
+    prior_values = []
     for role in ALIAS_ROLES:
         env = want["services"][role]["environment"]
-        need(ALIAS not in env)
+        before_env = before["services"][role].get("environment") or {}
+        need(isinstance(before_env, dict))
+        if ALIAS in before_env:
+            need(isinstance(before_env[ALIAS], str))
+            prior_values.append(before_env[ALIAS])
+        else:
+            prior_values.append(None)
         env[ALIAS] = alias
+    need(
+        all(value is None for value in prior_values)
+        or (
+            all(isinstance(value, str) for value in prior_values)
+            and len(set(prior_values)) == 1
+            and prior_values[0] == previous_alias
+        )
+    )
+    if all(value is None for value in prior_values):
+        need(previous_alias == "")
+    for role, service in before["services"].items():
+        if role not in ALIAS_ROLES:
+            need(ALIAS not in (service.get("environment") or {}))
     need(want == after)
 
 
@@ -333,6 +365,9 @@ class Host:
         self.cfg = distinct_json(exact(ETC / "host.json").read_text())
         self.configuration = req.get("configuration")
         self.gateway_expected = req.get("gateway")
+        self.gateway_previous = req.get("gateway_previous")
+        self.gateway_resume = req.get("gateway_resume", False)
+        need(type(self.gateway_resume) is bool)
         self.old, self.new = req["old"], req["next"]
         self.dir = None if enroll else exact(req["directory"], "dir")
         if self.dir:
@@ -1236,7 +1271,20 @@ class Host:
         self.config_manifest("current", self.old)
         mod = gateway_module()
         gateway = mod.Gateway(self, ETC, LIB)
-        if "ingress_binding" not in self.cfg:
+        rotating = op in ("gateway-rotate-audit", "gateway-rotate-accept")
+        need(not self.gateway_resume or op == "gateway-rotate-accept")
+        if rotating:
+            need("ingress_binding" in self.cfg and isinstance(self.gateway_expected, dict))
+            if op == "gateway-rotate-accept":
+                mod.proof_shape(self.gateway_expected)
+                mod.proof_shape(self.gateway_previous)
+            proof = (
+                gateway.audit_rotation(self.gateway_expected)
+                if op == "gateway-rotate-audit"
+                else self.gateway_expected
+            )
+            self.origins = (self.origin, proof["alias"])
+        elif "ingress_binding" not in self.cfg:
             proof = gateway.audit()  # Validates the root approval before ANY alias probe.
         else:
             # The only admitted retry is the exact already-written post-state.
@@ -1253,23 +1301,41 @@ class Host:
         self.exact_env(self.old, self.resolved(self.old))
         self.health(self.old)
         self.program_public(self.old)
-        if op == "gateway-accept":
+        if op == "gateway-rotate-accept":
+            need(
+                gateway.accept_rotation(
+                    proof, self.gateway_previous, resume=self.gateway_resume
+                )
+                == proof
+            )
+        elif op == "gateway-accept":
             need(gateway.accept(proof) == proof)
         return json.dumps(proof)
 
     def checked_plan(self, op):
         need(not PROFILE.is_file())
         p = self.configuration
-        auth_keys = "version alias current_manifest_sha256 target_manifest_sha256 prepare_id apply_id expires".split()
+        auth_keys = "version alias from_alias current_manifest_sha256 target_manifest_sha256 prepare_id apply_id expires".split()
+        legacy_auth_keys = set(auth_keys) - {"from_alias"}
         keys = set(auth_keys + "from target before_fp source_sha256".split())
         need(isinstance(p, dict) and set(p) == (keys if op == "alias-plan" else keys | {"layout"}))
         mod = gateway_module()
         auth = ETC / "alias-authorization.json"
         approved = distinct_json(mod.read_file(auth, private=True, limit=16384))
-        need(stat.S_IMODE(auth.lstat().st_mode) == 0o600 and approved == {k: p[k] for k in auth_keys}
+        expected_auth = {k: p[k] for k in auth_keys}
+        need(
+             stat.S_IMODE(auth.lstat().st_mode) == 0o600
+             and (
+                 approved == expected_auth
+                 or (not p["from_alias"] and set(approved) == legacy_auth_keys
+                     and approved == {k: p[k] for k in legacy_auth_keys})
+             )
              and type(p["version"]) is int and p["version"] == 1
              and type(p["expires"]) is int and 0 < p["expires"] - int(time.time()) <= 86400
              and id_valid(p["prepare_id"]) and id_valid(p["apply_id"]) and p["prepare_id"] != p["apply_id"])
+        if p["from_alias"]:
+            mod.dns_origin(p["from_alias"])
+            need(p["from_alias"] != p["alias"])
         need(self.origins == (self.origin, p["alias"]) and self.cfg["ingress_binding"]["alias"] == p["alias"]
              and re.fullmatch(r"[a-f0-9]{64}", self.fp) and p["before_fp"] == self.fp)
         source = mod.read_file(ETC / "source.json")
@@ -1289,16 +1355,16 @@ class Host:
             need(self.dir.name == p["prepare_id" if op == "alias-stage" else "apply_id"])
         return p
 
-    def preview_alias(self, before, alias):
+    def preview_alias(self, before, alias, previous_alias=""):
         mod = gateway_module()
-        after = alias_compose(before, alias)
+        after = alias_compose(before, alias, previous_alias)
         # Unset locally, not even a second empty/interpolated source for this key.
         need(ALIAS.encode() not in mod.read_file(self.envfile))
         hashes = {}
         configs = []
         for label, release in (("old", self.old), ("target", self.new)):
             old, new = self.resolved(release, before), self.resolved(release, after)
-            check_delta(old, new, alias)
+            check_delta(old, new, alias, previous_alias)
             need(self.resolved(release) == old)
             tags = self.images(release)
             for role, key in (("api", "API_IMAGE"), ("migrate", "API_IMAGE"),
@@ -1329,7 +1395,7 @@ class Host:
 
     def registered_gateway(self):
         proof = self.gateway_expected
-        need(isinstance(proof, dict) and proof["after_fp"] == self.fp and proof["alias"] == self.origins[1])
+        need(isinstance(proof, dict) and proof["alias"] == self.origins[1])
         gateway_module().Gateway(self, ETC, LIB).verify_accepted(proof)
 
     def alias_prepare(self, op, p):
@@ -1337,7 +1403,7 @@ class Host:
         self.alias_old()
         self.registered_gateway()
         before = gateway_module().read_file(self.compose)
-        layout, hashes = self.preview_alias(before, p["alias"])
+        layout, hashes = self.preview_alias(before, p["alias"], p["from_alias"])
         if op == "alias-plan":
             self.live(self.old)
             self.program_public(self.old)
@@ -1389,10 +1455,36 @@ class Host:
                     mounts=staged["mounts"], paths=[])
         bundle = sub / "configuration-recovery"
         bundle.mkdir(mode=0o700)
-        paths = self.config_paths() + [ETC / n for n in
-            ("gateway-before-host.json", "gateway-before.conf", "gateway-approval.json", "alias-authorization.json",
-             "configuration-current.json", "configuration-current.json.sig",
-             "configuration-target.json", "configuration-target.json.sig")]
+        binding = self.cfg["ingress_binding"]
+        if binding["version"] == 1:
+            accepted_approval = ETC / "gateway-approval.json"
+        else:
+            accepted_approval = Path(binding["approval_file"])
+        paths = self.config_paths() + [
+            ETC / "gateway-before-host.json",
+            ETC / "gateway-before.conf",
+            ETC / "alias-authorization.json",
+            ETC / "configuration-current.json",
+            ETC / "configuration-current.json.sig",
+            ETC / "configuration-target.json",
+            ETC / "configuration-target.json.sig",
+            accepted_approval,
+        ]
+        if type(binding["version"]) is int and binding["version"] == 2:
+            paths.extend(
+                (
+                    ETC / ("gateway-rotation-" + binding["approval_sha256"] + "-before-host.json"),
+                    ETC / ("gateway-rotation-" + binding["approval_sha256"] + "-before.conf"),
+                )
+            )
+        # After a secondary-origin rotation, keep the exact A→B approval and
+        # its preimage beside the data backup too. These files are optional on
+        # the first admitted configuration cutover, but immutable once present.
+        for name in ("gateway-approval.json", "gateway-rotation-approval.json"):
+            path = ETC / name
+            if path.is_file():
+                paths.append(path)
+        paths = list(dict.fromkeys(paths))
         paths += [self.pointer / "current-images.env"]
         previous = self.pointer / "rollback-images.env"
         info["had_rollback_pointer"] = os.path.lexists(str(previous))
@@ -1460,13 +1552,13 @@ class Host:
             return self.alias_prepare(op, p)
         staged, before = self.alias_context(p)
         inc, layout, f = staged["incumbent"], p["layout"], self.dir
-        after = alias_compose(before, p["alias"])
+        after = alias_compose(before, p["alias"], p["from_alias"])
         need(sha(after) == layout["after_compose"] and self.ctr("postgres") == inc["roles"][-1][0])
         if op == "alias-preflight":
             need(not GATE.exists() and not (f / "alias-preflight").exists())
             self.alias_old()
             need(self.running_receipt(self.old) == inc and self.protected() == staged["mounts"] and
-                 self.preview_alias(before, p["alias"]) == (layout, staged["views"]))
+                 self.preview_alias(before, p["alias"], p["from_alias"]) == (layout, staged["views"]))
             durable(f / "alias-preflight", p["target"])
             return
         need(exact(f / "alias-preflight").read_text() == p["target"] and
@@ -1480,7 +1572,7 @@ class Host:
             self.alias_old()
             need([self.ctr(k) for k in ROLES + ("postgres",)] == [r[0] for r in inc["roles"]] and
                  not (f / "candidate-started").exists() and not (f / "alias-intent").exists() and
-                 self.preview_alias(before, p["alias"]) == (layout, staged["views"]))
+                 self.preview_alias(before, p["alias"], p["from_alias"]) == (layout, staged["views"]))
             self.registered_gateway()
             recovery = self.alias_backup(p, staged, before)
             durable(f / "alias-intent", recovery)  # point of no automatic rollback, BEFORE replacing

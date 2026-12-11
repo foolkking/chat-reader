@@ -119,6 +119,23 @@ func TestConfigurationGates(t *testing.T) {
 		})
 	}
 }
+
+func TestAliasApprovalBindsOptionalPreviousAlias(t *testing.T) {
+	_, _, _, p := configFixture(t)
+	approval := p.aliasApproval
+	if !approval.valid(time.Now().Unix()) {
+		t.Fatal("initial alias enrollment without a previous alias must remain compatible")
+	}
+	approval.FromAlias = approval.Alias
+	if approval.valid(time.Now().Unix()) {
+		t.Fatal("cannot authorize replacing an alias with itself")
+	}
+	approval.FromAlias = "https://old.example.test"
+	if !approval.valid(time.Now().Unix()) {
+		t.Fatal("valid replacement authorization rejected")
+	}
+}
+
 func TestConfigurationCannotUseWebIntentOrAnotherPlan(t *testing.T) {
 	e, _, run, p := configFixture(t)
 	i := prepareConfig(t, e, run, p)
@@ -181,7 +198,7 @@ func TestGatewayJournalOnlyChangesOwnedFields(t *testing.T) {
 	before, _ := json.MarshalIndent(e.st, "", "  ")
 	key := strings.Repeat("0", 64)
 	proof := gatewayProof{strings.Repeat("1", 64), strings.Repeat("2", 64), e.st.Fingerprint, strings.Repeat("3", 64), "https://alias.example.test", strings.Repeat("4", 64)}
-	mid, end, err := gatewayStates(gatewayRecord{before, proof}, key)
+	mid, end, err := gatewayStates(gatewayRecord{Before: before, Proof: proof}, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +225,124 @@ func TestGatewayJournalOnlyChangesOwnedFields(t *testing.T) {
 		s := e.st
 		mut(&s)
 		b, _ := json.Marshal(s)
-		if _, _, err := gatewayStates(gatewayRecord{b, proof}, key); err == nil {
+		if _, _, err := gatewayStates(gatewayRecord{Before: b, Proof: proof}, key); err == nil {
 			t.Fatal("unsafe baseline")
 		}
 	}
 }
+
+func TestGatewayRotationJournalIsTwoPhaseAndPreservesPriorHistory(t *testing.T) {
+	e, _, _, _ := configFixture(t)
+	e.st.Candidate = nil
+	e.st.Prepared = nil
+	e.st.Job = &job{Action: "apply", Phase: "succeeded", ID: strings.Repeat("7", 32)}
+	e.st.Fingerprint = strings.Repeat("f", 64)
+	previousKey := strings.Repeat("5", 64)
+	e.st.GatewayAccepted = previousKey
+	before, _ := json.MarshalIndent(e.st, "", "  ")
+	previous := gatewayProof{
+		strings.Repeat("1", 64), strings.Repeat("2", 64),
+		strings.Repeat("3", 64), strings.Repeat("4", 64),
+		"https://old.example.test", strings.Repeat("6", 64),
+	}
+	// A later verified app/configuration update may have changed the live
+	// fingerprint after the prior ingress proof was accepted.
+	if previous.AfterFP == e.st.Fingerprint {
+		t.Fatal("fixture must distinguish the historical proof FP from live state")
+	}
+	key := strings.Repeat("8", 64)
+	next := gatewayProof{
+		strings.Repeat("9", 64), strings.Repeat("a", 64),
+		e.st.Fingerprint, strings.Repeat("b", 64),
+		"https://new.example.test", strings.Repeat("c", 64),
+	}
+	record := gatewayRecord{Before: before, Proof: next, Previous: previousKey}
+	pending, after, err := gatewayRotationStates(record, key, previousKey, previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, raw := range [][]byte{pending, after} {
+		var got state
+		if strict(raw, &got) != nil {
+			t.Fatal("invalid generated state")
+		}
+		if i == 0 && (got.GatewayPending != key || got.GatewayAccepted != previousKey ||
+			got.Fingerprint != next.BeforeFP) {
+			t.Fatal("pending state must retain old accepted record and fingerprint")
+		}
+		if i == 1 && (got.GatewayPending != "" || got.GatewayAccepted != key ||
+			got.Fingerprint != next.AfterFP) {
+			t.Fatal("committed state must atomically replace accepted record and fingerprint")
+		}
+		got.GatewayPending = ""
+		got.GatewayAccepted = previousKey
+		got.Fingerprint = next.BeforeFP
+		if i == 1 {
+			got.GatewayAccepted = key
+			got.Fingerprint = next.AfterFP
+		}
+		want := e.st
+		if i == 1 {
+			want.GatewayAccepted = key
+			want.Fingerprint = next.AfterFP
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal("rotation changed unrelated journal fields")
+		}
+	}
+
+	for name, mutate := range map[string]func(*gatewayRecord, *state, *gatewayProof){
+		"missing prior accepted binding": func(_ *gatewayRecord, s *state, _ *gatewayProof) {
+			s.GatewayAccepted = ""
+		},
+		"already pending": func(_ *gatewayRecord, s *state, _ *gatewayProof) {
+			s.GatewayPending = strings.Repeat("d", 64)
+		},
+		"active job": func(_ *gatewayRecord, s *state, _ *gatewayProof) {
+			s.Job.Phase = "backup"
+		},
+		"recovery job": func(_ *gatewayRecord, s *state, _ *gatewayProof) {
+			s.Job.Phase = "recovery_required"
+		},
+		"prepared": func(_ *gatewayRecord, s *state, _ *gatewayProof) {
+			s.Prepared = &staged{}
+		},
+		"candidate": func(_ *gatewayRecord, s *state, _ *gatewayProof) {
+			s.Candidate = &candidate{}
+		},
+		"record previous mismatch": func(r *gatewayRecord, _ *state, _ *gatewayProof) {
+			r.Previous = strings.Repeat("e", 64)
+		},
+		"same alias": func(r *gatewayRecord, _ *state, p *gatewayProof) {
+			r.Proof.Alias = p.Alias
+		},
+		"bad before fingerprint": func(r *gatewayRecord, _ *state, _ *gatewayProof) {
+			r.Proof.BeforeFP = strings.Repeat("0", 64)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var current state
+			if strict(before, &current) != nil {
+				t.Fatal("bad fixture")
+			}
+			changed := record
+			previousProof := previous
+			mutate(&changed, &current, &previousProof)
+			b, _ := json.Marshal(current)
+			changed.Before = b
+			if _, _, err := gatewayRotationStates(changed, key, previousKey, previousProof); err == nil {
+				t.Fatal("unsafe rotation accepted")
+			}
+		})
+	}
+	if _, _, err := gatewayRotationStates(record, key, strings.Repeat("d", 64), previous); err == nil {
+		t.Fatal("mismatched previous key accepted")
+	}
+	if _, _, err := gatewayRotationStates(record, strings.Repeat("z", 64), previousKey, previous); err == nil {
+		t.Fatal("invalid new key accepted")
+	}
+}
+
 func TestDistinctConfigurationJSON(t *testing.T) {
 	for _, b := range []string{`{"a":1,"a":2}`, `[{"b":{"a":"x","a":"x"}}]`, `{"a":1} true`, `{"a":[`} {
 		if distinctJSON([]byte(b)) == nil {

@@ -22,9 +22,11 @@ import (
 type host struct {
 	// Only the local root CLI constructs this envelope. No HTTP argument,
 	// environment variable or on-disk pending plan selects these capabilities.
-	lock    *os.File
-	gateway *gatewayProof
-	plan    *aliasPlan
+	lock            *os.File
+	gateway         *gatewayProof
+	gatewayPrevious *gatewayProof
+	gatewayResume   bool
+	plan            *aliasPlan
 }
 
 func (h host) perform(op string, old, next Release, fp, dir string) (string, error) {
@@ -33,6 +35,12 @@ func (h host) perform(op string, old, next Release, fp, dir string) (string, err
 	payload := map[string]any{"old": old, "next": next, "fingerprint": fp, "directory": dir}
 	if h.gateway != nil {
 		payload["gateway"] = h.gateway
+	}
+	if h.gatewayPrevious != nil {
+		payload["gateway_previous"] = h.gatewayPrevious
+	}
+	if h.gatewayResume {
+		payload["gateway_resume"] = true
 	}
 	if h.plan != nil {
 		payload["configuration"] = h.plan

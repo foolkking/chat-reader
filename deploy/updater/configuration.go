@@ -89,13 +89,15 @@ func (p gatewayProof) valid() bool {
 type gatewayRecord struct {
 	Before []byte // exact private journal, including any prior job and history
 	Proof  gatewayProof
+	// Previous binds a registered-alias rotation to the accepted proof it replaces.
+	Previous string `json:",omitempty"`
 }
 
 // Preserve fields not owned by configuration registration, including their
 // actual values when default-valued fields were omitted by an older updater.
 func gatewayStates(record gatewayRecord, key string) (pending, after []byte, err error) {
 	var original state
-	if !record.Proof.valid() || !hashRE.MatchString(key) || distinctJSON(record.Before) != nil ||
+	if !record.Proof.valid() || record.Previous != "" || !hashRE.MatchString(key) || distinctJSON(record.Before) != nil ||
 		strict(record.Before, &original) != nil || original.Fingerprint != record.Proof.BeforeFP ||
 		original.Prepared != nil || original.Candidate != nil || blocked(original.Job) ||
 		original.GatewayAccepted != "" || original.GatewayPending != "" {
@@ -116,9 +118,38 @@ func gatewayStates(record gatewayRecord, key string) (pending, after []byte, err
 	return
 }
 
+// A rotation has its own recovery tuple: the old accepted registration remains
+// active while pending, and is replaced only after the root adapter confirms
+// the exact new host configuration.
+func gatewayRotationStates(record gatewayRecord, key, previousKey string, previous gatewayProof) (pending, after []byte, err error) {
+	var original state
+	if !record.Proof.valid() || !previous.valid() || !hashRE.MatchString(key) ||
+		!hashRE.MatchString(previousKey) || record.Previous != previousKey ||
+		distinctJSON(record.Before) != nil || strict(record.Before, &original) != nil ||
+		original.Fingerprint != record.Proof.BeforeFP || original.GatewayAccepted != previousKey ||
+		original.GatewayPending != "" || original.Prepared != nil || original.Candidate != nil ||
+		blocked(original.Job) || record.Proof.Alias == previous.Alias {
+		return nil, nil, errConfiguration
+	}
+	var doc map[string]json.RawMessage
+	if err = json.Unmarshal(record.Before, &doc); err != nil {
+		return
+	}
+	doc["GatewayPending"], _ = json.Marshal(key)
+	if pending, err = json.Marshal(doc); err != nil {
+		return
+	}
+	delete(doc, "GatewayPending")
+	doc["GatewayAccepted"], _ = json.Marshal(key)
+	doc["Fingerprint"], _ = json.Marshal(record.Proof.AfterFP)
+	after, err = json.Marshal(doc)
+	return
+}
+
 type aliasApproval struct {
 	Version         int    `json:"version"`
 	Alias           string `json:"alias"`
+	FromAlias       string `json:"from_alias"`
 	CurrentManifest string `json:"current_manifest_sha256"`
 	TargetManifest  string `json:"target_manifest_sha256"`
 	PrepareID       string `json:"prepare_id"`
@@ -151,6 +182,7 @@ type aliasPlan struct {
 func (a aliasApproval) valid(now int64) bool {
 	return a.Version == 1 && a.Alias != "" && hashRE.MatchString(a.CurrentManifest) &&
 		hashRE.MatchString(a.TargetManifest) && a.CurrentManifest != a.TargetManifest &&
+		(a.FromAlias == "" || a.FromAlias != a.Alias) &&
 		idRE.MatchString(a.PrepareID) && idRE.MatchString(a.ApplyID) && a.PrepareID != a.ApplyID &&
 		a.Expires > now && a.Expires <= now+86400
 }
@@ -299,7 +331,7 @@ func (e *engine) configurationCommand(op string) error {
 	record, err := privateRead(filepath.Join(e.root, "gateway-"+e.st.GatewayAccepted+".json"), 12<<20)
 	var registration gatewayRecord
 	if err != nil || hash(record) != e.st.GatewayAccepted || strict(record, &registration) != nil ||
-		!registration.Proof.valid() || registration.Proof.AfterFP != p.BeforeFP || registration.Proof.Alias != a.Alias {
+		!registration.Proof.valid() || registration.Proof.Alias != a.Alias {
 		return errConfiguration
 	}
 	h.gateway = &registration.Proof
@@ -400,8 +432,97 @@ func (e *engine) recoverConfiguration(h host) error {
 	return e.phase("succeeded", "")
 }
 
+func (e *engine) gatewayRecord(key string) (gatewayRecord, error) {
+	var record gatewayRecord
+	if !hashRE.MatchString(key) {
+		return record, errConfiguration
+	}
+	raw, err := privateRead(filepath.Join(e.root, "gateway-"+key+".json"), 12<<20)
+	if err != nil || hash(raw) != key || distinctJSON(raw) != nil || strict(raw, &record) != nil ||
+		!record.Proof.valid() {
+		return gatewayRecord{}, errConfiguration
+	}
+	return record, nil
+}
+
+func (e *engine) gatewayRecordStates(record gatewayRecord, key string) (pending, after []byte, err error) {
+	if record.Previous == "" {
+		return gatewayStates(record, key)
+	}
+	previous, err := e.gatewayRecord(record.Previous)
+	if err != nil {
+		return nil, nil, errConfiguration
+	}
+	return gatewayRotationStates(record, key, record.Previous, previous.Proof)
+}
+
+func (e *engine) storeGatewayRecord(key string, record gatewayRecord) error {
+	data, err := json.Marshal(record)
+	if err != nil || hash(data) != key {
+		return errConfiguration
+	}
+	history := filepath.Join(e.root, "gateway-"+key+".json")
+	saved, err := privateRead(history, 12<<20)
+	if os.IsNotExist(err) {
+		if err = atomicBytes(history, data, 0600); err != nil {
+			return err
+		}
+		saved, err = privateRead(history, 12<<20)
+	}
+	if err != nil || hash(saved) != key || !bytes.Equal(saved, data) {
+		return errConfiguration
+	}
+	return nil
+}
+
+func (e *engine) gatewayStateCAS(path string, before, after []byte) error {
+	actual, err := privateRead(path, 8<<20)
+	if err != nil || !bytes.Equal(before, actual) {
+		return errConfiguration
+	}
+	return atomicBytes(path, after, 0600)
+}
+
+func (e *engine) acceptPendingGateway(op string, h host, before []byte, live state, resume bool) error {
+	if op != "accept-configuration" || !hashRE.MatchString(live.GatewayPending) {
+		return errConfiguration
+	}
+	key := live.GatewayPending
+	record, err := e.gatewayRecord(key)
+	if err != nil {
+		return errConfiguration
+	}
+	pending, after, err := e.gatewayRecordStates(record, key)
+	if err != nil || !bytes.Equal(before, pending) {
+		return errConfiguration
+	}
+	h.gateway = &record.Proof
+	hostOp := "gateway-accept"
+	if record.Previous != "" {
+		if live.GatewayAccepted != record.Previous {
+			return errConfiguration
+		}
+		previous, x := e.gatewayRecord(record.Previous)
+		if x != nil {
+			return errConfiguration
+		}
+		h.gatewayPrevious = &previous.Proof
+		h.gatewayResume = resume
+		hostOp = "gateway-rotate-accept"
+	} else if live.GatewayAccepted != "" {
+		return errConfiguration
+	}
+	out, err := h.perform(hostOp, live.Current, live.Current, live.Fingerprint, "")
+	var confirmed gatewayProof
+	if err != nil || strict([]byte(out), &confirmed) != nil || confirmed != record.Proof {
+		return errConfiguration
+	}
+	return e.gatewayStateCAS(filepath.Join(e.root, "state.json"), pending, after)
+}
+
 func (e *engine) registerGateway(op string, h host) error {
-	if e.st.Prepared != nil || e.st.Candidate != nil {
+	if (op != "audit-configuration" && op != "accept-configuration") ||
+		e.st.Prepared != nil || e.st.Candidate != nil || blocked(e.st.Job) {
 		return errConfiguration
 	}
 	path := filepath.Join(e.root, "state.json")
@@ -413,68 +534,68 @@ func (e *engine) registerGateway(op string, h host) error {
 	if distinctJSON(before) != nil || strict(before, &live) != nil || !reflect.DeepEqual(live, e.st) {
 		return errConfiguration
 	}
-	key := e.st.GatewayPending
-	if key == "" {
-		key = e.st.GatewayAccepted
+	if live.GatewayPending != "" {
+		return e.acceptPendingGateway(op, h, before, live, true)
 	}
-	var record gatewayRecord
-	var data []byte
-	if key == "" {
-		result, err := h.perform("gateway-audit", live.Current, live.Current, live.Fingerprint, "")
-		if err != nil || strict([]byte(result), &record.Proof) != nil || !record.Proof.valid() ||
-			record.Proof.BeforeFP != live.Fingerprint {
+	if live.GatewayAccepted == "" {
+		result, x := h.perform("gateway-audit", live.Current, live.Current, live.Fingerprint, "")
+		var proof gatewayProof
+		if x != nil || strict([]byte(result), &proof) != nil || !proof.valid() ||
+			proof.BeforeFP != live.Fingerprint {
 			return errConfiguration
 		}
 		if op == "audit-configuration" {
 			fmt.Println(result)
 			return nil
 		}
-		record.Before = before
-		data, err = json.Marshal(record)
-		if err != nil {
-			return err
-		}
-		key = hash(data)
-	} else if !hashRE.MatchString(key) || op != "accept-configuration" {
-		return errConfiguration
-	}
-	history := filepath.Join(e.root, "gateway-"+key+".json")
-	saved, err := privateRead(history, 12<<20)
-	if os.IsNotExist(err) && data != nil {
-		if err = atomicBytes(history, data, 0600); err != nil {
-			return err
-		}
-		saved, err = privateRead(history, 12<<20)
-	}
-	if err != nil || hash(saved) != key || distinctJSON(saved) != nil || strict(saved, &record) != nil {
-		return errConfiguration
-	}
-	pending, after, err := gatewayStates(record, key)
-	if err != nil {
-		return err
-	}
-	cas := func(want, next []byte) error {
-		actual, err := privateRead(path, 8<<20)
-		if err != nil || !bytes.Equal(want, actual) {
+		record := gatewayRecord{Before: before, Proof: proof}
+		data, x := json.Marshal(record)
+		if x != nil {
 			return errConfiguration
 		}
-		return atomicBytes(path, next, 0600)
-	}
-	if bytes.Equal(before, record.Before) {
-		if err = cas(before, pending); err != nil {
-			return err
+		key := hash(data)
+		if x = e.storeGatewayRecord(key, record); x != nil {
+			return x
 		}
-	} else if !bytes.Equal(before, pending) && !bytes.Equal(before, after) {
+		pending, _, x := gatewayStates(record, key)
+		if x != nil || e.gatewayStateCAS(path, before, pending) != nil {
+			return errConfiguration
+		}
+		live.GatewayPending = key
+		return e.acceptPendingGateway(op, h, pending, live, false)
+	}
+
+	previousKey := live.GatewayAccepted
+	previous, err := e.gatewayRecord(previousKey)
+	if err != nil {
 		return errConfiguration
 	}
-	h.gateway = &record.Proof
-	out, err := h.perform("gateway-accept", live.Current, live.Current, live.Fingerprint, "")
-	var confirmed gatewayProof
-	if err != nil || strict([]byte(out), &confirmed) != nil || confirmed != record.Proof {
+	// The accepted ingress proof remains the authority for the host binding;
+	// its fingerprint can predate a later signed application/configuration update.
+	h.gateway = &previous.Proof
+	result, err := h.perform("gateway-rotate-audit", live.Current, live.Current, live.Fingerprint, "")
+	var proof gatewayProof
+	if err != nil || strict([]byte(result), &proof) != nil || !proof.valid() ||
+		proof.BeforeFP != live.Fingerprint || proof.Alias == previous.Proof.Alias {
 		return errConfiguration
 	}
-	if bytes.Equal(before, after) {
+	if op == "audit-configuration" {
+		fmt.Println(result)
 		return nil
 	}
-	return cas(pending, after)
+	record := gatewayRecord{Before: before, Proof: proof, Previous: previousKey}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return errConfiguration
+	}
+	key := hash(data)
+	if err = e.storeGatewayRecord(key, record); err != nil {
+		return err
+	}
+	pending, _, err := gatewayRotationStates(record, key, previousKey, previous.Proof)
+	if err != nil || e.gatewayStateCAS(path, before, pending) != nil {
+		return errConfiguration
+	}
+	live.GatewayPending = key
+	return e.acceptPendingGateway(op, h, pending, live, false)
 }

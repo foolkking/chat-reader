@@ -36,6 +36,7 @@ ROOT, ETC, LAB, LIB = m.ROOT, m.ETC, m.LAB, m.LIB
 SITE, HOST, STATE = LAB / "nginx.conf", ETC / "host.json", ROOT / "state.json"
 COMPOSE = m.DIST / "docker-compose.production.yml"
 ALIAS = "https://reader-alias.test:" + str(m.PORT)
+NEXT_ALIAS = "https://reader-next.test:" + str(m.PORT)
 ORIGINS = (m.ORIGIN, ALIAS)
 INCLUDES = [LAB / "attachment.conf", LAB / "admin.conf"]
 GATE = m.PUBLIC / "maintenance"
@@ -104,7 +105,7 @@ def fixture(api, web):
         "proxy_temp_path /lab/nginx-proxy-temp; include /lab/nginx.conf;}\n"
     )
     with Path("/etc/hosts").open("a") as f:
-        f.write("\n127.0.0.1 reader-alias.test\n")
+        f.write("\n127.0.0.1 reader-alias.test\n127.0.0.1 reader-next.test\n")
 
 
 def state():
@@ -295,11 +296,149 @@ def archive_cached_incumbent(n, agent, baseline):
     print("cache: signed newer release refused; exact incumbent archived with original bytes", flush=True)
 
 
+def rotate_registered_gateway():
+    """Exercise a real A→B TLS rebind and the exact host/state crash window."""
+    old_state = STATE.read_bytes()
+    previous_key = state()["GatewayAccepted"]
+    check(re.fullmatch(r"[a-f0-9]{64}", previous_key), "missing accepted A binding")
+    previous_record = ROOT / ("gateway-" + previous_key + ".json")
+    previous_record_bytes = previous_record.read_bytes()
+    old_host, old_site = HOST.read_bytes(), SITE.read_bytes()
+    old_cfg = json.loads(old_host)
+    binding = old_cfg["ingress_binding"]
+    check(
+        binding["alias"] == ALIAS
+        and state()["GatewayPending"] == ""
+        and binding["version"] == 1,
+        "rotation fixture must start from the accepted legacy A registration",
+    )
+    target_includes = [LAB / "next-attachment.conf", LAB / "next-admin.conf"]
+    for index, path in enumerate(target_includes):
+        path.write_text("location = /fixture-next-check-" + str(index) + " { return 404; }\n")
+    target_site = old_site.replace(b"reader-alias.test", b"reader-next.test")
+    for old, new in zip(INCLUDES, target_includes):
+        target_site = target_site.replace(os.fsencode(str(old)), os.fsencode(str(new)))
+    check(
+        target_site != old_site and target_site.count(b"reader-next.test") == 1,
+        "invalid B site fixture",
+    )
+    approval = {
+        "version": 1,
+        "primary": m.ORIGIN,
+        "alias": NEXT_ALIAS,
+        "site": str(SITE),
+        "enrolled_site_sha256": digest(old_site),
+        "site_sha256": digest(target_site),
+        "host_sha256": digest(old_host),
+        "previous_approval_sha256": binding["approval_sha256"],
+        "previous_fp": state()["Fingerprint"],
+        "includes": [{"path": str(path), "sha256": m.sha(path)} for path in target_includes],
+        "expires": int(time.time()) + 3600,
+    }
+    raw = json.dumps(approval, sort_keys=True).encode()
+    approval_sha = digest(raw)
+    private(
+        ETC / ("gateway-rotation-" + approval_sha + "-before-host.json"),
+        old_host,
+    )
+    private(
+        ETC / ("gateway-rotation-" + approval_sha + "-before.conf"),
+        old_site,
+    )
+    private(ETC / "gateway-rotation-approval.json", raw)
+
+    # The operator installs B's reviewed TLS vhost first; the updater does not
+    # write or reload Nginx. A remains only in the immutable preimage.
+    SITE.write_bytes(target_site)
+    m.run("nginx", "-t")
+    m.run("nginx", "-s", "reload")
+
+    def target_ready():
+        try:
+            return all(
+                status(origin, path) == 200
+                for origin in (m.ORIGIN, NEXT_ALIAS)
+                for path in ("/login", "/api/health")
+            )
+        except OSError:
+            return False
+
+    wait_for(target_ready, "primary and replacement B TLS endpoints failed")
+    proof = json.loads(command("audit-configuration"))
+    check(
+        proof["alias"] == NEXT_ALIAS
+        and proof["before_fp"] == state()["Fingerprint"]
+        and digest(HOST.read_bytes()) == proof["before_host"]
+        and STATE.read_bytes() == old_state,
+        "rotation audit changed host or journal",
+    )
+    p = pause_parent("accept-configuration", "gateway-rotate-accept")
+    wait_for(lambda: digest(HOST.read_bytes()) == proof["after_host"], "B host CAS did not reach disk")
+    kill_held(p)
+    pending = state()
+    check(
+        pending["GatewayAccepted"] == previous_key
+        and pending["GatewayPending"]
+        and pending["Fingerprint"] == proof["before_fp"],
+        "rotation did not retain A while pending",
+    )
+    command("control", False)
+    command("accept-configuration")
+
+    committed = state()
+    expected = json.loads(old_state)
+    expected.update(Fingerprint=proof["after_fp"], GatewayAccepted=committed["GatewayAccepted"])
+    key = committed["GatewayAccepted"]
+    new_record_path = ROOT / ("gateway-" + key + ".json")
+    new_record_bytes = new_record_path.read_bytes()
+    new_record = json.loads(new_record_bytes)
+    new_binding = json.loads(HOST.read_bytes())["ingress_binding"]
+    check(
+        committed == expected
+        and committed["GatewayPending"] == ""
+        and new_record["Previous"] == previous_key
+        and new_record["Proof"]["alias"] == NEXT_ALIAS
+        and new_binding["version"] == 2
+        and new_binding["approval_sha256"] == approval_sha
+        and new_binding["approval_file"]
+        == str(ETC / ("gateway-approval-" + approval_sha + ".json"))
+        and (ETC / ("gateway-approval-" + approval_sha + ".json")).read_bytes() == raw
+        and previous_record.read_bytes() == previous_record_bytes
+        and set(json.loads(HOST.read_bytes())["protected_files"]).isdisjoint(map(str, INCLUDES))
+        and set(map(str, target_includes)) <= set(json.loads(HOST.read_bytes())["protected_files"])
+        and SITE.read_bytes() == target_site,
+        "B registration did not commit as a distinct immutable history record",
+    )
+    for path in (
+        ETC / ("gateway-rotation-" + approval_sha + "-before-host.json"),
+        ETC / ("gateway-rotation-" + approval_sha + "-before.conf"),
+        ETC / ("gateway-approval-" + approval_sha + ".json"),
+        new_record_path,
+    ):
+        info = path.lstat()
+        check(info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o600, "private rotation record mode/owner")
+    print(
+        "gateway rotation: real primary+B TLS, immutable A/B history, killed after host CAS, exact state resume",
+        flush=True,
+    )
+    return proof, target_site
+
+
 def verify(case):
+    global ORIGINS
     disposable()
     check(
         case
-        in {"complete", "ingress", "backup-full", "compose", "pointers", "partial-pointers", "role-health"},
+        in {
+            "complete",
+            "ingress",
+            "backup-full",
+            "compose",
+            "pointers",
+            "partial-pointers",
+            "role-health",
+            "rotation",
+        },
         "unknown fault case",
     )
     check(
@@ -393,10 +532,16 @@ def verify(case):
         flush=True,
     )
 
+    active_alias = ALIAS
+    if case == "rotation":
+        ok, newsite = rotate_registered_gateway()
+        active_alias = NEXT_ALIAS
+        ORIGINS = (m.ORIGIN, NEXT_ALIAS)
+
     prepare, apply = secrets.token_hex(16), secrets.token_hex(16)
     auth = {
         "version": 1,
-        "alias": ALIAS,
+        "alias": active_alias,
         "current_manifest_sha256": m.sha(ETC / "configuration-current.json"),
         "target_manifest_sha256": m.sha(ETC / "configuration-target.json"),
         "prepare_id": prepare,

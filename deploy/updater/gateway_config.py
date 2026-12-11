@@ -32,6 +32,16 @@ def checksum(value):
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
+def proof_shape(value):
+    fields(value, "before_host after_host before_fp after_fp alias approval")
+    require(
+        all(checksum(value[key]) for key in ("before_host", "after_host", "before_fp", "after_fp", "approval"))
+        and value["before_host"] != value["after_host"]
+        and value["before_fp"] != value["after_fp"]
+        and dns_origin(value["alias"])
+    )
+
+
 def fields(value, names):
     require(isinstance(value, dict) and set(value) == set(names.split()))
 
@@ -76,14 +86,30 @@ def origins(cfg):
     if "ingress_binding" not in cfg:
         return (main,)
     binding = cfg["ingress_binding"]
-    fields(binding, "version alias site approval_sha256")
-    require(
-        type(binding["version"]) is int and binding["version"] == 1 and checksum(binding["approval_sha256"])
-    )
+    if type(binding.get("version")) is int and binding["version"] == 1:
+        fields(binding, "version alias site approval_sha256")
+        require(checksum(binding["approval_sha256"]))
+        alias = dns_origin(binding["alias"])
+        aliases = (alias,)
+    else:
+        fields(binding, "version alias site approval_sha256 approval_file")
+        require(
+            type(binding["version"]) is int
+            and binding["version"] == 2
+            and checksum(binding["approval_sha256"])
+        )
+        approval_file = path_of(binding["approval_file"])
+        require(
+            approval_file.parent == Path("/etc/chat-reader/updater")
+            and approval_file.name == "gateway-approval-" + binding["approval_sha256"] + ".json"
+        )
+        aliases = (dns_origin(binding["alias"]),)
     require(str(path_of(binding["site"])) in cfg["protected_files"])
-    alias = dns_origin(binding["alias"])
-    require(urlsplit(dns_origin(main)).hostname != urlsplit(alias).hostname)
-    return main, alias
+    require(
+        urlsplit(dns_origin(main)).hostname not in {urlsplit(alias).hostname for alias in aliases}
+        and len(set(aliases)) == len(aliases)
+    )
+    return (main,) + aliases
 
 
 def secure_dir(path):
@@ -395,8 +421,452 @@ class Gateway:
         return self._measure()[0]
 
     def verify_accepted(self, expected):
-        proof, _, new, current = self._measure(expected)
-        require(current == new and self.host.fp == proof["after_fp"])
+        return self._verify_current_state_proof(expected)
+
+    def _rotation_plan(self, allow_expired=False):
+        raw = read_file(self.etc / "gateway-rotation-approval.json", private=True, limit=16384)
+        plan = decode(raw)
+        fields(
+            plan,
+            "version primary alias site enrolled_site_sha256 site_sha256 host_sha256 "
+            "previous_approval_sha256 previous_fp includes expires",
+        )
+        now = int(time.time())
+        require(
+            type(plan["version"]) is int
+            and plan["version"] == 1
+            and type(plan["expires"]) is int
+            and plan["expires"] > 0
+            and plan["expires"] <= now + 86400
+            and (allow_expired or plan["expires"] > now)
+        )
+        return raw, plan
+
+    def _rotation_snapshots(self, approval_sha):
+        require(checksum(approval_sha))
+        prefix = "gateway-rotation-" + approval_sha
+        return self.etc / (prefix + "-before-host.json"), self.etc / (prefix + "-before.conf")
+
+    def _rotation_measure(self, expected=None, allow_expired=False, previous_proof=None):
+        h, etc = self.host, self.etc
+        require(previous_proof is not None and (not allow_expired or expected is not None))
+        raw, plan = self._rotation_plan(allow_expired=allow_expired)
+        main, alias = dns_origin(plan["primary"]), dns_origin(plan["alias"])
+        require(
+            main == h.origin
+            and urlsplit(main).hostname != urlsplit(alias).hostname
+            and checksum(plan["enrolled_site_sha256"])
+            and checksum(plan["site_sha256"])
+            and checksum(plan["host_sha256"])
+            and checksum(plan["previous_approval_sha256"])
+            and checksum(plan["previous_fp"])
+            and plan["previous_fp"] == h.fp
+        )
+
+        hostfile = etc / "host.json"
+        before_host_path, before_site_path = self._rotation_snapshots(digest(raw))
+        old = read_file(before_host_path, private=True)
+        require(digest(old) == plan["host_sha256"])
+        cfg = decode(old)
+        require(
+            isinstance(cfg, dict)
+            and cfg["origin"].rstrip("/") == main
+            and "ingress_binding" in cfg
+            and origins(cfg) == (main, dns_origin(cfg["ingress_binding"]["alias"]))
+        )
+        binding = cfg["ingress_binding"]
+        require(binding["alias"] != alias)
+
+        if binding.get("version") == 1:
+            fields(binding, "version alias site approval_sha256")
+            previous_approval = etc / "gateway-approval.json"
+            previous_fields = (
+                "version primary alias site enrolled_site_sha256 site_sha256 host_sha256 includes"
+            )
+        else:
+            fields(binding, "version alias site approval_sha256 approval_file")
+            previous_approval = path_of(binding["approval_file"])
+            previous_fields = (
+                "version primary alias site enrolled_site_sha256 site_sha256 host_sha256 "
+                "previous_approval_sha256 previous_fp includes expires"
+            )
+        previous_raw = read_file(previous_approval, private=True, limit=16384)
+        require(
+            digest(previous_raw) == binding["approval_sha256"] == plan["previous_approval_sha256"]
+        )
+        previous = decode(previous_raw)
+        prior_includes = previous.get("includes")
+        require(
+            set(previous) == set(previous_fields.split())
+            and type(previous["version"]) is int
+            and previous["version"] == 1
+            and previous["primary"] == main
+            and previous["alias"] == binding["alias"]
+            and previous["site"] == binding["site"]
+            and previous.get("site_sha256") == plan["enrolled_site_sha256"]
+            and isinstance(prior_includes, list)
+            and len(prior_includes) <= 32
+        )
+
+        old_site = read_file(before_site_path, private=True)
+        require(digest(old_site) == plan["enrolled_site_sha256"])
+        site = path_of(plan["site"])
+        require(site == path_of(binding["site"]))
+        fence = self.lib / "nginx.conf"
+        old_paths = [path_of(name) for name in cfg["protected_files"]]
+        require(fence in old_paths and site in old_paths and len(set(old_paths)) == len(old_paths))
+        prior_include_paths = []
+        for row in prior_includes:
+            fields(row, "path sha256")
+            path = path_of(row["path"])
+            require(path not in (site, fence) and path not in prior_include_paths)
+            prior_include_paths.append(path)
+        require(set(prior_include_paths) <= set(old_paths))
+        stable_paths = set(old_paths) - set(prior_include_paths)
+
+        # Reconstruct the exact currently registered state from the captured
+        # old host/site plus the live non-site files. This works both before
+        # host.json changes and after a crash between host.json and state.json.
+        previous_view = copy.copy(h)
+        previous_view.cfg = cfg
+        previous_view.nginx = old_paths
+        previous_view.origins = (main, dns_origin(binding["alias"]))
+        previous_view.fp = plan["previous_fp"]
+        Gateway(previous_view, etc, self.lib)._verify_current_state_proof(
+            previous_proof,
+            allow_staged_site=True,
+            host_bytes=old,
+            site_bytes=old_site,
+        )
+
+        changes = plan["includes"]
+        require(isinstance(changes, list) and len(changes) <= 32)
+        included = []
+        for row in changes:
+            fields(row, "path sha256")
+            path = path_of(row["path"])
+            require(path not in (site, fence) and path not in included and checksum(row["sha256"]))
+            included.append(path)
+        target_paths = sorted(stable_paths | {site, fence} | set(included), key=str)
+        require(
+            len(target_paths) == len(stable_paths) + len(set(included) - stable_paths)
+            and site in stable_paths
+            and fence in stable_paths
+        )
+        actual = {}
+
+        def load(path):
+            if path not in actual:
+                actual[path] = read_file(path)
+            return actual[path]
+
+        require(digest(load(site)) == plan["site_sha256"])
+        edges = site_closure(
+            site,
+            main,
+            alias,
+            fence,
+            set(target_paths),
+            set(included),
+            load,
+        )
+        require(edges == set(included) | {fence})
+        for path, row in zip(included, changes):
+            require(digest(load(path)) == row["sha256"])
+        dump = nginx_dump()
+        for path in set(target_paths) | edges:
+            part = dump.get(os.fsencode(str(path)))
+            require(part is not None and part in (load(path), load(path) + b"\n", load(path) + b"\n\n"))
+
+        approval_sha = digest(raw)
+        approval_file = etc / ("gateway-approval-" + approval_sha + ".json")
+        new_binding = dict(
+            version=2,
+            alias=alias,
+            site=str(site),
+            approval_sha256=approval_sha,
+            approval_file=str(approval_file),
+        )
+        new = dict(
+            cfg,
+            protected_files=[str(path) for path in target_paths],
+            ingress_binding=new_binding,
+        )
+        new_bytes = (json.dumps(new, indent=2, sort_keys=True) + "\n").encode()
+        current = read_file(hostfile)
+        current_cfg = decode(current)
+        require(
+            current in (old, new_bytes)
+            and current_cfg in (cfg, new)
+            and current_cfg == h.cfg
+        )
+
+        prefix = h._fingerprint_runtime()
+
+        def compute(hostbytes):
+            view, acc = copy.copy(h), prefix.copy()
+            view.cfg = decode(hostbytes)
+            view.nginx = target_paths
+            for path in view.config_paths():
+                data = (
+                    hostbytes
+                    if path == hostfile
+                    else load(path)
+                )
+                acc.update(hashlib.sha256(data).digest())
+            return acc.hexdigest()
+
+        proof = dict(
+            before_host=digest(old),
+            after_host=digest(new_bytes),
+            before_fp=plan["previous_fp"],
+            after_fp=compute(new_bytes),
+            alias=alias,
+            approval=approval_sha,
+        )
+        if expected is None:
+            require(current == old)
+        else:
+            require(
+                expected == proof
+                and h.fp == proof["before_fp"]
+                and current in (old, new_bytes)
+            )
+        return proof, old, new_bytes, current, raw, approval_file, target_paths
+
+    def audit_rotation(self, current_proof):
+        proof_shape(current_proof)
+        return self._rotation_measure(previous_proof=current_proof)[0]
+
+    def _verify_current_state_proof(
+        self, expected, allow_staged_site=False, host_bytes=None, site_bytes=None
+    ):
+        proof_shape(expected)
+        cfg = self.host.cfg if host_bytes is None else decode(host_bytes)
+        require(isinstance(cfg, dict) and "ingress_binding" in cfg)
+        binding = cfg["ingress_binding"]
+        version = binding.get("version")
+        if version == 1:
+            fields(binding, "version alias site approval_sha256")
+            approval_file = self.etc / "gateway-approval.json"
+            approval_fields = (
+                "version primary alias site enrolled_site_sha256 site_sha256 host_sha256 includes"
+            )
+        else:
+            fields(binding, "version alias site approval_sha256 approval_file")
+            require(type(version) is int and version == 2)
+            approval_file = path_of(binding["approval_file"])
+            approval_fields = (
+                "version primary alias site enrolled_site_sha256 site_sha256 host_sha256 "
+                "previous_approval_sha256 previous_fp includes expires"
+            )
+        main, alias = dns_origin(cfg["origin"].rstrip("/")), dns_origin(binding["alias"])
+        require(
+            origins(cfg) == (main, alias)
+            and main == self.host.origin
+            and expected["alias"] == alias
+            and expected["approval"] == binding["approval_sha256"]
+        )
+        site = path_of(binding["site"])
+        fence = self.lib / "nginx.conf"
+        approval = read_file(approval_file, private=True, limit=16384)
+        require(digest(approval) == binding["approval_sha256"])
+        enrolled = decode(approval)
+        require(
+            set(enrolled) == set(approval_fields.split())
+            and type(enrolled["version"]) is int
+            and enrolled["version"] == 1
+            and enrolled["primary"] == main
+            and enrolled["alias"] == alias
+            and enrolled["site"] == binding["site"]
+            and checksum(enrolled["site_sha256"])
+        )
+        if version == 1:
+            require(
+                checksum(enrolled["enrolled_site_sha256"])
+                and checksum(enrolled["host_sha256"])
+                and expected["before_host"] == enrolled["host_sha256"]
+                and isinstance(enrolled["includes"], list)
+                and len(enrolled["includes"]) == 2
+            )
+        else:
+            require(
+                all(
+                    checksum(enrolled[key])
+                    for key in ("enrolled_site_sha256", "host_sha256", "previous_approval_sha256", "previous_fp")
+                )
+                and type(enrolled["expires"]) is int
+                and enrolled["expires"] > 0
+                and expected["before_host"] == enrolled["host_sha256"]
+                and expected["before_fp"] == enrolled["previous_fp"]
+            )
+            before_host_path, before_site_path = self._rotation_snapshots(expected["approval"])
+            previous_host = read_file(before_host_path, private=True)
+            previous_site = read_file(before_site_path, private=True)
+            require(
+                digest(previous_host) == enrolled["host_sha256"]
+                and digest(previous_site) == enrolled["enrolled_site_sha256"]
+            )
+            previous_cfg = decode(previous_host)
+            previous_binding = (
+                previous_cfg.get("ingress_binding") if isinstance(previous_cfg, dict) else None
+            )
+            previous_origins = origins(previous_cfg) if isinstance(previous_cfg, dict) else ()
+            require(
+                isinstance(previous_cfg, dict)
+                and previous_cfg["origin"].rstrip("/") == main
+                and isinstance(previous_binding, dict)
+                and previous_binding.get("approval_sha256") == enrolled["previous_approval_sha256"]
+                and previous_binding.get("site") == binding["site"]
+                and previous_binding.get("alias") != alias
+                and previous_origins[0] == main
+            )
+            previous_paths = [path_of(name) for name in previous_cfg["protected_files"]]
+            require(
+                site in previous_paths
+                and fence in previous_paths
+                and len(set(previous_paths)) == len(previous_paths)
+            )
+            previous_path = self.etc / (
+                "gateway-approval-" + enrolled["previous_approval_sha256"] + ".json"
+            )
+            try:
+                previous_raw = read_file(previous_path, private=True, limit=16384)
+            except FileNotFoundError:
+                previous_raw = read_file(self.etc / "gateway-approval.json", private=True, limit=16384)
+            require(digest(previous_raw) == enrolled["previous_approval_sha256"])
+            previous = decode(previous_raw)
+            previous_version = previous.get("version")
+            if type(previous_version) is int and previous_version == 1:
+                fields(
+                    previous,
+                    "version primary alias site enrolled_site_sha256 site_sha256 host_sha256 includes",
+                )
+            else:
+                fields(
+                    previous,
+                    "version primary alias site enrolled_site_sha256 site_sha256 host_sha256 "
+                    "previous_approval_sha256 previous_fp includes expires",
+                )
+                require(type(previous_version) is int and previous_version == 2)
+            require(
+                previous["primary"] == main
+                and previous["alias"] != alias
+                and previous_binding["alias"] == previous["alias"]
+                and previous["site"] == binding["site"]
+                and previous["site_sha256"] == enrolled["enrolled_site_sha256"]
+            )
+        protected = [path_of(name) for name in cfg["protected_files"]]
+        require(site in protected and fence in protected and len(set(protected)) == len(protected))
+        rows = enrolled["includes"]
+        require(isinstance(rows, list) and len(rows) <= 32)
+        included = []
+        for row in rows:
+            fields(row, "path sha256")
+            path = path_of(row["path"])
+            require(path not in (site, fence) and path not in included and checksum(row["sha256"]))
+            included.append(path)
+        if version == 1:
+            require(all(path in protected for path in included))
+            target_paths = protected
+        else:
+            previous_rows = decode(previous_raw)["includes"]
+            previous_include_paths = []
+            for row in previous_rows:
+                fields(row, "path sha256")
+                path = path_of(row["path"])
+                require(path not in (site, fence) and path not in previous_include_paths)
+                previous_include_paths.append(path)
+            stable_paths = set(previous_paths) - set(previous_include_paths)
+            require(set(previous_include_paths) <= set(previous_paths))
+            target_paths = sorted(stable_paths | {site, fence} | set(included), key=str)
+            require(
+                len(target_paths) == len(stable_paths) + len(set(included) - stable_paths)
+                and protected == target_paths
+                and self.host.nginx == target_paths
+            )
+
+        actual = {}
+
+        def load(path):
+            if path == site and site_bytes is not None:
+                return site_bytes
+            if path not in actual:
+                actual[path] = read_file(path)
+            return actual[path]
+
+        accepted_site = load(site)
+        require(digest(accepted_site) == enrolled["site_sha256"])
+        edges = site_closure(site, main, alias, fence, set(target_paths), set(included), load)
+        if version == 1:
+            require(set(included) <= edges)
+        else:
+            require(edges == set(included) | {fence})
+        for path, row in zip(included, rows):
+            require(digest(load(path)) == row["sha256"])
+        if not allow_staged_site:
+            require(site_bytes is None and digest(read_file(site)) == enrolled["site_sha256"])
+            dump = nginx_dump()
+            paths_to_verify = set(edges) | {site}
+            if version == 2:
+                paths_to_verify.update(target_paths)
+            for path in paths_to_verify:
+                part = dump.get(os.fsencode(str(path)))
+                require(part is not None and part in (load(path), load(path) + b"\n", load(path) + b"\n\n"))
+
+        current_host = read_file(self.etc / "host.json") if host_bytes is None else host_bytes
+        require(expected["after_host"] == digest(current_host))
+        acc = self.host._fingerprint_runtime()
+        for path in self.host.config_paths():
+            data = (
+                current_host
+                if path == self.etc / "host.json"
+                else accepted_site
+                if path == site
+                else read_file(path)
+            )
+            acc.update(hashlib.sha256(data).digest())
+        require(acc.hexdigest() == self.host.fp)
+        return expected
+
+    def accept_rotation(self, expected, previous_proof, resume=False):
+        proof, old, new, current, approval, approval_file, target_paths = self._rotation_measure(
+            expected, allow_expired=resume, previous_proof=previous_proof
+        )
+        try:
+            existing = read_file(approval_file, private=True, limit=16384)
+            require(existing == approval)
+        except FileNotFoundError:
+            fd, tmp_name = tempfile.mkstemp(prefix=".gateway-approval-", dir=str(self.etc))
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(approval)
+                    f.flush()
+                    os.fsync(f.fileno())
+                try:
+                    os.link(tmp_name, str(approval_file), follow_symlinks=False)
+                except FileExistsError:
+                    require(read_file(approval_file, private=True, limit=16384) == approval)
+                dirfd = os.open(str(self.etc), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(dirfd)
+                finally:
+                    os.close(dirfd)
+            finally:
+                os.unlink(tmp_name)
+        if current == old:
+            replace_host(self.etc / "host.json", old, new)
+        cfg = decode(read_file(self.etc / "host.json"))
+        require(cfg == decode(new) and origins(cfg) == (self.host.origin, proof["alias"]))
+        live = copy.copy(self.host)
+        live.cfg = cfg
+        live.nginx = target_paths
+        require(live.fingerprint() == proof["after_fp"])
+        return proof
+
+    def _verify_rotated(self, expected):
+        return self._verify_current_state_proof(expected)
 
     def accept(self, expected):
         require(isinstance(expected, dict))

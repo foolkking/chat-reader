@@ -1,22 +1,31 @@
 # 网页升级与恢复
 
 <a id="registered-ingress"></a>
-## 已登记实例增加一个 HTTPS 登录别名（候选，须先验签新版工具包）
+## 已登记实例增加或替换一个 HTTPS 登录别名（候选，须先验签新版工具包）
 
-适用范围很窄：一个原主域、一个已上线且经运维批准的 TLS 别名、两个 TLS server 使用一致的业务路由和维护围栏、恰有两个待纳入登记的 include。宿主为未启用只读程序 profile 的 Linux/amd64，采用原 Compose 的共享 API 环境 anchor。仅支持完整签名的非混装现役/目标，schema 和两项 ABI 相同。**不是通用重新登记工具。** 新安装直接按[分发合同](EXTENSION_DISTRIBUTION.md)配置，不需要迁移旧指纹。
+适用范围很窄：一个不变的主域和一个当前/目标 HTTPS 别名；两个 TLS server 使用一致业务路由和维护围栏，目标别名的整份 Nginx include 闭包均被逐项审核。宿主为未启用只读程序 profile 的 Linux/amd64，采用原 Compose 的共享 API 环境 anchor。仅支持完整签名的非混装现役/目标，schema 和两项 ABI 相同。**不是通用重新登记工具。** 新安装直接按[分发合同](EXTENSION_DISTRIBUTION.md)配置，不需要迁移旧指纹。
 
-**当前阻塞与候选限制（2026-12-11）：** 生产仍是旧 updater；`archive-approved-candidate` 已进入候选源码并经过本地测试及早期精确分支CI，但尚无包含它的合格签名Release，不能在生产运行。`v0.1.42`–`v0.1.44` 的发布失败记录保留；新阅读修复还须接受最终精确完整CI及发布演练。此前真实 `gateway-audit` 已在 `host.py:897` 的组合健康门禁拒绝（两域各需 `/api/health` 200、`/__updates/status` 404）；旧回执没有分别记录子探针结果，因此具体失败端点仍未知。候选归档只处理新版Candidate造成的前置状态拒绝，不改变或豁免健康检查。不得手工改生产 state 或从此文档复制批准文件来操作。
+**当前状态（2026-12-12）：** 已登记别名 A→B 的 root-only 轮换与后续签名 Compose A→B 替换正在隔离候选工作树实现和验证；生产仍运行旧 updater，尚未发布或部署此能力。不得手工改生产 state、切换站点或从此文档复制批准文件操作。仅本地测试不能证明生产适配器、Nginx reload 或上线成功。
 
-18:36北京时间从宿主逐项正常HTTPS复核，两域健康均200、匿名进度均404，协调器/进度服务active。生产仍v0.1.36/0071、候选v0.1.41，无维护/Prepared；未执行正式网关审计或接纳。本次只读通过与历史拒绝分开保存；不查询或修改DNS。[脱敏检查回执](../evidence/domain-plugin-2026-12-09/reader-stability-repairs-2026-12-11.json)。
+### 已登记别名 A→B 轮换合同（候选）
 
-操作前保留独立信任根、已验证的镜像/数据回滚集及历史登记材料。只使用通过本次完整资格、配置演练及签名的同版 kit；安装时不覆盖业务 vhost、证书、环境或已定制的 Compose。协调器必须停用，进度服务和原业务保持在线；CLI 取 coordinator→adapter 两把锁。拿不到锁、有未处理任务/备份错误，或证据无法重现时，停止。不要删锁、删 state、手填指纹或切回单域绕行。
+这不是先改名再猜运行状态，也不更换主域。B 必须先有运维管理的 TLS/代理配置；审批时从正在生效的登记 A 保存以批准摘要命名的 `gateway-rotation-<审批SHA256>-before-host.json` 与 `gateway-rotation-<审批SHA256>-before.conf`，**不覆盖**首次接入使用的 `gateway-before-host.json`、`gateway-before.conf` 或已接受证明。`gateway-rotation-approval.json` 精确绑定原主域、B、站点路径、A 当前 site bytes、B 目标 site bytes、当前 host.json、A 接受记录摘要、当前 updater fingerprint、B 闭包 include 清单与最长 24 小时有效期。root updater 会独立验证 A 的原接受证明及其已登记配置，核对磁盘与 `nginx -T` 中完整 B vhost/include 闭包、两域实际 HTTPS 网页/API/构建标记和 updater 端点，然后才将 B 写入 `host.json`。不会编辑/重载 Nginx，也不改业务 Compose、`.env` 或 DNS。
+
+轮换日志先保留 A 的 `GatewayAccepted`，创建 root 私有、按内容摘要命名的新接受记录并进入 `GatewayPending`；只有 Nginx/两域实测、host.json 原子替换及其精确指纹复核成功后，state 才以 CAS 将接受记录改为 B。若进程中断，恢复仅允许同一前态或 host.json 精确后态、同一 A 记录、同一 B 审批、当前指纹和探针均重新匹配；pending 记录已经在有效期内建立后，可在审批过期后继续该笔**精确恢复**。任何第三种状态均拒绝，不创建猜测配置、不覆盖历史记录或绕过签名/锁。
+
+**网关登记与应用 Origin 白名单分两阶段。** 网关接受 B 只证明两域的 HTTPS/Nginx 与当前程序公开探针通过；它不会使当前 API 接受 B 的浏览器写请求。之后必须以独立、短期 `alias-authorization.json` 明确写入 `from_alias=A`、目标 B、现役/目标签名清单及两个新任务 ID，使用原签名应用配置切换事务，将 Compose 的 `PUBLIC_WEB_ORIGIN_ALIASES` 在 `api`、`migrate`、`import-worker` 三个角色中从 A 精确换成 B。只接受三处完全一致的 A→B，以及 `web` 和其他配置完全不变；既不扩展成多个别名，也不改主 origin、`.env` 或业务卷。通过新应用构建与 API origin allow/deny 探针后，B 才是实际登录/写入别名；后续切 C 时仍按当前已接受 B 与当前指纹重新审批，A 不会被隐式保留。
+
+切换后须在 B 生成新的实例扩展 ZIP；扩展 origin 绑定、host-only Cookie 和配对凭据不跨域迁移，用户需在新 origin 重新登录并重新配对。原 A 实例包不能因网关轮换而自动改指向 B；维持同一扩展 ID 也不是同时安装两个独立实例槽。
+
+操作前保留独立信任根、已验证的镜像/数据回滚集及全部历史登记材料。只使用通过本次完整资格、配置演练及签名的同版 kit；安装时不覆盖业务 vhost、证书、环境或已定制的 Compose。协调器必须停用，进度服务和原业务保持在线；CLI 取 coordinator→adapter 两把锁。拿不到锁、有未处理任务/备份错误，或证据无法重现时，停止。不要删锁、删 state、手填指纹或切回单域绕行。
 
 | 步骤 | 运维动作与成功条件 |
 |---|---|
 | A 之前：归档与现役完全相同的检查缓存 | 普通“检查更新”有时会缓存现役版，即便网页没有显示新版。不要用再检查、清空 state 或重新登记来绕过拒绝。无 Candidate 时跳过；若有真正不同的候选、Prepared、正在运行或待恢复的作业，不得用本命令。仅当运维已确认并批准**这一份原始 state**，提供现役签名材料和下述旧版限期批准，停协调器后单独运行 `updater archive-current-candidate`。成功只把这一项改为 null；原始 state 字节保存在 root 私有的 `candidate-<旧摘要>.before.json`，`.done` 记录新摘要。核对两者后，保持协调器停止直至 A 完成。 |
 | A 之前：迁移真实的签名候选（仅限当前双域接入阻塞） | 只在确认为真实新版 Candidate 阻塞首次网关接纳时使用；不得作为通用丢弃/清理命令。准备本机 root 私有签名材料和绑定原始 state、现役与目标清单、sidecar、Asset ID 的新批准文件，先由运维审核这些精确身份。停协调器后运行 `updater archive-approved-candidate`。命令离线执行，不调用宿主 adapter、不访问发布源；仅把 Candidate 置为 null，保留其他 state 字节；root 私有保存原 state、确定性 intent 和完成摘要。核对后仍保持协调器停止，直至 A 完成。任一哈希、签名、状态、锁、维护标记或回执不一致都拒绝，不改写成“期望状态”。 |
-| A. 只读审计 | 在原 updater 的 root 私有配置目录中放置以下固定文件（普通文件，无链接，0600）。`configuration-current.json` 及 `.json.sig` 必须是**现役**发行版的原始签名字节；`gateway-before-host.json` 为原 host.json，`gateway-before.conf` 为能重现已登记指纹的原 vhost。审核当前站点和实际 include 内容后才签准本机材料，不能用“刚测到的 hash”解释未知漂移。执行 `updater audit-configuration`；只输出两侧摘要及批准别名。已有 Candidate/Prepared 不会被静默清除。 |
-| A. 接纳网关 | `updater accept-configuration` 先保存原状态及证明，再记录事务意图，随后只更新 host.json 的保护名单/入口绑定和登记指纹。不会改 Nginx、重载站点、切镜像或开通别名登录。两文件间中断时保持协调器关闭，复核材料后重跑同一命令；第三种状态不采纳。 |
+| A. 首次接入审计 | 首次、尚无 `GatewayAccepted` 时使用原初次接入材料：`gateway-before-host.json`、`gateway-before.conf`、`gateway-approval.json`。执行 `updater audit-configuration`，核对主域、首次别名、完整 site/include 和精确现役指纹。 |
+| A. 已登记轮换审计 | 已有 `GatewayAccepted` 时，以本次 `gateway-rotation-approval.json` 原始字节摘要命名并准备两份独立 preimage 文件，另提供同目录 root-only 的审批文件。每次轮换快照不可重用或覆盖已登记历史。必须是**当前 A 状态**的精确快照，不能复用初次未登记快照。执行 `updater audit-configuration`；输出摘要后再次核对 A→B 批准内容和两域真实探针。 |
+| A. 接纳网关 | 首次接入或 A→B 轮换均由 root `updater accept-configuration` 消费相应准确审批。轮换期间先保留 A 接受记录；只在 B 的 host.json、网关探针及新指纹全部复核后以 CAS 登记 B。不会改 Nginx、重载站点、切镜像或更新应用 origin 白名单。中断时协调器保持关闭，只能依同一精确审批及状态恢复。 |
 | B. 准备 | 补齐原始 `configuration-target.json` 及 `.json.sig`、下述限期批准。有效根管理员会话在同源请求中用现有 `POST /api/admin/updates/ticket` 为指定 prepare ID 领取票据（不记录 Cookie；无需在操作前 10 分钟内重新登录），然后停止协调器。运行 `updater prepare-configuration`：再次核对来源、原始签名清单、镜像身份、配置和实际 Env，照常验证/预装制品，强制 full；现役继续运行。 |
 | B. 确认切换 | 如上重新启用协调器，为**不同的 apply ID** 领取票据并停止协调器；运行 `updater apply-configuration`。沿用 retained-images 空间门槛，双域真实拒写后才排空/停写。备份 PostgreSQL 和四卷并独立读回，将私有配置恢复材料封存在该备份旁，只给 api/migrate/import-worker 增加同一别名，不改 .env，不运行 migration。只有新角色、实际 Env、schema、卷、写入计数和指针均符合时才提交新版本及指纹。公开两域各验网页/API 构建、匿名管理拒绝和票据隔离；无凭证的登录探针不是用户登录。最后再启动协调器并独立验收。 |
 
@@ -24,8 +33,9 @@
 
 - 可选的 `candidate-archive-approval.json`（同目录、root:root、0600）：`version:1, state_sha256, current_manifest_sha256, expires`；期限为未来 24 小时内的 Unix 秒。仅限尚未接纳双域的非混装实例；清单、完整候选（包括 sidecar）、原状态和双锁全部匹配才归档。原件或完成回执损坏时保留现场；中断后仅在仍是原先精确前态或后态时重试。若此前已完成、候选又被检查更新写回，则拒绝重放。不要复制私有 state 到公开日志或提交仓库。
 - 真实新版 Candidate 使用**独立**文件，绝不扩宽上述同版命令：同目录 root:root、0600 的 `candidate-migration-target.json` / `.sig` 为该候选的原始发行清单及 Ed25519 签名；如该发行版有配对证明，还必须同时提供 `candidate-migration-transition-v1.json` / `.sig`，无 sidecar 时两文件都不得存在。现役仍由 `configuration-current.json` / `.json.sig` 验证。新批准文件 `candidate-migration-approval.json` 字段必须精确为 `version:1, state_sha256, current_manifest_sha256, candidate_manifest_sha256, candidate_transition_sha256, candidate_asset_id, expires`；摘要按对应原始字节算 SHA-256，缺少 sidecar 时其摘要固定为 `SHA256(empty bytes)`，Asset ID 必须与所批准的原 state 中数字完全相同。`expires` 是未来 24 小时以内的 Unix 秒。程序独立验签并逐字段对照完整 Candidate；同时要求新版、更高版本、来源兼容、同 schema/ABI、无混装、无 Prepared/活动/恢复作业、无网关记录及无 maintenance。其封存证据为 `candidate-migration-<state_sha256>.before.json`、`.intent.json`、`.done`；`.done` 是 intent 的 SHA-256。中断仅允许在同一原始字节前态或确定性后态续跑；已完成后若 Candidate 被重新检查写回，拒绝重放。证据缺失/损坏、字段变化或锁未取得时停止保留现场；不得手动清 Candidate、改审批哈希或删回执。不要把原 state/审批内容复制到公开日志或提交仓库。
-- `gateway-approval.json`：`version:1, primary, alias, site, enrolled_site_sha256, site_sha256, host_sha256, includes`。前后 site 摘要分别对应封存旧文件与审核过的现文件；`includes` 为两个各含 `path,sha256` 的对象。不接收浏览器提供的域名、路径或摘要。
-- `alias-authorization.json`：`version:1, alias, current_manifest_sha256, target_manifest_sha256, prepare_id, apply_id, expires`。两个 ID 各为新生成的 32 位小写十六进制，expires 为未来 24 小时内的 Unix 秒；原 prepared 的 30 分钟时限仍适用。授权签名程序不等于授权配置更改，反之亦然。
+- `gateway-approval.json`（首次接入）：`version:1, primary, alias, site, enrolled_site_sha256, site_sha256, host_sha256, includes`。前后 site 摘要分别对应封存未登记与审核后的 site；`includes` 精确为两个各含 `path,sha256` 的对象。不接收浏览器提供的域名、路径或摘要。
+- `gateway-rotation-approval.json`（已登记轮换）：字段精确为 `version:1, primary, alias, site, enrolled_site_sha256, site_sha256, host_sha256, previous_approval_sha256, previous_fp, includes, expires`。`enrolled_site_sha256` 必须匹配 A 当前已接受 site，`site_sha256` 匹配 B 的审核目标；`host_sha256` 绑定独立保存的当前 `host.json`。`previous_approval_sha256` 与 `previous_fp` 分别绑定当前 A 的不可变接受记录和 updater 实时指纹。`includes` 是 B Nginx 闭包中除 site 和固定围栏外的精确列表，支持 0–32 个唯一项。每轮以本 approval 原始字节摘要命名自己的两个 `before-host`/`before.conf` 文件并永久保留历史。所有摘要按原字节计算；expires 是未来 24 小时内 Unix 秒。
+- `alias-authorization.json`：`version:1, alias, from_alias, current_manifest_sha256, target_manifest_sha256, prepare_id, apply_id, expires`。初次接入 `from_alias` 为空；A→B 必须精确写入当前 A。两个 ID 各为新生成的 32 位小写十六进制，expires 为未来 24 小时内的 Unix 秒；原 prepared 的 30 分钟时限仍适用。适配器只接受三项 Compose 角色从 `from_alias` 精确替换至 `alias`，不接受多别名或其他配置差异。授权签名程序不等于授权配置更改，反之亦然。
 
 **中断处理**：
 

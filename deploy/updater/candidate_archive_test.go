@@ -140,7 +140,7 @@ func TestArchiveDoesNotChangeCheckRegistrationOrHTTP(t *testing.T) {
 	raw, _ := json.Marshal(e.st)
 	hex := func(ch string) string { return strings.Repeat(ch, 64) }
 	p := gatewayProof{hex("a"), hex("b"), e.st.Fingerprint, hex("c"), "https://other.example", hex("d")}
-	if _, _, err := gatewayStates(gatewayRecord{raw, p}, hex("0")); err == nil {
+	if _, _, err := gatewayStates(gatewayRecord{Before: raw, Proof: p}, hex("0")); err == nil {
 		t.Fatal("ordinary registration accepted a cached candidate")
 	}
 	if !configCommand("archive-current-candidate") || !configCommand("archive-approved-candidate") {

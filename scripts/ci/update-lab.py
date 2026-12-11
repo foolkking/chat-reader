@@ -344,7 +344,8 @@ def setup(base, configuration=False, failed_web=False):
         "-subj",
         "/CN=updater-fixture",
         "-addext",
-        "subjectAltName=DNS:localhost,DNS:api.github.com" + (",DNS:reader-alias.test" if configuration else ""),
+        "subjectAltName=DNS:localhost,DNS:api.github.com"
+        + (",DNS:reader-alias.test,DNS:reader-next.test" if configuration else ""),
         "-addext",
         "basicConstraints=critical,CA:TRUE",
         "-keyout",

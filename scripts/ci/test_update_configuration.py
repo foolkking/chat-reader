@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import inspect
 import json
+import os
 from pathlib import Path, PurePosixPath
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ def module(name):
 g, host = (module(name) for name in ("gateway_config", "host"))
 P = PurePosixPath
 MAIN, ALIAS = "https://reader.example.test", "https://archive.example.test"
+NEXT_ALIAS = "https://files.example.test"
 D = b"    environment: &api-environment\n      PUBLIC_WEB_BASE_URL: ${PUBLIC_WEB_BASE_URL}\n"
 
 
@@ -92,11 +94,171 @@ class Gateway(unittest.TestCase):
             self.file, MAIN, ALIAS, self.fence, set(self.files), {self.a, self.b}, self.files.__getitem__
         )
 
+    def rotation_fixture(self):
+        etc, lib = P("/etc/chat-reader/updater"), P("/usr/local/lib/chat-reader-updater")
+        site_path, fence = P("/etc/nginx/sites-enabled/reader.conf"), lib / "nginx.conf"
+        a, b, c, d = (P("/etc/nginx/conf.d/" + n + ".conf") for n in ("a", "b", "c", "d"))
+
+        def pair(alias, includes):
+            value = site("reader.example.test") + site(alias)
+            value = value.replace(b"/lib/fence.conf", str(fence).encode())
+            value = value.replace(b"/etc/a.conf", str(includes[0]).encode())
+            return value.replace(b"/etc/b.conf", str(includes[1]).encode())
+
+        old_site, next_site = pair("archive.example.test", (a, b)), pair("files.example.test", (c, d))
+        stable_nginx = P("/etc/nginx/nginx.conf")
+        old_host = {
+            "origin": MAIN,
+            "protected_files": [str(site_path), str(fence), str(stable_nginx), str(a), str(b)],
+        }
+        previous_raw = json.dumps(
+            {
+                "version": 1,
+                "primary": MAIN,
+                "alias": ALIAS,
+                "site": str(site_path),
+                "enrolled_site_sha256": g.digest(site("reader.example.test").replace(
+                    b"/lib/fence.conf", str(fence).encode()
+                )),
+                "site_sha256": g.digest(old_site),
+                "host_sha256": "e" * 64,
+                "includes": [
+                    {"path": str(p), "sha256": g.digest(blob)}
+                    for p, blob in ((a, b""), (b, b""))
+                ],
+            },
+            sort_keys=True,
+        ).encode()
+        old_host["ingress_binding"] = {
+            "version": 1,
+            "alias": ALIAS,
+            "site": str(site_path),
+            "approval_sha256": g.digest(previous_raw),
+        }
+        old_host_bytes = json.dumps(old_host, sort_keys=True).encode()
+        old_site_files = {
+            site_path: old_site,
+            fence: b"set $guard 1;",
+            stable_nginx: b"events { worker_connections 128; }",
+            a: b"",
+            b: b"",
+            c: b"",
+            d: b"",
+            P("/compose"): b"compose-baseline",
+            etc / "host.json": old_host_bytes,
+            etc / "gateway-before-host.json": old_host_bytes,
+            etc / "gateway-before.conf": old_site,
+            etc / "gateway-approval.json": previous_raw,
+        }
+
+        class H:
+            origin = MAIN
+
+            def __init__(self):
+                self.cfg = old_host
+                self.nginx = [P(x) for x in old_host["protected_files"]]
+
+            def _fingerprint_runtime(self):
+                return hashlib.sha256(b"fixed live runtime").copy()
+
+            def config_paths(self):
+                return [P("/compose"), etc / "host.json"] + self.nginx
+
+            def fingerprint(self, site_override=None, host_override=None):
+                acc = self._fingerprint_runtime()
+                for path in self.config_paths():
+                    blob = (
+                        host_override
+                        if path == etc / "host.json" and host_override is not None
+                        else site_override
+                        if path == site_path and site_override is not None
+                        else old_site_files[path]
+                    )
+                    acc.update(hashlib.sha256(blob).digest())
+                return acc.hexdigest()
+
+        h = H()
+        h.fp = h.fingerprint(site_override=old_site, host_override=old_host_bytes)
+        old_proof = {
+            "before_host": "e" * 64,
+            "after_host": g.digest(old_host_bytes),
+            "before_fp": "2" * 64,
+            "after_fp": "3" * 64,
+            "alias": ALIAS,
+            "approval": g.digest(previous_raw),
+        }
+        rotation_plan = {
+            "version": 1,
+            "primary": MAIN,
+            "alias": NEXT_ALIAS,
+            "site": str(site_path),
+            "enrolled_site_sha256": g.digest(old_site),
+            "site_sha256": g.digest(next_site),
+            "host_sha256": g.digest(old_host_bytes),
+            "previous_approval_sha256": g.digest(previous_raw),
+            "previous_fp": h.fp,
+            "includes": [{"path": str(p), "sha256": g.digest(b"")} for p in (c, d)],
+            "expires": int(g.time.time()) + 3600,
+        }
+        rotation_raw = json.dumps(rotation_plan, sort_keys=True).encode()
+        rotation_before_host, rotation_before_site = g.Gateway(h, etc, lib)._rotation_snapshots(
+            g.digest(rotation_raw)
+        )
+        old_site_files.update(
+            {
+                rotation_before_host: old_host_bytes,
+                rotation_before_site: old_site,
+                etc / "gateway-rotation-approval.json": rotation_raw,
+                site_path: next_site,
+            }
+        )
+
+        def read(path, **_):
+            try:
+                return old_site_files[path]
+            except KeyError as exc:
+                raise FileNotFoundError(str(path)) from exc
+
+        def dump():
+            return {
+                os.fsencode(str(path)): old_site_files[path] + b"\n"
+                for path in (site_path, fence, stable_nginx, c, d)
+            }
+
+        return {
+            "etc": etc,
+            "lib": lib,
+            "files": old_site_files,
+            "read": read,
+            "dump": dump,
+            "host": h,
+            "previous": old_proof,
+            "rotation_plan": rotation_plan,
+            "rotation_before_host": rotation_before_host,
+            "rotation_before_site": rotation_before_site,
+            "old_site": old_site,
+            "new_site": next_site,
+            "host_bytes": old_host_bytes,
+            "site_path": site_path,
+            "fence": fence,
+            "old_includes": (a, b),
+            "new_includes": (c, d),
+        }
+
     def test_no_origin_inference(self):
         self.assertEqual(g.origins({"origin": MAIN}), (MAIN,))
         binding = dict(version=1, alias=ALIAS, site=str(self.file), approval_sha256="a" * 64)
         cfg = dict(origin=MAIN, ingress_binding=binding, protected_files=[str(self.file)])
         self.assertEqual(g.origins(cfg), (MAIN, ALIAS))
+        approval_sha = "b" * 64
+        rotated = dict(
+            version=2,
+            alias=ALIAS,
+            site=str(self.file),
+            approval_sha256=approval_sha,
+            approval_file="/etc/chat-reader/updater/gateway-approval-" + approval_sha + ".json",
+        )
+        self.assertEqual(g.origins(dict(cfg, ingress_binding=rotated)), (MAIN, ALIAS))
         for value in (
             "http://archive.example.test",
             ALIAS + "/",
@@ -110,6 +272,12 @@ class Gateway(unittest.TestCase):
         ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 g.origins(dict(cfg, ingress_binding=dict(binding, alias=value)))
+        for value in (
+            "/etc/chat-reader/updater/gateway-approval-" + "c" * 64 + ".json",
+            "/tmp/gateway-approval-" + approval_sha + ".json",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                g.origins(dict(cfg, ingress_binding=dict(rotated, approval_file=value)))
 
     def test_entire_include_graph_and_both_tls_sites(self):
         self.assertEqual(self.closure(), {self.fence, self.a, self.b})
@@ -216,12 +384,183 @@ class Gateway(unittest.TestCase):
         with self.assertRaises(ValueError):
             g.decode(b'{"includes":[{"path":"a","path":"b"}]}')
 
+    def test_rotation_is_repeatable_and_recoverable_after_host_json_commit(self):
+        fixture = self.rotation_fixture()
+        h, etc, lib = fixture["host"], fixture["etc"], fixture["lib"]
+        gateway = g.Gateway(h, etc, lib)
+        with patch.object(g, "read_file", fixture["read"]), patch.object(g, "nginx_dump", fixture["dump"]):
+            files = fixture["files"]
+            for path in (
+                P("/compose"),
+                *fixture["old_includes"],
+                *fixture["new_includes"],
+                fixture["site_path"],
+            ):
+                original = files[path]
+                files[path] = original + b"changed"
+                with self.subTest(changed_path=str(path)), self.assertRaises(ValueError):
+                    gateway.audit_rotation(fixture["previous"])
+                files[path] = original
+            bad_previous = dict(fixture["previous"], approval="a" * 64)
+            with self.assertRaises(ValueError):
+                gateway.audit_rotation(bad_previous)
+
+            approval_path = etc / "gateway-rotation-approval.json"
+            original_approval = files[approval_path]
+            invalid_plan = dict(fixture["rotation_plan"], previous_fp="f" * 64)
+            files[approval_path] = json.dumps(invalid_plan, sort_keys=True).encode()
+            with self.assertRaises(ValueError):
+                gateway.audit_rotation(fixture["previous"])
+            files[approval_path] = original_approval
+
+            first = gateway.audit_rotation(fixture["previous"])
+            self.assertEqual(first["before_fp"], h.fp)
+            proof, old, new, current, raw, approval_file, paths = gateway._rotation_measure(
+                previous_proof=fixture["previous"]
+            )
+            self.assertEqual((proof, old, current), (first, fixture["host_bytes"], fixture["host_bytes"]))
+            self.assertEqual(
+                paths,
+                sorted(
+                    [
+                        fixture["site_path"],
+                        fixture["fence"],
+                        P("/etc/nginx/nginx.conf"),
+                    ]
+                    + list(fixture["new_includes"]),
+                    key=str,
+                ),
+            )
+
+            files[approval_file] = raw
+
+            def replace_host(path, before_bytes, after_bytes):
+                self.assertEqual(path, etc / "host.json")
+                self.assertEqual(files[path], before_bytes)
+                files[path] = after_bytes
+
+            with patch.object(g, "replace_host", replace_host):
+                self.assertEqual(gateway.accept_rotation(first, fixture["previous"]), first)
+                h.cfg = json.loads(files[etc / "host.json"])
+                h.nginx = [P(p) for p in h.cfg["protected_files"]]
+                # State is still pending with the before fingerprint, so an
+                # exact retry must accept the already-written post-state.
+                self.assertEqual(
+                    gateway.accept_rotation(first, fixture["previous"], resume=True), first
+                )
+
+            # Simulate the only recoverable partial commit: host.json was
+            # atomically replaced but the Go state CAS still records the old FP.
+            resumed = gateway._rotation_measure(
+                first, allow_expired=True, previous_proof=fixture["previous"]
+            )
+            self.assertEqual(resumed[0], first)
+            self.assertEqual(resumed[3], new)
+            with patch.object(
+                g.time,
+                "time",
+                return_value=fixture["rotation_plan"]["expires"] + 1,
+            ):
+                with self.assertRaises(ValueError):
+                    gateway._rotation_measure(first, previous_proof=fixture["previous"])
+                expired_resume = gateway._rotation_measure(
+                    first, allow_expired=True, previous_proof=fixture["previous"]
+                )
+                self.assertEqual(expired_resume[0], first)
+
+            # After final state commit, the accepted approval remains verifiable.
+            h.fp = h.fingerprint()
+            self.assertEqual(gateway.verify_accepted(first), first)
+            self.assertIn(P("/etc/nginx/nginx.conf"), h.nginx)
+            stable_path = P("/etc/nginx/nginx.conf")
+            stable_config = fixture["files"][stable_path]
+            fixture["files"][stable_path] = stable_config + b"\n# unapproved drift"
+            with self.assertRaises(ValueError):
+                gateway.verify_accepted(first)
+            fixture["files"][stable_path] = stable_config
+            for snapshot in (
+                fixture["rotation_before_host"],
+                fixture["rotation_before_site"],
+            ):
+                saved = fixture["files"].pop(snapshot)
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    gateway.verify_accepted(first)
+                fixture["files"][snapshot] = saved
+            self.assertEqual(gateway.verify_accepted(first), first)
+
+            # Later signed app configuration changes alter the live FP but do
+            # not invalidate the accepted ingress proof.
+            fixture["files"][P("/compose")] = b"compose-after-app-alias-update"
+            h.fp = h.fingerprint()
+            self.assertEqual(gateway.verify_accepted(first), first)
+
+            # A second A→B→C rotation uses the current B proof and immutable
+            # approval; it does not depend on the original v1 snapshot layout.
+            host_b = fixture["files"][etc / "host.json"]
+            site_b = fixture["files"][fixture["site_path"]]
+            proof_b = first
+            approval_b = fixture["files"][approval_file]
+            c, d = fixture["new_includes"]
+            e, f = P("/etc/nginx/conf.d/e.conf"), P("/etc/nginx/conf.d/f.conf")
+            site_c = site("reader.example.test") + site("third.example.test")
+            site_c = site_c.replace(b"/lib/fence.conf", str(fixture["fence"]).encode())
+            site_c = site_c.replace(b"/etc/a.conf", str(e).encode()).replace(b"/etc/b.conf", str(f).encode())
+            rotation_c = {
+                "version": 1,
+                "primary": MAIN,
+                "alias": "https://third.example.test",
+                "site": str(fixture["site_path"]),
+                "enrolled_site_sha256": g.digest(site_b),
+                "site_sha256": g.digest(site_c),
+                "host_sha256": g.digest(host_b),
+                "previous_approval_sha256": g.digest(approval_b),
+                "previous_fp": h.fp,
+                "includes": [{"path": str(p), "sha256": g.digest(b"")} for p in (e, f)],
+                "expires": int(g.time.time()) + 3600,
+            }
+            rotation_c_raw = json.dumps(rotation_c, sort_keys=True).encode()
+            before_host_c, before_site_c = gateway._rotation_snapshots(g.digest(rotation_c_raw))
+            fixture["files"][before_host_c] = host_b
+            fixture["files"][before_site_c] = site_b
+            fixture["files"][etc / ("gateway-approval-" + g.digest(approval_b) + ".json")] = approval_b
+            fixture["files"][etc / "gateway-rotation-approval.json"] = rotation_c_raw
+            fixture["files"][fixture["site_path"]] = site_c
+            fixture["files"][e] = fixture["files"][f] = b""
+
+            def dump_c():
+                return {
+                    os.fsencode(str(path)): fixture["files"][path] + b"\n"
+                    for path in (
+                        fixture["site_path"],
+                        fixture["fence"],
+                        P("/etc/nginx/nginx.conf"),
+                        e,
+                        f,
+                    )
+                }
+
+            with patch.object(g, "nginx_dump", dump_c):
+                second = gateway.audit_rotation(proof_b)
+            self.assertEqual(second["before_fp"], h.fp)
+            self.assertEqual(second["alias"], "https://third.example.test")
+
 
 class Alias(unittest.TestCase):
     def test_exact_byte_and_resolved_compose_delta(self):
         with patch.object(host, "gateway_module", return_value=g):
             after = host.alias_compose(D, ALIAS)
             self.assertEqual(after, D + ('      PUBLIC_WEB_ORIGIN_ALIASES: "' + ALIAS + '"\n').encode())
+            enrolled = D + ('      PUBLIC_WEB_ORIGIN_ALIASES: "' + ALIAS + '"\n').encode()
+            rotated = host.alias_compose(enrolled, NEXT_ALIAS, ALIAS)
+            self.assertEqual(
+                rotated,
+                D + ('      PUBLIC_WEB_ORIGIN_ALIASES: "' + NEXT_ALIAS + '"\n').encode(),
+            )
+            for previous in ("", NEXT_ALIAS, "https://other.example.test"):
+                with self.subTest(previous=previous), self.assertRaises(ValueError):
+                    host.alias_compose(enrolled, NEXT_ALIAS, previous)
+            with self.assertRaises(ValueError):
+                host.alias_compose(enrolled + enrolled.splitlines(keepends=True)[-1], NEXT_ALIAS, ALIAS)
             for invalid in (
                 after,
                 D + D,
@@ -252,6 +591,19 @@ class Alias(unittest.TestCase):
             changed["services"][role][key] = value
             with self.subTest(role=role), self.assertRaises(ValueError):
                 host.check_delta(before, changed, ALIAS)
+
+        before_rotation = copy.deepcopy(before)
+        for role in host.ALIAS_ROLES:
+            before_rotation["services"][role]["environment"][host.ALIAS] = ALIAS
+            projected["services"][role]["environment"][host.ALIAS] = NEXT_ALIAS
+        host.check_delta(before_rotation, projected, NEXT_ALIAS, ALIAS)
+        for previous in ("", NEXT_ALIAS, "https://other.example.test"):
+            with self.subTest(previous=previous), self.assertRaises(ValueError):
+                host.check_delta(before_rotation, projected, NEXT_ALIAS, previous)
+        tampered = copy.deepcopy(projected)
+        tampered["services"]["api"]["environment"][host.ALIAS] = ALIAS
+        with self.assertRaises(ValueError):
+            host.check_delta(before_rotation, tampered, NEXT_ALIAS, ALIAS)
 
     def test_runtime_env_must_equal_signed_defaults_plus_compose(self):
         h = host.Host.__new__(host.Host)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI-only: this gate never uses deployment SSH, a production namespace, or release secrets.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ( $# == 2 || ( $# == 3 && ( $3 == program || $3 =~ ^configuration-(complete|ingress|backup-full|compose|pointers|partial-pointers|role-health)$ ) ) ) ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ( $# == 2 || ( $# == 3 && ( $3 == program || $3 =~ ^configuration-(complete|ingress|backup-full|compose|pointers|partial-pointers|role-health|rotation)$ ) ) ) ]]
 archive=$(realpath -e "$1"); sha=$2
 [[ "$archive" == "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" && "$sha" =~ ^[0-9a-f]{40}$ ]]
 root=$(pwd -P); lab="cr-update-lab-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; work=$(mktemp -d "$RUNNER_TEMP/update-lab.XXXXXX")
