@@ -74,26 +74,43 @@ def site(name, api, web):
 """
 
 
-def fixture(api, web):
+def fixture(api, web, case=""):
     disposable()
     check(
         not HOST.exists() and not STATE.exists() and not (LAB / "reader-alias.vhost").exists(),
         "already enrolled",
     )
     check(api == "127.0.0.1:18000" and web == "127.0.0.1:13000", "nested Docker endpoints")
-    line = b"      PUBLIC_WEB_ORIGIN_ALIASES: ${PUBLIC_WEB_ORIGIN_ALIASES:-}\n"
+    legacy_line = b"      PUBLIC_WEB_ORIGIN_ALIASES: ${PUBLIC_WEB_ORIGIN_ALIASES:-}\n"
+    check(
+        case
+        in {
+            "complete",
+            "ingress",
+            "backup-full",
+            "compose",
+            "pointers",
+            "partial-pointers",
+            "role-health",
+            "rotation",
+        },
+        "unknown configuration fixture",
+    )
     # docker cp can retain the checkout UID. Rewriting that inode would leave
     # the runner, not the lab operator, owning the enrolled configuration.
     src = COMPOSE.lstat()
     check(stat.S_ISREG(src.st_mode) and src.st_nlink == 1 and COMPOSE.resolve() == COMPOSE, "ordinary lab Compose required")
     before = COMPOSE.read_bytes()
-    check(before.count(line) == 1, "cannot model legacy Compose")
+    check(before.count(legacy_line) == 1, "cannot model legacy Compose")
     staged = COMPOSE.with_name("operator-compose.new")
+    replacement = (
+        b'      PUBLIC_WEB_ORIGIN_ALIASES: "' + ALIAS.encode("ascii") + b'"\n' if case == "rotation" else b""
+    )
     with staged.open("xb") as f:
         os.fchmod(f.fileno(), 0o600)
         s = os.fstat(f.fileno())
         check(s.st_uid == s.st_gid == 0, "lab operator must own the legacy Compose")
-        f.write(before.replace(line, b""))
+        f.write(before.replace(legacy_line, replacement))
     os.replace(staged, COMPOSE)
     for i, path in enumerate(INCLUDES):
         path.write_text("location = /fixture-check-" + str(i) + " { return 404; }\n")
@@ -489,6 +506,12 @@ def verify(case):
     if case == "complete":
         n.login(agent, json.loads((LAB / "browser-login.json").read_bytes()))
         archive_cached_incumbent(n, agent, oldstate)
+    if case == "rotation":
+        check(
+            status(ALIAS, "/api/auth/login", b"{}", ALIAS) == 422
+            and status(ALIAS, "/api/auth/login", b"{}", NEXT_ALIAS) == 403,
+            "rotation fixture must begin with A allowed and B denied by the application",
+        )
     for name in ("coordinator.lock", "adapter.lock"):
         with (ROOT / name).open("a") as held:
             fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -537,11 +560,17 @@ def verify(case):
         ok, newsite = rotate_registered_gateway()
         active_alias = NEXT_ALIAS
         ORIGINS = (m.ORIGIN, NEXT_ALIAS)
+        check(
+            status(NEXT_ALIAS, "/api/auth/login", b"{}", NEXT_ALIAS) == 403
+            and status(NEXT_ALIAS, "/api/auth/login", b"{}", ALIAS) == 422,
+            "gateway A-to-B rotation must not silently change the application allow-list",
+        )
 
     prepare, apply = secrets.token_hex(16), secrets.token_hex(16)
     auth = {
         "version": 1,
         "alias": active_alias,
+        "from_alias": ALIAS if case == "rotation" else "",
         "current_manifest_sha256": m.sha(ETC / "configuration-current.json"),
         "target_manifest_sha256": m.sha(ETC / "configuration-target.json"),
         "prepare_id": prepare,
@@ -703,6 +732,12 @@ def verify(case):
             )
             with new_agent.open(req, timeout=10) as r:
                 check(r.status == 200, "synthetic login")
+        if case == "rotation":
+            check(
+                status(NEXT_ALIAS, "/api/auth/login", b"{}", NEXT_ALIAS) == 422
+                and status(NEXT_ALIAS, "/api/auth/login", b"{}", ALIAS) == 403,
+                "signed application cutover must replace A with B, not retain A",
+            )
         m.run(
             "docker",
             "exec",
@@ -726,7 +761,7 @@ def verify(case):
 if __name__ == "__main__":
     os.umask(0o077)
     disposable()
-    if sys.argv[1] == "fixture" and len(sys.argv) == 4:
+    if sys.argv[1] == "fixture" and len(sys.argv) in (4, 5):
         fixture(*sys.argv[2:])
     elif sys.argv[1] == "verify" and len(sys.argv) == 3:
         verify(sys.argv[2])

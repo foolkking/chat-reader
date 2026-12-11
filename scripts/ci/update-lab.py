@@ -234,7 +234,7 @@ def fixture_version(base, rev, tag, folder, *, failure_schema=None, failed_start
     )
 
 
-def setup(base, configuration=False, failed_web=False):
+def setup(base, configuration=False, failed_web=False, configuration_case=""):
     # Positive marker, private engine, fresh roots and NO preexisting containers/volumes.
     assert (LAB / "dedicated-engine").read_text().strip() == "disposable-nested-engine"
     assert (
@@ -407,7 +407,14 @@ location / {{proxy_pass http://{web_upstream};proxy_set_header Host $http_host;}
     if configuration:
         # Only this second, newly created lab models an older enrolled Compose.
         # Never rewrite an enrolled site's Compose or relax the existing lab.
-        run(sys.executable, DIST / "scripts/ci/update-configuration-lab.py", "fixture", api_upstream, web_upstream)
+        run(
+            sys.executable,
+            DIST / "scripts/ci/update-configuration-lab.py",
+            "fixture",
+            api_upstream,
+            web_upstream,
+            configuration_case,
+        )
     launch(base, configuration)
 
 
@@ -628,6 +635,11 @@ if __name__ == "__main__":
     elif sys.argv[1] == "setup":
         setup(sys.argv[2])
     elif sys.argv[1] == "setup-configuration":
-        setup(sys.argv[2], configuration=True, failed_web=sys.argv[3] == "role-health")
+        setup(
+            sys.argv[2],
+            configuration=True,
+            failed_web=sys.argv[3] == "role-health",
+            configuration_case=sys.argv[3],
+        )
     elif sys.argv[1] == "launch":
         launch(sys.argv[2])
