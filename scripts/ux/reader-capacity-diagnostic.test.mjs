@@ -22,6 +22,65 @@ test("CPU diagnostics select an explicitly validated failed SHA and cannot be re
   assert.match(workflow, /diagnostic-only; not release acceptance/);
   assert.match(harness, /const diagnostic = process\.env\.E2E_READER_CAPACITY_PROFILE === "1"/);
   assert.match(harness, /const cdp = profilePath \? await page\.context\(\)\.newCDPSession\(page\) : null/);
+  assert.match(harness, /if \(cdp\) \{[\s\S]*?await cdp\.send\("Tracing\.start"/);
+  assert.match(harness, /saveNativeTimeline\(cdp, profilePath\.replace/);
+});
+
+async function nativeTimelineFixture(failure) {
+  const ts = require("typescript");
+  const ast = ts.createSourceFile("harness.ts", harness, ts.ScriptTarget.ES2022, true);
+  const fn = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "saveNativeTimeline");
+  assert.ok(fn);
+  const compiled = ts.transpileModule(`export ${fn.getText(ast)}`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const exported = {}, events = [], bytes = [], chunks = [
+    { data: '{"traceEvents":[', eof: false },
+    { data: Buffer.from('{"dur":192}]}').toString("base64"), base64Encoded: true, eof: true },
+  ];
+  let complete;
+  const cdp = {
+    once(event, callback) { assert.equal(event, "Tracing.tracingComplete"); complete = callback; },
+    async send(method, args) {
+      events.push(method);
+      if (method === "Tracing.end") complete(failure === "missing-stream" ? {} : { stream: "synthetic-stream" });
+      if (method === "IO.read") {
+        assert.equal(args.handle, "synthetic-stream");
+        if (failure === "read") throw Error("synthetic stream failure");
+        return chunks.shift();
+      }
+    },
+  };
+  const open = async (_, mode) => {
+    assert.equal(mode, "wx", "A diagnostic must not overwrite retained timeline evidence.");
+    if (failure === "open") throw Error("synthetic existing evidence");
+    return {
+      async write(part) { bytes.push(Buffer.from(part)); },
+      async close() { events.push("file.close"); },
+    };
+  };
+  new Function("exports", "open", "Buffer", compiled)(exported, open, Buffer);
+  return { run: () => exported.saveNativeTimeline(cdp, "synthetic-native-trace.json"), events, bytes };
+}
+
+test("native diagnostics retain the complete multi-chunk timeline, including base64 transport", async () => {
+  const f = await nativeTimelineFixture();
+  await f.run();
+  assert.deepEqual(JSON.parse(Buffer.concat(f.bytes)), { traceEvents: [{ dur: 192 }] });
+  assert.deepEqual(f.events, ["Tracing.end", "IO.read", "IO.read", "file.close", "IO.close"]);
+});
+
+for (const failure of ["open", "read"]) test(`native diagnostic ${failure} failure closes the browser stream and stays a failure`, async () => {
+  const f = await nativeTimelineFixture(failure);
+  await assert.rejects(f.run, /synthetic/);
+  assert.equal(f.events.at(-1), "IO.close");
+  assert.equal(f.events.includes("file.close"), failure === "read");
+});
+
+test("a missing native diagnostic stream is an explicit failure, not empty successful evidence", async () => {
+  const f = await nativeTimelineFixture("missing-stream");
+  await assert.rejects(f.run, /did not provide its stream/);
+  assert.equal(f.bytes.length, 0);
 });
 
 test("all cold runs keep the frozen budgets and unfiltered failures while diagnostics add evidence only", () => {

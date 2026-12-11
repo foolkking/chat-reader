@@ -1,5 +1,46 @@
 # Testing
 
+<a id="capacity-native-diagnostics-2026-12-11"></a>
+## Native capacity investigation — 2026-12-11
+
+The retained attempt-3 `math-1000` primary 192ms long task has no script
+attribution in its native Long Animation Frame entry. In the separate
+`plain-1000` diagnostic replay, aligning CPU samples to the page clock using
+`Performance.NavigationStart` places the first four long tasks (71, 55, 57,
+61ms) entirely in `(program)`. This is **insufficient attribution**, not proof
+of a particular browser subsystem, renderer function, or CI flakiness.
+
+`E2E_READER_CAPACITY_PROFILE=1` now additionally captures a CDP native timeline
+beside each CPU profile (`reader-cpu-*-native-trace.json`). It streams the
+timeline to an exclusively created file, closes the stream/file on failures,
+and preserves the CPU profile independently. It records no screenshots.
+Only the existing diagnostic path creates a CDP session; ordinary release
+timing, all nine fixtures, three cold runs, 150/250ms budgets and scrolling
+assertions are unchanged. Neither a manual diagnostic nor the one automatic
+failed-primary replay can qualify a release.
+
+Local protocol/measurement controls:
+`node --test scripts/ux/reader-capacity-diagnostic.test.mjs` — 27 passed,
+zero failed/skipped. The current application at `0f99a44d` was built separately
+with isolated PostgreSQL/storage/API/worker on E drive for synthetic browser
+investigation. Native profiled Windows measurements are diagnostic only;
+Linux qualification and root-cause verification remain outstanding.
+All nine local diagnostic fixtures completed their 27 cold runs; the only
+long task was 52ms (`mixed-398`, run 1). No Linux threshold failure was
+reproduced. The actual updated Playwright diagnostic path separately passed
+`plain 398 messages` with three CPU/native timelines and a warm revisit.
+ESLint and typecheck passed after correcting a first typecheck failure:
+`FileHandle.write` requires a definite string or byte-buffer overload, so
+both stream encodings now convert to `Buffer`. The first failure is retained
+in the E-drive task log; it was not a browser or application failure.
+
+The attempt-2 offline failure is also retained: its first two frame samples
+show the following paragraph moving from 458.9375px to 463.4375px, exactly
+matching virtual row 3 growing from 190.328125px to 194.828125px. `scrollTop`
+remains 2371, with no input or geometry-correction events. Identifying and
+reproducing that row's late layout remains required; later passes do not
+explain or waive it.
+
 <a id="v0144-reader-capacity-release-2026-12-11"></a>
 ## v0.1.44 Reader capacity and release — 2026-12-11
 

@@ -1,5 +1,6 @@
 # 文档导航
 
+- [2026-12-11 发布阻塞调查：容量原生时间线、仅诊断边界及离线4.5px位移证据；尚未修复或部署](testing.md#capacity-native-diagnostics-2026-12-11)
 - [2026-12-11 `v0.1.44` 三次精确资格均失败、未发布/部署；容量性能门禁8/9，标签创建规则曾报告被绕过，生产未触碰](evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json)
 - [2026-12-11 在线更新认证与候选恢复：精确 CI 全7个job通过，API7882通过/原3项skip；首轮失败保留；未签名发布/未部署](evidence/domain-plugin-2026-12-09/ci-admin-update-2026-12-11.json)
 - [2026-12-10 本地双域接入 Candidate 迁移工具：Go updater tests/vet/Linux构建、API专项、Web lint/typecheck、更新器门禁及合成浏览器流程通过；精确CI结果见上，签名发布和生产未部署](system/ONLINE_UPDATES.md#registered-ingress)

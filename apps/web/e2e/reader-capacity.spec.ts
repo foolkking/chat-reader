@@ -1,6 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, open, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type CDPSession, type Page } from "@playwright/test";
 
 const enabled = process.env.E2E_READER_CAPACITY === "1";
 // Explicit diagnostic workflow only. Profiling changes scheduling; these
@@ -216,6 +216,15 @@ async function measureReader(page: Page, conversationId: string, run: number, pr
     await cdp.send("Profiler.enable");
     await cdp.send("Performance.enable");
     await cdp.send("Profiler.start");
+    // A CPU sample labelled "(program)" cannot distinguish native browser
+    // tasks from layout/paint or scheduling. Only the explicit diagnostic
+    // path records that timeline; the ordinary release measurement is intact.
+    // This test imports synthetic fixtures into its isolated database.
+    await cdp.send("Tracing.start", {
+      categories: "toplevel,devtools.timeline,disabled-by-default-devtools.timeline,blink.user_timing,v8,cc,gpu",
+      transferMode: "ReturnAsStream",
+      options: "record-as-much-as-possible",
+    });
   }
   const metricsBefore = cdp ? await cdp.send("Performance.getMetrics") : null;
   const pageClockBefore = cdp ? await page.evaluate(() => performance.now()) : null;
@@ -224,16 +233,42 @@ async function measureReader(page: Page, conversationId: string, run: number, pr
     telemetry = await runWheelTelemetry(page, root, 30, Boolean(cdp));
   } finally {
     if (cdp && profilePath) {
-      const metricsAfter = await cdp.send("Performance.getMetrics");
-      const profile = await cdp.send("Profiler.stop");
-      await mkdir(dirname(profilePath), { recursive: true });
-      await writeFile(profilePath, JSON.stringify({ diagnosticOnly: true, pageClockBefore, metricsBefore, metricsAfter, profile: profile.profile }));
-      await cdp.detach();
+      try {
+        const metricsAfter = await cdp.send("Performance.getMetrics");
+        const profile = await cdp.send("Profiler.stop");
+        await mkdir(dirname(profilePath), { recursive: true });
+        await writeFile(profilePath, JSON.stringify({ diagnosticOnly: true, pageClockBefore, metricsBefore, metricsAfter, profile: profile.profile }));
+        await saveNativeTimeline(cdp, profilePath.replace(/\.json$/, "-native-trace.json"));
+      } finally {
+        await cdp.detach();
+      }
     }
   }
   const probe = await page.evaluate(() => (window as typeof window & { __chatReaderPerfProbe?: Record<string, number> }).__chatReaderPerfProbe ?? {});
   page.off("response", onResponse);
   return { run, navigationElapsedMs, restoredReadingPosition, ...telemetry, ...requests, probe };
+}
+
+async function saveNativeTimeline(cdp: CDPSession, filePath: string): Promise<void> {
+  const complete = new Promise<{ stream?: string }>((resolve) => cdp.once("Tracing.tracingComplete", resolve));
+  await cdp.send("Tracing.end");
+  const { stream } = await complete;
+  if (!stream) throw new Error("Native diagnostic timeline did not provide its stream");
+  // Stream to disk instead of retaining every renderer/GPU event in Node RAM.
+  try {
+    const file = await open(filePath, "wx");
+    try {
+      for (;;) {
+        const part = await cdp.send("IO.read", { handle: stream, size: 1024 * 1024 });
+        await file.write(Buffer.from(part.data, part.base64Encoded ? "base64" : "utf8"));
+        if (part.eof) break;
+      }
+    } finally {
+      await file.close();
+    }
+  } finally {
+    await cdp.send("IO.close", { handle: stream });
+  }
 }
 
 async function measureWarmRevisit(page: Page, conversationId: string) {
