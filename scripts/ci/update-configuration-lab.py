@@ -325,7 +325,7 @@ def rotate_registered_gateway():
     binding = old_cfg["ingress_binding"]
     check(
         binding["alias"] == ALIAS
-        and state()["GatewayPending"] == ""
+        and state().get("GatewayPending", "") == ""
         and binding["version"] == 1,
         "rotation fixture must start from the accepted legacy A registration",
     )
@@ -412,7 +412,7 @@ def rotate_registered_gateway():
     new_binding = json.loads(HOST.read_bytes())["ingress_binding"]
     check(
         committed == expected
-        and committed["GatewayPending"] == ""
+        and committed.get("GatewayPending", "") == ""
         and new_record["Previous"] == previous_key
         and new_record["Proof"]["alias"] == NEXT_ALIAS
         and new_binding["version"] == 2
