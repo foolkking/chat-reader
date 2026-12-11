@@ -38,6 +38,25 @@ for (const mobile of [false, true]) test.describe(mobile ? "375px touch input" :
       await verifyMediaPassage(kind,mobile,page,request,info);
     });
   }
+  test("late conversation details still attach bidirectional turn edge loading", async ({ page, request }, info) => {
+    const arrivals: string[] = [];
+    page.on("response", response => {
+      if (response.request().method() !== "GET") return;
+      const pathname = new URL(response.url()).pathname;
+      if (/\/api\/conversations\/[^/]+\/reader-turn$/.test(pathname)) arrivals.push("turn");
+      if (/\/api\/conversations\/[^/]+$/.test(pathname)) arrivals.push("detail");
+    });
+    // Keep the real API response; only arrange the race where deep-link turns
+    // resolve while the conversation detail still holds the surface unmounted.
+    await page.route(/\/api\/conversations\/[0-9a-f-]{36}(?:\?|$)/, async route => {
+      if (route.request().method() === "GET") await new Promise(resolve => setTimeout(resolve, 1200));
+      await route.continue();
+    });
+    await verifyMediaPassage("turns", mobile, page, request, info, "late-detail-edge-trace");
+    await writeFile(info.outputPath("detail-turn-arrival-order.json"), JSON.stringify(arrivals));
+    expect(arrivals.indexOf("detail")).toBeGreaterThanOrEqual(3);
+    expect(arrivals.slice(0, arrivals.indexOf("detail")).filter(kind => kind === "turn").length).toBeGreaterThanOrEqual(3);
+  });
 });
 
 // Real upload, canonical parse, package generation, Reader and browser layout.

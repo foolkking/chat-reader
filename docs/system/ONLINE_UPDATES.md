@@ -5,7 +5,9 @@
 
 适用范围很窄：一个原主域、一个已上线且经运维批准的 TLS 别名、两个 TLS server 使用一致的业务路由和维护围栏、恰有两个待纳入登记的 include。宿主为未启用只读程序 profile 的 Linux/amd64，采用原 Compose 的共享 API 环境 anchor。仅支持完整签名的非混装现役/目标，schema 和两项 ABI 相同。**不是通用重新登记工具。** 新安装直接按[分发合同](EXTENSION_DISTRIBUTION.md)配置，不需要迁移旧指纹。
 
-**当前阻塞与候选限制（2026-12-10）：** 生产仍是旧 updater；`archive-approved-candidate` 只存在于本地候选，不能在生产运行。Go 1.26.3 的本地 updater tests/vet、Linux/amd64 交叉构建与39项更新器 Python 测试通过；但没有该精确源码的远端 CI、签名发布或部署。此前真实 `gateway-audit` 已在 `host.py:897` 的组合健康门禁拒绝（两域各需 `/api/health` 200、`/__updates/status` 404）；旧回执没有分别记录子探针结果，因此具体失败端点仍未知。归档只绕过有新版Candidate时的前置状态拒绝，不改变/绕过该健康检查。不得手工改生产 state 或从此文档复制批准文件来操作。
+**当前阻塞与候选限制（2026-12-11）：** 生产仍是旧 updater；`archive-approved-candidate` 已进入候选源码并经过本地测试及早期精确分支CI，但尚无包含它的合格签名Release，不能在生产运行。`v0.1.42`–`v0.1.44` 的发布失败记录保留；新阅读修复还须接受最终精确完整CI及发布演练。此前真实 `gateway-audit` 已在 `host.py:897` 的组合健康门禁拒绝（两域各需 `/api/health` 200、`/__updates/status` 404）；旧回执没有分别记录子探针结果，因此具体失败端点仍未知。候选归档只处理新版Candidate造成的前置状态拒绝，不改变或豁免健康检查。不得手工改生产 state 或从此文档复制批准文件来操作。
+
+18:36北京时间从宿主逐项正常HTTPS复核，两域健康均200、匿名进度均404，协调器/进度服务active。生产仍v0.1.36/0071、候选v0.1.41，无维护/Prepared；未执行正式网关审计或接纳。本次只读通过与历史拒绝分开保存；不查询或修改DNS。[脱敏检查回执](../evidence/domain-plugin-2026-12-09/reader-stability-repairs-2026-12-11.json)。
 
 操作前保留独立信任根、已验证的镜像/数据回滚集及历史登记材料。只使用通过本次完整资格、配置演练及签名的同版 kit；安装时不覆盖业务 vhost、证书、环境或已定制的 Compose。协调器必须停用，进度服务和原业务保持在线；CLI 取 coordinator→adapter 两把锁。拿不到锁、有未处理任务/备份错误，或证据无法重现时，停止。不要删锁、删 state、手填指纹或切回单域绕行。
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const root = process.argv[2] ?? "apps/web/test-results/reading-stability";
 const gate = JSON.parse(readFileSync(join(root, "gate-evidence.json"), "utf8"));
@@ -37,10 +37,21 @@ for (const leaf of ["fast-read.json", "find-navigation.json", "find-remount.json
   assert.equal(inputs.size, 0, `Missing real browser evidence: ${leaf}`);
 }
 const passages = readdirSync(root, { recursive: true }).filter(name => name.endsWith("media-passage.json"));
+const delayedPassages = readdirSync(root, { recursive: true }).filter(name => name.endsWith("late-detail-edge-trace.json"));
+const delayedInputs = new Set([false, true]);
 const requiredPassages = new Set(["text","image","long-image","math","mixed","turns"].flatMap(kind => [false,true].map(mobile=>`${kind}/${mobile}`)));
-for (const name of passages) {
+for (const name of [...passages, ...delayedPassages]) {
   const {kind,mobile,images,phases} = JSON.parse(readFileSync(join(root,name),"utf8"));
-  assert.ok(requiredPassages.delete(`${kind}/${mobile}`), "Unexpected or duplicate gesture trace");
+  if (name.endsWith("late-detail-edge-trace.json")) {
+    assert.equal(kind, "turns");
+    assert.ok(delayedInputs.delete(mobile), "Unexpected or duplicate delayed-detail input");
+    const arrivals = JSON.parse(readFileSync(join(root, dirname(name), "detail-turn-arrival-order.json"), "utf8"));
+    const detailIndex = arrivals.indexOf("detail");
+    assert.ok(detailIndex >= 3, "Detail must arrive after the initial turn window");
+    assert.ok(arrivals.slice(0, detailIndex).filter(kind => kind === "turn").length >= 3);
+  } else {
+    assert.ok(requiredPassages.delete(`${kind}/${mobile}`), "Unexpected or duplicate gesture trace");
+  }
   assert.deepEqual(phases.map(p=>p.direction),[-1,1,-1,1]);
   if (["image","long-image","mixed"].includes(kind)) assert.ok(images>0 && phases.some(p=>p.image));
   if (["math","mixed","turns"].includes(kind)) assert.ok(phases.some(p=>p.math));
@@ -54,6 +65,7 @@ for (const name of passages) {
   assert.ok(phases.reduce((total, p) => total + p.textFrames, 0) > 8, "Real character witnesses, not just scrollTop, must be measured");
 }
 assert.equal(requiredPassages.size,0,"All twelve input/content combinations must produce frame measurements");
+assert.equal(delayedInputs.size,0,"Both delayed-detail inputs must produce separate verified frame measurements");
 const files = readdirSync(root, { recursive: true }).filter(name => /(?:stopped|down|up|viewer)-frames\.json$/.test(name));
 assert.equal(files.length, 16 * 4, "All four surfaces, two widths, normal/virtual, stationary, both scroll directions and Viewer round-trips need frame evidence.");
 for (const phase of ["stopped", "down", "up", "viewer"])

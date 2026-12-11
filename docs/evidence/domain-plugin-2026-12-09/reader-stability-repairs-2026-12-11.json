@@ -1,0 +1,433 @@
+{
+  "recorded_at": "2026-12-11T18:54:50.480626+08:00",
+  "base_sha": "f38728f1e7bb82d7abebb540ace27276536ad85c",
+  "scope": "working-tree repairs; not exact CI, signed release or deployment",
+  "sources": {
+    "apps/web/app/globals.css": "2f7aeff45c2df855fe82ef5324d256c83cfa87064a92a19ec0ddbc233de73848",
+    "apps/web/features/conversations/conversation-reader.tsx": "550bb1072f0344d48332b3716ff860d57bd49f6dd0195143490427aaf273edb0",
+    "apps/web/e2e/reading-stability.spec.ts": "1dca2dbe5b2d1624b410fcb1c9be8c14fcffab8b8375ca1938c7a8623ccd9f50",
+    "apps/web/e2e/reader-media-motion.ts": "dedfc40840ca722768d73ee2eb0145cf65b6b4dbff8ce0523a5bca9afc4b672b",
+    "scripts/ux/append-dialog-browser.mjs": "814542fcf325b7094beb62cd6485e6b0d6de6e1a9f3dd2ada11bb6d8f2194f37",
+    "scripts/ci/verify-reading-stability.mjs": "a10800fe37979cecfac76ae73e061d668b4fd621e2f93679dfc9469abf847de7"
+  },
+  "mermaid": {
+    "matrix": {
+      "widths": [
+        375,
+        768,
+        1440
+      ],
+      "densities": [
+        "compact",
+        "comfortable",
+        "large"
+      ]
+    },
+    "before_deltas_px": [
+      0.25,
+      4.5,
+      13,
+      0.25,
+      4.5,
+      13,
+      0.25,
+      4.5,
+      13
+    ],
+    "after_deltas_px": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "unchanged_maximum_px": 2,
+    "before_exit": 1,
+    "after_exit": 0,
+    "evidence": [
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\mermaid-density-before\\mermaid-late-error-browser\\diagram-result.json",
+        "bytes": 26025,
+        "sha256": "e831f261ad410497dc6b03bd6a55cebb54213741716ed3f1f7aa8f6d76e9aeb9"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\mermaid-density-after\\mermaid-late-error-browser\\diagram-result.json",
+        "bytes": 25955,
+        "sha256": "8262c2d9199bef0b31d286675bea7d99ac48ec5600cad5fd240d97cd3b3be4f6"
+      }
+    ],
+    "scope": "actual component and Reader CSS ancestry; synthetic asynchronous Mermaid delivery"
+  },
+  "late_detail": {
+    "delay_ms": 1200,
+    "trigger": "turn window arrives before conversation detail mounts Reader; observer must reconnect on surface availability",
+    "before_failed": 2,
+    "after_passed": 2,
+    "evidence": [
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\late-detail-before.log",
+        "bytes": 5051,
+        "sha256": "b41713f0d58fed2a07f1d4a1f0ab6c9438a7ab6444cb7aa3f82035edc8048254"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\late-detail-after-2.log",
+        "bytes": 355,
+        "sha256": "f8cd7052fe47442924b1cd2040e1b99b4d89d145cb41dc4542eb2b961974a3c5"
+      }
+    ],
+    "first_css_only_suite": {
+      "passed": 53,
+      "failed": 1,
+      "failure": "turn edge missing; no new articles; travelled 536/818/818/818px"
+    },
+    "full_reader_suite": {
+      "start": "2026-12-11T12:25:35.7670104+08:00",
+      "end": "2026-12-11T12:31:32.8728695+08:00",
+      "commit": "f38728f1e7bb82d7abebb540ace27276536ad85c",
+      "exit": 0,
+      "log_sha256": "78d394e9ec604365ad8fb51699b7d17612ffc0c37bbd42312333d82e68f91cf0"
+    },
+    "full_reader_counts": {
+      "passed": 56,
+      "failed": 0,
+      "skipped": 0
+    },
+    "arrival_order_assertions": {
+      "detail_after_at_least_3_turns": true,
+      "independent_evidence_modes": [
+        "wheel",
+        "touch"
+      ],
+      "summaries_required_in_ci": true
+    }
+  },
+  "local_static": {
+    "build": "passed",
+    "typecheck": "passed",
+    "lint": "passed",
+    "evidence": [
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\edge-fixed-build.log",
+        "bytes": 2139,
+        "sha256": "8e36c13b124d838489bd0bbc8e0507a2f7d18aaa48b062e563da42bd0d6d2515"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1838\\typecheck.log",
+        "bytes": 235,
+        "sha256": "d13ac8e1ef371ac088f6ae48f3b8a447f764b9c54f8a874fb967948abb59c516"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1838\\lint.log",
+        "bytes": 233,
+        "sha256": "900baafa15b9364f29ae5c1481c1d994e46a8358ebaa1c9e9f1101467863af18"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1838\\static-result.json",
+        "bytes": 126,
+        "sha256": "2f70751440216a2fa197930e85a6516a0eee180ceee129c367f52968bf643293"
+      }
+    ],
+    "git_diff_check": "exit 0 before final documentation/evidence refresh; re-run required"
+  },
+  "native_linux_diagnostic": {
+    "sha": "f38728f1e7bb82d7abebb540ace27276536ad85c",
+    "run_id": 48703391990,
+    "attempt": 1,
+    "job_id": 149708320122,
+    "created_at": "2026-12-11T03:07:10Z",
+    "completed_at": "2026-12-11T03:21:05Z",
+    "conclusion": "success",
+    "candidate_fixtures_passed": 9,
+    "cold_runs": 27,
+    "candidate_max_long_task_ms": 76,
+    "baseline_passed": false,
+    "artifact_id": 16483446219,
+    "artifact_digest": "sha256:7b6a382290f0dc47eda2796b14fdb4fc960c4d2c23150676db0ff5928ffa2e1a",
+    "historical_192ms_cause": "unresolved; not reproduced; no claim of CI flakiness",
+    "release_qualification": false,
+    "evidence": [
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\linux-diagnostic-final.json",
+        "bytes": 2949,
+        "sha256": "fefaae0c6bc9e874fa8c7646ea38b901f920bb9918a24cb4288d5bf7dc92ae21"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\linux-native-analysis.json",
+        "bytes": 24849,
+        "sha256": "dfbb49b4a14fb44e2792318583da5828ec627c755c60abe1ba8d915631cd840a"
+      }
+    ]
+  },
+  "retained_setup_failures": [
+    {
+      "log": {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\stability-fixed.log",
+        "bytes": 828,
+        "sha256": "a410a1c53ba6921aafd791677e39e3e4a3e74667f7672c8b0a2459e46d6ad0e9"
+      },
+      "classification": "startup/default-port setup failure"
+    },
+    {
+      "log": {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\late-detail-after.log",
+        "bytes": 8692,
+        "sha256": "93902813911e6cf5d0975ab8b23b9e12c26fbc5c14516dc3929e60cca2ae1213"
+      },
+      "classification": "server lacked APP_ENV=test; login redirects, two failures",
+      "artifact_limitation": "this first after-run screenshot directory was subsequently reused; original log retained"
+    }
+  ],
+  "tag_rules": {
+    "create": {
+      "bypass_actors": [
+        {
+          "actor_id": null,
+          "actor_type": "DeployKey",
+          "bypass_mode": "always"
+        },
+        {
+          "actor_id": 2,
+          "actor_type": "RepositoryRole",
+          "bypass_mode": "always"
+        },
+        {
+          "actor_id": 4,
+          "actor_type": "RepositoryRole",
+          "bypass_mode": "always"
+        },
+        {
+          "actor_id": 5,
+          "actor_type": "RepositoryRole",
+          "bypass_mode": "always"
+        }
+      ],
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/tags/v*"
+          ]
+        }
+      },
+      "enforcement": "active",
+      "id": 27639656,
+      "name": "release-tag-create",
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "creation"
+        }
+      ],
+      "target": "tag"
+    },
+    "immutable": {
+      "bypass_actors": [],
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/tags/v*"
+          ]
+        }
+      },
+      "enforcement": "active",
+      "id": 27639732,
+      "name": "release-tag-immutable",
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "update"
+        }
+      ],
+      "target": "tag"
+    },
+    "changed": false,
+    "interpretation": "configured actors may create new tags; existing failed tags remain immutable"
+  },
+  "production_readonly": {
+    "candidate": {
+      "time_utc": "2026-12-11T10:36:08.852346Z",
+      "current": [
+        "v0.1.36",
+        "375b6e5528679a30778321e3b3d8fad28690f653"
+      ],
+      "candidate": [
+        "v0.1.41",
+        "9182f32ce036ce16a4d4849101d6638e7b0b448d"
+      ],
+      "prepared": false,
+      "pending": false,
+      "job_phase": "succeeded",
+      "maintenance": false,
+      "unchanged": true,
+      "state_sha256": "909e56942f70b78df7b8a87ddc28263e9d3f9538f3019b3e0af1b90c06220a6f"
+    },
+    "metadata": {
+      "time_utc": "2026-12-11T10:36:11.746830Z",
+      "version": "v0.1.36",
+      "revision": "375b6e5528679a30778321e3b3d8fad28690f653",
+      "schema": "20261208_0071",
+      "candidate": true,
+      "prepared": false,
+      "mixed_roles": false,
+      "job_phase": "succeeded",
+      "maintenance": false,
+      "config_file_metadata": {
+        "compose": true,
+        "envfile": true,
+        "host": true,
+        "source": true,
+        "socket": true,
+        "registered-0": true,
+        "registered-1": true,
+        "registered-2": true,
+        "registered-3": true,
+        "registered-4": true,
+        "registered-5": true,
+        "registered-6": true,
+        "registered-7": true,
+        "registered-8": true,
+        "registered-9": true,
+        "registered-10": true,
+        "new-include-0": true,
+        "new-include-1": true
+      },
+      "state_unchanged": true,
+      "available_kib": 14525488,
+      "scope": "read only; not a stage/restart admission"
+    },
+    "health": {
+      "time_utc": "2026-12-11T10:36:27.242072Z",
+      "checks": [
+        {
+          "origin": "https://chat.king.2bd.net",
+          "path": "/api/health",
+          "status": "200",
+          "expected": 200,
+          "curl_exit": 0,
+          "ok": true
+        },
+        {
+          "origin": "https://chat.king.2bd.net",
+          "path": "/__updates/status",
+          "status": "404",
+          "expected": 404,
+          "curl_exit": 0,
+          "ok": true
+        },
+        {
+          "origin": "https://foolkkk.cv",
+          "path": "/api/health",
+          "status": "200",
+          "expected": 200,
+          "curl_exit": 0,
+          "ok": true
+        },
+        {
+          "origin": "https://foolkkk.cv",
+          "path": "/__updates/status",
+          "status": "404",
+          "expected": 404,
+          "curl_exit": 0,
+          "ok": true
+        }
+      ],
+      "services": {
+        "chat-reader-updater.service": "active",
+        "chat-reader-update-status.service": "active"
+      }
+    }
+  },
+  "production_mutations": false,
+  "backup_mutations": false,
+  "dns_queries_or_changes": false,
+  "local_full_gate": {
+    "command": "corepack pnpm --filter web exec playwright test --config=playwright.config.ts e2e/reading-stability.spec.ts e2e/image-natural-flow.spec.ts; node scripts/ci/verify-reading-stability.mjs",
+    "start": "2026-12-11T18:44:19.8818746+08:00",
+    "end": "2026-12-11T18:50:40.9933846+08:00",
+    "base_sha": "f38728f1e7bb82d7abebb540ace27276536ad85c",
+    "scope": "working-tree, isolated PostgreSQL chat_reader, CI=true; not exact CI",
+    "browser_exit": 0,
+    "verifier_exit": 0,
+    "test_count": 63,
+    "passed": 63,
+    "failed": 0,
+    "skipped": 0,
+    "timedOut": 0,
+    "interrupted": 0,
+    "gate_summary": {
+      "path": "E:\\chat-reader-temp\\domain-plugin-release-1209\\reader\\apps\\web\\test-results\\reading-stability\\gate-evidence.json",
+      "bytes": 336,
+      "sha256": "168d9141a478096eea0ea898026d9be60a9834667211c9c302c1cf9b28bc166e"
+    },
+    "logs": [
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1844\\reading-stability.log",
+        "bytes": 8838,
+        "sha256": "16e5118a2b812bc8927fddb68c2fad0987c4eb1a08bb8bffdd96cdaccd64a0e8"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1844\\verify-reading-stability.log",
+        "bytes": 121,
+        "sha256": "fb0b5972c4af1d517f89643efa216448983fd9f88a46b6e19cd0cf8515731eec"
+      },
+      {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1844\\migrate.log",
+        "bytes": 10180,
+        "sha256": "bfa33030678e5e064e9f17e07dd92a73f39107e557f3fef297421b768a6e1676"
+      }
+    ],
+    "playwright_failure_trace_from_initial_failed_run": "Preserved outside repository under E:/chat-reader-temp/reader-capacity-20261211/gate-evidence-1838/browser-results; its original runner JSON records 55 passed, 2 failed, 6 not run."
+  },
+  "mobile_find_replay": {
+    "isolated_original_function_replays": 4,
+    "all_passed": true,
+    "interpretation": "previous browser failure not reproduced; remains retained and is not a claimed repair",
+    "evidence": {
+      "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\find-remount-1796985786053\\result.json",
+      "bytes": 202,
+      "sha256": "55405b02ba26bfe29b6ec8ed9ce0b32c39347e9757bc0321d460055badf9441b"
+    }
+  },
+  "full_gate_setup_failures": [
+    {
+      "log": {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1838\\reading-stability.log",
+        "bytes": 14677,
+        "sha256": "240389c9b850e8366a4dbb938cdb1df3c187aa7132738e026773893faf150860"
+      },
+      "classification": "first broad run; CI image fixture guard and one mobile find/remount failure; retained along with original browser-results directory"
+    },
+    {
+      "log": {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1844\\reading-stability.log",
+        "bytes": 8838,
+        "sha256": "16e5118a2b812bc8927fddb68c2fad0987c4eb1a08bb8bffdd96cdaccd64a0e8"
+      },
+      "classification": "final full gate exit 0; 63/63"
+    },
+    {
+      "log": {
+        "path": "E:\\chat-reader-temp\\reader-capacity-20261211\\gate-evidence-1838\\verify-reading-stability.log",
+        "bytes": 686,
+        "sha256": "f9d38e3061aa54f8f710b1c511cae12a8e9e19b88b8ffab43f68fc1a9669bcb3"
+      },
+      "classification": "verifier correctly refused the failed broad gate; retained"
+    }
+  ],
+  "production_readonly_observation_time": "2026-12-11T18:36:27+08:00"
+}

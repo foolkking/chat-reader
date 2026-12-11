@@ -109,7 +109,7 @@ async function attachImage(request: APIRequestContext, id: string, long = false)
   return (await finalized.json()).items[0].id as string;
 }
 
-export async function verifyMediaPassage(kind: Kind, mobile: boolean, page: Page, request: APIRequestContext, info: TestInfo) {
+export async function verifyMediaPassage(kind: Kind, mobile: boolean, page: Page, request: APIRequestContext, info: TestInfo, evidenceName: "media-passage" | "late-detail-edge-trace" = "media-passage") {
   const pair = (i:number) => [
     {role:"user",content_markdown:`Question ${i}`},{role:"assistant",content_markdown:`Answer ${i}.\n\nA second line.\n\nA third line.`},
   ];
@@ -212,8 +212,8 @@ export async function verifyMediaPassage(kind: Kind, mobile: boolean, page: Page
       }
     } finally { await cdp?.detach(); }
     const scalars = {kind,mobile,images,phases:rows};
-    const filename=info.outputPath("media-passage.json");
-    await writeFile(filename,JSON.stringify(scalars,null,2)); await info.attach("media-passage",{path:filename,contentType:"application/json"});
+    const filename=info.outputPath(`${evidenceName}.json`);
+    await writeFile(filename,JSON.stringify(scalars,null,2)); await info.attach(evidenceName,{path:filename,contentType:"application/json"});
     expect(rows.every(r=>r.comparisons>8)).toBe(true);
     expect(rows.filter(r=>r.image).length>0 || !needsImage).toBe(true);
     expect(rows.filter(r=>r.math).length>0 || !needsMath).toBe(true);

@@ -427,8 +427,6 @@ html[data-theme="dark"] .border-\[\#d1d5db\] { border-color: var(--border) !impo
 .reader-frame .reader-content-inner .reader-prose > hr + * { margin-block-start: var(--reader-divider-gap); }
 .reader-frame .reader-content-inner .reader-prose .katex-display { margin-block: var(--reader-rich-block-gap); }
 .reader-frame .reader-content-inner .reader-thinking-content { margin-block-start: var(--reader-block-gap); }
-.reader-frame .reader-content-inner .reader-mermaid-error > * + * { margin-block-start: var(--reader-block-gap); }
-
 /* The preview occupies its reading space before Mermaid or the SVG arrives. */
 .reader-diagram-preview {
   display: flex;

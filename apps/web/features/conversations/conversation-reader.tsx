@@ -2290,7 +2290,10 @@ export function ConversationReader({
   useEffect(() => {
     const sentinel = loadPreviousSentinelRef.current;
     const root = scrollContainerRef.current;
-    if (!sentinel || !root || messages.length === 0 || !hasPrevious) {
+    // A deep-link turn window can arrive before conversation details mount the
+    // reading surface. Reconnect when that surface becomes available even if
+    // the loaded message count and edge flags did not change.
+    if (!readerSurfaceAvailable || !sentinel || !root || messages.length === 0 || !hasPrevious) {
       return undefined;
     }
     const observer = new IntersectionObserver(
@@ -2313,12 +2316,12 @@ export function ConversationReader({
       previousSentinelVisibleRef.current = false;
       observer.disconnect();
     };
-  }, [hasPrevious, loadPreviousWindow, messages.length]);
+  }, [hasPrevious, loadPreviousWindow, messages.length, readerSurfaceAvailable]);
 
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
     const root = scrollContainerRef.current;
-    if (!sentinel || !root || !hasMore) {
+    if (!readerSurfaceAvailable || !sentinel || !root || !hasMore) {
       return undefined;
     }
     const observer = new IntersectionObserver(
@@ -2341,7 +2344,7 @@ export function ConversationReader({
       nextSentinelVisibleRef.current = false;
       observer.disconnect();
     };
-  }, [hasMore, loadNextWindow]);
+  }, [hasMore, loadNextWindow, readerSurfaceAvailable]);
 
   useEffect(() => {
     const root = scrollContainerRef.current;

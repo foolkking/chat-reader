@@ -1,5 +1,81 @@
 # Testing
 
+<a id="reader-stability-repairs-2026-12-11"></a>
+## Mermaid error layout and late-detail pagination — 2026-12-11
+
+The attempt-2 offline 4.5px displacement is reproduced in the actual Reader
+CSS ancestry. The obsolete `.reader-mermaid-error > * + *` density rule
+overrode the error toolbar's 4px `mt-1`: at 17px text it became 4.25px,
+8.5px or 17px. Removing only that rule preserves the error, Retry action
+and source. The `MERMAID_ONLY=1` component probe now includes
+`.reader-frame .reader-content-inner` and all three densities at 375, 768
+and 1440px. Before: 0.25/4.5/13px by density, with the original 2px assertion
+failing. After: all nine are 0px. It stubs asynchronous Mermaid delivery;
+it does not replace the real Reader/browser gate.
+
+The first complete local run after that CSS repair passed 53/54 tests.
+The desktop turn-edge case travelled 536/818/818/818px with no edge load
+or new articles. Delaying the real conversation detail GET by 1200ms
+reproduced the same failure: the deep-link turn window arrived while the
+Reader was still unmounted. Both pagination observers had already run
+without a sentinel and lacked a dependency on the later surface mount.
+Both now depend on `readerSurfaceAvailable`; input ownership, paging guards
+and thresholds are unchanged.
+
+The added desktop/mobile regressions continue real API responses and
+require at least three turn responses before detail, then use the original
+bidirectional media assertions. Both fail against the old application and
+both pass after the fix. The initial broad local suite then passed 55, failed
+2, and did not run 6: one failure was the CI-only database guard and one was
+a mobile find/remount viewport timeout. The latter did not recur in four
+consecutive isolated runs; its motion trace shows a native touch immediately
+displacing the returned row before the viewport assertion. Its failed trace
+remains preserved; this is not claimed fixed.
+
+After creating the isolated `chat_reader` database, migrating it to head and
+setting the fixture's required `CI=true`, the full Reader + natural-image
+command and unchanged verifier passed **63/63, zero skipped**,
+18:44:19–18:50:40 +08:00. Web build, typecheck, lint and `git diff --check`
+passed. These are working-tree results based on
+`f38728f1e7bb82d7abebb540ace27276536ad85c`, not exact release qualification.
+
+Before commit, inspection found that the two new cases would reuse the
+original `media-passage.json` and be rejected as duplicate evidence.
+They now emit `late-detail-edge-trace.json`; the verifier requires both
+input modes and their response-order evidence in addition to all twelve
+original traces, with the same geometry/motion assertions.
+
+Retained local failures also include a first browser startup using the
+configuration's default port 3107 and an after-fix server missing
+`APP_ENV=test` (two login-redirect failures). The latter run's log remains,
+although its screenshot directory was subsequently reused by the
+successful focused run. Neither is counted as a product fix or a pass.
+
+Reproduce with the isolated task environment and fixed application build:
+
+```powershell
+$env:MERMAID_ONLY='1'
+node scripts/ux/append-dialog-browser.mjs
+$env:E2E_READING_STABILITY='1'
+$env:PLAYWRIGHT_GATE_ID='reading-stability'
+corepack pnpm --filter web exec playwright test --config=playwright.config.ts e2e/reading-stability.spec.ts e2e/image-natural-flow.spec.ts
+node scripts/ci/verify-reading-stability.mjs
+```
+
+The browser command also requires an isolated PostgreSQL `chat_reader`
+database migrated to head and `CI=true`, as the image fixture explicitly
+guards against production/non-CI databases. Use a new task temp directory
+and preserve any existing gate output before rerunning.
+[Evidence with exact local log hashes](evidence/domain-plugin-2026-12-09/reader-stability-repairs-2026-12-11.json).
+Full exact CI, a new signed release and production deployment remain pending.
+
+Authorized `gh` inspection also distinguishes tag creation from immutability:
+active `release-tag-create` (27639656) explicitly permits DeployKey and
+RepositoryRole 2/4/5 bypass actors; active `release-tag-immutable` (27639732)
+forbids update/deletion/non-fast-forward with no bypass actor. The historical
+server bypass message is retained. It does not prohibit an authorized
+actor creating a new tag; no existing tag or ruleset may be rewritten.
+
 <a id="capacity-native-diagnostics-2026-12-11"></a>
 ## Native capacity investigation — 2026-12-11
 
@@ -23,8 +99,7 @@ Local protocol/measurement controls:
 `node --test scripts/ux/reader-capacity-diagnostic.test.mjs` — 27 passed,
 zero failed/skipped. The current application at `0f99a44d` was built separately
 with isolated PostgreSQL/storage/API/worker on E drive for synthetic browser
-investigation. Native profiled Windows measurements are diagnostic only;
-Linux qualification and root-cause verification remain outstanding.
+investigation. Native profiled Windows measurements are diagnostic only.
 All nine local diagnostic fixtures completed their 27 cold runs; the only
 long task was 52ms (`mixed-398`, run 1). No Linux threshold failure was
 reproduced. The actual updated Playwright diagnostic path separately passed
@@ -34,12 +109,22 @@ ESLint and typecheck passed after correcting a first typecheck failure:
 both stream encodings now convert to `Buffer`. The first failure is retained
 in the E-drive task log; it was not a browser or application failure.
 
-The attempt-2 offline failure is also retained: its first two frame samples
+Linux diagnostic run `48703391990/1` completed successfully at
+2026-12-11T03:21:05Z for `f38728f1e7bb82d7abebb540ace27276536ad85c`.
+The candidate passed 9/9 fixtures and retained 27 CPU/native timeline pairs;
+the separately evaluated baseline failed. Candidate maximum task was 76ms.
+Some 50–76ms events align with style/layout or a Blink microtask checkpoint,
+but these do not explain the historical 192ms task. Artifact 16483446219
+(`reading-performance-comparison`) has digest
+`sha256:7b6a382290f0dc47eda2796b14fdb4fc960c4d2c23150676db0ff5928ffa2e1a`.
+This manual diagnostic is not ordinary full CI or release qualification.
+
+The attempt-2 offline failure is retained: its first two frame samples
 show the following paragraph moving from 458.9375px to 463.4375px, exactly
 matching virtual row 3 growing from 190.328125px to 194.828125px. `scrollTop`
-remains 2371, with no input or geometry-correction events. Identifying and
-reproducing that row's late layout remains required; later passes do not
-explain or waive it.
+remains 2371, with no input or geometry-correction events. The Mermaid row
+and its density-specific CSS override were subsequently reproduced and
+repaired as described above; later passing runs do not erase the failure.
 
 <a id="v0144-reader-capacity-release-2026-12-11"></a>
 ## v0.1.44 Reader capacity and release — 2026-12-11

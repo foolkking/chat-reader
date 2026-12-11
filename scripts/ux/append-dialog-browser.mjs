@@ -46,7 +46,7 @@ import {AppendImportDialog} from ${modulePath("features/import/append-import-dia
 import {DiagramReader} from ${JSON.stringify(path(mermaidSource))};
 const target="11111111-1111-4111-8111-111111111111";
 function App(){const [open,setOpen]=useState(false);return <><button id="opener" onClick={()=>setOpen(true)}>Append</button><p>Existing conversation remains mounted.</p><AppendImportDialog open={open} target={target} title={window.locale==="zh-CN"?"主体对话 · 恢复科研实验上下文与结果记录":"Subject conversation · Research context and results"} onClose={()=>setOpen(false)}/></>}
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{window.mermaidOnly?<div className="reader-prose" style={{padding:12}}><DiagramReader code={"flowchart LR\\n A[Start]-->B[Finish]"} /><p id="after-diagram">Reading position below diagram.</p></div>:<App/>}</QueryClientProvider>);
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{window.mermaidOnly?<div className="reader-frame" data-reader-density={window.density}><div className="reader-content-inner"><div className="reader-prose" style={{padding:12}}><div data-reader-virtual-slot="true"><div data-index="3"><DiagramReader code={"flowchart LR\\n A[Start]-->B[Finish]"} /><p id="after-diagram">Reading position below diagram.</p></div></div></div></div></div>:<App/>}</QueryClientProvider>);
 `);
 const webpack=require("next/dist/compiled/webpack/webpack").webpack;
 const adapter=join(out,"adapters.tsx");
@@ -66,9 +66,9 @@ const {chromium,expect}=require("@playwright/test"),browser=await chromium.launc
 const results=[],errors=[];
 try{
  if(process.env.MERMAID_ONLY==="1"){
-  for(const width of [375,768,1440]){
+  for(const width of [375,768,1440])for(const density of ["compact","comfortable","large"]){
    const page=await browser.newPage({viewport:{width,height:900}});
-   await page.addInitScript(()=>{window.mermaidOnly=true;window.locale="en-US";window.theme="light";});
+   await page.addInitScript(density=>{window.mermaidOnly=true;window.locale="en-US";window.theme="light";window.density=density;},density);
    await page.route("https://append.synthetic/**",route=>{
     const p=new URL(route.request().url()).pathname;
     return route.fulfill({contentType:p==="/bundle.js"?"text/javascript":"text/html",body:p==="/bundle.js"?readFileSync(join(out,"bundle.js")):
@@ -76,16 +76,22 @@ try{
    });
    await page.goto("https://append.synthetic");await expect.poll(()=>page.evaluate(()=>!!window.resolveDiagram)).toBe(true);
    const before=await page.locator("#after-diagram").boundingBox();
-   await page.screenshot({path:join(out,`${width}-diagram-before.png`)});
+   const inspectDiagram=()=>page.locator('[data-testid="mermaid-diagram"]').evaluate(el=>{
+    const box=n=>{const r=n.getBoundingClientRect(),s=getComputedStyle(n);return{tag:n.tagName,class:n.className,top:r.top,height:r.height,marginBlockStart:s.marginBlockStart,marginBlockEnd:s.marginBlockEnd,display:s.display,lineHeight:s.lineHeight};};
+    return [box(el),...Array.from(el.children,box),box(el.parentElement),box(el.parentElement.parentElement)];
+   });
+   const diagramBefore=await inspectDiagram();
+   await page.screenshot({path:join(out,`${width}-${density}-diagram-before.png`)});
    await page.evaluate(()=>window.resolveDiagram({error:"Synthetic offline chunk unavailable"}));
    await expect(page.getByText("The diagram could not be rendered; the source is preserved.")).toBeVisible();
    const after=await page.locator("#after-diagram").boundingBox();
-   await page.screenshot({path:join(out,`${width}-diagram-error.png`)});
-   results.push({width,delta:after.y-before.y,before,after});
+   const diagramAfter=await inspectDiagram();
+   await page.screenshot({path:join(out,`${width}-${density}-diagram-error.png`)});
+   results.push({width,density,delta:after.y-before.y,before,after,diagramBefore,diagramAfter});
    await page.close();
   }
   writeFileSync(join(out,"diagram-result.json"),JSON.stringify(results,null,2));
-  for(const r of results)assert.ok(Math.abs(r.delta)<=2,`${r.width}px failed diagram shifted ${r.delta}px`);
+  for(const r of results)assert.ok(Math.abs(r.delta)<=2,`${r.width}px ${r.density} density failed diagram shifted ${r.delta}px`);
  }else{
  for(const width of [375,768,1440])for(const zh of [true,false])for(const theme of ["light","dark"]){
   const page=await browser.newPage({viewport:{width,height:900}});
