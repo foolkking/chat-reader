@@ -239,5 +239,169 @@
       "rollback_set_or_server_images_touched_this_turn": false,
       "user_import_data_touched": false
     }
+  },
+  "latest_release_attempt_v0_1_44": {
+    "recorded_at": "2026-12-11T08:53:29+08:00",
+    "tag": {
+      "name": "v0.1.44",
+      "tag_object_sha": "5485abbdf76dce1b17c0dc0b441189dde085b3a5",
+      "peeled_commit_sha": "a4b532357c26848427e7eabd494dfba20b0557ee",
+      "remote_ref_confirmed_over_ssh": true,
+      "release_object_found": false,
+      "creation_ruleset_notice": {
+        "reported_by_ssh_server": true,
+        "message": "Bypassed rule violations for refs/tags/v0.1.44: - Cannot create ref due to creations being restricted.",
+        "additional_bypass_attempted": false,
+        "tag_must_not_be_deleted_recreated_or_retagged": true
+      }
+    },
+    "earlier_branch_ci_not_equivalent": {
+      "run_id": 48652554031,
+      "attempt": 1,
+      "head_sha": "36fa1ca90ea7a17258d23374361671391dbdd2d5",
+      "conclusion": "success",
+      "jobs_total": 19,
+      "jobs_success": 19,
+      "note": "This green branch run is for a different, earlier SHA; it does not certify the v0.1.44 tag SHA."
+    },
+    "release_workflow": {
+      "run_id": 48661561842,
+      "head_sha": "a4b532357c26848427e7eabd494dfba20b0557ee",
+      "attempts": [
+        {
+          "attempt": 1,
+          "build_run_id": 48661594656,
+          "build_started_at_utc": "2026-12-10T22:22:04Z",
+          "build_completed_at_utc": "2026-12-10T23:06:42Z",
+          "build_conclusion": "failure",
+          "build_jobs": {"total": 19, "success": 14, "failure": 2, "skipped": 3},
+          "failed_jobs": ["settings-quality-shard-4 / matrix", "reading-performance-comparison / compare"],
+          "settings_failure": {
+            "step": "Build authenticated Web and install Chromium",
+            "observed": "Ubuntu apt could not install required browser font packages, including fonts-unifont, xfonts-cyrillic, xfonts-scalable, fonts-ipafont-gothic, fonts-wqy-zenhei, fonts-tlwg-loma-otf and fonts-freefont-ttf; browser installation exited 100. A later exact attempt passed this setup."
+          },
+          "candidate_capacity": {
+            "passed": 8,
+            "failed": 1,
+            "case": "plain-398",
+            "cold_run": 2,
+            "long_task_total_ms": 441,
+            "limit_ms": 250
+          },
+          "preserved_failed_log": {
+            "local_path": "E:/chat-reader-temp/deploy-reader-20261211/resume-20261211/v0144-run-48661594656-failed.log",
+            "bytes": 436683,
+            "sha256": "a2d7fbd8307ffcf79cfb52d5aafc38735672794843ec2bac69ed7fd8492d810f"
+          }
+        },
+        {
+          "attempt": 2,
+          "build_run_id": 48669947487,
+          "build_started_at_utc": "2026-12-10T23:11:36Z",
+          "build_completed_at_utc": "2026-12-10T23:54:48Z",
+          "build_conclusion": "failure",
+          "build_jobs": {"total": 19, "success": 15, "failure": 1, "skipped": 3},
+          "failed_jobs": ["web-quality-shard-1 / gates"],
+          "reading_stability_failure": {
+            "test": "reading-stability.spec.ts: 375px virtual offline: stable frames, reading motion and Viewer return",
+            "observed_peak_shift_px": 4.5,
+            "maximum_allowed_px": 2,
+            "other_failed_step": "Preserve native archive activation evidence could not find /home/runner/work/_temp/archive-navigation.json; no artifact was uploaded. Causal relation to the earlier browser failure was not established."
+          },
+          "reading_performance_comparison": "success",
+          "preserved_failed_log": {
+            "local_path": "E:/chat-reader-temp/deploy-reader-20261211/resume-20261211/v0144-run-48669947487-failed.log",
+            "bytes": 1984284,
+            "sha256": "a874a8493eb7fc4cb0ceb5e1efa076d992b2eaf770694078aa4c738b63ea9f7e"
+          }
+        },
+        {
+          "attempt": 3,
+          "build_run_id": 48677086467,
+          "build_started_at_utc": "2026-12-10T23:56:26Z",
+          "build_completed_at_utc": "2026-12-11T00:35:44Z",
+          "build_conclusion": "failure",
+          "build_jobs": {"total": 19, "success": 16, "failure": 1, "skipped": 2},
+          "failed_job": {
+            "id": 149617887909,
+            "name": "reading-performance-comparison / compare"
+          },
+          "primary_candidate_gate": {
+            "gate_id": "reader-capacity-candidate",
+            "status": "failed",
+            "started_at_utc": "2026-12-11T00:03:56.996Z",
+            "completed_at_utc": "2026-12-11T00:06:44.660Z",
+            "passed": 8,
+            "failed": 1,
+            "case": "math-1000",
+            "cold_run": 0,
+            "longest_task_ms": 192,
+            "longest_task_limit_ms": 150,
+            "long_task_total_ms": 371,
+            "long_task_total_limit_ms": 250,
+            "long_task_spans_ms": [192, 61, 65, 53],
+            "p95_frame_interval_ms": 33.4,
+            "other_cold_runs": "Both other cold runs recorded 0ms longest and 0ms total long tasks."
+          },
+          "diagnostic_replay_cannot_substitute": {
+            "gate_id": "reader-capacity-diagnostic-candidate",
+            "status": "failed",
+            "started_at_utc": "2026-12-11T00:07:45.647Z",
+            "completed_at_utc": "2026-12-11T00:10:34.437Z",
+            "passed": 8,
+            "failed": 1,
+            "case": "plain-1000",
+            "cold_run": 0,
+            "longest_task_ms": 71,
+            "long_task_total_ms": 296,
+            "long_task_total_limit_ms": 250,
+            "note": "Diagnostic/profiled replay is evidence only; workflow explicitly retains the failed primary candidate gate and cannot accept a passing replay instead."
+          },
+          "baseline_diagnostic": {
+            "status": "failed",
+            "passed": 0,
+            "failed": 9,
+            "note": "Baseline is diagnostic, not the candidate acceptance gate. The retained log shows at least plain-398 first failed on scrollMonotonic=false; no single root cause is assigned. Kept separate from the candidate result."
+          },
+          "artifacts": {
+            "performance_artifact_id": 16471776227,
+            "name": "reading-performance-comparison",
+            "size_in_bytes": 17715990,
+            "github_digest": "sha256:4491a5f378059cdc7a9849c79fb5289fce7ac44693a577d006c7308863777ac3",
+            "candidate_gate_evidence_sha256": "a3aa3def87bc6988e80548c62b9642deceac5cc1c5b65827919f5869ccab14dd",
+            "candidate_math_1000_metrics_sha256": "f51fa7e64af38e2e0daa8ef5aee23a5cadf34111eb53c7e19a7ccabcbff59d31",
+            "diagnostic_gate_evidence_sha256": "2942668cc0dd6fe650f5194a027dabfac738b23cc649073804edb1cf02f35daf",
+            "diagnostic_plain_1000_metrics_sha256": "63ca9ebdd8da74196953e78b4be8c2d4eef2814053b4493f4fb6fa4fc8f01dc8",
+            "local_extracted_root": "E:/chat-reader-temp/deploy-reader-20261211/resume-20261211/ci-artifacts/tag-v0144-attempt3-reading-performance/"
+          },
+          "preserved_failed_log": {
+            "local_path": "E:/chat-reader-temp/deploy-reader-20261211/resume-20261211/v0144-attempt3-failed-log.txt",
+            "bytes": 302739,
+            "sha256": "200f344eead1f60bfbbd3319597e1a41ddf54ed229831533c53e75cfe328807c"
+          }
+        }
+      ],
+      "outer_job_outcome_on_attempt_3": {
+        "conclusion": "failure",
+        "failed_jobs": ["qualify"],
+        "skipped_jobs": ["configuration-acceptance", "program-acceptance", "rehearse", "publish"],
+        "completed_at_utc": "2026-12-11T00:35:55Z"
+      },
+      "signed_release_created": false,
+      "image_build_and_publication": "Skipped because exact qualification failed."
+    },
+    "root_cause_assessment": "Across three attempts, separate browser-package, anchor-stability and long-task thresholds failed. The third primary and diagnostic runs failed different fixtures. Evidence does not establish one root cause or justify calling the failed gate merely flaky.",
+    "production": {
+      "mutation_performed_this_turn": false,
+      "production_rechecked_this_turn": false,
+      "last_known_readonly_snapshot_at": "2026-12-11T06:39:29+08:00",
+      "reported_release": "v0.1.36",
+      "reported_revision": "375b6e5528679a30778321e3b3d8fad28690f653",
+      "reported_schema": "20261208_0071",
+      "known_gateway_admission_blocker": "Prior read-only audit rejected the combined public-health probe for the two origins; per-endpoint/domain subresults were not captured. This turn did not retry the audit or query/change DNS.",
+      "dns_or_hosts_touched": false,
+      "validated_e_drive_rollback_set_touched": false,
+      "user_import_data_touched": false
+    }
   }
 }

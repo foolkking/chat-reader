@@ -1,5 +1,53 @@
 # Testing
 
+<a id="v0144-reader-capacity-release-2026-12-11"></a>
+## v0.1.44 Reader capacity and release — 2026-12-11
+
+Immutable tag `v0.1.44` points to exact commit
+`a4b532357c26848427e7eabd494dfba20b0557ee`. The release workflow
+`48661561842` was attempted three times against that same tag; each exact
+qualification failed, so configuration/program acceptance, rehearsal, image
+inspection/build and signed publication did not complete. No Release or
+production update resulted. The prior branch qualification
+`48652554031/1` passed 19/19 for `36fa1ca90ea7a17258d23374361671391dbdd2d5`,
+but that is a different SHA and cannot certify the tag.
+
+The first build run `48661594656` failed both Chromium installation in Settings
+shard 4 (Ubuntu apt could not resolve several required fonts; exit 100) and the
+candidate capacity gate (8/9; `plain-398` cold run 2 accumulated 441ms of long
+tasks against the 250ms ceiling). The second build run `48669947487` passed the
+performance comparison but failed Web shard 1: the 375px virtual-offline
+reading-stability case measured 4.5px peak anchor shift against a 2px ceiling;
+the separate evidence-preservation step also failed because no
+`archive-navigation.json` file was found, with no established causal
+relationship to the browser failure. These failures remain part of the
+record; neither is silently replaced by a later attempt.
+
+The third build run `48677086467` completed on the exact tag SHA with 16
+successful jobs, one failed and two skipped. API, Web and Settings aggregate
+gates passed; `reading-performance-comparison / compare`
+(`149617887909`) failed its primary 9-case candidate gate at 8/9. In
+`math-1000`, cold run 0 measured a 192ms longest task (limit 150ms) and 371ms
+total long tasks (limit 250ms); the other two cold runs recorded zero, and its
+p95 frame interval was 33.4ms. The profiling diagnostic replay also remained
+8/9: `plain-1000` cold run 0 totaled 296ms (limit 250ms). The replay is
+explicitly diagnostic-only and cannot replace the failed primary. The
+historical baseline's 0/9 is preserved separately; its retained log shows at
+least the `plain-398` case failed first on `scrollMonotonic=false`. This is a
+diagnostic baseline result, and no cause is assigned; it does not turn the
+candidate result green. The
+available evidence shows varying failing fixtures, but does not establish a
+root cause or justify calling the gate “just flaky.”
+
+The outer release run `48661561842`, attempt 3, ended with `qualify` failed;
+program/configuration acceptance, rehearsal and publish were skipped. The tag
+push had already emitted an SSH server message that creation of `v0.1.44` had
+bypassed a `v*` tag-creation restriction. The tag is retained and must not be
+deleted, recreated, retagged, or used for another bypass. Do not deploy without
+a fresh, fully qualified signed release and a passing production admission.
+[All three attempts, job/log/artifact identities, measurements and production
+boundary](evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json).
+
 ## Admin update exact CI — 2026-12-11
 
 The root-admin update and signed-candidate recovery change is at code commit
