@@ -674,7 +674,9 @@ def verify(case):
             state()["Current"]["version"] == "v1.0.0" and state()["Fingerprint"] == ok["after_fp"],
             "state committed before parent resume",
         )
-        command("recover-configuration", case == "pointers")
+        # Rotation reaches the same exact committed-pointer recovery boundary:
+        # the verified A-to-B origin plan must finish, not be treated as refusal.
+        command("recover-configuration", case in ("pointers", "rotation"))
         if case == "compose":
             check(
                 not (job / "candidate-started").exists() and not (job / "schema-attempted").exists(),
@@ -693,7 +695,7 @@ def verify(case):
         m.run("docker", "exec", "updatefixture-postgres-1", "sh", "-ec", sql).strip() == b"7129",
         "PG sentinel",
     )
-    if case in ("complete", "pointers"):
+    if case in ("complete", "pointers", "rotation"):
         s = state()
         check(
             not GATE.exists()
