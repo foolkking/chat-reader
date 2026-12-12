@@ -1115,11 +1115,17 @@ for (const width of [375, 1440]) test(`${width}px: manage offline copies, select
   await expect(manager.getByText(/附件 0\/2|Files 0\/2/)).toBeVisible();
   await expect(manager.getByRole("button", { name: "离线测试对话" })).toBeVisible();
   await manager.getByRole("checkbox", { name: /未归类离线对话/ }).check();
-  await manager.getByRole("button", { name: /移除本机副本|Remove copies/ }).click();
+  const removeCopies = manager.getByRole("button", { name: /移除本机副本|Remove copies/ });
+  await removeCopies.click();
+  // The pending-edit check runs before the confirmation can receive Escape.
+  await expect(confirm.getByRole("heading")).toContainText("未归类离线对话");
+  await expect(confirm.getByRole("button", { name: /移除本机副本|Remove local copies/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(confirm).toHaveCount(0);
   await expect(manager.getByRole("button", { name: "未归类离线对话" })).toBeVisible();
-  await manager.getByRole("button", { name: /移除本机副本|Remove copies/ }).click();
+  await expect(manager.getByRole("checkbox", { name: /未归类离线对话/ })).toBeChecked();
+  await expect(removeCopies).toBeEnabled();
+  await removeCopies.click();
   await confirm.getByRole("button", { name: /移除本机副本|Remove local copies/ }).click();
   await expect(manager.getByRole("button", { name: "未归类离线对话" })).toHaveCount(0);
   await expect(shelf.getByRole("button", { name: /^(已下载|Downloaded) \(1\)$/ })).toBeVisible();
