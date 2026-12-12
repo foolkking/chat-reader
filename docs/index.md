@@ -1,5 +1,6 @@
 # 文档导航
 
+- [2026-12-12 本地候选：插件节选在 Reader 选择追加或按项目新建、隐藏与恢复悬浮条](system/BROWSER_EXTENSION.md#excerpt-destination)
 - [2026-12-12 本地候选：已下载、选择下载与空间管理；占用口径和清理保护](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#copy-management)
 
 - [2026-12-11 阅读修复：图表失败位移9/9归零、详情晚到分页竞态及56/56本地回归；容量旧失败仍未归因，精确完整CI待运行](testing.md#reader-stability-repairs-2026-12-11)

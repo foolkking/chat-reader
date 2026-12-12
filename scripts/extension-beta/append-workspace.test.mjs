@@ -20,7 +20,7 @@ class ApiRequestError extends Error{constructor(status=409,code=status===409?"AP
   this.details=code==="APPEND_REVIEW_CHANGED"?{review:{...review,receipt:"b".repeat(64)}}:undefined;
 }}
 function setup({count=1001,ranges=true,excerpt=true,submitted,conflict=false,zh=false,
-  failure=null,phase="",statusError=false,rejection,reviewData={},workspace=false,concealed=false,dialog=false}={}){
+  failure=null,phase="",statusError=false,rejection,reviewData={},workspace=false,concealed=false,dialog=false,projectsError=false}={}){
   let cursor=0;const hooks=[],posts=[],cache=[],effects=[],focus=[],queries=[];
   const hook=(init)=>{const i=cursor++;if(!(i in hooks))hooks[i]=init();return hooks[i];};
   const react={...React,
@@ -41,6 +41,10 @@ function setup({count=1001,ranges=true,excerpt=true,submitted,conflict=false,zh=
     if(enabled===false)return{};
     if(queryKey[0]==="append-source")return{data:meta,isError:!!statusError,error:statusError,refetch:noop};
     if(queryKey[0]==="append-fixed-target")return{data:{display_title:"Synthetic destination"}};
+    if(queryKey[0]==="append-projects")return{isError:projectsError,refetch:noop,data:[
+      {id:"inbox",name:"Internal",is_default:true},{id:"project",name:"Examples"},{id:"archived",name:"Archived",is_archived:true},
+    ]};
+    if(queryKey[0]==="append-targets")return{data:{items:[{id:"existing",title:"Keep this choice"}],more:false}};
     if(queryKey[0]==="append-choices"){
       const page=queryKey.at(-1),start=page*40;
       return{data:{page_size:40,items:Array.from({length:Math.max(0,Math.min(40,count-start))},(_,i)=>({
@@ -59,7 +63,7 @@ function setup({count=1001,ranges=true,excerpt=true,submitted,conflict=false,zh=
     if(name==="@tanstack/react-query")return{useQuery:query,useQueryClient:()=>({setQueryData:(...args)=>cache.push(args)})};
     if(name==="lucide-react")return{ArrowLeft:()=>null,Check:()=>null,FileInput:()=>null};
     if(name.includes("preferences-provider"))return{usePreferences:()=>({resolvedLocale:zh?"zh-CN":"en"})};
-    if(name.endsWith("/api"))return{appendImportApi:api,ApiRequestError,getConversation:noop};
+    if(name.endsWith("/api"))return{appendImportApi:api,ApiRequestError,getConversation:noop,getProjects:noop};
     if(name.endsWith("/append-selection"))return selection.exports;
     if(name.endsWith("/offline-access"))return{authenticationGeneration:()=>1};
     throw new Error(name);
@@ -86,6 +90,105 @@ function setup({count=1001,ranges=true,excerpt=true,submitted,conflict=false,zh=
   };
   return{render,commit,focus,find,buttons,posts,cache,meta,queries,html:()=>renderToStaticMarkup(render())};
 }
+
+function excerpt(options={}){
+  const r=setup({count:3,...options});
+  Object.assign(r.meta,{target:null,can_create:true});
+  return {...r,click:label=>r.buttons(r.render(),label)[0].props.onClick(),
+    choose:value=>r.find(r.render(),n=>n.type==="select")[0].props.onChange({target:{value}})};
+}
+const creation={new_project_id:"project",project_name:"Examples",tail:null};
+
+test("new destination is limited to unfixed device excerpts with explicit server support",()=>{
+  for(const r of [setup(),excerpt({dialog:true}),excerpt({excerpt:false})]){
+    r.meta.can_create=true;
+    assert.doesNotMatch(r.html(),/New conversation/);
+  }
+  const legacy=excerpt();delete legacy.meta.can_create;
+  assert.doesNotMatch(legacy.html(),/New conversation/);
+  assert.match(legacy.html(),/Find destination/);
+  const r=excerpt({projectsError:true});assert.match(r.html(),/Find destination/);
+  assert.doesNotMatch(r.html(),/Select this page/);
+  assert.equal(r.queries.some(q=>q.queryKey[0]==="append-projects"&&q.enabled),false);
+  r.click("New conversation");
+  assert.match(r.html(),/Could not load projects/);
+  assert.equal(r.buttons(r.render(),"Create conversation (3 messages)")[0].props.disabled,true);
+});
+
+test("switching destinations preserves both choices and the same selection, then only sends the chosen project",async()=>{
+  const r=excerpt({reviewData:creation});
+  r.find(r.render(),n=>n.type==="button"&&Array.isArray(n.props.children)&&n.props.children[0]?.props?.children==="Keep this choice")[0].props.onClick();
+  r.find(r.render(),n=>n.type==="input"&&n.props["aria-label"]==="1 · User")[0].props.onChange({target:{checked:false}});
+  r.click("New conversation");
+  assert.match(r.html(),/Unfiled/);assert.doesNotMatch(r.html(),/Archived|Internal|Find destination|Keep this choice|type="text"/);
+  assert.equal(r.buttons(r.render(),"Create conversation (2 messages)")[0].props.disabled,true);
+  r.choose("project");r.click("Append to existing");
+  assert.match(r.html(),/Keep this choice/);assert.match(r.html(),/2 selected/);
+  r.click("New conversation");assert.match(r.html(),/value="project" selected/);
+  assert.equal(r.posts.length,0);
+  r.click("Create conversation (2 messages)");await setImmediate();
+  assert.deepEqual(r.posts.map(x=>x.op),["review","confirm"]);
+  assert.deepEqual(r.posts[0].body,{edition:r.meta.edition,volume:0,indexes:[1,2],new_project_id:"project"});
+  assert.deepEqual(r.posts[1].body,r.posts[0].body);
+  assert.deepEqual(r.posts[1].checks,{allow_share:false,allow_partial:false,allow_changed:false});
+});
+
+test("a fresh unfiled destination uses the actual project id and the same range request",async()=>{
+  const r=excerpt({count:1001,reviewData:{...creation,new_project_id:"inbox",project_name:null}});
+  r.click("New conversation");r.choose("inbox");r.click("Create conversation (1001 messages)");await setImmediate();
+  assert.deepEqual(r.posts.map(x=>x.op),["review","confirm"]);
+  assert.deepEqual(r.posts[1].body,{edition:r.meta.edition,volume:0,ranges:[[0,1001]],selected_count:1001,new_project_id:"inbox"});
+});
+
+test("project races, stale responses and incomplete sources cannot silently confirm",async()=>{
+  for(const extra of [{project_name:"Renamed"},{new_project_id:"unexpected"},{partial:true,missing:1}]){
+    const r=excerpt({reviewData:{...creation,...extra}});
+    r.click("New conversation");r.choose("project");r.click("Create conversation (3 messages)");await setImmediate();
+    assert.deepEqual(r.posts.map(x=>x.op),["review"]);assert.doesNotMatch(r.html(),/Current end/);
+    if(extra.new_project_id)assert.doesNotMatch(r.html(),/Confirm creation/);
+    if(extra.partial){
+      assert.equal(r.buttons(r.render(),"Confirm creation (3 messages)")[0].props.disabled,true);
+      r.find(r.render(),n=>n.type==="input"&&n.props.type==="checkbox").at(-1).props.onChange({target:{checked:true}});
+      r.choose("inbox");assert.doesNotMatch(r.html(),/Confirm creation/);
+      r.choose("project");r.click("Create conversation (3 messages)");await setImmediate();
+      assert.equal(r.buttons(r.render(),"Confirm creation (3 messages)")[0].props.disabled,true);
+    }
+  }
+  for(const code of ["APPEND_PROJECT_UNAVAILABLE","APPEND_REVIEW_CHANGED"]){
+    const rejection=new ApiRequestError(409,code);
+    if(rejection.details)rejection.details.review={...review,...creation,add:3,project_name:"Renamed"};
+    const r=excerpt({reviewData:creation,rejection});r.click("New conversation");r.choose("project");
+    r.click("Create conversation (3 messages)");await setImmediate();
+    assert.equal(r.posts.filter(p=>p.op==="confirm").length,1);
+    assert.match(r.html(),/3 selected/);assert.match(r.html(),code==="APPEND_PROJECT_UNAVAILABLE"?/Choose another project/:/Renamed/);
+  }
+});
+
+test("a failed job restores the project and exclusions but never replays consent or picks another project",()=>{
+  const submitted={new_project_id:"project",edition:"e".repeat(64),volume:0,indexes:[1,2]};
+  const r=excerpt({submitted,reviewData:{...creation,partial:true,add:2}});
+  assert.match(r.html(),/2 selected/);assert.match(r.html(),/value="project" selected/);
+  assert.equal(r.buttons(r.render(),"Confirm creation (2 messages)")[0].props.disabled,true);
+  assert.equal(r.posts.length,0);
+  const missing=excerpt({submitted:{...submitted,new_project_id:"archived"}});
+  assert.match(missing.html(),/Project unavailable/);
+  assert.equal(missing.buttons(missing.render(),"Create conversation (2 messages)")[0].props.disabled,true);
+  assert.equal(missing.queries.some(q=>q.queryKey[0]==="append-recovery"&&q.enabled),false);
+});
+
+test("a creation result opens the new conversation and reports missing resources",()=>{
+  const r=excerpt({workspace:true,zh:true});
+  r.meta.result={created:true,added:2,skipped:0,partial:true,target:"created-destination"};
+  assert.match(r.html(),/已新建对话/);assert.match(r.html(),/部分资源缺失/);
+  assert.match(r.html(),/href="\/conversations\/created-destination"/);assert.doesNotMatch(r.html(),/已追加/);
+});
+
+test("a single incomplete answer never claims that zero files are missing",async()=>{
+  const r=excerpt({count:1,reviewData:{...creation,partial:true,missing:0}});
+  r.click("New conversation");r.choose("project");r.click("Create conversation (1 message)");await setImmediate();
+  assert.match(r.html(),/Source is incomplete/);assert.doesNotMatch(r.html(),/0 resources|1 messages/);
+  assert.equal(r.buttons(r.render(),"Confirm creation (1 message)")[0].props.disabled,true);
+});
 
 test("new excerpt 251/1001 defaults to ALL, old unknown server never truncates to 250",()=>{
   for(const count of [251,1001]){

@@ -64,6 +64,8 @@ def public_append_status(record):
     if (record.status == "committed" and isinstance(raw, dict) and type(raw.get("partial")) is bool
             and all(type(raw.get(key)) is int and 0 <= raw[key] <= 2**53 - 1 for key in ("added", "skipped"))):
         result = {key: raw[key] for key in ("added", "skipped", "partial")}
+        if raw.get("created") is True:
+            result["created"] = True
     return {"progress": progress, "phase": phase, "wait": wait, "result": result}
 
 

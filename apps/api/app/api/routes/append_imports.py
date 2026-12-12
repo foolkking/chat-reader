@@ -106,12 +106,13 @@ def metadata(r):
     decision = service.submitted_decision(s)
     # Only the authenticated owner reads this projection. A reopened tab needs
     # the exact staged coordinates, not yesterday's consent to modify the tail.
-    submitted = {k: decision[k] for k in ("edition", "target", "volume", "indexes", "ranges", "selected_count") if k in decision} if (
+    submitted = {k: decision[k] for k in ("edition", "target", "new_project_id", "volume", "indexes", "ranges", "selected_count") if k in decision} if (
         decision and not s.get("append_result") and decision.get("edition") == r.draft_sha256) else None
     return {"id": str(r.id), "target": s["append_only"].get("target"), "excerpt": bool(s["append_only"].get("device")),
             "edition": r.draft_sha256, "state": r.session_state, "status": r.status, "phase": r.phase,
             "progress": r.progress, "error": failure["code"] if failure else None, "failure": failure,
             "result": s.get("append_result"), "pending_receipt": decision.get("receipt"), "submitted_selection": submitted,
+            "can_create": service.can_create(s["append_only"]),
             "selection_capabilities": {"ranges": True, "max_ranges": processing_quota("append_ranges"), "legacy_max_indexes": processing_quota("append_legacy_indexes")},
             "sources": [{k: b[k] for k in ("ordinal", "title", "count")}
                         for b in (r.draft_summary or {}).get("append_choices", [])]}
@@ -236,7 +237,8 @@ RangeIndex = Annotated[int, Field(strict=True, ge=0, le=choices.MAX_ORDINAL)]
 
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    target: UUID
+    target: UUID | None = None
+    new_project_id: UUID | None = None
     edition: str = Field(pattern=r"^[a-f0-9]{64}$")
     volume: int = Field(ge=0)
     indexes: Annotated[list[int] | None, AfterValidator(quota_length("append_legacy_indexes"))] = Field(default=None, min_length=1)
@@ -245,6 +247,8 @@ class Selection(BaseModel):
 
     @model_validator(mode="after")
     def selection_encoding(self):
+        if (self.target is None) == (self.new_project_id is None):
+            raise ValueError("Choose an existing conversation or a project for a new conversation.")
         if self.ranges is None:
             if self.indexes is None or self.selected_count is not None:
                 raise ValueError("Provide indexes or ranges with selected_count.")
@@ -282,7 +286,10 @@ def reviewed(db, r, body, *, lock=False):
         # intact. Reconfirming the same failed bytes cannot repair integrity.
         raise HTTPException(409, {"code": "APPEND_SOURCE_CHANGED"})
     try:
-        return service.review(db, r, body.target, body.volume, **body.coordinates(), lock=lock)[0]
+        options = body.coordinates()
+        if body.new_project_id is not None:
+            options["new_project_id"] = body.new_project_id
+        return service.review(db, r, body.target, body.volume, **options, lock=lock)[0]
     except AdaptiveImportError as exc:
         raise HTTPException(409, {"code": exc.code}) from exc
 

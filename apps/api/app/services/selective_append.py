@@ -1,4 +1,4 @@
-"""Append to the current end, never reconcile a source tree back into old Reader messages."""
+"""Import selected messages into an existing conversation or a fresh, independent one."""
 import hashlib
 import hmac
 import re
@@ -17,6 +17,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_event import ConversationEvent
 from app.models.message import Message, STANDALONE_ANSWER
 from app.models.message_version import MessageVersion
+from app.models.project import Project
 from app.models.reader_extension import ExtensionDevice
 from app.models.share import Share
 from app.models.source_message_ref import SourceMessageRef
@@ -35,14 +36,18 @@ def submitted_decision(summary):
     # v0.1.10 cannot read ranges. If it explicitly reconfirms indexes after a
     # downgrade, its newer write leaves the unknown range key untouched.
     summary = summary or {}
-    return summary.get("append_decision") or summary.get("append_range_decision") or {}
+    return summary.get("append_decision") or summary.get("append_range_decision") or summary.get("append_create_decision") or {}
 
 
 def with_submitted_decision(summary, decision):
     out = dict(summary or {})
     out.pop("append_decision", None)
     out.pop("append_range_decision", None)
-    out["append_range_decision" if "ranges" in decision else "append_decision"] = decision
+    # Older workers require a conversation id. They must never execute a
+    # project decision as an append, even for a small indexes selection.
+    out.pop("append_create_decision", None)
+    key = "append_range_decision" if "ranges" in decision else "append_decision"
+    out["append_create_decision" if "new_project_id" in decision else key] = decision
     return out
 
 
@@ -159,18 +164,54 @@ def _classified(db, record, cid, source, selection):
         checkpoint()
 
 
-def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count=None, lock=False):
+def can_create(mode):
+    return bool(mode.get("device") and not mode.get("target") and not mode.get("source"))
+
+
+def _project_for_excerpt(db, record, project_id, *, lock):
+    if not can_create(authorize(db, record, lock=lock)):
+        raise HTTPException(409, {"code": "APPEND_TARGET_FIXED"})
+    q = select(Project).where(Project.id == project_id, Project.owner_user_id == record.owner_user_id,
+                              Project.is_archived.is_(False))
+    if lock:
+        # Match project edits and the Conversation insert hook's lock order.
+        from app.services.navigation_order_lock import lock_navigation_order
+        lock_navigation_order(db.connection(), record.owner_user_id)
+        q = q.with_for_update()
+    project = db.scalar(q.execution_options(populate_existing=True))
+    if not project:
+        raise HTTPException(409, {"code": "APPEND_PROJECT_UNAVAILABLE"})
+    return project
+
+
+def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count=None, new_project_id=None, lock=False):
     coordinates = {"indexes": indexes} if ranges is None else {"ranges": ranges, "selected_count": selected_count}
-    try:
-        target = target_for(db, record, cid, lock=lock)
-    except _TailMoved:
-        current = review(db, record, cid, volume, **coordinates)[0]
-        raise HTTPException(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
+    if (cid is None) == (new_project_id is None):
+        raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
+    if new_project_id is not None:
+        project = _project_for_excerpt(db, record, new_project_id, lock=lock)
+        target = None
+    else:
+        try:
+            target = target_for(db, record, cid, lock=lock)
+        except _TailMoved:
+            current = review(db, record, cid, volume, **coordinates)[0]
+            raise HTTPException(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
     source = choices.book(record, volume)
     intervals = choices.selection_ranges(**coordinates, count=source["count"])
     all_digest, fresh_digest = hashlib.sha256(), hashlib.sha256()
     total = added = changed = missing = 0
-    for row, duplicate, known in _classified(db, record, cid, source, coordinates):
+    def classified():
+        if target is None:
+            for row in choices.selected(record, source, **coordinates):
+                yield row, False, False
+        else:
+            yield from _classified(db, record, cid, source, coordinates)
+
+    title = ""
+    for row, duplicate, known in classified():
+        if target is None and not title:
+            title = row["text"].strip()[:80]
         total += 1
         all_digest.update(bytes.fromhex(choices.digest([row["index"], row["signature"]])))
         if duplicate:
@@ -179,14 +220,19 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
         changed += int(known)
         missing += row["missing"]
         fresh_digest.update(bytes.fromhex(choices.digest(row["index"])))
-    state, revision = tail_state(db, target, lock=lock)
+    if target is None:
+        state = {"new_project_id": str(project.id), "project_name": None if project.is_default else project.name,
+                 "title": title or "ChatGPT", "tail": None, "live_share": False}
+        revision = choices.digest(["new-conversation", state])
+    else:
+        state, revision = tail_state(db, target, lock=lock)
     proof = choices.digest([str(record.owner_user_id), str(record.id), str(cid), volume, record.draft_sha256,
         source["generation"], intervals, total, all_digest.hexdigest(), fresh_digest.hexdigest(),
         changed, missing, revision, source["source_partial"]])
     receipt = hmac.new(get_settings().auth_secret_value().encode(), ("tail-v2:"+proof).encode(),
                        hashlib.sha256).hexdigest()
     # Reiterate the immutable, digest-checked pages under the same transaction.
-    fresh = (row for row, duplicate, _ in _classified(db, record, cid, source, coordinates) if not duplicate)
+    fresh = (row for row, duplicate, _ in classified() if not duplicate)
     return ({**state, "receipt": receipt, "add": added, "skip": total-added, "changed": changed,
              "missing": missing, "partial": bool(source["source_partial"] or missing)}, target, source, fresh)
 
@@ -236,13 +282,16 @@ def _persist(db, record, progress):
     decision = submitted_decision(record.analysis_summary)
     if not decision:
         raise cp.CommitImportError("A reviewed selection is required.")
-    cid = uuid.UUID(decision["target"])
+    cid = uuid.UUID(decision["target"]) if "target" in decision else None
+    project_id = uuid.UUID(decision["new_project_id"]) if "new_project_id" in decision else None
     coordinates = {k: decision[k] for k in ("indexes", "ranges", "selected_count") if k in decision}
+    if project_id is not None:
+        coordinates["new_project_id"] = project_id
     try:
         info, target, source, fresh = review(db, record, cid, decision["volume"], **coordinates, lock=True)
     except HTTPException as exc:
         if exc.status_code == 409 and isinstance(exc.detail, dict) and exc.detail.get("code") in {
-            "APPEND_REVIEW_CHANGED", "APPEND_TARGET_READ_ONLY",
+            "APPEND_REVIEW_CHANGED", "APPEND_TARGET_READ_ONLY", "APPEND_PROJECT_UNAVAILABLE",
         }:
             raise AdaptiveImportError("APPEND_REVIEW_CHANGED", "Review the current destination again.", layer="commit") from exc
         raise
@@ -255,6 +304,19 @@ def _persist(db, record, progress):
         raise AdaptiveImportError("SOURCE_CHANGED", "The staged source changed; no messages were appended.", layer="commit")
     verified = set()
     verify_archive_sources(record, verified)
+    if project_id is not None:
+        from app.services.editing.message_edit_service import _create_empty_conversation
+        from app.services.ownership import OwnershipScope
+        from app.services.projects.project_service import add_conversation_to_project
+        if not info["add"]:
+            raise cp.CommitImportError("An empty selection cannot create a conversation.")
+        # Allocate only after approval and verification. Project membership,
+        # selected rows, attachments and the receipt share one transaction.
+        target = _create_empty_conversation(db, title=info["title"], source_type="import",
+                                            source_profile="reader_excerpt", owner_user_id=record.owner_user_id)
+        target.created_at = datetime.now(timezone.utc)
+        cid = target.id
+        add_conversation_to_project(db, project_id, cid, ownership_scope=OwnershipScope(record.owner_user_id))
     # Renumbering an existing row, even a deleted row, is not an append.
     previous = db.scalar(select(func.max(Message.order_key)).where(Message.conversation_id == cid,
                       ~Message.order_key.like("deleted-%"))) or ""
@@ -330,7 +392,9 @@ def _persist(db, record, progress):
         db.flush()
         rebuild_search_and_toc_for_conversation(db, cid, message_ids=added_message_ids)
     result = {"target": str(cid), "added": info["add"], "skipped": info["skip"], "partial": info["partial"] and bool(info["add"])}
-    db.add(ConversationEvent(conversation_id=cid, event_type="messages_appended", created_by="import",
+    if project_id is not None:
+        result["created"] = True
+    db.add(ConversationEvent(conversation_id=cid, event_type="conversation_imported" if project_id else "messages_appended", created_by="import",
                              payload={"added": info["add"], "skipped": info["skip"], "import_id": str(record.id)}))
     record.analysis_summary = {**record.analysis_summary, "append_result": result}
     record.conversation_id = cid

@@ -7,7 +7,7 @@ import {createContext, useContext, useEffect, useRef, useState, type ReactNode} 
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {ArrowLeft, Check, FileInput} from "lucide-react";
 import {usePreferences} from "../../components/preferences-provider";
-import {ApiRequestError, appendImportApi, getAdaptiveUploadReceipt, getConversation,
+import {ApiRequestError, appendImportApi, getAdaptiveUploadReceipt, getConversation, getProjects,
   type AppendInput, type AppendReview, type AppendStatus} from "../../lib/api";
 import {authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT} from "../../lib/offline-access";
 import {APPEND_RANGE_LIMIT, LEGACY_APPEND_LIMIT, appendSelectedCount, appendSelectionHas, appendSelectionPayload,
@@ -28,11 +28,21 @@ export const AppendDialogContext=createContext<{
 function failureText(s:AppendStatus,zh:boolean){
   const failure=s.failure;
   if(failure?.recovery==="free_storage")return zh?"Reader 存储空间不足。请管理员释放空间后重新核对；来源和勾选已保留。":"Reader storage is full. Ask an administrator to free space, then review again. Source and selection are kept.";
+  if(s.submitted_selection?.new_project_id){
+    if(failure?.recovery==="system_support")return zh?"未能新建对话。已保留勾选，请联系管理员检查。":"Could not create the conversation. Your selection is kept. Contact an administrator.";
+    return zh?"上次未能新建对话。已保留勾选，请核对项目后重试。":"The conversation was not created. Check the project and retry with your saved selection.";
+  }
   if(failure?.recovery==="system_support")return zh?"服务端未能安全完成此追加。来源和勾选已保留；请联系管理员检查，不要重复提交。若来源包损坏，需要重新采集而不是重试同一包。":"The server could not safely complete this append. Source and selection are kept; contact an administrator or support rather than repeatedly submitting. If the source package is damaged, rebuild it instead of retrying the same package.";
   return zh?"上次追加未完成。已保留勾选，请核对当前末尾后再次确认。":"The previous append did not complete. Your selection is kept; review the current end and confirm again.";
 }
 
 const waitingText=(zh:boolean)=>zh?"正在等待服务器可用资源，服务端会自动继续。来源和勾选已保留，请勿重复提交。":"Waiting for server resources. The server will resume automatically. Source and selection are kept; do not resubmit.";
+const messageCount=(n:number)=>`${n} message${n===1?"":"s"}`;
+function incompleteCreationText(missing:number,zh:boolean){
+  if(!missing)return zh?"来源不完整，仍用所选内容新建对话。":"Source is incomplete. Create the conversation anyway.";
+  return zh?`缺少 ${missing} 项资源，仍用所选内容新建对话。`:
+    `${missing} resource${missing===1?" is":"s are"} missing. Create the conversation anyway.`;
+}
 
 function useEpoch(){
   const [epoch,refresh]=useState(authenticationGeneration);
@@ -48,7 +58,7 @@ function useEpoch(){
 function Sheet({title,back,backText,children}:{title:string;back:string;backText:string;children:ReactNode}){
   const dialog=useContext(AppendDialogContext);
   if(dialog)return <div className="min-w-0 text-sm text-primary">{children}</div>;
-  return <main className="h-full overflow-y-auto bg-page text-primary"><div className="mx-auto w-full max-w-2xl px-4 pb-12 pt-5 sm:px-8 sm:pt-8">
+  return <main className="h-dvh scroll-pb-24 overflow-y-auto bg-page text-primary"><div className="mx-auto w-full max-w-2xl px-4 pb-12 pt-5 sm:px-8 sm:pt-8">
     <Link href={back} className={plain}><ArrowLeft className="h-4 w-4" aria-hidden="true"/>{backText}</Link>
     <h1 className="mb-5 mt-2 border-b border-ui pb-4 text-xl font-semibold">{title}</h1>{children}
   </div></main>;
@@ -134,14 +144,15 @@ function Workspace({id,epoch}:{id:string;epoch:number}){
   if(dialog?.target&&s&&(s.target!==dialog.target||s.result&&s.result.target!==dialog.target)){
     return <p role="alert">{tr("这次请求不属于当前对话，已停止追加。请到任务记录核对。","This request belongs to another conversation. Appending stopped; check Tasks.")}</p>;
   }
-  return <Sheet title={tr("追加导入内容","Append imported messages")} back={target?`/conversations/${target}`:"/"}
+  return <Sheet title={s?.can_create?tr("导入所选消息","Import selected messages"):tr("追加导入内容","Append imported messages")} back={target?`/conversations/${target}`:"/"}
     backText={target?tr("返回对话","Back to conversation"):tr("返回对话列表","Back to conversations")}>
     {meta.isError&&<div role="alert">{tr("暂时无法核对此次导入。当前勾选已保留；请检查网络、Reader 账号和权限，再重试读取。","Cannot check this import right now. Your selection is kept; check the network, Reader account and permission, then retry loading.")} <button className={plain} onClick={()=>void meta.refetch()}>{tr("重试","Retry")}</button></div>}
     {meta.isError&&!s?null:s?.result?denied?null:<section aria-live="polite" className="space-y-3">
-      <h2 className="flex items-center gap-2 text-lg font-semibold"><Check className="h-5 w-5 text-accent" aria-hidden="true"/>{tr(s.result.partial?"已追加，部分资源缺失":"核对完成",s.result.partial?"Appended with missing resources":"Finished")}</h2>
-      <p>{tr(`已追加 ${s.result.added} 条消息，跳过 ${s.result.skipped} 条重复消息。`,`${s.result.added} appended; ${s.result.skipped} duplicates skipped.`)}</p>
+      <h2 className="flex items-center gap-2 text-lg font-semibold"><Check className="h-5 w-5 text-accent" aria-hidden="true"/>{s.result.created?tr("已新建对话","Conversation created"):tr(s.result.partial?"已追加，部分资源缺失":"核对完成",s.result.partial?"Appended with missing resources":"Finished")}</h2>
+      <p>{s.result.created?tr(`已导入 ${s.result.added} 条消息${s.result.partial?"，部分资源缺失":""}。`,`${messageCount(s.result.added)} imported${s.result.partial?" with missing resources":""}.`):
+        tr(`已追加 ${s.result.added} 条消息，跳过 ${s.result.skipped} 条重复消息。`,`${s.result.added} appended; ${s.result.skipped} duplicates skipped.`)}</p>
       {dialog?<button type="button" className={primary} onClick={dialog.done}>{tr("完成，返回阅读","Done · return to reading")}</button>:
-      <Link className={primary} href={`/conversations/${s.result.target}`}>{tr("打开目标对话","Open destination conversation")}</Link>}</section>
+      <Link className={primary} href={`/conversations/${s.result.target}`}>{s.result.created?tr("打开新对话","Open new conversation"):tr("打开目标对话","Open destination conversation")}</Link>}</section>
     :s?.edition&&src&&(s.status==="previewed"||failed||!!s.pending_receipt)?<>
       {!denied&&s.sources.length>1&&<label className="mb-4 block text-sm">{tr("来源对话","Source conversation")}<select className={field} disabled={busyState(s)||selectionLocked||meta.isError} value={src.ordinal}
         onChange={e=>setBook(Number(e.target.value))}>{s.sources.map(b=><option key={b.ordinal} value={b.ordinal}>{b.title} · {b.count}</option>)}</select></label>}
@@ -171,28 +182,42 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const [page,go]=useState(0),[picked,setPicked]=useState<AppendRange[]>(()=>submitted?appendSelectionRanges(submitted)
     :(dialog||meta.excerpt)&&count>0&&(supportsRanges||count<=maxIndexes)?[[0,count]]:[]);
   const pickedCount=appendSelectedCount(picked);
-  const [chosen,setChosen]=useState<{id:string;title:string|null}|null>(()=>!meta.target&&submitted?{id:submitted.target,title:null}:null), [q,search]=useState(""),[destPage,setDestPage]=useState(0);
+  const canCreate=!dialog&&!meta.target&&meta.excerpt&&meta.can_create===true;
+  const [create,setCreate]=useState(!!submitted?.new_project_id),[projectId,setProjectId]=useState(submitted?.new_project_id??"");
+  const creating=canCreate&&create;
+  const [chosen,setChosen]=useState<{id:string;title:string|null}|null>(()=>!meta.target&&submitted?.target?{id:submitted.target,title:null}:null), [q,search]=useState(""),[destPage,setDestPage]=useState(0);
   const [manualReview,setReview]=useState<AppendReview|null>(null),[dismissed,dismiss]=useState<string|null>(null),[note,setNote]=useState(""),[running,setRunning]=useState(false),[uncertain,setUncertain]=useState(false);
   const [share,setShare]=useState(false),[partial,setPartial]=useState(false),[changed,setChanged]=useState(false);
   const ctrl=useRef<AbortController|null>(null),reviewBox=useRef<HTMLElement|null>(null),selectionBox=useRef<HTMLElement|null>(null),focusedPage=useRef(0);
+  const projectField=useRef<HTMLSelectElement|null>(null);
   useEffect(()=>()=>{ctrl.current?.abort();},[]);
-  const target=meta.target??chosen?.id;
+  const target=creating?undefined:meta.target??chosen?.id;
+  const projects=useQuery({queryKey:["append-projects",epoch],enabled:creating&&!unavailable,queryFn:({signal})=>getProjects({},signal),retry:false});
+  const options=projects.data?.filter(p=>!p.is_archived);
+  const project=creating&&!projects.isError?options?.find(p=>p.id===projectId):undefined;
+  const projectName=project?.is_default?null:project?.name;
+  const unfiled=tr("未归类","Unfiled");
   const fixed=useQuery({queryKey:["append-fixed-target",target,epoch],enabled:!unavailable&&!!target&&(!!meta.target||!chosen?.title),queryFn:({signal})=>getConversation(target!,signal),retry:false});
   const choices=useQuery({queryKey:["append-choices",meta.id,epoch,edition,volume,page],enabled:!unavailable,queryFn:({signal})=>api.choices(meta.id,edition,volume,page,signal),retry:false});
-  const targets=useQuery({queryKey:["append-targets",meta.id,epoch,q,destPage],enabled:!unavailable&&!meta.target&&!chosen,
+  const pageSize=choices.data?.page_size??40;
+  const targets=useQuery({queryKey:["append-targets",meta.id,epoch,q,destPage],enabled:!unavailable&&!creating&&!meta.target&&!chosen,
     queryFn:({signal})=>api.targets(meta.id,q,destPage,signal),retry:false});
   const waiting=busyState(meta),locked=waiting||running||uncertain||unavailable;
   const needsSupport=meta.status==="failed"&&meta.failure?.recovery==="system_support";
   const recover=meta.status==="failed"&&(!meta.failure||meta.failure.recovery==="review_in_reader")&&!unavailable
-    &&meta.pending_receipt&&meta.pending_receipt!==dismissed&&submitted&&target===submitted.target
+    &&meta.pending_receipt&&meta.pending_receipt!==dismissed&&submitted
+    &&(creating?project&&project.id===submitted.new_project_id:target&&target===submitted.target)
     &&equalAppendRanges(picked,appendSelectionRanges(submitted))?meta.pending_receipt:null;
   // This is a read-only review. A stale queued decision never replays the
   // confirmation, grant or consent flags, even across multiple refreshes.
   const recovery=useQuery({queryKey:["append-recovery",meta.id,epoch,edition,volume,recover],enabled:!!recover&&!manualReview&&!uncertain,
     queryFn:({signal})=>api.review(meta.id,submitted!,signal),retry:false,refetchOnMount:"always",refetchOnWindowFocus:false});
-  const review=manualReview??(recover&&!recovery.isFetching&&!recovery.isError?recovery.data:null);
+  const candidate=manualReview??(recover&&!recovery.isFetching&&!recovery.isError?recovery.data:null);
+  const matches=(r:AppendReview)=>creating?!!project&&r.new_project_id===project.id&&r.add===pickedCount&&r.skip===0:!r.new_project_id;
+  const review=candidate&&matches(candidate)?candidate:null;
   useEffect(()=>{onLockChange?.(locked);return()=>onLockChange?.(false);},[locked,onLockChange]);
   useEffect(()=>{if(manualReview&&!waiting&&!needsSupport)reviewBox.current?.focus();},[manualReview,waiting,needsSupport]);
+  useEffect(()=>{if(creating&&note&&!projectId&&!locked)projectField.current?.focus();},[creating,note,projectId,locked]);
   useEffect(()=>{
     if(page!==focusedPage.current&&choices.data&&!choices.isLoading){
       focusedPage.current=page;selectionBox.current?.focus();
@@ -214,19 +239,21 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const acceptReview=(r:AppendReview)=>{clearReview();setReview(r);};
   const taskKey=["append-source",meta.id,epoch];
   const run=async(action:"review"|"confirm"|"check")=>{
-    if(ctrl.current||waiting||unavailable||!target||!pickedCount||(action!=="check"&&(uncertain||needsSupport)))return;
+    if(ctrl.current||waiting||unavailable||(action!=="check"&&(uncertain||needsSupport||(!target&&!project)||!pickedCount)))return;
     const ac=new AbortController();ctrl.current=ac;setRunning(true);setNote("");
     const current=()=>!ac.signal.aborted&&authenticationGeneration()===epoch;
     try{
       if(action==="check"){
         const now=await api.status(meta.id,ac.signal); if(!current())return;cache.setQueryData(taskKey,now);setUncertain(false);
-        if(!busyState(now)&&!now.result){clearReview();setNote(tr("尚未确认成功，请重新核对末尾。","No confirmed result. Review the end again."));}
+        if(!busyState(now)&&!now.result){clearReview();setNote(creating?tr("尚未新建对话，请重新核对项目。","No conversation created. Check the project again."):tr("尚未确认成功，请重新核对末尾。","No confirmed result. Review the end again."));}
       }else{
-        const data:AppendInput={target,edition,volume,...appendSelectionPayload(picked,supportsRanges,{max_ranges:maxRanges,legacy_max_indexes:maxIndexes})};
+        const destination=project?{new_project_id:project.id}:{target:target!};
+        const data:AppendInput={...destination,edition,volume,...appendSelectionPayload(picked,supportsRanges,{max_ranges:maxRanges,legacy_max_indexes:maxIndexes})};
         if(action==="review"){
           const r=await api.review(meta.id,data,ac.signal);
           if(!current())return;
-          if(dialog&&r.add>0&&!r.live_share&&!r.partial&&!r.changed){
+          if(!matches(r))throw Error("Unexpected selection or destination");
+          if((dialog||creating&&r.project_name===projectName)&&r.add>0&&!r.live_share&&!r.partial&&!r.changed){
             // This click authorizes only the exact freshly reviewed selection.
             // A moved tail still returns to review; never silently reconfirm it.
             action="confirm";
@@ -240,8 +267,13 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
       }
     }catch(e){
       if(!current())return;
-      if(e instanceof ApiRequestError&&e.code==="APPEND_REVIEW_CHANGED"&&e.details?.review){
-        acceptReview(e.details.review as AppendReview);setNote(tr("末尾或分享状态已变化。已保留勾选，请核对新的末尾后再次确认。","The end or sharing changed. Your selection is kept; review the new end and confirm again."));
+      if(e instanceof ApiRequestError&&e.code==="APPEND_REVIEW_CHANGED"&&e.details?.review&&matches(e.details.review as AppendReview)){
+        acceptReview(e.details.review as AppendReview);
+        if(creating)void projects.refetch();
+        setNote(creating?tr("项目或所选内容已变化，请核对后确认。","The project or selection changed. Review before creating."):tr("末尾或分享状态已变化。已保留勾选，请核对新的末尾后再次确认。","The end or sharing changed. Your selection is kept; review the new end and confirm again."));
+      }else if(creating&&e instanceof ApiRequestError&&e.code==="APPEND_PROJECT_UNAVAILABLE"){
+        clearReview();setProjectId("");void projects.refetch();
+        setNote(tr("原项目已不可用，请重新选择项目。已保留勾选。","Project unavailable. Choose another project. Your selection is kept."));
       }else if(action!=="check"&&e instanceof ApiRequestError&&e.status<500&&e.status!==408
         &&!["APPEND_ALREADY_SUBMITTED","APPEND_NOT_READY"].includes(e.code??"")){
         clearReview();setUncertain(false);
@@ -249,7 +281,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
           e.code==="APPEND_SOURCE_CHANGED"?tr("暂存来源已改变或不可用。勾选已保留，请检查来源或重新采集；不要重复提交旧包。","The staged source changed or is unavailable. Your selection is kept; check or rebuild the source, not the old package."):
           [401,403,404].includes(e.status)?tr("请检查 Reader 登录、目标和插件授权。勾选已保留，恢复权限后重新核对。","Check Reader sign-in, destination and extension permission. Your selection is kept; restore access and review again."):
           tr("这次请求未受理。勾选已保留；请检查选择编码、服务器能力或稍后重新核对。","This request was not accepted. Your selection is kept; check the selection and server capability, or review again later."));
-      }else if(action==="confirm"||action==="check"){setUncertain(true);setNote(tr("尚未确认追加结果。请先核对这次请求，不要再次发送。","The result is unconfirmed. Check this request before sending again."));}
+      }else if(action==="confirm"||action==="check"){setUncertain(true);setNote(tr(creating?"尚未确认新建结果。请先核对这次请求，不要再次发送。":"尚未确认追加结果。请先核对这次请求，不要再次发送。","The result is unconfirmed. Check this request before sending again."));}
       else {clearReview();setNote(tr("未能核对来源或目标，请检查访问权限并重试。","Could not review the source or destination. Check access and retry."));}
     }finally{if(ctrl.current===ac){ctrl.current=null;if(current())setRunning(false);}}
   };
@@ -257,23 +289,40 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   // not leave cached private content in the DOM. Account changes still remount.
   if(concealed)return null;
   return <div className="space-y-6">
-    {(!dialog||!meta.target)&&<section aria-label={tr("追加目标","Append destination")} className="border-b border-ui pb-4"><p className="text-xs font-semibold text-secondary">{meta.target?tr("固定目标","Destination"):tr("追加到","Append to")}</p>
-      {meta.target||chosen?<div className="mt-1 flex items-center justify-between gap-3"><h2 className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{fixed.data?.display_title??chosen?.title??(fixed.isError?tr("目标对话暂不可用","Destination unavailable"):tr("正在核对目标对话…","Checking destination…"))}</h2>
+    {(!dialog||!meta.target)&&<section aria-label={tr("导入目标","Import destination")} className="border-b border-ui pb-4">
+      {canCreate?<div role="group" aria-label={tr("导入方式","Import as")} className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-subtle p-1">
+        {[false,true].map(value=><button key={String(value)} type="button" disabled={locked} aria-pressed={creating===value}
+          className={`min-h-11 rounded-md px-2 text-sm focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${creating===value?"bg-surface font-semibold text-[var(--link)] shadow-sm":"font-medium text-secondary"}`}
+          onClick={()=>{if(value!==creating){clearReview();setCreate(value);}}}>
+          {value?tr("新建对话","New conversation"):tr("追加到已有对话","Append to existing")}
+        </button>)}
+      </div>:<p className="text-xs font-semibold text-secondary">{meta.target?tr("固定目标","Destination"):tr("追加到","Append to")}</p>}
+      {creating?<>{projects.isError||options?.length===0?<div role="alert" className="text-sm">{tr("无法读取项目。","Could not load projects.")} <button className={plain} onClick={()=>void projects.refetch()}>{tr("重试","Retry")}</button></div>
+        :!options?<p role="status">{tr("读取项目…","Loading projects…")}</p>:<>
+          <label className="block min-w-0 space-y-1 text-sm"><span>{tr("所属项目","Project")}</span>
+            <select ref={projectField} className={`${field} min-w-0 max-w-full truncate`} disabled={locked} value={project?.id??""}
+              onChange={e=>{clearReview();setProjectId(e.target.value);}}>
+              <option value="" disabled>{tr("选择项目","Choose a project")}</option>
+              {options.map(p=><option key={p.id} value={p.id}>{p.is_default?unfiled:p.name}</option>)}
+            </select></label>
+          {projectId&&!project&&<p role="alert" className="mt-2 text-sm">{tr("原项目已不可用，请重新选择。","Project unavailable. Choose another project.")}</p>}
+          {!projectId&&note&&<p role="alert" className="mt-2 text-sm text-secondary">{note}</p>}
+        </>}</>:meta.target||chosen?<div className="mt-1 flex items-center justify-between gap-3"><h2 className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{fixed.data?.display_title??chosen?.title??(fixed.isError?tr("目标对话暂不可用","Destination unavailable"):tr("正在核对目标对话…","Checking destination…"))}</h2>
         {!meta.target&&<button type="button" className={`${plain} shrink-0 whitespace-nowrap`} disabled={locked} onClick={()=>{clearReview();setChosen(null);}}>{tr("更改对话","Change conversation")}</button>}</div>:
       <><label className="my-2 block text-sm">{tr("查找目标对话","Find destination by title")}<input className={field} type="search" maxLength={200} value={q} onChange={e=>{search(e.target.value);setDestPage(0);}}/></label>
         {targets.isError?<button className={plain} onClick={()=>void targets.refetch()}>{tr("重试读取目标","Retry loading destinations")}</button>:targets.isLoading?<p role="status">{tr("查找中…","Searching…")}</p>:
-        <ul className="max-h-56 divide-y overflow-y-auto">{targets.data?.items.map(x=><li key={x.id}><button type="button" className={`${plain} w-full justify-between text-start`} onClick={()=>{clearReview();setChosen(x);}}><span className="min-w-0 break-words">{x.title}</span><span className="text-xs text-secondary">{x.project??tr("未归类","Unfiled")}</span></button></li>)}</ul>}
+        <ul className="max-h-56 divide-y overflow-y-auto">{targets.data?.items.map(x=><li key={x.id}><button type="button" disabled={locked} className={`${plain} w-full justify-between text-start`} onClick={()=>{clearReview();setChosen(x);}}><span className="min-w-0 [overflow-wrap:anywhere]">{x.title}</span><span className="min-w-0 text-xs text-secondary [overflow-wrap:anywhere]">{x.project??tr("未归类","Unfiled")}</span></button></li>)}</ul>}
         {targets.data&&!targets.data.items.length&&<p>{tr("没有匹配的活动对话。","No matching active conversations.")}</p>}
         {(destPage>0||targets.data?.more)&&<div><button className={plain} disabled={!destPage} onClick={()=>setDestPage(destPage-1)}>{tr("上一页目标","Previous targets")}</button><button className={plain} disabled={!targets.data?.more} onClick={()=>setDestPage(destPage+1)}>{tr("下一页目标","More targets")}</button></div>}
       </>}</section>}
     <section ref={selectionBox} tabIndex={-1} aria-label={tr("来源消息选择","Source message selection")} className="min-w-0 space-y-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]"><div className="min-w-0"><h2 className="[overflow-wrap:anywhere] font-semibold">{sourceTitle}</h2>
-      <p role="status" aria-atomic="true" className="mt-1 text-sm text-secondary">{tr(`共 ${count} 条消息 · 已选 ${pickedCount} 条`,`${count} messages · ${pickedCount} selected`)}</p></div>
+      <p role="status" aria-atomic="true" className="mt-1 text-sm text-secondary">{tr(`共 ${count} 条消息 · 已选 ${pickedCount} 条`,`${messageCount(count)} · ${pickedCount} selected`)}</p></div>
       {!supportsRanges&&count>maxIndexes&&<p className="text-sm text-secondary">{tr(`此 Reader 一次最多选择 ${maxIndexes} 条；升级后可使用范围选择，不会自动拆成多次追加。`,`This Reader supports up to ${maxIndexes} messages per selection. Upgrade to use ranges; no automatic batch appends.`)}</p>}
       <div role="group" aria-label={tr("消息选择操作","Message selection actions")} className="flex min-h-11 flex-wrap items-center justify-end gap-2">
         {(supportsRanges||count<=maxIndexes)&&<button type="button" className={plain} disabled={locked||!count||pickedCount===count}
           onClick={()=>selected([[0,count]])}>{tr(`全选 ${count} 条`,`Select all ${count}`)}</button>}
-        <button type="button" className="inline-flex min-h-11 items-center rounded-lg border border-ui bg-surface px-3 text-sm font-medium text-accent hover:bg-subtle focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-50"
-          disabled={locked||!choices.data?.items.length} onClick={()=>selected([...picked,...(choices.data?.items??[]).map((r):AppendRange=>[r.index,r.index+1])])}>{tr("全选本页","Select this page")}</button>
+        {count>pageSize&&<button type="button" className="inline-flex min-h-11 items-center rounded-lg border border-ui bg-surface px-3 text-sm font-medium text-accent hover:bg-subtle focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-50"
+          disabled={locked||!choices.data?.items.length} onClick={()=>selected([...picked,...(choices.data?.items??[]).map((r):AppendRange=>[r.index,r.index+1])])}>{tr("全选本页","Select this page")}</button>}
         {pickedCount>0&&<button type="button" className={plain+" text-secondary"} disabled={locked} onClick={()=>selected([])}>{tr("清空","Clear")}</button>}
       </div>
       {choices.isError?<button className={plain} onClick={()=>void choices.refetch()}>{tr("重试读取消息","Retry loading messages")}</button>:choices.isLoading?<p role="status">{tr("读取消息…","Loading messages…")}</p>:
@@ -282,21 +331,23 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
             onChange={e=>selected(e.target.checked?[...picked,[r.index,r.index+1]]:removeAppendRange(picked,r.index,r.index+1))}/>
           <span className="min-w-0"><span className="block font-medium tabular-nums">{r.index+1} · {zhRole(r.role,zh)}{r.assets>0&&<span className="ml-2 text-xs text-secondary">{tr(`${r.assets} 个附件`,`${r.assets} attachments`)}</span>}</span>
             <span className="block [overflow-wrap:anywhere] text-secondary">{r.text||tr("无文字","No text")}</span></span></label></li>)}</ul>}
-      {count>(choices.data?.page_size??40)&&<nav aria-label={tr("来源消息分页","Source message pages")} className="flex flex-wrap items-center gap-3"><button className={plain} disabled={locked||!page} onClick={()=>go(page-1)}>{tr("上一页","Previous")}</button><span aria-live="polite" className="text-xs tabular-nums">{page+1} / {Math.ceil(count/(choices.data?.page_size??40))}</span><button className={plain} disabled={locked||(page+1)*(choices.data?.page_size??40)>=count} onClick={()=>go(page+1)}>{tr("下一页","Next")}</button></nav>}
+      {count>pageSize&&<nav aria-label={tr("来源消息分页","Source message pages")} className="flex flex-wrap items-center gap-3"><button className={plain} disabled={locked||!page} onClick={()=>go(page-1)}>{tr("上一页","Previous")}</button><span aria-live="polite" className="text-xs tabular-nums">{page+1} / {Math.ceil(count/pageSize)}</span><button className={plain} disabled={locked||(page+1)*pageSize>=count} onClick={()=>go(page+1)}>{tr("下一页","Next")}</button></nav>}
     </section>
     {meta.status==="failed"&&meta.pending_receipt&&!note&&<p role="alert" className="text-sm text-secondary">{failureText(meta,zh)}</p>}
-    {note&&<p role="alert" className="text-sm text-secondary">{note}</p>}
+    {note&&(!creating||projectId)&&<p role="alert" className="text-sm text-secondary">{note}</p>}
     {uncertain?<button className={plain} disabled={running||unavailable} onClick={()=>void run("check")}>{tr("核对本次请求","Check this request")}</button>:
-      waiting?<p role="status">{meta.phase==="waiting_resources"?waitingText(zh):tr("已受理，正在核对并追加。可离开后返回本页查看结果。","Accepted. Checking and appending; return here for the result.")}</p>:
-      needsSupport?null:!review?<div className="sticky -bottom-5 -mx-5 border-t border-ui bg-raised px-5 py-3 text-right"><button type="button" className={primary} disabled={locked||!target||!pickedCount} onClick={()=>void run("review")}>{running?tr("正在核对…","Checking…"):dialog?tr(`追加 ${pickedCount} 条消息`,`Append ${pickedCount} messages`):tr("核对追加位置","Review append position")}</button></div>:
-      <section ref={reviewBox} tabIndex={-1} className="space-y-3 border-t border-ui pt-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]" aria-label={tr("核对追加位置","Review append position")}>
-        <h2 className="[overflow-wrap:anywhere] font-semibold">{tr(`《${review.title}》的当前末尾`,`Current end of “${review.title}”`)}</h2>
-        <blockquote className="[overflow-wrap:anywhere] border-l-2 border-[var(--accent)] pl-3 text-sm text-secondary">{review.tail?`${zhRole(review.tail.role,zh)} · ${review.tail.text||tr("无文字","No text")}`:tr("当前为空对话。","This conversation is empty.")}</blockquote>
+      waiting?<p role="status">{meta.phase==="waiting_resources"?waitingText(zh):submitted?.new_project_id?tr("正在新建对话，稍后可返回本页查看结果。","Creating the conversation. Return here for the result."):tr("已受理，正在核对并追加。可离开后返回本页查看结果。","Accepted. Checking and appending; return here for the result.")}</p>:
+      needsSupport?null:!review?<div className={`sticky border-t border-ui bg-raised py-3 text-right ${dialog?"-bottom-5 -mx-5 px-5":"bottom-0"}`}><button type="button" className={primary} disabled={locked||(!target&&!project)||!pickedCount} onClick={()=>void run("review")}>{running?tr("正在核对…","Checking…"):creating?tr(`新建对话（${pickedCount} 条消息）`,`Create conversation (${messageCount(pickedCount)})`):dialog?tr(`追加 ${pickedCount} 条消息`,`Append ${pickedCount} messages`):tr("核对追加位置","Review append position")}</button></div>:
+      <section ref={reviewBox} tabIndex={-1} className="space-y-3 border-t border-ui pt-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]" aria-label={creating?tr("核对新对话","Review new conversation"):tr("核对追加位置","Review append position")}>
+        {creating?<h2 className="[overflow-wrap:anywhere] font-semibold">{tr(`在「${review.project_name??unfiled}」中新建《${review.title}》`,`Create “${review.title}” in “${review.project_name??unfiled}”`)}</h2>:<>
+          <h2 className="[overflow-wrap:anywhere] font-semibold">{tr(`《${review.title}》的当前末尾`,`Current end of “${review.title}”`)}</h2>
+          <blockquote className="[overflow-wrap:anywhere] border-l-2 border-[var(--accent)] pl-3 text-sm text-secondary">{review.tail?`${zhRole(review.tail.role,zh)} · ${review.tail.text||tr("无文字","No text")}`:tr("当前为空对话。","This conversation is empty.")}</blockquote>
+        </>}
         {review.skip>0&&<p className="text-sm">{tr(`将跳过 ${review.skip} 条已存在的消息。`,`${review.skip} already present; they will be skipped.`)}</p>}
         {review.add>0&&([[review.live_share,share,setShare,tr("我了解这些新增消息会出现在实时分享中。","I understand live shares may show the new messages.")],
-          [review.partial,partial,setPartial,tr(`来源不完整（已知缺少 ${review.missing} 项资源），仍追加所选正文。`,`Source is incomplete (${review.missing} known missing resources); append selected text anyway.`)],
+          [review.partial,partial,setPartial,creating?incompleteCreationText(review.missing,zh):tr(`来源不完整（已知缺少 ${review.missing} 项资源），仍追加所选正文。`,`Source is incomplete (${review.missing} known missing resources); append selected text anyway.`)],
           [review.changed>0,changed,setChanged,tr("来源内容已改变；仅在末尾追加新版本，保留旧内容。","Source content changed; append the new version at the end and keep the existing content.")]] satisfies [boolean,boolean,(v:boolean)=>void,string][]).map(([needed,value,set,label],i)=>needed?<label key={i} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={value} disabled={locked} onChange={e=>set(e.target.checked)}/>{label}</label>:null)}
-        {review.add>0?<button className={primary} disabled={locked||review.live_share&&!share||review.partial&&!partial||review.changed>0&&!changed} onClick={()=>void run("confirm")}>{dialog?tr(`确认追加 ${review.add} 条消息`,`Append ${review.add} messages`):tr(`追加 ${review.add} 条消息到《${review.title}》末尾`,`Append ${review.add} messages to the end of “${review.title}”`)}</button>:dialog?<button className={plain} onClick={dialog.done}>{tr("无须追加，返回阅读","Nothing to append · return to reading")}</button>:
+        {review.add>0?<button className={primary} disabled={locked||review.live_share&&!share||review.partial&&!partial||review.changed>0&&!changed} onClick={()=>void run("confirm")}>{creating?tr(`确认新建对话（${review.add} 条消息）`,`Confirm creation (${messageCount(review.add)})`):dialog?tr(`确认追加 ${review.add} 条消息`,`Append ${review.add} messages`):tr(`追加 ${review.add} 条消息到《${review.title}》末尾`,`Append ${review.add} messages to the end of “${review.title}”`)}</button>:dialog?<button className={plain} onClick={dialog.done}>{tr("无须追加，返回阅读","Nothing to append · return to reading")}</button>:
         <Link className={plain} href={`/conversations/${target}`}>{tr("无须追加，打开已有对话","Nothing to append. Open conversation")}</Link>}
       </section>}
   </div>;

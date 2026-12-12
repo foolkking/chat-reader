@@ -986,14 +986,15 @@ export function getBatchExportRequest(key: string, signal: AbortSignal) {
   return fetchJson<{ found: boolean; task: BackgroundTaskRead | null }>(`/api/conversations/batch-export/requests/${encodeURIComponent(key.replace(/^batch-export-/, ""))}`, { signal });
 }
 
-export type AppendStatus = {id:string;target:string|null;excerpt:boolean;edition:string|null;state:string;status:string;phase:string;progress:number;
+export type AppendStatus = {id:string;target:string|null;excerpt:boolean;can_create?:boolean;edition:string|null;state:string;status:string;phase:string;progress:number;
   error:string|null;pending_receipt:string|null;submitted_selection?:AppendInput|null;
   failure?:{code:string;stage:string;recovery:"system_support"|"free_storage"|"review_in_reader"|"retry_existing"}|null;
   selection_capabilities?:{ranges:boolean;max_ranges:number;legacy_max_indexes:number};
-  result:{target:string;added:number;skipped:number;partial:boolean}|null;sources:{ordinal:number;title:string;count:number}[]};
+  result:{target:string;added:number;skipped:number;partial:boolean;created?:boolean}|null;sources:{ordinal:number;title:string;count:number}[]};
 export type AppendChoice = {index:number;role:string;text:string;assets:number;turn:number|null;missing:number};
-export type AppendInput = {target:string;edition:string;volume:number}&AppendSelection;
-export type AppendReview = {title:string;tail:{role:string;text:string|null}|null;live_share:boolean;receipt:string;add:number;skip:number;changed:number;missing:number;partial:boolean};
+export type AppendInput = ({target:string;new_project_id?:never}|{new_project_id:string;target?:never})&
+  {edition:string;volume:number}&AppendSelection;
+export type AppendReview = {title:string;new_project_id?:string;project_name?:string|null;tail:{role:string;text:string|null}|null;live_share:boolean;receipt:string;add:number;skip:number;changed:number;missing:number;partial:boolean};
 export const appendImportApi = {
   fromConversation:(cid:string,source:string,artifact:string,key:string,signal:AbortSignal)=>
     fetchJson<{id:string}>(`/api/conversations/${encodeURIComponent(cid)}/append-imports/from-conversation`,{

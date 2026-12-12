@@ -13,8 +13,8 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 875);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 875);
+  assert.equal(active.api.collected_count, base.api.collected_count + 880);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 880);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 8);
   for (const [file, count] of Object.entries({
     "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_reading_presets.py": 7, "test_extension_diagnostics.py": 34, "test_append_selection_ranges.py": 24,
@@ -38,6 +38,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.equal(active.api.added_file_counts["tests/test_admin_updates.py"], 18);
   assert.equal(active.api.added_file_counts["tests/test_reader_find.py"], 6);
   for (const [file, count, shard] of [
+    ["test_append_create.py", 5, 2],
     ["test_auth_web_origins.py", 27, 1],
     ["test_extension_distribution.py", 2, 3],
     ["test_extension_release_feed.py", 146, 4],
