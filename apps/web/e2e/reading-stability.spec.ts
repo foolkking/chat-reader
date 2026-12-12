@@ -788,6 +788,10 @@ test("explicit reading size updates online references but not an existing offlin
   await expect(update.or(expandSidebar)).toBeVisible();
   if (await expandSidebar.isVisible()) await expandSidebar.click();
   await update.click();
+  const review = page.getByRole("dialog", { name: /Update.*Synthetic geometry normal/ });
+  await expect(review).toContainText("With all available files");
+  expect(await snapshot(), "Reviewing the update must not replace the offline snapshot").toBe(25);
+  await review.getByRole("button", { name: "Update", exact: true }).click();
   await expect.poll(snapshot).toBe(selected.scale_percent);
   await expectOfflineCopyReady(page, normal);
   await context.setOffline(true);
