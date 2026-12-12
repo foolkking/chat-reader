@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from app.services.processing_quotas import processing_quota, quota_length, processing_values
 from app.api.processing_policy import short_request_db
 from sqlalchemy import select
@@ -237,18 +237,25 @@ RangeIndex = Annotated[int, Field(strict=True, ge=0, le=choices.MAX_ORDINAL)]
 
 class Selection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    target: UUID | None = None
+    # Validate the project first so target can report a missing destination
+    # even when other fields (e.g. edition or volume) are also missing.
     new_project_id: UUID | None = None
+    target: UUID | None = Field(default=None, validate_default=True)
     edition: str = Field(pattern=r"^[a-f0-9]{64}$")
     volume: int = Field(ge=0)
     indexes: Annotated[list[int] | None, AfterValidator(quota_length("append_legacy_indexes"))] = Field(default=None, min_length=1)
     ranges: Annotated[list[tuple[RangeIndex, RangeIndex]] | None, AfterValidator(quota_length("append_ranges"))] = Field(default=None, min_length=1)
     selected_count: RangeIndex | None = None
 
+    @field_validator("target")
+    @classmethod
+    def destination(cls, target: UUID | None, info: ValidationInfo) -> UUID | None:
+        if (target is None) == (info.data.get("new_project_id") is None):
+            raise ValueError("Choose an existing conversation or a project for a new conversation.")
+        return target
+
     @model_validator(mode="after")
     def selection_encoding(self):
-        if (self.target is None) == (self.new_project_id is None):
-            raise ValueError("Choose an existing conversation or a project for a new conversation.")
         if self.ranges is None:
             if self.indexes is None or self.selected_count is not None:
                 raise ValueError("Provide indexes or ranges with selected_count.")
