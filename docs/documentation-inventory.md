@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-13 本地候选：同步[浏览器插件「查任务」](system/BROWSER_EXTENSION.md)的资料库入口、提醒顺序、关闭与恢复方式。仅变更插件交互，未修改服务端接口。
+
 2026-12-12 本地候选同步当前状态、导航和[浏览器插件合同](system/BROWSER_EXTENSION.md#excerpt-destination)。记录节选的两种目标、旧服务兼容、提交与恢复边界，以及本次恢复的隐藏入口。API 门禁在原分片上增加 5 项，收集总数为 7890，既有 3 项允许跳过的规则未变。
 
 2026-12-11：同步[阅读修复与验证](testing.md#reader-stability-repairs-2026-12-11)、当前状态、部署/更新器入口及[脱敏证据](evidence/domain-plugin-2026-12-09/reader-stability-repairs-2026-12-11.json)。记录Mermaid密度覆盖、详情晚到分页竞态的红绿实测；Linux诊断9/9不认证发布，旧192ms超限仍未归因。新增两种输入的独立trace纳入汇总校验，原门禁不变。按实际规则澄清新标签创建授权与旧标签不可变是两层规则，未修改保护配置。
