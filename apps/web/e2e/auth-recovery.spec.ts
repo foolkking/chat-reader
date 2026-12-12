@@ -92,12 +92,15 @@ test("trusted Library cold startup survives a missing cookie and an unavailable 
   await page.reload();
   await expect(page.getByRole("button", { name: /Lock local|锁定本机/ })).toBeVisible();
   await expect(page).toHaveURL(/\/library$/);
-  await page.getByRole("button", { name: /^Synthetic trusted copy No summary Downloaded$/ }).click();
+  const shelf = page.locator("aside:visible").filter({ has: page.getByRole("heading", { name: "Offline library", exact: true }) });
+  await expect(shelf.getByRole("button", { name: "Downloaded (1)", exact: true })).toBeVisible();
+  await shelf.getByRole("button", { name: "Synthetic trusted copy No summary", exact: true }).click();
   await expect(page.locator("article").getByText("Synthetic long-term offline content", { exact: true })).toBeVisible();
   // With the shell served by this fixture, an aborted session transport must
   // still retain downloaded content across a cold refresh.
   await page.route("**/api/auth/session", route => route.abort("internetdisconnected"));
   await page.reload();
+  await expect(shelf.getByRole("button", { name: "Downloaded (1)", exact: true })).toBeVisible();
   await expect(page.locator("article").getByText("Synthetic long-term offline content", { exact: true })).toBeVisible();
 });
 
