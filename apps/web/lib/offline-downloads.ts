@@ -9,6 +9,7 @@ import { canUseServer } from "./server-session";
 import { offlineAuthenticationRequired } from "./offline-access";
 import { offlineConversationResult, offlineGenerationPollDelay, offlineQueueIsPaused } from "./offline-download-progress";
 import { withRequestDeadline } from "./request-deadline";
+import type { CopySelection } from "./offline-inventory";
 
 export type OfflineAssetMode = "none" | "small" | "all";
 export type OfflineDownload = {
@@ -50,6 +51,79 @@ export async function usableOfflineRevisions(mode: OfflineAssetMode): Promise<Re
   }
   assertOfflineAccess(access);
   return revisions;
+}
+
+/** Only the explicit selection is eligible. A missing local copy must never
+ * turn an update into a new download, even while a confirmation is open. */
+export async function reviewCopySelection(selection: CopySelection[], mode: OfflineAssetMode) {
+  const access = captureOfflineAccess(), db = offlineDb;
+  const catalog = await withRequestDeadline(() => getOfflineCatalog());
+  assertOfflineAccess(access);
+  const online = new Map(catalog.conversations.map(row => [row.id, row]));
+  const unique = Array.from(new Map(selection.map(row => [row.id, row])).values());
+  const copies = await db.conversations.bulkGet(unique.map(item => item.id));
+  const targets = [];
+  let unavailable = 0;
+  for (const [index, item] of unique.entries()) {
+    const local = copies[index], remote = online.get(item.id);
+    if ((local?.downloaded_at ?? null) !== item.downloadedAt || (local?.offline_revision ?? null) !== item.revision) {
+      throw new Error("OFFLINE_TARGET_SCOPE_CHANGED");
+    }
+    if (!remote) { unavailable++; continue; }
+    if (local && local.offline_revision === remote.revision) {
+      const assets = await inspectOfflineCopyAssets(item.id, mode);
+      if (assets.metadataKnown && !assets.missing) continue;
+    }
+    targets.push({ item, remote });
+  }
+  assertOfflineAccess(access);
+  return { access, selection: unique, targets, unavailable, mode };
+}
+
+export async function enqueueCopySelection(review: Awaited<ReturnType<typeof reviewCopySelection>>) {
+  assertOfflineAccess(review.access);
+  const db = offlineDb;
+  const fresh = await reviewCopySelection(review.selection, review.mode);
+  if (!fresh.targets.length || !sameOfflineDownloadTargets(review.targets.map(row => row.item.id), fresh.targets.map(row => row.item.id))
+    || fresh.targets.some(({ remote }, i) => remote.revision !== review.targets[i].remote.revision
+      || remote.estimated_bytes !== review.targets[i].remote.estimated_bytes)) {
+    throw new Error("OFFLINE_TARGET_SCOPE_CHANGED");
+  }
+  const queued = await db.transaction("rw", [db.settings, db.conversations], async () => {
+    assertOfflineAccess(review.access);
+    const jobs = await listOfflineDownloads(db);
+    const occupied = new Set<string>();
+    for (const job of jobs) {
+      if (!ACTIVE.has(job.state) && !(job.state === "failed" && (job.queuePaused || ["NETWORK", "DOWNLOAD"].includes(job.error ?? "")))) continue;
+      if (!job.targetConversationIds && job.scope !== "conversation") throw new Error("OFFLINE_SELECTION_BUSY");
+      for (const id of job.targetConversationIds ?? [job.scopeId!]) occupied.add(id);
+    }
+    let order = jobs.reduce((max, job) => Math.max(max, job.enqueueOrder ?? 0), 0);
+    const now = new Date().toISOString();
+    const copies = await db.conversations.bulkGet(fresh.targets.map(row => row.item.id));
+    const entries = fresh.targets.map(({ item, remote }, index) => {
+      if (occupied.has(item.id)) throw new Error("OFFLINE_SELECTION_BUSY");
+      if ((copies[index]?.downloaded_at ?? null) !== item.downloadedAt || (copies[index]?.offline_revision ?? null) !== item.revision) {
+        throw new Error("OFFLINE_TARGET_SCOPE_CHANGED");
+      }
+      // One durable receipt per conversation keeps every retry bounded to
+      // that conversation. Commit the complete admission in one transaction.
+      const value: OfflineDownload = {
+        scope: "conversation", scopeId: item.id, label: remote.display_title, assetMode: review.mode,
+        id: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(), enqueueOrder: ++order,
+        state: "queued", progress: 0, jobId: null, packageId: null, cancelRequested: false, error: null,
+        // A missing file may require a fresh package even at the same revision.
+        knownRevisions: {},
+        targetConversationIds: [item.id], conversationIdempotencyKeys: { [item.id]: crypto.randomUUID() },
+        conversationCursor: 0, createdAt: now, updatedAt: now,
+      };
+      return { key: PREFIX + value.id, value };
+    });
+    await db.settings.bulkPut(entries);
+    return entries.map(entry => entry.value.id);
+  });
+  changed();
+  return queued;
 }
 
 export async function enqueueOfflineDownload(input: { scope: OfflineDownload["scope"]; scopeId?: string; assetMode: OfflineAssetMode }, expectedTargetIds?: readonly string[]): Promise<OfflineDownload> {

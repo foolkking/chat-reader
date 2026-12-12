@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-12 本地候选：已下载、选择下载与空间管理；占用口径和清理保护](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#copy-management)
+
 - [2026-12-11 阅读修复：图表失败位移9/9归零、详情晚到分页竞态及56/56本地回归；容量旧失败仍未归因，精确完整CI待运行](testing.md#reader-stability-repairs-2026-12-11)
 - [2026-12-11 `v0.1.44` 三次精确资格均失败、未发布/部署；容量性能门禁8/9，标签创建规则曾报告被绕过，生产未触碰](evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json)
 - [2026-12-11 在线更新认证与候选恢复：精确 CI 全7个job通过，API7882通过/原3项skip；首轮失败保留；未签名发布/未部署](evidence/domain-plugin-2026-12-09/ci-admin-update-2026-12-11.json)

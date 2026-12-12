@@ -1405,7 +1405,7 @@ AUTHENTICATION_CONTRACT 记录已发布的单快照凭据检查；testing 保留
 | 文档 | 当前职责 |
 | --- | --- |
 | `execution/UX_AUDIT_OPTIMIZATION_2026-10-28.md` | 记录同日 12 个方向的源码实施、未实施的性能测量项、兼容边界和未验收状态；不是 CI 或生产回执。 |
-| `system/PWA_OFFLINE_RESILIENCE_CONTRACT.md` | 当前搜索分页、草稿恢复、TOC/引用/上传状态和复杂预览范围的行为合同。 |
+| `system/PWA_OFFLINE_RESILIENCE_CONTRACT.md` | 本机副本、选择下载、空间估算及清理保护；搜索分页、草稿恢复、TOC/引用/上传状态和复杂预览的行为合同。 |
 | `system/BACKEND_AND_API.md`、`api-reference.md` | 当前搜索响应的分页与 `matches_truncated` 字段，以及字面范围语义。 |
 | `system/FEATURE_INVENTORY.md`、`system/PAGE_AND_ROUTE_MAP.md`、`system/ATTACHMENT_RENDERER_CONTRACT.md` | 账号、附件有界预览和下载降级的当前能力边界，避免把历史状态当现状。 |
 | `testing.md#reader-completeness-and-recovery--2026-10-28-source-only` | 本批专项回归源码、测试替身边界和待授权的真实运行门禁；不把已编写写成已通过。 |

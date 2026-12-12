@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readOfflineContinuation } from "../lib/offline-continuation";
 
 test('checks optional offline continuation bytes and legacy absence', async () => {
@@ -1066,6 +1066,207 @@ async function readActiveRecord(page: import("@playwright/test").Page): Promise<
     return response.json();
   });
 }
+
+for (const width of [375, 1440]) test(`${width}px: manage offline copies, selected downloads and cached space`, async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width, height: 850 });
+  const requests: string[] = [];
+  const catalog = {
+    revision: "synthetic", generated_at: "2026-12-12T00:00:00Z", estimated_bytes: 4096, projects: [],
+    conversations: ["offline-fixture", "offline-unclassified", "remote-one", "remote-two"].map(id => ({
+      id, display_title: id === "offline-fixture" ? "离线测试对话" : id, project_id: null, project_name: null,
+      revision: 2, estimated_bytes: 1024, updated_at: null,
+    })),
+  };
+  await page.route("**/api/offline/catalog", route => route.fulfill({ json: catalog }));
+  await page.route("**/api/offline/packages", route => {
+    requests.push(route.request().postDataJSON().conversation_id);
+    return route.fulfill({ status: 404, json: { detail: "synthetic" } });
+  });
+  await page.goto("/library");
+  await seedOfflineFixture(page);
+  await arrangeOfflineSidebarFixture(page);
+  await page.reload();
+  const shelf = page.locator("aside:visible").first();
+  await expect(shelf.getByRole("button", { name: /^(已下载|Downloaded) \(2\)$/ })).toBeVisible();
+  await expect(shelf.getByText("remote-one")).toHaveCount(0);
+  await expect(shelf.getByRole("button", { name: /^(更新 2 个对话|Update 2 conversations)/ })).toBeVisible();
+  await shelf.getByRole("button", { name: /^(已下载|Downloaded) \(2\)$/ }).click();
+  const manager = page.getByRole("dialog", { name: /^(离线资料库|Offline library)$/ });
+  const checkWidth = async () => expect(await manager.evaluate(el => el.scrollWidth <= el.clientWidth && Array.from(el.querySelectorAll("button, select, input")).every(node => node.getBoundingClientRect().right <= el.clientWidth + 1))).toBe(true);
+  await manager.getByRole("checkbox", { name: /未归类离线对话/ }).check();
+  await manager.getByRole("searchbox").fill("离线项目");
+  await expect(manager.getByText(/筛选外 1|1 hidden/)).toBeVisible();
+  await manager.getByRole("checkbox", { name: /离线测试对话/ }).check();
+  await manager.getByRole("button", { name: /更新所选|Update selected/ }).click();
+  const confirm = page.locator('[aria-labelledby="interaction-dialog-title"]');
+  await expect(confirm.getByRole("heading")).toContainText("2");
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(manager).toBeVisible();
+  expect(requests).toEqual([]);
+  await manager.getByRole("searchbox").clear();
+  await manager.getByRole("button", { name: /空间管理|Storage/ }).click();
+  await expect(manager.getByText(/附件 1\/2|Files 1\/2/)).toBeVisible();
+  await checkWidth();
+  await page.screenshot({ path: testInfo.outputPath(`copy-manager-${width}.png`) });
+  await context.setOffline(true);
+  await manager.getByRole("button", { name: /^(仅清附件|Clear files only)$/ }).click();
+  await confirm.getByRole("button", { name: /^(仅清附件|Clear files)$/ }).click();
+  await expect(manager.getByText(/附件 0\/2|Files 0\/2/)).toBeVisible();
+  await expect(manager.getByRole("button", { name: "离线测试对话" })).toBeVisible();
+  await manager.getByRole("checkbox", { name: /未归类离线对话/ }).check();
+  await manager.getByRole("button", { name: /移除本机副本|Remove copies/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(manager.getByRole("button", { name: "未归类离线对话" })).toBeVisible();
+  await manager.getByRole("button", { name: /移除本机副本|Remove copies/ }).click();
+  await confirm.getByRole("button", { name: /移除本机副本|Remove local copies/ }).click();
+  await expect(manager.getByRole("button", { name: "未归类离线对话" })).toHaveCount(0);
+  await expect(shelf.getByRole("button", { name: /^(已下载|Downloaded) \(1\)$/ })).toBeVisible();
+  await context.setOffline(false);
+  await manager.getByRole("button", { name: /^(下载对话|Download)$/ }).click();
+  await manager.getByRole("checkbox", { name: /remote-two/ }).check();
+  await checkWidth();
+  await manager.getByRole("button", { name: /下载所选|Download selected/ }).click();
+  await expect(confirm.getByRole("heading")).toContainText("remote-two");
+  await confirm.getByRole("button", { name: /^(下载|Download)$/ }).click();
+  await expect.poll(() => requests).toEqual(["remote-two"]);
+  await expect(manager.getByRole("alert")).toContainText(/remote-two/);
+  await expect(manager.getByRole("alert")).toContainText(/不可访问|no longer available/);
+  await checkWidth();
+  await manager.getByRole("button", { name: /关闭管理|Close manager/ }).click();
+  await expect(manager).toHaveCount(0);
+  expect(requests).toEqual(["remote-two"]);
+});
+
+test("select across pages, import v3 ZIPs and update only the chosen local copy", async ({ page, context }) => {
+  const rows = Array.from({ length: 43 }, (_, index) => ({
+    id: `sample-${index}`, display_title: `Sample ${index}`, project_id: null, project_name: null,
+    revision: 1, estimated_bytes: 1024, updated_at: null,
+  }));
+  const requests: string[] = [];
+  await page.route("**/api/offline/catalog", route => route.fulfill({ json: {
+    revision: "synthetic", generated_at: "2026-12-12T00:00:00Z", estimated_bytes: 44032, projects: [], conversations: rows,
+  } }));
+  await page.route("**/api/offline/packages", route => {
+    const data = route.request().postDataJSON();
+    expect(data.scope).toBe("conversation");
+    expect(data.include_assets).toBe("none");
+    requests.push(data.conversation_id);
+    return route.fulfill({ json: { job_id: data.conversation_id, package_id: data.conversation_id } });
+  });
+  await page.route("**/api/tasks/sample-*", route => route.fulfill({ json: { status: "committed", progress: 100, result: {} } }));
+  await page.route("**/api/offline/packages/*/download", route => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-2)!;
+    const row = rows.find(item => item.id === id)!;
+    const text = `Synthetic ${id} revision ${row.revision}`;
+    const payload = {
+      format: "chat-reader-offline-package", version: 3, update_mode: "conversation-delta", catalog_revision: "synthetic",
+      scope: "conversation", scope_id: id, asset_mode: "none",
+      conversations: [{
+        ...row, title: text, display_title: text, offline_revision: row.revision, message_count: 1, turn_count: 1,
+        messages: [{ id: `m-${id}`, conversation_id: id, role: "user", order_key: "1", turn_index: 1,
+          current_version: { id: `v-${id}`, version_number: row.revision, plain_text: text, display_text: text },
+          render_blocks: [], block_count: 0, char_count: text.length, is_heavy: false }],
+        headings: [], search_documents: [], annotations: [], notebook: null, reading_position: null, attachments: [],
+      }],
+    };
+    return route.fulfill({ contentType: "application/zip", body: Buffer.from(zipSync({ "package.json": strToU8(JSON.stringify(payload)) })) });
+  });
+  await page.goto("/library");
+  const shelf = page.locator("aside:visible").first();
+  await shelf.getByRole("button", { name: /^(下载对话|Download)$/ }).click();
+  const manager = page.getByRole("dialog", { name: /^(离线资料库|Offline library)$/ });
+  const confirm = page.locator('[aria-labelledby="interaction-dialog-title"]');
+  await manager.getByRole("checkbox", { name: /Sample 0$/ }).check();
+  await manager.getByRole("button", { name: /继续显示|Show more/ }).click();
+  await manager.getByRole("checkbox", { name: /Sample 42$/ }).check();
+  await manager.getByRole("button", { name: /下载所选|Download selected/ }).click();
+  await expect(confirm.getByRole("heading")).toContainText("2");
+  await confirm.getByRole("button", { name: /^(下载|Download)$/ }).click();
+  await manager.getByRole("button", { name: /^(已下载|Downloaded) \d+/ }).click();
+  for (const id of [0, 42]) await expect(manager.getByRole("button", { name: `Synthetic sample-${id} revision 1` })).toBeVisible();
+  await expect(manager.getByText(/已完成 2\/2|2\/2 completed/)).toBeVisible();
+  expect([...requests].sort()).toEqual(["sample-0", "sample-42"]);
+  rows[0].revision = rows[42].revision = 2;
+  await page.reload();
+  await shelf.getByRole("button", { name: /^(已下载|Downloaded) \(2\)$/ }).click();
+  await manager.getByRole("checkbox", { name: /sample-42/ }).check();
+  await manager.getByRole("button", { name: /更新所选|Update selected/ }).click();
+  await expect(confirm.getByRole("heading")).toContainText("Sample 42");
+  await confirm.getByRole("button", { name: /^(更新|Update)$/ }).click();
+  await expect(manager.getByRole("button", { name: "Synthetic sample-42 revision 2" })).toBeVisible();
+  await context.setOffline(true);
+  await expect(manager.getByRole("button", { name: "Synthetic sample-0 revision 1" })).toBeVisible();
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toBe("sample-42");
+});
+
+test("removing the current copy offline drops its deep link and keeps the manager open", async ({ page, context }) => {
+  await page.goto("/library");
+  await seedOfflineFixture(page);
+  await arrangeOfflineSidebarFixture(page);
+  await page.goto("/library?conversationId=offline-fixture");
+  const shelf = page.locator("aside:visible").first();
+  await shelf.getByRole("button", { name: /^(已下载|Downloaded) \(2\)$/ }).click();
+  const manager = page.getByRole("dialog", { name: /^(离线资料库|Offline library)$/ });
+  await context.setOffline(true);
+  await manager.getByRole("checkbox", { name: /离线测试对话/ }).check();
+  await manager.getByRole("button", { name: /移除本机副本|Remove copies/ }).click();
+  const confirm = page.locator('[aria-labelledby="interaction-dialog-title"]');
+  await confirm.getByRole("button", { name: /移除本机副本|Remove local copies/ }).click();
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(manager.getByRole("button", { name: "离线测试对话" })).toHaveCount(0);
+  await expect(manager.getByRole("button", { name: "未归类离线对话" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(manager).toHaveCount(0);
+  await expect(shelf.getByRole("button", { name: /^(已下载|Downloaded) \(1\)$/ })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "未归类离线对话" }).first()).toBeVisible();
+});
+
+test("copy removal rejects a replaced copy and a new unsynced draft during confirmation", async ({ page, context }) => {
+  await page.goto("/library");
+  await seedOfflineFixture(page);
+  await arrangeOfflineSidebarFixture(page);
+  await page.reload();
+  const shelf = page.locator("aside:visible").first();
+  await shelf.getByRole("button", { name: /^(已下载|Downloaded) \(2\)$/ }).click();
+  const manager = page.getByRole("dialog", { name: /^(离线资料库|Offline library)$/ });
+  await context.setOffline(true);
+  await manager.getByRole("checkbox", { name: /未归类离线对话/ }).check();
+  const confirm = page.locator('[aria-labelledby="interaction-dialog-title"]');
+  const mutate = (action: "draft" | "replace" | "reset") => page.evaluate(async change => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("chat-reader-offline-library");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const id = "offline-unclassified", key = `notebook-draft:${id}`;
+    const tx = db.transaction(["conversations", "settings"], "readwrite");
+    if (change === "draft") tx.objectStore("settings").put({ key, value: { conversation_id: id, text: "synthetic draft" } });
+    else if (change === "reset") tx.objectStore("settings").delete(key);
+    else {
+      const store = tx.objectStore("conversations"), read = store.get(id);
+      read.onsuccess = () => store.put({ ...read.result, offline_revision: 75 });
+    }
+    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); });
+    db.close();
+  }, action);
+  for (const action of ["draft", "replace"] as const) {
+    await manager.getByRole("button", { name: /移除本机副本|Remove copies/ }).click();
+    await expect(confirm).toBeVisible();
+    await mutate(action);
+    await confirm.getByRole("button", { name: /移除本机副本|Remove local copies/ }).click();
+    await expect(manager.getByRole("alert")).toContainText(/所选范围已变化|selection changed/i);
+    await expect(manager.getByRole("button", { name: "未归类离线对话" })).toBeVisible();
+    if (action === "draft") {
+      await manager.getByRole("button", { name: /移除本机副本|Remove copies/ }).click();
+      await expect(manager.getByRole("alert")).toContainText(/未同步修改|unsynced changes/);
+      await expect(confirm).toHaveCount(0);
+      await mutate("reset");
+    }
+  }
+});
 
 async function seedOfflineFixture(page: import("@playwright/test").Page): Promise<void> {
   await expect.poll(() => page.evaluate(async () => {

@@ -3,6 +3,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { assertOfflineAccess, captureOfflineAccess, lockOfflineAccess } from "./offline-access";
 import { assertOfflineWritable } from "./offline-write-guard";
 import { offlineDownloadBlocksCleanup } from "./offline-download-progress";
+import type { CopySelection, CopySize } from "./offline-inventory";
 import { withRequestDeadline } from "./request-deadline";
 import { ingestReadingPosition } from "./reading-position-sync";
 import { readOfflineContinuation, type OfflineContinuation } from "./offline-continuation";
@@ -888,8 +889,85 @@ async function assertNoActiveOfflineDownload(db: OfflineLibraryDatabase): Promis
   }
 }
 
-export async function removeOfflineConversations(conversationIds: string[], reviewedFingerprint?: string): Promise<void> {
-  return withOfflineDataWrite(() => removeOfflineConversationsUnlocked(conversationIds, reviewedFingerprint));
+export async function removeOfflineConversations(conversationIds: string[], reviewedFingerprint?: string, copies?: CopySelection[]): Promise<void> {
+  return withOfflineDataWrite(() => removeOfflineConversationsUnlocked(conversationIds, reviewedFingerprint, copies));
+}
+
+/** Read-only, on demand. Serialized record sizes are an estimate, not the
+ * browser's physical database size. Never count the transfer ZIP as stored. */
+export async function measureOfflineCopies(signal: AbortSignal): Promise<Map<string, CopySize>> {
+  const db = offlineDb, access = captureOfflineAccess(), context = getActiveOfflineStorageContext();
+  const sizes = new Map<string, CopySize>();
+  const encoder = new TextEncoder();
+  const check = () => { signal.throwIfAborted(); assertOfflineAccess(access); };
+  const bytes = (record: unknown) => encoder.encode(JSON.stringify(record)).byteLength;
+  const attachments: OfflineAttachmentRecord[] = [];
+  const tables = [db.messages, db.blocks, db.headings, db.searchDocuments, db.annotations, db.notebooks, db.readingPositions];
+  await db.transaction("r", [db.conversations, db.attachments, ...tables], async () => {
+    await db.conversations.each(item => {
+      check();
+      sizes.set(item.id, { records: bytes(item), files: 0, available: 0, total: 0, missing: 0 });
+    });
+    // Walk cursors instead of materializing whole conversations for a size column.
+    for (const table of tables) await table.each(item => {
+      check();
+      const size = sizes.get(item.conversation_id);
+      if (size) size.records += bytes(item);
+    });
+    await db.attachments.each(item => {
+      check();
+      const size = sizes.get(item.conversation_id);
+      if (!size) return;
+      size.records += bytes(item);
+      size.total++;
+      if (item.sha256 && item.resolution_status !== "missing" && item.downloadable !== false) attachments.push(item);
+    });
+  });
+  check();
+  if (!attachments.length) return sizes;
+  const cache = await caches.open(context.assetCacheName);
+  for (const item of attachments) {
+    check();
+    const size = sizes.get(item.conversation_id)!;
+    let available = false;
+    for (const url of offlineAttachmentCacheUrls(item)) {
+      const response = await cache.match(url);
+      if (!response) continue;
+      const length = (await response.blob()).size;
+      check();
+      if (item.byte_size >= 0 && length !== item.byte_size) continue;
+      size.files += length;
+      size.available++;
+      available = true;
+      break;
+    }
+    if (!available) size.missing++;
+  }
+  check();
+  return sizes;
+}
+
+// Cache Storage changes are not observed by Dexie. Publish an invalidation
+// only, never a title, account or conversation identifier.
+const COPIES_CHANGED = "chat-reader:local-copies-changed";
+function notifyCopyCleanup() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(COPIES_CHANGED));
+  try {
+    const channel = new BroadcastChannel(COPIES_CHANGED);
+    channel.postMessage(null);
+    channel.close();
+  } catch { /* Same-window invalidation still works in restricted browsers. */ }
+}
+
+export function subscribeCopyCleanup(refresh: () => void) {
+  window.addEventListener(COPIES_CHANGED, refresh);
+  let channel: BroadcastChannel | undefined;
+  try {
+    channel = new BroadcastChannel(COPIES_CHANGED);
+    channel.onmessage = refresh;
+  } catch { /* Storage may be partitioned. */ }
+  return () => { window.removeEventListener(COPIES_CHANGED, refresh); channel?.close(); };
 }
 
 async function withOfflineDataWrite(work: () => Promise<void>): Promise<void> {
@@ -928,7 +1006,16 @@ async function verifyReviewedPending(conversationIds: string[], reviewedFingerpr
   if (snapshot.fingerprint !== reviewedFingerprint) throw new OfflinePendingChangedError();
 }
 
-async function removeOfflineConversationsUnlocked(conversationIds: string[], reviewedFingerprint?: string): Promise<void> {
+async function verifyReviewedCopies(ids: string[], copies?: CopySelection[]) {
+  if (!copies) return;
+  const current = await offlineDb.conversations.bulkGet(ids);
+  if (ids.length !== copies.length || copies.some((row, i) => row.id !== ids[i] || !current[i]
+    || current[i].downloaded_at !== row.downloadedAt || current[i].offline_revision !== row.revision)) {
+    throw new Error("OFFLINE_TARGET_SCOPE_CHANGED");
+  }
+}
+
+async function removeOfflineConversationsUnlocked(conversationIds: string[], reviewedFingerprint?: string, copies?: CopySelection[]): Promise<void> {
   const access = captureOfflineAccess();
   const db = offlineDb;
   const context = getActiveOfflineStorageContext();
@@ -940,6 +1027,7 @@ async function removeOfflineConversationsUnlocked(conversationIds: string[], rev
     [db.conversations, db.messages, db.blocks, db.headings, db.searchDocuments, db.annotations, db.notebooks, db.readingPositions, db.packages, db.attachments, db.outbox, db.settings],
     async () => {
       await assertNoActiveOfflineDownload(db);
+      await verifyReviewedCopies(conversationIds, copies);
       await verifyReviewedPending(conversationIds, reviewedFingerprint);
       const conflictKeys = await db.settings.where("key").startsWith("sync-conflict:")
         .filter((row) => conversationIds.includes((row.value as { conversation_id: string }).conversation_id)).primaryKeys();
@@ -968,11 +1056,13 @@ async function removeOfflineConversationsUnlocked(conversationIds: string[], rev
       }
     },
   );
-  if (attachments.length) {
-    assertOfflineAccess(access);
-    const cache = await caches.open(context.assetCacheName);
-    await Promise.all(attachments.flatMap(offlineAttachmentCacheUrls).map((url) => cache.delete(url)));
-  }
+  try {
+    if (attachments.length) {
+      assertOfflineAccess(access);
+      const cache = await caches.open(context.assetCacheName);
+      await Promise.all(attachments.flatMap(offlineAttachmentCacheUrls).map((url) => cache.delete(url)));
+    }
+  } finally { notifyCopyCleanup(); }
 }
 
 export async function getOfflineAttachment(attachmentId: string): Promise<AttachmentRead> {
@@ -1051,8 +1141,8 @@ export async function inspectOfflineCopyAssets(conversationId: string, mode: "no
   return { total: attachments.length, available, required, missing, metadataKnown: conversation?.offline_asset_mode !== undefined };
 }
 
-export async function clearOfflineAttachmentCache(conversationIds: string[], reviewedFingerprint?: string): Promise<void> {
-  return withOfflineDataWrite(() => clearOfflineAttachmentCacheUnlocked(conversationIds, reviewedFingerprint));
+export async function clearOfflineAttachmentCache(conversationIds: string[], reviewedFingerprint?: string, copies?: CopySelection[]): Promise<void> {
+  return withOfflineDataWrite(() => clearOfflineAttachmentCacheUnlocked(conversationIds, reviewedFingerprint, copies).finally(notifyCopyCleanup));
 }
 
 export async function getOfflineConversationTags(conversationId: string): Promise<string[]> {
@@ -1064,10 +1154,12 @@ export async function getOfflineConversationTags(conversationId: string): Promis
     : [];
 }
 
-async function clearOfflineAttachmentCacheUnlocked(conversationIds: string[], reviewedFingerprint?: string): Promise<void> {
+async function clearOfflineAttachmentCacheUnlocked(conversationIds: string[], reviewedFingerprint?: string, copies?: CopySelection[]): Promise<void> {
   const access = captureOfflineAccess(), db = offlineDb, context = getActiveOfflineStorageContext();
   await assertNoActiveOfflineDownload(db);
-  await db.transaction("rw", [db.outbox, db.settings, db.annotations, db.notebooks, db.attachments, db.readingPositions], async () => {
+  await db.transaction("rw", [db.conversations, db.outbox, db.settings, db.annotations, db.notebooks, db.attachments, db.readingPositions], async () => {
+    await assertNoActiveOfflineDownload(db);
+    await verifyReviewedCopies(conversationIds, copies);
     await verifyReviewedPending(conversationIds, reviewedFingerprint);
     const attachments = await db.attachments.where("conversation_id").anyOf(conversationIds).toArray();
     await Dexie.waitFor((async () => {

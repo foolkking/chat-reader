@@ -1,6 +1,9 @@
 "use client";
 
 import { liveQuery } from "dexie";
+import { CopyManager } from "./copy-manager";
+import { useCopyActions } from "./use-copy-actions";
+import { inventoryRows, type InventoryView } from "../../lib/offline-inventory";
 import { listOfflineDownloads, offlineDownloadFailureMessage, retryOfflineDownloadWithReview, usableOfflineRevisions, type OfflineDownload } from "../../lib/offline-downloads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, FolderTree, HardDrive, Library, LoaderCircle, PanelLeftClose, RefreshCw, Search, Trash2, Wifi, WifiOff, X } from "lucide-react";
@@ -8,7 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ConversationReader } from "../conversations/conversation-reader";
 import { ApiRequestError, getOfflineCatalog } from "../../lib/api";
-import { OfflinePackageImportError, OfflinePendingChangesError, OfflineDownloadInProgressError, offlineDb, removeOfflineConversations, type OfflineConversationRecord, type OfflineSearchDocument } from "../../lib/offline-db";
+import { OfflinePackageImportError, offlineDb, subscribeCopyCleanup, type OfflineConversationRecord, type OfflineSearchDocument } from "../../lib/offline-db";
 import { offlineDownloadSummary, offlineQueueIsPaused } from "../../lib/offline-download-progress";
 import { OfflineDownloadRecovery } from "../../components/offline-download-recovery";
 import { offlineReaderDataSource, resolveOfflineSearchResult } from "../../lib/reader-data-source";
@@ -45,11 +48,10 @@ type LibrarySidebarConversation = {
   description: string | null;
   projectId: string | null;
   projectName: string | null;
-  updatedAt: string | null;
-  local: OfflineConversationRecord | null;
+  local: OfflineConversationRecord;
   catalog: OfflineCatalogConversation | null;
 };
-type LibraryProjectGroup = { id: string; name: string; conversations: LibrarySidebarConversation[]; total: number };
+type LibraryProjectGroup = { id: string; name: string; conversations: LibrarySidebarConversation[] };
 type SearchSnapshot = { documents: OfflineSearchDocument[]; annotations: AnnotationRead[]; notebooks: NotebookRead[] };
 const APP_TITLE = "chat-reader";
 const LAST_LIBRARY_CONVERSATION_KEY = "chat-reader:last-library-conversation";
@@ -62,6 +64,9 @@ export function LibraryShell() {
   const { confirm } = useInteractionDialog();
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
+  const [manager, setManager] = useState<InventoryView | null>(null);
+  const [downloadRecords, setDownloadRecords] = useState<OfflineDownload[]>([]);
+  const copyActions = useCopyActions(zh, downloadRecords);
   const [conversations, setConversations] = useState<OfflineConversationRecord[]>([]);
   const requestedId = searchParams?.get("conversationId") ?? null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -407,6 +412,7 @@ export function LibraryShell() {
     const subscription = liveQuery(() => listOfflineDownloads()).subscribe({ next: (records) => {
       if (!active) return;
       setDownloadStatusError(false);
+      setDownloadRecords(records);
       // A newer attempt for the same scope supersedes its older failure.
       // Persisted failures survive navigation/reload without generating alerts.
       const scopes = new Set<string>();
@@ -422,7 +428,8 @@ export function LibraryShell() {
         completedDownloadsRef.current = completed;
         void reloadLocal().catch(() => undefined);
       }
-      const current = !offlineQueueIsPaused(records) ? records.find((item) => ["queued", "generating", "downloading", "writing"].includes(item.state)) : undefined;
+      const current = !offlineQueueIsPaused(records) ? records.find((item) => ["generating", "downloading", "writing"].includes(item.state))
+        ?? records.findLast(item => item.state === "queued") : undefined;
       setDownload(current ? { key: `${current.scope}:${current.scopeId ?? "all"}`, progress: current.progress,
         label: (zh ? { queued: "排队中", generating: "正在生成离线包", downloading: "正在下载", writing: "正在写入离线资料库" } : { queued: "Queued", generating: "Generating package", downloading: "Downloading", writing: "Writing offline copy" })[current.state as "queued"] } : null);
     }, error: () => {
@@ -515,32 +522,39 @@ export function LibraryShell() {
     if (!repeat) router.replace(href);
   }
 
-  async function removeLocal(ids: string[]) {
-    setError(null);
-    try {
-      await removeOfflineConversations(ids);
-      if (selectedId && ids.includes(selectedId)) {
-        setSelectedId(null);
-        window.localStorage.removeItem(LAST_LIBRARY_CONVERSATION_KEY);
-        router.replace("/library");
-      }
-      await reloadLocal();
-    } catch (cause) {
-      setError(cause instanceof OfflineDownloadInProgressError ? (zh ? "下载进行中，请先取消或等待完成再清理。" : "A download is running. Cancel it or wait before clearing data.") : cause instanceof OfflinePendingChangesError
-        ? (zh ? `仍有 ${cause.count} 项未同步修改。请先联网同步；本地副本已保留。` : `${cause.count} unsynced changes remain. Reconnect and sync first; your local copy is retained.`)
-        : (zh ? "无法删除本地副本，请重试。" : "Unable to delete the offline copy. Try again."));
+  useEffect(() => subscribeCopyCleanup(() => {
+    void reloadLocal().catch(() => undefined);
+    void queryClient.invalidateQueries({ queryKey: ["conversation", "offline"] });
+    void queryClient.invalidateQueries({ queryKey: ["offline-conversation-attachments"] });
+    for (const resource of ["attachment", "attachment-viewer", "attachment-viewer-item"]) {
+      void queryClient.invalidateQueries({ queryKey: [resource, "offline"] });
     }
+    invalidateReaderSearch(queryClient, { mode: "offline" });
+  }), [queryClient, reloadLocal]);
+  const lastOpenCopy = useRef<string | null>(null);
+  useEffect(() => {
+    const removed = selectedId && selectedId === lastOpenCopy.current && !selectedConversation;
+    lastOpenCopy.current = selectedConversation?.id ?? null;
+    if (!removed || !selectedId) return;
+    queryClient.removeQueries({ queryKey: ["conversation", "offline", selectedId] });
+    if (window.localStorage.getItem(LAST_LIBRARY_CONVERSATION_KEY) === selectedId) window.localStorage.removeItem(LAST_LIBRARY_CONVERSATION_KEY);
+    // Dropping an obsolete deep link must not request an RSC payload while offline.
+    setSelectedId(conversations[0]?.id ?? null);
+    window.history.replaceState(null, "", "/library");
+  }, [selectedId, selectedConversation, conversations, queryClient]);
+  const copies = useMemo(() => inventoryRows(conversations, catalogQuery.isError || !online ? undefined : catalogQuery.data, false),
+    [conversations, catalogQuery.data, catalogQuery.isError, online]);
+  function manage(view: InventoryView) {
+    copyActions.clearNotice();
+    setManager(view);
   }
 
   const sidebarConversations = useMemo(
-    () => mergeLibraryConversations(conversations, catalogQuery.data),
-    [catalogQuery.data, conversations],
+    () => mergeLibraryConversations(conversations, online && !catalogQuery.isError ? catalogQuery.data : undefined),
+    [catalogQuery.data, catalogQuery.isError, online, conversations],
   );
   const groupedProjects = useMemo(() => {
     const map = new Map<string, LibraryProjectGroup>();
-    for (const project of catalogQuery.data?.projects ?? []) {
-      map.set(project.id, { id: project.id, name: project.name, conversations: [], total: project.conversation_ids.length });
-    }
     for (const conversation of sidebarConversations) {
       if (!conversation.projectId) continue;
       const key = conversation.projectId;
@@ -548,12 +562,12 @@ export function LibraryShell() {
         id: conversation.projectId,
         name: conversation.projectName ?? "项目",
         conversations: [],
-        total: 0,
       };
-      map.set(key, { ...current, conversations: [...current.conversations, conversation], total: Math.max(current.total, current.conversations.length + 1) });
+      current.conversations.push(conversation);
+      map.set(key, current);
     }
     return Array.from(map.values());
-  }, [catalogQuery.data?.projects, sidebarConversations]);
+  }, [sidebarConversations]);
   const unclassifiedConversations = useMemo(
     () => sidebarConversations.filter((conversation) => !conversation.projectId),
     [sidebarConversations],
@@ -585,7 +599,7 @@ export function LibraryShell() {
   const sidebar = (
     <LibrarySidebar
       online={online}
-      catalog={catalogQuery.data}
+      catalog={online && !catalogQuery.isError ? catalogQuery.data : undefined}
       conversations={conversations}
       sidebarConversations={sidebarConversations}
       unclassifiedConversations={unclassifiedConversations}
@@ -621,7 +635,10 @@ export function LibraryShell() {
       onCollapse={() => setLibrarySidebarExpanded(false)}
       onOpen={openConversation}
       onOpenSearchResult={openSearchResult}
-      onDownload={(scope, id) => startDownload({ scope, id })}
+      onDownload={(scope, id) => {
+        const chosen = copies.filter(row => scope === "all" || (scope === "conversation" ? row.id === id : row.project === id));
+        void copyActions.run("update", chosen, assetMode);
+      }}
       onRetryDownload={retryDownload}
       onRetryLocalRead={retryLocalRead}
       onRetryDownloadStatus={() => setDownloadStatusRetry((attempt) => attempt + 1)}
@@ -630,7 +647,12 @@ export function LibraryShell() {
       catalogReadFetching={catalogQuery.isFetching}
       onRetryCatalog={() => void catalogQuery.refetch()}
       onRetryShell={() => { setError(null); void prepareOfflineShell({ force: true }).catch((reason: unknown) => setError(offlineShellErrorMessage(reason, zh))); }}
-      onRemove={(ids) => void removeLocal(ids)}
+      onManage={manage}
+      actionNotice={manager ? null : copyActions.notice}
+      onRemove={ids => {
+        const selected = new Set(ids);
+        void copyActions.run("remove", copies.filter(row => selected.has(row.id)), assetMode);
+      }}
     />
   );
   const readerContent = selectedId && selectedConversation ? (
@@ -660,6 +682,13 @@ export function LibraryShell() {
 
   return (
     <main className="flex h-screen w-screen overflow-hidden bg-page text-primary" data-library-navigation-ready={String(appliedRequestedId === requestedId)}>
+      {manager && <CopyManager initial={manager} copies={conversations} catalog={catalogQuery.data} online={online}
+        catalogError={catalogQuery.isError} actions={copyActions} mode={assetMode} onMode={updateAssetMode}
+        downloadStatusError={downloadStatusError}
+        downloadLabel={download ? `${download.label} · ${download.progress}%` : undefined}
+        onClose={() => { copyActions.clearNotice(); setManager(null); }}
+        onOpen={id => { setManager(null); copyActions.clearNotice(); openConversation(id); }}
+        refresh={() => { retryLocalRead(); if (online) void catalogQuery.refetch(); }} />}
       {!readerFocusMode ? <ReaderSidebarFrame
         desktopExpanded={desktopSidebarExpanded}
         onDesktopExpand={() => setLibrarySidebarExpanded(true)}
@@ -690,7 +719,9 @@ function formatLibraryConversationTitle(conversation: { display_title: string; p
   return project ? `${project} / ${title}` : title;
 }
 
-function LibrarySidebar({ onSearchComposition, searchPagination, online, catalog, conversations, sidebarConversations, unclassifiedConversations, selectedId, groupedProjects, query, setQuery, searchResults, searchState, onRetrySearch, download, storage, assetMode, offlineShellStatus, error, failedDownload, recoveryControls, localRead, downloadStatusError, catalogReadError, catalogReadFetching, suppressDesktopError, onClose, onCollapse, onOpen, onOpenSearchResult, onDownload, onRetryDownload, onRetryLocalRead, onRetryDownloadStatus, onRetryCatalog, onAssetModeChange, onRetryShell, onRemove }: {
+function LibrarySidebar({ onSearchComposition, searchPagination, online, catalog, conversations, sidebarConversations, unclassifiedConversations, selectedId, groupedProjects, query, setQuery, searchResults, searchState, onRetrySearch, download, storage, assetMode, offlineShellStatus, error, failedDownload, recoveryControls, localRead, downloadStatusError, catalogReadError, catalogReadFetching, suppressDesktopError, onClose, onCollapse, onOpen, onOpenSearchResult, onDownload, onRetryDownload, onRetryLocalRead, onRetryDownloadStatus, onRetryCatalog, onAssetModeChange, onRetryShell, onRemove, onManage, actionNotice }: {
+  onManage: (view: InventoryView) => void;
+  actionNotice: { message: string; error: boolean } | null;
   online: boolean;
   catalog?: OfflineCatalogResponse;
   conversations: OfflineConversationRecord[];
@@ -756,20 +787,30 @@ function LibrarySidebar({ onSearchComposition, searchPagination, online, catalog
       .catch(() => { if (active) setRevisionCheck({ ...scope, revisions: null }); });
     return () => { active = false; };
   }, [assetMode, conversations, revisionAttempt]);
-  const pendingSummary = catalog ? summarizeScope(catalog, "all", undefined, knownRevisions ?? {}) : { bytes: 0, count: 0 };
+  const localIds = new Set(conversations.map(row => row.id));
+  const pendingSummary = catalog ? summarizeScope({ ...catalog, conversations: catalog.conversations.filter(row => localIds.has(row.id)) }, "all", undefined, knownRevisions ?? {}) : { bytes: 0, count: 0 };
   const onlineHref = selectedId ? `/conversations/${selectedId}` : "/";
   return <div className="flex h-full min-h-0 flex-col">
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-ui px-4"><span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-xs font-bold text-white">CR</span><div className="min-w-0 flex-1"><h1 className="truncate text-sm font-semibold">{zh ? "离线资料库" : "Offline library"}</h1><p className="flex items-center gap-1 text-xs text-secondary">{online ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}{online ? (zh ? "已联网" : "Online") : (zh ? "离线阅读" : "Offline reading")}</p></div><button type="button" onClick={onCollapse} className="hidden h-9 w-9 items-center justify-center rounded-md text-secondary hover:bg-surface md:flex" aria-label={zh ? "收起侧栏" : "Collapse sidebar"} title={zh ? "收起侧栏" : "Collapse sidebar"}><PanelLeftClose className="h-5 w-5" /></button><button type="button" onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-md text-secondary md:hidden" aria-label={zh ? "关闭" : "Close"}><X className="h-5 w-5" /></button></header>
     <div className="shrink-0 space-y-3 border-b border-ui p-3">
       <label className="flex min-h-10 items-center gap-2 rounded-md border border-ui bg-surface px-3"><Search className="h-4 w-4 text-secondary" /><input value={query} onCompositionStart={() => onSearchComposition(true)} onCompositionEnd={() => onSearchComposition(false)} onChange={(event) => setQuery(event.target.value)} aria-label={zh ? "搜索已下载的内容" : "Search downloaded content"} className="min-w-0 flex-1 bg-transparent text-sm outline-none" placeholder={zh ? "搜索本地正文、代码与批注" : "Search offline text, code, and annotations"} /></label>
+      <div className="flex items-center gap-2">
+        <button type="button" className="btn-secondary min-h-10 flex-1 px-2 text-sm" disabled={localRead.phase !== "ready"} onClick={() => onManage("copies")}>
+          {zh ? "已下载" : "Downloaded"}{localRead.phase === "ready" ? ` (${conversations.length})` : ""}
+        </button>
+        <button type="button" className="btn-primary inline-flex min-h-10 items-center gap-1 px-3 text-sm" disabled={localRead.phase !== "ready"} onClick={() => onManage("download")}>
+          <Download className="h-4 w-4" aria-hidden="true" />{zh ? "下载对话" : "Download"}
+        </button>
+      </div>
+      {actionNotice && <p role={actionNotice.error ? "alert" : "status"} className={`text-xs [overflow-wrap:anywhere] ${actionNotice.error ? "text-[var(--danger)]" : "text-secondary"}`}>{actionNotice.message}</p>}
       <OfflineShellIndicator status={offlineShellStatus} online={online} onRetry={onRetryShell} />
       <OfflineDeviceControls />
       {downloadStatusError ? <div role="alert" className="space-y-2 rounded-md bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"><p>{zh ? "无法读取下载状态。下载可能仍在继续，请重试读取状态。" : "Could not read download status. A download may still be running; retry the status read."}</p><button type="button" onClick={onRetryDownloadStatus} className="inline-flex min-h-9 items-center gap-1 rounded border border-[var(--danger)] px-2 font-medium"><RefreshCw className="h-3.5 w-3.5" />{zh ? "重试状态读取" : "Retry status read"}</button></div> : null}
       {localRead.phase === "error" ? <div role="alert" className="space-y-2 rounded-md bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"><p>{zh ? "无法读取本地离线资料。现有副本未被删除，请重试。" : "Could not read local offline copies. Existing copies were not deleted; retry the read."}</p><button type="button" onClick={onRetryLocalRead} disabled={localRead.refreshing} className="inline-flex min-h-9 items-center gap-1 rounded border border-[var(--danger)] px-2 font-medium disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" />{zh ? "重试读取" : "Retry local read"}</button></div> : null}
       {localRead.phase === "ready" && localRead.refreshError ? <div role="status" className="space-y-1 rounded-md bg-subtle px-3 py-2 text-xs text-secondary"><p>{zh ? "本地资料刷新失败，仍显示上次已读取的副本。" : "Local refresh failed; showing the last successfully read copies."}</p><button type="button" onClick={onRetryLocalRead} disabled={localRead.refreshing} className="inline-flex min-h-9 items-center gap-1 rounded border border-ui px-2 font-medium disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" />{zh ? "重试读取" : "Retry local read"}</button></div> : null}
       {localRead.phase !== "ready" ? <p role="status" className="flex items-center gap-2 rounded-md bg-subtle px-3 py-2 text-xs text-secondary"><LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />{zh ? "正在读取本地资料…" : "Reading local offline copies…"}</p> : null}
-      {online && catalog ? <label className="grid gap-1 text-xs text-secondary"><span>{zh ? "离线附件" : "Offline attachments"}</span><select value={assetMode} onChange={(event) => onAssetModeChange(event.target.value as OfflineAssetMode)} disabled={Boolean(download)} className="min-h-9 rounded-md border border-ui bg-surface px-2 text-sm text-primary disabled:opacity-50"><option value="none">{zh ? "正文及附件信息（不下载原件）" : "Text + file information (no originals)"}</option><option value="small">{zh ? "小附件（≤10 MiB）" : "Small files (≤10 MiB)"}</option><option value="all">{zh ? "全部附件" : "All attachments"}</option></select></label> : null}
-      {online && catalog ? revisionCheckFailed ? <div className="space-y-2">
+      {online && catalog && conversations.length > 0 ? <label className="grid gap-1 text-xs text-secondary"><span>{zh ? "离线附件" : "Offline attachments"}</span><select value={assetMode} onChange={(event) => onAssetModeChange(event.target.value as OfflineAssetMode)} disabled={Boolean(download)} className="min-h-9 rounded-md border border-ui bg-surface px-2 text-sm text-primary disabled:opacity-50"><option value="none">{zh ? "正文及附件信息（不下载原件）" : "Text + file information (no originals)"}</option><option value="small">{zh ? "小附件（≤10 MiB）" : "Small files (≤10 MiB)"}</option><option value="all">{zh ? "全部附件" : "All attachments"}</option></select></label> : null}
+      {online && catalog && conversations.length > 0 ? revisionCheckFailed ? <div className="space-y-2">
         <p role="status" className="text-xs text-secondary">{zh ? "无法检查离线资源。已下载的资料仍然保留，请重新检查。" : "Could not check offline resources. Downloaded copies are retained. Please retry the check."}</p>
         <button type="button" disabled={Boolean(download)} onClick={() => setRevisionAttempt((attempt) => attempt + 1)} className="btn-secondary flex min-h-11 w-full items-center justify-center gap-2 px-3 text-sm disabled:opacity-50"><RefreshCw aria-hidden="true" className="h-4 w-4" />{zh ? "重新检查离线资源" : "Retry resource check"}</button>
       </div> : <button type="button" disabled={Boolean(download) || knownRevisions === null || pendingSummary.count === 0} onClick={() => onDownload("all")} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--text)] px-3 text-sm font-medium text-[var(--surface)] disabled:opacity-50"><Download className="h-4 w-4" />{knownRevisions === null ? (zh ? "正在检查离线资源" : "Checking offline resources") : pendingSummary.count > 0 ? (zh ? `更新 ${pendingSummary.count} 个对话 · ${formatBytes(pendingSummary.bytes)}` : `Update ${pendingSummary.count} conversations · ${formatBytes(pendingSummary.bytes)}`) : (zh ? "离线资料已是最新" : "Offline library is up to date")}</button> : null}
@@ -778,18 +819,18 @@ function LibrarySidebar({ onSearchComposition, searchPagination, online, catalog
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto p-2">
       {query ? localRead.phase !== "ready" ? <p role="status" className="px-3 py-5 text-sm text-secondary">{zh ? "读取本地资料后才能搜索…" : "Read local copies before searching…"}</p> : searchState === "unavailable" ? <div role="alert" className="space-y-2 px-3 py-5 text-sm text-secondary"><p>{zh ? "离线搜索暂不可用。若离线资源缺失，请联网更新后重试。已下载的对话仍然保留。" : "Offline search is unavailable. If resources are missing, reconnect to update them and retry. Downloaded conversations are retained."}</p><button type="button" onClick={onRetrySearch} className="btn-secondary min-h-11 px-3">{zh ? "重试离线搜索" : "Retry offline search"}</button></div> : searchState === "loading" ? <p role="status" className="px-3 py-5 text-sm text-secondary">{zh ? "正在准备离线搜索…" : "Preparing offline search…"}</p> : <><SearchResultList items={searchResults} query={query} conversations={conversations} onOpen={onOpen} onOpenSearchResult={onOpenSearchResult} />{searchPagination}</> : localRead.phase !== "ready" ? null : <>
-        <section aria-labelledby="library-projects-heading">
+        {groupedProjects.length > 0 && <section aria-labelledby="library-projects-heading">
           <div className="flex min-h-8 items-center justify-between px-2"><h2 id="library-projects-heading" className="text-xs font-semibold text-secondary">{zh ? "项目" : "Projects"}</h2><span className="text-[11px] text-secondary">{groupedProjects.length}</span></div>
-          <ProjectRows projects={groupedProjects} selectedId={selectedId} expandedProjects={expandedProjects} setExpandedProjects={setExpandedProjects} catalog={catalog} onOpen={onOpen} onDownload={onDownload} onRemove={onRemove} />
-        </section>
-        <section className="mt-4" aria-labelledby="library-conversations-heading">
+          <ProjectRows projects={groupedProjects} selectedId={selectedId} expandedProjects={expandedProjects} setExpandedProjects={setExpandedProjects} knownRevisions={knownRevisions} onOpen={onOpen} onDownload={onDownload} onRemove={onRemove} />
+        </section>}
+        {unclassifiedConversations.length > 0 && <section className={groupedProjects.length ? "mt-4" : ""} aria-labelledby="library-conversations-heading">
           <div className="flex min-h-8 items-center justify-between px-2"><h2 id="library-conversations-heading" className="text-xs font-semibold text-secondary">{zh ? "未归类" : "Unclassified"}</h2><span className="text-[11px] text-secondary">{unclassifiedConversations.length}</span></div>
           <ConversationRows rows={unclassifiedConversations} selectedId={selectedId} onOpen={onOpen} onDownload={onDownload} onRemove={onRemove} />
-        </section>
+        </section>}
       </>}
       {localRead.phase === "ready" && !sidebarConversations.length && !query ? <p className="px-3 py-8 text-center text-sm text-secondary">{zh ? "尚未下载资料" : "No offline conversations yet"}</p> : null}
     </div>
-    <footer className="shrink-0 border-t border-ui px-3 py-3 text-xs text-secondary"><SidebarPreferences libraryMode onlineHref={onlineHref} /><div className="px-1 pt-2"><p className="flex items-center gap-2"><HardDrive className="h-4 w-4" />{storage?.usage !== null && storage?.usage !== undefined ? `${formatBytes(storage.usage)} / ${formatBytes(storage.quota ?? 0)}` : (zh ? "浏览器本地存储" : "Browser storage")}</p><p className="mt-1">{storage?.persisted ? (zh ? "已启用持久化存储" : "Persistent storage enabled") : (zh ? "存储可能被浏览器清理；清除站点数据会删除本地资料" : "The browser may clear this data; clearing site data removes offline copies")}</p>{online && selectedId ? <a href={`/conversations/${selectedId}`} className="mt-2 inline-flex font-medium text-accent hover:underline">{zh ? "前往服务器创建 .cr 备份" : "Create a .cr backup online"}</a> : null}</div></footer>
+    <footer className="shrink-0 border-t border-ui px-3 py-3 text-xs text-secondary"><SidebarPreferences libraryMode onlineHref={onlineHref} /><div className="px-1 pt-2"><button type="button" disabled={localRead.phase !== "ready"} onClick={() => onManage("storage")} className="flex min-h-10 w-full flex-wrap items-center gap-2 text-left hover:text-primary"><HardDrive className="h-4 w-4" /><span className="font-medium">{zh ? "空间管理" : "Storage"}</span><span>{storage?.usage !== null && storage?.usage !== undefined ? `${zh ? "站点已用" : "Site usage"} ${formatBytes(storage.usage)}` : ""}</span></button><p className="mt-1">{storage?.persisted ? (zh ? "已启用持久化存储" : "Persistent storage enabled") : (zh ? "存储可能被浏览器清理；清除站点数据会删除本地资料" : "The browser may clear this data; clearing site data removes offline copies")}</p>{online && selectedId ? <a href={`/conversations/${selectedId}`} className="mt-2 inline-flex font-medium text-accent hover:underline">{zh ? "前往服务器创建 .cr 备份" : "Create a .cr backup online"}</a> : null}</div></footer>
   </div>;
 }
 
@@ -878,31 +919,31 @@ function LibraryConversationRow({ conversation, selected, onOpen, onDownload, on
   const zh = resolvedLocale === "zh-CN";
   const local = conversation.local;
   const catalog = conversation.catalog;
-  const stale = Boolean(local && catalog && local.offline_revision !== catalog.revision);
+  const stale = Boolean(catalog && local.offline_revision !== catalog.revision);
   return <div className={`group flex items-start gap-1 rounded-md px-2 py-2 ${selected ? "bg-subtle" : "hover:bg-surface"}`}>
-    <button type="button" disabled={!local} onClick={() => onOpen(conversation.id)} className="min-w-0 flex-1 text-left disabled:opacity-60">
+    <button type="button" onClick={() => onOpen(conversation.id)} className="min-w-0 flex-1 text-left">
       <p className="truncate text-sm font-medium">{conversation.displayTitle}</p>
       <p className="mt-0.5 line-clamp-2 text-xs leading-4 text-secondary">{conversation.description || conversation.projectName || (zh ? "无摘要" : "No summary")}</p>
-      <p className="mt-1 flex items-center gap-1 truncate text-[11px] text-secondary">{local ? <><span className={`inline-block h-1.5 w-1.5 rounded-full ${stale ? "bg-[var(--accent)]" : "bg-emerald-500"}`} /><span className="sr-only">{stale ? (zh ? "有在线更新" : "Update available") : (zh ? "已下载" : "Downloaded")}</span></> : <><span className="inline-block h-1.5 w-1.5 rounded-full bg-secondary" /><span>{zh ? "未下载" : "Not downloaded"} · {formatBytes(catalog?.estimated_bytes ?? 0)}</span></>}</p>
+      {stale && <p className="mt-1 text-xs text-accent">{zh ? "有在线更新" : "Update available"}</p>}
     </button>
     {stale ? <button type="button" onClick={() => onDownload("conversation", conversation.id)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-accent hover:bg-subtle" aria-label={zh ? "更新对话" : "Update conversation"} title={zh ? "更新对话" : "Update conversation"}><RefreshCw className="h-4 w-4" /></button> : null}
-    {local ? <button type="button" onClick={() => onRemove([conversation.id])} className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-secondary opacity-70 hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]" aria-label={zh ? "删除本地副本" : "Delete offline copy"} title={zh ? "删除本地副本" : "Delete offline copy"}><Trash2 className="h-4 w-4" /></button> : <button type="button" onClick={() => onDownload("conversation", conversation.id)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-accent hover:bg-subtle" aria-label={zh ? `下载对话，预计 ${formatBytes(catalog?.estimated_bytes ?? 0)}` : `Download conversation, about ${formatBytes(catalog?.estimated_bytes ?? 0)}`} title={`${zh ? "下载" : "Download"} · ${formatBytes(catalog?.estimated_bytes ?? 0)}`}><Download className="h-4 w-4" /></button>}
+    <button type="button" onClick={() => onRemove([conversation.id])} className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-secondary opacity-70 hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]" aria-label={zh ? "删除本地副本" : "Delete offline copy"} title={zh ? "删除本地副本" : "Delete offline copy"}><Trash2 className="h-4 w-4" /></button>
   </div>;
 }
 
-function ProjectRows({ projects, selectedId, expandedProjects, setExpandedProjects, catalog, onOpen, onDownload, onRemove }: { projects: LibraryProjectGroup[]; selectedId: string | null; expandedProjects: Set<string>; setExpandedProjects: React.Dispatch<React.SetStateAction<Set<string>>>; catalog?: OfflineCatalogResponse; onOpen: (id: string) => void; onDownload: (scope: "project" | "conversation", id: string) => void; onRemove: (ids: string[]) => void }) {
+function ProjectRows({ projects, selectedId, expandedProjects, setExpandedProjects, knownRevisions, onOpen, onDownload, onRemove }: { projects: LibraryProjectGroup[]; selectedId: string | null; expandedProjects: Set<string>; setExpandedProjects: React.Dispatch<React.SetStateAction<Set<string>>>; knownRevisions: Record<string, number> | null; onOpen: (id: string) => void; onDownload: (scope: "project" | "conversation", id: string) => void; onRemove: (ids: string[]) => void }) {
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
   return <div className="space-y-1">{projects.map((project) => {
-    const catalogProject = catalog?.projects.find((item) => item.id === project.id) ?? null;
+    const hasUpdates = project.conversations.some(row => row.catalog && knownRevisions && row.catalog.revision !== knownRevisions[row.id]);
     const expanded = expandedProjects.has(project.id);
-    const localIds = project.conversations.filter((item) => item.local).map((item) => item.id);
+    const localIds = project.conversations.map(item => item.id);
     return <div key={project.id} className="rounded-lg">
       <div className="flex min-h-9 items-center gap-1 rounded-lg hover:bg-surface">
         <button type="button" onClick={() => setExpandedProjects((current) => { const next = new Set(current); if (next.has(project.id)) next.delete(project.id); else next.add(project.id); return next; })} className="flex h-9 w-8 shrink-0 items-center justify-center text-secondary" aria-label={`${expanded ? (zh ? "收起" : "Collapse") : (zh ? "展开" : "Expand")} ${project.name}`}>{expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</button>
         <FolderTree className="h-4 w-4 shrink-0 text-accent" />
-        <button type="button" onClick={() => setExpandedProjects((current) => new Set(current).add(project.id))} className="min-w-0 flex-1 py-2 text-left"><span className="block truncate text-sm">{project.name}</span><span className="block text-[11px] text-secondary">{zh ? `${localIds.length}/${project.total} 已下载` : `${localIds.length}/${project.total} downloaded`}</span></button>
-        {catalogProject ? <button type="button" onClick={() => onDownload("project", catalogProject.id)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-secondary hover:bg-subtle hover:text-accent" aria-label={localIds.length ? (zh ? "更新项目" : "Update project") : (zh ? "下载项目" : "Download project")} title={localIds.length ? (zh ? "更新项目" : "Update project") : (zh ? "下载项目" : "Download project")}>{localIds.length ? <RefreshCw className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}</button> : null}
+        <button type="button" onClick={() => setExpandedProjects((current) => new Set(current).add(project.id))} className="min-w-0 flex-1 py-2 text-left"><span className="block truncate text-sm">{project.name}</span><span className="block text-[11px] text-secondary">{zh ? `${localIds.length} 已下载` : `${localIds.length} downloaded`}</span></button>
+        {hasUpdates && <button type="button" onClick={() => onDownload("project", project.id)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-secondary hover:bg-subtle hover:text-accent" aria-label={zh ? "更新项目中已下载的对话" : "Update downloaded conversations in project"} title={zh ? "更新项目中已下载的对话" : "Update downloaded conversations in project"}><RefreshCw className="h-3.5 w-3.5" /></button>}
         {localIds.length ? <button type="button" onClick={() => onRemove(localIds)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-secondary hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]" aria-label={zh ? "删除项目本地副本" : "Delete project offline copies"} title={zh ? "删除项目本地副本" : "Delete project offline copies"}><Trash2 className="h-3.5 w-3.5" /></button> : null}
       </div>
       {expanded ? <div className="ml-6 border-l border-ui pl-1"><ConversationRows rows={project.conversations} selectedId={selectedId} onOpen={onOpen} onDownload={onDownload} onRemove={onRemove} /></div> : null}
@@ -959,30 +1000,15 @@ function SearchResultList({ items, query, conversations, onOpen, onOpenSearchRes
 
 function mergeLibraryConversations(localConversations: OfflineConversationRecord[], catalog?: OfflineCatalogResponse): LibrarySidebarConversation[] {
   const catalogById = new Map((catalog?.conversations ?? []).map((conversation) => [conversation.id, conversation]));
-  const localIds = new Set(localConversations.map((conversation) => conversation.id));
-  const localRows = localConversations.map((conversation): LibrarySidebarConversation => ({
+  return localConversations.map((conversation): LibrarySidebarConversation => ({
     id: conversation.id,
     displayTitle: conversation.display_title,
     description: conversation.description_markdown || conversation.first_user_message,
     projectId: conversation.project_id,
     projectName: conversation.project_name,
-    updatedAt: conversation.updated_at ?? conversation.downloaded_at,
     local: conversation,
     catalog: catalogById.get(conversation.id) ?? null,
   }));
-  const remoteRows = (catalog?.conversations ?? [])
-    .filter((conversation) => !localIds.has(conversation.id))
-    .map((conversation): LibrarySidebarConversation => ({
-      id: conversation.id,
-      displayTitle: conversation.display_title,
-      description: null,
-      projectId: conversation.project_id,
-      projectName: conversation.project_name,
-      updatedAt: conversation.updated_at,
-      local: null,
-      catalog: conversation,
-    }));
-  return [...localRows, ...remoteRows];
 }
 
 function summarizeScope(
