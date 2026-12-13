@@ -1,6 +1,7 @@
 // Production Runtime panel, query cache, client and deadline. Only preferences,
 // authentication identity and HTTP data are synthetic; never contacts a server.
 import assert from "node:assert/strict";
+import { exerciseUpdatePanel } from "./version-update-browser.mjs";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -128,13 +129,13 @@ try {
       };
       document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.theme = theme; });
     }, { locale, theme });
-    await page.route("http://runtime.synthetic/**", route => {
+    await page.route("https://runtime.synthetic/**", route => {
       const path = new URL(route.request().url()).pathname;
       assert.ok(!path.startsWith("/api/"), "The synthetic fetch must own all API data.");
       return route.fulfill({ contentType: path === "/bundle.js" ? "text/javascript" : path === "/style.css" ? "text/css" : "text/html",
         body: path === "/bundle.js" ? bundle : path === "/style.css" ? styles.css : html });
     });
-    await page.goto("http://runtime.synthetic/");
+    await page.goto("https://runtime.synthetic/");
     const zh = locale === "zh-CN", panel = page.getByRole("region", { name: zh ? "运行状态" : "Runtime status" });
     const refresh = panel.getByRole("button", { name: zh ? "刷新状态" : "Refresh status", exact: true });
     const queue = panel.getByRole("heading", { name: zh ? "任务队列" : "Task queues" });
@@ -286,7 +287,8 @@ try {
     await expect(panel).toContainText(zh ? "已暂停 7" : "Paused 7");
     await expect(panel).not.toContainText(zh ? "已暂停 3" : "Paused 3");
     assert.equal(await page.evaluate(() => window.runtimeWrites), 0);
-    results.push({ width, locale, theme, staleSnapshot: true, accessRevocation: true, hungBody: true,
+    await exerciseUpdatePanel({ page, panel, expect, width, locale, theme, out });
+    results.push({ width, locale, theme, inlineUpdates: true, staleSnapshot: true, accessRevocation: true, hungBody: true,
       hiddenPolling: true, authenticationFence: true, quietCleanup: true, archiveScope: true,
       executionStopRecovery: true, noMutationReplay: true, staleExecutionFence: true, stopReceiptReentry: true });
     await page.close();

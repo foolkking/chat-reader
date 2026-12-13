@@ -124,13 +124,15 @@ export function AdminRuntimePanel() {
 // only read host/version information after the operator opens this disclosure.
 function RuntimeVersions({ zh }: { zh: boolean }) {
   const [open, setOpen] = useState(false);
+  const [tracking, setTracking] = useState(false);
   const id = useId();
   return <div className="border-t border-ui">
     <h3><button type="button" aria-controls={id} aria-expanded={open} onClick={() => setOpen(!open)}
       className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-medium text-primary">
       {zh ? "版本更新" : "Version updates"}<ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-secondary ${open ? "rotate-180" : ""}`} />
     </button></h3>
-    <div id={id} hidden={!open}>{open && <VersionUpdatePanel />}</div>
+    {/* Collapsing the disclosure must not drop an in-flight monitor while the API is fenced. */}
+    <div id={id} hidden={!open}>{(open || tracking) && <VersionUpdatePanel onTrackingChange={setTracking} />}</div>
   </div>;
 }
 

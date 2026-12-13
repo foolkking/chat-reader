@@ -626,6 +626,60 @@ class Alias(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 h.exact_env({}, cfg)
 
+    def test_identified_probes_keep_both_origins_build_and_no_redirect_checks(self):
+        from urllib.error import HTTPError
+        from urllib.request import HTTPRedirectHandler, ProxyHandler
+
+        h = host.Host.__new__(host.Host)
+        h.origins = MAIN, ALIAS
+        seen = []
+        marker = "a" * 64
+        response = Mock(status=200, headers={"X-Chat-Reader-Build": marker})
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+
+        def open_request(req, timeout):
+            self.assertEqual(timeout, 6)
+            seen.append(req.full_url)
+            self.assertRegex(req.get_header("User-agent"), r"^Chat-Reader-Updater/[0-9.]+ ")
+            self.assertEqual(req.get_header("Cache-control"), "no-cache, no-store")
+            self.assertFalse(req.has_header("Authorization") or req.has_header("Cookie"))
+            if req.get_method() == "POST":
+                raise HTTPError(req.full_url, 503, "maintenance", {}, None)
+            return response
+
+        def opener(proxy, redirects):
+            self.assertIsInstance(proxy, ProxyHandler)
+            self.assertEqual(proxy.proxies, {})
+            self.assertTrue(issubclass(redirects, HTTPRedirectHandler))
+            self.assertIsNone(redirects().redirect_request(None, None, 302, "", {}, MAIN))
+            return Mock(open=open_request)
+
+        with patch.object(host.urllib.request, "build_opener", side_effect=opener):
+            self.assertTrue(h.probe("/login", 200, marker))
+            self.assertEqual(seen, [MAIN + "/login", ALIAS + "/login"])
+            self.assertFalse(h.probe("/login", 200, "b" * 64))
+            self.assertTrue(h.probe(host.APPEND_PROBE, 503, method="POST"))
+            self.assertEqual(seen[-1], ALIAS + host.APPEND_PROBE)
+            self.assertFalse(h.probe(host.APPEND_PROBE, 503, marker, "POST"))
+            response.status = 403
+            self.assertFalse(h.probe("/api/health", 200))
+
+    def test_only_explicit_budget_refusal_means_disk_full(self):
+        h = host.Host.__new__(host.Host)
+        h.base, h.env = ROOT, {}
+        budget = ["sh", host.LIB / "preflight_release_space.sh", "--retained-images"]
+        with patch.object(host.subprocess, "run", return_value=Mock(returncode=73)) as call:
+            with self.assertRaises(host.InsufficientSpace):
+                h.run(budget, quiet=True)
+            with self.assertRaises(ValueError) as other:
+                h.run(["docker", "load"], quiet=True)
+            self.assertNotIsInstance(other.exception, host.InsufficientSpace)
+            call.return_value.returncode = 1
+            with self.assertRaises(ValueError) as other:
+                h.run(budget, quiet=True)
+            self.assertNotIsInstance(other.exception, host.InsufficientSpace)
+
     def test_both_domains_must_really_fence_writes(self):
         h = host.Host.__new__(host.Host)
         h.origins = MAIN, ALIAS

@@ -194,6 +194,17 @@ body {
 .text-secondary { color: var(--text-secondary); }
 .text-accent { color: var(--accent); }
 .border-ui { border-color: var(--border); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes version-phase-in {
+    from { opacity: .65; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes version-stage-pulse {
+    50% { opacity: .5; }
+  }
+  .version-phase { animation: version-phase-in 160ms ease-out; }
+  .version-stage-active { animation: version-stage-pulse 2.2s ease-in-out infinite; }
+}
 .bg-accent { background-color: var(--accent); }
 
 .btn-primary,

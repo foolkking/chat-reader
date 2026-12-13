@@ -42,6 +42,15 @@ ALIAS = "PUBLIC_WEB_ORIGIN_ALIASES"
 ALIAS_ROLES = ("api", "migrate", "import-worker")
 GATEWAY_OPS = ("gateway-audit", "gateway-accept", "gateway-rotate-audit", "gateway-rotate-accept")
 APPEND_PROBE = "/api/conversations/00000000-0000-0000-0000-000000000000/append-imports"
+PROBE_AGENT = "Chat-Reader-Updater/1.0 (+https://github.com/foolkking/chat-reader)"
+
+
+class InsufficientSpace(ValueError):
+    """Only an explicit capacity refusal may cross the adapter as exit 73."""
+
+
+class PublicProbeFailed(ValueError):
+    """No URLs, provider responses or credentials cross the control socket."""
 
 
 def docker_read(path):
@@ -432,6 +441,8 @@ class Host:
             timeout=timeout,
             **({"stdin": subprocess.DEVNULL} if input_bytes is None else {"input": input_bytes})
         )
+        if cmd.returncode == 73 and args[:2] == ["sh", LIB / "preflight_release_space.sh"]:
+            raise InsufficientSpace()
         need(cmd.returncode == 0)
         return "" if quiet else cmd.stdout.decode().strip()
 
@@ -831,7 +842,12 @@ class Host:
                 return None
 
         try:
-            req = urllib.request.Request(origin + path, method=method, headers={"Cache-Control": "no-cache, no-store"})
+            # Identify the actual client to both ingress providers. In particular,
+            # some providers reject Python's generic urllib agent before routing.
+            req = urllib.request.Request(
+                origin + path, method=method,
+                headers={"Cache-Control": "no-cache, no-store", "User-Agent": PROBE_AGENT},
+            )
             with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(req, timeout=6) as r:
                 return r.status == code and (build is None or r.headers.get("X-Chat-Reader-Build") == build)
         except urllib.error.HTTPError as e:
@@ -929,10 +945,12 @@ class Host:
                 == "t"
             )
         )
-        need(self.probe("/api/health", 200) and self.probe("/__updates/status", 404))
+        if not (self.probe("/api/health", 200) and self.probe("/__updates/status", 404)):
+            raise PublicProbeFailed()
         if len(self.origins) > 1:
             rev, _ = self.role_image("api", r)
-            need(self.probe("/api/health", 200, sha(("reader:api:" + rev).encode())))
+            if not self.probe("/api/health", 200, sha(("reader:api:" + rev).encode())):
+                raise PublicProbeFailed()
         need(
             self.run(
                 [
@@ -1005,7 +1023,8 @@ class Host:
         for role, record in zip(ROLES, prior["roles"]):
             need(self.image(role, old) == record[1])
             self.check_core(self.inspect("container", record[0]))
-        need(self.probe("/api/health", 200) and self.probe("/api/admin/runtime-status", 401))
+        if not (self.probe("/api/health", 200) and self.probe("/api/admin/runtime-status", 401)):
+            raise PublicProbeFailed()
         durable(f / "incumbent", json.dumps(prior, sort_keys=True))
 
     def recovery_stamp(self, verify=False):
@@ -1097,7 +1116,8 @@ class Host:
             dev = path.stat().st_dev
             budget[dev] = budget.get(dev, 0) + amount
         for path in (journal, docker):
-            need(shutil.disk_usage(str(path)).free >= budget[path.stat().st_dev])
+            if shutil.disk_usage(str(path)).free < budget[path.stat().st_dev]:
+                raise InsufficientSpace()
 
     def program_public(self, target):
         for role, path in (("web", "/login"), ("api", "/api/health")):
@@ -1779,7 +1799,8 @@ class Host:
                 self.migration_command(self.new)
             self.exclusive()
             self.health(self.old)
-            need(self.probe("/api/admin/runtime-status", 401))
+            if not self.probe("/api/admin/runtime-status", 401):
+                raise PublicProbeFailed()
             durable(
                 self.dir / "incumbent",
                 json.dumps(self.running_receipt(self.old), sort_keys=True),
@@ -2046,4 +2067,4 @@ if __name__ == "__main__":
         if isinstance(locals().get("req"), dict) and req.get("inherited_adapter_lock") is True:
             if re.fullmatch("[a-z-]{1,40}", operation):
                 sys.stderr.write("adapter refused {} at {}\n".format(operation, refusal_location(exc)))
-        sys.exit(1)
+        sys.exit(73 if isinstance(exc, InsufficientSpace) else 74 if isinstance(exc, PublicProbeFailed) else 1)

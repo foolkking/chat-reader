@@ -54,16 +54,40 @@ async function main(){
     await show.click();
     return runtime.getByRole("region",{name:/Version updates|版本更新/});};
   const measured=[];
-  // The status API can confirm success while the visible progress document
-  // still has a scheduled refresh. Observe its actual terminal render and use
-  // the user-facing return link, rather than racing that refresh with goto("/").
-  // Record display latency separately; never move the original timing start
-  // or accept a refresh, a generic 200, or a stale success as host readiness.
-  const returnFromSuccess=async(start)=>{
-    await p.getByRole("status").filter({hasText:/^(Update complete|更新完成)$/}).waitFor();
+  const statusURL=origin+"/__updates/status";
+  const locationBefore=new Map();
+  // The settings document must survive maintenance. Reload the independent
+  // protected JSON in a second tab, retaining the primary tab and its focus.
+  async function verifyMonitorReload(){
+    const background=await ctx.newPage();
+    try {
+      for(const load of [()=>background.goto(statusURL), ()=>background.reload()]) {
+        const response=await load();
+        assert.equal(response.status(),200);
+        assert.match(response.headers()["content-type"],/^application\/json/);
+        assert.match(response.headers()["cache-control"],/no-store/);
+        const record=await response.json();
+        assert.match(record.job_hash,/^[0-9a-f]{64}$/);
+        assert.ok(record.phase);assert.equal(record.id,undefined);
+      }
+      assert.equal((await ctx.request.get(origin+"/__updates/")).status(),404);
+    } finally {await background.close();}
+  }
+  const confirm=async(panel,action)=>{
+    locationBefore.set(action,await p.evaluate(()=>[location.href, performance.timeOrigin]));
+    const statusRead=p.waitForResponse(r=>r.url()===statusURL&&r.status()===200,{timeout:60000});
+    await panel.getByRole("button",{name:action==="apply"?/^(Confirm restart|确认重启)$/:/^(Confirm rollback|确认回滚)$/}).click();
+    const first=await statusRead;
+    assert.equal(first.request().resourceType(),"fetch");
+    assert.deepEqual(await p.evaluate(()=>[location.href, performance.timeOrigin]),locationBefore.get(action));
+  };
+  const returnFromSuccess=async(start,panel,action)=>{
+    await panel.getByRole("status").filter({hasText:action==="apply"?/^(Update complete|更新完成)$/:/^(Rollback complete|回滚完成)$/}).waitFor();
+    assert.deepEqual(await p.evaluate(()=>[location.href, performance.timeOrigin]),locationBefore.get(action));
     assert.equal(await p.locator('meta[http-equiv="refresh" i]').count(),0);
+    assert.equal(await panel.locator('a[href^="/__updates/"]').count(),0);
     measured.at(-1).click_to_rendered_success_ms=Math.round(performance.now()-start);
-    await p.getByRole("link",{name:/^(Return to Chat Reader|返回 Chat Reader)$/}).click();
+    await Promise.all([p.waitForEvent("load"),panel.getByRole("button",{name:/^(Reload page|刷新页面)$/}).click()]);
     await p.waitForURL(origin+"/");
   };
   let revisions,writeIds=[];
@@ -124,8 +148,8 @@ async function main(){
       await Promise.all(replies.map(r=>r?.dispose())); if(!stop)await delay(90);
     }})();
     try {
-      await panel.getByRole("button",{name:/Confirm restart and view progress|确认重启并查看进度/}).click();
-      await p.waitForURL(origin+"/__updates/"); assert.equal((await p.reload()).status(),200);
+      await confirm(panel,action);
+      const monitorRefresh=verifyMonitorReload();
       let terminal=false,wrote=false;
       for(let i=0;i<600;i++){
         const response=await ctx.request.get(origin+"/__updates/status");assert.equal(response.status(),200);
@@ -140,23 +164,25 @@ async function main(){
             max_observed_gap_ms:Math.round(maxGap),probe_samples:samples,phases_ms:s.timings_ms});break;}
         await delay(80);
       }
-      assert.ok(terminal);if(scope==="web")assert.ok(wrote,"concurrent API write while Web switches");
+      await monitorRefresh;assert.ok(terminal);if(scope==="web")assert.ok(wrote,"concurrent API write while Web switches");
       await write("after");
       for(const id of writeIds)assert.equal((await ctx.request.get(origin+"/api/conversations/"+id)).status(),200);
       console.log("program metrics: "+JSON.stringify(measured.at(-1)));
     } finally {stop=true;await probe;await anon.close();}
-    await returnFromSuccess(start);
+    await returnFromSuccess(start,panel,action);
     continue;
    }
-   const start=performance.now();await panel.getByRole("button",{name:/Confirm restart and view progress|确认重启并查看进度/}).click();
-   await p.waitForURL(origin+"/__updates/");
+   const start=performance.now();await confirm(panel,action);
    const phases=new Set();let down=false, refreshed=false, outcome="",downAt=null,returnedAt=null,status={};
    for(let i=0;i<750;i++){
     const resp=await ctx.request.get(origin+"/__updates/status");assert.equal(resp.status(),200);
     status=await resp.json();const phase=status.phase;phases.add(phase);
     const code=(await ctx.request.get(origin+"/login")).status();
     if(!down && code===503){
-     down=true;downAt=performance.now();const response=await p.reload();assert.equal(response.status(),200);await p.getByRole("heading",{name:/Version update|版本更新/}).waitFor();refreshed=true;
+     down=true;downAt=performance.now();await verifyMonitorReload();
+     await panel.locator('[aria-current="step"]').waitFor();
+     assert.deepEqual(await p.evaluate(()=>[location.href, performance.timeOrigin]),locationBefore.get(action));
+     refreshed=true;
     }
     if(down && code===200 && returnedAt===null && (await ctx.request.get(origin+"/api/admin/updates")).status()===200)returnedAt=performance.now();
     if(["succeeded","restored","refused","recovery_required"].includes(phase)){outcome=phase;break;}
@@ -169,7 +195,7 @@ async function main(){
    assert.notEqual(returnedAt,null);
    measured.push({action,click_to_healthy_ms:Math.round(returnedAt-start),click_to_confirmed_ms:Math.round(performance.now()-start),observed_outage_ms:Math.round(returnedAt-downAt),maintenance_refresh:refreshed,phases_ms:status.timings_ms});
    console.log(action+" metrics: "+JSON.stringify(measured.at(-1)));
-   await returnFromSuccess(start);
+   await returnFromSuccess(start,panel,action);
   }
   if(scope)operator("verify",scope);
   if(process.env.UPDATE_LAB_METRICS)fs.writeFileSync(process.env.UPDATE_LAB_METRICS,JSON.stringify(measured,null,2));

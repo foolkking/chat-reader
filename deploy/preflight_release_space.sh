@@ -120,6 +120,8 @@ check_device() {
     "$device" "$available_kb" "$required_kb" "$components"
   if [ "$available_kb" -lt "$required_kb" ]; then
     echo "Release preflight refused: filesystem $device has ${available_kb} KiB available; ${required_kb} KiB required ($components)." >&2
+    # The updater distinguishes low capacity from a failed image / storage check.
+    if [ "${UPDATER_BATCH_READER:-0}" = 1 ]; then exit 73; fi
     exit 1
   fi
 }

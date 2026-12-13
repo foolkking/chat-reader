@@ -50,12 +50,16 @@ func TestSignature(t *testing.T) {
 
 type fakeHost struct {
 	fail    string
+	cause   error
 	called  []string
 	restore bool
 }
 
 func (h *fakeHost) perform(op string, _, _ Release, _, _ string) (string, error) {
 	h.called = append(h.called, op)
+	if op == h.fail && h.cause != nil {
+		return "", h.cause
+	}
 	if op == h.fail || (op == "restore-old" && !h.restore) {
 		return "", errors.New("not verified")
 	}
@@ -203,6 +207,34 @@ func TestPreparedIdentityAndLocalRestart(t *testing.T) {
 		t.Fatal("local confirmed cutover")
 	}
 }
+func TestSpecificRefusalBeforeMaintenance(t *testing.T) {
+	for _, tc := range []struct {
+		op     string
+		cause  error
+		reason string
+	}{
+		{"admit", errPublicProbe, "public_probe_failed"}, {"admit", nil, "configuration_or_runtime"},
+		{"stage", errSpace, "insufficient_space"}, {"stage", nil, "capacity_or_images"},
+		{"restart-preflight", errSpace, "insufficient_space"}, {"restart-preflight", errPublicProbe, "public_probe_failed"},
+	} {
+		t.Run(tc.op+"/"+tc.reason, func(t *testing.T) {
+			e, h, run := fixture(t)
+			h.fail = tc.op
+			h.cause = tc.cause
+			target := e.st.Candidate.Release
+			accepted(t, e, "prepare", target, "a")
+			run()
+			if tc.op == "restart-preflight" {
+				accepted(t, e, "apply", target, "b")
+				run()
+			}
+			if e.st.Job.Phase != "refused" || e.st.Job.Reason != tc.reason || contains(h.called, "fencing") {
+				t.Fatal(e.st.Job.Phase, e.st.Job.Reason)
+			}
+		})
+	}
+}
+
 func TestMonitor(t *testing.T) {
 	e, _, _ := fixture(t)
 	id := strings.Repeat("a", 32)
@@ -210,26 +242,53 @@ func TestMonitor(t *testing.T) {
 	if x != nil {
 		t.Fatal(x)
 	}
-	for _, tc := range []struct {
-		method, path, val string
-		code              int
-	}{{"GET", monitorPath, token, 200}, {"POST", monitorPath, token, 404}, {"GET", monitorPath + "?token=" + token, token, 404}, {"GET", monitorPath, "", 404}, {"GET", monitorPath + "status", "wrong", 404}, {"GET", "/apply", token, 404}} {
+	status := monitorPath + "status"
+	read := func(method, path, val string, code int) string {
+		t.Helper()
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(tc.method, tc.path, nil)
-		r.AddCookie(&http.Cookie{Name: cookieName, Value: tc.val})
+		r := httptest.NewRequest(method, path, nil)
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: val})
 		progress(e.public)(w, r)
-		if w.Code != tc.code || strings.Contains(w.Body.String(), token) {
-			t.Fatal(tc.method, w.Code)
+		body := w.Body.String()
+		if w.Code != code || strings.Contains(body, token) || strings.Contains(body, id) || w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatal(method, w.Code)
 		}
+		if code == 200 && w.Header().Get("Content-Type") != "application/json" {
+			t.Fatal("not JSON")
+		}
+		return body
 	}
-	atomic(filepath.Join(e.public, "ticket.json"), grant{id, hash([]byte(token)), time.Now().Unix() - 1}, 0600)
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", monitorPath, nil)
-	r.AddCookie(&http.Cookie{Name: cookieName, Value: token})
-	progress(e.public)(w, r)
-	if w.Code != 404 {
-		t.Fatal("expired ticket")
+	read("GET", status, token, 404)
+	e.st.Job = &job{ID: strings.Repeat("b", 32), Phase: "succeeded", Updated: 42}
+	if e.projection() != nil {
+		t.Fatal("projection")
 	}
+	read("GET", status, token, 404)
+	e.st.Job.ID = id
+	if e.projection() != nil {
+		t.Fatal("projection")
+	}
+	for _, tc := range []struct{ method, path, val string }{
+		{"GET", monitorPath, token}, {"POST", monitorPath, token}, {"GET", monitorPath + "?token=" + token, token},
+		{"GET", monitorPath, ""}, {"GET", status, "wrong"}, {"GET", status, ""}, {"POST", status, token},
+		{"GET", status + "?token=" + token, token}, {"GET", "/apply", token},
+	} {
+		read(tc.method, tc.path, tc.val, 404)
+	}
+	var data map[string]any
+	if json.Unmarshal([]byte(read("GET", status, token, 200)), &data) != nil || data["phase"] != "succeeded" || data["job_hash"] != hash([]byte(id)) || len(data) != 5 {
+		t.Fatal("unsafe or unbound projection")
+	}
+	read("HEAD", status, token, 200)
+	e.st.Job.Phase = "unknown"
+	if e.projection() != nil {
+		t.Fatal("projection")
+	}
+	read("GET", status, token, 503)
+	if atomic(filepath.Join(e.public, "ticket.json"), grant{id, hash([]byte(token)), time.Now().Unix() - 1}, 0600) != nil {
+		t.Fatal("expiry")
+	}
+	read("GET", status, token, 404)
 }
 func TestDownloadIntegrity(t *testing.T) {
 	r := testRelease("v1.0.0", "a")

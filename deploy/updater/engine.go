@@ -399,6 +399,21 @@ func (e *engine) start(action string, i intent) error {
 	e.launch(func() { e.run(i.ID, old, c, fp, action, preparedID, plan) })
 	return nil
 }
+
+var errSpace = errors.New("insufficient_space")
+var errPublicProbe = errors.New("public_probe_failed")
+
+func refusalReason(err error, fallback string) string {
+	switch {
+	case errors.Is(err, errSpace):
+		return "insufficient_space"
+	case errors.Is(err, errPublicProbe):
+		return "public_probe_failed"
+	default:
+		return fallback
+	}
+}
+
 func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID string, plan cutover) {
 	next := c.Release
 	dir := filepath.Join(e.root, "jobs", id)
@@ -408,8 +423,8 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 	}
 	call := func(op string) error { _, x := e.h.perform(op, old, next, fp, dir); return x }
 	if action == "prepare" {
-		if call("admit") != nil {
-			e.phase("refused", "configuration_or_runtime")
+		if err := call("admit"); err != nil {
+			e.phase("refused", refusalReason(err, "configuration_or_runtime"))
 			return
 		}
 		fresh, x := e.checkForPlan()
@@ -450,8 +465,8 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		if e.phase("staging", "") != nil {
 			return
 		}
-		if call("stage") != nil || (e.configuration != nil && call("alias-stage") != nil) {
-			e.phase("refused", "capacity_or_images")
+		if err := call("stage"); err != nil || (e.configuration != nil && call("alias-stage") != nil) {
+			e.phase("refused", refusalReason(err, "capacity_or_images"))
 			return
 		}
 		// Only delete our own successful transport spool. The exact images are
@@ -483,8 +498,8 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		e.program(dir, old, next, fp, preparedID, plan, action)
 		return
 	}
-	if call("restart-preflight") != nil || (e.configuration != nil && call("alias-preflight") != nil) {
-		e.phase("refused", "capacity_or_images")
+	if err := call("restart-preflight"); err != nil || (e.configuration != nil && call("alias-preflight") != nil) {
+		e.phase("refused", refusalReason(err, "capacity_or_images"))
 		return
 	}
 	newFP := fp
