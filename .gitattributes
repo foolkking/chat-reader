@@ -50,3 +50,5 @@ docs/evidence/reliability-2026-11-16/ci-zip-markdown-* -text whitespace=cr-at-eo
 docs/evidence/reliability-2026-11-16/ci-scheduling-* -text whitespace=cr-at-eol,-blank-at-eof
 # This product checkpoint contains immutable synthetic evidence and screenshots.
 docs/evidence/navigation-search-import-2026-11-17/** -text whitespace=cr-at-eol,-blank-at-eof
+# Keep the packaged upstream legal notice byte-identical to the verified neutral ZIP.
+tools/browser-extension/extension/THIRD_PARTY_NOTICES.md text eol=lf whitespace=-blank-at-eol

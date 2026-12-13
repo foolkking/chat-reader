@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chat Reader · Import</title><link rel="stylesheet" href="panel.css"><link rel="stylesheet" href="center.css">
+<script defer src="config.js"></script><script defer src="client.js"></script><script defer src="glyphs.js"></script>
+<script defer src="vendor/fflate-0.8.3.js"></script><script defer src="locales/en.js"></script><script defer src="locales/zh_CN.js"></script><script defer src="i18n.js"></script><script defer src="fast-text.js"></script>
+<script defer src="sha256.js"></script><script defer src="source-file.js"></script><script defer src="visible.js"></script>
+<script defer src="package.js"></script><script defer src="zip-source.js"></script><script defer src="static-raster.js"></script><script defer src="static-capture.js"></script><script defer src="archive-source.js"></script>
+<script defer src="progress.js"></script><script defer src="routes.js"></script><script defer src="batch-model.js"></script><script defer src="center-selection.js"></script><script defer src="center-projects.js"></script><script defer src="project-manager.js"></script><script defer src="center.js"></script>
+</head><body>
+<header class="center-head"><a id="brand" href="panel.html">Chat Reader</a><h1 id="heading"></h1><button id="library-link"></button></header>
+<main class="center-main" aria-labelledby="heading">
+  <div class="step-bar">
+    <button type="button" id="tasks-toggle" aria-controls="tasks-step" aria-expanded="false" hidden></button>
+    <div id="step-tools">
+      <div id="source-tools" hidden><button id="refresh-source" type="button"></button><button id="back-source" type="button"></button></div>
+      <button id="selected-count" type="button" aria-pressed="false" hidden></button>
+    </div>
+  </div>
+  <p id="error" role="alert"></p><p id="activity" role="status" aria-live="polite"></p>
+    <section id="connection"><button id="pair-start" class="primary" hidden></button>
+      <div id="pair-info" hidden><output id="short-code"></output><p id="pair-help"></p><a id="pair-reader" target="_blank" rel="noopener noreferrer"></a><button id="pair-cancel"></button></div></section>
+  <p id="source-loading" role="status" aria-live="polite"></p>
+  <section id="source-step" hidden aria-labelledby="source-heading">
+    <h2 id="source-heading"></h2><div class="source-choices">
+      <section><h3 id="web-heading"></h3><p id="web-note"></p><button id="web-source" class="primary"></button><div id="web-tabs" hidden></div></section>
+      <section><h3 id="archive-heading"></h3><p id="archive-note"></p><label id="file-label" class="file-pick"><span id="file-copy"></span><input id="source-file" type="file" accept=".zip,.json,application/zip,application/json"></label></section>
+    </div>
+
+  </section>
+  <section id="selection-step" hidden aria-labelledby="selection-heading">
+    <h2 id="selection-heading" class="sr"></h2>
+    <p id="refresh-status" role="status"></p>
+    <p id="saved-state-note"></p>
+    <div class="catalogue-layout"><aside id="project-browser">
+        <div class="project-filter"><label for="source-group" id="group-label"></label><select id="source-group"></select></div>
+        <label class="sr" for="project-query" id="project-query-label"></label><input type="search" id="project-query" autocomplete="off">
+        <ul id="project-groups" aria-labelledby="group-label"></ul>
+        <div class="project-pagination"><button id="project-prev" type="button"></button><span id="project-page-status" role="status"></span><button id="project-next" type="button"></button></div>
+      </aside>
+      <section id="conversation-pane" aria-labelledby="selection-heading">
+        <input id="chat-query" type="search" autocomplete="off"/><p id="selection-empty" hidden></p><ul id="source-rows" class="source-rows" tabindex="0" aria-label="来源对话"></ul>
+        <div class="selection-pagination"><button id="source-prev" type="button">上一页</button><span id="source-page-status" role="status"></span><button id="source-more" type="button">下一页</button></div>
+      </section></div>
+
+  </section>
+  <section id="target-step" hidden aria-labelledby="target-heading">
+    <h2 id="target-heading" class="sr"></h2>
+
+    <section id="targets" hidden>
+      <div id="destination-settings">
+      <button id="destination-summary" type="button" aria-expanded="false" aria-controls="destination-options"></button>
+      <section id="destination-options" class="target-options" hidden aria-labelledby="destination-title">
+      <header class="destination-head"><button id="project-manager-back" type="button" hidden></button><h3 id="destination-title"></h3>
+      <div id="mapping-tools" hidden><label for="target-mode" id="mode-label" class="sr"></label><select id="target-mode"></select></div>
+      <button id="destination-close" type="button"></button></header>
+      <div class="mapping-body" id="mapping-body">
+      <div id="target-mappings"></div>
+      <button id="check-bindings" type="button"></button><p id="bindings-status" role="status"></p>
+      <p id="append-policy"></p>
+      </div>
+      <div id="project-manager" class="mapping-body" hidden></div>
+      <div class="target-tools" id="target-tools"><button id="new-project" type="button"></button><button id="reload-projects" type="button"></button><button id="clear-map" type="button" hidden></button></div>
+      </section></div>
+      <div class="target-actions">
+        <label class="check"><input type="checkbox" id="include-files" checked><span id="include-files-label"></span></label>
+        <button id="confirm-import" class="primary" disabled></button>
+      </div>
+      <p id="confirm-summary" role="status"></p>
+    </section>
+  </section>
+  </main>
+  <dialog id="tasks-dialog" aria-labelledby="tasks-heading"><header><h2 id="tasks-heading"></h2><button id="tasks-close" type="button"></button></header>
+  <section id="tasks-step" hidden aria-labelledby="tasks-heading">
+    <div id="resume-box" hidden><h3 id="resume-heading"></h3><p id="resume-note"></p><select id="retained-plans" hidden></select><button id="resume-plan"></button><button id="forget-plan"></button></div>
+    <p id="task-summary" role="status"></p>
+    <div class="queue-actions"><button id="pause-queue"></button><button id="continue-queue"></button><button id="retry-failed"></button><button id="cancel-pending"></button><button id="new-import"></button></div>
+    <p id="source-needed" hidden></p><label id="resume-file-label" class="file-pick" hidden><span id="resume-file-copy"></span><input id="resume-file" type="file" accept=".zip,.json,application/zip,application/json"></label>
+    <button id="restore-web" hidden></button><div id="resume-web-tabs" hidden></div>
+    <label class="sr" for="task-filter">任务筛选</label><select id="task-filter" aria-label="任务筛选"><option value="all">全部任务</option><option value="review">待核对</option><option value="attention">需要处理</option><option value="done">已完成</option><option value="waiting">等待或处理中</option></select>
+    <ul id="task-rows" class="source-rows" tabindex="0" aria-label="导入任务"></ul>
+    <div class="task-pagination"><button id="task-prev" type="button">上一页</button><span id="task-page-status" role="status"></span><button id="task-next" type="button">下一页</button></div>
+  </section></dialog>
+<dialog id="project-alias" aria-labelledby="alias-label"><form id="alias-form">
+  <label for="alias-name" id="alias-label"></label><input id="alias-name" maxlength="120" autocomplete="off">
+  <div><button type="button" id="alias-cancel"></button><button type="submit" class="primary" id="alias-save"></button></div>
+</form></dialog></body></html>

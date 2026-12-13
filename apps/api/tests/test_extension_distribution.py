@@ -54,7 +54,12 @@ def test_authenticated_download_binds_verified_origin_and_version_not_headers_or
     checksum = hashlib.sha256(archive).hexdigest()
     release = SimpleNamespace(archive=archive, sha256=checksum, stale=False, version="0.3.24")
     reads = []
+    async def download():
+        reads.append("download")
+        return release
+
     monkeypatch.setattr(feed, "get_extension_release", lambda: reads.append(True) or release)
+    monkeypatch.setattr(feed, "download_extension_release", download)
     monkeypatch.setenv("PUBLIC_WEB_ORIGIN_ALIASES", ALIAS)
     monkeypatch.setenv("READER_EXTENSION_IDS", EXTENSION_ID)
     get_settings.cache_clear()
@@ -83,6 +88,7 @@ def test_authenticated_download_binds_verified_origin_and_version_not_headers_or
     assert auth_client.post(WEB + "template", headers=alias, json={**pin, "sha256": "0"*64}).status_code == 409
     result = auth_client.post(WEB + "template", headers=alias, json=pin)
     assert result.status_code == 200 and result.content == archive
+    assert reads.count("download") == 2  # legacy pins still trigger a live check, including a conflict
     assert result.headers["X-Reader-Install-Origin"] == ALIAS and "no-store" in result.headers["cache-control"]
     # Web cookies cannot call the device-only hint even if a browser origin is supplied.
     assert auth_client.get("/api/extension/v1/distribution",

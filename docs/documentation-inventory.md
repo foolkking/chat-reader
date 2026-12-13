@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-14 本地候选：同步[插件发行与缓存](system/EXTENSION_DISTRIBUTION.md)、[客户端入口](system/BROWSER_EXTENSION.md)、[部署说明](deployment.md)和当前状态。插件代码与发布工作流入库，增加 30 项 API、2 项浏览器回归，旧跳过策略不变。
+
 2026-12-13 同步[管理员额度合同](system/ADMINISTRATIVE_QUOTAS.md#plugin-assets)、[插件导入](system/BROWSER_EXTENSION.md#插件附件导入)和项目状态。明确整包、附件和解析对象的检查范围及完整性失败处理。新增 20 项 API 回归，原有分片和跳过规则未变。
 
 2026-12-13 本地候选同步[网页升级与恢复](system/ONLINE_UPDATES.md)、[部署顺序](deployment.md)和项目状态。涵盖原位进度、只读状态接口、双域探测和容量拒绝。

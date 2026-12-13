@@ -1,9 +1,7 @@
-"""Anonymous, read-only GitHub Latest channel for the Reader extension.
+"""Anonymous public Release discovery; only verified neutral bytes enter the local cache.
 
-The only application entry point is get_extension_release() (sync; no request
-context). The verified bytes and anti-rollback/equivocation high-water mark
-are per-process/per-source; a restart or source change starts cold. No disk,
-database, device, per-domain or cross-worker state is used.
+The program and extension have independent tags. Never use a request URL, a
+browser credential or the server's Latest program release as a plugin source.
 GitHub's asset digests are integrity checks, not independent signatures.
 """
 from __future__ import annotations
@@ -15,16 +13,24 @@ import os
 import re
 import threading
 import time
-from dataclasses import dataclass, field, replace
+from concurrent.futures import Future
+from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
+from app.core.config import get_settings
+from app.services.extension_release_store import ExtensionRelease, ReleaseStore
 from app.services.extension_template import MAX_ZIP, validate_neutral_template
 
-_DEFAULT_REPO = "foolkking/chat-intelligent-ui-exporter"
-_DEFAULT_ID = 1467613185
+_DEFAULT_REPO = "foolkking/chat-reader"
+_DEFAULT_ID = 1297627534
+_DEFAULT_SOURCE = (_DEFAULT_REPO, _DEFAULT_ID)
+_LEGACY_SOURCE = ("foolkking/chat-intelligent-ui-exporter", 1467613185)
+_TAG_PREFIX = "refs/tags/reader-v"
+_SEED_SHA256 = "991f953092794ea119973a59754853917a3f8ed5408e8d99ed88f87bd6367b4f"
 _WORKFLOW = ".github/workflows/reader-contract.yml"
 _ASSET_HOSTS = frozenset({"release-assets.githubusercontent.com", "objects.githubusercontent.com"})
 _FRESH_SECONDS = 15 * 60
@@ -69,6 +75,13 @@ def _rank(version):
     return parts + (0,) * (4 - len(parts))
 
 
+def newer_version(version: str, previous: str) -> bool:
+    try:
+        return _rank(version) > _rank(previous)
+    except ReleaseFeedError:
+        return False
+
+
 def _source() -> tuple[str, int]:
     """Operator-only pair: do not learn a fork's immutable ID from its mutable name."""
     repo = os.environ.get("READER_EXTENSION_RELEASE_REPOSITORY")
@@ -80,23 +93,9 @@ def _source() -> tuple[str, int]:
     ) and repo.split("/")[1] not in {".", ".."} and re.fullmatch(r"[1-9][0-9]{0,18}", rid),
           "invalid_feed_config")
     repo, repo_id = repo.lower(), int(rid)
-    _need(repo_id <= _MAX_ID and (repo == _DEFAULT_REPO) == (repo_id == _DEFAULT_ID), "invalid_feed_config")
+    _need(repo_id <= _MAX_ID and all((repo == name) == (repo_id == expected)
+          for name, expected in (_DEFAULT_SOURCE, _LEGACY_SOURCE)), "invalid_feed_config")
     return repo, repo_id
-
-
-@dataclass(frozen=True, slots=True)
-class ExtensionRelease:
-    version: str
-    archive: bytes = field(repr=False)
-    sha256: str
-    source_sha: str
-    run_id: int
-    run_attempt: int
-    verified_at: datetime
-    archive_asset_id: int = field(repr=False)
-    checksum_asset_id: int = field(repr=False)
-    stale: bool = False
-    stale_reason: str | None = None
 
 
 def _cdn(url):
@@ -119,6 +118,10 @@ def _distinct_object(pairs):
     return result
 
 
+class _RateLimited(ReleaseFeedError):
+    pass
+
+
 class _GitHub:
     """Single refresh budget. Ignore payload URLs and never use a client cookie jar."""
 
@@ -128,7 +131,7 @@ class _GitHub:
         self.remaining = _TOTAL_BYTES
         self.requests = 0
 
-    async def _get(self, path, limit, *, asset=False):
+    async def _get(self, path, limit, *, asset=False, missing_ok=False):
         _need(self.remaining > 0, "feed_limit")
         url = self.base + path
         for hop in range(2):
@@ -149,6 +152,10 @@ class _GitHub:
                     _need(asset and hop == 0 and len(locations) == 1, "redirect_rejected")
                     url = _cdn(locations[0])
                     continue
+                if missing_ok and res.status_code == 404:
+                    return None
+                if res.status_code in (403, 429):
+                    raise _RateLimited("feed_unavailable")
                 _need(res.status_code == 200, "feed_unavailable")
                 _need(res.headers.get("content-encoding", "identity").lower() == "identity", "feed_limit")
                 cap = min(limit, self.remaining)
@@ -166,8 +173,10 @@ class _GitHub:
                 await res.aclose()
         raise ReleaseFeedError("redirect_rejected")
 
-    async def doc(self, path):
-        raw = await self._get(path, _MAX_JSON)
+    async def doc(self, path, *, missing_ok=False):
+        raw = await self._get(path, _MAX_JSON, missing_ok=missing_ok)
+        if raw is None:
+            return None
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=_distinct_object)
         _need(isinstance(data, dict))
         return data
@@ -186,8 +195,9 @@ def _repository(row, source):
           and row.get("private", False) is False and row.get("visibility", "public") == "public", "source_mismatch")
 
 
-async def _tag_commit(api, tag):
-    ref = await api.doc("/git/ref/tags/" + tag)
+async def _tag_commit(api, tag, ref=None):
+    if ref is None:
+        ref = await api.doc("/git/ref/tags/" + tag)
     _need(ref["ref"] == "refs/tags/" + tag)
     obj, seen = ref["object"], set()
     while True:
@@ -221,7 +231,7 @@ def _successful_job(jobs, name, run_id, attempt, sha):
     return job
 
 
-async def _ci_pin(api, source, release, tag):
+def _receipt(release):
     body = release["body"]
     _need(isinstance(body, str))
     marker = _one([s for s in body.splitlines()
@@ -229,9 +239,14 @@ async def _ci_pin(api, source, release, tag):
     match = _RECEIPT.fullmatch(marker)
     _need(match)
     run_id, attempt, sha = _id(int(match[1])), _id(int(match[2])), match[3].lower()
+    return run_id, attempt, sha
+
+
+async def _ci_pin(api, source, release, tag, ref):
+    run_id, attempt, sha = _receipt(release)
     # The publisher writes the commit, NOT a moving default branch. A matching
     # target_commitish alone is not a tag proof: independently peel the ref.
-    _need(release["target_commitish"] == sha and await _tag_commit(api, tag) == sha)
+    _need(release["target_commitish"] == sha and await _tag_commit(api, tag, ref) == sha)
 
     # Check the CURRENT run too: an earlier green attempt cannot bless a
     # release while its publication job or a subsequent rerun is incomplete.
@@ -243,7 +258,8 @@ async def _ci_pin(api, source, release, tag):
           and run["path"] in {_WORKFLOW, _WORKFLOW + "@refs/tags/" + tag}
           and run["head_sha"] == sha and run["head_branch"] in {tag, "refs/tags/" + tag})
     _need(_success(run), "ci_not_successful")
-    workflow = await api.doc("/actions/workflows/reader-contract.yml")
+    workflow_key = str(_id(run["workflow_id"])) if ref else "reader-contract.yml"
+    workflow = await api.doc("/actions/workflows/" + workflow_key)
     _need(workflow["path"] == _WORKFLOW and _id(workflow["id"]) == _id(run["workflow_id"]))
     page = await api.doc(f"{path}/attempts/{attempt}/jobs?per_page=100")
     jobs = page["jobs"]
@@ -265,11 +281,49 @@ def _asset_row(rows, name, cap):
     return row
 
 
-async def _candidate(api, source, previous, validate):
-    repo = await api.doc("")
-    _repository(repo, source)
-    _need(repo["private"] is False, "source_mismatch")
-    release = await api.doc("/releases/latest")
+async def _plugin_release(api):
+    # Matching refs are independent of both the number of program releases
+    # and the order in which GitHub lists them. Only a published Release counts.
+    raw = await api._get("/git/matching-refs/tags/reader-v", _MAX_JSON)
+    refs = json.loads(raw.decode("utf-8"), object_pairs_hook=_distinct_object)
+    _need(isinstance(refs, list))
+    stable = {}
+    for ref in refs:
+        name = ref["ref"]
+        _need(isinstance(name, str) and name.startswith(_TAG_PREFIX))
+        version = name[len(_TAG_PREFIX):]
+        if not _VERSION.fullmatch(version) or "." not in version:
+            continue
+        rank = _rank(version)
+        _need(rank not in stable, "version_conflict")
+        stable[rank] = ref
+    # Leave room in the request budget for repository, CI and asset proofs.
+    for rank in sorted(stable, reverse=True)[:5]:
+        ref = stable[rank]
+        tag = ref["ref"].removeprefix("refs/tags/")
+        release = await api.doc("/releases/tags/" + tag, missing_ok=True)
+        if release is None:  # unpublished tag or a draft invisible to anonymous clients
+            continue
+        _need(release["tag_name"] == tag)
+        if release["draft"] is True or release["prerelease"] is True:
+            continue
+        return release, ref
+    raise ReleaseFeedError("stable_release_unavailable")
+
+
+async def _candidate(api, source, previous, validate, *, fresh=False):
+    ref = None
+    if source == _DEFAULT_SOURCE:
+        release, ref = await _plugin_release(api)
+    else:
+        # Previously configured dedicated publishers retain the Latest contract.
+        # A fork of this monorepo may instead have a program as Latest.
+        repo = await api.doc("")
+        _repository(repo, source)
+        _need(repo["private"] is False, "source_mismatch")
+        release = await api.doc("/releases/latest")
+        if source != _LEGACY_SOURCE and re.fullmatch(r"v[0-9]+(?:\.[0-9]+){2}", str(release["tag_name"])):
+            release, ref = await _plugin_release(api)
     tag = release["tag_name"]
     _need(release["draft"] is False and release["prerelease"] is False
           and isinstance(release.get("published_at"), str) and release["published_at"]
@@ -290,7 +344,22 @@ async def _candidate(api, source, previous, validate):
     if same_version:
         _need(archive["digest"] == "sha256:" + previous.sha256 and archive["size"] == len(previous.archive),
               "version_conflict")
-    run, attempt, sha, pin = await _ci_pin(api, source, release, tag)
+    # A click always probes publication, even inside the ordinary freshness
+    # window. Reuse a recent full proof only for the exact immutable identity;
+    # the fast path never extends that window or promotes any new bytes.
+    if same_version and fresh and ref is not None:
+        side = f"{previous.sha256}  {name}\n".encode("ascii")
+        if (_receipt(release) == (previous.run_id, previous.run_attempt, previous.source_sha)
+                and release["target_commitish"] == previous.source_sha
+                and ref["object"]["type"] == "commit" and ref["object"]["sha"] == previous.source_sha
+                and (archive["id"], checksum["id"]) == (previous.archive_asset_id, previous.checksum_asset_id)
+                and checksum["size"] == len(side) and checksum["digest"] == "sha256:" + hashlib.sha256(side).hexdigest()):
+            return previous
+    if source == _DEFAULT_SOURCE:
+        repo = await api.doc("")
+        _repository(repo, source)
+        _need(repo["private"] is False, "source_mismatch")
+    run, attempt, sha, pin = await _ci_pin(api, source, release, tag, ref)
     _need(archive["digest"] == "sha256:" + pin)
     # Exact package-reader.cjs output: lowercase hex, two spaces, basename, LF.
     _need(await api.asset(checksum) == f"{pin}  {name}\n".encode("ascii"))
@@ -319,21 +388,71 @@ class _Feed:
         self.lock = threading.Lock()
         self.flight = None
         self.flight_timed_out = False  # Lock-protected, terminal for this flight.
-        self.next_check = self.deadline = 0.
+        self.next_check = self.deadline = self.limited_until = 0.
         self.verified = self.error = None
+        self.completion = None
+        self.store: ReleaseStore | None = None
+
+    def load_local(self):
+        settings = get_settings()
+        secret = settings.auth_secret_value()
+        if settings.auth_enabled and len(secret.strip()) >= 32:
+            self.store = ReleaseStore(Path(settings.offline_storage_dir), self.source, secret)
+            self.verified = self.store.read()
+        if self.source != _DEFAULT_SOURCE or (self.verified and
+                (newer_version(self.verified.version, "0.3.24") or self.verified.sha256 == _SEED_SHA256)):
+            return
+        self.verified = self._seed()
+
+    @staticmethod
+    def _seed():
+        # Bootstrap from the last published *neutral* release, never from a
+        # developer build. Zero IDs are not eligible for a live proof hit.
+        try:
+            archive = Path(__file__).with_name("extension-seed.zip").read_bytes()
+            if hashlib.sha256(archive).hexdigest() != _SEED_SHA256:
+                return None
+            validate_neutral_template(archive, "0.3.24")
+            return ExtensionRelease(
+                "0.3.24", archive, _SEED_SHA256, "80f84bebf37e66ff92a96335eac5da3b6e0f9ff0",
+                48267380810, 1, datetime.now(timezone.utc), 0, 0,
+            )
+        except (OSError, ValueError):
+            return None
+
+    def local(self):
+        with self.lock:
+            if self.verified is not None:
+                return self._result(self.error or ("not_checked" if time.monotonic() >= self.next_check else None))
+        return self.get()  # A custom publisher may have no local package yet.
 
     async def _fetch(self, deadline, previous):
         async with asyncio.timeout(max(0., deadline - time.monotonic())):
             async with self.transport() as transport:
-                return await _candidate(_GitHub(transport, self.source[0]), self.source, previous, self.validate)
+                return await _candidate(_GitHub(transport, self.source[0]), self.source, previous, self.validate,
+                                        fresh=not self.error and time.monotonic() < self.next_check)
+
+    def _promote(self, candidate, previous, deadline):
+        if not self.store or (previous and previous.identity() == candidate.identity()):
+            return
+        with self.store.stage(candidate) as staged:
+            current = self.store.read()
+            if current and not newer_version(candidate.version, current.version):
+                _need(_rank(candidate.version) == _rank(current.version), "version_rollback")
+                _need((candidate.version, candidate.sha256) == (current.version, current.sha256), "version_conflict")
+            with self.lock:
+                _need(not self.flight_timed_out and time.monotonic() < deadline, "feed_timeout")
+                os.replace(staged, self.store.path)
+                self.verified = candidate
 
     def _refresh(self, flight, deadline, previous):
-        candidate, error = None, "feed_unavailable"
+        candidate, error, limited = None, "feed_unavailable", False
         try:
             candidate = asyncio.run(self._fetch(deadline, previous))
+            self._promote(candidate, previous, deadline)
             error = None
         except ReleaseFeedError as exc:
-            error = exc.code
+            error, limited = exc.code, isinstance(exc, _RateLimited)
         except (TimeoutError, httpx.TimeoutException):
             error = "feed_timeout"
         except (httpx.HTTPError, OSError):
@@ -346,19 +465,61 @@ class _Feed:
         finally:
             with self.lock:
                 now = time.monotonic()
-                if self.flight_timed_out or now >= deadline:
+                committed = candidate is not None and candidate is not previous and self.verified is candidate
+                if not committed and (self.flight_timed_out or now >= deadline):
                     error = "feed_timeout"
                 if candidate is not None and error is None:
                     self.verified = candidate
                 self.error = error
-                self.next_check = now + (_RETRY_SECONDS if error else _FRESH_SECONDS)
+                if limited:
+                    self.limited_until = now + _RETRY_SECONDS
+                if error or candidate is not previous:
+                    self.next_check = now + (_RETRY_SECONDS if error else _FRESH_SECONDS)
                 self.flight = None
                 flight.set()
+                self.completion.set_result((self.verified, error))
 
     def _result(self, error):
         if self.verified is None:
             raise ReleaseFeedError(error or "feed_unavailable")
         return replace(self.verified, stale=True, stale_reason=error) if error else self.verified
+
+    def _start(self, now):
+        self.flight = threading.Event()
+        self.completion = Future()
+        self.flight_timed_out = False
+        self.deadline = now + _TOTAL_SECONDS
+        try:
+            threading.Thread(target=self._refresh, args=(self.flight, self.deadline, self.verified),
+                             name="reader-release-feed", daemon=True).start()
+            return True
+        except RuntimeError:
+            self.flight = None
+            self.error = "feed_unavailable"
+            self.next_check = now + _RETRY_SECONDS
+            return False
+
+    async def download(self):
+        # All concurrent downloaders await the same immutable result without
+        # reserving AnyIO worker slots. Cancelling one never cancels publication.
+        with self.lock:
+            now = time.monotonic()
+            if now < self.limited_until:
+                return self._result("feed_unavailable")
+            if self.flight is None and not self._start(now):
+                return self._result(self.error)
+            flight, completion, deadline = self.flight, self.completion, self.deadline
+        future = asyncio.wrap_future(completion)
+        done, _ = await asyncio.wait([future], timeout=max(0., deadline - time.monotonic()))
+        if not done:
+            with self.lock:
+                if self.flight is flight:
+                    self.flight_timed_out = True
+                return self._result("feed_timeout")
+        verified, error = future.result()
+        if verified is None:
+            raise ReleaseFeedError(error or "feed_unavailable")
+        return replace(verified, stale=True, stale_reason=error) if error else verified
 
     def get(self):
         with self.lock:
@@ -370,18 +531,7 @@ class _Feed:
                 # other business requests. Never reserve a second waiting slot.
                 self.flight_timed_out = self.flight_timed_out or now >= self.deadline
                 return self._result("feed_timeout" if self.flight_timed_out else "feed_checking")
-            self.flight = threading.Event()
-            self.flight_timed_out = False
-            self.deadline = now + _TOTAL_SECONDS
-            # One worker even if the OS resolver stalls past the deadline.
-            # Only its initiator waits; late results cannot promote.
-            try:
-                threading.Thread(target=self._refresh, args=(self.flight, self.deadline, self.verified),
-                                 name="reader-release-feed", daemon=True).start()
-            except RuntimeError:
-                self.flight = None
-                self.error = "feed_unavailable"
-                self.next_check = time.monotonic() + _RETRY_SECONDS
+            if not self._start(now):
                 return self._result(self.error)
             flight, deadline = self.flight, self.deadline
         flight.wait(max(0., deadline - time.monotonic()))
@@ -400,18 +550,27 @@ _default_lock = threading.Lock()
 _default_feed: _Feed | None = None
 
 
-def get_extension_release() -> ExtensionRelease:
-    """Return a verified neutral template, or raise ReleaseFeedError (no trusted copy).
-
-    Refresh on demand after 15 minutes; back off for 5 minutes after failure.
-    Only the initiating caller waits. During a check or after failure an old
-    copy is explicitly stale; a concurrent cold caller gets code feed_checking.
-    Call from a sync route/worker, not directly on the application's event loop.
-    """
+def _service() -> _Feed:
     global _default_feed
     source = _source()
     with _default_lock:
         if _default_feed is None or _default_feed.source != source:
-            _default_feed = _Feed(source)
-        feed = _default_feed
-    return feed.get()
+            service = _Feed(source)
+            service.load_local()
+            _default_feed = service
+        return _default_feed
+
+
+def get_extension_release() -> ExtensionRelease:
+    """Rate-limited passive hint for devices and previous Web clients."""
+    return _service().get()
+
+
+def local_extension_release() -> ExtensionRelease:
+    """Opening the installer does not require a network round trip on a warm instance."""
+    return _service().local()
+
+
+async def download_extension_release() -> ExtensionRelease:
+    service = await asyncio.to_thread(_service)
+    return await service.download()

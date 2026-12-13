@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-14 本地候选：插件同仓库发布、下载前检查。** Reader 继续使用 `v*`，插件使用 `reader-v*`。安装区只读本机可用版本，点击后校验并原子替换中性包，失败回退。无新端点或迁移。见[分发合同](docs/system/EXTENSION_DISTRIBUTION.md)。
+
 **2026-12-13 插件附件配额修复**　设备上传的 `reader-chat-v1` 包中，已验证的附件按当前账户「单个附件」额度处理。正文、索引、清单和普通 ZIP 保留归档单对象限制。详见[管理员额度合同](docs/system/ADMINISTRATIVE_QUOTAS.md#plugin-assets)。沿用原设置和接口，无数据库迁移。
 
 **2026-12-13 运行状态更新修复（源码候选）**。设置面板原位显示进度、重连和失败原因，移除独立 HTML，保留受票据保护的只读 JSON。宿主探针使用明确的应用标识，区分入口检查和磁盘预算失败。工具包须随应用升级，详见[网页升级与恢复](docs/system/ONLINE_UPDATES.md)和[部署顺序](docs/deployment.md)。此条描述源码，不证明发布或部署。

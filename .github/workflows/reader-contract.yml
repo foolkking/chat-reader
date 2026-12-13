@@ -1,0 +1,285 @@
+name: Reader browser extension
+on:
+  push:
+    branches: ['**']
+    tags: ['reader-v*'] # GitHub does not apply push path filters to tags.
+    paths: ['tools/browser-extension/**', 'apps/api/app/services/extension_template.py', '.github/workflows/reader-contract.yml']
+  pull_request:
+    paths: ['tools/browser-extension/**', 'apps/api/app/services/extension_template.py', '.github/workflows/reader-contract.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    defaults:
+      run:
+        working-directory: tools/browser-extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.neutral.outputs.sha256 }}
+      qualified_attempt: ${{ steps.qualified.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '24'}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Exercise the exact release promotion step against a simulated GitHub API
+        run: python3 tests/reader_release_test.py -v
+      - name: Verify every existing navigation case completes
+        run: |
+          node --test --test-timeout=30000 --test-reporter=tap tests/reader-navigation-jump.test.cjs | tee "$RUNNER_TEMP/navigation-tests.tap"
+          node scripts/verify-reader-navigation-tests.cjs "$RUNNER_TEMP/navigation-tests.tap"
+      - name: Retain navigation execution evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-navigation-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/navigation-tests.tap
+          if-no-files-found: warn
+      - name: Normal-isolation offscreen cards and uploaded ZIP regression
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node scripts/reader-offscreen-cards-check.cjs
+      - name: Retain offscreen browser evidence, including failed gates
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-offscreen-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/offscreen-cards-*/result.json
+          if-no-files-found: warn
+      - name: Two-tab source capture, queued upload and foreground widget recovery
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          node scripts/reader-multitab-check.cjs
+          node scripts/reader-multitab-check.cjs --native
+      - name: Retain two-tab browser receipts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-multitab-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/multitab-*/result.json
+          if-no-files-found: warn
+      - name: Verify a manual same-ID rebind between two isolated Reader instances
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node scripts/reader-instance-check.cjs
+      - name: Retain instance isolation receipt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-instances-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reader-instance-*/result.json
+          if-no-files-found: warn
+      - name: Verify reproducible, unpackable ZIP with a synthetic origin
+        id: neutral
+        run: |
+          for run in first second; do
+            mkdir "$RUNNER_TEMP/$run"
+            node scripts/package-reader.cjs https://reader.example.test "$RUNNER_TEMP/$run/extension" --zip
+            (cd "$RUNNER_TEMP/$run" && sha256sum --check *.zip.sha256)
+          done
+          cmp "$RUNNER_TEMP"/first/*.zip "$RUNNER_TEMP"/second/*.zip
+          cd "$RUNNER_TEMP/first"
+          files=(chat-reader-*.zip)
+          test "${#files[@]}" = 1
+          digest=$(sha256sum "${files[0]}" | cut -d' ' -f1)
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$digest" "${files[0]}" | cmp - "${files[0]}.sha256"
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+      - name: Check the exact ZIP against the Reader API installer contract
+        run: |
+          PYTHONPATH="$GITHUB_WORKSPACE/apps/api" python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          from app.services.extension_template import validate_neutral_template
+          archive, = (Path(os.environ["RUNNER_TEMP"]) / "first").glob("*.zip")
+          version = re.fullmatch(r"chat-reader-([0-9.]+)\.zip", archive.name)[1]
+          validate_neutral_template(archive.read_bytes(), version)
+          PY
+      - name: Retain neutral reference checksum (not an installer or a deployment address)
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-reference-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/first/*.zip.sha256
+          if-no-files-found: error
+      - name: Build and verify the configured installer (private repository only)
+        if: ${{ github.event_name == 'push' && github.event.repository.private == true && vars.READER_PUBLIC_ORIGIN != '' }}
+        env:
+          READER_ORIGIN: ${{ vars.READER_PUBLIC_ORIGIN }}
+        run: |
+          mkdir "$RUNNER_TEMP/reader-distribution"
+          node scripts/package-reader.cjs "$READER_ORIGIN" "$RUNNER_TEMP/reader-distribution/extension" --zip
+          (cd "$RUNNER_TEMP/reader-distribution" && sha256sum --check *.zip.sha256)
+          READER_DISTRIBUTION_ORIGIN="$READER_ORIGIN" node scripts/verify-reader-distribution.cjs \
+            "$RUNNER_TEMP"/reader-distribution/*.zip "$RUNNER_TEMP"/first/*.zip.sha256
+      - name: Publish verified extension and checksum for this exact commit
+        if: ${{ github.event_name == 'push' && github.event.repository.private == true && vars.READER_PUBLIC_ORIGIN != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chat-reader-browser-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/reader-distribution/*.zip
+            ${{ runner.temp }}/reader-distribution/*.zip.sha256
+          if-no-files-found: error
+      - name: Match stable tag to the tested neutral manifest
+        id: release_tag
+        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted }}
+        run: |
+          cd "$RUNNER_TEMP/first"
+          zip=(chat-reader-*.zip)
+          version=$(unzip -p "${zip[0]}" manifest.json | jq -er .version)
+          [[ "$version" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}$ ]]
+          test "$GITHUB_REF_NAME" = "reader-v$version"
+          test "${zip[0]}" = "chat-reader-$version.zip"
+          test "$GITHUB_SHA" = "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          echo "filename=${zip[0]}" >> "$GITHUB_OUTPUT"
+      - name: Retain the qualified neutral ZIP and its original receipt together
+        if: ${{ steps.release_tag.outcome == 'success' && github.event.repository.private == false }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-neutral-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/first/${{ steps.release_tag.outputs.filename }}
+            ${{ runner.temp }}/first/${{ steps.release_tag.outputs.filename }}.sha256
+          if-no-files-found: error
+      - name: Verified neutral SHA-256 ${{ steps.neutral.outputs.sha256 }}
+        id: qualified
+        if: ${{ success() && steps.release_tag.outcome == 'success' && github.event.repository.private == false }}
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: test
+    if: ${{ success() && needs.test.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: reader-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Require a complete test job in this attempt
+        env:
+          QUALIFIED_ATTEMPT: ${{ needs.test.outputs.qualified_attempt }}
+        run: test "$QUALIFIED_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"
+      # No checkout, dependencies, artifact search, cross-run token, or rebuild.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: reader-neutral-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualified
+      - name: Verify and promote the exact neutral assets
+        env:
+          NEUTRAL_SHA256: ${{ needs.test.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        shell: python3 {0}
+        run: |
+          import hashlib, http.client, io, json, os, re, zipfile
+          from pathlib import Path
+
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+          def github(method, route, data=None):
+              upload = isinstance(data, bytes)
+              # Do not follow redirects with the job credential or trust URLs from API metadata.
+              conn = http.client.HTTPSConnection("uploads.github.com" if upload else "api.github.com", timeout=45)
+              try:
+                  headers = {"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "reader-release",
+                             "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+                  if data is not None:
+                      headers["Content-Type"] = "application/octet-stream" if upload else "application/json"
+                  conn.request(method, "/repos/" + os.environ["GITHUB_REPOSITORY"] + route,
+                               data if upload or data is None else json.dumps(data).encode(), headers)
+                  response = conn.getresponse()
+                  require(200 <= response.status < 300, f"{method} {route}: HTTP {response.status}")
+                  return json.load(response)
+              finally:
+                  conn.close()
+
+          def promote(env, api):
+              tag, sha = env["GITHUB_REF_NAME"], env["GITHUB_SHA"]
+              run, attempt = env["GITHUB_RUN_ID"], env["GITHUB_RUN_ATTEMPT"]
+              require(re.fullmatch(r"reader-v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){1,3}", tag)
+                      and env["GITHUB_REF"] == "refs/tags/" + tag and re.fullmatch("[a-f0-9]{40}", sha)
+                      and all(re.fullmatch("[1-9][0-9]*", n) for n in (run, attempt)), "Invalid release identity")
+              version = tag.removeprefix("reader-v")
+              proof = f"Reader-CI: {run}/{attempt} {sha}"
+              leaf = f"chat-reader-{version}.zip"
+              root = Path(env["RUNNER_TEMP"]) / "qualified"
+              require({p.name for p in root.iterdir()} == {leaf, leaf + ".sha256"}, "Unexpected release files")
+              files = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file() and not p.is_symlink()}
+              hashes = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
+              require(hashes[leaf] == env["NEUTRAL_SHA256"] and
+                      files[leaf + ".sha256"] == f"{hashes[leaf]}  {leaf}\n".encode(), "Invalid test digest or receipt")
+              with zipfile.ZipFile(io.BytesIO(files[leaf])) as z:
+                  manifest = json.loads(z.read("manifest.json"))
+                  require(manifest["version"] == version and "update_url" not in manifest and
+                          z.read("config.js") == b'globalThis.READER_ORIGIN="https://reader.example.test";\n',
+                          "Wrong tag, instance or update mechanism")
+
+              def check_tag():
+                  ref = api("GET", "/git/ref/tags/" + tag)
+                  require(ref["ref"] == "refs/tags/" + tag, "Wrong tag reference")
+                  obj = ref["object"]
+                  for _ in range(8):  # annotated tags (including nested tags), never a same-named branch
+                      if obj["type"] != "tag":
+                          break
+                      require(re.fullmatch("[a-f0-9]{40}", obj["sha"]), "Invalid tag object")
+                      obj = api("GET", "/git/tags/" + obj["sha"])["object"]
+                  require(obj["type"] == "commit" and obj["sha"] == sha, "Tag does not point at qualified commit")
+
+              def check_owner(r):
+                  match = re.fullmatch(rf"Reader-CI: {run}/([1-9][0-9]*) {sha}", r["body"] or "")
+                  require(r["author"]["login"] == "github-actions[bot]" and r["author"]["type"] == "Bot"
+                          and r["tag_name"] == tag and r["name"] == tag and r["target_commitish"] == sha
+                          and r["prerelease"] is False and match and int(match[1]) <= int(attempt)
+                          and (r["draft"] is True or r["body"] == proof), "Conflicting release; left untouched")
+
+              def assets(route):
+                  seen = set()
+                  # Three entries already disqualify this release; nothing else may be promoted.
+                  for asset in api("GET", route + "/assets?per_page=3"):
+                      name = asset["name"]
+                      require(name in files and name not in seen and asset["state"] == "uploaded" and
+                              asset["size"] == len(files[name]) and asset["digest"] == "sha256:" + hashes[name],
+                              "Conflicting or incomplete asset; left untouched")
+                      seen.add(name)
+                  return seen
+
+              check_tag()
+              matches, page = [], 1
+              while True:  # authenticated listing includes drafts, unlike public tag discovery
+                  rows = api("GET", f"/releases?per_page=100&page={page}")
+                  matches.extend(r for r in rows if r["tag_name"] == tag)
+                  if len(rows) < 100:
+                      break
+                  page += 1
+              require(len(matches) <= 1, "Ambiguous release; left untouched")
+              release = matches[0] if matches else api("POST", "/releases",
+                  {"tag_name": tag, "target_commitish": sha, "name": tag, "body": proof, "draft": True, "prerelease": False, "make_latest": "false"})
+              check_owner(release)
+              route = "/releases/" + str(int(release["id"]))
+              seen = assets(route)
+              if not release["draft"]:
+                  require(seen == files.keys(), "Published release differs; left untouched")
+                  return
+              for name in sorted(files.keys() - seen):  # no delete, replace, or clobber
+                  api("POST", route + "/assets?name=" + name, files[name])
+              staged = api("GET", route)
+              check_owner(staged)
+              require(staged["draft"] is True and assets(route) == files.keys(), "Draft not ready; not published")
+              check_tag()
+              published = api("PATCH", route, {"body": proof, "draft": False, "prerelease": False, "make_latest": "false"})
+              check_owner(published)
+              require(published["draft"] is False and published["body"] == proof, "Publication not confirmed")
+
+          if __name__ == "__main__":
+              promote(os.environ, github)

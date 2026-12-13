@@ -61,9 +61,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 7910)
-        self.assertEqual(plan["api"]["expected_passed"], 7907)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 900)
+        self.assertEqual(plan["api"]["collected_count"], 7940)
+        self.assertEqual(plan["api"]["expected_passed"], 7937)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 930)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 8)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
@@ -89,6 +89,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_auth_web_origins.py", 27, 1),
             ("test_extension_distribution.py", 2, 3),
             ("test_extension_release_feed.py", 146, 4),
+            ("test_extension_release_cache.py", 30, 4),
         ):
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
             self.assertEqual(plan["api"]["assignment"]["tests/" + file], shard)

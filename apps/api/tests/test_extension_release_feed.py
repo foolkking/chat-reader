@@ -436,6 +436,9 @@ def test_invalid_configuration_refuses_before_transport(monkeypatch, repo, rid):
 def test_default_and_fork_are_independent_name_and_id_pins(monkeypatch):
     monkeypatch.delenv("READER_EXTENSION_RELEASE_REPOSITORY", raising=False)
     monkeypatch.delenv("READER_EXTENSION_RELEASE_REPOSITORY_ID", raising=False)
+    assert feed._source() == ("foolkking/chat-reader", 1297627534)
+    monkeypatch.setenv("READER_EXTENSION_RELEASE_REPOSITORY", "foolkking/chat-intelligent-ui-exporter")
+    monkeypatch.setenv("READER_EXTENSION_RELEASE_REPOSITORY_ID", "1467613185")
     assert feed._source() == ("foolkking/chat-intelligent-ui-exporter", 1467613185)
     monkeypatch.setenv("READER_EXTENSION_RELEASE_REPOSITORY", "Example/Reader-Plugin")
     monkeypatch.setenv("READER_EXTENSION_RELEASE_REPOSITORY_ID", "73001")

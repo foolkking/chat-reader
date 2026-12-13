@@ -316,3 +316,67 @@ for (const locale of ["en-US", "zh-CN"] as const) {
     expect(requests).toBe(3);
   });
 }
+
+test("installer upgrades in one click, then serves the same local version on an unavailable check", async ({ page, context, baseURL }, info) => {
+  const origin = new URL(baseURL!).origin, packet = await neutralArchive(), hash = sha(packet);
+  const version = JSON.parse(strFromU8(unzipSync(packet)["manifest.json"])).version;
+  await openConsent(page, context, origin, "zh-CN", 403);
+  await page.route("**/api/extension-devices", route => route.fulfill({ json: { enabled: true, distribution_enabled: true, items: [] } }));
+  const calls: string[] = [];
+  await page.route("**/api/extension-distribution/*", async route => {
+    const req = route.request(), name = new URL(req.url()).pathname.split("/").pop()!;
+    expect((await req.allHeaders())["x-reader-extension-update"]).toBe("1");
+    calls.push(name);
+    if (name === "status") return route.fulfill({ headers: { "X-Reader-Extension-Status": "local" },
+      json: { version: "0.3.9", origin, sha256: "a".repeat(64), stale: true } });
+    expect(req.postDataJSON()).toEqual(calls.length === 2 ? { version: "0.3.9", sha256: "a".repeat(64) } : { version, sha256: hash });
+    return route.fulfill({ body: packet, headers: { "X-Reader-Install-Origin": origin, "X-Reader-Extension-Version": version,
+      "X-Reader-Extension-SHA256": hash, "X-Reader-Extension-Stale": calls.length === 2 ? "0" : "1" } });
+  });
+  await page.goto(origin + "/extension/devices#install");
+  const action = page.getByRole("button", { name: "下载安装包" }), installer = page.locator("#install");
+  await expect(installer).toContainText("0.3.9");
+  await expect(installer).not.toContainText("暂时无法确认");
+  for (let i = 0; i < 2; i++) {
+    const event = page.waitForEvent("download");
+    await action.click();
+    const download = await event;
+    expect(download.suggestedFilename()).toContain(`chat-reader-${version}-`);
+    const file = info.outputPath(`download-${i}.zip`); await download.saveAs(file);
+    const members = unzipSync(await readFile(file));
+    expect(JSON.parse(strFromU8(members["manifest.json"])).version).toBe(version);
+    expect(strFromU8(members["config.js"])).toBe(`globalThis.READER_ORIGIN="${origin}";\n`);
+    await expect(installer).toContainText(version);
+    await expect(installer.getByText(/暂时无法确认/)).toHaveCount(i);
+  }
+  expect(calls).toEqual(["status", "template", "template"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("installer-local-fallback.png") });
+});
+
+test("installer refuses downgraded, conflicting, partial or corrupt response snapshots", async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin, packet = await neutralArchive(), hash = sha(packet);
+  const version = JSON.parse(strFromU8(unzipSync(packet)["manifest.json"])).version;
+  await openConsent(page, context, origin, "en-US", 403);
+  await page.route("**/api/extension-devices", route => route.fulfill({ json: { enabled: true, distribution_enabled: true, items: [] } }));
+  let count = 0, downloads = 0;
+  page.on("download", () => { downloads++; });
+  await page.route("**/api/extension-distribution/status", route => route.fulfill({
+    json: { origin, version: ["0.4.0", version, version, "0.3.9"][count], sha256: count === 1 ? "b".repeat(64) : hash, stale: false },
+  }));
+  await page.route("**/api/extension-distribution/template", route => {
+    const headers: Record<string, string> = { "X-Reader-Install-Origin": origin, "X-Reader-Extension-Version": version,
+      "X-Reader-Extension-SHA256": hash, "X-Reader-Extension-Stale": "0" };
+    if (count === 2) delete headers["X-Reader-Extension-SHA256"];
+    if (count === 3) headers["X-Reader-Extension-SHA256"] = "c".repeat(64);
+    count++;
+    return route.fulfill({ body: packet, headers });
+  });
+  await page.goto(origin + "/extension/devices#install");
+  for (let i = 0; i < 4; i++) {
+    if (i) await page.getByRole("button", { name: "Check again" }).click();
+    await page.getByRole("button", { name: "Download ZIP" }).click();
+    await expect(page.getByText(/No installer was created/)).toBeVisible();
+    expect(count).toBe(i + 1); expect(downloads).toBe(0);
+  }
+});

@@ -1,5 +1,9 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
+## 安装包与更新
+
+[插件源码](../../tools/browser-extension/)和 Reader 同仓库，独立发布。安装区先显示本机版本，点击「下载安装包」时检查插件 Release；新版核验并保存后直接在本次下载中使用。外网不可用时提示并提供上次验证的版本。下载只绑定当前获准域名，更新解压版仍须替换目录并重新加载。详见[发行、缓存与回退](EXTENSION_DISTRIBUTION.md)。
+
 ## 插件附件导入
 
 整条保存、节选新建和追加共用[管理员附件额度](ADMINISTRATIVE_QUOTAS.md#plugin-assets)。已验证的附件单独按「单个附件」检查，包括 ZIP 和 Markdown 附件。整包上传及展开总量仍受限。设备包的附件摘要链校验失败会以 `READER_PACKAGE_INVALID` 结束，不进入手动格式映射。保留原包的失败任务可在 Reader 核对重试条件。已取消且原包已清除的任务需要重新采集。
@@ -118,7 +122,7 @@ API 核对预览收据，worker 在同一事务中锁住来源、复核授权与
 
 批次确认后回到原选择页，任务明细由第 4 步主动打开。每行可以显示服务端可选的 `progress_units: {stage, done, total}`；没有实测分母只显示阶段。终态和无计数回执保持原字段形状，不包含空的 `progress_units`。旧服务的 `progress` 没有被当作实测百分比。选择性追加仍由用户确认，不受新并发权限影响。[候选证据](../evidence/batch-markdown-2026-11-29/README.md)。
 
-插件是本实例的客户端，不是第二个文件库。扩展的采集、资源转换及界面在 `foolkking/chat-intelligent-ui-exporter` 的 `codex/reader-extension` 分支；本仓库负责账号、数据归属、导入和导出。两边的合同名是 `reader-chat-v1`。**`king` 已部署 [`v0.1.10`](../deployment.md#v0110-production)，用户实际加载目录已原位交付同 ID 的插件 0.3.0；仍需在浏览器重新加载扩展并刷新 ChatGPT。其他实例需要自行部署和登记。** 见[精确分发与部署回执](../evidence/merge-html-2026-11-25/v0.1.10-production.json)。
+插件是本实例的客户端，不是第二个文件库。扩展与 API 沿用 `reader-chat-v1`。以下为历史回执，不代表当前线上版本：**`king` 已部署 [`v0.1.10`](../deployment.md#v0110-production)，用户实际加载目录已原位交付同 ID 的插件 0.3.0；仍需在浏览器重新加载扩展并刷新 ChatGPT。其他实例需要自行部署和登记。** 见[精确分发与部署回执](../evidence/merge-html-2026-11-25/v0.1.10-production.json)。
 
 <a id="core-remediation-candidate"></a>
 ## 当前源码：核心整改候选 — 2026-11-26，尚未发布

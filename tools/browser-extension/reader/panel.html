@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chat Reader</title><link rel="stylesheet" href="panel.css">
+<script defer src="config.js"></script><script defer src="client.js"></script><script defer src="routes.js"></script><script defer src="glyphs.js"></script>
+<script defer src="progress.js"></script><script defer src="batch-model.js"></script><script defer src="panel-export.js"></script><script defer src="panel-jobs.js"></script><script defer src="panel.js"></script></head>
+<body>
+<header class="mast"><h1><span data-glyph="book"></span>Chat Reader</h1><div><button id="import-center" class="text-action"></button><button id="settings-label" class="icon" hidden></button></div></header>
+<main>
+  <section id="pair" hidden><button id="connect" class="primary"></button><div id="pair-info" hidden><output id="short-code"></output><p id="pair-help"></p><a id="pair-reader" target="_blank" rel="noopener noreferrer"></a> <button id="pair-cancel"></button></div></section>
+  <div id="library-bar" hidden>
+    <form id="search" role="search" hidden><input id="q" type="search" maxlength="200" autocomplete="off"><button id="find" class="icon" type="submit"></button></form>
+    <button id="history-link" type="button" class="icon" aria-haspopup="dialog" aria-controls="history"><span data-glyph="history"></span><span id="task-count" aria-hidden="true" hidden></span></button>
+  </div>
+  <section id="jobs" aria-label="Tasks"></section>
+  <div id="task-status" class="sr" role="status"></div>
+  <section id="boot" hidden><p id="boot-status" role="status"></p><button id="boot-retry" type="button" class="text-action" hidden></button></section>
+  <section id="library" hidden>
+    <div class="tools"><label class="select-wrap view"><select id="view"></select><span data-glyph="chevron"></span></label>
+      <label class="select-wrap scope"><select id="filter"></select><span data-glyph="chevron"></span></label></div>
+    <button id="destination-needed" class="notice" hidden></button>
+    <div id="catalog-scroll" tabindex="-1">
+    <p id="status" role="status"></p><div id="recover" class="recovery-actions"></div>
+    <ul id="rows"></ul><button id="more" class="more-page" hidden></button>
+    </div>
+  </section>
+  <p id="error" role="alert"></p>
+</main>
+<dialog id="settings" aria-labelledby="settings-heading">
+  <header><h2 id="settings-heading"></h2><button class="icon dismiss"></button></header>
+  <section class="settings-group" aria-labelledby="auth-heading">
+  <h3 id="auth-heading"></h3><p id="identity"></p><button type="button" id="settings-instance" disabled></button>
+  <form id="instance-form" hidden>
+    <div class="line"><input id="instance-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" list="instance-sites" aria-describedby="instance-note"/>
+      <datalist id="instance-sites"></datalist><button id="instance-save" type="submit"></button><button id="instance-cancel" type="button"></button></div>
+    <p id="instance-note" role="status"></p>
+  </form>
+  <p id="auth-status" role="status"></p>
+  <div class="settings-actions"><button id="auth-action" class="text-action"></button><a id="manage-devices" target="_blank" rel="noopener noreferrer"></a><button id="disconnect" class="text-action"></button><a id="distribution-update" hidden target="_blank" rel="noopener noreferrer"></a></div>
+  </section>
+  <section class="settings-group" aria-labelledby="import-heading"><h3 id="import-heading"></h3>
+  <form id="dest" hidden><label for="target" id="target-label"></label><div class="line"><select id="target"></select></div>
+    <label class="check"><input type="checkbox" id="share-label"><span id="share-label-copy"></span></label>
+    <label class="check"><input type="checkbox" id="text-only"><span id="text-only-copy"></span></label>
+  <label class="check" id="source-lookup-setting" hidden><input type="checkbox" id="source-lookup"><span id="source-lookup-copy"></span></label>
+  <div class="preference-actions"><span id="preferences-status" role="status"></span><button id="choose" class="primary" disabled></button></div></form>
+  <button id="mapping-settings" class="text-action"></button>
+  <div id="mapping-editor" hidden aria-live="polite"></div></section>
+  <details id="ai-options" hidden><summary id="ai-heading"></summary>
+    <label class="check"><input type="checkbox" id="ai-files"><span id="ai-files-copy"></span></label>
+    <label class="check"><input type="checkbox" id="ai-handoff"><span id="ai-handoff-copy"></span></label>
+    <button id="ai-save" class="text-action"></button><span id="ai-status" role="status"></span></details>
+</dialog>
+<dialog id="history" aria-labelledby="history-heading">
+  <header><h2 id="history-heading"></h2><button type="button" class="icon dismiss" autofocus></button></header>
+  <p id="history-status" role="status" hidden></p>
+  <div id="history-list">
+    <div id="past"></div>
+    <details id="hidden-tasks" hidden><summary></summary><div id="folded"></div></details>
+  </div>
+</dialog>
+<div id="row-menu" popover="auto" aria-label="Conversation actions"></div>
+<div id="announcer" class="sr" role="status"></div>
+</body></html>

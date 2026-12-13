@@ -4,7 +4,25 @@ import { useEffect, useRef, useState } from "react";
 type Release = { version: string; sha256: string; origin: string; stale: boolean };
 const base = "/api/extension-distribution/";
 const post: RequestInit = { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store" };
+const update = { "X-Reader-Extension-Update": "1" };
 const maxBytes = 4 * 1024 ** 2;
+
+function versionRank(version: string) {
+  if (!/^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){1,3}$/.test(version)) throw Error();
+  const parts = version.split(".").map(Number);
+  if (parts.some(n => n > 65535) || !parts.some(Boolean)) throw Error();
+  // Compare fixed-width decimal segments, not lexical versions or a lossy 64-bit Number.
+  return parts.map(n => String(n).padStart(5, "0")).join("").padEnd(20, "0");
+}
+
+function downloadSnapshot(headers: Headers, current: Release): Release {
+  const version = headers.get("X-Reader-Extension-Version"), sha256 = headers.get("X-Reader-Extension-SHA256");
+  const stale = headers.get("X-Reader-Extension-Stale");
+  if (version === null && sha256 === null && stale === null) return current; // previous API: strict pin
+  if (!version || !sha256 || !/^[0-9a-f]{64}$/.test(sha256) || (stale !== "0" && stale !== "1")) throw Error();
+  if (version === current.version ? sha256 !== current.sha256 : versionRank(version) <= versionRank(current.version)) throw Error();
+  return { origin: current.origin, version, sha256, stale: stale === "1" };
+}
 
 async function boundedBytes(response: Response) {
   if (Number(response.headers.get("content-length")) > maxBytes || !response.body) throw Error();
@@ -35,11 +53,13 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
     life.current = controller;
     const init = async () => {
       try {
-        const res = await fetch(base + "status", { ...post, signal: controller.signal });
+        const res = await fetch(base + "status", { ...post, headers: update, signal: controller.signal });
         if (!res.ok) throw Error();
         const data = await res.json();
-        if (data.origin !== window.location.origin || !/^\d{1,5}(?:\.\d{1,5}){1,3}$/.test(data.version) ||
+        if (data.origin !== window.location.origin || typeof data.version !== "string" || typeof data.sha256 !== "string" ||
             !/^[0-9a-f]{64}$/.test(data.sha256) || typeof data.stale !== "boolean") throw Error();
+        versionRank(data.version);
+        if (res.headers.get("X-Reader-Extension-Status") === "local") data.stale = false; // not checked yet
         if (!controller.signal.aborted) { setRelease(data); setState("ready"); }
       } catch { if (!controller.signal.aborted) setState("unavailable"); }
     };
@@ -57,11 +77,12 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
       active.current?.terminate(); active.current = null;
     }
     try {
-      const response = await fetch(base + "template", { ...post, signal, headers: { "Content-Type": "application/json" },
+      const response = await fetch(base + "template", { ...post, signal, headers: { ...update, "Content-Type": "application/json" },
         body: JSON.stringify({ version: release.version, sha256: release.sha256 }) });
       if (signal.aborted) return;
       if (response.status === 409) { locked.current = false; setChanged(true); check(); return; }
       if (!response.ok || response.headers.get("X-Reader-Install-Origin") !== window.location.origin) throw Error();
+      const selected = downloadSnapshot(response.headers, release);
       const archive = await boundedBytes(response);
       if (signal.aborted) return;
       const worker = new Worker(new URL("./install-worker.ts", import.meta.url), { type: "module", name: "reader-extension-installer" });
@@ -75,13 +96,13 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
           if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || !sha256 || !/^[0-9a-f]{64}$/.test(sha256)) throw Error();
           const href = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
           const a = document.createElement("a");
-          a.href = href; a.download = `chat-reader-${release.version}-${location.host.replace(/[^a-z0-9.-]/gi, "_")}.zip`;
+          a.href = href; a.download = `chat-reader-${selected.version}-${location.host.replace(/[^a-z0-9.-]/gi, "_")}.zip`;
           document.body.appendChild(a);
           try { a.click(); } finally { a.remove(); window.setTimeout(() => URL.revokeObjectURL(href), 30_000); }
-          setReceipt(sha256); setState("ready"); locked.current = false; worker.terminate(); active.current = null;
+          setRelease(selected); setReceipt(sha256); setState("ready"); locked.current = false; worker.terminate(); active.current = null;
         } catch { fail(); }
       };
-      worker.postMessage({ ...release, archive }, [archive]);
+      worker.postMessage({ ...selected, archive }, [archive]);
     } catch { if (!signal.aborted) fail(); }
   }
   const t = (cn: string, en: string) => zh ? cn : en;
@@ -91,14 +112,14 @@ export function ExtensionInstaller({ zh }: { zh: boolean }) {
         <span className="font-medium">{t("本站插件", "Extension for this Reader")}{release ? ` · ${release.version}` : ""}</span>
       </div>
       {release ? <button type="button" className="btn-secondary min-h-11 px-3" disabled={state === "building"} onClick={() => void download()}>
-        {state === "building" ? t("正在生成…", "Preparing…") : t("下载安装包", "Download ZIP")}
+        {state === "building" ? t("正在检查更新并打包…", "Checking for updates and packaging…") : t("下载安装包", "Download ZIP")}
       </button> : null}
     </div>
     <div aria-live="polite" className="text-xs text-secondary">
       {state === "loading" ? t("正在检查可用版本…", "Checking available release…") : null}
       {state === "unavailable" ? <>{t("暂时无法取得已验证的安装包。", "No verified installer is available right now.")}{" "}
         <button type="button" className="min-h-11 text-accent" onClick={check}>{t("重新检查", "Check again")}</button></> : null}
-      {state === "ready" && !receipt && !changed && release?.stale ? <p>{t("当前提供上次验证的版本，暂时无法确认是否最新。", "Last verified release; the latest version could not be confirmed.")}</p> : null}
+      {state === "ready" && !changed && release?.stale ? <p>{t("当前提供上次验证的版本，暂时无法确认是否最新。", "Last verified release; the latest version could not be confirmed.")}</p> : null}
       {state === "ready" && !receipt && changed && release ? <p>{t("可用版本已变化，请下载这里显示的版本。", "The release changed. Download the version now shown.")}</p> : null}
       {state === "failed" ? <p>{t("没有生成安装包。请重新检查版本后再试。", "No installer was created. Check the release and try again.")}{" "}
         <button type="button" className="min-h-11 text-accent" onClick={check}>{t("重新检查", "Check again")}</button></p> : null}
