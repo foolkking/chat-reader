@@ -1,5 +1,9 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
+## 插件附件导入
+
+整条保存、节选新建和追加共用[管理员附件额度](ADMINISTRATIVE_QUOTAS.md#plugin-assets)。已验证的附件单独按「单个附件」检查，包括 ZIP 和 Markdown 附件。整包上传及展开总量仍受限。设备包的附件摘要链校验失败会以 `READER_PACKAGE_INVALID` 结束，不进入手动格式映射。保留原包的失败任务可在 Reader 核对重试条件。已取消且原包已清除的任务需要重新采集。
+
 <a id="excerpt-destination"></a>
 ## 2026-12-12 本地候选 · 选择消息后决定导入位置
 

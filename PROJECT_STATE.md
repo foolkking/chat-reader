@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-13 插件附件配额修复**　设备上传的 `reader-chat-v1` 包中，已验证的附件按当前账户「单个附件」额度处理。正文、索引、清单和普通 ZIP 保留归档单对象限制。详见[管理员额度合同](docs/system/ADMINISTRATIVE_QUOTAS.md#plugin-assets)。沿用原设置和接口，无数据库迁移。
+
 **2026-12-13 运行状态更新修复（源码候选）**。设置面板原位显示进度、重连和失败原因，移除独立 HTML，保留受票据保护的只读 JSON。宿主探针使用明确的应用标识，区分入口检查和磁盘预算失败。工具包须随应用升级，详见[网页升级与恢复](docs/system/ONLINE_UPDATES.md)和[部署顺序](docs/deployment.md)。此条描述源码，不证明发布或部署。
 
 **2026-12-12 本地候选（未发布）**　[插件节选导入](docs/system/BROWSER_EXTENSION.md#excerpt-destination)在原 Reader 目标页增加「新建对话」。选择项目即可用勾选的消息新建，默认仍追加到已有对话。沿用原来的上传、复核、确认和后台任务，无新增端点或数据库迁移。

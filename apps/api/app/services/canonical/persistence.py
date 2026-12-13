@@ -912,8 +912,10 @@ def _persist_canjson_attachments(
     mapping: dict[str, uuid.UUID] = {}
     if verified_archives is None:
         verified_archives = set()
-    from app.services.feature_policies import scoped_policy
-    attachment_mb = scoped_policy(db, import_record.owner_user_id)["attachment_size_mb"] if draft.attachments else 0
+    from app.services.feature_policies import quota_bytes, scoped_policy
+    attachment_limit = None
+    if draft.attachments:
+        attachment_limit = quota_bytes(scoped_policy(db, import_record.owner_user_id)["attachment_size_mb"])
     for raw in draft.attachments:
         checkpoint()
         if not isinstance(raw, dict) or raw.get("record_type") != "attachment":
@@ -940,15 +942,20 @@ def _persist_canjson_attachments(
             archive = source = None
             staged = None
             try:
-                archive, source, _ = archive_member_stream(import_record, raw)
+                archive, source, member = archive_member_stream(import_record, raw)
+                # archive_missing_member has revalidated the source digest and
+                # each member's applicable quota. Bound the stream to that
+                # member's size even when the attachment quota is unlimited.
+                size = archive.getinfo(member["zip_path"]).file_size
+                if size != member.get("byte_size", size):
+                    raise CommitImportError("The ZIP attachment size changed since analysis.")
                 staged = store.stage(
                     source,
-                    max_bytes=min(
-                        get_settings().bundle_max_object_bytes,
-                        attachment_mb * 1024 * 1024 if attachment_mb else get_settings().bundle_max_object_bytes,
-                    ),
+                    max_bytes=min(size, attachment_limit) if attachment_limit is not None else size,
                     quarantine=True,
                 )
+                if staged.byte_size != size:
+                    raise CommitImportError("A ZIP attachment does not match its declared size.")
                 checkpoint()
                 detected_mime, detected_extension = detect_mime_type(staged.path, original_filename)
                 scan = scan_attachment(staged.path)

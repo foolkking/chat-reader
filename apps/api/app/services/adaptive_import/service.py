@@ -271,6 +271,15 @@ def analyze_initial_session(
     analyze_session(db, record, progress_callback=progress_callback)
 
 
+def _reraise_unrecoverable_source_error(record: ImportRecord, exc: Exception) -> None:
+    reraise_storage_failure(exc)
+    # A device package has a fixed index. Mapping edits cannot repair a
+    # mismatched asset hash, and a plugin cannot complete a mapping review.
+    if (isinstance(exc, AdaptiveImportError) and exc.code == "READER_PACKAGE_INVALID"
+            and (record.analysis_summary or {}).get("extension_device")):
+        raise exc
+
+
 def analyze_session(
     db: Session,
     record: ImportRecord,
@@ -332,7 +341,7 @@ def analyze_session(
             bucket = buckets.setdefault((analysis.mode, analysis.signature_digest), (analysis, []))
             bucket[1].append(group)
         except AdaptiveImportError as exc:
-            reraise_storage_failure(exc)
+            _reraise_unrecoverable_source_error(record, exc)
             group.diagnostics = [exc.diagnostic(group_id=str(group.id))]
             group.profile_resolution = {"status": "INVALID"}
             invalid.append((group, exc.diagnostic(group_id=str(group.id)), _handling_reason_for_error(exc)))
@@ -1195,7 +1204,7 @@ def _resolve_known_families(db: Session, record: ImportRecord) -> None:
         except UploadLimitError:
             raise
         except (AdaptiveImportError, ValueError) as exc:
-            reraise_storage_failure(exc)
+            _reraise_unrecoverable_source_error(record, exc)
             diagnostic = exc.diagnostic(group_id=str(group.id)) if isinstance(exc, AdaptiveImportError) else {
                 "code": "NORMALIZATION_FAILED", "layer": "normalization", "blocking": True,
                 "message": str(exc), "group_id": str(group.id), "action": "repair_mapping",
@@ -1262,7 +1271,7 @@ def evaluate_family(record: ImportRecord, family: ImportStructureFamily, mapping
         except UploadLimitError:
             raise
         except (AdaptiveImportError, OSError, ValueError) as exc:
-            reraise_storage_failure(exc)
+            _reraise_unrecoverable_source_error(record, exc)
             diagnostic = exc.diagnostic(group_id=str(group.id)) if isinstance(exc, AdaptiveImportError) else {
                 "code": "SOURCE_UNAVAILABLE" if isinstance(exc, OSError) else "NORMALIZATION_FAILED",
                 "layer": "normalization", "blocking": True, "group_id": str(group.id),

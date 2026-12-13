@@ -102,7 +102,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
         raise AdaptiveImportError("ZIP_INVALID", "The ZIP file is damaged or unsupported.", layer="archive") from exc
 
     with archive:
-        infos, wrapper = _validated_members(archive)
+        infos, wrapper = _validated_members(archive, record=record)
         effective = {
             _effective_path(info.filename, wrapper): info
             for info in infos
@@ -352,7 +352,7 @@ def update_archive_classification(
             if digest != artifact.sha256 or (catalog.get("source_sha256") and digest != catalog["source_sha256"]):
                 raise AdaptiveImportError("ZIP_SOURCE_CHANGED", "The retained ZIP source changed; review a replacement.", layer="archive")
         with open_archive(record, artifact) as archive:
-            infos, wrapper = _validated_members(archive)
+            infos, wrapper = _validated_members(archive, record=record)
             present = {_effective_path(info.filename, wrapper): info for info in infos}
             if wrapper != catalog.get("wrapper_prefix") or any(
                 member["path"] not in present or present[member["path"]].filename != member["zip_path"]
@@ -506,7 +506,7 @@ def _verify_archive_source(
         if digest != artifact.sha256 or (catalog.get("source_sha256") and digest != catalog["source_sha256"]):
             raise AdaptiveImportError("ZIP_INVALID", "The retained ZIP source changed.", layer="archive")
         with open_archive(record, artifact) as archive:
-            infos, wrapper = _validated_members(archive)
+            infos, wrapper = _validated_members(archive, record=record)
             present = {_effective_path(info.filename, wrapper) for info in infos}
             if any(item.get("availability") == "missing" and item["path"] in present for item in catalog["members"]):
                 raise AdaptiveImportError("ZIP_INVALID", "The ZIP resource index changed.", layer="archive")
@@ -1072,11 +1072,23 @@ def _reference_candidate(document_path: str, raw_target: str) -> str | None:
     return PurePosixPath(*parts).as_posix()
 
 
-def _validated_members(archive: zipfile.ZipFile) -> tuple[list[zipfile.ZipInfo], str | None]:
+def _validated_members(
+    archive: zipfile.ZipFile, *, record: ImportRecord | None = None,
+) -> tuple[list[zipfile.ZipInfo], str | None]:
     settings = get_settings()
     infos = archive.infolist()
     if len(infos) > settings.bundle_max_entries:
         raise AdaptiveImportError("ZIP_ENTRY_LIMIT", "The ZIP contains too many entries.", layer="archive")
+    # Only the authenticated upload routes set extension_device. A manual upload
+    # of the very same package still has the ordinary archive object budget.
+    extension = bool((getattr(record, "analysis_summary", None) or {}).get("extension_device"))
+    object_limit = settings.bundle_max_object_bytes
+    attachment_limit = None
+    if extension:
+        from app.services.feature_policies import quota_bytes
+        attachment_limit = quota_bytes(processing_quota("attachment_size_mb"))
+    common_limit = min(object_limit, attachment_limit) if attachment_limit is not None else object_limit
+    pending_assets: list[zipfile.ZipInfo] = []
     expanded = 0
     names: set[str] = set()
     files: list[zipfile.ZipInfo] = []
@@ -1108,7 +1120,9 @@ def _validated_members(archive: zipfile.ZipFile) -> tuple[list[zipfile.ZipInfo],
                 "ZIP_MEMBER_UNSUPPORTED", "The ZIP contains an encrypted or linked member.", layer="archive",
                 details={**details, "reason": "encrypted" if info.flag_bits & 1 else "special_file"},
             )
-        if info.file_size > settings.bundle_max_object_bytes:
+        if extension and info.file_size > common_limit and not info.is_dir() and info.filename.startswith("assets/"):
+            pending_assets.append(info)
+        elif info.file_size > object_limit:
             raise AdaptiveImportError("ZIP_MEMBER_TOO_LARGE", "A ZIP member exceeds the configured object limit.", layer="archive")
         expanded += info.file_size
         if expanded > settings.bundle_max_expanded_bytes:
@@ -1122,6 +1136,18 @@ def _validated_members(archive: zipfile.ZipFile) -> tuple[list[zipfile.ZipInfo],
         effective = PurePosixPath(_effective_path(info.filename, wrapper))
         if len(effective.parts) > settings.bundle_max_path_depth:
             raise AdaptiveImportError("ZIP_PATH_DEPTH_LIMIT", "A ZIP member path is too deeply nested.", layer="archive")
+    if pending_assets:
+        from app.services.adaptive_import.reader_package import INDEX, package_header
+        # Validate paths, metadata sizes and aggregate budgets before reading
+        # any header. package_header binds the exact set of files to the
+        # manifest. The indexed reader also verifies references and hash chains.
+        declared: set[str] = set()
+        if isinstance(archive, zipfile.ZipFile) and {"manifest.json", "conversation.md", INDEX} <= {i.filename for i in files}:
+            declared = {asset["path"] for asset in package_header(archive)["assets"]}
+        for info in pending_assets:
+            limit = attachment_limit if info.filename in declared else object_limit
+            if limit is not None and info.file_size > limit:
+                raise AdaptiveImportError("ZIP_MEMBER_TOO_LARGE", "A ZIP member exceeds its configured size limit.", layer="archive")
     return files, wrapper
 
 
