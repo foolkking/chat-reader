@@ -1,5 +1,15 @@
 # Markdown 文档台账
 
+2026-12-16 导入/导出容量候选本地复核：同步 `PROJECT_STATE.md`、`docs/index.md`、`docs/testing.md` 与 Adaptive Import 合同。记录 4 GiB+17-byte ZIP64 附件、15,000 轮/附件、30,000 条消息的本地导入，4.3 GB Context 导出/磁盘目录恢复及当前 API 收集/本地门禁边界；明确宽规模用例不属于普通 CI、全量 API 本地运行未完成，避免把本机证据写成精确 CI 或生产验收。
+
+2026-12-15 账户存储候选。`PROJECT_STATE.md` 和 `docs/index.md` 指向 `system/ADMINISTRATIVE_QUOTAS.md` 的计量和切换规则、`deployment.md` 的 0072 迁移步骤。`system/ADAPTIVE_IMPORT_CONTRACT.md`、`system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md`、`system/BROWSER_EXTENSION.md` 同步预览、ZIP64、断点和重试边界。
+
+2026-12-15：依据普通 Adaptive Import 代码与测试，修正导入资源候选的覆盖范围，区分单 JSON、同类多文件/Markdown、Context ZIP、`.cr`、配对 JSON+Markdown及同步兼容分支；记录 v2 磁盘 draft 被替换时清理清单、索引、spool 与长正文 sidecar 的生命周期。同步来源替换的关闭 bounded-ZIP 同步分支改为 64 KiB 流式落盘，保留同步分析/提交语义；补齐配对解析及旧 Exporter JSON+Markdown 预览的磁盘路径。记录普通 Web 分片/重试、导入规模验证、上传与归档错误区分和四项可选额度的 0 语义；同步管理员额度合同及 Nginx 示例路径。补充浏览器 Dexie/Cache Storage 与服务端可再生成 `.crpkg` 下载制品（发布 180 秒后过期，后台回收，保护活动下载和本机副本）的区别。同步 `PROJECT_STATE.md`、`docs/index.md`、Adaptive Import/ZIP 与保留、制品生命周期合同。未改配额默认值、生产数据、CI、发布或部署。
+
+2026-12-14 本地候选：同步 `PROJECT_STATE.md`、`docs/index.md`、Adaptive Import/ZIP 合同和在线更新合同。追加改为原生分页，不导出/暂存完整对话或复制附件正文；更新收敛为带签名转换证明的应用级更新/回滚，数据不回退，宿主备份路径可选。仍待本地专项验证；未提交、未运行 CI、未发布或部署。
+
+2026-12-14 本地未发布导入候选：同步 `PROJECT_STATE.md`、`docs/index.md` 与 Adaptive Import/ZIP 合同，记录 Context CanJSON v2 的 SQLite 索引、附件正文不驻留、`.cr` 磁盘预览及普通 JSON 的未改边界。未改 quota 默认值、协议、数据库、CI、发布或部署。
+
 2026-12-14 本地候选：同步[插件发行与缓存](system/EXTENSION_DISTRIBUTION.md)、[客户端入口](system/BROWSER_EXTENSION.md)、[部署说明](deployment.md)和当前状态。插件代码与发布工作流入库，增加 30 项 API、2 项浏览器回归，旧跳过策略不变。
 
 2026-12-13 同步[管理员额度合同](system/ADMINISTRATIVE_QUOTAS.md#plugin-assets)、[插件导入](system/BROWSER_EXTENSION.md#插件附件导入)和项目状态。明确整包、附件和解析对象的检查范围及完整性失败处理。新增 20 项 API 回归，原有分片和跳过规则未变。

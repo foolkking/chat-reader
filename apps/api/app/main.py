@@ -1,4 +1,6 @@
 from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
+from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.api.processing_policy import ContentRequestBudget, request_processing_policy
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -107,3 +109,10 @@ app.include_router(admin_system_router)
 app.include_router(admin_updates_router)
 app.include_router(admin_noise_rules_router)
 app.include_router(support_requests_router)
+
+
+@app.exception_handler(StorageExceeded)
+@app.exception_handler(StoragePolicyChanged)
+async def storage_conflict(request, exc):
+    return JSONResponse({"detail": {"code": exc.code, **getattr(exc, "details", {})}}, status_code=409,
+                        headers={"Cache-Control": "no-store"})

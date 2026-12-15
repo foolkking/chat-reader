@@ -110,7 +110,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
         }
         from app.services.adaptive_import.context_archive import candidate, declares_context, inspect_context
         if candidate(effective, getattr(artifact, "filename", artifact.safe_filename)) or declares_context(archive, effective):
-            return inspect_context(archive, effective, artifact, wrapper)
+            return inspect_context(archive, effective, artifact, wrapper, archive_path=archive_path)
         lowered = {path.casefold(): path for path in effective}
         primary_path = lowered.get("conversation.md")
         manifest_path = lowered.get("manifest.json")
@@ -249,6 +249,14 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
 
 
 def archive_catalog(record: ImportRecord, artifact_id: uuid.UUID) -> dict[str, Any]:
+    """Mutable JSON snapshot for classification edits and rollback of legacy catalogs."""
+    catalog = archive_catalog_view(record, artifact_id)
+    catalog["members"] = list(catalog["members"])
+    catalog["unresolved_references"] = list(catalog.get("unresolved_references", []))
+    return catalog
+
+
+def archive_catalog_view(record: ImportRecord, artifact_id: uuid.UUID) -> dict[str, Any]:
     artifact = next(
         (item for item in record.artifacts if item.id == artifact_id and item.source_type == ARCHIVE_SOURCE_TYPE),
         None,
@@ -416,7 +424,7 @@ def archive_enrichment_for_artifact(
     member_id = summary.get("archive_member_id")
     if not archive_id or not member_id:
         return []
-    catalog = archive_catalog(record, uuid.UUID(str(archive_id)))
+    catalog = archive_catalog_view(record, uuid.UUID(str(archive_id)))
     owned = [
         member for member in catalog.get("members") or []
         if isinstance(member, dict)
@@ -438,6 +446,7 @@ def archive_enrichment_for_artifact(
         attachments.append({
             "record_type": "attachment",
             "id": source_id,
+            "byte_size": member.get("byte_size"),
             "original_filename": Path(str(member["path"])).name,
             "display_name": Path(str(member["path"])).name,
             "declared_mime_type": None,
@@ -450,7 +459,37 @@ def archive_enrichment_for_artifact(
     return attachments
 
 
-def archive_missing_member(record: ImportRecord, attachment: dict[str, Any], verified: set[str] | None = None) -> bool:
+class ArchiveMemberCursor:
+    """Pin only the active ZIP directory and member index for one canonical write."""
+    def __init__(self, record):
+        self.record = record
+        self.identity = self.catalog = self.archive = None
+        self.members = {}
+
+    def select(self, identity):
+        if identity != self.identity:
+            self.close()
+            self.catalog = archive_catalog_view(self.record, identity)
+            rows = self.catalog["members"]
+            self.members = rows.lookup() if hasattr(rows, "lookup") else {item["member_id"]: item for item in rows}
+            self.identity = identity
+        return self.catalog
+
+    def reader(self, artifact):
+        self.select(artifact.id)
+        if self.archive is None:
+            self.archive = open_archive(self.record, artifact)
+        return self.archive
+
+    def close(self):
+        if self.archive is not None:
+            self.archive.close()
+            self.archive = None
+        self.identity = self.catalog = None
+        self.members.clear()
+
+
+def archive_missing_member(record: ImportRecord, attachment: dict[str, Any], verified: set[str] | None = None, *, cursor=None) -> bool:
     """Verify every ZIP attachment's source before authorizing its availability.
 
     Never use an imported metadata flag as evidence, or catch a failed read as
@@ -463,11 +502,11 @@ def archive_missing_member(record: ImportRecord, attachment: dict[str, Any], ver
         member_id = str(metadata["archive_member_id"])
     except (KeyError, TypeError, ValueError) as exc:
         raise AdaptiveImportError("ARCHIVE_MEMBER_NOT_FOUND", "Invalid ZIP resource identity.", layer="archive") from exc
-    catalog = archive_catalog(record, archive_id)
+    catalog = cursor.select(archive_id) if cursor else archive_catalog_view(record, archive_id)
     revision = metadata.get("archive_classification_version")
     if revision is not None and revision != catalog["classification_version"]:
         raise AdaptiveImportError("ARCHIVE_CLASSIFICATION_STALE", "The ZIP classification changed.", layer="archive")
-    member = next((item for item in catalog["members"] if item["member_id"] == member_id), None)
+    member = cursor.members.get(member_id) if cursor else next((item for item in catalog["members"] if item["member_id"] == member_id), None)
     if member is None or member.get("use") != "attachment":
         raise AdaptiveImportError("ARCHIVE_MEMBER_NOT_FOUND", "The ZIP resource is unavailable.", layer="archive")
     artifact = next(item for item in record.artifacts if item.id == archive_id and item.source_type == ARCHIVE_SOURCE_TYPE)
@@ -479,7 +518,7 @@ def verify_archive_sources(record: ImportRecord, verified: set[str]) -> None:
     """Validate retained ZIPs before the first canonical write, including fileless ones."""
     for artifact in record.artifacts:
         if artifact.source_type == ARCHIVE_SOURCE_TYPE and not (artifact.parsed_summary or {}).get("context_part_of"):
-            _verify_archive_source(record, artifact, archive_catalog(record, artifact.id), verified)
+            _verify_archive_source(record, artifact, archive_catalog_view(record, artifact.id), verified)
 
 
 def _verify_archive_source(
@@ -514,7 +553,7 @@ def _verify_archive_source(
             verified.add(key)
 
 
-def archive_member_stream(record: ImportRecord, attachment: dict[str, Any]):
+def archive_member_stream(record: ImportRecord, attachment: dict[str, Any], *, cursor=None):
     metadata = attachment.get("metadata") if isinstance(attachment.get("metadata"), dict) else {}
     try:
         archive_id = uuid.UUID(str(metadata["archive_artifact_id"]))
@@ -531,8 +570,8 @@ def archive_member_stream(record: ImportRecord, attachment: dict[str, Any]):
     )
     if archive_artifact is None:
         raise AdaptiveImportError("ARCHIVE_NOT_FOUND", "The ZIP source is unavailable.", layer="archive")
-    catalog = archive_catalog(record, archive_id)
-    member = next(
+    catalog = cursor.select(archive_id) if cursor else archive_catalog_view(record, archive_id)
+    member = cursor.members.get(member_id) if cursor else next(
         (item for item in catalog.get("members") or [] if isinstance(item, dict) and item.get("member_id") == member_id),
         None,
     )
@@ -542,13 +581,14 @@ def archive_member_stream(record: ImportRecord, attachment: dict[str, Any]):
     if not isinstance(zip_path, str) or not zip_path:
         raise AdaptiveImportError("ARCHIVE_MEMBER_NOT_FOUND", "The ZIP attachment is unavailable.", layer="archive")
     try:
-        archive = open_archive(record, archive_artifact)
+        archive = cursor.reader(archive_artifact) if cursor else open_archive(record, archive_artifact)
     except (OSError, zipfile.BadZipFile) as exc:
         raise AdaptiveImportError("ZIP_INVALID", "The ZIP file is damaged or unavailable.", layer="archive") from exc
     try:
         source = archive.open(zip_path, "r")
     except (KeyError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
-        archive.close()
+        if cursor is None:
+            archive.close()
         raise AdaptiveImportError("ARCHIVE_MEMBER_NOT_FOUND", "The ZIP attachment is unavailable.", layer="archive") from exc
     from app.services.adaptive_import.memory_budget import BudgetedArchiveStream, current_budget
     if current_budget() is not None:
@@ -621,6 +661,7 @@ def _replace_materialized_documents(
                 for item in catalog.get("members") or []
                 if isinstance(item, dict)
             }
+            references = ArchiveReferenceIndex(members, catalog.get("unresolved_references"))
             importable = [item for item in members.values() if item.get("use") == "conversation"]
             materialization_token = str(
                 catalog.get("materialization_token")
@@ -644,7 +685,7 @@ def _replace_materialized_documents(
                 elif streaming_budget():
                     from app.services.adaptive_import.stream_markdown import resource_chunks
                     with _disk_member(record, archive, archive.getinfo(str(member["zip_path"]))) as text_path:
-                        chunks = (_rewrite_document_references(text, str(member["path"]), members, catalog.get("unresolved_references")).encode("utf-8")
+                        chunks = (_rewrite_document_references(text, str(member["path"]), references).encode("utf-8")
                                   for text in resource_chunks(text_path))
                         stored, digest = save_import_file_stream(
                             record.id, filename, _ChunkReader(chunks),
@@ -653,12 +694,15 @@ def _replace_materialized_documents(
                 else:
                     raw = _read_member_bytes(archive, archive.getinfo(str(member["zip_path"])), get_settings().bundle_max_object_bytes)
                     rewritten = _rewrite_document_references(
-                        raw.decode("utf-8-sig"), str(member["path"]), members, catalog.get("unresolved_references"),
+                        raw.decode("utf-8-sig"), str(member["path"]), references,
                     ).encode("utf-8")
                     stored = save_import_file(record.id, filename, rewritten)
                     digest = hashlib.sha256(rewritten).hexdigest()
                 path = _session_root(record.id) / stored.safe_filename
                 created_paths.append(path)
+                if streaming_budget():
+                    from app.services.adaptive_import.analysis_output import created as track_created
+                    track_created(path)
                 derived = SourceArtifact(
                     id=uuid.uuid4(),
                     import_id=record.id,
@@ -696,22 +740,30 @@ def _replace_materialized_documents(
         raise
 
 
+class ArchiveReferenceIndex:
+    """Build once per classification snapshot, not once per message or IO chunk."""
+    def __init__(self, members, unresolved_references=None):
+        self.members = members
+        self.by_path = {str(item["path"]): item for item in members.values()}
+        self.paths = set(self.by_path)
+        self.bindings = {item["reference_id"]: item.get("target_member_id") for item in unresolved_references or []}
+
+
 def _rewrite_document_references(
     text: str,
     document_path: str,
-    members: dict[str, dict[str, Any]],
+    members: dict[str, dict[str, Any]] | ArchiveReferenceIndex,
     unresolved_references: list[dict[str, Any]] | None = None,
 ) -> str:
-    by_path = {str(item["path"]): item for item in members.values()}
-    member_paths = set(by_path)
+    index = members if isinstance(members, ArchiveReferenceIndex) else ArchiveReferenceIndex(members, unresolved_references)
+    by_path = index.by_path
     output: list[str] = []
     cursor = 0
     document = by_path.get(document_path)
     document_id = str(document["member_id"]) if document else None
-    bindings = {item["reference_id"]: item.get("target_member_id") for item in unresolved_references or []}
     for match in archive_reference_matches(text):
         try:
-            resolved = _resolve_reference(document_path, match.group("target"), member_paths)
+            resolved = _resolve_reference(document_path, match.group("target"), index.paths)
         except AdaptiveImportError as exc:
             if exc.code != "ZIP_PATH_UNSAFE":
                 raise
@@ -719,7 +771,7 @@ def _rewrite_document_references(
             # The source remains untouched. Only derived display Markdown is
             # made inert, using the Reader/Share/Offline exclusion contract.
             identity = _unresolved_identity(document_id, document_path, match.group("target"))
-            bound = members.get(bindings.get(identity, ""))
+            bound = index.members.get(index.bindings.get(identity, ""))
             if bound is None:
                 output.append(text[cursor:match.start("target")])
                 output.append(f"cr-archive-member://{identity}")
@@ -843,7 +895,7 @@ def _inspect_document_references(
                 reference["lines"].append(line_offset + line)
 
         references, missing = _document_references(
-            text, document["path"], set(by_path), on_blocked=blocked,
+            text, document["path"], by_path.keys(), on_blocked=blocked,
         )
         for path in missing:
             _catalog_missing_member(catalog, by_path, path)
@@ -1120,6 +1172,8 @@ def _validated_members(
                 "ZIP_MEMBER_UNSUPPORTED", "The ZIP contains an encrypted or linked member.", layer="archive",
                 details={**details, "reason": "encrypted" if info.flag_bits & 1 else "special_file"},
             )
+        if not processing_quota("bundle_object_mb") and info.file_size > settings.bundle_max_expanded_bytes:
+            raise AdaptiveImportError("ZIP_EXPANDED_LIMIT", "The ZIP exceeds the expanded size limit.", layer="archive")
         if extension and info.file_size > common_limit and not info.is_dir() and info.filename.startswith("assets/"):
             pending_assets.append(info)
         elif info.file_size > object_limit:
@@ -1189,7 +1243,7 @@ def _read_manifest(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> dict[str,
     if streaming_budget():
         from app.services.adaptive_import.manifest_stream import read_manifest
         if info.file_size > processing_quota("archive_catalog_mb") * 1024**2:
-            raise AdaptiveImportError("ZIP_MEMBER_TOO_LARGE", "The manifest exceeds its size limit.", layer="archive")
+            raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The manifest exceeds its size limit.", layer="archive")
         try:
             with archive.open(info) as source:
                 return read_manifest(source, get_settings().bundle_max_entries)
@@ -1368,6 +1422,14 @@ def _require_importable_catalog(catalog: dict[str, Any]) -> None:
             layer="archive",
         )
 
+    # Check only included, present attachments. Excluded files, documents and
+    # missing references must not consume a per-attachment quota. Recheck on
+    # commit because the owner policy can change after preview.
+    limit = processing_quota("attachment_size_mb") * 1024**2
+    if limit and any(item.get("use") == "attachment" and item.get("availability") != "missing"
+                     and int(item.get("byte_size") or 0) > limit for item in catalog.get("members") or []):
+        raise AdaptiveImportError("IMPORT_ATTACHMENT_TOO_LARGE", "An attachment exceeds its configured limit.", layer="archive")
+
 
 def _write_catalog(import_id: uuid.UUID, artifact_id: uuid.UUID, catalog: dict[str, Any]) -> None:
     path = _catalog_path(import_id, artifact_id)
@@ -1376,15 +1438,19 @@ def _write_catalog(import_id: uuid.UUID, artifact_id: uuid.UUID, catalog: dict[s
         path = path.with_name(f"archive-{artifact_id}-{uuid.uuid4().hex}.json")
         catalog["catalog_file"] = path.name
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    encoded = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if streaming_budget() and len(encoded) > processing_quota("archive_catalog_mb") * 1024**2:
-        raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP metadata exceeds its bounded limit.", layer="archive")
     try:
-        with temporary.open("xb") as handle:
-            handle.write(encoded)
-            handle.flush()
-            os.fsync(handle.fileno())
+        if streaming_budget():
+            from app.services.adaptive_import.catalog_index import write_index
+            write_index(temporary, catalog)
+        else:
+            with temporary.open("x", encoding="utf-8") as handle:
+                json.dump(catalog, handle, ensure_ascii=False, separators=(",", ":"))
+                handle.flush()
+                os.fsync(handle.fileno())
         temporary.replace(path)
+        if streaming_budget():
+            from app.services.adaptive_import.analysis_output import created
+            created(path)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -1399,10 +1465,17 @@ def _read_catalog(import_id: uuid.UUID, artifact_id: uuid.UUID, filename=None) -
             raise AdaptiveImportError("ARCHIVE_CATALOG_INVALID", "The ZIP preview is invalid.", layer="archive")
         path = selected
     try:
-        if path.stat().st_size > processing_quota("archive_catalog_mb") * 1024**2:
-            raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP metadata exceeds its bounded limit.", layer="archive")
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        import sqlite3
+        with path.open("rb") as handle:
+            if handle.read(16) == b"SQLite format 3\0":
+                from app.services.adaptive_import.catalog_index import read_index
+                payload = read_index(path, artifact_id)
+            else:
+                if path.stat().st_size > processing_quota("archive_catalog_mb") * 1024**2:
+                    raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP metadata exceeds its bounded limit.", layer="archive")
+                handle.seek(0)
+                payload = json.load(handle)
+    except (OSError, UnicodeError, ValueError, RecursionError, sqlite3.Error) as exc:
         raise AdaptiveImportError("ARCHIVE_CATALOG_UNAVAILABLE", "The ZIP preview is unavailable. Reanalyze the source.", layer="archive") from exc
     if not isinstance(payload, dict) or payload.get("version") != CATALOG_VERSION:
         raise AdaptiveImportError("ARCHIVE_CATALOG_INVALID", "The ZIP preview is invalid. Reanalyze the source.", layer="archive")

@@ -7,7 +7,9 @@ import { ACCOUNT_CAPABILITIES_CHANGED_EVENT } from "../lib/auth-client";
 import { authenticationGeneration } from "../lib/offline-access";
 import { usePreferences } from "./preferences-provider";
 
-import { quotaFields, quotaGroups } from "../lib/quota-fields";
+import { StorageLimit } from "./account-storage";
+import { useInteractionDialog } from "./interaction-dialog-provider";
+import { visibleQuotaGroups, optionalArchiveQuotas, quotaFields, quotaGroups, type QuotaName } from "../lib/quota-fields";
 import { AccountQuotaSettings } from "./admin-account-quotas";
 
 const fields = [
@@ -19,6 +21,8 @@ const fields = [
   ["allow_user_import", "允许用户导入", "Allow user import"],
 ] as const;
 const labels = [...fields, ...quotaFields.map(([_,k,cn,en])=>[k,cn,en] as const),
+  ["storage_quota_enabled", "按账户容量管理", "Account storage policy"],
+  ["maximum_storage_bytes", "每用户存储上限（B）", "Storage per account (B)"],
   ["maximum_import_size_mb", "单文件导入上限（MiB）", "Import limit per file (MiB)"],
   ["maximum_merge_message_count", "合并消息上限", "Merge message limit"],
   ["export_retention_minutes", "保留时间（分钟）", "Keep for (minutes)"],
@@ -33,6 +37,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
   const client = useQueryClient();
+  const { confirm } = useInteractionDialog();
   const [policy, setPolicy] = useState<FeaturePolicy | null>(null);
   const [saved, setSaved] = useState<FeaturePolicy | null>(null);
   const [busy, setBusy] = useState<"read" | "save" | null>(null);
@@ -88,7 +93,17 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     } finally { if (active() && request.current === controller) { setBusy(null); request.current = null; } }
   };
   const save = async () => {
-    if (!policy || !saved || !dirty || recovery || request.current) return;
+    if (!policy || !saved || !dirty || recovery || request.current || accountDirty) return;
+    const overrides = saved.transfer_override_accounts ?? 0;
+    const impact = overrides > 0 ? (zh ? `其中 ${overrides} 个账户有单独设置。` : ` ${overrides} accounts have individual transfer limits.`) : "";
+    if (policy.storage_quota_enabled !== saved.storage_quota_enabled && !(await confirm({
+      title: policy.storage_quota_enabled ? (zh ? "改用账户存储上限？" : "Switch to account storage?") : (zh ? "恢复原来的分项限制？" : "Restore individual limits?"),
+      description: policy.storage_quota_enabled
+        ? (zh ? "所有账户将按保存内容计量。原有导入、附件和导出分项限制及账户特例会停用并保留。已超额的账户仍可阅读、导出和清理。" : "Count saved content for every account. Old transfer limits and their overrides are retained but inactive. Reading, export and cleanup stay available.") + impact
+        : (zh ? "账户存储上限将停用，原有的分项设置及账户特例会重新生效。不会删除内容。" : "The previous limits and overrides will take effect again. No data will be removed.") + impact,
+      confirmLabel: zh ? "确认切换" : "Switch policy",
+    }))) return;
+    if (!active() || request.current) return;
     const controller = new AbortController(); request.current = controller;
     setBusy("save"); setError(null); setNotice(""); setComparison([]);
     try {
@@ -113,27 +128,83 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     access: zh ? "当前账户无法管理功能策略。" : "This account cannot manage feature policy.",
   };
   const display = (value: boolean | number | undefined) => typeof value === "boolean" ? (value ? (zh ? "允许" : "On") : (zh ? "关闭" : "Off")) : String(value);
-  const valid = policy && Number.isInteger(policy.maximum_import_size_mb) && policy.maximum_import_size_mb >= 0 && policy.maximum_import_size_mb <= 2147483647 && Number.isInteger(policy.maximum_merge_message_count) && (policy.maximum_merge_message_count === 0 || policy.maximum_merge_message_count >= 2) && policy.maximum_merge_message_count <= 2147483647 && quotaFields.every(([,k,,,lo,hi]) => policy[k] == null || (Number.isInteger(policy[k]) && policy[k]! >= lo && policy[k]! <= hi)) && Number.isInteger(policy.export_retention_minutes) && policy.export_retention_minutes >= 1 && policy.export_retention_minutes <= 60;
+  const valid = policy && (!policy.storage_quota_enabled || (Number.isSafeInteger(policy.maximum_storage_bytes) && policy.maximum_storage_bytes! >= 0)) && Number.isInteger(policy.maximum_import_size_mb) && policy.maximum_import_size_mb >= 0 && policy.maximum_import_size_mb <= 2147483647 && Number.isInteger(policy.maximum_merge_message_count) && (policy.maximum_merge_message_count === 0 || policy.maximum_merge_message_count >= 2) && policy.maximum_merge_message_count <= 2147483647 && quotaFields.every(([,k,,,lo,hi]) => policy[k] == null || (Number.isInteger(policy[k]) && policy[k]! >= lo && policy[k]! <= hi)) && Number.isInteger(policy.export_retention_minutes) && policy.export_retention_minutes >= 1 && policy.export_retention_minutes <= 60;
+  const quotaInput = (name: QuotaName) => {
+    const [, key, cn, en, lo, hi] = quotaFields.find(([id]) => name === id)!;
+    if (policy?.[key] == null) return null;
+    const hint = lo > 0 ? (zh ? `最小 ${lo}` : `Min ${lo}`) : lo < 0
+      ? (zh ? "−1 跟随单文件；0 为不限" : "−1 inherits per-file; 0 = unlimited")
+      : (zh ? "0 为不限" : "0 = unlimited");
+    return <label key={key} className="flex min-w-0 flex-col justify-between text-sm text-secondary">
+      <span>{zh ? cn : en} <span className="text-xs">{hint}</span></span>
+      <input type="number" min={lo} max={hi} step={1} value={policy[key]} onChange={e => {
+        setNotice(""); setPolicy({ ...policy, [key]: Number(e.target.value) });
+      }} className="input-base mt-2 min-h-11 w-full px-3 text-base" />
+    </label>;
+  };
+  const archiveFields = optionalArchiveQuotas.map(name => `maximum_${name}` as const).filter(k => policy?.[k] != null);
+  const archiveSummary = archiveFields.flatMap(k => {
+    const value = policy?.[k];
+    if (!value) return [];
+    switch (k) {
+      case "maximum_bundle_object_mb": return [zh ? `单项 ${value} MiB` : `${value} MiB per item`];
+      case "maximum_bundle_entries": return [zh ? `${value} 个条目` : `${value} entries`];
+      case "maximum_bundle_objects": return [zh ? `${value} 个归档对象` : `${value} archive objects`];
+      case "maximum_canonical_messages": return [zh ? `${value} 条标准消息` : `${value} Canonical messages`];
+    }
+  });
+  function setArchiveQuotas(restore: boolean) {
+    if (!policy || !saved) return;
+    const next = { ...policy };
+    for (const key of archiveFields) next[key] = restore ? saved[key] : 0;
+    setNotice(""); setPolicy(next);
+  }
   return <section className="space-y-4" aria-label={zh ? "功能与默认值" : "Features & defaults"}>
 
     {!policy && busy ? <p role="status">{zh ? "正在读取…" : "Loading…"}</p> : null}
     {policy ? <fieldset disabled={Boolean(busy || recovery)} className="space-y-4">
       {fields.map(([key, cn, en]) => <label key={key} className="flex min-h-11 items-center justify-between gap-3 border-b border-ui py-2 text-sm text-primary"><span>{zh ? cn : en}</span><input type="checkbox" checked={policy[key]} onChange={(event) => { setNotice(""); setPolicy({ ...policy, [key]: event.target.checked }); }} /></label>)}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm text-secondary">{zh ? "普通导入单文件（MiB，0 为不限）" : "Ordinary import per file (MiB; 0 for no product quota)"}<input type="number" min={0} max={2147483647} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
-        <label className="text-sm text-secondary">{zh ? "合并消息上限（0 为不限）" : "Merge message limit (0 for no limit)"}<input type="number" min={0} max={2147483647} value={policy.maximum_merge_message_count} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_merge_message_count: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
-
-      </div>
-      {quotaGroups.map(group => <details key={group.id} open={group.open} className="border-t border-ui">
-        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">{zh ? group.zh : group.en}</summary>
-        <div className="grid gap-4 pb-4 sm:grid-cols-2">
-          {group.keys.map(name => quotaFields.find(([key]) => key === name)!).map(([,k,cn,en,lo,hi]) => policy[k] === undefined ? null : <label key={k} className="min-w-0 text-sm text-secondary">{zh ? cn : en}
-            <span className="ml-1 text-xs">{lo > 0 ? (zh ? `最小 ${lo}` : `Min ${lo}`) : lo < 0 ? (zh ? "−1 跟随单文件；0 为不限" : "−1 inherits per-file; 0 = unlimited") : (zh ? "0 为不限" : "0 = unlimited")}</span>
-            <input type="number" min={lo} max={hi} step={1} value={policy[k]} onChange={e => {setNotice("");setPolicy({...policy,[k]:Number(e.target.value)})}} className="input-base mt-2 min-h-11 w-full px-3 text-base" />
-          </label>)}
+      {policy.storage_quota_enabled !== undefined && <div className="space-y-3 border-b border-ui pb-4">
+        <label className="flex min-h-11 flex-wrap items-center justify-between gap-2 text-sm font-medium">
+          {zh ? "容量管理" : "Storage policy"}
+          <select className="input-base min-h-11 max-w-full px-3" disabled={accountDirty} value={policy.storage_quota_enabled ? "storage" : "legacy"}
+            onChange={e => { setNotice(""); setPolicy({ ...policy, storage_quota_enabled: e.target.value === "storage", maximum_storage_bytes: saved?.maximum_storage_bytes ?? 0 }); }}>
+            <option value="legacy">{zh ? "沿用分项限制" : "Individual limits"}</option>
+            <option value="storage">{zh ? "按账户存储" : "Account storage"}</option>
+          </select>
+        </label>
+        {policy.storage_quota_enabled && <>
+          <StorageLimit value={policy.maximum_storage_bytes ?? 0} onChange={value => { setNotice(""); setPolicy({ ...policy, maximum_storage_bytes: value ?? 0 }); }} zh={zh} />
+          <p className="text-xs leading-5 text-secondary">{zh ? "按正文、可恢复历史和去重附件等实际保存内容计量。上传、追加和导出不再另设文件大小或数量限制。调低上限不会删除已有内容。" : "Counts saved text, history and unique files. No separate file or count quotas for import, append or export. Lowering the limit never deletes data."}</p>
+        </>}
+      </div>}
+      {!policy.storage_quota_enabled && <div className="space-y-3">
+        <h3 className="text-sm font-medium text-primary">{zh ? "导入与附件" : "Import and attachments"}</h3>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="text-sm text-secondary">{zh ? "普通导入单文件（MiB，0 为不限）" : "Ordinary import per file (MiB; 0 for no product quota)"}<input type="number" min={0} max={2147483647} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+          {quotaGroups.find(g => g.id === "upload")!.keys.map(quotaInput)}
         </div>
+      </div>}
+      {visibleQuotaGroups(Boolean(policy.storage_quota_enabled)).filter(g => g.id !== "upload").map(group => <details key={group.id} open={group.open} className="border-t border-ui">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">
+          {zh ? group.zh : group.en}
+          {group.id === "parsing" && archiveFields.length > 0 ? <span className="ml-2 text-xs font-normal text-secondary">
+            {archiveSummary.length ? archiveSummary.join(" · ") : (zh ? "单项和数量不限" : "No item size or count quotas")}
+          </span> : null}
+        </summary>
+        {group.id === "parsing" && archiveFields.length === optionalArchiveQuotas.length ? <div className="mb-4 space-y-2">
+          <p className="text-xs leading-5 text-secondary">{zh ? "普通 ZIP 内的文件单独计限。可取消单项大小、条目数、归档对象数和标准格式消息数限制。展开总量和格式安全检查仍然有效。" : "Files inside ordinary ZIPs have a separate quota. Remove the per-item, entry, archive object and Canonical message limits without disabling expansion or format checks."}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-secondary min-h-11 px-3 text-sm" disabled={!archiveSummary.length} onClick={() => setArchiveQuotas(false)}>{zh ? "取消这四项限制" : "Remove these four limits"}</button>
+            {archiveFields.some(k => policy[k] !== saved?.[k]) ? <button type="button" className="min-h-11 text-sm text-primary underline" onClick={() => setArchiveQuotas(true)}>{zh ? "恢复已保存的四项" : "Restore four saved values"}</button> : null}
+          </div>
+        </div> : null}
+        <div className="grid gap-4 pb-4 sm:grid-cols-2">{group.keys.map(quotaInput)}</div>
       </details>)}
-      {policy.deployment_bounds?<details className="text-xs text-secondary"><summary className="min-h-11 cursor-pointer content-center">{zh?"额度取值与服务器边界":"Quota values and server boundaries"}</summary>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-sm text-secondary">{zh ? "合并消息上限（0 为不限）" : "Merge message limit (0 for no limit)"}<input type="number" min={0} max={2147483647} value={policy.maximum_merge_message_count} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_merge_message_count: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+      </div>
+      {!policy.storage_quota_enabled && policy.deployment_bounds?<details className="text-xs text-secondary"><summary className="min-h-11 cursor-pointer content-center">{zh?"额度取值与服务器边界":"Quota values and server boundaries"}</summary>
         <p>{zh?"标有“0 为不限”的额度可取消；解析预算及授权时效需为正数。单文件与批次总量独立生效。账户留空继承系统值，可单独提高、降低或设为不限。追加和插件上传的 −1 跟随普通单文件额度。授权天数用于新配对，已有设备在账户中调整。实际空间、内存及格式安全校验仍会执行。":"Quotas marked “0 = unlimited” can be removed; parser budgets and grant lifetime require a positive value. Per-file and batch limits are independent. Blank account overrides inherit; accounts can have higher, lower or unlimited quotas. −1 follows the ordinary per-file quota. Grant days apply to new pairings. Actual storage, memory and format safety checks remain active."}</p>
         <p>{zh?"磁盘余量、内存、归档解压安全和单份 multipart 请求的解析预算不能由账户配额关闭。":"Quotas do not disable disk, memory, archive safety or multipart parser safeguards."}</p></details>:null}
       <div className="space-y-3 border-t border-ui pt-4">
@@ -163,10 +234,11 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       </section> : null}
       {notice ? <p role="status" className="text-sm text-primary">{notice === "saved" ? (zh ? "功能策略已保存。" : "Feature policy saved.") : notice === "matches" ? (zh ? "当前策略与本次提交一致。" : "Current policy matches your submitted changes.") : (zh ? "已使用读取到的服务器策略。" : "Using the server policy you just read.")}</p> : null}
       {policy ? <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!dirty || !valid || Boolean(busy || recovery)} onClick={() => void save()} className="btn-primary min-h-11 px-4 text-sm">{busy === "save" ? (zh ? "保存中…" : "Saving…") : (zh ? "保存功能策略" : "Save feature policy")}</button>
+        <button type="button" disabled={!dirty || !valid || accountDirty || Boolean(busy || recovery)} onClick={() => void save()} className="btn-primary min-h-11 px-4 text-sm">{busy === "save" ? (zh ? "保存中…" : "Saving…") : (zh ? "保存功能策略" : "Save feature policy")}</button>
         {comparison.length && saved ? <button type="button" disabled={Boolean(busy)} className="btn-secondary min-h-11 px-4 text-sm" onClick={() => { setPolicy(saved); setComparison([]); setNotice("server"); setError(null); }}>{zh ? "使用服务器策略" : "Use server policy"}</button> : null}
       </div> : null}
     </div>
-    {policy?.deployment_bounds?<AccountQuotaSettings zh={zh} onDirtyChange={setAccountDirty}/>:null}
+    {accountDirty && dirty && <p className="text-sm text-secondary">{zh ? "请先完成下方的账户调整。" : "Finish the account change below first."}</p>}
+    {policy?.deployment_bounds && policy.storage_quota_enabled === saved?.storage_quota_enabled ?<AccountQuotaSettings key={saved?.revision} zh={zh} onDirtyChange={setAccountDirty}/>:null}
   </section>;
 }

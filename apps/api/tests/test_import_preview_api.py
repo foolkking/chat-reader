@@ -105,7 +105,10 @@ def test_preview_saves_raw_file(client: TestClient, tmp_path: Path) -> None:
     assert response.status_code == 200
     payload = response.json()
     stored_files = list((tmp_path / "storage" / "imports").glob(f"{payload['import_id']}/*"))
-    assert {path.name for path in stored_files} == {"unsafe.json", "canonical-draft.jsonl"}
+    stored_names = {path.name for path in stored_files}
+    assert "unsafe.json" in stored_names
+    assert any(name.startswith("canonical-draft-v2-") for name in stored_names)
+    assert any(name.startswith("exporter-json-messages-") and name.endswith(".jsonl") for name in stored_names)
     assert all(path.parent.name == payload["import_id"] for path in stored_files)
 
 

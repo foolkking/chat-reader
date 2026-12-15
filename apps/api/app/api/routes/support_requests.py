@@ -139,3 +139,11 @@ def update_limits(user_id: uuid.UUID, payload: LimitOverrideUpdate, request: Req
         record_admin_audit(db, actor_user_id=actor.id, target_user_id=user_id,
             action="USER_LIMITS_CHANGED", metadata={"revision": result["revision"]}, request_id=request_id_from(request))
     return result
+
+
+@router.get("/api/me/storage")
+def my_storage(request: Request, db: Session = Depends(get_db), offset: int = Query(0, ge=0),
+               limit: int = Query(20, ge=0, le=100)):
+    from app.services.account_storage import largest, summary
+    owner = _actor(request, db, False).id
+    return {**summary(db, owner), **(largest(db, owner, offset, limit) if limit else {})}

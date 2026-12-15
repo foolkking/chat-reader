@@ -52,20 +52,20 @@ class SmallImportBudget:
 
     def checkpoint(self) -> None:
         available = uploads.available_memory_bytes()
-        resident = process_resident_memory_bytes()
-        if available is None or resident is None or available < self.reserve_bytes:
+        if self.streaming and available is not None and available < self.reserve_bytes:
+            # Release completed units retained by cyclic references before giving
+            # up the worker slot. Never substitute RSS or an adjusted threshold.
+            import gc
+            gc.collect()
+            available = uploads.available_memory_bytes()
+        resident = None if self.streaming else process_resident_memory_bytes()
+        if available is None or available < self.reserve_bytes or (not self.streaming and resident is None):
             error = uploads._memory_pressure_error()
             error.stage = self.stage
             raise error
-        if resident - self.baseline_rss > WORKSPACE_BYTES:
-            if self.streaming:
-                error = uploads.UploadLimitError(
-                    "IMPORT_WORKSPACE_EXCEEDED",
-                    "The bounded import exceeded its workspace budget. Saved sources are retained.",
-                    status_code=422,
-                )
-                error.stage = self.stage
-                raise error
+        # Only the legacy small-ZIP lane materializes whole bodies. Bounded
+        # streaming decisions depend on live headroom, not cumulative RSS.
+        if resident is not None and resident - self.baseline_rss > WORKSPACE_BYTES:
             raise limit_error()
 
 
@@ -152,10 +152,31 @@ def bounded_zip_session(record) -> bool:
                                   and materialized_size(record, item) is None for item in originals)
 
 
+def bounded_context_session(record) -> bool:
+    """Select the bounded lane only for positively identified Context ZIPs.
+
+    Context CanJSON now has a disk-backed message parser. Filename candidates
+    still require archive inspection and full manifest/checksum validation
+    before a canonical draft can be published.
+    """
+    if not get_settings().import_bounded_zip_enabled:
+        return False
+    originals = [item for item in record.artifacts if item.source_type != "adaptive_archive_document"]
+    if not originals or any(item.source_type != "adaptive_archive" for item in originals):
+        return False
+    from app.services.adaptive_import.context_archive import materialized_size
+    sizes = [materialized_size(record, item) for item in originals]
+    return all(isinstance(size, int) and size > 0 for size in sizes)
+
+
+def bounded_streaming_archive_session(record) -> bool:
+    return bounded_zip_session(record) or bounded_context_session(record)
+
+
 def bounded_markdown_session(record) -> bool:
     """Only standalone Markdown uses the existing message-level text parser.
 
-    JSON and mixed mappings still need their original materialization guard.
+    JSON and mixed mappings qualify separately through streaming_source_session.
     This selects a parser, not permission to trust filenames as valid content.
     """
     originals = list(record.artifacts)
@@ -164,6 +185,29 @@ def bounded_markdown_session(record) -> bool:
         and (getattr(item, "file_extension", None) or "").casefold() in {".md", ".markdown"}
         for item in originals
     )
+
+
+def streaming_source_session(record) -> bool:
+    """Ordinary files and paired source groups have indexed, message-wise parsers."""
+    originals = [
+        item for item in record.artifacts
+        if item.source_type != "adaptive_archive_document"
+    ]
+    streamable_source_types = {
+        "adaptive_source",
+        "chatgpt_exporter_json",
+        "chatgpt_exporter_markdown",
+        "chat_reader_canjson_v1",
+        "chat_reader_canjson_v2",
+    }
+    if not originals or not all(
+        item.source_type in streamable_source_types
+        and (getattr(item, "file_extension", None) or "").casefold()
+        in {".json", ".jsonl", ".gz", ".md", ".markdown"}
+        for item in originals
+    ):
+        return False
+    return True
 
 
 def prefer_bounded_markdown(record) -> bool:
@@ -177,23 +221,22 @@ def prefer_bounded_markdown(record) -> bool:
 
 
 @contextmanager
-def bounded_unit_admission(db, record, *, stage):
+def bounded_unit_admission(db, record, *, stage, legacy_workspace=False):
     """For callers that actually enforce bounded message records and disk IO.
 
-    Reuse the ZIP lane's live 64-MiB delta, capacity-based reserve and database
-    serialization. Never apply this context around a materializing parser.
+    Use the adaptive live reserve and database serialization. Only the old
+    single-line v1 scanner needs its established additional workspace at entry.
+    Never apply this context around a materializing parser.
     """
     if current_budget() is not None:
         checkpoint()
         yield
         return
     reserve = adaptive_reserve_bytes()
-    baseline = process_resident_memory_bytes()
-    if baseline is None:
-        raise uploads._memory_pressure_error()
+    baseline = process_resident_memory_bytes() or 0
     with uploads.bounded_analysis_admission_sync(
         [0], force_memory_check=True, db=db, wait_for_slot=False,
-        required_memory_bytes=reserve + WORKSPACE_BYTES,
+        required_memory_bytes=reserve + (WORKSPACE_BYTES if legacy_workspace else 0),
     ):
         token = _active.set(SmallImportBudget(
             baseline, stage, streaming=True, reserve_bytes=reserve,
@@ -219,8 +262,30 @@ def sequential_analysis_admission(db, record, *, archive_changes=None):
         with bounded_unit_admission(db, record, stage="analysis"):
             yield
         return
+    if streaming_source_session(record):
+        with bounded_unit_admission(db, record, stage="analysis"):
+            yield
+        return
     originals = [item for item in record.artifacts if item.source_type != "adaptive_archive_document"]
-    if bounded_zip_session(record) or (
+    bounded_archive = bounded_streaming_archive_session(record)
+    if not bounded_archive and get_settings().import_bounded_zip_enabled:
+        # The format probe deliberately treats a rejected directory as unknown.
+        # Report deterministic policy errors before a conservative whole-ZIP
+        # memory estimate can turn them into an indefinite resource wait.
+        from app.services.adaptive_import.archive_sources import _artifact_path
+        from app.services.adaptive_import.contracts import AdaptiveImportError
+        for item in originals:
+            if item.source_type != "adaptive_archive":
+                continue
+            with _artifact_path(record, item).open("rb") as source:
+                try:
+                    preflight_directory(source)
+                except AdaptiveImportError as exc:
+                    # As in bind_parts, leave damaged independent sources to
+                    # their per-file inspection and repair flow.
+                    if exc.code != "ZIP_INVALID":
+                        raise
+    if bounded_archive or (
         len(originals) == 1 and originals[0].source_type == "adaptive_archive"
     ):
         with import_analysis_admission(
@@ -270,12 +335,46 @@ def preflight_directory(source: BinaryIO) -> None:
         if offset < 0 or offset + 22 > len(tail):
             raise ValueError()
         _, disk, directory_disk, disk_count, count, length, start, comment = struct.unpack_from("<4s4H2LH", tail, offset)
-        if (disk or directory_disk or disk_count != count or count == 65535
-                or b"PK\x06\x07" in tail[max(0, offset - 20):offset]):
-            raise AdaptiveImportError("ZIP_MEMBER_UNSUPPORTED", "Split and ZIP64 archives are not supported by bounded import.", layer="archive")
-        if (offset + 22 + comment != len(tail) or start + length != size - len(tail) + offset
-                or count > get_settings().bundle_max_entries or length > processing_quota("archive_catalog_mb") * MIB):
-            raise AdaptiveImportError("ZIP_ENTRY_LIMIT", "The ZIP directory exceeds the bounded metadata limit.", layer="archive")
+        end = size - len(tail) + offset
+        if disk or directory_disk:
+            raise AdaptiveImportError("ZIP_MEMBER_UNSUPPORTED", "Split archives are unsupported.", layer="archive")
+        if end >= 20:
+            source.seek(end - 20)
+            signature, volume, position64, volumes = struct.unpack("<4sLQL", source.read(20))
+            if signature == b"PK\x06\x07":
+                if volume or volumes != 1:
+                    raise AdaptiveImportError("ZIP_MEMBER_UNSUPPORTED", "Split archives are unsupported.", layer="archive")
+                # Python's reader supports the fixed, single-volume ZIP64 end record.
+                # A writer can emit it before the 32-bit fields saturate.
+                if position64 + 56 + 20 != end:
+                    raise ValueError()
+                source.seek(position64)
+                sig, n, _, _, disk, directory_disk, here, total, extent, base = struct.unpack(
+                    "<4sQ2H2L4Q", source.read(56))
+                if (sig != b"PK\x06\x06" or n != 44 or disk or directory_disk or here != total
+                        or disk_count not in (here, 0xffff) or count not in (total, 0xffff)
+                        or length not in (extent, 0xffffffff) or start not in (base, 0xffffffff)):
+                    raise ValueError()
+                count, disk_count, length, start, end = total, here, extent, base, position64
+        if (offset + 22 + comment != len(tail) or start + length != end
+                or disk_count != count or 46 * count > length):
+            raise ValueError()
+        if count > get_settings().bundle_max_entries:
+            raise AdaptiveImportError("ZIP_ENTRY_LIMIT", "The ZIP exceeds the configured entry count.", layer="archive")
+        if length > processing_quota("archive_catalog_mb") * MIB:
+            raise AdaptiveImportError("ZIP_ENTRY_LIMIT", "The ZIP directory exceeds the metadata limit.", layer="archive")
+        # The EOCD count is untrusted. Walk variable-length records without allocating
+        # the entire declared directory, before passing it to the standard reader.
+        source.seek(start)
+        for _ in range(count):
+            header = source.read(46)
+            if len(header) != 46 or header[:4] != b"PK\x01\x02":
+                raise ValueError()
+            name, extra, note, volume = struct.unpack_from("<4H", header, 28)
+            if volume or source.seek(name + extra + note, 1) > end:
+                raise ValueError()
+        if source.tell() != end:
+            raise ValueError()
     except AdaptiveImportError:
         raise
     except (ValueError, struct.error) as exc:
@@ -412,7 +511,7 @@ def _owned_archive(record, *, replacement=None) -> tuple[Path | None, BinaryIO |
 
 def _catalog_selection_qualifies(record, archive_changes=None) -> bool:
     """Do not apply an initial one-document proof to a broader explicit review."""
-    from app.services.adaptive_import.archive_sources import CATALOG_VERSION, archive_catalog
+    from app.services.adaptive_import.archive_sources import CATALOG_VERSION, archive_catalog_view
     from app.services.adaptive_import.contracts import AdaptiveImportError
 
     originals = [item for item in record.artifacts if item.source_type != "adaptive_archive_document"]
@@ -425,7 +524,7 @@ def _catalog_selection_qualifies(record, archive_changes=None) -> bool:
     if summary["archive_catalog_version"] != CATALOG_VERSION:
         return False
     try:
-        catalog = archive_catalog(record, artifact.id)
+        catalog = archive_catalog_view(record, artifact.id)
         selection = {
             member["member_id"]: {"use": member["use"], "byte_size": member.get("byte_size")}
             for member in catalog["members"]
@@ -482,17 +581,45 @@ def import_analysis_admission(
         with bounded_unit_admission(db, record, stage=stage):
             yield
         return
+    if (replacement is None and streaming_source_session(record)
+            and (stage != "commit" or (record.draft_summary or {}).get("format_version") == 2)):
+        with bounded_unit_admission(db, record, stage=stage):
+            yield
+        return
     # A legacy v1 JSONL line contains an entire conversation. Merely enabling
     # the new parser must not grant that reader the new low-memory admission.
+    if (bounded_context_session(record) and replacement is None
+            and (stage != "commit" or (record.draft_summary or {}).get("format_version") == 2)):
+        reserve = adaptive_reserve_bytes()
+        baseline = process_resident_memory_bytes() or 0
+        with uploads.bounded_analysis_admission_sync(
+            [0], force_memory_check=True, db=db,
+            required_memory_bytes=reserve,
+            wait_for_slot=False,
+        ):
+            token = _active.set(SmallImportBudget(
+                baseline, stage, streaming=True, reserve_bytes=reserve,
+                scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
+            ))
+            try:
+                checkpoint()
+                from app.services.adaptive_import.archive_sources import _artifact_path
+                for artifact in record.artifacts:
+                    if artifact.source_type == "adaptive_archive":
+                        with _artifact_path(record, artifact).open("rb") as source:
+                            preflight_directory(source)
+                yield
+                checkpoint()
+            finally:
+                _active.reset(token)
+        return
     if (bounded_zip_session(record) and replacement is None
             and (stage != "commit" or (record.draft_summary or {}).get("format_version") == 2)):
         reserve = adaptive_reserve_bytes()
-        baseline = process_resident_memory_bytes()
-        if baseline is None:
-            raise uploads._memory_pressure_error()
+        baseline = process_resident_memory_bytes() or 0
         with uploads.bounded_analysis_admission_sync(
             sizes or [0], force_memory_check=True, db=db,
-            required_memory_bytes=reserve + WORKSPACE_BYTES,
+            required_memory_bytes=reserve,
             wait_for_slot=False,
         ):
             token = _active.set(SmallImportBudget(
@@ -600,7 +727,12 @@ def _source_memory_size(record, artifact):
     size = max(0, int(getattr(artifact, "byte_size", 0) or 0))
     if artifact.source_type == "adaptive_archive":
         from app.services.adaptive_import.context_archive import materialized_size
-        return max(size, materialized_size(record, artifact) or 0)
+        materialized = materialized_size(record, artifact)
+        # A positively identified Context package is parsed from its small
+        # materialized CanJSON member; compressed asset bodies are streamed
+        # separately and must not be charged as resident parser input. A zero
+        # or failed probe remains conservative and uses the retained ZIP size.
+        return materialized if isinstance(materialized, int) and materialized > 0 else size
     return size
 
 
@@ -609,11 +741,11 @@ def small_zip_receipt(record) -> dict | None:
     profile = _profile_for(record, stage="analysis")
     if profile is None or getattr(record, "session_state", None) != "READY":
         return None
-    from app.services.adaptive_import.archive_sources import archive_catalog
+    from app.services.adaptive_import.archive_sources import archive_catalog_view
 
     archive_id = profile["archive_artifact_id"]
     try:
-        catalog = archive_catalog(record, uuid.UUID(archive_id))
+        catalog = archive_catalog_view(record, uuid.UUID(archive_id))
     except (OSError, ValueError, KeyError, zipfile.BadZipFile):
         return None
     if catalog.get("archive_kind") not in {"conversation_export", "markdown_zip"} or any(
@@ -690,7 +822,7 @@ def small_zip_receipt(record) -> dict | None:
 
 
 def _profile_for(record, *, stage: str) -> dict | None:
-    from app.services.adaptive_import.archive_sources import _artifact_path, archive_catalog
+    from app.services.adaptive_import.archive_sources import _artifact_path, archive_catalog_view
 
     originals = [
         item for item in record.artifacts
@@ -706,7 +838,7 @@ def _profile_for(record, *, stage: str) -> dict | None:
         if not isinstance(receipt, dict) or receipt.get("kind") != "small_conversation_zip_v1":
             return None
         try:
-            catalog = archive_catalog(record, archive.id)
+            catalog = archive_catalog_view(record, archive.id)
             current_fingerprint = ",".join(sorted(
                 item.sha256 for item in record.artifacts
                 if item.source_type != "adaptive_archive_document"

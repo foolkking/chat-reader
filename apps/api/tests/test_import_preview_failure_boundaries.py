@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.routes import adaptive_imports, imports
 from app.models.import_record import ImportRecord
+from app.services.adaptive_import import memory_budget
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.exporting.cr_archive import JSONL_ENTRIES
 from app.services.uploads import UploadLimitError
@@ -66,7 +67,10 @@ def test_uncertain_preview_commit_never_removes_source_or_draft(
     assert actual == captured["bytes"], "COMMIT uncertainty must not revoke possibly durable inputs."
     assert actual[name] == content
     if kind == "json":
-        assert "canonical-draft.jsonl" in actual
+        assert any(
+            item.startswith("canonical-draft-v2-") and item.endswith(".json")
+            for item in actual
+        )
     assert response.json()["detail"]["code"] == "IMPORT_PREVIEW_UNCONFIRMED"
     with database() as db:
         assert db.query(ImportRecord).count() == int(after_commit)
@@ -123,7 +127,7 @@ def test_preview_cleanup_failure_keeps_original_rejection_and_releases_admission
     def limited(*args):
         raise UploadLimitError("FILE_TOO_LARGE", "Choose a smaller source.", status_code=413)
 
-    monkeypatch.setattr(imports, "bounded_upload_analysis_sync", retained_gate)
+    monkeypatch.setattr(memory_budget, "bounded_unit_admission", retained_gate)
     monkeypatch.setattr(imports, "_cleanup_import_directory", denied)
     if failure == "limit":
         monkeypatch.setattr(imports, "detect_source_profile", limited)

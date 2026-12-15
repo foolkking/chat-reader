@@ -187,11 +187,15 @@ def test_preview_rejects_third_file_before_reading_upload_bodies(client: TestCli
 
 def test_preview_pairing_budget_returns_structured_422(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(exporter_markdown_parser, "PAIRING_MAX_CANDIDATES", 1)
+    markdown = _markdown_file().replace(
+        b"Content 0",
+        b"Content 0\n\n## Prompt\n2026-07-01 10:59:00\n\nTimed candidate.",
+    )
     response = client.post(
         "/api/imports/preview",
         files=[
             ("files", ("export.json", _json_file(), "application/json")),
-            ("files", ("export.md", _markdown_file(), "text/markdown")),
+            ("files", ("export.md", markdown, "text/markdown")),
         ],
     )
     assert response.status_code == 422

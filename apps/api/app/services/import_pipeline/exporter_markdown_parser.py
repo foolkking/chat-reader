@@ -231,51 +231,71 @@ def has_exporter_markdown_structure(
 def _paired_message_sections(
     text: str,
     expected_messages: list[ExporterJsonMessage],
+    *, candidates=None, store=None,
 ) -> tuple[list[_MarkerSection] | None, int, int]:
     expected = [message for message in expected_messages if not message.is_empty]
     if not expected or any(message.time is None for message in expected):
         return None, 0, 0
 
     started = time.monotonic()
-    candidates = _all_heading_candidates(text)
-    if len(candidates) > PAIRING_MAX_CANDIDATES:
-        raise ExporterMarkdownPairingError("pairing_candidate_limit", "Markdown contains too many message heading candidates.")
+    if candidates is None:
+        candidates = _all_heading_candidates(text)
     candidate_indexes: list[list[int]] = []
+    by_identity = {}
+    for index, candidate in enumerate(candidates):
+        if candidate.time is not None:
+            by_identity.setdefault((candidate.role, normalize_text(candidate.time)), []).append(index)
+
+    # Match the ordered identity sequence with a monotonic cursor instead of
+    # expanding every repeated timestamp into a per-message candidate list.
+    # Choosing the earliest matching candidate is safe for an ordered
+    # subsequence; per-identity cursors keep the walk linear in source size.
+    direct_path: list[int] = []
+    previous_candidate_index = -1
+    identity_positions: dict[tuple[str, str], int] = {}
     for message in expected:
-        matches = [
-            index
-            for index, candidate in enumerate(candidates)
-            if candidate.role == message.role
-            and candidate.time is not None
-            and normalize_text(candidate.time) == normalize_text(message.time or "")
-        ]
-        if not matches:
+        identity = (message.role, normalize_text(message.time or ""))
+        matches = by_identity.get(identity, ())
+        match_position = identity_positions.get(identity, 0)
+        while match_position < len(matches) and matches[match_position] <= previous_candidate_index:
+            match_position += 1
+        if match_position >= len(matches):
             return None, 0, 0
-        candidate_indexes.append(matches)
-    if sum(len(indexes) for indexes in candidate_indexes) > PAIRING_MAX_MATCH_OPTIONS:
-        raise ExporterMarkdownPairingError("pairing_candidate_limit", "JSON/Markdown pairing has too many ambiguous candidates.")
+        previous_candidate_index = matches[match_position]
+        direct_path.append(previous_candidate_index)
+        identity_positions[identity] = match_position + 1
 
     # Exporter output normally gives every top-level message a unique
-    # (role, timestamp) heading.  In that common case the structural identity
-    # is already unambiguous, so running the quadratic candidate search and a
-    # SequenceMatcher for every section only makes large, correctly paired
-    # exports slower without improving the result.
-    direct_path = [indexes[0] for indexes in candidate_indexes] if all(len(indexes) == 1 for indexes in candidate_indexes) else []
+    # (role, timestamp) heading. Repeated timestamps are equally safe when
+    # their ordered identity sequence consumes all timestamped candidates.
     selected_candidate_indexes = set(direct_path)
     unused_candidates = [
         candidate
         for index, candidate in enumerate(candidates)
         if index not in selected_candidate_indexes
-    ] if direct_path else []
+    ]
     if (
         direct_path
-        and all(left < right for left, right in zip(direct_path, direct_path[1:]))
         and all(candidate.time is None for candidate in unused_candidates)
     ):
-        section_result = _sections_from_candidate_path(text, expected, candidates, direct_path, require_text_check=False)
+        section_result = _sections_from_candidate_path(text, expected, candidates, direct_path, require_text_check=False, store=store)
         if section_result is not None:
             sections, ignored_empty_count = section_result
             return sections, len(candidates) - len(direct_path), ignored_empty_count
+
+    # The limits below protect only the ambiguity-resolution algorithm. They
+    # must not act as import-count limits for ordinary, uniquely timestamped
+    # conversations, which are handled by the linear path above.
+    if len(candidates) > PAIRING_MAX_CANDIDATES:
+        raise ExporterMarkdownPairingError("pairing_candidate_limit", "Markdown contains too many ambiguous message heading candidates.")
+    candidate_indexes: list[list[int]] = []
+    for message in expected:
+        matches = by_identity.get((message.role, normalize_text(message.time or "")), [])
+        if not matches:
+            return None, 0, 0
+        candidate_indexes.append(matches)
+    if sum(len(indexes) for indexes in candidate_indexes) > PAIRING_MAX_MATCH_OPTIONS:
+        raise ExporterMarkdownPairingError("pairing_candidate_limit", "JSON/Markdown pairing has too many ambiguous candidates.")
 
     states: list[dict[int, tuple[int, int | None, int]]] = [{} for _ in expected]
     transitions = 0
@@ -338,7 +358,7 @@ def _paired_message_sections(
         path.append(candidate_index)
         candidate_index = states[message_index][candidate_index][1]
 
-    section_result = _sections_from_candidate_path(text, expected, candidates, path, require_text_check=True)
+    section_result = _sections_from_candidate_path(text, expected, candidates, path, require_text_check=True, store=store)
     if section_result is None:
         return None, 0, 0
     sections, ignored_empty_count = section_result
@@ -352,6 +372,7 @@ def _sections_from_candidate_path(
     path: list[int],
     *,
     require_text_check: bool,
+    store=None,
 ) -> tuple[list[_MarkerSection], int] | None:
     sections: list[_MarkerSection] = []
     selected_candidates = set(path)
@@ -370,14 +391,8 @@ def _sections_from_candidate_path(
         markdown_text = markdown_text.strip()
         if require_text_check and not _paired_section_is_reliable(expected[index], markdown_text):
             return None
-        sections.append(
-            _MarkerSection(
-                role=candidate.role,
-                heading=candidate.heading,
-                time=candidate.time,
-                markdown_text=markdown_text,
-            )
-        )
+        section = _MarkerSection(candidate.role, candidate.heading, candidate.time, markdown_text)
+        sections.append(store(section, index) if store is not None else section)
     return sections, ignored_empty_count
 
 
@@ -389,20 +404,25 @@ def _remove_empty_unselected_candidate_ranges(
     selected_candidates: set[int],
 ) -> tuple[str, int]:
     removals: list[tuple[int, int]] = []
-    for index, candidate in enumerate(candidates):
-        if index in selected_candidates or not (start <= candidate.start < end):
+    from bisect import bisect_left
+    for index in range(bisect_left(candidates, start, key=lambda item: item.start), len(candidates)):
+        candidate = candidates[index]
+        if candidate.start >= end:
+            break
+        if index in selected_candidates:
             continue
-        candidate_end = candidates[index + 1].start if index + 1 < len(candidates) else len(text)
-        candidate_end = min(candidate_end, end)
-        body = text[candidate.body_start : candidate_end]
-        if normalize_text(_plain_text(body)) == "":
+        candidate_end = min(candidates[index + 1].start if index + 1 < len(candidates) else len(text), end)
+        if normalize_text(_plain_text(text[candidate.body_start:candidate_end])) == "":
             removals.append((candidate.start, candidate_end))
 
-    result = text[start:end]
-    for removal_start, removal_end in reversed(removals):
-        relative_start = removal_start - start
-        relative_end = removal_end - start
-        result = result[:relative_start] + result[relative_end:]
+    # Offsets may be UTF-8 byte positions for a file-backed companion. Slice
+    # the original source, never a decoded string at byte-relative offsets.
+    pieces = []
+    for removal_start, removal_end in removals:
+        pieces.append(text[start:removal_start])
+        start = removal_end
+    pieces.append(text[start:end])
+    result = "".join(pieces)
     return result, len(removals)
 
 

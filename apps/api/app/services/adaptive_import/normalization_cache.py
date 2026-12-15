@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import fields
 
 from app.services.adaptive_import.bounded_io import file_hash, release_file_cache
@@ -16,17 +18,31 @@ from app.services.import_pipeline.canonical_draft import (
 from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool, json_default
 
 
-def cached_normalization(document, spec, profile_name, builtin_key, build):
+_fresh = ContextVar("fresh_normalization", default=False)
+
+
+@contextmanager
+def fresh_normalization():
+    """Source exclusion retires every file of the previous draft after COMMIT."""
+    token = _fresh.set(True)
+    try:
+        yield
+    finally:
+        _fresh.reset(token)
+
+
+def cached_normalization(document, spec, profile_name, builtin_key, build, *,
+                         parser_key="bounded-markdown-v1", header_limit=2 * 1024**2):
     from app.services.adaptive_import.stream_markdown import decode_message
     configuration = json.dumps(
-        ["bounded-markdown-v1", PARSER_VERSION, BLOCK_BUILDER_VERSION, file_hash(document.path),
+        [parser_key, PARSER_VERSION, BLOCK_BUILDER_VERSION, file_hash(document.path),
          document.filename, spec, profile_name, builtin_key],
         sort_keys=True, ensure_ascii=False, separators=(",", ":"),
     ).encode("utf-8")
     key = hashlib.sha256(configuration).hexdigest()
     path = document.path.parent / f".normalized-{key}.json"
     try:
-        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 2 * 1024 * 1024:
+        if not _fresh.get() and path.is_file() and not path.is_symlink() and path.stat().st_size <= header_limit:
             cached = json.loads(path.read_bytes())
             if cached["key"] != key:
                 raise ValueError("Invalid normalization checkpoint.")

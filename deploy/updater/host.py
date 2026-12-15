@@ -207,6 +207,12 @@ def exact(path, kind="file"):
     return p
 
 
+def configured_backups(value):
+    """An explicit path enables maintenance snapshots; null/absent disables them."""
+    need(value is None or isinstance(value, str))
+    return exact(value, "dir") if value is not None else None
+
+
 def durable(path, data, mode=0o600):
     with tempfile.NamedTemporaryFile(dir=str(path.parent), delete=False) as f:
         os.chmod(f.name, mode)
@@ -387,7 +393,7 @@ class Host:
         self.compose = exact(c["compose"])
         self.envfile = exact(c["env_file"])
         self.pointer = exact(c["release_state"], "dir")
-        self.backups = exact(c["backups"], "dir")
+        self.backups = configured_backups(c.get("backups"))
         self.origin = c["origin"].rstrip("/")
         u = urlsplit(self.origin)
         need(
@@ -407,11 +413,11 @@ class Host:
             COMPOSE_PROJECT_NAME=self.project,
             COMPOSE_FILE=str(self.compose),
             COMPOSE_ENV_FILE=str(self.envfile),
-            BACKUP_DIR=str(self.backups),
-            BACKUP_DEDUPLICATE="0",
             UPDATER_BATCH_READER="1",
             SOURCE_SHA=self.old["revision"],
         )
+        if self.backups is not None:
+            self.env.update(BACKUP_DIR=str(self.backups), BACKUP_DEDUPLICATE="0")
         self.env.update(self.images(self.old))
         self.refs = {}
         self.immutables = {}
@@ -1029,6 +1035,7 @@ class Host:
 
     def recovery_stamp(self, verify=False):
         # Only root installs this proof, after an isolated physical restore.
+        need(self.backups is not None)
         receipt = exact(ETC / "program-recovery.json")
 
         def trusted(p):
@@ -1160,11 +1167,10 @@ class Host:
         stage = exact(self.dir / "staging-job").read_text()
         need(id_valid(stage) and stage == j["Stage"])
         source = exact(JOBS / stage, "dir")
-        saved = json.loads(exact(source / "recovery.json").read_text())
         plan = json.loads(exact(source / "plan.json").read_text())
-        need(plan == j["Plan"] and plan["mode"] == "program" and plan["recovery_at"] == saved["at"])
+        incumbent = json.loads(exact(source / "incumbent").read_text())
         need(
-            self.known_recovery() == saved
+            plan == j["Plan"] and plan["mode"] == "program"
             and all(self.old[k] == self.new[k] for k in ("schema", "provider_abi", "job_abi"))
         )
         if op == "program-preflight":
@@ -1174,7 +1180,7 @@ class Host:
             self.exclusive()
             baseline = self.program_ready(self.old, roles)
             if not j["Rollback"]:
-                need(baseline == json.loads(exact(source / "incumbent").read_text()))
+                need(baseline == incumbent)
             for r in (self.old, self.new):
                 for k in ROLES:
                     self.image(k, r)
@@ -1451,6 +1457,7 @@ class Host:
         # The original backup op is the ONLY producer/verifier of the five data
         # members. Attach confidential configuration material beside (never IN)
         # its immutable set, so it survives even if the job journal is archived.
+        need(self.backups is not None)
         mod = gateway_module()
         receipt = distinct_json(mod.read_file(self.dir / "backup" / "receipt", private=True))
         need(re.fullmatch(r"chat-reader-[0-9]{8}T[0-9]{6}Z", receipt["directory"])
@@ -1530,6 +1537,7 @@ class Host:
         return sha(raw)
 
     def verified_config_backup(self, plan):
+        need(self.backups is not None)
         mod = gateway_module()
         sub = self.backups / ("update-" + self.dir.name)
         bundle = sub / "configuration-recovery"
@@ -1763,22 +1771,18 @@ class Host:
                 # once, not merely be blessed on the strength of a Docker label.
                 for k in ROLES:
                     self.unpatched(self.ctr(k))
-                self.register_recovery()
                 return self.fingerprint()
             return
         if op.startswith("program-"):
             return self.program_op(op)
         if op == "classify-program":
             if not PROFILE.is_file():
-                return json.dumps({"mode": "full", "reason": "mutable_host"})
+                raise ValueError("program profile is not enrolled")
             self.program_public(self.old)
-            proof = self.known_recovery()
-            durable(self.dir / "recovery.json", json.dumps(proof))
             return json.dumps(
                 {
                     "mode": "program",
                     "roles": self.new["transition"]["roles"],
-                    "recovery_at": proof["at"],
                 }
             )
         if op in ("enroll", "admit"):
@@ -1791,7 +1795,6 @@ class Host:
                 if PROFILE.is_file():
                     for role in ROLES:
                         self.unpatched(self.ctr(role))
-                    self.register_recovery()
                 need(self.schema() == self.old["schema"])
                 return fp
             need(fp == self.fp)
@@ -1819,7 +1822,7 @@ class Host:
             )
             expanded = archive_admission(archive, new, fast, held)
             if fast:
-                need(PROFILE.is_file() and exact(f / "recovery.json"))
+                need(PROFILE.is_file() and plan["roles"] == new["transition"]["roles"])
                 self.program_budget(expanded)
             else:
                 self.run(
@@ -1851,6 +1854,9 @@ class Host:
                 == new["schema"] + " (head)"
             )
         elif op == "restart-preflight":
+            # Full-maintenance operations that require a data snapshot must
+            # refuse before ingress fencing if this deployment disables it.
+            need(self.backups is not None)
             with ThreadPoolExecutor(max_workers=1) as pool:
                 budget = pool.submit(
                     self.run,
@@ -1877,6 +1883,7 @@ class Host:
             self.stopped()
             need(self.idle())
         elif op == "backup":
+            need(self.backups is not None)
             self.stopped()
             self.exclusive()
             need(self.gate_owned())

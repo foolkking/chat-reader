@@ -2,7 +2,6 @@
 import hashlib
 import json
 import re
-import uuid
 import zipfile
 from dataclasses import replace
 from datetime import datetime
@@ -57,15 +56,26 @@ def package_header(z):
     return m
 
 
-def verify_assets(z, m):
-    from app.services.adaptive_import.bounded_io import checkpoint
-    for a in m["assets"]:
+def verify_assets(z, m, *, receipt=None, source_digest=None):
+    """Resume a verified prefix only for an immutable, re-hashed source.
+
+    A receipt is never an authority for the attachment bytes: source identity is
+    verified again before publication, then members are streamed and scanned.
+    """
+    from app.services.adaptive_import.bounded_io import VerifiedPrefix, checkpoint
+    assets = m["assets"]
+    progress = VerifiedPrefix(receipt, source_digest, "reader-assets-v1", ((a["path"], a["root"]) for a in assets))
+    for index, a in enumerate(assets, 1):
+        if index <= progress.start:
+            continue
         chain = bytes(32)
         with z.open(a["path"]) as stream:
             while part := stream.read(CHUNK):
                 checkpoint()
                 chain = hashlib.sha256(chain + part).digest()
         require(chain.hex() == a["root"])
+        if receipt:
+            progress.verified(index, a["path"], chain, size=z.getinfo(a["path"]).file_size, total=len(assets))
 
 
 def index_rows(source):
@@ -181,25 +191,31 @@ def analyze_index(path):
 
 
 def indexed_draft(record, source, template, catalog):
-    from app.services.adaptive_import.archive_sources import _artifact_path, _rewrite_document_references
+    from app.services.adaptive_import.archive_sources import ArchiveReferenceIndex, _artifact_path, _rewrite_document_references
     from app.services.adaptive_import.stream_markdown import decode_message
     from app.services.adaptive_import.memory_budget import streaming_budget
     from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
     artifact = next(a for a in record.artifacts if str(a.id) == str(catalog["artifact_id"]))
     path = _artifact_path(record, artifact)
-    members = {m["member_id"]: m for m in catalog["members"]}
+    references = ArchiveReferenceIndex({m["member_id"]: m for m in catalog["members"]})
     first = None
     turns = 0
     with zipfile.ZipFile(path) as z:
         meta = package_header(z)
-        verify_assets(z, meta)
+        receipt = None
+        if streaming_budget() and artifact.sha256 and HEX.fullmatch(artifact.sha256):
+            receipt = path.with_name(f".verified-{artifact.id}-{artifact.sha256}.count")
+            if receipt.exists():
+                from app.services.adaptive_import.bounded_io import file_hash
+                require(file_hash(path) == artifact.sha256)
+        verify_assets(z, meta, receipt=receipt, source_digest=artifact.sha256 if receipt else None)
         asset_roots = {item["path"]: item["root"] for item in meta["assets"]}
 
         def rows():
             nonlocal first, turns
             for i, (row, text, fingerprint) in enumerate(messages(z, meta)):
                 role, key = row["role"], row["id"]
-                body = _rewrite_document_references(text, "conversation.md", members)
+                body = _rewrite_document_references(text, "conversation.md", references)
                 if role == "user":
                     turns += 1
                     if first is None:

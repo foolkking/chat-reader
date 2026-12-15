@@ -27,25 +27,39 @@ def normal_admission(monkeypatch):
 
 def test_batch_uses_current_unit_estimate_not_sum_and_keeps_review(client, monkeypatch):
     queued = queue(client, count=3)
-    # Instrument metadata/sensors, not a real RSS acceptance test. Three source
-    # estimates cannot fit together; each safely fits the unchanged factor.
     with database() as db:
         record = db.get(ImportRecord, uuid.UUID(queued["import_id"]))
+        from app.services.adaptive_import.memory_budget import streaming_source_session
+        assert streaming_source_session(record), (
+            [(item.source_type, item.file_extension) for item in record.artifacts],
+            [(group.mode, group.artifact_ids) for group in record.input_groups],
+        )
         for artifact in record.artifacts:
             artifact.byte_size = 6 * 1024**2
         db.commit()
     checked = []
     original = uploads.require_analysis_memory_headroom
+    original_read = service._group_documents
+    path_backed_units = []
 
     def check(size):
         checked.append(size)
         return original(size)
 
+    def read(record, group):
+        documents = original_read(record, group)
+        path_backed_units.extend(
+            document.path is not None and document.content == b""
+            for document in documents
+        )
+        return documents
+
     monkeypatch.setattr(uploads, "require_analysis_memory_headroom", check)
+    monkeypatch.setattr(service, "_group_documents", read)
     session = _complete_analysis(client, queued)
     assert session["state"] == "READY", session
-    assert checked and max(checked) == 6 * 1024**2
-    assert len(checked) >= 9  # Recognition, full validation and draft, each unit.
+    assert not checked  # Input byte count is not treated as resident JSON body.
+    assert path_backed_units and all(path_backed_units)
     assert client.get("/api/conversations").json() == []
 
 

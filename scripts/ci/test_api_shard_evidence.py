@@ -11,7 +11,10 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 from api_shard_evidence import validate
-from quality_schedule import ROOT, SCHEDULE_SHA256, balanced, extend_coverage, load_schedule, validate_api_sources
+from quality_schedule import (
+    ROOT, SCHEDULE_SHA256, balanced, extend_coverage, load_schedule,
+    validate_api_collection, validate_api_sources,
+)
 
 SOURCE = "a" * 40
 
@@ -61,10 +64,13 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 7940)
-        self.assertEqual(plan["api"]["expected_passed"], 7937)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 930)
-        self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 8)
+        self.assertEqual(plan["api"]["collected_count"], 8005)
+        self.assertEqual(plan["api"]["expected_passed"], 8002)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 979)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 16)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 25)
+        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 5)
+        self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_reader_extension.py"], 19)
@@ -90,6 +96,11 @@ class ApiShardTests(unittest.TestCase):
             ("test_extension_distribution.py", 2, 3),
             ("test_extension_release_feed.py", 146, 4),
             ("test_extension_release_cache.py", 30, 4),
+            ("test_account_storage.py", 7, 2),
+            ("test_exporter_pair_stream.py", 7, 4),
+            ("test_json_disk_index.py", 9, 1),
+            ("test_updater_backup_config.py", 3, 1),
+            ("test_web_import_chunks.py", 15, 3),
         ):
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
             self.assertEqual(plan["api"]["assignment"]["tests/" + file], shard)
@@ -127,12 +138,53 @@ class ApiShardTests(unittest.TestCase):
             lambda e: next(iter(e["settings_fixture_revisions"].values()))["cases"][0].update(timeout=90_001),
             lambda e: next(iter(e["settings_fixture_revisions"].values()))["cases"][0].update(file="foreign.spec.ts"),
             lambda e: next(iter(e["settings_fixture_revisions"].values())).update(shard=2),
+            lambda e: next(iter(e["api_collection_revisions"].values())).update(previous_source_lf_sha256="0" * 64),
+            lambda e: next(iter(e["api_collection_revisions"].values())).update(source_lf_sha256="unverified"),
+            lambda e: next(iter(e["api_collection_revisions"].values())).update(previous_nodeids=[]),
+            lambda e: next(iter(e["api_collection_revisions"].values())).update(added_nodeids=[]),
+            lambda e: next(iter(e["api_collection_revisions"].values())).update(reason=" "),
+            lambda e: next(iter(e["api_collection_revisions"].values()))["nodeids"].reverse(),
+            lambda e: next(iter(e["api_new_file_nodeids"].values())).append(
+                next(iter(e["api_new_file_nodeids"].values()))[0]
+            ),
         ]
         for mutate in changes:
             value = copy.deepcopy(extension)
             mutate(value)
             with self.assertRaises(AssertionError):
                 extend_coverage(copy.deepcopy(original), value)
+
+    def test_api_collection_revisions_require_exact_current_ids_and_keep_old_order(self):
+        api = {
+            "collection_revisions": {
+                "tests/test_example.py": {
+                    "previous_nodeids": [
+                        "tests/test_example.py::test_old_a",
+                        "tests/test_example.py::test_old_b",
+                    ],
+                    "nodeids": [
+                        "tests/test_example.py::test_old_a",
+                        "tests/test_example.py::test_new",
+                        "tests/test_example.py::test_old_b",
+                    ],
+                    "added_nodeids": ["tests/test_example.py::test_new"],
+                },
+            },
+            "new_file_nodeids": {},
+        }
+        current = [
+            "tests/test_example.py::test_old_a",
+            "tests/test_example.py::test_new",
+            "tests/test_example.py::test_old_b",
+        ]
+        validate_api_collection(api, current)
+        for changed in (
+            current[1:],
+            [current[2], current[1], current[0]],
+            [current[0], "tests/test_example.py::test_substitute", current[2]],
+        ):
+            with self.subTest(collection=changed), self.assertRaises(AssertionError):
+                validate_api_collection(api, changed)
 
     def test_additional_per_file_counts_are_not_only_a_total(self):
         plan, shards = fixture()

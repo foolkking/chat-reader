@@ -545,8 +545,8 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
         />
       </div> : null}
       {task.phase === "waiting_resources" ? <p role="status" className="mt-2 leading-5">{zh
-        ? "自动间隔检查资源，累计最多等待 30 分钟；原文件和已完成处理保留，无需重新上传。"
-        : "Automatically checking resources, for up to 30 minutes of total waiting. Sources and completed work are retained; no re-upload is needed."}</p> : null}
+        ? "自动间隔重试，直到资源可用；原文件和已完成处理保留，无需重新上传。"
+        : "Automatically retrying until resources are available. Sources and completed work are retained; no re-upload is needed."}</p> : null}
       {failed ? (
         <div className="mt-2">
           <p className="break-words whitespace-pre-wrap text-[var(--danger)]">{taskFailureMessage(task, zh)}</p>

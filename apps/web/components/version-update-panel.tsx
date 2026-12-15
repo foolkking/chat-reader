@@ -12,15 +12,17 @@ const secondary = "btn-secondary min-h-11 px-3 text-sm disabled:opacity-60";
 const primary = "btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-3 text-sm disabled:opacity-60";
 const failures: Record<string, [string, string]> = {
   public_probe_failed: ["站点验证失败。请检查主域名和别名的 HTTPS、访问规则及构建版本。", "Site verification failed. Check HTTPS, access rules and builds on the primary domain and alias."],
-  insufficient_space: ["服务器磁盘空间不足。请先核对备份并腾出空间，再重试。未删除备份。", "The server needs more disk space. Verify backups and free space before retrying. No backups were deleted."],
+  insufficient_space: ["服务器磁盘空间不足。请检查更新临时空间和保留的应用镜像；系统不会自动删除备份或镜像。", "The server needs more disk space. Check update staging space and retained application images; backups and images are never deleted automatically."],
   configuration_or_runtime: ["请核对站点入口、配置、挂载和运行版本是否与登记信息一致。", "Check the site, configuration, mounts and running builds against the enrolled setup."],
   capacity_or_images: ["空间或镜像校验未通过。请检查服务器可用空间和镜像完整性。", "Check available disk space and image integrity on the server."],
   configuration_changed: ["配置已变更，请核对后重新准备。", "Configuration changed. Review it and prepare again."],
   download_verification: ["下载或文件校验失败。请检查发布源和网络后重试。", "The download or verification failed. Check the release source and connection before retrying."],
   source_changed: ["发布内容有变，请重新检查更新。", "The release changed. Check for updates again."],
   job_storage: ["无法写入任务目录，请检查服务器存储和权限。", "Could not write the job directory. Check storage and permissions."],
-  recovery_or_profile: ["无法验证恢复点、只读配置或运行版本，请核对后重新准备。", "Verify the recovery point, read-only profile and running builds before preparing again."],
-  unsafe_rollback: ["无法确认回滚安全，请核对版本和备份。", "Rollback safety could not be established. Check versions and backups."],
+  recovery_or_profile: ["无法验证只读程序配置或当前运行版本。请核对宿主配置与服务状态后重试。", "The read-only program profile or current runtime could not be verified. Check the host configuration and service state."],
+  unsafe_rollback: ["无法确认应用版本回滚安全。请核对当前与上一应用版本。", "The application-version rollback could not be verified. Check the current and previous application releases."],
+  program_transition_required: ["此版本组合没有经过签名验证的应用级切换证明；网页更新不会改数据库、做完整维护或自动降级数据。", "This release pair has no signed application-only transition proof. Web updates will not alter the database, run full maintenance, or roll data back."],
+  program_rollback_unavailable: ["没有可验证的应用版本回滚准备；数据不会回滚。请检查更新状态并保留当前版本。", "No verified application rollback is available. Data will not be rolled back. Check update status and keep the current version."],
   interrupted_before_maintenance: ["维护前中断，请重新检查更新。", "Interrupted before maintenance. Check for updates again."],
   FRESH_LOGIN_REQUIRED: ["服务器仍运行旧版更新 API，本次操作未启动。请先部署修复版本，无需重新登录。", "The old update API refused this operation before it started. Deploy the fix. You do not need to sign in again."],
   UPDATER_UNAVAILABLE: ["宿主机更新器未接入或暂不可用，请检查服务连接。", "The host updater is unavailable. Check the service connection."],
@@ -70,18 +72,14 @@ function Progress({ job, copy, offline, program, reconnect }: { job: Job; copy: 
   </div>;
 }
 
-function Confirmation({ plan, copy, zh, last }: { plan?: Plan; copy: Copy; zh: boolean; last?: number }) {
+function Confirmation({ plan, copy, last }: { plan?: Plan; copy: Copy; last?: number }) {
   if (plan?.mode === "program") return <>
     <p className="text-sm"><strong>{copy("仅换程序", "Program-only update")}</strong> · {plan.roles?.map(r => r === "api" ? "API" : "Web").join(" + ")}</p>
-    <p>{copy("不做新的全量备份，后台任务继续运行。进行中的请求可能延长切换时间。", "No new full backup. The worker stays online. In-flight requests may extend the switch.")}</p>
-    <p>{copy("已验证的恢复点（非实时副本）", "Verified recovery point (not a live copy)")} <time dateTime={plan.recovery_at}>{plan.recovery_at && new Date(plan.recovery_at).toLocaleString(zh ? "zh-CN" : "en-US", { timeZoneName: "short" })}</time></p>
+    <p>{copy("不备份或修改数据，不运行迁移；数据库和文件保持最新。后台任务继续运行，失败时只恢复应用程序。进行中的请求可能延长切换时间。", "No data backup, data changes or migrations. The database and files stay current. The worker stays online; failures restore application code only. In-flight requests may extend the switch.")}</p>
   </>;
-  const reason = plan?.reason === "schema_change" ? copy("需要迁移数据库。", "A database migration is required.") :
-    plan?.reason === "mutable_host" ? copy("此实例未启用只读程序配置。", "Read-only program configuration is not enabled.") :
-    plan?.reason === "different_baseline" ? copy("当前版本与兼容性测试基线不同。", "The installed version differs from the tested baseline.") :
-    copy("此版本组合未经仅换程序验证。", "This version pair has no program-only verification.");
-  return <><p className="text-sm"><strong>{copy("完整维护", "Full maintenance")}</strong> · {copy("将暂时停服并备份，不会还原旧数据库。", "Service will pause for a backup. The database will not be reverted.")}</p>
-    <p>{reason} {last ? copy(`上次完整维护约 ${Math.ceil(last / 60000)} 分钟，本次取决于数据量。`, `Last full maintenance took about ${Math.ceil(last / 60000)} min. Duration depends on data size.`) : copy("暂无本机耗时记录，请预留维护时间。", "No local timings yet. Allow a maintenance window.")}</p></>;
+  return <><p className="text-sm"><strong>{copy("网页更新不可用", "Web update unavailable")}</strong></p>
+    <p>{copy("此操作需要修改数据或执行完整维护。网页更新只接受同一数据格式与 ABI 的签名应用切换；请通过单独的人工维护流程处理。", "This operation would change data or require full maintenance. Web updates accept only signed application transitions with unchanged data format and ABI. Handle this through a separate, explicitly operated maintenance process.")}</p>
+    {last ? <p>{copy(`上次完整维护约 ${Math.ceil(last / 60000)} 分钟；此耗时不用于网页应用更新。`, `Last full maintenance took about ${Math.ceil(last / 60000)} min; it does not apply to web application updates.`)}</p> : null}</>;
 }
 
 export function VersionUpdatePanel({ onTrackingChange }: { onTrackingChange: (tracking: boolean) => void }) {
@@ -128,14 +126,14 @@ export function VersionUpdatePanel({ onTrackingChange }: { onTrackingChange: (tr
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><div>{refused && !error && <p className="mb-1 font-medium">{copy("检查未通过，版本未切换", "Check failed. Version unchanged.")}</p>}
           <p className="text-xs leading-5">{failures[issue] ? copy(...failures[issue]) : copy("无法确认更新状态，请重新获取。", "Could not confirm the update state. Refresh status.")}</p></div></div>}
         {job?.phase === "restored" && <p role="alert">{copy("切换未完成，已恢复原程序并核验数据库。", "Switch failed. The original program was restored and the database verified.")}</p>}
-        {state?.blocked && <p role="alert">{copy("此版本与当前数据库或扩展不兼容，不能升级。", "This release is incompatible with the current database or extensions.")}</p>}
+        {state?.blocked && <p role="alert">{state.blocked === "program_transition_required" ? copy(...failures.program_transition_required) : copy("此版本与当前数据库或扩展不兼容，不能升级。", "This release is incompatible with the current database or extensions.")}</p>}
         {state?.prepared && !issue && <div><p role="status" className="font-medium text-[var(--link)]">{copy("验证通过，等待确认重启", "Verified. Ready to restart.")}</p><p className="mt-1 text-xs text-secondary">{copy("传输", "Transfer")} {((state.download_ms ?? 0) / 1000).toFixed(1)} s · {copy("含验证总计", "Total with verification")} {((state.ready_ms ?? 0) / 1000).toFixed(1)} s</p></div>}
         {job?.phase === "succeeded" && !checked && !issue && <div className="version-phase flex items-center gap-2 font-medium text-[var(--link)]"><CircleCheck className="size-4" aria-hidden="true" /><p role="status">{job.action === "rollback" ? copy("回滚完成", "Rollback complete") : copy("更新完成", "Update complete")}</p></div>}
         {checked && !state?.target && !issue && <p role="status">{copy("已是最新版本", "Up to date")}</p>}
       </>}
       {action ? <div className="grid gap-2 rounded-lg bg-subtle p-3 text-xs leading-5">
         <p className="text-sm font-medium">{action === "apply" ? copy("重启并切换到", "Restart into") : copy("确认回滚到", "Roll back to")} <strong>{action === "apply" ? state?.target : state?.previous}</strong>{copy("？", "?")}</p>
-        <Confirmation copy={copy} zh={zh} plan={action === "rollback" ? state?.rollback_plan : state?.plan} last={state?.last_full_ms} />
+        <Confirmation copy={copy} plan={action === "rollback" ? state?.rollback_plan : state?.plan} last={state?.last_full_ms} />
         <div className="mt-1 flex flex-wrap gap-2"><button type="button" disabled={!!busy} className={primary} onClick={() => start(action)}>{action === "apply" ? copy("确认重启", "Confirm restart") : copy("确认回滚", "Confirm rollback")}</button>
           <button type="button" className={secondary} onClick={() => { setAction(null); requestAnimationFrame(() => controls.current?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.focus()); }}>{copy("取消", "Cancel")}</button></div>
       </div> : !inFlight && !recovery && <div ref={controls} className="flex flex-wrap gap-2">

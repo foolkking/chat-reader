@@ -325,6 +325,26 @@ def _job_task(job: BackgroundJob) -> BackgroundTaskRead:
             result.update(artifact_status=current["status"], expires_at=current["expires_at"],
                           download_url=current["download_url"], retention_seconds=current["retention_seconds"],
                           release_on_close=current["release_on_close"], can_regenerate=current["status"] != "available")
+    if job.job_type == "offline_package" and job.status == "committed" and (db := object_session(job)) is not None:
+        from datetime import timedelta
+        from app.models.offline_package_artifact import OfflinePackageArtifact
+        from app.services.offline_download import OFFLINE_PACKAGE_TTL_SECONDS, offline_package_expired
+
+        package = db.query(OfflinePackageArtifact).filter_by(job_id=job.id).one_or_none()
+        superseded = bool((job.result or {}).get("offline_superseded"))
+        available = package is not None and not superseded and not offline_package_expired(package)
+        expires_at = None
+        if package is not None:
+            created = package.created_at
+            created = created.replace(tzinfo=timezone.utc) if created.tzinfo is None else created.astimezone(timezone.utc)
+            expires_at = (created + timedelta(seconds=OFFLINE_PACKAGE_TTL_SECONDS)).isoformat()
+        result.update(
+            artifact_status="available" if available else "superseded" if superseded else "expired",
+            expires_at=expires_at,
+            download_url=f"/api/offline/packages/{package.id}/download" if available else None,
+            retention_seconds=OFFLINE_PACKAGE_TTL_SECONDS,
+            can_regenerate=not available,
+        )
     if job.job_type == "user_account_delete" and payload.get("target_user_id"):
         result["target_user_id"] = payload["target_user_id"]
     if payload.get("parent_task_id") and not result.get("parent_task_id"):

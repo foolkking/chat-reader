@@ -196,3 +196,54 @@ def test_asgi_response_releases_download_lease_on_transfer_failure(tmp_path, fai
         assert not path.exists()
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("scope", ["conversation", "project", "all"])
+def test_reclamation_protects_foreign_paths_and_retries_expired_crashes(tmp_path, scope):
+    import uuid
+    from app.models.background_job import BackgroundJob
+    from app.models.offline_package_artifact import OfflinePackageArtifact
+    from app.services.offline_download import reclaim_expired_offline_packages
+    from app.services.worker_maintenance import run_worker_maintenance
+
+    engine, factory = _factory(tmp_path)
+    try:
+        now = datetime.now(timezone.utc)
+        root = tmp_path / "offline"
+        root.mkdir()
+        job_id, package_id = uuid.uuid4(), uuid.uuid4()
+        name = f"offline-{scope}-{job_id}.crpkg"
+        private = root / ".reader-extension"
+        private.mkdir()
+        foreign = private / name
+        foreign.write_bytes(b"cache")
+        path = root / name
+        with factory() as db:
+            db.add(BackgroundJob(id=job_id, job_type="offline_package", status="committed"))
+            db.flush()
+            db.add(OfflinePackageArtifact(
+                id=package_id, job_id=job_id, scope_type=scope, filename=name,
+                catalog_revision="example", storage_uri=str(foreign), sha256="test", byte_size=5,
+                created_at=now - timedelta(days=1),
+            ))
+            db.commit()
+        assert reclaim_expired_offline_packages(factory, root)["failed"] == 1
+        assert foreign.read_bytes() == b"cache"
+        path.write_bytes(b"wrong-size")
+        with factory() as db:
+            db.get(OfflinePackageArtifact, package_id).storage_uri = str(path)
+            acquire_offline_download(db, str(path), now=now - timedelta(seconds=91))
+            db.commit()
+        assert reclaim_expired_offline_packages(factory, root)["failed"] == 1
+        assert path.read_bytes() == b"wrong-size"
+        path.write_bytes(b"valid")
+        from app.core.config import get_settings
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(get_settings(), "offline_storage_dir", str(root))
+            run_worker_maintenance(factory, tmp_path / "exports", start_lane=4, should_continue=lambda: True)
+        assert not path.exists() and foreign.is_file()
+        with factory() as db:
+            assert db.get(OfflinePackageArtifact, package_id) is None
+            assert db.query(OfflinePackageLease).count() == 0
+    finally:
+        engine.dispose()

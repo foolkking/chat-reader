@@ -199,6 +199,7 @@ export type AccountCapabilities = Partial<Record<import("./quota-fields").QuotaI
   allow_skill_import: boolean;
   allow_user_import: boolean;
   maximum_export_batch_count?: number; maximum_export_selected_count?: number;
+  storage_quota_enabled?: boolean;
   maximum_import_files?: number; maximum_import_size_mb: number;
   maximum_merge_message_count: number;
   maximum_import_total_mb?: number;

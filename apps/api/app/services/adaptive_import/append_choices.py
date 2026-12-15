@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from app.core.config import get_settings
-from app.services.adaptive_import.archive_sources import _artifact_path, archive_catalog
+from app.services.adaptive_import.archive_sources import _artifact_path, archive_catalog_view
 from app.services.adaptive_import.reader_package import PROFILE, package_header
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.reader_preview import dialogue_preview
@@ -113,7 +113,7 @@ def write_choices(record, group, draft, ordinal, group_ordinal):
         parent = artifacts.get(str(meta.get("archive_artifact_id"))) if meta.get("archive_artifact_id") else None
         originals.append([parent.sha256 if parent else a.sha256, meta.get("archive_path") if parent else None])
         if parent:
-            catalog = archive_catalog(record, parent.id)
+            catalog = archive_catalog_view(record, parent.id)
             missing.update(str(m["member_id"]) for m in catalog["members"] if m.get("availability") == "missing")
             if catalog.get("reader_profile") == PROFILE:
                 with zipfile.ZipFile(_artifact_path(record, parent)) as z:
@@ -191,7 +191,12 @@ def book(record, ordinal):
     return books[ordinal]
 
 
-def read_page(record, source, page):
+def read_page(record, source, page, *, db=None):
+    if source.get("native_conversation"):
+        if db is None:
+            invalid()
+        from app.services.adaptive_import.native_append_source import read_page as read_native_page
+        return read_native_page(db, record.owner_user_id, source, page)
     hashes = source["pages"]
     if page < 0 or page >= len(hashes):
         return []
@@ -205,14 +210,14 @@ def read_page(record, source, page):
     return json.loads(raw)
 
 
-def selected(record, source, indexes=None, *, ranges=None, selected_count=None):
+def selected(record, source, indexes=None, *, ranges=None, selected_count=None, db=None):
     intervals = selection_ranges(indexes, ranges=ranges, selected_count=selected_count, count=source["count"])
     group, rows = -1, []
     for start, end in intervals:
         for i in range(start, end):
             if i // PAGE != group:
                 group = i // PAGE
-                rows = read_page(record, source, group)
+                rows = read_page(record, source, group, db=db) if db is not None else read_page(record, source, group)
             if i % PAGE >= len(rows):
                 invalid()
             row = rows[i % PAGE]

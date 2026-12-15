@@ -11,6 +11,7 @@ MODULES = (
     "app.services.sharing.share_service",
     "app.services.assets.upload_service",
     "app.services.assets.lifecycle",
+    "app.services.offline_download",
 )
 
 
@@ -58,6 +59,7 @@ def test_slow_or_stopped_import_cannot_start_an_item_or_import_later_families(
 def test_cleanup_import_failure_is_isolated_and_private(monkeypatch, tmp_path, caplog):
     from app.services.sharing import share_service
     from app.services.assets import lifecycle, upload_service
+    from app.services import offline_download
 
     calls = []
     original = builtins.__import__
@@ -66,6 +68,7 @@ def test_cleanup_import_failure_is_isolated_and_private(monkeypatch, tmp_path, c
     )
     monkeypatch.setattr(upload_service, "cleanup_finished_uploads", lambda *a, **kw: calls.append("upload"))
     monkeypatch.setattr(lifecycle, "cleanup_deleted_assets", lambda *a, **kw: calls.append("assets"))
+    monkeypatch.setattr(offline_download, "reclaim_expired_offline_packages", lambda *a, **kw: calls.append("offline"))
 
     def imported(name, *args, **kwargs):
         if name == MODULES[0]:
@@ -74,19 +77,20 @@ def test_cleanup_import_failure_is_isolated_and_private(monkeypatch, tmp_path, c
 
     monkeypatch.setattr(builtins, "__import__", imported)
     run_worker_maintenance(lambda: nullcontext(None), tmp_path, should_continue=lambda: True)
-    assert calls == ["share", "upload", "assets"]
+    assert calls == ["share", "upload", "assets", "offline"]
     assert "worker_maintenance_failed" in caplog.text
     assert '"category":"export"' in caplog.text
     assert "private/source/path" not in caplog.text
 
 
-@pytest.mark.parametrize("lane", range(4))
+@pytest.mark.parametrize("lane", range(len(MODULES)))
 def test_all_four_first_lanes_get_the_same_budget_without_importing_later_lanes(
     lane, monkeypatch, tmp_path,
 ):
     from app.services import export_retention
     from app.services.sharing import share_service
     from app.services.assets import lifecycle, upload_service
+    from app.services import offline_download
 
     clock = [0.0]
     calls = []
@@ -103,6 +107,7 @@ def test_all_four_first_lanes_get_the_same_budget_without_importing_later_lanes(
     monkeypatch.setattr(share_service, "reclaim_expired_frozen_snapshots", operation)
     monkeypatch.setattr(upload_service, "cleanup_finished_uploads", operation)
     monkeypatch.setattr(lifecycle, "cleanup_deleted_assets", operation)
+    monkeypatch.setattr(offline_download, "reclaim_expired_offline_packages", operation)
 
     def imported(name, *args, **kwargs):
         if name in MODULES:

@@ -1199,6 +1199,8 @@ def _open_validated_zip(path: Path) -> zipfile.ZipFile:
 
 
 def _validate_manifest(archive: zipfile.ZipFile, manifest: dict[str, Any]) -> None:
+    from app.services.adaptive_import.memory_budget import checkpoint
+
     if manifest.get("format") != ARCHIVE_FORMAT or manifest.get("version") not in {1, 2, ARCHIVE_VERSION}:
         raise CrArchiveError("Unsupported .cr archive version.")
     required = {"manifest.json", "conversation.json", *JSONL_ENTRIES}
@@ -1225,6 +1227,7 @@ def _validate_manifest(archive: zipfile.ZipFile, manifest: dict[str, Any]) -> No
             with archive.open(name) as source:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
                     digest.update(chunk)
+                    checkpoint()
         except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
             raise CrArchiveError("Archive integrity validation failed.") from exc
         if digest.hexdigest() != entry.get("sha256"):
@@ -1273,7 +1276,7 @@ def _read_json_entry(archive: zipfile.ZipFile, name: str) -> dict[str, Any]:
     limit = get_settings().canjson_max_line_bytes
     try:
         with archive.open(name) as source:
-            raw = source.read(limit + 1)
+            raw = source.read(min(archive.getinfo(name).file_size, limit) + 1)
         if len(raw) > limit:
             raise CrArchiveError(f"Archive entry exceeds the JSON size limit: {name}.")
         value = json.loads(raw.decode("utf-8"))

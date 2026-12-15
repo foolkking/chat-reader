@@ -369,3 +369,38 @@ test("source control shares real PageIndex semantics: virtual history keeps prog
     assert.deepEqual(errors, []);
   } finally {for (const observer of observers) observer.disconnect(); w.close();}
 });
+
+// Exercise exact representation boundaries without allocating multi-GiB buffers in CI.
+test("stored ZIP headers retain 64-bit member sizes, offsets and counts", () => {
+  const vm = require("node:vm");
+  const script = fs.readFileSync(path.join(__dirname, "../reader/package.js"), "utf8");
+  const scope = {TextEncoder};
+  vm.runInNewContext(script.replace("return {writer,build,assetRoot,CHUNK};", "return {zipHeader,trailer};"), scope);
+  const {zipHeader, trailer} = scope.ReaderArchive, name = new TextEncoder().encode("x");
+  const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const max = 0xffffffff;
+  for (const size of [max - 1, max, max + 18]) {
+    for (const at of [max - 1, max, max + 64]) {
+      const item = {name, size, at, crc:0x10203040};
+      const central = view(zipHeader(item,true)), local = view(zipHeader(item,false));
+      assert.equal(local.getUint32(18,true),Math.min(size,max));
+      assert.equal(central.getUint32(42,true),Math.min(at,max));
+      assert.equal(central.getUint32(16,true),item.crc);
+      if (size >= max) {
+        assert.equal(local.getBigUint64(35,true),BigInt(size));
+        assert.equal(central.getBigUint64(51,true),BigInt(size));
+        assert.equal(central.getBigUint64(59,true),BigInt(size));
+      }
+      if (at >= max) assert.equal(central.getBigUint64(size >= max ? 67 : 51,true),BigInt(at));
+    }
+  }
+  assert.equal(trailer(65534,100,20).length,1);
+  for (const [count,start,length] of [[65535,100,20],[65536,100,20],[1,max+33,10],[1,12,max+77]]) {
+    const [end,locator,legacy] = trailer(count,start,length).map(view);
+    assert.equal(end.getBigUint64(32,true),BigInt(count));
+    assert.equal(end.getBigUint64(40,true),BigInt(length));
+    assert.equal(end.getBigUint64(48,true),BigInt(start));
+    assert.equal(locator.getBigUint64(8,true),BigInt(start+length));
+    assert.equal(legacy.getUint16(10,true),Math.min(count,65535));
+  }
+});

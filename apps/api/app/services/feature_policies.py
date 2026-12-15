@@ -24,6 +24,7 @@ POLICY_FIELDS = (
     "allow_user_skills",
     "allow_skill_import",
     "allow_user_import",
+    "storage_quota_enabled", "maximum_storage_bytes",
     "maximum_import_size_mb",
     "maximum_merge_message_count",
     "export_retention_minutes",
@@ -151,6 +152,9 @@ def scoped_policy(db, user_id=None, *, initialize=True):
         v["append_size_mb"] = raw_file
     if v["plugin_size_mb"] == -1:
         v["plugin_size_mb"] = v["import_size_mb"]
+    if row.storage_quota_enabled:
+        from app.services.processing_quotas import capacity_limits
+        capacity_limits(v)
     return v
 
 

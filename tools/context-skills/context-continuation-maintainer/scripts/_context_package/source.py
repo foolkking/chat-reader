@@ -7,13 +7,29 @@ import stat
 import unicodedata
 import zipfile
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, Iterator
+from typing import BinaryIO, Iterator, NamedTuple
+
+from .safety import is_safe_member_name, normalize_member_name
 
 MAX_BUFFERED_MEMBER_BYTES = 16 * 1024**2
 MAX_JSONL_RECORD_BYTES = 8 * 1024**2
 
-from .safety import is_safe_member_name, normalize_member_name
+
+class PackageLimits(NamedTuple):
+    entries: int = 100000
+    member: int = 512 * 1024**2
+    expanded: int = 2 * 1024**3
+    catalog: int = 8 * 1024**2
+    buffered: int = MAX_BUFFERED_MEMBER_BYTES
+    line: int = MAX_JSONL_RECORD_BYTES
+    ratio: int = 200
+
+
+# Standalone readers keep their own defaults. The host may scope a policy to
+# one request or worker without importing application code into this runtime.
+package_limits: ContextVar[PackageLimits | None] = ContextVar("package_limits", default=None)
 
 
 class PackageError(Exception):
@@ -32,6 +48,9 @@ class PackageSource:
     """Read-only abstraction over a .zip package or extracted package directory."""
 
     def __init__(self, path: str | os.PathLike[str]):
+        self.limits = limits = package_limits.get() or PackageLimits(
+            line=MAX_JSONL_RECORD_BYTES, buffered=MAX_BUFFERED_MEMBER_BYTES)
+        count_limit, member_limit, total_limit = limits.entries, limits.member, limits.expanded
         self.path = Path(path).resolve()
         self.kind: str
         self._zip: zipfile.ZipFile | None = None
@@ -45,12 +64,14 @@ class PackageSource:
             self._zip = zipfile.ZipFile(self.path, "r")
             try:
                 from .multipart import read_header, sibling_paths, PartsArchive
-                header = read_header(self._zip)
+                header = read_header(self._zip, limits.catalog)
                 if header is not None:
                     self._zip.close()
-                    self._zip = PartsArchive(sibling_paths(self.path, header))
+                    self._zip = PartsArchive(sibling_paths(self.path, header), catalog_bytes=limits.catalog,
+                                             entries=count_limit, expanded_bytes=total_limit,
+                                             member_bytes=member_limit, ratio=limits.ratio)
                 infos = self._zip.infolist()
-                if len(infos) > 100000 or sum(i.file_size for i in infos) > 2 * 1024**3:
+                if len(infos) > count_limit or sum(i.file_size for i in infos) > total_limit:
                     raise PackageError("package resource limit exceeded")
                 seen = set()
                 for info in infos:
@@ -62,7 +83,7 @@ class PackageSource:
                     self._zip_names[normalize_member_name(info.filename)] = info.filename
                     if info.flag_bits & 1 or stat.S_ISLNK(info.external_attr >> 16):
                         raise PackageError("encrypted or linked package member")
-                    if info.file_size > 512 * 1024**2:
+                    if info.file_size > member_limit:
                         raise PackageError("package member resource limit exceeded")
             except Exception:
                 self._zip.close()
@@ -96,7 +117,7 @@ class PackageSource:
                 for name in directories + files:
                     p = Path(base) / name
                     entry_count += 1
-                    if entry_count > 100000:
+                    if entry_count > count_limit:
                         raise PackageError("package resource limit exceeded")
                     info = p.lstat()
                     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
@@ -110,7 +131,7 @@ class PackageSource:
                         if not stat.S_ISREG(info.st_mode):
                             raise PackageError("nonregular package member")
                         total_size += info.st_size
-                        if info.st_size > 512 * 1024**2 or total_size > 2 * 1024**3:
+                        if info.st_size > member_limit or total_size > total_limit:
                             raise PackageError("package resource limit exceeded")
                         all_files.append(p)
                     elif not p.is_dir():
@@ -193,22 +214,25 @@ class PackageSource:
             with p.open("rb") as fh:
                 yield fh
 
-    def read_bytes(self, relpath: str, max_bytes: int = MAX_BUFFERED_MEMBER_BYTES) -> bytes:
-        if self.byte_size(relpath) > max_bytes:
+    def read_bytes(self, relpath: str, max_bytes: int | None = None) -> bytes:
+        if max_bytes is None:
+            max_bytes = self.limits.buffered
+        size = self.byte_size(relpath)
+        if size > max_bytes:
             raise PackageError("buffered member resource limit exceeded")
         with self.open_binary(relpath) as fh:
-            data = fh.read(max_bytes + 1)
-        if len(data) > max_bytes:
+            data = fh.read(size + 1)
+        if len(data) != size:
             raise PackageError("buffered member resource limit exceeded")
         return data
 
     def iter_record_lines(self, relpath: str) -> Iterator[bytes]:
         with self.open_binary(relpath) as fh:
             while True:
-                raw = fh.readline(MAX_JSONL_RECORD_BYTES + 1)
+                raw = fh.readline(self.limits.line + 1)
                 if not raw:
                     return
-                if len(raw) > MAX_JSONL_RECORD_BYTES:
+                if len(raw) > self.limits.line:
                     raise PackageError("JSONL record resource limit exceeded")
                 yield raw
 

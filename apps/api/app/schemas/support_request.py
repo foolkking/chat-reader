@@ -40,6 +40,7 @@ class RequestDecision(RequestReply):
 
 
 class AdministrativeLimits(RequestedLimits):
+    storage_bytes: int | None = Field(default=None, ge=0, le=2**53 - 1, strict=True)
     import_size_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     merge_message_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     message_edit_chars: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
@@ -54,12 +55,12 @@ class AdministrativeLimits(RequestedLimits):
     frozen_share_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     bundle_compressed_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     bundle_expanded_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    bundle_object_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    bundle_entries: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    bundle_objects: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    bundle_object_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    bundle_entries: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    bundle_objects: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     bundle_ratio: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     bundle_depth: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    canonical_messages: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    canonical_messages: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     canonical_line_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     canonical_depth: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     canonical_ratio: int | None = Field(default=None, ge=1, le=2147483647, strict=True)

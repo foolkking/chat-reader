@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 
 export const BASE_SCHEDULE_SHA256 = "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee";
-export const COVERAGE_SHA256 = "ab5c1293de2c0b5a690606f4cce540d17c1ed002ab2b6d2dad822007185bef80";
+export const COVERAGE_SHA256 = "a894721b470dbf14be5f963b037be0fe3dfea376d420d7f7e233acc1ef26a147";
 export const ORIGINAL_SHA256 = "af1523d28f658f4bd3d1b3a6ad2f018250b5b909db0f7b81f4e00eeeb212084c";
 export const digest = (data) => crypto.createHash("sha256").update(data).digest("hex");
 export const SCHEDULE_SHA256 = digest(`${BASE_SCHEDULE_SHA256}:${COVERAGE_SHA256}`);
@@ -35,11 +35,15 @@ export function loadSchedule() {
   return extendCoverage(plan, JSON.parse(coverage));
 }
 export function extendCoverage(plan, extension) {
-  assert.equal(extension.schema_version, 1);
+  assert.equal(extension.schema_version, 2);
   assert.equal(extension.base_schedule_sha256, BASE_SCHEDULE_SHA256);
-  assert.deepEqual(Object.keys(extension).sort(), ["api", "api_fixture_revisions", "base_schedule_sha256", "reason", "schema_version", "settings_fixture_revisions"]);
+  assert.deepEqual(Object.keys(extension).sort(), [
+    "api", "api_collection_revisions", "api_fixture_revisions", "api_new_file_nodeids",
+    "base_schedule_sha256", "reason", "schema_version", "settings_fixture_revisions",
+  ]);
   assert.ok(Object.keys(extension.api).length);
   const api = plan.api;
+  const originalApiAssignment = new Set(Object.keys(api.assignment));
   api.added_file_counts = {};
   for (const [file, entry] of Object.entries(extension.api)) {
     assert.match(file, /^tests\/test_[a-z0-9_]+\.py$/);
@@ -67,6 +71,45 @@ export function extendCoverage(plan, extension) {
     api.source_lf_sha256[file] = entry.source_lf_sha256;
     api.fixture_revised_nodeids[file] = entry.nodeids;
   }
+  api.collection_revisions = {};
+  let additionalExistingCases = 0;
+  for (const [file, entry] of Object.entries(extension.api_collection_revisions)) {
+    assert.ok(file in api.assignment && !(file in extension.api_new_file_nodeids));
+    assert.deepEqual(Object.keys(entry).sort(), [
+      "added_nodeids", "nodeids", "previous_nodeids", "previous_source_lf_sha256", "reason", "source_lf_sha256",
+    ]);
+    assert.equal(entry.previous_source_lf_sha256, api.source_lf_sha256[file]);
+    assert.match(entry.source_lf_sha256, /^[0-9a-f]{64}$/);
+    assert.ok(typeof entry.reason === "string" && entry.reason.trim());
+    const { previous_nodeids: previous, nodeids: current, added_nodeids: added } = entry;
+    for (const nodes of [previous, current, added]) {
+      assert.ok(Array.isArray(nodes) && new Set(nodes).size === nodes.length);
+      assert.ok(nodes.every(node => typeof node === "string" && node.startsWith(`${file}::test_`)));
+    }
+    assert.ok(previous.length && current.length);
+    assert.ok(!previous.some(node => added.includes(node)));
+    assert.deepEqual(new Set(current), new Set([...previous, ...added]));
+    assert.deepEqual(current.filter(node => previous.includes(node)), previous);
+    api.source_lf_sha256[file] = entry.source_lf_sha256;
+    api.fixture_revised_nodeids[file] = current;
+    api.collection_revisions[file] = entry;
+    if (originalApiAssignment.has(file)) {
+      additionalExistingCases += added.length;
+    } else {
+      assert.ok(file in extension.api);
+      assert.equal(current.length, api.added_file_counts[file]);
+    }
+  }
+  api.new_file_nodeids = extension.api_new_file_nodeids;
+  for (const [file, nodes] of Object.entries(api.new_file_nodeids)) {
+    assert.ok(file in extension.api);
+    assert.ok(Array.isArray(nodes) && new Set(nodes).size === nodes.length);
+    assert.equal(nodes.length, api.added_file_counts[file]);
+    assert.ok(nodes.length && nodes.every(node => node.startsWith(`${file}::test_`)));
+  }
+  api.collected_count += additionalExistingCases;
+  api.expected_passed += additionalExistingCases;
+  api.additional_existing_cases = additionalExistingCases;
   const originalRaw = read("./quality-scheduling-contract.json");
   assert.equal(digest(originalRaw), ORIGINAL_SHA256);
   const original = JSON.parse(originalRaw);

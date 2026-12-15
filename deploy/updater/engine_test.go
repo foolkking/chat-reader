@@ -102,61 +102,32 @@ func accepted(t *testing.T, e *engine, action string, target Release, id string)
 	}
 	return i
 }
-func TestJobTransitions(t *testing.T) {
-	for _, tc := range []struct {
-		op, want string
-		restore  bool
-	}{{"", "succeeded", false}, {"space", "refused", false}, {"stage", "refused", false}, {"backup", "restored", true}, {"migration", "recovery_required", false}, {"health", "restored", true}, {"health", "recovery_required", false}, {"commit", "recovery_required", true}} {
-		t.Run(tc.op+"/"+tc.want, func(t *testing.T) {
-			e, h, run := fixture(t)
-			h.fail = tc.op
-			h.restore = tc.restore
-			old := e.st.Current
-			target := e.st.Candidate.Release
-			i := accepted(t, e, "prepare", target, "a")
-			run()
-			if tc.op == "space" || tc.op == "stage" {
-				if e.st.Job.Phase != "refused" || contains(h.called, "fencing") {
-					t.Fatal("unsafe preparation")
-				}
-				return
-			}
-			if !e.view().Prepared || e.st.Job.Phase != "prepared" || contains(h.called, "fencing") {
-				t.Fatal("not prepared online")
-			}
-			h.called = nil
-			i = accepted(t, e, "apply", target, "c")
-			if x := e.start("apply", i); x != nil {
-				t.Fatal("not idempotent")
-			}
-			other := i
-			other.ID = strings.Repeat("b", 32)
-			if e.start("apply", other) == nil {
-				t.Fatal("concurrent admission")
-			}
-			run()
-			if contains(h.called, "stage") || contains(h.called, "space") {
-				t.Fatal("repeated stage after confirmation")
-			}
-			if e.st.Job.Phase != tc.want {
-				t.Fatal(e.st.Job.Phase)
-			}
-			if tc.want == "refused" && contains(h.called, "fencing") {
-				t.Fatal("stopped live service before admission")
-			}
-			if tc.want == "succeeded" {
-				accepted(t, e, "rollback", old, "b")
-				run()
-				if e.st.Job.Phase != "succeeded" || e.st.Current.Revision != old.Revision {
-					t.Fatal("rollback")
-				}
-			}
-		})
+func TestWebUpdateRejectsUnsignedOrFullFallback(t *testing.T) {
+	e, h, _ := fixture(t)
+	target := e.st.Candidate.Release
+	if err := e.start("prepare", intent{ID: strings.Repeat("a", 32), Expected: identity(e.st.Current), Target: identity(target)}); err == nil {
+		t.Fatal("web prepare accepted an unsigned transition")
+	}
+	if len(h.called) != 0 {
+		t.Fatal("host touched before signed transition admission", h.called)
+	}
+	previous := target
+	e.st.Previous = &previous
+	if err := e.start("rollback", intent{ID: strings.Repeat("b", 32), Expected: identity(e.st.Current), Target: identity(previous)}); err == nil {
+		t.Fatal("web rollback accepted a release without an exact program rollback plan")
+	}
+	if len(h.called) != 0 {
+		t.Fatal("unsafe rollback reached host", h.called)
 	}
 }
 func TestRefusalsAndCrash(t *testing.T) {
-	e, h, run := fixture(t)
+	e, _, run := fixture(t)
+	h := &programHost{}
+	e.h = h
 	target := e.st.Candidate.Release
+	target.Transition = pair(e.st.Current, target)
+	e.st.Candidate.Release = target
+	e.s = fakeSource{*e.st.Candidate, false}
 	_, _ = e.ticket(strings.Repeat("a", 32))
 	if e.start("apply", intent{ID: strings.Repeat("a", 32), Expected: "stale", Target: identity(target)}) == nil {
 		t.Fatal("stale")
@@ -164,23 +135,30 @@ func TestRefusalsAndCrash(t *testing.T) {
 	e.s = fakeSource{*e.st.Candidate, true}
 	accepted(t, e, "prepare", target, "a")
 	run()
-	if e.st.Job.Phase != "refused" || contains(h.called, "fencing") {
+	if e.st.Job.Phase != "refused" || contains(h.calls, "fencing") {
 		t.Fatal("bad download")
 	}
+	target = testRelease(target.Version, "d")
 	target.Schema = "20261118_0063"
 	e.st.Previous = &target
 	if e.start("rollback", intent{ID: strings.Repeat("f", 32), Expected: identity(e.st.Current), Target: identity(target)}) == nil {
 		t.Fatal("cross-schema rollback")
 	}
 	e.st.Job.Phase = "migration"
-	h.called = nil
-	if e.reconcile() != nil || e.st.Job.Phase != "recovery_required" || contains(h.called, "migration") {
+	h.calls = nil
+	h.fail = "restore-old"
+	if e.reconcile() != nil || e.st.Job.Phase != "recovery_required" || contains(h.calls, "migration") {
 		t.Fatal("blind migration replay")
 	}
 }
 func TestPreparedIdentityAndLocalRestart(t *testing.T) {
-	e, h, run := fixture(t)
+	e, _, run := fixture(t)
+	h := &programHost{}
+	e.h = h
 	r := e.st.Candidate.Release
+	r.Transition = pair(e.st.Current, r)
+	e.st.Candidate.Release = r
+	e.s = fakeSource{*e.st.Candidate, false}
 	id := strings.Repeat("d", 32)
 	e.ticket(id)
 	i := intent{ID: id, Expected: identity(e.st.Current), Target: identity(r)}
@@ -201,35 +179,37 @@ func TestPreparedIdentityAndLocalRestart(t *testing.T) {
 		t.Fatal("retargeted staging")
 	}
 	e.st.Candidate.Asset--
-	accepted(t, e, "apply", r, "d")
+	id = strings.Repeat("d", 32)
+	i = intent{ID: id, Expected: identity(e.st.Current), Target: identity(r), Preparation: e.st.Prepared.JobID}
+	if _, err := e.ticket(i.ID); err != nil || e.start("apply", i) != nil {
+		t.Fatal("failed to admit exact program preparation")
+	}
 	run()
-	if e.st.Job.Phase != "succeeded" || !contains(h.called, "restart-preflight") {
+	if e.st.Job.Phase != "succeeded" || !contains(h.calls, "program-preflight") ||
+		contains(h.calls, "restart-preflight") || contains(h.calls, "backup") || contains(h.calls, "migration") {
 		t.Fatal("local confirmed cutover")
 	}
 }
 func TestSpecificRefusalBeforeMaintenance(t *testing.T) {
 	for _, tc := range []struct {
-		op     string
-		cause  error
-		reason string
+		op, reason string
 	}{
-		{"admit", errPublicProbe, "public_probe_failed"}, {"admit", nil, "configuration_or_runtime"},
-		{"stage", errSpace, "insufficient_space"}, {"stage", nil, "capacity_or_images"},
-		{"restart-preflight", errSpace, "insufficient_space"}, {"restart-preflight", errPublicProbe, "public_probe_failed"},
+		{"admit", "configuration_or_runtime"},
+		{"classify-program", "recovery_or_profile"},
 	} {
 		t.Run(tc.op+"/"+tc.reason, func(t *testing.T) {
-			e, h, run := fixture(t)
-			h.fail = tc.op
-			h.cause = tc.cause
+			e, _, run := fixture(t)
+			h := &programHost{fail: tc.op}
+			e.h = h
 			target := e.st.Candidate.Release
+			target.Transition = pair(e.st.Current, target)
+			e.st.Candidate.Release = target
+			e.s = fakeSource{*e.st.Candidate, false}
 			accepted(t, e, "prepare", target, "a")
 			run()
-			if tc.op == "restart-preflight" {
-				accepted(t, e, "apply", target, "b")
-				run()
-			}
-			if e.st.Job.Phase != "refused" || e.st.Job.Reason != tc.reason || contains(h.called, "fencing") {
-				t.Fatal(e.st.Job.Phase, e.st.Job.Reason)
+			if e.st.Job.Phase != "refused" || e.st.Job.Reason != tc.reason ||
+				contains(h.calls, "fencing") || contains(h.calls, "backup") || contains(h.calls, "migration") {
+				t.Fatal(e.st.Job.Phase, e.st.Job.Reason, h.calls)
 			}
 		})
 	}

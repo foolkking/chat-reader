@@ -26,7 +26,7 @@ export const AUTH_GENERATION_CHANGED_EVENT="synthetic-auth-change";
 export const getActiveOfflineStorageContext=()=>({userId:"synthetic-owner"});
 export const getCurrentOfflineRuntimeUserId=()=>"synthetic-owner";
 export const useRouter=()=>({push:path=>window.navigationAttempt=path});
-export const readAccountCapabilities=async()=>({allow_user_import:true,maximum_import_size_mb:500,maximum_import_total_mb:512});
+export const readAccountCapabilities=async()=>({allow_user_import:true,maximum_import_size_mb:location.search.includes("unlimited")?0:500,maximum_import_total_mb:512,maximum_bundle_object_mb:256,maximum_bundle_entries:5000,maximum_bundle_expanded_mb:2048});
 export const getProjects=async()=>[];
 export const getUnfinishedImports=async()=>({items:[],has_more:false});
 export class ApiRequestError extends Error{constructor(message,status){super(message);this.name="ApiRequestError";this.status=status}}
@@ -259,7 +259,7 @@ try {
         return route.fulfill({ contentType: path === "/bundle.js" ? "text/javascript" : path === "/style.css" ? "text/css" : "text/html",
           body: path === "/bundle.js" ? bundle : path === "/style.css" ? styles.css : html });
       });
-      await page.goto("https://source-repair.synthetic/?selection");
+      await page.goto(`https://source-repair.synthetic/?selection${theme === "light" ? "&unlimited" : ""}`);
       const selectInput = page.getByTestId("import-file-input");
       const selected = page.getByTestId("import-selected-files");
       const sourceChoice = page.getByRole("group", { name: locale === "zh-CN" ? "导入来源" : "Import source", exact: true });
@@ -270,6 +270,17 @@ try {
       assert.equal(selectionWrites.length, 0);
       await sourceChoice.getByRole("button", { name: locale === "zh-CN" ? "选择文件" : "Choose files", exact: true }).click();
       const selectedFiles = names => names.map((name, index) => ({ name, mimeType: "application/json", buffer: Buffer.from(`{"synthetic":${index}}`) }));
+      await selectInput.setInputFiles(selectedFiles(["synthetic.zip"]));
+      const perFile = theme === "light" ? (locale === "zh-CN" ? "不限" : "Unlimited") : "500 MiB";
+      await expect(page.getByText((locale === "zh-CN" ? "当前单文件上限：" : "Current limit per file: ") + perFile, {exact:true})).toBeVisible();
+      await expect(page.getByText(locale === "zh-CN" ? "ZIP 内单个文件：256 MiB" : "Per file inside ZIP: 256 MiB", {exact:true})).toBeVisible();
+      await expect(page.getByText(locale === "zh-CN" ? "整批：512 MiB" : "Batch: 512 MiB", {exact:true})).toBeVisible();
+      await expect(page.getByText(locale === "zh-CN" ? "展开总量：2048 MiB" : "Expanded: 2048 MiB", {exact:true})).toBeVisible();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await page.screenshot({path:join(out,`zip-quotas-${width}-${locale}-${theme}.png`),fullPage:true});
+      await selected.getByRole("button",{name:/移除文件：synthetic.zip|Remove file: synthetic.zip/}).click();
+      await expect(page.getByText(/ZIP 内单个文件|Per file inside ZIP/)).toHaveCount(0);
+      assert.equal(selectionWrites.length,0);
       await selectInput.setInputFiles(selectedFiles(["02.json", "invalid.exe", "01.json"]));
       await expect(page.getByTestId("preview-import-button")).toBeDisabled();
       await expect(selected.getByRole("alert")).toHaveCount(1);
@@ -431,7 +442,7 @@ try {
       await page.getByTestId("preview-import-button").click();
       await expect(page.getByRole("alert")).toBeVisible();
       await expect(page.getByRole("alert")).toContainText(locale === "zh-CN"
-        ? "所选文件超过当前导入限制，请分批导入。" : "The selected files exceed the current import limit. Import them in smaller batches.");
+        ? "上传请求被拒绝（HTTP 413），未返回具体配额。请管理员检查网关或反向代理的请求大小限制。" : "Upload rejected (HTTP 413) without a specific quota. Ask an administrator to check the gateway or reverse proxy request size limit.");
       await expect(pasteInput).toHaveValue(originalPaste); await expect(pasteInput).toHaveJSProperty("readOnly", false);
       assert.equal(pastePosts, 1);
       const pasteScreenshot = `paste-recovery-${width}-${locale}-${theme}.png`;

@@ -3,7 +3,7 @@ from dataclasses import replace
 import uuid
 
 from app.services.adaptive_import.archive_sources import (
-    archive_catalog, archive_enrichment_for_artifact, archive_reference_matches,
+    archive_catalog_view, archive_enrichment_for_artifact, archive_reference_matches,
 )
 from app.services.adaptive_import.stream_markdown import decode_message
 from app.services.canonical.block_builder import iter_basic_render_blocks
@@ -14,7 +14,7 @@ def enrich_stream(record, source, draft, conversation_index):
     member = str((source.parsed_summary or {}).get("archive_member_id") or source.id)
     attachments = archive_enrichment_for_artifact(record, source)
     owned = {str(item["id"]) for item in attachments}
-    catalog = archive_catalog(record, uuid.UUID(source.parsed_summary["archive_artifact_id"]))
+    catalog = archive_catalog_view(record, uuid.UUID(source.parsed_summary["archive_artifact_id"]))
     warnings = [*draft.warnings, *[str(item["message"]) for item in catalog.get("issues", [])
                 if item.get("severity") == "warning" and item.get("message")]]
 

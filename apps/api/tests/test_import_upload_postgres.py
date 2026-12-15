@@ -16,7 +16,9 @@ from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.user import User
 from app.services.ownership import OwnershipScope
-from test_import_profile_postgres import isolated_schema  # noqa: F401
+from test_import_profile_postgres import isolated_schema as _isolated_schema
+
+isolated_schema = _isolated_schema
 
 pytestmark = pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
                               reason="requires explicitly selected disposable PostgreSQL")
@@ -88,5 +90,60 @@ def test_inflight_same_key_never_waits_or_duplicates_and_read_receipt_never_take
             receipt = get_adaptive_upload_receipt(key, Response(), db, scope)["receipt"]
             assert receipt["import_id"] == repeated["import_id"]
             assert receipt["task_id"] == repeated["analysis_task_id"]
+    finally:
+        get_settings.cache_clear()
+
+
+def test_web_part_commit_lock_and_rolled_back_suffix_resume(isolated_schema, tmp_path, monkeypatch):
+    import hashlib
+    from app.models.source_artifact import SourceArtifact
+    from app.services.adaptive_import import web_upload
+    from app.services.adaptive_import.contracts import AdaptiveImportError
+
+    engine, migrate = isolated_schema
+    migrate('head')
+    monkeypatch.setenv('IMPORT_STORAGE_DIR', str(tmp_path / 'imports'))
+    get_settings.cache_clear()
+    with Session(engine) as db:
+        user = User(normalized_email='synthetic-chunks@example.test')
+        db.add(user)
+        db.commit()
+        scope = OwnershipScope(user.id)
+    key = uuid.uuid4()
+    data = b'## User\n\nSynthetically staged file.'
+    sha = hashlib.sha256(data)
+    manifest = web_upload.Manifest(files=[web_upload.Source(
+        name='test.md', size=len(data), root=hashlib.sha256(sha.digest()).hexdigest())])
+    try:
+        with Session(engine) as db:
+            assert web_upload.start(db, scope, key, manifest) == {'offset': 0}
+        with Session(engine) as holder, Session(engine) as db:
+            web_upload.lock_upload_request(holder, scope, key)
+            db.execute(text("SET LOCAL statement_timeout = '1500ms'"))
+            with pytest.raises(AdaptiveImportError) as error:
+                web_upload.start(db, scope, key, manifest)
+            assert error.value.code == 'IMPORT_UPLOAD_REQUEST_PENDING'
+            assert get_adaptive_upload_receipt(key, Response(), db, scope)['receipt'] is None
+
+        def receive(db):
+            with BytesIO(data) as body:
+                upload = UploadFile(filename='part', file=body, size=len(data))
+                return web_upload.receive(db, scope, key, 0, upload, sha.hexdigest())
+
+        with Session(engine) as db:
+            def interrupt(_db):
+                raise RuntimeError('synthetic commit interruption')
+            event.listen(db, 'before_commit', interrupt)
+            with pytest.raises(RuntimeError, match='synthetic commit interruption'):
+                receive(db)
+            db.rollback()
+        with Session(engine) as db:
+            assert db.query(SourceArtifact).count() == db.query(BackgroundJob).count() == 0
+            assert web_upload.start(db, scope, key, manifest) == {'offset': 0}
+            session = receive(db)['session']
+            assert web_upload.start(db, scope, key, manifest)['session']['import_id'] == session['import_id']
+            assert db.query(SourceArtifact).one().sha256 == sha.hexdigest()
+            assert db.query(ImportRecord).one().total_bytes == len(data)
+            assert db.query(BackgroundJob).count() == 1
     finally:
         get_settings.cache_clear()

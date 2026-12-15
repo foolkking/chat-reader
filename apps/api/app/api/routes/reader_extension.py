@@ -516,7 +516,7 @@ def import_state(iid: UUID, request: Request, db: Session = DB, source_details: 
     units = measured_units(db, record)
     return {**flags, "id": iid, "state": record.session_state, "status": record.status, "phase": record.phase,
             "progress": record.progress, **({"progress_units": units} if units else {}),
-            "review": info, "wait": public_wait(record.analysis_summary),
+            "review": info, "wait": public_wait(record.analysis_summary) if record.phase == "waiting_resources" else None,
             "conversation_id": saved.id if saved and not saved.deleted_at else None,
             "title": (saved.display_title or saved.title) if saved and not saved.deleted_at else None,
             **({"source_digest": summary.get("extension_source_digest") if saved and not saved.deleted_at else None}

@@ -222,37 +222,38 @@ def test_memory_rejection_retains_sources_and_explicit_retry_reuses_the_task(cli
     waiting = client.get(f"/api/tasks/{job_id}").json()
     assert waiting["status"] == "queued" and waiting["phase"] == "waiting_resources"
     assert waiting["resource_wait"]["reason"] == "UPLOAD_MEMORY_PRESSURE"
-    # Only exhausting the bounded wait requires a manual retry. The same task
-    # retains the sources throughout, rather than immediately failing JSON.
+    # A long resource wait must not become a size/import failure. The same task
+    # stays durable and retains its sources until the worker can continue.
     with database() as db:
         from app.services.adaptive_import.resource_wait import defer_resource, finish_wait
         row = db.get(BackgroundJob, job_id)
         row.result = {**row.result, "resource_wait": {
-            "waiting_since": (datetime.now(timezone.utc) - timedelta(seconds=1801)).isoformat(),
-            "waited_seconds": 0, "checks": 1,
+            "waiting_since": (datetime.now(timezone.utc) - timedelta(days=31)).isoformat(),
+            "waited_seconds": 31 * 24 * 60 * 60, "checks": 31,
         }}
         finish_wait(row, "result")
         record = db.get(ImportRecord, uuid.UUID(queued["import_id"]))
         assert defer_resource(row, record, UploadLimitError("UPLOAD_MEMORY_PRESSURE", "low", status_code=429), stage="analysis")
         db.commit()
-    failed = client.get(f"/api/tasks/{job_id}").json()
-    assert failed["status"] == "failed"
+    still_waiting = client.get(f"/api/tasks/{job_id}").json()
+    assert still_waiting["status"] == "queued"
+    assert still_waiting["phase"] == "waiting_resources"
+    assert still_waiting["error_message"] is None
+    assert still_waiting["resource_wait"]["waited_seconds"] >= 62 * 24 * 60 * 60
+    assert "remaining_seconds" not in still_waiting["resource_wait"]
     stored = client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()
-    assert stored["state"] == "FAILED"
+    assert stored["state"] == "ANALYZING"
+    assert stored["phase"] == "waiting_resources"
     task_rows = client.get("/api/tasks/active").json()
     assert [task["job_id"] for task in task_rows] == [str(job_id)]
     root = tmp_path / "storage" / "imports" / queued["import_id"]
     assert all(path.read_bytes() == source() for path in root.iterdir())
 
-    retried = client.post(f"/api/tasks/{job_id}/retry")
-    assert retried.status_code == 200
-    assert retried.json()["job_id"] == str(job_id)
-    repeated = client.post(f"/api/tasks/{job_id}/retry")
-    assert repeated.status_code == 200
-    assert repeated.json()["job_id"] == str(job_id)
+    with database() as db:
+        row = db.get(BackgroundJob, job_id)
+        row.next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
     current = client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()
-    assert current["state"] == "ANALYZING"
-    assert current["error_message"] is None
     result = _complete_analysis(client, current)
     assert result["state"] == "READY"
     assert result["group_count"] == 2

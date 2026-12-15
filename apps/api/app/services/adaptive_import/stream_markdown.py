@@ -17,14 +17,14 @@ def decode_message(raw):
                                  versions=[CanonicalDraftVersion(**item) for item in raw.get("versions", [])])
 
 
-def analyze_path(document):
+def analyze_path(document, *, paired=False):
     from app.services.adaptive_import.analysis import (
         ANALYZER_VERSION, _ROLE_ALIASES, _heading_metadata, analyze_documents, signature_digest,
     )
     from app.services.adaptive_import.contracts import SourceDocument
     path = document.path
     # Existing native/transcript detectors remain authoritative for bounded inputs.
-    if path.stat().st_size <= min(MESSAGE_BYTES, message_limit_bytes()):
+    if not paired and path.stat().st_size <= min(MESSAGE_BYTES, message_limit_bytes()):
         return analyze_documents([SourceDocument(document.artifact_id, document.filename,
                                                  document.extension, path.read_bytes())])
     buckets = {}
@@ -99,6 +99,10 @@ def analyze_path(document):
         raise AdaptiveImportError("MARKDOWN_FENCE_UNCLOSED", "A fenced code block is not closed.", layer="analysis")
     viable = [{**item, "roles": dict(item["roles"])} for item in buckets.values() if item["count"] >= 2]
     viable.sort(key=lambda item: (-item["count"], item["kind"], item["level"] or 0))
+    if not viable and paired:
+        viable = [{**item, "roles": dict(item["roles"])} for item in buckets.values() if item["count"]]
+        if not viable:
+            raise AdaptiveImportError("NO_MESSAGE_STRUCTURE", "No role boundary was found in the companion.", layer="analysis")
     if not viable:
         raise unit_too_large()  # A boundary-free document is one real message.
     selected = viable[0]

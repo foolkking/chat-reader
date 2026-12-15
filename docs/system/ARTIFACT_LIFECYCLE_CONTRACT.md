@@ -294,8 +294,12 @@ row, then relied on the worker's later commit. A rollback could restore the old
 row while the old file was already gone. Export builders also wrote directly to
 their final name and download only checked a database row and path.
 
-After Release B, old Offline files are collected as post-commit cleanup paths.
-They are never deleted before the new DB state commits. All Offline and Export
+**2026-12-15 local candidate:** [offline delivery retention](RETENTION_CONTRACT.md#offline-storage-distinction)
+now supersedes the former current-package exemption. A replacement marks the
+previous job result as superseded transactionally; the worker attempts unlink
+only after commit. Failed or leased packages retain a durable artifact row
+until the periodic pass can verify and remove the file. New downloads stop at
+180 seconds even if that pass is delayed. Orphan scans remain manual. All Offline and Export
 ZIP builders use the same staging/validation/publish helper, and download
 rejects a processing/failed job or a missing/mismatched final file.
 

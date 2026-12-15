@@ -65,7 +65,7 @@ EXECUTION_MODULES = SUPERVISOR_MODULES | {
     "annotation", "attachment_public_link", "heading", "search_document", "share", "share_snapshot",
 }
 MAINTENANCE_MODULES = EXECUTION_MODULES | {
-    "administration", "export_artifact", "offline_package_artifact", "user_preference",
+    "administration", "export_artifact", "offline_package_artifact", "offline_package_lease", "user_preference",
 }
 
 

@@ -1,4 +1,4 @@
-export type UploadProgress = { stage: "uploading" | "confirming"; percent: number | null };
+export type UploadProgress = { stage: "preparing" | "uploading" | "confirming"; percent: number | null };
 
 /** Inactivity bounds, not a total deadline for a slow upload. Aborting only
  * stops this transport; it never proves that the server rejected the write. */

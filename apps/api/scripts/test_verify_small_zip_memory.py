@@ -208,7 +208,7 @@ class MemoryGateStatusTests(unittest.TestCase):
 
     def test_diagnostics_keeps_real_wait_without_source_text_or_task_identity(self):
         wait = {
-            "reason": "UPLOAD_MEMORY_PRESSURE", "remaining_seconds": 1720,
+            "reason": "UPLOAD_MEMORY_PRESSURE", "waited_seconds": 80,
             "next_retry_at": "2026-11-15T08:15:00+00:00", "checks": 3,
             "private": "must-not-persist",
         }
@@ -223,7 +223,7 @@ class MemoryGateStatusTests(unittest.TestCase):
             db.commit()
         result = self.run_diagnostics()
         self.assertEqual(result["resource_wait"], {
-            "reason": "UPLOAD_MEMORY_PRESSURE", "remaining_seconds": 1720,
+            "reason": "UPLOAD_MEMORY_PRESSURE", "waited_seconds": 80,
             "next_retry_at": "2026-11-15T08:15:00+00:00",
         })
         self.assertEqual(result["job_phase"], "waiting_resources")

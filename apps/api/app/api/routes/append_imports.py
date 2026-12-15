@@ -1,4 +1,5 @@
 """The web session reviews the destination; device grants may only stage an explicitly selected excerpt."""
+import uuid
 from uuid import UUID
 from typing import Annotated
 
@@ -121,27 +122,20 @@ def metadata(r):
 class ExistingSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: UUID
-    artifact: UUID
+    # Older web builds still send the Context-export artifact. It is accepted
+    # for request compatibility but is no longer read or copied.
+    artifact: UUID | None = None
 
 
 @router.post("/api/conversations/{cid}/append-imports/from-conversation", status_code=201)
 def stage_conversation(cid: UUID, body: ExistingSource, request: Request,
                        key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
-    """Stage an owned immutable export through the SAME append pipeline.
-
-    Export generation runs in the existing worker; neither browser memory nor
-    the request thread builds a conversation/attachment bundle. The artifact
-    row lock fences retention until the durable staged copy is committed.
-    """
-    from pathlib import Path
-    from starlette.datastructures import UploadFile
-    from app.core.config import get_settings
-    from app.api.routes.adaptive_imports import stage_import_session
-    from app.models.background_job import BackgroundJob
-    from app.services.adaptive_import.bounded_io import file_hash
-    from app.services.adaptive_import.upload_receipts import find_upload_request, request_import
-    from app.services.export_retention import owned_export, require_available, _safe_file
-    from app.services.exporting.context_package import CONTEXT_PACKAGE_FORMAT
+    """Create a small native-source selection session; never export/copy bodies."""
+    from datetime import datetime, timezone
+    from app.services.adaptive_import.native_append_source import create_book
+    from app.services.adaptive_import.upload_receipts import (
+        find_upload_request, lock_upload_request, request_import,
+    )
     from app.services.feature_policies import get_feature_policy
 
     scope = ownership_scope_from_request(request)
@@ -149,42 +143,93 @@ def stage_conversation(cid: UUID, body: ExistingSource, request: Request,
         raise HTTPException(403, {"code": "IMPORT_DISABLED"})
     if cid == body.source:
         raise HTTPException(409, {"code": "APPEND_SELF_SOURCE"})
-    mode = {"target": str(cid), "source": str(body.source), "export": str(body.artifact)}
+    try:
+        lock_upload_request(db, scope, key)
+    except AdaptiveImportError as exc:
+        raise HTTPException(409, {"code": exc.code}) from exc
+
+    # Existing upload receipts are honored during rollout for older web tabs.
     previous = find_upload_request(db, scope, key)
-    if previous:
+    if previous is not None:
         record = request_import(db, scope, previous)
-        if (record.analysis_summary or {}).get("append_only") != mode:
+        old_mode = (record.analysis_summary or {}).get("append_only") or {}
+        if old_mode.get("target") != str(cid) or old_mode.get("source") != str(body.source):
             raise HTTPException(409, {"code": "IMPORT_UPLOAD_REQUEST_CONFLICT"})
         service.authorize(db, record)
         return {"id": str(record.id)}
-    for identity in (cid, body.source):
-        if not db.scalar(select(Conversation.id).where(
-                Conversation.id == identity, Conversation.owner_user_id == owner(request),
-                Conversation.deleted_at.is_(None), Conversation.status == "active")):
-            raise HTTPException(404)
-    artifact = owned_export(db, body.artifact, scope, lock=True)
-    require_available(artifact)
-    job = db.get(BackgroundJob, artifact.job_id)
-    if job is None or job.owner_user_id != scope.owner_user_id:
+
+    request_fingerprint = choices.digest(["native-append-request-v1", str(scope.owner_user_id), str(key)])
+    existing = db.scalar(select(ImportRecord).where(
+        ImportRecord.owner_user_id == scope.owner_user_id,
+        ImportRecord.source_profile == "native_conversation_append_v1",
+        ImportRecord.source_fingerprint == request_fingerprint,
+    ).execution_options(populate_existing=True))
+    if existing is not None:
+        old_mode = (existing.analysis_summary or {}).get("append_only") or {}
+        if old_mode.get("target") != str(cid) or old_mode.get("source") != str(body.source):
+            raise HTTPException(409, {"code": "IMPORT_UPLOAD_REQUEST_CONFLICT"})
+        service.authorize(db, existing)
+        return {"id": str(existing.id)}
+
+    target_exists = db.scalar(select(Conversation.id).where(
+        Conversation.id == cid,
+        Conversation.owner_user_id == scope.owner_user_id,
+        Conversation.deleted_at.is_(None),
+        Conversation.status == "active",
+    ))
+    if target_exists is None:
         raise HTTPException(404)
-    payload = job.payload or {}
-    if (artifact.conversation_id != body.source or artifact.format != CONTEXT_PACKAGE_FORMAT
-            or payload.get("conversation_id") != str(body.source)
-            or payload.get("context_scope") != "full_conversation"
-            or payload.get("context_attachment_policy") != "include"):
-        raise HTTPException(409, {"code": "APPEND_SOURCE_CHANGED"})
-    try:
-        path = _safe_file(db, artifact, Path(get_settings().export_storage_dir).resolve())
-        if file_hash(path) != artifact.sha256:
-            raise ValueError("changed")
-        with path.open("rb") as handle:
-            result = stage_import_session(
-                [UploadFile(handle, filename=artifact.filename, size=artifact.byte_size)],
-                None, None, key, db, scope, append_only=mode,
-            )
-    except (ValueError, OSError) as exc:
-        raise HTTPException(409, {"code": "APPEND_SOURCE_CHANGED"}) from exc
-    return {"id": result["import_id"]}
+    source_query = select(Conversation).where(
+        Conversation.id == body.source,
+        Conversation.owner_user_id == scope.owner_user_id,
+        Conversation.deleted_at.is_(None),
+        Conversation.status == "active",
+    )
+    source_conversation = db.scalar(source_query.with_for_update().execution_options(populate_existing=True))
+    if source_conversation is None:
+        raise HTTPException(404)
+    book = create_book(db, source_conversation)
+    if book["count"] == 0:
+        raise HTTPException(409, {"code": "APPEND_SOURCE_EMPTY"})
+
+    import_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    edition = choices.digest(["native-append-edition-v1", str(import_id), book["native_revision"]])
+    record = ImportRecord(
+        id=import_id,
+        owner_user_id=scope.owner_user_id,
+        source_profile="native_conversation_append_v1",
+        source_fingerprint=request_fingerprint,
+        status="previewed",
+        phase="previewed",
+        progress=100,
+        total_messages=book["count"],
+        alignment_status="ready",
+        file_count=0,
+        total_bytes=0,
+        draft_sha256=edition,
+        draft_summary={
+            "format_version": 1,
+            "conversation_count": 1,
+            "message_count": book["count"],
+            "append_choices": [book],
+        },
+        session_state="READY",
+        analysis_summary={
+            "append_only": {
+                "target": str(cid),
+                "source": str(body.source),
+                "native_source": True,
+                "source_revision": book["native_revision"],
+            },
+        },
+        created_at=now,
+        updated_at=now,
+        completed_at=now,
+    )
+    db.add(record)
+    db.commit()
+    return {"id": str(record.id)}
 
 
 @router.get("/api/append-imports/{iid}")
@@ -214,7 +259,8 @@ def targets(iid: UUID, request: Request, response: Response, q: str = Query(defa
                       for cid, title, project, default in found[:20]], "more": len(found) > 20}
 
 def check_edition(record, edition):
-    if record.draft_sha256 != edition or not record.draft_storage_uri:
+    native = (record.analysis_summary or {}).get("append_only", {}).get("native_source")
+    if record.draft_sha256 != edition or (not native and not record.draft_storage_uri):
         raise HTTPException(409, {"code": "APPEND_SOURCE_CHANGED"})
 
 
@@ -225,7 +271,8 @@ def page(iid: UUID, request: Request, response: Response, edition: str = Query(p
     r = source(db, request, iid)
     check_edition(r, edition)
     try:
-        rows = choices.read_page(r, choices.book(r, volume), page)
+        book = choices.book(r, volume)
+        rows = choices.read_page(r, book, page, db=db)
     except AdaptiveImportError as exc:
         raise HTTPException(409, {"code": exc.code}) from exc
     return {"items": [{k: row[k] for k in ("index", "role", "text", "assets", "turn", "missing")} for row in rows],

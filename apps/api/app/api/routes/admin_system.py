@@ -1,7 +1,6 @@
 """Root-only system Skill, policy, backup and audit administration."""
 
 from __future__ import annotations
-from app.services.processing_quotas import processing_quota
 from app.services.skill_bundles import bundle_disposition
 
 import uuid
@@ -151,6 +150,8 @@ class FeaturePolicyUpdate(BaseModel):
     allow_user_skills: bool | None = None
     allow_skill_import: bool | None = None
     allow_user_import: bool | None = None
+    storage_quota_enabled: bool | None = Field(default=None, strict=True)
+    maximum_storage_bytes: int | None = Field(default=None, ge=0, le=2**53 - 1, strict=True)
     maximum_import_size_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_merge_message_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_message_edit_chars: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
@@ -165,12 +166,12 @@ class FeaturePolicyUpdate(BaseModel):
     maximum_frozen_share_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_bundle_compressed_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     maximum_bundle_expanded_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    maximum_bundle_object_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    maximum_bundle_entries: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    maximum_bundle_objects: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_bundle_object_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_bundle_entries: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    maximum_bundle_objects: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_bundle_ratio: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     maximum_bundle_depth: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
-    maximum_canonical_messages: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    maximum_canonical_messages: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     maximum_canonical_line_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     maximum_canonical_depth: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     maximum_canonical_ratio: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
@@ -667,7 +668,17 @@ def list_audit_events(
 
 
 def _policy_payload(row, db=None) -> dict:
-    return {**{field: getattr(row, field) for field in POLICY_FIELDS}, "updated_at": row.updated_at, "revision": feature_policy_revision(row), "deployment_bounds": deployment_bounds(db)}
+    from sqlalchemy import func, or_, select
+    from app.models.support_request import UserLimitOverride
+    from app.services.processing_quotas import CAPACITY_INTERNAL, CAPACITY_ZERO
+
+    payload = {**{field: getattr(row, field) for field in POLICY_FIELDS}, "updated_at": row.updated_at,
+               "revision": feature_policy_revision(row), "deployment_bounds": deployment_bounds(db)}
+    if db is not None:
+        affected = or_(*(getattr(UserLimitOverride, name).is_not(None)
+                         for name in sorted(CAPACITY_INTERNAL | CAPACITY_ZERO)))
+        payload["transfer_override_accounts"] = db.scalar(select(func.count()).select_from(UserLimitOverride).where(affected))
+    return payload
 
 
 def _system_skill(db: Session, skill_id: uuid.UUID) -> SystemSkill:

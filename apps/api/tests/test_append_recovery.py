@@ -117,12 +117,12 @@ def test_device_append_receipt_is_read_only_and_reports_committed_partial_or_dup
 
 def test_device_append_progress_wait_and_result_are_finite_redacted_and_not_inferred():
     from app.services.extension_results import public_append_status
-    raw = {"reason": "UPLOAD_MEMORY_PRESSURE", "remaining_seconds": 25.5,
+    raw = {"reason": "UPLOAD_MEMORY_PRESSURE", "waited_seconds": 25.5,
            "next_retry_at": "2026-11-26T01:02:03+00:00", "private": "do-not-expose"}
     record = SimpleNamespace(phase="waiting_resources", progress=12, status="queued",
         analysis_summary={"resource_wait": raw, "append_result": {"target": "do-not-expose"}})
     assert public_append_status(record) == {"phase": "waiting_resources", "progress": 12, "result": None,
-        "wait": {k: raw[k] for k in ("reason", "remaining_seconds", "next_retry_at")}}
+        "wait": {k: raw[k] for k in ("reason", "waited_seconds", "next_retry_at")}}
     raw["next_retry_at"] = "do-not-expose"
     assert public_append_status(record)["wait"]["next_retry_at"] is None
     raw["reason"] = ["do-not-expose"]

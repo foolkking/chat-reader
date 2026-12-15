@@ -3,7 +3,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.administration import UserDeletionRequest
-from app.models.attachment import AssetObject, Attachment
+from app.models.attachment import Attachment
 from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.project import Project
@@ -20,12 +20,12 @@ def user_rows(db: Session, rows: list[User]) -> list[dict]:
     projects = dict(db.query(Project.owner_user_id, func.count(Project.id)).filter(
         Project.owner_user_id.in_(ids),
     ).group_by(Project.owner_user_id).all())
-    attachments = {row[0]: (row[1], int(row[2])) for row in db.query(
-        Conversation.owner_user_id, func.count(Attachment.id), func.coalesce(func.sum(AssetObject.byte_size), 0),
-    ).join(Attachment, Attachment.conversation_id == Conversation.id).outerjoin(
-        AssetObject, AssetObject.id == Attachment.asset_object_id,
+    from app.services.account_storage import attachment_usage
+    sizes = attachment_usage(db, ids)
+    attachments = dict(db.query(Conversation.owner_user_id, func.count(Attachment.id)).join(
+        Attachment, Attachment.conversation_id == Conversation.id,
     ).filter(Conversation.owner_user_id.in_(ids), Conversation.deleted_at.is_(None), Attachment.deleted_at.is_(None)
-    ).group_by(Conversation.owner_user_id).all()}
+    ).group_by(Conversation.owner_user_id).all())
     latest = select(UserDeletionRequest.id, func.row_number().over(
         partition_by=UserDeletionRequest.target_user_id,
         order_by=(UserDeletionRequest.created_at.desc(), UserDeletionRequest.id.desc()),
@@ -44,7 +44,7 @@ def user_rows(db: Session, rows: list[User]) -> list[dict]:
         "approval_status": row.approval_status, "approval_reviewed_at": row.approval_reviewed_at,
         "deletion": deletions.get(row.id),
         "stats": {"projects": projects.get(row.id, 0), "conversations": conversations.get(row.id, 0),
-                  "attachments": attachments.get(row.id, (0, 0))[0], "attachment_bytes": attachments.get(row.id, (0, 0))[1]},
+                  "attachments": attachments.get(row.id, 0), "attachment_bytes": sizes.get(row.id, 0)},
     } for row in rows]
 
 

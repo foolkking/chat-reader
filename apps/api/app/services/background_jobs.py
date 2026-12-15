@@ -693,8 +693,6 @@ def queue_offline_package(
     subject_key: str = "local:default",
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> BackgroundJob:
-    from app.services.feature_policies import effective_limits
-
     from app.services.offline_packages import OfflinePackageError, changed_conversations, select_conversations
     conversations = select_conversations(
         db,
@@ -1419,7 +1417,9 @@ def process_background_job(
                     if state is None or state[0] != "processing" or tuple(state[1:]) != execution:
                         raise BackgroundJobCancelled("Import analysis stop requested or superseded.")
 
-                with control_checkpoints(check_analysis_control), unit_progress_reporting(report_unit), operation_admission(db, import_record, payload):
+                from app.services.adaptive_import.analysis_output import analysis_output
+                with (analysis_output(db, import_record), control_checkpoints(check_analysis_control),
+                      unit_progress_reporting(report_unit), operation_admission(db, import_record, payload)):
                     operation_result = None
                     if payload.get("operation"):
                         from app.services.adaptive_import.operations import execute_operation
@@ -1653,6 +1653,9 @@ def process_background_job(
             else:
                 raise ValueError(f"Unsupported background job type: {job.job_type}")
             now = datetime.now(timezone.utc)
+            if job.job_type == "offline_package":
+                # Building/compressing the package does not consume its delivery window.
+                package.created_at = now
             from app.services.export_retention import finalize_export_lifetime
             finalize_export_lifetime(db, job, job_result, now=now)
             committed_values = {
@@ -1672,11 +1675,7 @@ def process_background_job(
                 committed_values.update(processed_items=1, total_items=1)
             elif job.job_type == "personal_search_backfill":
                 committed_values["total_items"] = processed_items
-            post_commit_cleanup: list[tuple[str, list[Path], Path]] = []
-            if job.job_type == "offline_package":
-                cleanup_paths = list(getattr(package, "_cleanup_paths", []))
-                if cleanup_paths:
-                    post_commit_cleanup.append(("offline", cleanup_paths, Path(get_settings().offline_storage_dir)))
+            superseded_ids = list(getattr(package, "_superseded_ids", [])) if job.job_type == "offline_package" else []
             if is_sqlite and job.job_type not in {"content_noise_scan", "adaptive_import_analysis"}:
                 for key, value in committed_values.items():
                     setattr(job, key, value)
@@ -1707,17 +1706,17 @@ def process_background_job(
                 job_type=job.job_type,
                 attempt=job.attempt_count,
             )
-            for category, paths, root in post_commit_cleanup:
-                if category == "offline":
-                    from app.services.offline_download import cleanup_offline_artifacts
-                    cleanup_offline_artifacts(
-                        paths,
-                        root=root,
-                        session_factory=session_factory,
-                        unlinker=cleanup_committed_artifacts,
+            if superseded_ids:
+                from app.services.offline_download import reclaim_expired_offline_packages
+                try:
+                    reclaim_expired_offline_packages(
+                        session_factory, Path(get_settings().offline_storage_dir),
+                        superseded_ids=superseded_ids, unlinker=cleanup_committed_artifacts,
                     )
-                else:
-                    cleanup_committed_artifacts(paths, root=root, category=category)
+                except Exception as exc:
+                    # Publication already committed. The periodic pass will retry.
+                    structured_event(logger, logging.WARNING, "artifact_cleanup_failed",
+                                     category="offline", error_class=type(exc).__name__)
             if account_asset_cleanup_keys:
                 cleanup_deleted_account_assets(db, job_id)
     except BackgroundJobCancelled:

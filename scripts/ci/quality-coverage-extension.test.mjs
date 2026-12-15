@@ -13,9 +13,15 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 930);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 930);
-  assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 8);
+  assert.equal(active.api.collected_count, base.api.collected_count + 995);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 995);
+  assert.equal(active.api.collected_count, 8005);
+  assert.equal(active.api.expected_passed, 8002);
+  assert.equal(active.api.additional_existing_cases, 16);
+  assert.equal(Object.keys(active.api.collection_revisions).length, 25);
+  assert.equal(Object.keys(active.api.new_file_nodeids).length, 5);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 979);
+  assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
     "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_reading_presets.py": 7, "test_extension_diagnostics.py": 34, "test_append_selection_ranges.py": 24,
     "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
@@ -44,6 +50,11 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_extension_distribution.py", 2, 3],
     ["test_extension_release_feed.py", 146, 4],
     ["test_extension_release_cache.py", 30, 4],
+    ["test_account_storage.py", 7, 2],
+    ["test_exporter_pair_stream.py", 7, 4],
+    ["test_json_disk_index.py", 9, 1],
+    ["test_updater_backup_config.py", 3, 1],
+    ["test_web_import_chunks.py", 15, 3],
   ]) {
     assert.equal(active.api.added_file_counts[`tests/${file}`], count);
     assert.equal(active.api.assignment[`tests/${file}`], shard);
@@ -81,6 +92,13 @@ test("coverage extensions reject unreviewed old files, shard bounds, counts, has
     value => { Object.values(value.settings_fixture_revisions)[0].cases[0].file = "foreign.spec.ts"; },
     value => { const cases = Object.values(value.settings_fixture_revisions)[0].cases; cases.push(cases[0]); },
     value => { Object.values(value.settings_fixture_revisions)[0].shard = 2; },
+    value => { Object.values(value.api_collection_revisions)[0].previous_source_lf_sha256 = "0".repeat(64); },
+    value => { Object.values(value.api_collection_revisions)[0].source_lf_sha256 = "unverified"; },
+    value => { Object.values(value.api_collection_revisions)[0].previous_nodeids = []; },
+    value => { Object.values(value.api_collection_revisions)[0].added_nodeids = []; },
+    value => { Object.values(value.api_collection_revisions)[0].reason = " "; },
+    value => { Object.values(value.api_collection_revisions)[0].nodeids.reverse(); },
+    value => { const nodes = Object.values(value.api_new_file_nodeids)[0]; nodes.push(nodes[0]); },
   ]) {
     const value = structuredClone(original);
     mutate(value);

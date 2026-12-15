@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -13,6 +14,7 @@ from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.models.offline_package_artifact import OfflinePackageArtifact
 from app.services.background_jobs import claim_next_job, process_background_job
+from app.services import offline_download
 from test_import_preview_api import client  # noqa: F401
 from test_message_editing_api import commit_edit_sample
 
@@ -188,6 +190,67 @@ def test_offline_cleanup_failure_is_debt_not_publication_failure(client, monkeyp
         assert committed is not None and committed.status == "committed"
     assert old_path.is_file()
     assert client.get(f"/api/offline/packages/{second['package_id']}/download").status_code == 200
+    assert client.get(f"/api/offline/packages/{first['package_id']}/download").status_code == 404
+    with factory() as db:
+        old = db.get(OfflinePackageArtifact, uuid.UUID(first["package_id"]))
+        assert old is not None
+        expired = old.created_at.replace(tzinfo=timezone.utc) + timedelta(seconds=180)
+    counts = offline_download.reclaim_expired_offline_packages(factory, root, now=expired)
+    assert counts["reclaimed"] >= 1 and not old_path.exists()
+
+
+def test_offline_expiry_is_from_publication_not_download_or_queue(client, monkeypatch, tmp_path):
+    root = tmp_path / "delivery"
+    monkeypatch.setenv("OFFLINE_STORAGE_DIR", str(root))
+    get_settings.cache_clear()
+    conversation = commit_edit_sample(client)["conversation_id"]
+    factory = _factory_from_client()
+    queued = client.post("/api/offline/packages", json={"scope": "conversation", "conversation_id": conversation}).json()
+    job_id = _claim(factory)
+    process_background_job(job_id, factory)
+    url = f"/api/offline/packages/{queued['package_id']}"
+    package_id = uuid.UUID(queued["package_id"])
+    with factory() as db:
+        package = db.get(OfflinePackageArtifact, package_id)
+        assert package.created_at == db.get(BackgroundJob, job_id).completed_at
+        start = package.created_at.replace(tzinfo=timezone.utc)
+        path = Path(package.storage_uri)
+        size = path.stat().st_size
+    clock = start + timedelta(seconds=179, microseconds=999999)
+    monkeypatch.setattr(offline_download, "_now", lambda: clock)
+    assert client.get(url).status_code == 200
+    assert client.get(url + "/download").status_code == 200
+    fresh_task = client.get(f"/api/tasks/{job_id}").json()
+    assert fresh_task["result"]["artifact_status"] == "available"
+    assert fresh_task["result"]["retention_seconds"] == 180
+    assert fresh_task["result"]["download_url"] == f"/api/offline/packages/{queued['package_id']}/download"
+    assert offline_download.reclaim_expired_offline_packages(factory, root)["reclaimed"] == 0
+    with factory() as db:
+        lease_id = offline_download.acquire_offline_download(db, str(path))
+        db.commit()
+    clock = start + timedelta(seconds=180)
+    assert client.get(url).status_code == client.get(url + "/download").status_code == 404
+    expired_task = client.get(f"/api/tasks/{job_id}").json()
+    assert expired_task["result"]["artifact_status"] == "expired"
+    assert expired_task["result"]["download_url"] is None
+    assert expired_task["result"]["can_regenerate"] is True
+    assert offline_download.renew_offline_download(factory, str(path), lease_id)
+    assert offline_download.reclaim_expired_offline_packages(factory, root)["reclaimed"] == 0
+    assert path.is_file()
+    offline_download.release_offline_download(factory, str(path), lease_id)
+    assert not offline_download.reclaim_expired_offline_packages(factory, root, should_continue=lambda: False)["reclaimed"]
+    assert path.is_file()
+    assert offline_download.reclaim_expired_offline_packages(factory, root) == {
+        "reclaimed": 1, "bytes": size, "deferred": 0, "failed": 0,
+    }
+    assert not path.exists()
+    with factory() as db:
+        assert db.get(OfflinePackageArtifact, package_id) is None
+        assert db.get(BackgroundJob, job_id).status == "committed"
+    again = client.post("/api/offline/packages", json={"scope": "conversation", "conversation_id": conversation}).json()
+    process_background_job(_claim(factory), factory)
+    assert again["package_id"] != queued["package_id"]
+    assert client.get(f"/api/offline/packages/{again['package_id']}/download").status_code == 200
 
 
 def test_download_rejects_artifacts_until_the_owning_job_commits(client, tmp_path: Path) -> None:

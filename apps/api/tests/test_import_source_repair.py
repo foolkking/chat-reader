@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 
+from app.api.routes import adaptive_imports
 from app.core.config import get_settings
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
@@ -10,7 +11,12 @@ from app.services.adaptive_import import memory_budget
 from app.services.background_jobs import process_background_job
 from test_adaptive_import_api import _complete_analysis, _create, _zip_bytes
 from test_import_analysis_queue import database, claim, queue, source, small_conversation_zip
-from test_import_preview_api import client  # noqa: F401
+import test_import_preview_api
+
+
+@pytest.fixture(name="client")
+def _client_fixture(tmp_path, monkeypatch):
+    yield from test_import_preview_api.client.__wrapped__(tmp_path, monkeypatch)
 
 
 @pytest.fixture(autouse=True, params=[False, True], ids=["legacy", "worker"])
@@ -88,6 +94,35 @@ def test_missing_old_source_can_be_replaced_and_stale_request_never_stages(clien
     after = _complete_analysis(client, response.json()) if synthetic_capacity else response.json()
     assert after["state"] == "READY"
     assert (root / "source-1.json").read_bytes() == source()
+
+
+def test_sync_replacement_parser_failure_removes_only_new_staged_file(
+    client, tmp_path, monkeypatch, synthetic_capacity,
+):
+    if synthetic_capacity:
+        pytest.skip("Queued replacement does not parse in the request.")
+    before = stopped(client, "PAUSED")
+    root = tmp_path / "storage" / "imports" / before["import_id"]
+    existing = {path.name: path.read_bytes() for path in root.iterdir() if path.is_file()}
+
+    def fail_after_staging(*_args, **_kwargs):
+        raise RuntimeError("synthetic replacement parser failure")
+
+    monkeypatch.setattr(adaptive_imports, "replace_session_artifact", fail_after_staging)
+    endpoint = (
+        f"/api/adaptive-import/sessions/{before['import_id']}/artifacts/"
+        f"{before['sources'][0]['artifact_id']}"
+    )
+    response = client.put(
+        endpoint,
+        files={"file": ("replacement.json", source(), "application/json")},
+        data={"expected_updated_at": before["updated_at"]},
+    )
+    assert response.status_code == 500
+
+    after = {path.name: path.read_bytes() for path in root.iterdir() if path.is_file()}
+    assert after == existing
+    assert client.get(f"/api/adaptive-import/sessions/{before['import_id']}").json()["state"] == "PAUSED"
 
 
 def test_active_analysis_refuses_replacement_before_staging(client, tmp_path):
@@ -327,19 +362,30 @@ def test_exclusion_commit_uncertainty_preserves_the_authoritative_draft(client, 
     from sqlalchemy.exc import SQLAlchemyError
     from app.services.adaptive_import import service
     from app.services.import_pipeline.draft_store import read_import_draft
+    from app.services.import_pipeline.stream_draft import owned_stream_draft_paths
 
     before = _create(client, [("first.json", source(), "application/json"), ("second.json", source(), "application/json")])
     with database() as db:
         record = db.get(ImportRecord, uuid.UUID(before["import_id"]))
         old_draft = tmp_path / "storage" / "imports" / record.draft_storage_uri
-        old_bytes = old_draft.read_bytes()
+        if (record.draft_summary or {}).get("format_version") == 2:
+            old_paths = owned_stream_draft_paths(
+                old_draft,
+                expected_sha256=record.draft_sha256,
+                owner=str(record.owner_user_id),
+                source_fingerprint=record.source_fingerprint,
+                summary=record.draft_summary,
+            )
+        else:
+            old_paths = [old_draft]
+        old_bytes = {path: path.read_bytes() for path in old_paths}
     original_commit = Session.commit
     intervened = []
 
     def commit(db):
         if db.info.get(service._SOURCE_CLEANUP_KEY) and not intervened:
             intervened.append(True)
-            assert old_draft.read_bytes() == old_bytes
+            assert {path: path.read_bytes() for path in old_paths} == old_bytes
             if committed:
                 original_commit(db)
             raise SQLAlchemyError("Synthetic lost COMMIT response")
@@ -362,9 +408,9 @@ def test_exclusion_commit_uncertainty_preserves_the_authoritative_draft(client, 
         assert len(drafts) == (1 if committed else 2)
         assert record.file_count == (1 if committed else 2)
         if not committed:
-            assert old_draft.read_bytes() == old_bytes
+            assert {path: path.read_bytes() for path in old_paths} == old_bytes
         else:
-            assert not old_draft.exists()
+            assert all(not path.exists() for path in old_paths)
         root = tmp_path / "storage" / "imports" / str(record.id)
         assert (root / "first.json").exists() == (not committed)
         assert (root / "second.json").read_bytes() == source()

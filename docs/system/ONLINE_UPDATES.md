@@ -1,5 +1,7 @@
 # 网页升级与恢复
 
+**2026-12-15 本地候选与更正后的目标，未发布/部署：** 当前代码候选只做经签名证明的应用级更新与回滚，不迁移或自动恢复数据；这不满足用户后来确认的备份目标。目标是通过宿主配置选择备份位置或明确禁用，并在网页更新时仅保留一份可恢复的**数据差分备份**；Release/镜像及可再生成的离线交付包、扩展发布缓存不属于该数据备份。应用版本回滚独立于数据备份，只回退应用版本，数据库与文件保持最新。差分集仍需占用变化/删除数据所需空间，不能承诺零额外空间；需在实施时验证数据库与文件的一致性、单份原子替换和恢复性。此目标尚未实现。应用转换不合格时网页拒绝，不降级为完整维护；发行镜像仍整体下载，Docker 只在本机复用相同内容层。详见[日常使用与容量边界](#管理员日常使用)及 `PROJECT_STATE.md`。
+
 <a id="registered-ingress"></a>
 ## 已登记实例增加或替换一个 HTTPS 登录别名（候选，须先验签新版工具包）
 
@@ -50,49 +52,44 @@
 
 ## 管理员日常使用
 
-涉及数据库迁移时，宿主机适配器在在线准备和确认停服前检查本机 `docker compose run --help` 以及候选版本实际渲染的 `migrate` 服务。支持 `--pull never` 的版本使用该参数。Compose 2.27 等旧版要求服务明确设置 `pull_policy: never`、没有 `build` 配置，并使用已验签清单对应的 API 镜像。旧版适配器没有这项检测，运维应先从合格 Release 验签更新宿主机工具。适配器在启动 Alembic 前再次检查命令和本地镜像，执行清单指定的 revision。配置不满足条件时，应在维护前拒绝。数据备份、数据库版本核对及迁移中断后的隔离恢复仍按下文执行。
+网页更新**不执行数据库迁移，也不修改用户数据**。需要 schema、Provider ABI、job ABI 或存储合同变更的 Release 不具备网页应用切换资格；应由运维按单独的完整维护流程处理，而不是让 Web 更新静默切换路径。
 
 在 **设置 → 管理 → 运行状态 → 版本更新** 检查当前版本、Web/API 构建、可信来源、频道和变更。只有根管理员有权限。该区默认收起；单纯打开设置、系统备份或运行状态不会请求更新器。未接入也不向普通用户显示提醒。
 
-先点 **下载并验证**，期间旧服务继续提供读写。准备成功后 30 分钟内可选择 **重启并升级**。未确认、包损坏、盘满、来源改变、发现定制挂载或不支持的 Provider 均不会触发准备阶段停服。过期需重新准备。下载时间是流式传输、落盘和 SHA-256 的时间；“含验证总计”还包含运行态准入、签名复核、解包检查和镜像预装。不是倒计时或服务时限。
+先点 **下载并验证**，期间旧服务继续提供读写。网页只接受与当前版本存在**精确签名应用级转换证明**的 Release；证明缺失、schema/ABI 不同、来源改变、镜像/入口检查失败或空间不足时会拒绝，不会自动转为完整维护。准备成功后 30 分钟内可选择 **重启并升级**，过期需重新准备。下载时间是完整发行镜像包的流式传输、落盘和 SHA-256 时间；“含验证总计”还包含运行态准入、签名复核、解包检查和镜像预装，不是倒计时或服务时限。
 
-确认重启不再访问发布源、不再 `docker load`、不编译。**确认框会区分「仅换程序」和「完整维护」。** 前者列出需要替换的角色和已恢复验证的数据备份时间；后者说明不能走快路径的原因，并显示本机上一次完整操作耗时（如有）。旧实例/旧发布仍走完整维护。操作要求有效根管理员会话和同源请求，但不再要求会话创建时间在 10 分钟内；用户无需为了更新重新登录。根管理员权限、同源校验、显式确认、更新器票据、签名和生产安全门禁均保留。若仍收到 `FRESH_LOGIN_REQUIRED`，表示线上 API 尚未包含此修复；该请求会在对应更新操作送达宿主更新器前被拒绝，先部署含修复的版本，不要反复提交。状态不明时保留当前面板。面板会自动重连，也可点 **重新获取状态**，不要重复提交。
+确认重启不再访问发布源、不再 `docker load`、不编译。确认框显示签名证明允许替换的 Web/API 角色。操作要求有效根管理员会话和同源请求，但不要求会话创建时间在 10 分钟内；用户无需为了更新重新登录。根管理员权限、同源校验、显式确认、更新器票据、签名和生产安全门禁均保留。若仍收到 `FRESH_LOGIN_REQUIRED`，表示线上 API 尚未包含此修复；该请求会在送达宿主更新器前被拒绝，先部署含修复的版本，不要反复提交。状态不明时保留当前面板。面板会自动重连，也可点 **重新获取状态**，不要重复提交。
 
-| 确认框 | 确认后发生什么 | 失败或回滚 |
+| 操作 | 确认后发生什么 | 失败或回滚 |
 |---|---|---|
-| 仅换程序 | Web、API 或两者，按签名配对说明选择。只读程序根、实际镜像、配置、挂载、schema、可用空间、恢复凭证和 worker 在线状态都重新核对。不封站、不停 worker/PostgreSQL、不新做全量备份、不迁移。 | 只切回已验证的旧程序；期间的写入保留。慢上传/在途事务允许正常收尾，不为了达标强杀。点击后条件失效会拒绝或要求人工核对，不会悄悄转为完整维护。 |
-| 完整维护 | 验证后封入口，等待 worker 空闲、停止三个程序角色，生成 PostgreSQL 和四类文件一致备份，再迁移及切换。 | 只在旧程序兼容当前数据时恢复；否则保留现场，不自动降库。完整回滚也会备份当前数据。 |
+| 网页应用更新/回滚 | 只停止并替换签名证明列出的 Web/API 容器；worker、PostgreSQL、业务卷和数据库继续运行。更新/回滚都只移动应用版本指针。 | 更新失败时仅恢复旧应用镜像；已经写入的数据保持最新。运行中的请求可正常收尾，不会为达到时长强杀。若无法证明安全则保留现场并要求人工处理，不尝试降级数据。 |
+| 数据合同或宿主配置变更 | **网页不提供此操作。** 需独立运维维护流程、明确数据备份位置和恢复方案；未配置可用备份时必须在停写/封入口前拒绝。 | 不由 Web 更新器自动迁移、恢复或删除数据。 |
 
-仅换程序并不等于零中断：没有双写或两套同端口容器；替换 Web 时该入口可能暂时返回 502，替换 API 时新请求可能暂时不可用。确认成功必须经同源 `/login` 和 `/api/health` **实际读到各自预期的构建标识**、匿名管理接口仍是 401、worker 心跳和数据库版本正常。不能凭 Nginx 返回 200、Docker 显示 running 或前端倒计时认定成功。
+应用更新仍可能短暂不可用：没有双写或两套同端口容器；替换 Web 时该入口可能暂时返回 502，替换 API 时新请求可能暂时不可用。在途请求会等待正常结束，所以慢请求也会延长切换时间。确认成功必须经每个已登记入口的 `/login` 和 `/api/health` **实际读到各自预期的构建标识**、匿名管理接口仍是 401、worker 心跳和数据库版本正常。不能凭 Nginx 返回 200、Docker 显示 running 或前端进度认定成功。
+
+存储上，网页下载的是**完整签名发行包，不是网络差分包**；Docker 按内容摘要复用已存在层，降低重复镜像占用。成功装载后删除本次传输包，仍保留当前与一个精确应用回滚版本所需的镜像层；不会自动清理共享/悬空镜像、业务数据或备份。准备空间按完整下载包、加载所需空间和新增镜像层检查。
+
+当前候选宿主配置 `/etc/chat-reader/updater/host.json` 中 `backups` 可省略或设为 `null`，表示**不启用宿主备份目录**；指定时必须是已存在的绝对真实目录，由 root 独占。当前网页应用更新仍不读取该目录、不产生数据备份。用户更正后的目标则要求：配置到的数据备份必须是可独立校验、可恢复的单份差分数据集；省略/禁用时，更新行为须按明确策略执行，且不依赖 `/mnt/r2` 或其他人人未必拥有的挂载盘。现有候选尚不满足此目标；在完成一致性、空间准入、原子轮换及恢复验证前，不得声称已实现。
 
 ### 首次启用仅换程序（独立维护窗口）
 
-1. **先完整安装支持构建标识的应用及已核验签名的工具包。** `v0.1.4` 本身尚不能证明该能力，首次引入更新器/迁移/依赖变更不是快路径。不要为此次接入删除恢复点、改写 `state.json` 或复制个人 SSH 凭据。
-2. 在隔离 Linux/Docker 上拷贝一份**已停写生成**的完整五组件备份。以已拉取且核验的对应 PostgreSQL **镜像 ID**，在新的私有 scratch 目录运行工具（参数中的名字均为示意）：
-
-   ```sh
-   python3 -I /usr/local/lib/chat-reader-updater/prove_recovery.py \
-     /isolated/backups "$backup_relative_path" /isolated/scratch "$pg_image_id" \
-     "$trusted_owner_repo" "$numeric_repository_id" /isolated/program-recovery.json
-   ```
-
-   工具实际恢复 PG 到无网络、无宿主挂载的临时实例，实际解包并读回四类文件。把签发的结果由运维私下送回对应宿主，以 `root:root`, `0600` 安装到 `/etc/chat-reader/updater/program-recovery.json`。生产备份需保留相同的相对位置、清单和字节，不修改用户卷。这里的日期是**那一份备份**的日期，不是本次点击时刻。
-3. 确认没有活动/未解决任务，停止 `chat-reader-updater.service`（独立进度服务可保留），运行 `/usr/local/lib/chat-reader-updater/updater audit-hardening`。此时**不要创建 profile 标记**；工具对原可写容器完整扫描，核验来源、旧程序、本机布置、配置和卷。失败则不接入。
-4. `systemctl enable --now chat-reader-program-scratch.service` 准备三个私有磁盘临时目录；全是程序临时文件，不是用户业务卷。父目录仅 root 可遍历，磁盘 bind 挂载 `noexec,nosuid,nodev`，不把大上传挤进小内存 tmpfs。按原维护流程收尾现有上传、事务和 worker；保留 `.env`、Compose 和现有镜像指针。加载受信的 `current-images.env` 并导出其中各角色镜像，沿用本机**原来的**项目名、`--project-directory`、`--env-file` 和两个 `-f`，仅追加 `-f /usr/local/lib/chat-reader-updater/program-profile.yml`，使用 `up -d --no-deps --no-build --pull never api web import-worker` 重建**同版本**程序。不要启动 migrate、不要重建 PostgreSQL。
-5. 由 root 建立 `0600` 的 `/etc/chat-reader/updater/program-profile.enabled`，待同版本程序启动，执行 `updater enroll-hardening`。它再次扫描真实程序根、比对原配置、PG 身份和四个原卷，实际读回恢复点后登记。成功再启动协调器并确认旧站正常。未通过时保留现场：如尚未登记新指纹，用原镜像/两个原 Compose 文件恢复同版本、移开新标记，重新核验；不要混用新标记和旧布局，不手写指纹。后续所有运维 Compose 操作均须保留此覆盖层及独立的 `WORKER_IMAGE`。
-6. 验证后的恢复点以 root 所有的文件身份、长度、修改/变更时间和清单摘要封存。**七天内**不为每次准备或确认重新扫描大归档；任一改变、消失或超过七天，快路径拒绝。更换已恢复备份或定期独立复核：在无活动任务时停协调器，执行 `updater refresh-recovery` 完整读回并重新登记，再启动协调器。整个过程旧应用可在线；不会替换数据库、删除旧备份或自动恢复损坏的文件。
+1. **先完整安装支持构建标识的应用及已核验签名的工具包。** 首次引入更新器、迁移、数据合同或依赖变更不是网页快路径。不要为接入删除恢复点、改写 `state.json` 或复制个人 SSH 凭据。
+2. 完成现有的 root-only 接入、网关/别名探针与应用签名基线登记。`host.json` 的 `backups` 可按部署实际选择绝对备份目录，或明确省略/设 `null` 禁用；不可要求所有人都有 `/mnt/r2` 之类的特定挂载盘。
+3. 首次启用只读程序 profile 是独立维护操作：先确认没有活动/未解决任务，停止 `chat-reader-updater.service`（独立进度服务可保留），运行 `/usr/local/lib/chat-reader-updater/updater audit-hardening`；原可写容器的程序、配置、数据卷与入口核验必须通过。失败则不接入。
+4. `systemctl enable --now chat-reader-program-scratch.service` 准备三个 root 私有磁盘临时目录；这些是程序临时文件，不是用户业务卷。沿用本机原项目名、`--project-directory`、`--env-file`、Compose 与镜像指针，只追加 `/usr/local/lib/chat-reader-updater/program-profile.yml`，用 `up -d --no-deps --no-build --pull never api web import-worker` 重建**同版本**程序。不要运行 migrate 或重建 PostgreSQL。
+5. 由 root 建立 `0600` 的 `/etc/chat-reader/updater/program-profile.enabled`，确认同版本站点健康后执行 `updater enroll-hardening`。成功再启动协调器，复核主域和全部别名；失败时保留现场，按原镜像与配置恢复同版本并重新审计。不要混用 profile 标记与旧布局，不手写指纹。后续所有运维 Compose 操作均须保留此覆盖层及独立的 `WORKER_IMAGE`。
 
 ### 什么版本有资格
 
-发布运行从该仓库同频道的上一正式发布取得签名清单及原镜像包，检查提交祖先关系、公钥、配置 ID 和数据合同。首批只识别静态 JSX 文本/样式、少数 CSS 声明，以及搜索服务中已限定的纯文本函数；不是按目录或 HTTP 方法放行。实际旧/新 API 各写入正常导入，双方各自在 PostgreSQL 独立 SELECT-only 角色、程序根和四个只读业务卷下读两代数据。未覆盖的业务修改、环境变化及不同程序底座走完整路径。受信仓库是 Fork 时全过程使用该 Fork 的真实版本和公钥。
+发布运行从该仓库同频道的上一正式发布取得签名清单及原镜像包，检查提交祖先关系、公钥、配置 ID 和数据合同。首批只识别有限且有回归证明的程序合同变更；不是按目录或 HTTP 方法放行。未覆盖的业务修改、环境变化、schema/Provider/job ABI 差异或不同程序底座**不能通过网页更新**，需独立运维安排。受信仓库是 Fork 时全过程使用该 Fork 的真实版本和公钥。
 
-发布物中的 `program-evidence.json` 记录资格；仅通过者附 `program-transition-v1.json` 及 Ed25519 签名，绑定原 release、两侧不可变身份、原清单字节与证据。旧更新器忽略附加文件。预演和签名工作分离；私钥不进入兼容测试容器。初版不把不同配对的结果串联推断：上次仅替换了一部分角色、实际混合布局不在下一对起始证明中，**下一次明确提示完整维护**。回滚仍按最近一次已证实的精确角色布局，而非把未重启的 worker 标记成新版。
+发布物中的 `program-evidence.json` 记录资格；仅通过者附 `program-transition-v1.json` 及 Ed25519 签名，绑定原 release、两侧不可变身份、原清单字节与证据。旧更新器忽略附加文件。预演和签名工作分离；私钥不进入兼容测试容器。转换只绑定其证明的精确角色集合，不能把不同配对的结果串联推断。回滚只按最近一次已证实的精确应用角色布局恢复程序；数据库和文件继续保持最新，不随应用回退。
 
-版本更新面板原位显示检查、下载、验证、维护和恢复结果。阶段来自宿主机，段落长度不表示时间或完成百分比。折叠版本更新仍会跟踪当前操作。重启时保留原标签页，完整维护期间强制刷新应用仍会遇到 503。浏览器关闭不取消已提交的任务，服务恢复后可重新打开运行状态查询。更新完成后可手动刷新页面载入新构建。
+版本更新面板原位显示检查、下载、镜像验证、程序切换和恢复结果。阶段来自宿主机，段落长度不表示时间或完成百分比。折叠版本更新仍会跟踪当前操作。重启时保留原标签页；应用切换期间刷新页面可能暂时遇到 502/503。浏览器关闭不取消已提交的任务，服务恢复后可重新打开运行状态查询。更新完成后可手动刷新页面载入新构建。
 
 `/__updates/` 不再展示 HTML。独立进程仅通过 `/__updates/status` 提供只读 JSON，维护期间不依赖 Next 或 API。同源根管理员在提交前取得单任务 Secure/HttpOnly/SameSite=Strict Cookie。无票据、票据失效、对应任务尚未受理或请求携带查询参数时返回 404。另一个管理员领取票据会替换原票据。面板对照任务摘要 `job_hash`，终态再读取管理员接口核实当前版本。无法核对时不把其他任务的成功显示为本次成功。需要人工恢复时允许直接显示受票据保护的警示。不要复制 Cookie、URL 参数或日志给其他人。
 
-宿主机更新器和应用镜像分开交付。应先验签并更新对应工具包及只读状态服务。新探针以 `Chat-Reader-Updater/1.0` 标识自身，逐个检查已登记的主域名和别名，禁止代理、跳转，保留 TLS、响应码和构建标识检查。遇到 `public_probe_failed` 时核对两个入口的访问规则，遇到 `insufficient_space` 时按实际备份、镜像和传输预算处理。不要跳过别名或减少预留空间。网页操作不会自动删除备份。
+宿主机更新器和应用镜像分开交付。应先验签并更新对应工具包及只读状态服务。新探针以 `Chat-Reader-Updater/1.0` 标识自身，逐个检查已登记的主域名和别名，禁止代理、跳转，保留 TLS、响应码和构建标识检查。遇到 `public_probe_failed` 时核对所有入口的访问规则；遇到 `insufficient_space` 时按完整发行包传输、镜像加载和新增镜像层的实际预算处理。不要跳过别名或减少预留空间。网页操作不会自动删除备份或镜像。
 
 <a id="king-enrollment"></a>
 ## `king` 已接入：日常使用与运维边界
@@ -157,10 +154,10 @@ sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C DOCKER_HOST=uni
    {"repository":"OWNER/REPO","repository_id":123,"channel":"stable","public_key":"<RAW_PUBLIC_KEY_BASE64>","command_uid":10001,"command_gid":28001,"status_gid":28002}
    ```
    ```json
-   {"project":"chat-reader","project_dir":"/srv/chat-reader","compose":"/srv/chat-reader/docker-compose.production.yml","env_file":"/srv/chat-reader/.env.production","origin":"https://reader.example.org","release_state":"/etc/chat-reader/release-state","backups":"/srv/backups/chat-reader","protected_files":["/etc/nginx/conf.d/chat-reader.conf","/usr/local/lib/chat-reader-updater/nginx.conf"]}
+   {"project":"chat-reader","project_dir":"/srv/chat-reader","compose":"/srv/chat-reader/docker-compose.production.yml","env_file":"/srv/chat-reader/.env.production","origin":"https://reader.example.org","release_state":"/etc/chat-reader/release-state","backups":null,"protected_files":["/etc/nginx/conf.d/chat-reader.conf","/usr/local/lib/chat-reader-updater/nginx.conf"]}
    ```
 
-   全部路径用已经存在的绝对真实路径，不用 symlink。`project` 必须是现有 Compose 项目名；备份目录由 root 独占。`protected_files` 列全生效的入口/依赖片段。操作系统证书库必须信任真实站点证书。本地 API 探针以外的验收不使用 `-k`。私有 Release 的临时 CDN URL 不进入日志。
+   除可选的 `backups` 外，路径必须是已存在的绝对真实路径，不用 symlink。`backups` 省略或为 `null` 即禁用；启用时必须给出已存在、由 root 独占的绝对目录。`project` 必须是现有 Compose 项目名；`protected_files` 列全生效的入口/依赖片段。操作系统证书库必须信任真实站点证书。本地 API 探针以外的验收不使用 `-k`。私有 Release 的临时 CDN URL 不进入日志。
 
 3. 使用现有部署的**精确镜像指针**和项目名，一次性把 `/usr/local/lib/chat-reader-updater/api-socket.yml` 作为生产 Compose 的最后一个 `-f` 加入；保持同一 `.env`、原 Compose、卷、数据和镜像，不使用默认 `latest`，不重建数据库。在对应 TLS `server` 内 `include /usr/local/lib/chat-reader-updater/nginx.conf;`，核对所有写入口经过它；`nginx -t` 成功后让新 worker 获得进度组再接流量。API 必须是包含新路由和界面的版本；老版先走原有合格镜像手动部署一次。以后手动 Compose 操作也应使用相同 override。不要只把 socket 暴露给 API 却绕过访问围栏。
 4. 将已经验证的**当前安装版本** `update-v1.json` 及其签名放到 `installed-update-v1.json` 和 `installed-update-v1.json.sig`（在上述 `/etc` 目录）；不要用候选版本代替当前版本。旧实例有独立可信证据时才可构造 `baseline.json`：`version:"legacy"`，不可变 `revision`、`repository`、`repository_id`、`schema`、`provider_abi`、`job_abi`，以及 API/Web 各自的 `config`、`engine_ids` 和 `rootfs`。这些必须来自**原发布制品及独立检查**，不能从可疑的运行容器抄回后自认官方。
@@ -185,6 +182,6 @@ Fork 自己同步上游、合并、测试、签名、发版。应用不自动合
 | 宿主机在迁移/确认中重启 | systemd 启动后先核对真实程序、挂载、schema、持久指针和维护记号；不能证明安全则隔离，不盲目重放。 |
 | 需要验证或实际恢复 | 用复制出的备份在**新的隔离 PostgreSQL 和四个新业务卷**中先运行原 `verify_backup.sh`、恢复并核对 schema、关键行、四类文件、worker 和 HTTPS。先备存事发数据。人工选择数据权威版本后再制定切流步骤，不向生产卷就地解包。 |
 
-完整维护备份位置为 `<backups>/update-<job>/chat-reader-<UTC>`，包含 `postgres.dump`、四类归档、TOC、清单和校验和。归档落盘时算 SHA，发布备份目录前独立读回；同一遍验证文件摘要、gzip 完整性、tar 结构，PG 另验 TOC。旧备份格式和手动路径保留。**仅换程序不生成新备份；两条路径都不自动删除恢复点。** 镜像准备目录位于宿主机状态路径，不在应用卷中。快路径只预算实际下载、镜像装载临时包、新层及余量。`king` 的历史容量不能证明下一次准入，本功能不在 `king` 演练。
+只有独立 root 完整维护流程使用 `<backups>/update-<job>/chat-reader-<UTC>`，其中含 `postgres.dump`、四类归档、TOC、清单和校验和。归档落盘时算 SHA，发布备份目录前独立读回并检查文件摘要、gzip 完整性、tar 结构，PG 另验 TOC。旧备份格式和手动路径保留；该流程不自动删除旧恢复点，需按[单份部署回滚规则](../deployment.md#king-one-rollback)人工核验轮换。**网页应用更新与回滚不生成、不读取、不恢复数据备份。** 镜像准备目录位于宿主机状态路径，不在应用卷中；网页更新只预算完整下载包、镜像装载临时包、新层及余量。`king` 的历史容量不能证明下一次准入，本功能不在 `king` 演练。
 
 性能目标：制品传输并落盘 30 秒、确认重启到健康恢复 15 秒；分别记录网络传输、准备总时间、用户视角恢复和实际维护间隔。大数据备份、繁忙 worker、慢链路/磁盘、慢启动或 schema 变化都可能超过目标；绝不按计时器提前报成功。当前实测、截图、失败与尚未验证的边界见[隔离验收记录](../evidence/online-update-2026-11-18/verification.md)。

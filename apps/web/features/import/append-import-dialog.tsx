@@ -8,14 +8,13 @@ import {usePreferences} from "../../components/preferences-provider";
 import {useDialogFocus} from "../../components/use-dialog-focus";
 import {getCurrentOfflineRuntimeUserId} from "../../lib/auth-client";
 import {authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT} from "../../lib/offline-access";
-import {appendImportApi, getAdaptiveUploadReceipt, getConversations, getTask,
-  readConversationExportRequest, submitConversationExport} from "../../lib/api";
+import {appendImportApi, getConversations} from "../../lib/api";
 import {AppendDialogContext, AppendFileEntry, AppendWorkspace} from "./append-import-workspace";
 
 const action="btn-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm disabled:opacity-50";
 const primary="btn-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm disabled:opacity-50";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-type Pending={key:string;source:string;job?:string;importId?:string;kind?:"file"};
+type Pending={key:string;source:string;importId?:string;legacyExportJob?:string;kind?:"file"};
 
 /** One source-to-tail surface. Closing is not cancellation or new consent. */
 export function AppendImportDialog({open,target,title,onClose}:{open:boolean;target:string;title:string;onClose:()=>void}){
@@ -47,8 +46,15 @@ function DialogContent({open,target,title,onClose,epoch}:{open:boolean;target:st
     try{
       const raw=sessionStorage.getItem(store);
       if(raw){
-        const value=JSON.parse(raw) as Pending;
-        if(!uuid.test(value.key)||!uuid.test(value.source)||value.job&&!uuid.test(value.job)||value.importId&&!uuid.test(value.importId)||value.kind&&value.kind!=="file")throw Error();
+        const parsed=JSON.parse(raw) as Pending&{job?:string};
+        if(!uuid.test(parsed.key)||!uuid.test(parsed.source)||parsed.importId&&!uuid.test(parsed.importId)
+          ||parsed.job&&!uuid.test(parsed.job)||parsed.legacyExportJob&&!uuid.test(parsed.legacyExportJob)
+          ||parsed.kind&&parsed.kind!=="file")throw Error();
+        // Old builds first exported the whole conversation. Preserve that
+        // in-flight task identity so the user can resume via native paging
+        // without waiting for or downloading the obsolete export.
+        const value:Pending={...parsed,legacyExportJob:parsed.legacyExportJob??parsed.job};
+        delete (value as Pending&{job?:string}).job;
         setPending(value);select(value.source);
         if(value.kind==="file")setMode("file");
       }
@@ -61,9 +67,6 @@ function DialogContent({open,target,title,onClose,epoch}:{open:boolean;target:st
   const list=useQuery({queryKey:["append-source-conversations",epoch,query,page],
     enabled:open&&ready&&!pending&&mode==="conversation",retry:false,
     queryFn:({signal})=>getConversations({q:query,statusScope:"active",sort:"updated",direction:"desc",limit:20,offset:page*20},signal)});
-  const job=useQuery({queryKey:["append-source-export",pending?.job,epoch],enabled:!!pending?.job&&!pending.importId,
-    queryFn:({signal})=>getTask(pending!.job!,signal),retry:false,
-    refetchInterval:q=>q.state.data&&["queued","processing","cancelling"].includes(q.state.data.status)?1200:false});
   const staged=useCallback((id:string)=>{
     if(epoch!==authenticationGeneration())return;
     remember({key:pending?.key??crypto.randomUUID(),source:pending?.source??target,importId:id});
@@ -77,36 +80,19 @@ function DialogContent({open,target,title,onClose,epoch}:{open:boolean;target:st
   };
   const choose=()=>{remember(null);setError("");select(null);setPage(0);};
   const prepare=async()=>{
-    if(flight.current||!live()||(!pending&&!selected))return;
+    if(flight.current||!live()||pending?.kind==="file"||(!pending&&!selected))return;
     const ac=new AbortController();flight.current=ac;setBusy(true);setError("");
-    const request=pending??{key:crypto.randomUUID(),source:selected!};
+    const request={key:pending?.key??crypto.randomUUID(),source:pending?.source??selected!,
+      ...(pending?.legacyExportJob?{legacyExportJob:pending.legacyExportJob}:{})};
     remember(request);
     try{
-      const receipt=await getAdaptiveUploadReceipt(request.key,ac.signal);
+      const result=await appendImportApi.fromConversation(target,request.source,request.key,ac.signal);
       if(!live()||ac.signal.aborted)return;
-      if(receipt.receipt?.import_id){staged(receipt.receipt.import_id);return;}
-      let task=request.job?await getTask(request.job,ac.signal):(await readConversationExportRequest(request.source,`append-source:${request.key}`)).task;
-      if(!live()||ac.signal.aborted)return;
-      if(!task)task=await submitConversationExport(request.source,{
-        format:"context_package",context_scope:"full_conversation",context_attachment_policy:"include",continuation_policy:"raw_only",
-      },`append-source:${request.key}`);
-      if(!live()||ac.signal.aborted)return;
-      remember({...request,job:task.job_id});cache.setQueryData(["append-source-export",task.job_id,epoch],task);
-    }catch{if(live()&&!ac.signal.aborted)setError(tr("暂未确认准备结果。重试只核对原请求，不会重复追加。","Preparation is unconfirmed. Retry checks the original request; it never appends twice."));}
+      remember({...request,importId:result.id});
+    }catch{if(live()&&!ac.signal.aborted)setError(tr("暂未确认准备结果。重试会核对同一请求，不会重复追加。","Preparation is unconfirmed. Retry checks the same request; it never appends twice."));}
     finally{if(flight.current===ac){flight.current=null;if(live()){setBusy(false);}}}
   };
-  const artifact=job.data?.status==="committed"?job.data.result.artifact_id:null;
-  useEffect(()=>{
-    if(!artifact||!pending||pending.importId||flight.current||busy||error||!live())return;
-    const ac=new AbortController();flight.current=ac;setBusy(true);
-    void appendImportApi.fromConversation(target,pending.source,artifact,pending.key,ac.signal).then(result=>{
-      if(!ac.signal.aborted&&live())staged(result.id);
-    }).catch(()=>{if(!ac.signal.aborted&&live())setError(tr("未能准备来源。保留了原请求，可重试核对。","Could not prepare this source. The original request is kept for retry."));})
-      .finally(()=>{if(flight.current===ac){flight.current=null;if(live())setBusy(false);}});
-  // This runs only for the explicit, saved Prepare request; it cannot append.
-  },[artifact,pending,epoch,error,busy]);
   if(typeof document==="undefined")return null;
-  const terminal=job.data&&["failed","cancelled"].includes(job.data.status);
   const controls={staged,done:finish,choose,target,uploadKey:pending?.kind==="file"?pending.key:undefined,
     receiving:(key:string)=>remember({key,source:target,kind:"file"})};
   return createPortal(<div ref={root} hidden={!open} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="append-dialog-title"
@@ -159,13 +145,12 @@ function DialogContent({open,target,title,onClose,epoch}:{open:boolean;target:st
               </div>
             </>}
             {pending&&!pending.importId&&pending.kind!=="file"&&<section className="space-y-3 py-3 text-sm">
-              <p role="status" className="text-primary">{terminal?tr("来源准备未完成，尚未追加任何内容。","Preparation did not complete. Nothing was appended."):
-                job.isError?tr("连接中断，准备任务已保留。","Connection interrupted. The preparation task is kept."):
-                  tr("正在准备来源，可关闭弹窗，稍后继续。","Preparing source. You can close this dialog and return later.")}</p>
-              {job.data&&job.data.total_items>0&&<p className="text-secondary">{job.data.processed_items} / {job.data.total_items}</p>}
-              {terminal?<button className={action} onClick={choose}>{tr("重新选择来源","Choose another source")}</button>:
-                job.isError?<button className={action} onClick={()=>void job.refetch()}>{tr("重新连接","Reconnect")}</button>:
-                !pending.job&&!busy&&!error?<button className={action} onClick={()=>void prepare()}>{tr("核对原请求","Check original request")}</button>:null}
+              <p role="status" className="text-primary">{busy?tr("正在读取来源目录…","Reading the source index…"):
+                pending.legacyExportJob
+                  ?tr("检测到旧版完整导出任务；新流程只读取消息索引，不会等待或下载该导出。","A legacy full-export task was found. The new flow reads only the message index and will not wait for or download that export.")
+                  :tr("准备结果尚未确认；重试会核对同一请求，不会重复追加。","Preparation is unconfirmed. Retry checks the same request; it never appends twice.")}</p>
+              {!busy&&!error&&<button className={action} onClick={()=>void prepare()}>{tr("核对原请求","Check original request")}</button>}
+              {!busy&&<button className={action} onClick={choose}>{tr("重新选择来源","Choose another source")}</button>}
             </section>}
             {error&&<div role="alert" className="mt-3 text-sm text-[var(--danger)]"><p>{error}</p>
               {pending&&<button className={action+" mt-2"} disabled={busy} onClick={()=>void prepare()}>{tr("核对并重试","Check and retry")}</button>}</div>}

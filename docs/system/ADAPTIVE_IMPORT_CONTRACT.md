@@ -1,6 +1,83 @@
 # Adaptive Import Contract
 
+### 账户容量预览
+
+[按账户存储](ADMINISTRATIVE_QUOTAS.md#account-storage)启用时，完整导入在生成草稿的同一次遍历中估算正文、版本、描述和可识别的附件。READY 会话可带 `storage_preview.estimated_bytes` 和 `partial`。Context 按声明的对象摘要及字节长度比对本账户已有对象。未知摘要的普通归档仅按来源成员估算，批注、续写及实际去重差额在提交时结算。估算不会拒绝导入。选择性追加不使用整个来源的估算。
+
 通用结构格式（识谱）不得覆盖用户已有的精确/兼容、歧义或漂移判断；净稿只修改工厂显示名。[五种结构和六个检测器](../evidence/reader-import-reading-2026-12-02/README.md)。
+
+<a id="web-import-parts"></a>
+## 普通 Web 分片与资源边界（2026-12-15，本地候选）
+
+普通 Web 新建和固定目标追加按**这一批文件的总字节数**选择传输。合计不超过 4 MiB 仍发原 multipart；超过则逐文件切成不超过 4 MiB 的分片。这个值是协议粒度，不是账户配额。小文件原接口、来源替换、旧 `.cr` 恢复、插件自己的传输协议不因此改变。
+
+- `PUT /api/adaptive-import/requests/{request_id}/chunks` 发送有序文件名、字节数、逐片 SHA-256 串联后的摘要及目标。控制清单受 `content_request_mb` 约束；不把正文当作清单计费。相同所有者、请求键、清单重试返回已确认偏移或已接收会话，清单冲突不复用。
+- `POST` 同路径，携带 `offset`、`X-Chunk-SHA256` 和单个 `chunk`。落盘前按当前账户重查权限、配额、目标和磁盘；按顺序校验，每个文件结束后分段复核全文件及分片摘要。未完成的接收记录不发布分析任务，最后一片与任务回执在同一事务确认；未确认尾部可重写。超过 24 小时未更新、未发布的接收记录由维护任务分批清理。此处不承诺关闭浏览器后自动找回本机文件。
+- 反向代理模板将该路径直连 API，不缓冲完整请求。没有业务错误码的 HTTP 413 提示检查网关，不推断为单文件或整批超额。检查[账户与归档额度](ADMINISTRATIVE_QUOTAS.md#import-limits)时，区分单文件、整批、ZIP 成员、单附件、展开总量与格式校验。
+
+**规模验证**：在独立任务目录设置 `TEMP`、`TMP` 和测试存储后，从 `apps/api` 串行运行 `python -m pytest -q -s tests/verify_import_scale.py --basetemp="$env:TEMP/scale/pytest"`（使用全新子目录、预留至少 1.5 GiB 磁盘）。标准合成检查覆盖 447.1 MiB ZIP（512 附件、1,200 轮、112 片及偏移恢复）、5,000 轮 Exporter JSON、2,100 附件/轮的设备包。
+
+需要显式复测 4 GiB 和 15,000 轮时，再设置 `READER_SCALE_ZIP64=1`，至少预留 16 GiB 并单独串行运行同一测试。该路径实际上传 ZIP64 内含 `4 GiB + 17 bytes` 附件、15,000 个附件对象和 15,000 轮（30,000 条消息），验证分片、服务端分析/提交、对象哈希与引用。2026-12-15 的合成实测完成：4,296,300,637-byte ZIP，30,000 条消息、15,000 轮及15,000个对象哈希一致，1 passed / 418.57 秒。它是显式容量测试，不纳入普通 CI，也不代表生产机器一定有相同磁盘/内存余量。
+
+另对同一规模的合成数据库执行了独立 Context 导出与 ZIP 目录恢复检查：导出 **4,308,134,792 bytes**，15,003 个 ZIP 条目、3,077,516-byte manifest、15,000 个唯一附件哈希、30,000 条消息；磁盘目录索引写入后重新读取并接受，1 passed / 192.82 秒。该本地合成检查将导出对象/条目/消息可选额度设为 0；不表示默认额度被修改，也不等同于当前 CI 的独立导出回归。
+
+上述测试只证明记录的合成输入在当次策略及本机存储上通过；会话、提交、消息、附件引用和摘要均核验。测试明确取消相关可选业务额度，不代表默认政策、生产网关或真实用户文件的验收。
+
+上传以有界块写入导入目录，不先把一批文件整体读进
+Python 内存。单文件标准 JSON/Exporter JSON 使用 JSON 字节索引和磁盘消息 spool；
+Context CanJSON v2 使用包校验、磁盘索引及消息级 draft；独立 Markdown 使用
+消息解析/spool。相互独立的同类 JSON 或 Markdown 文件按组顺序处理，而非同时展开。
+附件正文以顺序流读取/校验/复制，内存只保留当前处理所需内容及附件元数据，不累计
+整批正文。规范化 draft 的索引、长正文 sidecar 与消息记录存盘，确认前做完整性
+验证，canonical 写入继续采用原有事务。`.cr` 兼容预览也先落盘再验 ZIP；已有对话
+追加改为原生分页读取所选消息与附件索引，不生成完整 Context 导出，也不复制附件
+正文。管理员配额默认值、附件扫描、重复识别和 `.cr` 恢复语义未变。
+
+**配对与兼容边界：** 普通 JSON+Markdown 在两边均生成消息 spool 时按消息对齐；
+Exporter 的身份、时间和歧义校验使用磁盘暂存，旧同步 `/api/imports/preview` 的
+Exporter 组合也传入磁盘路径。关闭 `IMPORT_BOUNDED_ZIP_ENABLED` 时，来源替换
+仍按 64 KiB 写入受控磁盘，再执行原同步分析/提交。泛用自定义格式、旧 v1 草稿、
+不符合流式条件的混合批次不能一概按流式预算准入。
+服务器仍会在每个消息/记录、解包、总上传量等现有管理员额度和格式合同处拒绝不合规
+输入；这里消除的是“按总文件大小预留同量常驻 RAM”的错误模型，不是取消所有安全
+边界。可轮换处理仍须检查当前可用内存并在每个处理单元间让出/重检资源；资源确实
+不足时可排队等待/稍后重试，而不是继续把整批数据塞入内存。不可静默改变配对语义、
+额度默认值或失败恢复。专项本地测试、精确 CI、发布和部署状态以 `PROJECT_STATE.md`
+为准。
+
+**从已有 Reader 对话选择性追加（2026-12-14，本地未发布）：** 替换原有
+`POST /api/conversations/{target}/append-imports/from-conversation` 的来源构建，
+沿用该入口、同一 `ImportRecord`、分页选择、复核、确认和幂等回执；旧客户端
+附带的 export artifact 字段仅为 rollout 兼容接收，不再读取。服务端不再生成
+Context 导出、排队 export job、创建 artifact、暂存完整草稿或复制附件正文；
+它只按页读取当前消息摘要与附件索引。复核和 worker 提交均绑定源对话版本、
+选中消息版本/摘要、附件链接及对象状态；worker 按页锁定并重新核验后，安全的
+同账户附件直接引用原 `AssetObject`，失效附件继续显式标为缺失。目标消息、
+附件索引、重复收据、统计、离线 revision、hash 与搜索/目录索引在原子事务内
+提交；不合并源私密 notebook。文件上传及插件节选导入路径不变。详见
+[原生追加合同与实施边界](#native-conversation-append)。
+
+<a id="native-conversation-append"></a>
+## Native conversation append — local candidate, 2026-12-14
+
+The existing-conversation entry point stages a zero-byte, zero-file source book.
+`GET /api/append-imports/{id}/choices` pages current canonical rows and short
+previews; it never exports or stages the full source conversation. Review and
+worker commit revalidate the source conversation revision, the selected current
+message/version signatures, attachment-link descriptors and the selected
+destination tail. Source/target tail locks and conversation locks use a stable
+order. Attachment and asset rows are checked under locks before reuse, so the
+append does not copy file bodies or revive a deleted/quarantined object.
+
+Only selected current messages are inserted. Existing `AppendItem` duplicate
+recognition and worker failure recovery remain in use. Search/heading rebuilding
+uses an import-scoped database subquery instead of retaining every new message
+ID in Python memory. Conversation counts, turn count, last-updated fields,
+content hash, offline revision and search/TOC state are committed with messages.
+This is not a continuous sync, does not merge private notebooks, and does not
+change file-upload or plugin-excerpt import flows. No migration or new endpoint.
+Verification and release status are recorded in `PROJECT_STATE.md`; this is not
+evidence of CI, publication or deployment.
 
 
 **Web 固定目标追加（0066）。** `POST /api/conversations/{cid}/append-imports` 先核对登录会话、目标和管理策略，再接收 multipart。除显式的管理员额度外，不设固定文件或总字节上限；每进程最多两个暂存接收，按实际余量检查 spool 及目标卷，有资源压力时明确返回 429/507。流不完整不生成部分收据；重复请求仍须同账号、目标、幂等键及相同文件指纹。设备、普通导入、附件校验、解包安全和确认追加仍执行各自原合同。服务端已接收绝不等于已追加。反向代理的精确匹配要求见[部署](../deployment.md#fixed-target-append)。
@@ -673,7 +750,7 @@ SourceFile[]
 
 `StructureFamily` 只属于当前 session。系统按无正文的结构签名聚类，让同一 Family 只 Mapping 一次，再对 Family 的全部 InputGroup 执行 normalization 和 validation。
 
-一次 session 最多 500 个来源文件、总计 512 MiB；每个导入文件受 500 MiB 上限约束。Starlette 在路由执行前会先解析 multipart，API 将单个文件仍留在内存中的 spool 阈值限制为 `MULTIPART_SPOOL_MAX_SIZE_KB`（默认 64 KiB），超过后落到任务临时目录，避免多文件批次绕过路由准入形成内存峰值。路由随后检查文件数量和 spooled 文件大小，按 1 MiB chunk 有界读取；单文件或本次来源累计超过配置阈值（默认 10 MiB）的分析进入单并发 admission gate，并在系统可用内存低于保留水位时返回可重试的 429。反向代理对 Adaptive、Import Preview 和附件上传的精确路径开放 520 MiB multipart 容量；批次总量仍为 512 MiB。
+来源文件数、单文件和本批总字节数分别取当前账户生效值，不存在所有账户通用的固定 500/512 MiB 批次限制。multipart 的内存 spool 阈值控制何时转入临时文件，不是可导入大小。分片路径、网关与资源准入见[普通 Web 分片](#web-import-parts)。
 
 ## Profile 与 Revision
 

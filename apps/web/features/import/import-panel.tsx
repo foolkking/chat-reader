@@ -8,9 +8,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { ApiRequestError, cancelTask, commitImport, excludeAdaptiveImportSource, getAdaptiveImportSession, getImportStatus, getProjects, previewImport, replaceAdaptiveImportArtifact, resumeAdaptiveImportSession, retryTask, updateAdaptiveImportDestination } from "../../lib/api";
 import type { AdaptiveImportSession, CommitImportResponse, ImportDuplicatePolicy, ImportPreviewResponse } from "../../lib/types";
-import { readAccountCapabilities } from "../../lib/auth-client";
+import { readAccountCapabilities, type AccountCapabilities } from "../../lib/auth-client";
 import { authenticationGeneration } from "../../lib/offline-access";
 import { SupportLimitAction } from "../../components/support-limit-action";
+import { AccountStorage } from "../../components/account-storage";
 import { usePreferences } from "../../components/preferences-provider";
 import { ImportPreviewCard } from "./import-preview-card";
 import { AdaptiveImportWorkspace } from "./adaptive-import-workspace";
@@ -725,8 +726,8 @@ export function ImportPanel({
             ? tr("本次临时来源已移除，尚未导入对话。你可以重新选择文件。")
             : tr("这批 {0} 个文件已保存在服务器。你可以关闭此窗口继续阅读，在任务中心查看进度和结果。", session.file_count)}</p>
           {session.phase === "waiting_resources" ? <p role="status" className="text-sm leading-6 text-secondary">{zh
-            ? "当前资源不足以开始下一步，系统会自动间隔检查，累计等待最多 30 分钟。原文件和已完成处理保留，无需重新上传；可以关闭窗口继续阅读。"
-            : "Resources are insufficient for the next step. Checks resume automatically for up to 30 minutes of total waiting. Sources and completed work are retained. You can close this window and keep reading."}</p> : null}
+            ? "当前资源不足以开始下一步，任务会自动间隔重试，直到资源可用。原文件和已完成处理保留，无需重新上传；也可以取消任务。"
+            : "Resources are temporarily insufficient. The task will retry automatically until resources are available. Sources and completed work are retained; no re-upload is needed. You can also cancel the task."}</p> : null}
           {analysisPending ? <div role="progressbar" aria-label={tr("导入分析")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, session.progress ?? 0))} className="h-1 overflow-hidden rounded-full bg-subtle">
             <div className="h-full bg-accent" style={{ width: `${Math.max(0, Math.min(100, session.progress ?? 0))}%` }} />
           </div> : null}
@@ -809,7 +810,7 @@ export function ImportPanel({
   const totalOverLimit = capabilities.data?.maximum_import_total_mb != null && capabilities.data.maximum_import_total_mb > 0 && activeTotalBytes > capabilities.data.maximum_import_total_mb * 1024 * 1024;
   const sourceError = upload.receipt?.error;
   const formatError = sourceError instanceof ApiRequestError && ["SOURCE_UNSUPPORTED", "JSON_INVALID", "NO_MESSAGE_STRUCTURE", "MARKDOWN_ENCODING_INVALID", "MARKDOWN_FENCE_UNCLOSED"].includes(sourceError.code ?? "");
-  const showConversion = inputMethod === "files" && mode === "adaptive" && !upload.locked && !commitResult && capabilities.data?.allow_user_import && !fileOverLimit && !totalOverLimit && (capabilities.data.maximum_import_files === 0 || files.length <= (capabilities.data.maximum_import_files ?? 500))
+  const showConversion = inputMethod === "files" && mode === "adaptive" && !upload.locked && !commitResult && capabilities.data?.allow_user_import && !fileOverLimit && !totalOverLimit && (!capabilities.data.maximum_import_files || files.length <= capabilities.data.maximum_import_files)
     && !files.some(file => /\.(?:cr|zip)$/i.test(file.name) || file.name.toLowerCase() === "skill.md")
     && (!sourceError || formatError);
 
@@ -916,7 +917,8 @@ export function ImportPanel({
       </ol> : null}
       {validationError && (inputMethod !== "files" || !selectedFileErrors.includes(validationError)) ? <ErrorLine message={validationError} /> : null}
       {capabilities.data ? <SupportLimitAction capabilities={capabilities.data} limit="import_size_mb" active={Boolean(fileOverLimit || !capabilities.data.allow_user_import)} requestedValue={largestFileMiB} returnFocus={() => previewButtonRef.current} onReturn={() => { void capabilities.refetch(); }} /> : null}
-      {capabilities.data ? <p className="text-xs text-secondary">{tr("当前单文件上限：")}{capabilities.data.maximum_import_size_mb === 0 ? (zh ? "不限" : "Unlimited") : `${capabilities.data.maximum_import_size_mb} MiB`}</p> : capabilities.isError ? <div role="alert" className="text-sm text-secondary">{tr("无法读取导入限制。")}<button type="button" className="btn-secondary ml-2 min-h-11 px-3" onClick={() => void capabilities.refetch()}>{tr("重试")}</button></div> : <p role="status" className="text-sm text-secondary">{tr("正在读取导入限制…")}</p>}
+      {capabilities.data ? <ImportLimits limits={capabilities.data} tr={tr} zh={zh}
+        zip={inputMethod === "files" && files.some(file => fileExtension(file.name) === ".zip")} /> : capabilities.isError ? <div role="alert" className="text-sm text-secondary">{tr("无法读取导入限制。")}<button type="button" className="btn-secondary ml-2 min-h-11 px-3" onClick={() => void capabilities.refetch()}>{tr("重试")}</button></div> : <p role="status" className="text-sm text-secondary">{tr("正在读取导入限制…")}</p>}
       {mode === "adaptive" ? <ImportUploadFeedback key={upload.receipt?.requestId} control={upload} zh={zh} endCheck={() => {
         if (upload.receipt && upload.dismiss(upload.receipt)) { nextFileFocus.current = 0; reset("adaptive"); }
       }} leavePending={() => {
@@ -1027,7 +1029,30 @@ function ImportCompletionSummary({
   );
 }
 
-function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy, maxFiles = 500): string | null {
+function ImportLimits({ limits, zip, tr, zh }: {
+  limits: AccountCapabilities; zip: boolean; tr: ImportCopy; zh: boolean;
+}) {
+  if (limits.storage_quota_enabled) return <AccountStorage compact />;
+  const mib = (value: number) => value === 0 ? (zh ? "不限" : "Unlimited") : `${value} MiB`;
+  const total = limits.maximum_import_total_mb, count = limits.maximum_import_files;
+  const item = limits.maximum_bundle_object_mb, expanded = limits.maximum_bundle_expanded_mb;
+  const entries = limits.maximum_bundle_entries, attachment = limits.maximum_attachment_size_mb;
+  return <div className="space-y-1 text-xs leading-5 text-secondary">
+    <p className="flex flex-wrap gap-x-3">
+      <span>{tr("当前单文件上限：")}{mib(limits.maximum_import_size_mb)}</span>
+      {total ? <span>{zh ? "整批：" : "Batch: "}{mib(total)}</span> : null}
+      {count ? <span>{zh ? `每批最多 ${count} 个文件` : `Up to ${count} files per batch`}</span> : null}
+    </p>
+    {zip && (item != null || expanded || entries || attachment) ? <p className="flex flex-wrap gap-x-3">
+      {item != null ? <span>{zh ? "ZIP 内单个文件：" : "Per file inside ZIP: "}{mib(item)}</span> : null}
+      {attachment ? <span>{zh ? "单个附件：" : "Per attachment: "}{mib(attachment)}</span> : null}
+      {expanded ? <span>{zh ? "展开总量：" : "Expanded: "}{mib(expanded)}</span> : null}
+      {entries ? <span>{zh ? `最多 ${entries} 个条目` : `Up to ${entries} entries`}</span> : null}
+    </p> : null}
+  </div>;
+}
+
+function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy, maxFiles = 0): string | null {
   if (!files.length) return null;
   const extensions = files.map((file) => fileExtension(file.name));
   if (mode === "archive") return files.length === 1 && extensions[0] === ".cr" ? null : tr(".cr 归档必须单独导入。");

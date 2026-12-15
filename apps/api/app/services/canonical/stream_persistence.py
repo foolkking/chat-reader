@@ -52,24 +52,45 @@ def conversation_hash(messages):
 
 def persist_stream_messages(db, conversation, draft, attachment_map, report, processed_before, total):
     from app.services.canonical.persistence import (
-        _default_source_ref, _persist_canjson_private_content, _rewrite_persistable_attachment_ids, _report,
+        AttachmentRewrites, _default_source_ref, _persist_canjson_private_content, _rewrite_persistable_attachment_ids, _report,
     )
+    rewrites = AttachmentRewrites(attachment_map) if attachment_map else None
+    annotation_id_map = {}
+    first_user_persisted = False
     for index, (message, record) in enumerate(zip(draft.messages, draft.stream_records, strict=True)):
         checkpoint()
-        message = _rewrite_persistable_attachment_ids([message], attachment_map)[0]
+        if rewrites:
+            message = _rewrite_persistable_attachment_ids([message], rewrites)[0]
         identity = _persist_one(db, conversation, message)
         unit = replace(draft, messages=[message], source_refs=record.get("source_refs", []),
-                       attachments=record.get("attachments", []), annotations=[], notebooks=[], stream_records=None)
+                       attachments=record.get("attachments", []), annotations=record.get("annotations", []),
+                       notebooks=[], stream_records=None)
         preserved = {str(ref["message_id"]) for ref in unit.source_refs
                      if isinstance(ref, dict) and ref.get("message_id")}
         if not message.source_message_id or message.source_message_id not in preserved:
             message_id = identity[message.source_message_id][0]
             db.execute(insert(SourceMessageRef), [_default_source_ref(conversation, message, message_id)])
-        _persist_canjson_private_content(db, conversation, unit, identity, attachment_map)
+        _persist_canjson_private_content(
+            db, conversation, unit, identity, attachment_map, annotation_id_map=annotation_id_map,
+        )
+        if (draft.context_restore and message.role == "user" and not first_user_persisted
+                and conversation.first_user_message is not None):
+            # This field is a searchable summary, not the canonical message body.
+            # Keep it bounded; the complete text is already stored in MessageVersion.
+            conversation.first_user_message = message.plain_text[:2000]
+            first_user_persisted = True
         db.flush()
         completed = processed_before + index + 1
         _report(report, "persisting", min(75, 10 + round(65 * completed / max(total, 1))), completed, total)
         checkpoint()
+    if draft.context_restore or draft.annotations or draft.notebooks:
+        private_content = replace(
+            draft, messages=[], source_refs=[], attachments=[], stream_records=None,
+        )
+        _persist_canjson_private_content(
+            db, conversation, private_content, {}, attachment_map, annotation_id_map=annotation_id_map,
+        )
+        db.flush()
 
 
 def _persist_one(db, conversation, message):

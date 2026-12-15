@@ -5,6 +5,7 @@ import json
 import uuid
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -16,14 +17,17 @@ from app.models.context_continuation import ContinuationRevision, ContinuationSt
 from app.models.import_record import ImportRecord
 from app.models.message import Message
 from app.models.message_version import MessageVersion
+from app.models.source_artifact import SourceArtifact
+from app.services import uploads
 from app.services.assets.asset_store import get_asset_store
+from app.services.adaptive_import import archive_sources, memory_budget
 from app.services.background_jobs import claim_next_job, process_background_job
 from app.services.continuation_candidates import read_object
 from app.models.context_continuation import ContextMemberObject
 from app.services.continuation_files import update_files
 from app.services.exporting.context_package import create_context_package
 from app.services.ownership import LEGACY_OWNER_USER_ID, OwnershipScope
-from test_adaptive_import_api import _create, _zip_bytes
+from test_adaptive_import_api import _complete_analysis, _create, _zip_bytes
 from test_import_analysis_queue import database
 from test_import_preview_api import client  # noqa: F401
 from test_zip_markdown_attachments import _commit
@@ -101,6 +105,56 @@ def test_context_import_restores_messages_not_annotation_projection(client, tmp_
         assert restored.display_title == "Synthetic recovery"
 
 
+def test_context_asset_bytes_are_not_charged_as_resident_parser_input(tmp_path, monkeypatch):
+    package = tmp_path / "large.context.zip"
+    with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("conversation.canjsonl", b"synthetic raw index\n")
+        archive.writestr("assets/objects/ab/" + "a" * 64, b"synthetic attachment body" * 1024)
+
+    artifact = SimpleNamespace(
+        id=uuid.uuid4(), source_type="adaptive_archive", filename=package.name,
+        safe_filename=package.name, byte_size=336 * 1024**2,
+    )
+    record = SimpleNamespace(artifacts=[artifact])
+    monkeypatch.setattr(archive_sources, "_artifact_path", lambda *_args: package)
+    monkeypatch.setenv("IMPORT_BOUNDED_ZIP_ENABLED", "true")
+    get_settings.cache_clear()
+    try:
+        assert memory_budget._source_memory_size(record, artifact) == len(b"synthetic raw index\n")
+        assert memory_budget.bounded_context_session(record)
+    finally:
+        get_settings.cache_clear()
+
+
+def test_context_with_large_archive_size_is_admitted_by_canjson_working_set(client, tmp_path, monkeypatch):
+    """A large retained ZIP is not an equally large in-memory CanJSON parser."""
+    _, package = _export(client, tmp_path)
+    monkeypatch.setenv("IMPORT_BOUNDED_ZIP_ENABLED", "true")
+    get_settings.cache_clear()
+    response = client.post(
+        "/api/adaptive-import/sessions",
+        files=[("files", ("large.context.zip", package, "application/zip"))],
+    )
+    assert response.status_code == 201, response.text
+    queued = response.json()
+    with database() as db:
+        artifact = db.query(SourceArtifact).filter_by(import_id=uuid.UUID(queued["import_id"])).one()
+        artifact.byte_size = 336 * 1024**2
+        db.commit()
+
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 192 * 1024**2)
+    monkeypatch.setattr(memory_budget, "effective_total_memory_bytes", lambda: 640 * 1024**2)
+    monkeypatch.setattr(memory_budget, "process_resident_memory_bytes", lambda: 80 * 1024**2)
+    ready = _complete_analysis(client, queued)
+    assert ready["state"] == "READY", ready
+    assert _commit(client, ready)["status"] == "committed"
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(queued["import_id"]))
+        assert record.draft_summary["format_version"] == 2
+        artifact = next(item for item in record.artifacts if item.source_type == "adaptive_archive")
+        assert memory_budget._source_memory_size(record, artifact) < 1024**2
+
+
 @pytest.mark.parametrize("bounded", [False, True])
 @pytest.mark.parametrize("mode", ["full", "metadata", "missing", "reading"])
 def test_context_restores_private_content_files_and_missing_state(client, tmp_path, monkeypatch, bounded, mode):
@@ -112,11 +166,16 @@ def test_context_restores_private_content_files_and_missing_state(client, tmp_pa
     assert session["state"] == "READY", session
     with database() as db:
         record = db.get(ImportRecord, uuid.UUID(session["import_id"]))
-        # v1 is the original per-conversation JSONL format; its summary has no
-        # format_version key. Assert its exact real shape and serialized body.
-        assert record.draft_summary == {"conversation_count": 1, "message_count": 1 if mode == "reading" else 2}
-        lines = (Path(get_settings().import_storage_dir) / record.draft_storage_uri).read_text(encoding="utf-8").splitlines()
-        assert len(lines) == 1 and len(json.loads(lines[0])["messages"]) == record.draft_summary["message_count"]
+        expected_messages = 1 if mode == "reading" else 2
+        if bounded:
+            assert record.draft_summary == {
+                "format_version": 2, "conversation_count": 1, "message_count": expected_messages,
+            }
+        else:
+            # The opt-out path retains the legacy materialized v1 draft contract.
+            assert record.draft_summary == {"conversation_count": 1, "message_count": expected_messages}
+            lines = (Path(get_settings().import_storage_dir) / record.draft_storage_uri).read_text(encoding="utf-8").splitlines()
+            assert len(lines) == 1 and len(json.loads(lines[0])["messages"]) == expected_messages
     result = _commit(client, session)
     assert _commit(client, session) == result
     with database() as db:

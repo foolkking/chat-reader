@@ -19,7 +19,7 @@ from app.models.task_execution_control import TaskExecutionControl
 from app.services.adaptive_import.resource_wait import eligible, finish_wait
 from app.services.execution_control import SLOT, SECONDARY, lock_for, SUPERVISION_LOCK, EXECUTION_LOCK, request_stop, session_lease
 from app.services.worker_liveness import WorkerHeartbeatReporter
-from app.services.worker_maintenance import bound_worker_transaction
+from app.services.worker_maintenance import MAINTENANCE_LANE_COUNT, bound_worker_transaction
 from app.workers.shutdown import WorkerShutdown
 
 logger = logging.getLogger(__name__)
@@ -408,7 +408,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                     if time.monotonic() - last_maintenance >= 30:
                         retire_idle()
                         helper = spawn("maintenance", uuid.UUID(int=maintenance_pass), uuid.UUID(int=0))
-                        maintenance_pass = (maintenance_pass + 1) % 4
+                        maintenance_pass = (maintenance_pass + 1) % MAINTENANCE_LANE_COUNT
                         try:
                             helper.wait(timeout=5)
                         except subprocess.TimeoutExpired:
@@ -476,7 +476,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                             retire_idle()
                             helper = spawn(lane, uuid.UUID(int=maintenance_pass if lane == "maintenance" else 0), uuid.UUID(int=0))
                             if lane == "maintenance":
-                                maintenance_pass = (maintenance_pass + 1) % 4
+                                maintenance_pass = (maintenance_pass + 1) % MAINTENANCE_LANE_COUNT
                             try:
                                 helper.wait(timeout=5)
                             except subprocess.TimeoutExpired:

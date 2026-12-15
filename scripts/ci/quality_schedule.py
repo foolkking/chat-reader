@@ -9,7 +9,7 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 ORIGINAL_SHA256 = "af1523d28f658f4bd3d1b3a6ad2f018250b5b909db0f7b81f4e00eeeb212084c"
 BASE_SCHEDULE_SHA256 = "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee"
-COVERAGE_SHA256 = "ab5c1293de2c0b5a690606f4cce540d17c1ed002ab2b6d2dad822007185bef80"
+COVERAGE_SHA256 = "a894721b470dbf14be5f963b037be0fe3dfea376d420d7f7e233acc1ef26a147"
 SCHEDULE_SHA256 = hashlib.sha256(f"{BASE_SCHEDULE_SHA256}:{COVERAGE_SHA256}".encode()).hexdigest()
 
 
@@ -53,10 +53,14 @@ def load_schedule():
 
 def extend_coverage(value, extension):
     """Append coverage and bind reviewed fixture adaptations without moving gates."""
-    assert extension["schema_version"] == 1
+    assert extension["schema_version"] == 2
     assert extension["base_schedule_sha256"] == BASE_SCHEDULE_SHA256
-    assert set(extension) == {"schema_version", "base_schedule_sha256", "reason", "api", "api_fixture_revisions", "settings_fixture_revisions"}
+    assert set(extension) == {
+        "schema_version", "base_schedule_sha256", "reason", "api", "api_fixture_revisions",
+        "api_collection_revisions", "api_new_file_nodeids", "settings_fixture_revisions",
+    }
     api = value["api"]
+    original_api_assignment = set(api["assignment"])
     assert extension["api"] and not (set(extension["api"]) & set(api["assignment"]))
     api["added_file_counts"] = {}
     for file, entry in extension["api"].items():
@@ -83,6 +87,45 @@ def extend_coverage(value, extension):
         assert not any(node.split("::")[0] == file for node in api["allowed_skips"])
         api["source_lf_sha256"][file] = entry["source_lf_sha256"]
         api["fixture_revised_nodeids"][file] = nodes
+    api["collection_revisions"] = {}
+    additional_existing_cases = 0
+    for file, entry in extension["api_collection_revisions"].items():
+        assert file in api["assignment"] and file not in extension["api_new_file_nodeids"]
+        assert set(entry) == {
+            "previous_source_lf_sha256", "source_lf_sha256", "previous_nodeids",
+            "nodeids", "added_nodeids", "reason",
+        }
+        assert entry["previous_source_lf_sha256"] == api["source_lf_sha256"][file]
+        assert re.fullmatch(r"[0-9a-f]{64}", entry["source_lf_sha256"])
+        assert isinstance(entry["reason"], str) and entry["reason"].strip()
+        previous_nodes, current_nodes, added_nodes = (
+            entry["previous_nodeids"], entry["nodeids"], entry["added_nodeids"],
+        )
+        for nodes in (previous_nodes, current_nodes, added_nodes):
+            assert isinstance(nodes, list) and len(nodes) == len(set(nodes))
+            assert all(node.startswith(file + "::test_") for node in nodes)
+        assert previous_nodes and current_nodes
+        previous_set = set(previous_nodes)
+        assert not previous_set.intersection(added_nodes)
+        assert set(current_nodes) == previous_set.union(added_nodes)
+        assert [node for node in current_nodes if node in previous_set] == previous_nodes
+        api["source_lf_sha256"][file] = entry["source_lf_sha256"]
+        api["fixture_revised_nodeids"][file] = current_nodes
+        api["collection_revisions"][file] = entry
+        if file in original_api_assignment:
+            additional_existing_cases += len(added_nodes)
+        else:
+            assert file in extension["api"]
+            assert len(current_nodes) == api["added_file_counts"][file]
+    api["new_file_nodeids"] = extension["api_new_file_nodeids"]
+    for file, nodes in api["new_file_nodeids"].items():
+        assert file in extension["api"]
+        assert isinstance(nodes, list) and len(nodes) == len(set(nodes))
+        assert len(nodes) == api["added_file_counts"][file]
+        assert nodes and all(node.startswith(file + "::test_") for node in nodes)
+    api["collected_count"] += additional_existing_cases
+    api["expected_passed"] += additional_existing_cases
+    api["additional_existing_cases"] = additional_existing_cases
     original_path = ROOT / "scripts/ci/quality-scheduling-contract.json"
     assert lf_sha(original_path) == ORIGINAL_SHA256
     original = json.loads(original_path.read_text("utf8"))
@@ -106,6 +149,20 @@ def extend_coverage(value, extension):
             assert item["timeout"] == (override["timeout"] if override else 90_000)
         sources[file] = entry["source_lf_sha256"]
     return value
+
+
+def validate_api_collection(api, collection):
+    """Bind current module inventories and prove old node IDs remain present."""
+    for file, revision in api.get("collection_revisions", {}).items():
+        actual = [node for node in collection if node.split("::")[0] == file]
+        assert actual == revision["nodeids"], "Revised API collection changed: " + file
+        previous = revision["previous_nodeids"]
+        previous_set = set(previous)
+        assert [node for node in actual if node in previous_set] == previous, "Original API node IDs or order changed: " + file
+        assert set(actual) == previous_set.union(revision["added_nodeids"]), "API additions changed: " + file
+    for file, expected in api.get("new_file_nodeids", {}).items():
+        actual = [node for node in collection if node.split("::")[0] == file]
+        assert actual == expected, "New API file collection changed: " + file
 
 
 def active_web_contract():

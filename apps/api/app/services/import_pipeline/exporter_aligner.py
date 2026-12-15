@@ -1,4 +1,5 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 from difflib import SequenceMatcher
 
 from app.services.import_pipeline.canonical_draft import (
@@ -35,6 +36,7 @@ class _MessagePair:
 def align_exporter_sources(
     json_result: ExporterJsonParseResult | None,
     markdown_result: ExporterMarkdownParseResult | None,
+    *, spool_directory: Path | None = None,
 ) -> ExporterAlignmentResult:
     if json_result is None and markdown_result is None:
         return ExporterAlignmentResult(
@@ -63,7 +65,7 @@ def align_exporter_sources(
         alignment_issues,
         ignored_json_empty_count,
         ignored_markdown_empty_count,
-    ) = _messages_from_combo(json_result, markdown_result)
+    ) = _messages_from_combo(json_result, markdown_result, spool_directory=spool_directory)
     conflict_warnings = _conflict_warnings(json_result, markdown_result)
     status = "conflict_detected" if conflict_warnings or alignment_issues else "exact_match"
     warnings = conflict_warnings + warnings
@@ -123,8 +125,8 @@ def _messages_from_markdown(
 def _messages_from_combo(
     json_result: ExporterJsonParseResult,
     markdown_result: ExporterMarkdownParseResult,
-) -> tuple[list[CanonicalDraftMessage], int, int, list[str], list[dict], int, int]:
-    messages: list[CanonicalDraftMessage] = []
+    *, spool_directory: Path | None = None,
+):
     warnings: list[str] = list(json_result.warnings) + list(markdown_result.warnings)
     cleaned_count = 0
     json_messages = [message for message in json_result.messages if not message.is_empty]
@@ -140,30 +142,32 @@ def _messages_from_combo(
     markdown_by_json_index = {pair.json_message.index: pair for pair in pairs}
     used_markdown_indexes = {pair.markdown_section.index for pair in pairs}
 
-    for json_message in json_messages:
-        pair = markdown_by_json_index.get(json_message.index)
-        markdown_section = pair.markdown_section if pair is not None else None
+    def aligned_messages():
+        for json_message in json_messages:
+            pair = markdown_by_json_index.get(json_message.index)
+            markdown_section = pair.markdown_section if pair is not None else None
 
-        alignment_status = pair.alignment_status if pair is not None else "json_only"
-        if alignment_status in {"ambiguous", "json_only"}:
-            warnings.append(f"JSON message {json_message.index} could not be reliably paired with Markdown.")
-            alignment_issues.append(_alignment_issue("json", json_message.index, json_message.role, json_message.time, "unmatched"))
-        use_markdown = markdown_section is not None and alignment_status in {"exact", "normalized", "by_order"}
-        source_text = markdown_section.markdown_text if use_markdown else json_message.text
-        display_text = source_text
-        plain_text = normalize_text(_strip_markdown_quotes(display_text))
+            alignment_status = pair.alignment_status if pair is not None else "json_only"
+            if alignment_status in {"ambiguous", "json_only"}:
+                warnings.append(f"JSON message {json_message.index} could not be reliably paired with Markdown.")
+                alignment_issues.append(_alignment_issue("json", json_message.index, json_message.role, json_message.time, "unmatched"))
+            use_markdown = markdown_section is not None and alignment_status in {"exact", "normalized", "by_order"}
+            source_text = markdown_section.markdown_text if use_markdown else json_message.text
+            display_text = source_text
+            plain_text = normalize_text(_strip_markdown_quotes(display_text))
 
-        messages.append(
-            _draft_message(
-                json_message,
-                markdown_section,
-                plain_text,
-                display_text,
-                "markdown" if use_markdown else "json",
-                [],
-                alignment_status,
+            yield _draft_message(
+                json_message, markdown_section, plain_text, display_text,
+                "markdown" if use_markdown else "json", [], alignment_status,
             )
-        )
+
+    if spool_directory is None:
+        messages = list(aligned_messages())
+    else:
+        from app.services.import_pipeline.record_spool import RecordSpool
+        records = ({"message": message, "source_refs": [], "attachments": []}
+                   for message in _ordered(aligned_messages()))
+        messages = RecordSpool.write(spool_directory, records, prefix="exporter-combo", spill_text=True)
 
     for markdown_section in markdown_sections:
         if markdown_section.index in used_markdown_indexes:
@@ -220,9 +224,22 @@ def _result(
     updated_at = _first_present(json_result.updated_at if json_result else None, markdown_result.updated_at if markdown_result else None, None)
     imported_at = _first_present(json_result.exported_at if json_result else None, markdown_result.exported_at if markdown_result else None, None)
 
-    prompt_count = sum(1 for message in messages if message.role == "user")
-    response_count = sum(1 for message in messages if message.role == "assistant")
-    first_user_message = next((message.plain_text for message in messages if message.role == "user"), None)
+    from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
+    spool = messages if isinstance(messages, RecordSpool) else None
+    if spool is not None:
+        from app.services.adaptive_import.stream_markdown import decode_message
+        messages = MappedSequence(spool, lambda raw: decode_message(raw["message"]))
+    else:
+        messages = list(_ordered(messages))
+    prompt_count = response_count = 0
+    first_user_message = None
+    for message in messages:
+        if message.role == "user":
+            prompt_count += 1
+            if first_user_message is None:
+                first_user_message = message.plain_text
+        elif message.role == "assistant":
+            response_count += 1
 
     conversation = CanonicalDraftConversation(
         title=title,
@@ -244,7 +261,8 @@ def _result(
         response_count=response_count,
         empty_message_count=empty_count,
         cleaned_thinking_summary_count=cleaned_count,
-        messages=_with_order(messages),
+        messages=messages,
+        stream_records=spool,
         alignment_issues=alignment_issues or [],
         ignored_json_empty_count=ignored_json_empty_count,
         ignored_markdown_empty_count=ignored_markdown_empty_count,
@@ -280,33 +298,13 @@ def _draft_message(
     )
 
 
-def _with_order(messages: list[CanonicalDraftMessage]) -> list[CanonicalDraftMessage]:
-    ordered: list[CanonicalDraftMessage] = []
+def _ordered(messages):
     turn_index = 0
     for index, message in enumerate(messages, start=1):
         if message.role == "user":
             turn_index += 1
-        ordered.append(
-            CanonicalDraftMessage(
-                role=message.role,
-                order_key=f"{index:06d}",
-                turn_index=turn_index if message.role in {"user", "assistant"} else None,
-                created_at=message.created_at,
-                plain_text=message.plain_text,
-                display_text=message.display_text,
-                content_hash=message.content_hash,
-                source_json_index=message.source_json_index,
-                source_markdown_index=message.source_markdown_index,
-                display_source=message.display_source,
-                edit_type=message.edit_type,
-                warnings=message.warnings,
-                alignment_status=message.alignment_status,
-                source_message_id=message.source_message_id,
-                source_current_version_id=message.source_current_version_id,
-                versions=message.versions,
-            )
-        )
-    return ordered
+        yield replace(message, order_key=f"{index:06d}",
+                      turn_index=turn_index if message.role in {"user", "assistant"} else None)
 
 
 def _conflict_warnings(json_result: ExporterJsonParseResult, markdown_result: ExporterMarkdownParseResult) -> list[str]:
@@ -409,12 +407,14 @@ def _align_message_sequences(
     scores = [[0] * (column_count + 1) for _ in range(row_count + 1)]
     choices = [[0] * column_count for _ in range(row_count)]
     status_scores = {"exact": 3, "normalized": 2, "by_order": 1}
+    weights = [bytearray(column_count) for _ in range(row_count)]
 
     for row in range(row_count - 1, -1, -1):
         for column in range(column_count - 1, -1, -1):
             skip_json = scores[row + 1][column]
             skip_markdown = scores[row][column + 1]
             status = _alignment_status(json_messages[row], markdown_sections[column])
+            weights[row][column] = status_scores.get(status, 0)
             match = -1
             if status in status_scores:
                 match = 1_000_000 + status_scores[status] + scores[row + 1][column + 1]
@@ -428,7 +428,7 @@ def _align_message_sequences(
         json_messages,
         markdown_sections,
         scores,
-        status_scores,
+        weights,
     ):
         from app.services.import_pipeline.exporter_markdown_parser import ExporterMarkdownPairingError
 
@@ -531,7 +531,7 @@ def _has_multiple_optimal_pairings(
     json_messages: list[ExporterJsonMessage],
     markdown_sections: list[ExporterMarkdownSection],
     suffix_scores: list[list[int]],
-    status_scores: dict[str, int],
+    weights: list[bytearray],
 ) -> bool:
     row_count = len(json_messages)
     column_count = len(markdown_sections)
@@ -539,22 +539,22 @@ def _has_multiple_optimal_pairings(
     for row in range(row_count):
         for column in range(column_count):
             best = max(prefix_scores[row][column + 1], prefix_scores[row + 1][column])
-            status = _alignment_status(json_messages[row], markdown_sections[column])
-            if status in status_scores:
-                best = max(best, prefix_scores[row][column] + 1_000_000 + status_scores[status])
+            weight = weights[row][column]
+            if weight:
+                best = max(best, prefix_scores[row][column] + 1_000_000 + weight)
             prefix_scores[row + 1][column + 1] = best
 
     optimum = suffix_scores[0][0]
     optimal_pairs: set[tuple[int, int]] = set()
     for row in range(row_count):
         for column in range(column_count):
-            status = _alignment_status(json_messages[row], markdown_sections[column])
-            if status not in status_scores:
+            weight = weights[row][column]
+            if not weight:
                 continue
             total = (
                 prefix_scores[row][column]
                 + 1_000_000
-                + status_scores[status]
+                + weight
                 + suffix_scores[row + 1][column + 1]
             )
             if total == optimum:

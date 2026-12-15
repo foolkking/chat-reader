@@ -1,5 +1,49 @@
 # Adaptive Import ZIP Contract
 
+<a id="zip64"></a>
+## 单卷 ZIP64 与恢复
+
+普通 ZIP 和单卷 ZIP64 在读取目录前校验尾记录、定位器、中央目录边界和条目数，拒绝多卷或不一致的结构。独立 Context 分包按分包协议组合。容量模式沿用账户级准入和格式安全校验。旧分项设置见[额度合同](ADMINISTRATIVE_QUOTAS.md#import-limits)。
+
+流式分析在受控目录生成独立的 SQLite 目录索引，读取成员与未解析引用时按位置分页。旧 JSON 目录仍可读。分类修改和恢复使用可写快照。建立 ZIP 目录和部分清单仍需要与成员数相关的内存。独立 Context 阅读工具不依赖 API 设置，服务端在处理请求或任务期间注入限制。
+
+插件归档按顺序验证附件链。检查点绑定来源摘要、已完成成员路径和根摘要。重试先重新核验上传文件，再复用连续的完整附件校验结果。损坏或不匹配的检查点会重新校验。未完成单个对象的哈希、所有解析阶段及提交事务不支持任意位置续算。异常清理只处理本次新建的派生文件，保留输入和可重用检查点。
+
+## Ordinary ZIP and attachment quotas — local candidate 2026-12-15
+
+A file upload, an individual ZIP member, a selected attachment and total expanded bytes are different checks. Zero removes the *additional* member or entry quota, not aggregate expansion, directory/manifest metadata, reference, path, checksum, compression-ratio or scanning checks. Split ZIP volumes are rejected. Single-volume ZIP64 is supported. A deterministic directory policy rejection is reported before whole-file resource admission; a damaged independent ZIP still uses per-source repair. See [quota semantics](ADMINISTRATIVE_QUOTAS.md#import-limits).
+
+Catalog/manifest reads respect `archive_catalog_mb`; a 4 MiB transport part is not a manifest limit. Reference lookups and the active archive cursor are reused when persisting many assets. Bodies are streamed separately. Local memory and storage pressure can still defer a task. The legacy small-ZIP eligibility figures below are not ordinary streaming upload limits.
+
+## Context JSONL on disk — local candidate 2026-12-15
+
+Verified Context packages whose `conversation.canjsonl` expands beyond the
+package metadata no longer inherit the compressed ZIP size as if every asset
+body were resident parser input. The worker validates package members and
+checksums in 64-KiB reads, indexes CanJSON records in import-owned SQLite
+scratch, then emits one message/version unit at a time into the existing
+immutable draft spool. Asset bodies remain sequential streamed reads; only
+their definitions and references are indexed/retained as metadata. The
+effective-capacity reserve, live-memory/RSS checkpoints, ownership, scanner,
+source verification and atomic canonical commit remain in force. This lane is
+selected only for positively identified Context archives and internal v2
+drafts; it does not admit arbitrary JSON or legacy v1 drafts. A failed or
+unknown Context probe keeps the normal conservative admission.
+
+This candidate also bounds the legacy `.cr` preview route: the multipart
+source is copied to managed storage and its ZIP integrity is inspected from
+disk, without first reading the complete archive into a Python byte string.
+The `.cr` format, size/ownership/duplicate checks, confirmation and canonical
+restore semantics are unchanged; asset objects are still hashed, scanned and
+restored sequentially. Ordinary JSON disk parsing and homogeneous independent
+JSON-only or Markdown-only batches are a separate Adaptive Import path described in the
+[resource contract](ADAPTIVE_IMPORT_CONTRACT.md#adaptive-import-contract).
+This ZIP-specific lane does not qualify the paired JSON+Markdown compatibility
+path or every legacy preview/replacement branch for low-memory processing.
+No quota defaults, schema or portable-format changes are included. Existing-
+conversation append has a separate native-source candidate in the
+[Adaptive Import contract](ADAPTIVE_IMPORT_CONTRACT.md#native-conversation-append).
+
 ## Context restore — candidate 2026-12-03
 
 Ordinary import accepts verified Context 1.0/1.1 ZIPs including Offline Reader's
@@ -155,9 +199,9 @@ Existing `.cr` detection and restore remain unchanged.
 
 ## Safe inspection and recovery
 
-The ZIP upload is subject to the existing Adaptive Import per-file and
-session/gateway budgets (default 500 MiB per file/gateway request and 512 MiB
-per session). Archive inspection then applies the existing configurable bundle
+The ZIP upload is subject to the owner's current single-file and batch
+quotas. Larger Web uploads use [ordered parts](ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts).
+Archive inspection then applies the configurable bundle
 limits (defaults: 2 GiB aggregate expanded size, 256 MiB per member, 5,000
 entries, compression ratio 100, and path depth 4). It rejects absolute,
 traversal, duplicate-normalized, backslash/drive/colon/NUL paths, encrypted
@@ -352,14 +396,15 @@ GETs, not reuploads, repeated operations or implicit canonical commits.
 
 Transient headroom/slot contention defers the **same job** for 15/30/60 seconds
 (then 60-second intervals), releasing its transaction and worker slot.
-`next_run_at` on both queues gates claims. Accumulated waiting, not work time,
-is capped at 30 minutes; exhaustion becomes
-`resource_paused`/`IMPORT_RESOURCE_WAIT_EXPIRED`. Explicit original-job retry
-resets waiting. Workspace, format, integrity and storage failures are not
-automatically retried.
+`next_run_at` on both queues gates claims. Resource waiting is durable and does
+not expire by elapsed time; a valid job remains queued until resources return.
+Sources and completed work are retained, and the user can cancel it. Workspace,
+format, integrity and storage failures are not automatically retried. Legacy
+`resource_paused`/`IMPORT_RESOURCE_WAIT_EXPIRED` tasks remain explicitly retryable
+with their original task ID.
 
 Task/session projections add `resource_wait` (`reason`, `next_retry_at`,
-`remaining_seconds`). Waiting is not corruption or 100% completion. Closing
+`waited_seconds`). Waiting is not corruption or 100% completion. Closing
 the dialog stops browser polling, not server work. Existing analysis cancel
 still cancels the session; cancelling a queued **commit waiting for resources**
 retains the draft and returns the session to READY.

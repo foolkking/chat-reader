@@ -67,7 +67,7 @@ def materialized_size(record, artifact):
     return None
 
 
-def inspect_context(archive, effective, artifact, wrapper):
+def inspect_context(archive, effective, artifact, wrapper, *, archive_path=None):
     from app.services.adaptive_import.archive_sources import _read_member_bytes, _refresh_catalog_summary
     from app.services.adaptive_import.memory_budget import checkpoint
     require("manifest.json" in effective and RAW in effective)
@@ -86,10 +86,25 @@ def inspect_context(archive, effective, artifact, wrapper):
     require(manifest.get("entrypoint", RAW) == RAW)
     files = manifest["files"]
     require(RAW in files and set(effective) - {"manifest.json"} == set(files))
+    from app.services.adaptive_import.bounded_io import VerifiedPrefix, file_hash
+    from app.services.adaptive_import.memory_budget import streaming_budget
+    source_digest = getattr(artifact, "sha256", None)
+    receipt = None
+    if (archive_path and streaming_budget() and isinstance(archive, zipfile.ZipFile)
+            and isinstance(source_digest, str) and len(source_digest) == 64
+            and all(c in "0123456789abcdef" for c in source_digest)):
+        receipt = archive_path.with_name(f".verified-context-{artifact.id}-{source_digest}.count")
+        if receipt.exists():
+            require(file_hash(archive_path) == source_digest)
     for path, expected in files.items():
-        require(path in effective and path != "manifest.json")
+        require(path in effective and path != "manifest.json" and isinstance(expected, dict))
         require(isinstance(expected.get("sha256"), str) and len(expected["sha256"]) == 64)
         require(type(expected.get("byte_size")) is int and expected["byte_size"] == effective[path].file_size)
+    progress = VerifiedPrefix(receipt, source_digest, "context-files-v1",
+                              ((path, entry["sha256"]) for path, entry in files.items()))
+    for index, (path, expected) in enumerate(files.items(), 1):
+        if index <= progress.start:
+            continue
         digest, size = hashlib.sha256(), 0
         try:
             with archive.open(effective[path]) as source:
@@ -101,6 +116,7 @@ def inspect_context(archive, effective, artifact, wrapper):
             raise AdaptiveImportError("CONTEXT_PACKAGE_INVALID", "Context 文件校验失败。", layer="archive") from exc
         require(size == expected["byte_size"] and digest.hexdigest() == expected["sha256"],
                 "Context 文件摘要不匹配，未恢复任何对话。")
+        progress.verified(index, path, digest.digest(), size=size, total=len(files))
     conversation, scope = manifest["conversation"], manifest.get("scope", {})
     require(isinstance(conversation.get("id"), str) and bool(conversation["id"]))
     require(type(conversation.get("message_count")) is int and conversation["message_count"] > 0)
@@ -205,23 +221,27 @@ def enrich_draft(draft, catalog):
     require(objects == declared, "Context 附件记录与原件目录不一致。")
     expected = manifest.get("attachments", {})
     count = sum(row.get("record_type") == "attachment" for row in attachments)
-    refs = sum(row.get("record_type") == "attachment_ref" for row in attachments)
+    refs = (
+        int((draft.context_restore or {}).get("attachment_reference_count") or 0)
+        if draft.stream_records is not None
+        else sum(row.get("record_type") == "attachment_ref" for row in attachments)
+    )
     require(expected.get("record_count", count) == count and expected.get("reference_count", refs) == refs)
     return replace(draft, source_type=PROFILE, source_profile=PROFILE, attachments=attachments,
                    warnings=[*draft.warnings, *(issue["message"] for issue in catalog["issues"])],
-                   context_restore={"archive_artifact_id": catalog["artifact_id"]})
+                   context_restore={**(draft.context_restore or {}), "archive_artifact_id": catalog["artifact_id"]})
 
 
 def restore_files(db, record, conversation, descriptor):
     """Same canonical transaction; existing direct-file storage/rollback rules."""
-    from app.services.adaptive_import.archive_sources import archive_catalog, _artifact_path, _read_member_bytes
+    from app.services.adaptive_import.archive_sources import archive_catalog_view, _read_member_bytes
     from app.services.continuation_candidates import MEMBER_LIMITS, checked_members
     from app.services.continuation_files import update_files
     from app.services.ownership import OwnershipScope
     identity = descriptor.get("archive_artifact_id")
     artifact = next((a for a in record.artifacts if str(a.id) == identity and a.source_type == "adaptive_archive"), None)
     require(artifact is not None)
-    catalog = archive_catalog(record, artifact.id)
+    catalog = archive_catalog_view(record, artifact.id)
     require(catalog.get("archive_kind") == "context_package")
     members = {m["path"]: m for m in catalog["members"]}
     payload = {}

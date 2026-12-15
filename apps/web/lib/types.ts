@@ -751,16 +751,17 @@ export type ImportFailure = {
   code: string;
   stage: string;
   retryable: boolean;
-  details?: { reason?: string; entry_index?: number };
+  details?: { reason?: string; entry_index?: number; shortage_bytes?: number; added_bytes?: number };
 };
 
 export type ImportResourceWait = {
   reason: string;
   next_retry_at: string | null;
-  remaining_seconds: number;
+  waited_seconds: number;
 };
 
 export type AdaptiveImportSession = {
+  storage_preview?: { estimated_bytes: number; partial: boolean };
   import_id: string;
   target_project_id?: string | null;
   state: "COLLECTING" | "ANALYZING" | "CANCELING" | "PAUSED" | "NEEDS_GROUPING" | "RESOLVING" | "READY" | "IMPORTING" | "COMPLETED" | "BLOCKED" | "FAILED" | "CANCELED";

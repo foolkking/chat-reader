@@ -196,7 +196,8 @@ def test_zip_beyond_old_text_block_caps_commits_v2_atomically(bounded_client, tm
 def test_resource_backoff_reuses_job_and_releases_claim(bounded_client, monkeypatch):
     session = queued(bounded_client)
     task_id, factory = claim(session)
-    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 191 * MIB)
+    # A 640 MiB host uses the bounded parser's 128 MiB reserve.
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 127 * MIB)
     process_background_job(task_id, session_factory=factory)
     task = bounded_client.get(f"/api/tasks/{task_id}").json()
     assert task["status"] == "queued" and task["phase"] == "waiting_resources"
@@ -206,7 +207,7 @@ def test_resource_backoff_reuses_job_and_releases_claim(bounded_client, monkeypa
         job = db.get(BackgroundJob, task_id)
         job.next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         db.commit()
-    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 192 * MIB)
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 128 * MIB)
     ready = _complete_analysis(bounded_client, session)
     assert ready["state"] == "READY" and ready["failure"] is None
 
@@ -216,20 +217,22 @@ def test_resource_wait_limit_counts_wait_not_work_and_is_manually_resumable(boun
     task_id, factory = claim(session)
     with database() as db:
         row = db.get(BackgroundJob, task_id)
-        row.result = {"resource_wait": {"waiting_since": (datetime.now(timezone.utc) - timedelta(seconds=1801)).isoformat(),
-                                       "waited_seconds": 0, "checks": 4}}
+        row.result = {"resource_wait": {"waiting_since": (datetime.now(timezone.utc) - timedelta(days=365)).isoformat(),
+                                       "waited_seconds": 365 * 24 * 60 * 60, "checks": 365}}
         finish_wait(row, "result")
         record = db.get(ImportRecord, uuid.UUID(session["import_id"]))
         assert defer_resource(row, record, uploads._memory_pressure_error(), stage="analysis")
-        assert row.status == "failed" and row.phase == "resource_paused"
+        assert row.status == "queued" and row.phase == "waiting_resources"
+        assert row.error_message is None
+        row.next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         db.commit()
-    paused = bounded_client.get(f"/api/tasks/{task_id}").json()
-    assert paused["error_message"] == "IMPORT_RESOURCE_WAIT_EXPIRED"
-    assert paused["failure"]["code"] == "IMPORT_RESOURCE_WAIT_EXPIRED"
-    retried = bounded_client.post(f"/api/tasks/{task_id}/retry").json()
-    assert retried["job_id"] == str(task_id) and retried["status"] == "queued"
-    assert retried["resource_wait"] is None
-    assert _complete_analysis(bounded_client, session)["state"] == "READY"
+    waiting = bounded_client.get(f"/api/tasks/{task_id}").json()
+    assert waiting["phase"] == "waiting_resources"
+    assert waiting["resource_wait"]["waited_seconds"] >= 730 * 24 * 60 * 60
+    assert "remaining_seconds" not in waiting["resource_wait"]
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 16 * 1024**3)
+    ready = _complete_analysis(bounded_client, session)
+    assert ready["state"] == "READY"
 
 
 def test_replacement_health_and_reanalysis_are_worker_operations(bounded_client, monkeypatch):
@@ -390,10 +393,9 @@ def test_json_replacement_does_not_borrow_zip_admission(bounded_client, monkeypa
         payload = {"operation": "replace", "arguments": {"artifact_id": "old", "filename": "source.json",
                    "stored": {"byte_size": 10 * MIB, "safe_filename": "source.json"}}}
         monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 192 * MIB)
-        with pytest.raises(uploads.UploadLimitError) as caught:
-            with operation_admission(db, record, payload):
-                pytest.fail("JSON must still require standard materialization admission.")
-        assert caught.value.code == "UPLOAD_MEMORY_PRESSURE"
+        with operation_admission(db, record, payload):
+            assert budget.streaming_budget()
+            assert budget.current_budget().reserve_bytes == 128 * MIB
 
 
 def test_normalization_generation_is_immutable_when_mapping_changes(tmp_path):

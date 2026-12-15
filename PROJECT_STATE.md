@@ -1,5 +1,13 @@
 # Project State
 
+**2026-12-16 导入/导出容量候选本地复核，精确 CI 待推送：** 合成 ZIP64 导入覆盖 4 GiB+17-byte 附件、15,000 个附件/轮和 30,000 条消息（1/1，418.57 秒）；独立 Context 导出 4,308,134,792 bytes，15,000 个唯一附件哈希/30,000 条消息及磁盘目录恢复检查通过（192.82 秒）。API 收集为 8,005 项：原 7,940 个 node ID 和顺序保留，新增 65 项，原 3 个允许跳过未变；Python/Node 排程测试 30/30、65/65。API 专项 210 passed、5 条件跳过；Web lint/typecheck/build、导入 Playwright 2/2、Go updater 和 Python updater 专项通过；migration 单一 head 为 `20261215_0072`。全量 API 本地未认证：旧运行 59% 有未归因 F/E 并中断；新 `-x -vv` 到 8% 无失败后因本机耗时中断。所有本机容量结果均为合成测试，不代表 CI 或生产验收；详细边界见[测试记录](docs/testing.md#import-export-capacity-2026-12-16)。
+
+**2026-12-15 账户存储候选，尚未发布。** 数据库新增 `20261215_0072`，升级需[单独维护](docs/deployment.md#storage-0072)。升级后沿用原额度，管理员在「功能与默认值」确认切换才启用[账户存储](docs/system/ADMINISTRATIVE_QUOTAS.md#account-storage)。普通上传、插件、追加与导出共用策略。插件可生成单卷 ZIP64，归档目录按页读取，旧 JSON 目录仍可编辑和恢复。
+
+**2026-12-15 导入资源与追加候选（本地未发布）：** 普通 Web 导入经 Adaptive Import 会话将上传分块暂存到磁盘；单文件 JSON/Exporter、Context CanJSON v2 以磁盘索引及消息级 spool 处理，独立 Markdown 和同类多文件批次按有界单元顺序分析。附件正文顺序校验/复制，不整批驻留内存；旧 `.cr` 预览也先落盘再验 ZIP。关闭 `IMPORT_BOUNDED_ZIP_ENABLED` 时，同步来源替换现也按 64 KiB 分块写入受控磁盘，再保持原同步分析/提交语义，不先构建整文件 `bytes`。最近专项发现并修正被替换的 v2 草稿只删清单、遗留索引/spool/长正文 sidecar 的清理缺口。已有对话追加改为服务端原生分页读取消息和附件索引，不生成完整 Context 导出、不复制附件正文；提交前复核源/目标状态，并复用安全的同账户资产。管理员默认配额、扫描和恢复语义不变。配对 JSON+Markdown 与旧同步预览的 Exporter 组合使用磁盘路径和消息对齐；有序时间戳身份路径（含重复时间戳）已验证15,000轮/30,000条消息，不再为重复时间戳构建每消息候选矩阵，也不受歧义回退的候选数阈值影响。任意自定义格式或旧版 draft 不因此宣称全部流式化。普通 Web 新建/固定目标追加超过 4 MiB 自动分片，同一请求可从确认位置重试；4 MiB 不是业务上限。上传、ZIP 内单项、附件和展开量分开提示，归档与长对话四个可选额度支持 0；不改已有正值。资源暂缺时任务释放worker槽并按15/30/60秒（之后60秒）持久重试，不因等待累计时长自动失败；来源与已完成处理保留。详见[管理员额度](docs/system/ADMINISTRATIVE_QUOTAS.md#import-limits)。浏览器 Offline Library 存 Dexie/Cache Storage；API 的 `offline_storage_dir` 则保留可再生成的 `.crpkg` 下载制品，成功发布 180 秒后停止新下载，活跃传输受保护，worker 分批回收（含旧包），详见[保留合同](docs/system/RETENTION_CONTRACT.md)。原生追加沿用现有入口。详见[导入资源合同](docs/system/ADAPTIVE_IMPORT_CONTRACT.md#native-conversation-append)和[ZIP/Context 边界](docs/system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md)。
+
+**2026-12-15 在线更新器本地候选（未发布/部署）：** 当前代码候选仍是应用级更新/回滚，不迁移或自动恢复数据。用户已更正目标：网页更新可通过宿主配置选择单份、仅数据的差分备份，也可明确禁用；不保存 Release/镜像副本作为数据备份；应用回滚只退应用版本，数据库和文件保持最新。此目标尚未实现，不能把现有 app-only 候选当作满足要求。备份路径必须可配置，不依赖 `/mnt/r2`；真正可恢复的差分集仍需保存变化的数据块，不能承诺零额外空间。详见[网页更新与恢复合同](docs/system/ONLINE_UPDATES.md#管理员日常使用)。
+
 **2026-12-14 本地候选：插件同仓库发布、下载前检查。** Reader 继续使用 `v*`，插件使用 `reader-v*`。安装区只读本机可用版本，点击后校验并原子替换中性包，失败回退。无新端点或迁移。见[分发合同](docs/system/EXTENSION_DISTRIBUTION.md)。
 
 **2026-12-13 插件附件配额修复**　设备上传的 `reader-chat-v1` 包中，已验证的附件按当前账户「单个附件」额度处理。正文、索引、清单和普通 ZIP 保留归档单对象限制。详见[管理员额度合同](docs/system/ADMINISTRATIVE_QUOTAS.md#plugin-assets)。沿用原设置和接口，无数据库迁移。

@@ -163,11 +163,24 @@ def process_import(
 ) -> CommitImportResult | None:
     execution: tuple | None = None
     progress_unavailable = False
+    last_phase = None
+    last_publish = 0.0
+
     def report(phase: str, progress: int, processed: int, total: int) -> None:
-        nonlocal progress_unavailable
+        nonlocal progress_unavailable, last_phase, last_publish
         from app.services.worker_maintenance import bound_worker_transaction
         from app.services.execution_control import business_progress
         business_progress((phase, progress, processed, total))
+        # Keep cancellation and worker liveness at message granularity, but do
+        # not open a second transaction for every message of a long transcript.
+        now = time.monotonic()
+        if phase == last_phase and now - last_publish < 0.5 and processed < total:
+            return
+        last_phase, last_publish = phase, now
+        # SQLite has a single writer. Once the atomic canonical transaction has
+        # started, auxiliary commits would block behind our own write lock.
+        if db.get_bind().dialect.name == "sqlite" and db.connection().connection.driver_connection.in_transaction:
+            return
         try:
             with session_factory() as progress_db:
                 bound_worker_transaction(progress_db)

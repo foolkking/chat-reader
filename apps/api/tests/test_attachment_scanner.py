@@ -246,3 +246,26 @@ def test_detect_mime_type_serializes_python_magic_first_use(
 
     assert results == [("text/plain", ".txt"), ("text/plain", ".txt")]
     assert max_active == 1
+
+
+def test_batch_mime_detector_only_caches_failed_library_discovery(tmp_path, monkeypatch):
+    import builtins
+    original = builtins.__import__
+    probes = []
+
+    def unavailable(name, *args, **kwargs):
+        if name == "magic":
+            probes.append(name)
+            raise ImportError("unavailable")
+        return original(name, *args, **kwargs)
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.write_bytes(b"%PDF-1.7")
+    b.write_bytes(b"GIF89a")
+    monkeypatch.setattr(builtins, "__import__", unavailable)
+    batch = scanner_module.MimeDetector()
+    assert batch.detect(a)[0] == "application/pdf"
+    assert batch.detect(b)[0] == "image/gif"
+    assert len(probes) == 1
+    assert detect_mime_type(b)[0] == "image/gif"
+    assert len(probes) == 2

@@ -3,6 +3,7 @@ import asyncio
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import httpx
@@ -18,9 +19,11 @@ from app.services.uploads import UploadLimitError
 
 @pytest.mark.parametrize("kind", ["adaptive-create", "adaptive-replace", "legacy-replace", "preview"])
 @pytest.mark.parametrize("workload", ["blocked-io", "python-cpu"])
-def test_import_analysis_leaves_event_loop_available(monkeypatch, kind, workload):
+def test_import_analysis_leaves_event_loop_available(monkeypatch, tmp_path, kind, workload):
     import_id, artifact_id = uuid.uuid4(), uuid.uuid4()
     monkeypatch.setenv("IMPORT_BOUNDED_ZIP_ENABLED", "false" if kind == "legacy-replace" else "true")
+    if kind in {"legacy-replace", "preview"}:
+        monkeypatch.setenv("IMPORT_STORAGE_DIR", str(tmp_path / "imports"))
     get_settings.cache_clear()
     entered, release, completed = threading.Event(), threading.Event(), threading.Event()
     parser_released = []
@@ -34,7 +37,7 @@ def test_import_analysis_leaves_event_loop_available(monkeypatch, kind, workload
 
     for module in (adaptive_imports, imports):
         monkeypatch.setattr(module, "get_feature_policy", lambda _: SimpleNamespace(allow_user_import=True))
-        monkeypatch.setattr(module, "effective_import_size_mb", lambda *_: 1)
+        monkeypatch.setattr(module, "effective_import_size_mb", lambda *_: 1, raising=False)
         # Stub only the authenticated quota lookup, not admission or parser scheduling.
         monkeypatch.setattr(module, "scoped_policy", lambda *_args, **_options: {"import_files": 5, "import_size_mb": 1, "import_total_mb": 2, "append_size_mb": 1})
     monkeypatch.setattr("app.services.adaptive_import.service.scoped_policy", lambda *_: {"import_size_mb":1,"import_total_mb":2})
@@ -80,11 +83,21 @@ def test_import_analysis_leaves_event_loop_available(monkeypatch, kind, workload
             monkeypatch.setattr(adaptive_imports, "replace_session_artifact",
                                 lambda *_args, **_kwargs: pytest.fail("The v2 request entered the parser."))
         else:
-            monkeypatch.setattr(adaptive_imports, "replace_session_artifact", blocked_parser)
+            def blocked_sync_replacement(*args, **kwargs):
+                assert kwargs.get("content") is None
+                assert kwargs.get("stored_source") is not None
+                return blocked_parser(*args, **kwargs)
+
+            monkeypatch.setattr(adaptive_imports, "replace_session_artifact", blocked_sync_replacement)
         method, path = "PUT", f"/api/adaptive-import/sessions/{import_id}/artifacts/{artifact_id}"
         files = [("file", ("one.json", b"{}", "application/json"))]
     else:
-        monkeypatch.setattr(imports, "detect_source_profile", blocked_parser)
+        # The ordinary single-JSON compatibility preview now indexes the
+        # staged disk file; exercise its actual analysis call, not the old
+        # byte-buffer detector that this route no longer uses.
+        monkeypatch.setattr("app.services.adaptive_import.memory_budget.bounded_unit_admission",
+                            lambda *_args, **_kwargs: nullcontext())
+        monkeypatch.setattr("app.services.adaptive_import.analysis.analyze_documents", blocked_parser)
         method, path = "POST", "/api/imports/preview"
         files = [("files", ("one.json", b"{}", "application/json"))]
 
@@ -101,7 +114,13 @@ def test_import_analysis_leaves_event_loop_available(monkeypatch, kind, workload
         ) as client:
             request = asyncio.create_task(client.request(method, path, files=files))
             try:
-                assert await asyncio.to_thread(entered.wait, 3), "The parser did not start."
+                started = await asyncio.to_thread(entered.wait, 3)
+                if not started:
+                    early_result = await request
+                    pytest.fail(
+                        f"The parser did not start; route returned "
+                        f"{early_result.status_code}: {early_result.text}"
+                    )
                 response = await client.get("/probe")
                 assert response.status_code == 200
                 assert response.json()["parser_still_running"], "The import blocked the ASGI event loop."
@@ -116,6 +135,9 @@ def test_import_analysis_leaves_event_loop_available(monkeypatch, kind, workload
 
     try:
         asyncio.run(exercise())
+        if kind == "legacy-replace":
+            session_root = tmp_path / "imports" / str(import_id)
+            assert not session_root.exists() or not list(session_root.iterdir())
     finally:
         get_settings.cache_clear()
 

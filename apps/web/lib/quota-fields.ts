@@ -30,14 +30,14 @@ export const quotaFields = [
   ["canonical_ratio", "maximum_canonical_ratio", "Canonical 压缩比", "Canonical compression ratio", 1, 2147483647, 200],
   ["canonical_depth", "maximum_canonical_depth", "Canonical JSON 深度", "Canonical JSON depth", 1, 2147483647, 64],
   ["canonical_line_mb", "maximum_canonical_line_mb", "Canonical 单行（MiB）", "Canonical line (MiB)", 1, 2147483647, 32],
-  ["canonical_messages", "maximum_canonical_messages", "Canonical 消息数", "Canonical messages", 1, 2147483647, 100000],
+  ["canonical_messages", "maximum_canonical_messages", "标准格式消息数（Canonical）", "Canonical messages", 0, 2147483647, 100000],
   ["bundle_depth", "maximum_bundle_depth", "归档路径层数", "Archive path depth", 1, 2147483647, 4],
   ["bundle_ratio", "maximum_bundle_ratio", "归档最大压缩比", "Archive compression ratio", 1, 2147483647, 100],
-  ["bundle_objects", "maximum_bundle_objects", "归档对象数", "Archive objects", 1, 2147483647, 2000],
-  ["bundle_entries", "maximum_bundle_entries", "归档条目数", "Archive entries", 1, 2147483647, 5000],
-  ["bundle_object_mb", "maximum_bundle_object_mb", "归档单对象（MiB）", "Archive object (MiB)", 1, 2147483647, 256],
+  ["bundle_objects", "maximum_bundle_objects", "归档对象数（导出与恢复）", "Archive objects (export and restore)", 0, 2147483647, 2000],
+  ["bundle_entries", "maximum_bundle_entries", "归档条目数", "Archive entries", 0, 2147483647, 5000],
+  ["bundle_object_mb", "maximum_bundle_object_mb", "ZIP 内单个文件（MiB）", "Per file inside ZIP (MiB)", 0, 2147483647, 256],
   ["bundle_expanded_mb", "maximum_bundle_expanded_mb", "归档展开总量（MiB）", "Archive expanded (MiB)", 1, 2147483647, 2048],
-  ["bundle_compressed_mb", "maximum_bundle_compressed_mb", "归档压缩大小（MiB）", "Archive compressed (MiB)", 1, 2147483647, 512],
+  ["bundle_compressed_mb", "maximum_bundle_compressed_mb", "归档导出与恢复（MiB）", "Archive compressed (MiB)", 1, 2147483647, 512],
   ["frozen_share_mb", "maximum_frozen_share_mb", "固定分享内容（MiB）", "Frozen share content (MiB)", 0, 2147483647, 24],
   ["frozen_share_blocks", "maximum_frozen_share_blocks", "固定分享内容块数", "Blocks per frozen share", 0, 2147483647, 50000],
   ["frozen_share_headings", "maximum_frozen_share_headings", "固定分享标题数", "Headings per frozen share", 0, 2147483647, 5000],
@@ -149,15 +149,22 @@ export const quotaFields = [
   ],
 ] as const;
 export type QuotaName = (typeof quotaFields)[number][0];
+export const optionalArchiveQuotas = ["bundle_object_mb", "bundle_entries", "bundle_objects", "canonical_messages"] as const;
 export const quotaGroups = [
   { id: "upload", zh: "导入与附件", en: "Import and attachments", open: true,
-    keys: ["import_files", "import_total_mb", "append_size_mb", "plugin_size_mb", "attachment_size_mb", "attachment_batch_count", "attachment_batch_mb", "attachment_queue_count"] },
+    keys: ["import_total_mb", "import_files", "attachment_size_mb"] },
+  { id: "parsing", zh: "归档与长对话", en: "Archives and long conversations", open: false,
+    keys: [...optionalArchiveQuotas, "bundle_expanded_mb", "markdown_message_mb"] },
+  { id: "transfers", zh: "插件、追加与附件下载", en: "Extension, append and attachment downloads", open: false,
+    keys: ["plugin_size_mb", "append_size_mb", "attachment_queue_count", "attachment_batch_count", "attachment_batch_mb", "append_legacy_indexes", "append_ranges", "append_decision_kib"] },
+  { id: "formats", zh: "高级：解压与格式安全", en: "Advanced: decompression and format safety", open: false,
+    keys: ["bundle_ratio", "bundle_depth", "archive_catalog_mb", "archive_catalog_links", "canonical_line_mb", "canonical_depth", "canonical_ratio", "draft_line_mb", "spool_record_mb"] },
   { id: "reading", zh: "编辑与个人清单", en: "Editing and personal collections", open: false,
     keys: ["content_request_mb", "message_edit_chars", "annotation_chars", "notebook_block_chars", "notebook_blocks", "saved_search_count", "reading_list_count", "offline_checklist_count", "offline_checklist_targets", "support_message_chars", "conversation_tag_count", "export_preset_count", "batch_action_count"] },
   { id: "sharing", zh: "导出与分享", en: "Export and sharing", open: false,
-    keys: ["export_batch_count", "export_selected_count", "share_selected_count", "frozen_share_messages", "frozen_share_headings", "frozen_share_blocks", "frozen_share_mb"] },
-  { id: "parsing", zh: "归档、离线与格式解析", en: "Archive and format processing", open: false,
-    keys: ["context_part_mb", "bundle_compressed_mb", "bundle_expanded_mb", "bundle_object_mb", "bundle_entries", "bundle_objects", "bundle_ratio", "bundle_depth", "canonical_messages", "canonical_line_mb", "canonical_depth", "canonical_ratio", "draft_line_mb", "markdown_message_mb", "offline_compressed_mb", "offline_expanded_mb", "offline_entry_mb", "archive_catalog_mb", "archive_catalog_links", "spool_record_mb", "append_legacy_indexes", "append_ranges", "append_decision_kib"] },
+    keys: ["bundle_compressed_mb", "context_part_mb", "export_batch_count", "export_selected_count", "share_selected_count", "frozen_share_messages", "frozen_share_headings", "frozen_share_blocks", "frozen_share_mb"] },
+  { id: "offline", zh: "离线下载包", en: "Offline packages", open: false,
+    keys: ["offline_compressed_mb", "offline_expanded_mb", "offline_entry_mb"] },
   { id: "skills", zh: "Skill 文件", en: "Skill files", open: false,
     keys: ["skill_text_kib", "skill_upload_mb", "skill_expanded_mb", "skill_member_mb", "skill_members"] },
   { id: "devices", zh: "插件设备与授权", en: "Extension devices and grants", open: false,
@@ -190,3 +197,14 @@ export type DeploymentBounds = {
   worker_queue?: number;
   memory_reserve_mib?: number;
 };
+
+// Capacity replaces only the per-operation import/export business limits.
+// Independent sharing, retention and archive safety controls remain visible.
+export function visibleQuotaGroups(capacity: boolean) {
+  if (!capacity) return quotaGroups;
+  return quotaGroups.filter(g => !["upload", "parsing", "transfers"].includes(g.id)).map(group => ({
+    ...group, keys: group.keys.filter(name => group.id === "formats"
+      ? ["bundle_ratio", "bundle_depth", "canonical_depth", "canonical_ratio"].includes(name)
+      : !["bundle_compressed_mb", "export_batch_count", "export_selected_count"].includes(name)),
+  }));
+}

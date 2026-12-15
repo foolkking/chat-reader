@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 import zipfile
 from contextlib import closing
@@ -30,7 +31,7 @@ from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.assets.asset_store import get_asset_store
 from app.services.assets.scanner import (
     AssetScanError,
-    detect_mime_type,
+    MimeDetector,
     scan_attachment,
     scan_status_allows_use,
 )
@@ -824,11 +825,13 @@ def _persist_canjson_private_content(
     draft: PersistableConversation,
     identity_map: dict[str, tuple[uuid.UUID, dict[str, uuid.UUID]]],
     attachment_map: dict[str, uuid.UUID],
+    *,
+    annotation_id_map: dict[str, uuid.UUID] | None = None,
 ) -> None:
     subject_key = str(conversation.owner_user_id) if conversation.owner_user_id else "local:default"
     _persist_canjson_source_refs(db, draft, identity_map)
     _persist_canjson_attachment_refs(db, draft, identity_map, attachment_map)
-    annotation_ids: dict[str, uuid.UUID] = {}
+    annotation_ids = annotation_id_map if annotation_id_map is not None else {}
     for raw in draft.annotations:
         if not isinstance(raw, dict):
             continue
@@ -907,12 +910,21 @@ def _persist_canjson_attachments(
     *,
     verified_archives: set[str] | None = None,
 ) -> dict[str, uuid.UUID]:
+    from app.services.adaptive_import.archive_sources import ArchiveMemberCursor
+
+    with closing(ArchiveMemberCursor(import_record)) as cursor:
+        return _store_attachments(db, import_record, conversation, draft, verified_archives, cursor)
+
+
+def _store_attachments(db, import_record, conversation, draft, verified_archives, cursor):
     from app.services.adaptive_import.memory_budget import checkpoint
 
     mapping: dict[str, uuid.UUID] = {}
     if verified_archives is None:
         verified_archives = set()
     from app.services.feature_policies import quota_bytes, scoped_policy
+    store = None
+    detector = MimeDetector()
     attachment_limit = None
     if draft.attachments:
         attachment_limit = quota_bytes(scoped_policy(db, import_record.owner_user_id)["attachment_size_mb"])
@@ -936,28 +948,31 @@ def _persist_canjson_attachments(
         asset: AssetObject | None = None
         detected_mime = _optional_text(raw.get("detected_mime_type"))
         scan_status = "not_available"
-        missing_archive_attachment = archive_attachment and archive_missing_member(import_record, raw, verified_archives)
+        missing_archive_attachment = archive_attachment and archive_missing_member(import_record, raw, verified_archives, cursor=cursor)
         if archive_attachment and not missing_archive_attachment:
-            store = get_asset_store()
+            if store is None:
+                store = get_asset_store()
             archive = source = None
             staged = None
             try:
-                archive, source, member = archive_member_stream(import_record, raw)
+                archive, source, member = archive_member_stream(import_record, raw, cursor=cursor)
                 # archive_missing_member has revalidated the source digest and
                 # each member's applicable quota. Bound the stream to that
                 # member's size even when the attachment quota is unlimited.
                 size = archive.getinfo(member["zip_path"]).file_size
                 if size != member.get("byte_size", size):
                     raise CommitImportError("The ZIP attachment size changed since analysis.")
+                if attachment_limit is not None and size > attachment_limit:
+                    raise AdaptiveImportError("IMPORT_ATTACHMENT_TOO_LARGE", "An attachment exceeds its configured limit.", layer="archive")
                 staged = store.stage(
                     source,
-                    max_bytes=min(size, attachment_limit) if attachment_limit is not None else size,
+                    max_bytes=size,
                     quarantine=True,
                 )
                 if staged.byte_size != size:
                     raise CommitImportError("A ZIP attachment does not match its declared size.")
                 checkpoint()
-                detected_mime, detected_extension = detect_mime_type(staged.path, original_filename)
+                detected_mime, detected_extension = detector.detect(staged.path, original_filename)
                 scan = scan_attachment(staged.path)
                 checkpoint()
                 scan_status = scan.status
@@ -1015,8 +1030,7 @@ def _persist_canjson_attachments(
                     staged.path.unlink(missing_ok=True)
                 if source is not None:
                     source.close()
-                if archive is not None:
-                    archive.close()
+
         from app.services.assets.image_geometry import ingested_geometry
         metadata.update(ingested_geometry(asset))
         attachment = Attachment(
@@ -1049,16 +1063,39 @@ def _persist_canjson_attachments(
     return mapping
 
 
+_ASSET_UUID = re.compile(r"cr-asset://([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})")
+
+
+class AttachmentRewrites:
+    """Prepare once per conversation; ZIP member IDs are fixed-width UUIDs."""
+    def __init__(self, mapping):
+        self.ids = {key: str(value) for key, value in mapping.items()}
+        # Legacy CanJSON can use arbitrary IDs or cascading replacements. Keep
+        # its ordered replacement semantics instead of guessing token boundaries.
+        self.direct = all(_ASSET_UUID.fullmatch(f"cr-asset://{key}") for key in self.ids) and not any(
+            target in self.ids for target in self.ids.values()
+        )
+
+    def line(self, text):
+        if "cr-asset://" not in text:
+            return text
+        if self.direct:
+            return _ASSET_UUID.sub(lambda m: "cr-asset://" + self.ids.get(m[1], m[1]), text)
+        for source_id, target_id in self.ids.items():
+            text = text.replace(f"cr-asset://{source_id}", f"cr-asset://{target_id}")
+        return text
+
+
 def _rewrite_persistable_attachment_ids(
     messages: list[PersistableMessage],
-    attachment_map: dict[str, uuid.UUID],
+    attachment_map: dict[str, uuid.UUID] | AttachmentRewrites,
 ) -> list[PersistableMessage]:
     if not attachment_map:
         return messages
     from dataclasses import replace
 
     rewritten: list[PersistableMessage] = []
-    replacements = {source_id: str(target_id) for source_id, target_id in attachment_map.items()}
+    replacements = attachment_map if isinstance(attachment_map, AttachmentRewrites) else AttachmentRewrites(attachment_map)
     for message in messages:
         versions = []
         for version in message.versions:
@@ -1086,7 +1123,11 @@ def _rewrite_persistable_attachment_ids(
     return rewritten
 
 
-def _rewrite_asset_markdown(markdown: str, replacements: dict[str, str]) -> str:
+def _rewrite_asset_markdown(markdown: str, replacements: dict[str, str] | AttachmentRewrites) -> str:
+    if "cr-asset://" not in markdown:
+        return markdown
+    if not isinstance(replacements, AttachmentRewrites):
+        replacements = AttachmentRewrites(replacements)
     lines: list[str] = []
     fence: str | None = None
     for line in markdown.splitlines(keepends=True):
@@ -1097,8 +1138,7 @@ def _rewrite_asset_markdown(markdown: str, replacements: dict[str, str]) -> str:
             lines.append(line)
             continue
         if fence is None:
-            for source_id, target_id in replacements.items():
-                line = line.replace(f"cr-asset://{source_id}", f"cr-asset://{target_id}")
+            line = replacements.line(line)
         lines.append(line)
     return "".join(lines)
 

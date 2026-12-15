@@ -122,6 +122,19 @@ def match_profile(
 def match_builtin(analysis: AnalysisResult, documents: list[SourceDocument]) -> BuiltinProfile | None:
     if len(documents) == 1 and documents[0].context_manifest is not None:
         return _builtin("builtin:context-package-v1")
+    builtin_signature = analysis.signature.get("builtin")
+    json_signature = analysis.signature.get("json")
+    json_builtin = json_signature.get("builtin") if isinstance(json_signature, dict) else builtin_signature
+    if analysis.mode == "JSON_MARKDOWN" and json_builtin in {"canjson-v1", "canjson-v2"}:
+        raise AdaptiveImportError("GROUP_AMBIGUOUS", "CanJSON must be imported by itself.", layer="grouping", action="open_group_resolver")
+    if json_builtin == "canjson-v1":
+        return _builtin("builtin:canjson-v1")
+    if json_builtin == "chatgpt-exporter-json":
+        return _builtin("builtin:chat-reader-exporter")
+    if builtin_signature == "canjson-v2":
+        return _builtin("builtin:canjson-v2")
+    if builtin_signature == "chatgpt-exporter-json":
+        return _builtin("builtin:chat-reader-exporter")
     if analysis.signature.get("builtin") == "single-assistant-markdown-v1":
         return _builtin("builtin:single-assistant-markdown-v1")
     if analysis.signature.get("builtin") == "chatgpt-markdown-transcript-v1":
@@ -170,9 +183,29 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
         from app.services.import_pipeline.canjson_parser import CanJsonParseError, parse_canjson_v2
 
         try:
-            parsed = parse_canjson_v2(
-                documents[0].content, context_manifest=documents[0].context_manifest
-            )
+            if documents[0].path is not None:
+                from app.services.import_pipeline.context_canjson_stream import parse_context_canjson_v2_path
+                from app.services.adaptive_import.normalization_cache import cached_normalization
+                from app.services.processing_quotas import get_settings, processing_quota
+                import hashlib
+                import json
+
+                document = documents[0]
+                limits = get_settings()
+                digest = hashlib.sha256()
+                for token in json.JSONEncoder(sort_keys=True, separators=(",", ":")).iterencode(document.context_manifest):
+                    digest.update(token.encode())
+                rules = [digest.hexdigest(), limits.canjson_max_messages, limits.canjson_max_line_bytes,
+                         limits.canjson_max_json_depth, processing_quota("spool_record_mb")]
+                return cached_normalization(
+                    document, rules, key, key,
+                    lambda: [parse_context_canjson_v2_path(document.path, document.context_manifest).conversation],
+                    parser_key="context-canjson-v2", header_limit=processing_quota("archive_catalog_mb") * 1024**2,
+                )
+            else:
+                parsed = parse_canjson_v2(
+                    documents[0].content, context_manifest=documents[0].context_manifest
+                )
             return [parsed.conversation]
         except CanJsonParseError as exc:
             raise AdaptiveImportError(
@@ -189,7 +222,11 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
         return [_draft_conversation("Reader indexed source", [], "Conversation export ZIP", source_type="adaptive_markdown")]
     json_doc = next((item for item in documents if item.extension in {".json", ".jsonl", ".gz"}), None)
     markdown_doc = next((item for item in documents if item.extension in {".md", ".markdown"}), None)
-    if markdown_doc is not None and markdown_doc.path is not None:
+    if (
+        markdown_doc is not None
+        and markdown_doc.path is not None
+        and json_doc is None
+    ):
         from app.services.adaptive_import.stream_markdown import normalize_path
         return normalize_path(markdown_doc, {}, key, builtin_key=key)
     if key == "builtin:single-assistant-markdown-v1" and markdown_doc:
@@ -230,13 +267,32 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
     if key == "builtin:canjson-v1" and json_doc:
         from app.services.import_pipeline.canjson_parser import CanJsonParseError, parse_canjson_v1
 
-        try: return [parse_canjson_v1(json_doc.content).conversation]
-        except CanJsonParseError as exc: raise ValueError(str(exc)) from exc
+        try:
+            if json_doc.path is not None:
+                from app.services.import_pipeline.canjson_v1_stream import parse_canjson_v1_path
+                parsed = parse_canjson_v1_path(json_doc.path)
+            else:
+                parsed = parse_canjson_v1(json_doc.content)
+            return [parsed.conversation]
+        except CanJsonParseError as exc:
+            raise ValueError(str(exc)) from exc
     if key == "builtin:canjson-v2" and json_doc:
         from app.services.import_pipeline.canjson_parser import CanJsonParseError, parse_canjson_v2
 
-        try: return [parse_canjson_v2(json_doc.content, compressed=json_doc.filename.casefold().endswith(".gz")).conversation]
-        except CanJsonParseError as exc: raise ValueError(str(exc)) from exc
+        try:
+            if json_doc.path is not None:
+                from app.services.import_pipeline.context_canjson_stream import parse_canjson_v2_path
+                parsed = parse_canjson_v2_path(
+                    json_doc.path,
+                    compressed=json_doc.filename.casefold().endswith(".gz"),
+                )
+            else:
+                parsed = parse_canjson_v2(
+                    json_doc.content, compressed=json_doc.filename.casefold().endswith(".gz")
+                )
+            return [parsed.conversation]
+        except CanJsonParseError as exc:
+            raise ValueError(str(exc)) from exc
     if key == "builtin:chat-reader-markdown-v2" and markdown_doc:
         from app.services.import_pipeline.exporter_markdown_parser import ExporterMarkdownPairingError, parse_exporter_markdown
 
@@ -261,6 +317,20 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
         title = parsed.title or markdown_doc.filename.rsplit(".", 1)[0]
         return [_draft_conversation(title, messages, "Chat Reader Native Markdown Export v2", source_type="adaptive_markdown")]
     if key == "builtin:chat-reader-exporter" and json_doc:
+        if json_doc.path is not None:
+            from app.services.adaptive_import.bounded_io import file_hash
+            from app.services.adaptive_import.normalization_cache import cached_normalization
+            from app.services.import_pipeline.exporter_json_stream import normalize_exporter_json_path
+
+            if markdown_doc is not None and markdown_doc.path is None:
+                raise ValueError("The Markdown companion must be staged with its JSON source.")
+            companion = markdown_doc.path if markdown_doc else None
+            name = _builtin(key).name
+            return cached_normalization(
+                json_doc, {"markdown": file_hash(companion) if companion else None}, name, key,
+                lambda: [normalize_exporter_json_path(json_doc.path, name, markdown_path=companion)],
+                parser_key="exporter-indexed-v2",
+            )
         from app.services.import_pipeline.exporter_json_parser import parse_exporter_json
         from app.services.import_pipeline.exporter_markdown_parser import parse_exporter_markdown
         from app.services.import_pipeline.exporter_aligner import align_exporter_sources

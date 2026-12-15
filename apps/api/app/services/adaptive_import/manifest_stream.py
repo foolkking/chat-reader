@@ -9,7 +9,7 @@ from app.services.adaptive_import.bounded_io import CHUNK_BYTES, checkpoint
 class _Reader:
     whitespace_pattern = re.compile(r"[ \t\r\n]*")
 
-    def __init__(self, source, *, max_bytes=4 * 1024 * 1024):
+    def __init__(self, source, *, max_bytes):
         self.source, self.buffer, self.offset = source, "", 0
         self.decoder = codecs.getincrementaldecoder("utf-8-sig")()
         self.total = 0
@@ -103,7 +103,7 @@ class _Reader:
         return self.scalar(keep=keep)
 
     def scalar(self, *, keep=True):
-        # A manifest is at most four MiB, but individual metadata scalars are
+        # The catalog quota bounds the input; individual metadata scalars are
         # capped as well so dense/nested JSON cannot consume the whole workspace.
         raw = []
         if self.peek() == '"':
@@ -149,7 +149,8 @@ class _Reader:
 
 
 def read_manifest(source, max_assets):
-    reader = _Reader(source)
+    from app.services.processing_quotas import processing_quota
+    reader = _Reader(source, max_bytes=processing_quota("archive_catalog_mb") * 1024**2)
     result = {}
 
     def field(key, cursor, depth):

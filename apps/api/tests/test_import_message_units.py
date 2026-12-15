@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from dataclasses import replace
 from types import SimpleNamespace
 import uuid
 
@@ -12,6 +13,7 @@ from app.core.config import get_settings
 from app.services import uploads
 from app.services.adaptive_import import memory_budget
 from app.services.import_pipeline.draft_units import Scanner, NotUnitCompatible
+from app.services.import_pipeline.draft_store import iter_import_draft, write_import_draft
 from test_import_preview_api import client
 from test_import_analysis_queue import database
 
@@ -71,7 +73,28 @@ def preview(client, count=2):
         "files": ("synthetic.json", source(count), "application/json"),
     })
     assert response.status_code == 200, response.text
-    return response.json()["import_id"]
+    ident = response.json()["import_id"]
+    return legacy_draft(ident)
+
+
+def legacy_draft(ident):
+    # This module verifies the still-supported v1 canonical-draft reader.
+    # The ordinary preview endpoint now publishes v2; convert its reviewed
+    # synthetic draft to the exact legacy representation under test.
+    with database() as db:
+        from app.models.import_record import ImportRecord
+        record = db.get(ImportRecord, uuid.UUID(ident))
+        drafts = [
+            replace(draft, messages=list(draft.messages), stream_records=None)
+            for draft in iter_import_draft(record)
+        ]
+        storage_uri, digest, summary, expires_at = write_import_draft(record.id, drafts)
+        record.draft_storage_uri = storage_uri
+        record.draft_sha256 = digest
+        record.draft_summary = summary
+        record.draft_expires_at = expires_at
+        db.commit()
+    return ident
 
 
 def test_low_memory_commits_old_draft_by_messages_without_materializing_conversation(client, monkeypatch):

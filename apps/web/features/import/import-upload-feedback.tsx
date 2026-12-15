@@ -1,4 +1,5 @@
 "use client";
+import { ApiRequestError } from "../../lib/api";
 import { importErrorMessage, useImportCopy } from "./import-workspace-copy";
 import type { useImportUpload } from "./use-import-upload";
 
@@ -11,11 +12,13 @@ export function ImportUploadFeedback({ control, zh, openTasks, leavePending, end
   if (!receipt) return null;
   if (receipt.phase === "uploading") {
     const sent = receipt.progress?.stage === "confirming", percent = receipt.progress?.percent;
+    const label = receipt.progress?.stage === "preparing" ? (zh ? "正在校验本地文件" : "Checking local files")
+      : (zh ? "正在上传文件" : "Uploading files");
     return <div className="space-y-2 text-sm" data-testid="import-upload-status">
       <p role="status">{sent ? (zh ? "文件已发送，等待服务器确认…" : "Files sent. Waiting for the server to confirm…")
-        : (zh ? "正在上传文件" : "Uploading files") + (percent == null ? "…" : ` · ${percent}%`)}</p>
+        : label + (percent == null ? "…" : ` · ${percent}%`)}</p>
       {!sent ? <progress className="h-1 w-full accent-[var(--accent)]" max={100} value={percent ?? undefined}
-        aria-label={zh ? "上传文件" : "Uploading files"} /> : null}
+        aria-label={receipt.progress?.stage === "preparing" ? label : zh ? "上传文件" : "Uploading files"} /> : null}
       <button type="button" className={button} onClick={() => receipt.cancel?.()}>{zh ? "停止上传并核对" : "Stop upload and check"}</button>
       <p className="text-xs text-secondary">{zh ? "关闭面板仍会继续上传；停止仅中断本机传输，服务器是否已收到需再核对。" : "Closing this panel keeps uploading. Stop only interrupts local transfer; server receipt still needs checking."}</p>
     </div>;
@@ -23,7 +26,9 @@ export function ImportUploadFeedback({ control, zh, openTasks, leavePending, end
   if (receipt.phase === "rejected") return <p role="alert" className="text-sm text-[var(--danger)]">
     {importErrorMessage(receipt.error, tr, "mutation")}
   </p>;
+  const storageFull = receipt.error instanceof ApiRequestError && receipt.error.status === 507;
   return <div className="space-y-2 text-sm text-secondary" data-testid="import-upload-recovery">
+    {storageFull ? <p role="alert" className="text-[var(--danger)]">{zh ? "服务器暂存空间不足，请释放空间后核对原上传。" : "Server staging space is low. Free space, then check the original upload."}</p> : null}
     <p role="status">{receipt.unavailable
       ? (zh ? "已确认接收过文件，但原导入当前不可用。请查看后台任务，或结束本页核对。" : "The files were received, but the original import is no longer available. Check Tasks, or end this page's check.")
       : receipt.phase === "confirmed"

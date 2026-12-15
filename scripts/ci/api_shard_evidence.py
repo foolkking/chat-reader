@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
-from quality_schedule import SCHEDULE_SHA256, load_schedule, validate_api_sources
+from quality_schedule import SCHEDULE_SHA256, load_schedule, validate_api_collection, validate_api_sources
 
 
 def validate(shards, source, run, attempt, plan=None):
@@ -32,6 +32,7 @@ def validate(shards, source, run, attempt, plan=None):
         assert {nodeid.split("::")[0] for nodeid in collection} == set(api["assignment"])
         file_counts = Counter(nodeid.split("::")[0] for nodeid in collection)
         assert all(file_counts[file] == count for file, count in api.get("added_file_counts", {}).items()), "Additional coverage changed"
+        validate_api_collection(api, collection)
         for file, nodes in api.get("fixture_revised_nodeids", {}).items():
             assert [node for node in collection if node.split("::")[0] == file] == nodes, "Adapted fixture collection changed"
         if expected is None:

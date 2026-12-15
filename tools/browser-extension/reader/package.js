@@ -1,4 +1,4 @@
-/* global fflate, ReaderSHA256 */
+/* global ReaderSHA256 */
 globalThis.ReaderArchive = (() => {
   const enc=new TextEncoder(), CHUNK=262144, id=s=>typeof s==="string"&&/^[\w-]{1,128}$/.test(s);
   const hex=a=>Array.from(a,x=>x.toString(16).padStart(2,"0")).join("");
@@ -15,8 +15,45 @@ globalThis.ReaderArchive = (() => {
   function buffered(w) {
     const parts=[];let size=0;
     async function flush(){if(size){await w.write(new Blob(parts));parts.length=0;size=0;}}
-    return {async write(bytes){parts.push(bytes);size+=bytes.length;if(size>=CHUNK)await flush();},
+    return {async write(bytes){if(size+bytes.length>CHUNK)await flush();parts.push(bytes);size+=bytes.length;if(size>=CHUNK)await flush();},
       async close(){await flush();await w.close();},abort:()=>w.abort()};
+  }
+  // Stored members only. Never narrow offsets, sizes or counts before deciding
+  // which ZIP64 fields are needed. CRC and source digest share the same read.
+  const MAX32=0xffffffff;
+  const crcTable=Uint32Array.from({length:256},(_,n)=>{
+    for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;
+    return n>>>0;
+  });
+  function record(length,signature){
+    const bytes=new Uint8Array(length), view=new DataView(bytes.buffer);
+    view.setUint32(0,signature,true);
+    return {bytes,u16:(p,n)=>view.setUint16(p,n,true),u32:(p,n)=>view.setUint32(p,n,true),
+      u64:(p,n)=>view.setBigUint64(p,BigInt(n),true)};
+  }
+  function zipHeader({name,size,at,crc},central){
+    const extra=[];
+    if(size>=MAX32)extra.push(size,size);
+    if(central&&at>=MAX32)extra.push(at);
+    const n=central?46:30,x=extra.length?4+8*extra.length:0,p=central?6:4;
+    const {bytes,u16,u32,u64}=record(n+name.length+x,central?0x02014b50:0x04034b50);
+    u16(p,extra.length?45:20);u16(p+2,0x808);u16(p+8,0x2821); // UTF8, descriptor, 2000-01-01
+    if(central){u16(4,45);u32(p+10,crc);u32(42,Math.min(at,MAX32));}
+    u32(p+14,Math.min(size,MAX32));u32(p+18,Math.min(size,MAX32));
+    u16(p+22,name.length);u16(p+24,x);bytes.set(name,n);
+    if(x){const q=n+name.length;u16(q,1);u16(q+2,x-4);extra.forEach((v,i)=>u64(q+4+i*8,v));}
+    return bytes;
+  }
+  function trailer(count,start,length){
+    const wide=count>=65535||start>=MAX32||length>=MAX32;
+    const tail=record(22,0x06054b50);
+    tail.u16(8,Math.min(count,65535));tail.u16(10,Math.min(count,65535));
+    tail.u32(12,Math.min(length,MAX32));tail.u32(16,Math.min(start,MAX32));
+    if(!wide)return [tail.bytes];
+    const end=record(56,0x06064b50),locator=record(20,0x07064b50);
+    end.u64(4,44);end.u16(12,45);end.u16(14,45);end.u64(24,count);end.u64(32,count);
+    end.u64(40,length);end.u64(48,start);locator.u64(8,start+length);locator.u32(16,1);
+    return [end.bytes,locator.bytes,tail.bytes];
   }
   async function writer(dir,meta) {
     if(!id(meta.id)||!["tree","list"].includes(meta.lineage))throw Error("Invalid conversation identity");
@@ -46,24 +83,40 @@ globalThis.ReaderArchive = (() => {
     async function finish(assets,report=()=>{}){
       if(row||!count)throw Error("Incomplete message stream");
       await body.close();await index.close();
-      const output=await dir.getFileHandle("import.zip",{create:true}),out=await output.createWritable(),pending=[];
-      const zip=new fflate.Zip((e,data)=>{if(e)throw e;pending.push(data);});
-      let written=0;const archiveHash=new ReaderSHA256();
-      async function drain(){for(const part of pending){await out.write(part);archiveHash.update(part);written+=part.length;}pending.length=0;report({stage:"package",done:written});}
-      async function member(name,file,computeRoot=false){
-        const entry=new fflate.ZipPassThrough(name);entry.mtime=new Date(2000,0,1);zip.add(entry);let digest=new Uint8Array(32);
-        for(let p=0;p<file.size;p+=CHUNK){
+      const output=await dir.getFileHandle("import.zip",{create:true}),out=buffered(await output.createWritable());
+      let written=0;const archiveHash=new ReaderSHA256(),directory=[];
+      async function emit(part){
+        written+=part.length;if(!Number.isSafeInteger(written))throw Error("archive-format");
+        for(let p=0;p<part.length;p+=CHUNK)await out.write(part.subarray(p,p+CHUNK));archiveHash.update(part);
+      }
+      async function member(path,file,computeRoot=false){
+        const name=enc.encode(path),size=file.size,at=written;
+        if(name.length>65535||!Number.isSafeInteger(size)||size<0)throw Error("archive-format");
+        await emit(zipHeader({name,size,at},false));
+        let digest=new Uint8Array(32),crc=MAX32;
+        for(let p=0;p<size;p+=CHUNK){
           const part=new Uint8Array(await file.slice(p,p+CHUNK).arrayBuffer());
-          if(computeRoot)digest=await nextRoot(digest,part);entry.push(part,false);await drain();
+          if(part.length!==Math.min(size-p,CHUNK))throw Error("archive-format");
+          if(computeRoot)digest=await nextRoot(digest,part);
+          for(let i=0;i<part.length;i++)crc=crcTable[(crc^part[i])&255]^(crc>>>8);
+          await emit(part);report({stage:"package",done:written});
         }
-        entry.push(new Uint8Array(),true);await drain();return hex(digest);
+        crc=(crc^MAX32)>>>0;
+        const wide=size>=MAX32,d=record(wide?24:16,0x08074b50);
+        d.u32(4,crc);
+        if(wide){d.u64(8,size);d.u64(16,size);}else{d.u32(8,size);d.u32(12,size);}
+        await emit(d.bytes);directory.push({name,size,at,crc});return hex(digest);
       }
       try{
         const manifest={version:"reader-chat-v1",source_id:meta.id,title,lineage:meta.lineage,messages:[],assets:[],partial:!!meta.partial};
         const images=new Set(meta.images);
         for(const [path,handle] of assets)manifest.assets.push({path,kind:images.has(path)?"image":"file",root:await member(path,await handle.getFile(),true)});
         await member("conversation.md",await bodyFile.getFile());await member("reader/source.jsonl",await indexFile.getFile());
-        await member("manifest.json",new Blob([JSON.stringify(manifest)]));zip.end();await drain();await out.close();
+        await member("manifest.json",new Blob([JSON.stringify(manifest)]));
+        const start=written;
+        for(const entry of directory)await emit(zipHeader(entry,true));
+        for(const part of trailer(directory.length,start,written-start))await emit(part);
+        await out.close();report({stage:"package",done:written});
         meta.zipDigest=archiveHash.hex();
         return output.getFile();
       }catch(e){await out.abort().catch(()=>{});throw e;}

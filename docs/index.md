@@ -1,5 +1,10 @@
 # 文档导航
 
+- [账户存储与旧额度切换](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [数据库维护 0072](deployment.md#storage-0072) · [ZIP64、分页目录和中断恢复](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#zip64)
+
+- [2026-12-16 导入/导出容量本地复核：4 GiB 附件、15,000 轮/附件及 4.3 GB 导出；精确 CI 待提交后运行](testing.md#import-export-capacity-2026-12-16)
+- [2026-12-15 本地候选：导入分片、磁盘索引、配对解析与规模测试](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts) · [单文件不限、附件与归档额度](system/ADMINISTRATIVE_QUOTAS.md#import-limits) · [离线下载包 180 秒过期，本机资料不变](system/RETENTION_CONTRACT.md)
+- [2026-12-14 本地候选：原生选择性追加、网页仅应用更新/回滚与可选备份路径](system/ADAPTIVE_IMPORT_CONTRACT.md#native-conversation-append) · [网页更新合同与容量边界](system/ONLINE_UPDATES.md#管理员日常使用)
 - [2026-12-12 本地候选：插件节选在 Reader 选择追加或按项目新建、隐藏与恢复悬浮条](system/BROWSER_EXTENSION.md#excerpt-destination)
 - [2026-12-12 本地候选：已下载、选择下载与空间管理；占用口径和清理保护](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#copy-management)
 
@@ -70,6 +75,7 @@
 
 - [历史 v0.1.5：固定内存导入、完整维护实测与快路径边界](deployment.md#v015-production) · [签名发布与生产回执](evidence/import-units-2026-11-21/v0.1.5-production.json)。
 - [固定内存下的消息级导入](system/ADAPTIVE_IMPORT_CONTRACT.md#message-sized-work-under-fixed-memory--candidate-2026-11-21) · [640 MiB 与 1280 MiB 对照](evidence/import-units-2026-11-21/README.md)。原始 JSON／混合分析仍有原内存门槛。
+- [Context CanJSON 磁盘索引与 `.cr` 流式预览候选（2026-12-14）](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#context-jsonl-on-disk--local-candidate-2026-12-14) · [简化现有对话追加的路径](system/ADAPTIVE_IMPORT_CONTRACT.md)。
 - [历史 v0.1.4：搜索与阅读修复、实测时间及当时的容量门槛](deployment.md#v014-production) · [精确 CI、签名、备份与生产回执](evidence/search-reading-2026-11-20/v0.1.4-production.json)。
 - [v0.1.3 标签资格失败与修复](evidence/search-reading-2026-11-20/ci-44757335968-saved-search-placement.json)：该标签未发布；冷态检查修复和折叠的已保存搜索晚到造成的 32px 位移修复随后进入 v0.1.4。[浏览器前后对照](evidence/search-reading-2026-11-20/saved-search-late-read-before-after.png)。
 - [v0.1.2 已发布、生产停服前准入拒绝与修复候选](evidence/search-reading-2026-11-20/v0.1.2-publication-and-host-admission.json)：精确完整 CI、签名/GHCR、阅读证据、6.346 秒生产下载及冷态 Docker 扫描的原失败。当前生产仍以 `PROJECT_STATE.md` 为准。

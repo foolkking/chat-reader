@@ -27,6 +27,15 @@ class TextIntegrityError(ValueError):
     """Separate malformed source bytes from admission/control failures."""
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate spool record key.")
+        result[key] = value
+    return result
+
+
 def json_default(value):
     if is_dataclass(value):
         return {item.name: getattr(value, item.name) for item in fields(value)}
@@ -70,7 +79,7 @@ class RecordSpool(Sequence):
         self.text_sidecars = text_sidecars
 
     def _decode(self, raw):
-        record = json.loads(raw)
+        record = json.loads(raw, object_pairs_hook=_unique_object)
         if not self.text_sidecars:
             return record
         loaded = {}
@@ -231,6 +240,9 @@ class RecordSpool(Sequence):
                     handle.flush()
                     os.fsync(handle.fileno())
                     release_file_cache(handle, written=True)
+            if prefix in {"reader-source", "enriched", "conversations"}:
+                from app.services.adaptive_import.analysis_output import created
+                created(path, index_path, *sidecars, transient=prefix == "reader-source")
             return cls(path, count, digest=digest.hexdigest(), text_sidecars=spill_text)
         except BaseException as exc:
             path.unlink(missing_ok=True)

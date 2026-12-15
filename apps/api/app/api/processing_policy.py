@@ -16,6 +16,10 @@ from app.services.feature_policies import scoped_policy
 
 CONTENT_WRITE_PATH = re.compile(r"^/api/(conversations(/(batch-delete|merge|order|[-0-9a-fA-F]+(/(messages/insert|notebook|annotations|shares|exports/annotations|split|split-workspace(/(preview|requests))?))?))?|messages/(merge|[-0-9a-fA-F]+(/split)?)|(projects|annotations|shares|content-cleanup|user-feature-entries|append-imports|me/requests|admin/requests)(/.*)?)$")
 
+# Only the small JSON manifest is a control request. POST on this same path
+# carries a binary multipart part and has its own streaming protocol budget.
+WEB_MANIFEST_PATH = re.compile(r"^/api/adaptive-import/requests/[-0-9a-fA-F]+/chunks$")
+
 @contextmanager
 def short_request_db(request):
     """Private, short-lived read before consuming a potentially large request."""
@@ -33,7 +37,9 @@ class ContentRequestBudget:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH", "DELETE"} or not CONTENT_WRITE_PATH.fullmatch(scope["path"]):
+        manifest = scope["type"] == "http" and scope["method"] == "PUT" and WEB_MANIFEST_PATH.fullmatch(scope["path"])
+        if not manifest and (scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH", "DELETE"}
+                             or not CONTENT_WRITE_PATH.fullmatch(scope["path"])):
             await self.app(scope, receive, send)
             return
         from app.core.config import get_settings
@@ -45,7 +51,11 @@ class ContentRequestBudget:
         values = await run_in_threadpool(policy)
         request.state.content_quotas = values
         maximum = values["content_request_mb"] * 1024**2
+        if values.get("storage_quota_enabled") and (manifest or scope["path"].startswith("/api/append-imports")):
+            maximum = 0
         detail = {"code": "CONTENT_REQUEST_TOO_LARGE", "message": "Content exceeds the configured request size."}
+        if manifest:
+            detail = {"code": "IMPORT_MANIFEST_TOO_LARGE", "message": "Source list exceeds the configured control request size."}
         declared = request.headers.get("content-length", "")
         if maximum and declared.isascii() and declared.isdigit() and (len(declared) > 20 or int(declared) > maximum):
             await JSONResponse({"detail": detail}, status_code=413)(scope, receive, send)
@@ -88,5 +98,8 @@ async def request_processing_policy(request: Request, db: Session = Depends(get_
     values = getattr(request.state, "content_quotas", None)
     if values is None:
         values = await run_in_threadpool(scoped_policy, db, ownership_scope_from_request(request).owner_user_id, initialize=False)
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        from app.services.account_storage import watch_account
+        watch_account(db, ownership_scope_from_request(request).owner_user_id)
     with processing_values(values):
         yield

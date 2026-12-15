@@ -37,8 +37,8 @@ def read_header(archive, maximum=8 * 1024**2):
     info = archive.getinfo(HEADER)
     require(0 < info.file_size <= maximum, "Context 分包目录超过可用额度。")
     with archive.open(info) as stream:
-        raw = stream.read(maximum + 1)
-    require(len(raw) <= maximum)
+        raw = stream.read(info.file_size + 1)
+    require(len(raw) == info.file_size)
     header = load_protocol_json(raw.decode("utf-8"))
     require(isinstance(header, dict) and header.get("format") == FORMAT and header.get("version") == 1)
     require(type(header.get("part")) is int and isinstance(header.get("set"), dict))

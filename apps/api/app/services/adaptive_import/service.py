@@ -31,6 +31,7 @@ from app.services.adaptive_import.archive_sources import (
     archive_enrichment_for_artifact,
     archive_reference_matches,
     archive_catalog,
+    archive_catalog_view,
     prepare_archive_sources,
     restore_archive_catalog,
     update_archive_classification,
@@ -64,6 +65,11 @@ logger = logging.getLogger(__name__)
 
 
 def create_session(db: Session, uploads: list[tuple[str, bytes]]) -> ImportRecord:
+    """Compatibility wrapper for callers that already own bounded bytes.
+
+    HTTP upload routes use ``add_session_source_stream`` so ordinary imports
+    never need to materialize the multipart body in Python memory.
+    """
     record = begin_session(db, len(uploads))
     try:
         for filename, content in uploads:
@@ -185,6 +191,12 @@ def add_session_source_stream(
             "The import exceeds the configured session limit.",
             layer="file",
         )
+    register_stored_source(db, record, filename, stored, digest)
+
+
+def register_stored_source(db, record, filename, stored, digest):
+    """Register a verified, already local source without copying it again."""
+    extension = _extension(filename)
     artifact = SourceArtifact(
         id=uuid.uuid4(), import_id=record.id,
         source_type=ARCHIVE_SOURCE_TYPE if extension == ".zip" else "adaptive_source",
@@ -193,7 +205,7 @@ def add_session_source_stream(
         mime_guess="application/zip" if extension == ".zip" else "application/json" if extension in {".json", ".jsonl", ".gz"} else "text/plain",
         file_extension=extension, raw_storage_uri=stored.raw_storage_uri, parsed_summary={},
     )
-    db.add(artifact)
+    record.artifacts.append(artifact)
     remember_source(record, artifact.id)
     record.total_bytes += stored.byte_size
     db.flush()
@@ -700,6 +712,9 @@ def exclude_session_source(db: Session, record: ImportRecord, artifact: SourceAr
             raise AdaptiveImportError("SOURCE_PATH_INVALID", "The source cleanup path is invalid.", layer="file")
         removed_paths.append(root / catalog_name if catalog_name else _catalog_path(record.id, artifact.id))
     previous_draft = record.draft_storage_uri
+    previous_draft_sha256 = record.draft_sha256
+    previous_draft_summary = dict(record.draft_summary or {})
+    previous_source_fingerprint = record.source_fingerprint
     # The excluded source may be absent or unreadable. Only the remaining bytes
     # can authorize the new preview; a changed sibling must still fail closed.
     for item in ordered_artifacts(record):
@@ -742,9 +757,11 @@ def exclude_session_source(db: Session, record: ImportRecord, artifact: SourceAr
     # V1 normally overwrites canonical-draft.jsonl. This edit can still lose
     # its final COMMIT/cancellation race after analysis, so keep both versions
     # addressable until the owning transaction is known to have committed.
+    from app.services.adaptive_import.normalization_cache import fresh_normalization
     record._fresh_import_draft = True
     try:
-        analyze_session(db, record)
+        with fresh_normalization():
+            analyze_session(db, record)
     finally:
         del record._fresh_import_draft
     record.error_message = None
@@ -757,8 +774,25 @@ def exclude_session_source(db: Session, record: ImportRecord, artifact: SourceAr
     if previous_draft and previous_draft != record.draft_storage_uri:
         old = Path(previous_draft)
         old = old if old.is_absolute() else Path(get_settings().import_storage_dir).resolve() / old
-        if old.parent == root and not old.is_symlink() and old.suffix == ".jsonl":
-            removed_paths.append(old)
+        if old.parent == root and not old.is_symlink():
+            if previous_draft_summary.get("format_version") == 2:
+                try:
+                    from app.services.import_pipeline.stream_draft import owned_stream_draft_paths
+
+                    removed_paths.extend(owned_stream_draft_paths(
+                        old,
+                        expected_sha256=previous_draft_sha256,
+                        owner=str(record.owner_user_id),
+                        source_fingerprint=previous_source_fingerprint,
+                        summary=previous_draft_summary,
+                    ))
+                except (KeyError, TypeError, ValueError, OSError) as exc:
+                    # The new preview is already authoritative. A stale or
+                    # damaged old generation is retained for safe later review.
+                    structured_event(logger, logging.WARNING, "adaptive_import_source_cleanup_failed",
+                                     error_class=type(exc).__name__)
+            elif old.suffix == ".jsonl":
+                removed_paths.append(old)
     _schedule_source_cleanup(db, record, removed_paths)
 
 
@@ -900,7 +934,7 @@ def session_payload(record: ImportRecord) -> dict[str, Any]:
         "status": record.status,
         "phase": record.phase,
         "progress": record.progress,
-        "resource_wait": public_wait(record.analysis_summary),
+        "resource_wait": public_wait(record.analysis_summary) if record.phase == "waiting_resources" else None,
         "source_cleanup": public_receipt(record),
         "error_message": public_task_error(record.error_message, fallback="IMPORT_FAILED"),
         "analysis_task_id": (record.analysis_summary or {}).get("analysis_task_id"),
@@ -920,6 +954,8 @@ def session_payload(record: ImportRecord) -> dict[str, Any]:
         "family_count": len(families),
         "conversation_count": int((record.draft_summary or {}).get("conversation_count") or 0),
         "message_count": int((record.draft_summary or {}).get("message_count") or 0),
+        **({"storage_preview": record.draft_summary["storage_preview"]}
+           if record.session_state == "READY" and (record.draft_summary or {}).get("storage_preview") else {}),
         **session_recovery_status(record),
         "updated_at": record.updated_at.isoformat() if record.updated_at else None,
         "sources": [
@@ -1342,6 +1378,9 @@ def _update_session_state(db: Session, record: ImportRecord) -> None:
 def _prepare_plan(db: Session, record: ImportRecord, *, progress_callback=None) -> None:
     counters = {"conversation_count": 0, "message_count": 0}
     append_books = []
+    from app.services.account_storage import ImportEstimate
+    from app.services.processing_quotas import capacity_mode
+    estimate = ImportEstimate() if capacity_mode() and not (record.analysis_summary or {}).get("append_only") else None
 
     def iter_drafts():
         families = {family.id: family for family in record.structure_families}
@@ -1363,7 +1402,7 @@ def _prepare_plan(db: Session, record: ImportRecord, *, progress_callback=None) 
                         else normalize_group(documents, mapping, family.display_name)
                     )
                     drafts = _enrich_archive_drafts(record, group, drafts)
-                    result = validate_drafts(drafts)
+                    result = validate_drafts(drafts, estimate=estimate) if estimate else validate_drafts(drafts)
                     if not result["valid"]:
                         raise AdaptiveImportError("IMPORT_PLAN_INVALID", "The canonical import plan failed validation.", layer="validation")
                     from app.services.adaptive_import.source_preview import save_preview
@@ -1384,6 +1423,8 @@ def _prepare_plan(db: Session, record: ImportRecord, *, progress_callback=None) 
 
     with closing(iter_drafts()) as drafts:
         attach_import_draft(record, drafts)
+    if estimate is not None:
+        record.draft_summary = {**record.draft_summary, "storage_preview": estimate.result(db, record.owner_user_id)}
     if append_books:
         record.draft_summary = {**record.draft_summary, "append_choices": append_books}
     record.session_state = "READY"
@@ -1441,15 +1482,23 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
             if original is not None and (original.parsed_summary or {}).get("reader_profile") == "reader-chat-v1":
                 reader_archive = _source_path(record, original)
             if original is not None and (original.parsed_summary or {}).get("archive_kind") == "context_package":
-                context_manifest = archive_catalog(record, original.id)["context_manifest"]
-                from app.services.uploads import require_analysis_memory_headroom
-                require_analysis_memory_headroom(path.stat().st_size)
+                context_manifest = archive_catalog_view(record, original.id)["context_manifest"]
         from app.services.adaptive_import.memory_budget import streaming_budget
-        streamed = context_manifest is None and (reader_archive is not None or streaming_budget() and (
-            artifact.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE
-            or (artifact.source_type == "adaptive_source"
-                and (artifact.file_extension or "").casefold() in {".md", ".markdown"})
-        ))
+        streaming = streaming_budget()
+        if context_manifest is not None and not streaming:
+            from app.services.uploads import require_analysis_memory_headroom
+            require_analysis_memory_headroom(path.stat().st_size)
+        streamed = (
+            reader_archive is not None
+            or streaming and (
+                context_manifest is not None
+                or artifact.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE
+                or (artifact.source_type == "adaptive_source"
+                    and (artifact.file_extension or "").casefold() in {
+                        ".json", ".jsonl", ".gz", ".md", ".markdown",
+                    })
+            )
+        )
         result.append(SourceDocument(
             artifact_id=str(artifact.id), filename=artifact.filename, extension=artifact.file_extension or _extension(artifact.filename),
             content=b"" if streamed else path.read_bytes(), path=path if streamed else None, reader_archive=reader_archive,
@@ -1606,7 +1655,7 @@ def _enrich_archive_drafts(
     from app.services.adaptive_import.reader_package import indexed_draft, require
     source_archive = (source.parsed_summary or {}).get("archive_artifact_id")
     if source_archive:
-        catalog = archive_catalog(record, uuid.UUID(str(source_archive)))
+        catalog = archive_catalog_view(record, uuid.UUID(str(source_archive)))
         if catalog.get("archive_kind") == "context_package":
             from app.services.adaptive_import.context_archive import enrich_draft, require as context_require
             context_require(len(drafts) == 1)
@@ -1681,7 +1730,7 @@ def _enrich_archive_drafts(
         warnings = list(draft.warnings)
         archive_id = (source.parsed_summary or {}).get("archive_artifact_id")
         if archive_id:
-            catalog = archive_catalog(record, uuid.UUID(str(archive_id)))
+            catalog = archive_catalog_view(record, uuid.UUID(str(archive_id)))
             warnings.extend(
                 str(item.get("message"))
                 for item in catalog.get("issues") or []

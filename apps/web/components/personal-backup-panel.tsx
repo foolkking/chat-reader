@@ -1,4 +1,5 @@
 "use client";
+import { AccountStorage } from "./account-storage";
 import { ExportArtifactDelivery } from "../features/exporting/export-artifact-delivery";
 import { releaseExportScope } from "../lib/export-usage";
 import { archiveRequestSignal, latestArchiveTask } from "../lib/archive-task-state";
@@ -154,6 +155,7 @@ export function DataBackupPanel({ focused = false, onDirtyChange, initialTaskId,
   return <div className={focused ? "grid min-w-0 gap-5" : "grid min-w-0 gap-5 border-t border-ui pt-4"}>
     <div role="group" aria-label={zh ? "备份操作" : "Backup action"} className="flex border-b border-ui">{(["backup", "restore"] as const).map((value) => <button key={value} type="button" aria-pressed={mode === value} disabled={busy} onClick={() => void switchMode(value)} className={`min-h-11 flex-1 border-b-2 px-3 text-sm ${mode === value ? "border-[var(--text)] font-semibold text-primary" : "border-transparent text-secondary hover:bg-subtle"}`}>{value === "backup" ? (zh ? "备份我的数据" : "Back up my data") : (zh ? "恢复归档" : "Restore archive")}</button>)}</div>
     {!online ? <p role="status" className="rounded-lg bg-subtle p-3 text-sm leading-6 text-secondary">{zh ? "个人备份与恢复需要联网。离线时可在资料库导出已保存的快照；服务器上的任务会继续。" : "Personal backups and restores need a connection. Offline snapshots can be exported from Library. Server tasks continue while you are away."}</p> : null}
+    {online && <AccountStorage />}
     <section className="grid min-w-0 gap-4" aria-labelledby="personal-backup-heading">
       <h3 id="personal-backup-heading" ref={heading} tabIndex={-1} className="text-base font-semibold text-primary outline-none">{selected ? archiveTaskLabel(selected, zh) : mode === "backup" ? (zh ? "带走你的阅读资料" : "Take your reading materials with you") : (zh ? "选择一份个人归档" : "Choose a personal archive")}</h3>
       {!selectedId && mode === "backup" ? <>

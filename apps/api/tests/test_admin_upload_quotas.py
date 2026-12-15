@@ -195,6 +195,36 @@ def test_scoped_parser_settings_are_isolated_and_reset_after_failure(auth_client
         second.result(timeout=20)
 
 
+def test_optional_archive_limits_can_be_removed_without_disabling_expansion_or_account_policy(auth_client):
+    from app.services.processing_quotas import processing_policy, get_settings as active_settings
+    c = auth_client
+    assert owner_login(c).status_code == 200
+    aid, _ = user(c)
+    assert owner_login(c).status_code == 200
+    names = ('bundle_object_mb', 'bundle_entries', 'bundle_objects', 'canonical_messages')
+    disabled = {'maximum_' + key: 0 for key in names}
+    saved = c.put('/api/admin/features', json={**disabled, 'maximum_bundle_expanded_mb': 48})
+    assert saved.status_code == 200, saved.text
+    caps = c.get('/api/auth/capabilities').json()
+    assert all(caps[name] == 0 for name in disabled)
+    assert caps['maximum_bundle_expanded_mb'] == 48
+    assert c.put('/api/admin/features', json={'maximum_bundle_expanded_mb': 0}).status_code == 422
+    response = c.put(f'/api/admin/users/{aid}/limit-overrides', json={
+        'base_revision': 0, 'limits': {'bundle_object_mb': 2, 'bundle_entries': 7, 'canonical_messages': 0},
+        'reason': 'Synthetic archive settings'}, headers={'Idempotency-Key': str(uuid.uuid4())})
+    assert response.status_code == 200, response.text
+    with auth_middleware.SessionLocal() as db:
+        with processing_policy(db, None):
+            assert active_settings().bundle_max_object_bytes == active_settings().bundle_max_expanded_bytes == 48 * 1024**2
+            assert active_settings().bundle_max_entries > 5000
+            assert active_settings().bundle_max_objects > 2000
+            assert active_settings().canjson_max_messages > 100000
+        with processing_policy(db, aid):
+            assert active_settings().bundle_max_object_bytes == 2 * 1024**2
+            assert active_settings().bundle_max_entries == 7
+            assert active_settings().canjson_max_messages > 100000
+
+
 def test_every_quota_has_matching_admin_account_and_database_contract():
     import re
     from pathlib import Path

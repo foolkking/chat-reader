@@ -76,14 +76,14 @@ def file_hash(path: Path) -> str:
     return result.hexdigest()
 
 
-def text_lines(path: Path):
+def text_lines(path: Path, *, preserve_newlines: bool = False):
     """Universal newlines, strict UTF-8, and a bound even without any newline."""
     from app.core.config import get_settings
     from app.services.uploads import require_analysis_memory_headroom
     maximum = message_limit_bytes()
     threshold = get_settings().upload_heavy_threshold_mb * 1024**2
     try:
-        with path.open("r", encoding="utf-8-sig", newline=None) as source:
+        with path.open("r", encoding="utf-8-sig", newline="" if preserve_newlines else None) as source:
             since_release = size = 0
             pieces = []
             while piece := source.readline(CHUNK_BYTES):
@@ -94,7 +94,7 @@ def text_lines(path: Path):
                 if size > threshold and (not pieces or size // MESSAGE_BYTES != (size - length) // MESSAGE_BYTES):
                     require_analysis_memory_headroom(size)
                 pieces.append(piece)
-                if piece.endswith("\n"):
+                if piece.endswith("\n") or (preserve_newlines and piece.endswith("\r")):
                     yield "".join(pieces)
                     pieces.clear()
                     size = 0
@@ -158,3 +158,44 @@ class CacheBoundedReader:
             checkpoint()
             self.since_release = 0
         return raw
+
+
+class VerifiedPrefix:
+    """Resume whole entries of a rehashed source. Never trust a bare count."""
+    def __init__(self, receipt, source_digest, kind, entries):
+        self.receipt = receipt
+        self.start = 0
+        self.prefix = hashlib.sha256(f"{kind}:{source_digest}".encode())
+        if not receipt or not source_digest:
+            return
+        try:
+            if receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_size > 128:
+                return
+            count, proof = receipt.read_text(encoding="ascii").split(":")
+            saved = int(count)
+            if saved <= 0:
+                return
+            candidate = self.prefix.copy()
+            for pos, (path, digest) in enumerate(entries, 1):
+                candidate.update(path.encode() + b"\0" + bytes.fromhex(digest))
+                if pos == saved:
+                    if candidate.hexdigest() == proof:
+                        self.prefix, self.start = candidate, saved
+                    break
+        except (ValueError, OSError):
+            pass
+
+    def verified(self, index, path, digest, *, size, total):
+        if not self.receipt:
+            return
+        self.prefix.update(path.encode() + b"\0" + digest)
+        if index % 128 and index != total and size < 16 * 1024**2:
+            return
+        import uuid
+        temp = self.receipt.with_name(f".asset-progress-{uuid.uuid4().hex}.tmp")
+        try:
+            with temp.open("x", encoding="ascii") as file:
+                file.write(f"{index}:{self.prefix.hexdigest()}")
+            os.replace(temp, self.receipt)
+        finally:
+            temp.unlink(missing_ok=True)

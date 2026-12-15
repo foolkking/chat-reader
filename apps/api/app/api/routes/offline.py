@@ -13,7 +13,7 @@ from app.schemas.offline import OfflineCatalogResponse, OfflinePackageCreate, Of
 from app.services.background_jobs import queue_offline_package
 from app.services.offline_packages import OfflinePackageError, build_catalog
 from app.services.artifact_lifecycle import validate_final_artifact
-from app.services.offline_download import OfflineFileResponse, acquire_offline_download
+from app.services.offline_download import OfflineFileResponse, acquire_offline_download, offline_package_expired
 from app.services.ownership import OwnershipScope, ownership_scope_from_request, subject_key_from_request
 
 router = APIRouter(prefix="/api/offline", tags=["offline"])
@@ -98,6 +98,8 @@ def get_offline_package(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
     if job.status != "committed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Offline package is not ready.")
+    if offline_package_expired(package) or (job.result or {}).get("offline_superseded"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
     return OfflinePackageRead(
         id=package.id,
         job_id=package.job_id,
@@ -131,6 +133,8 @@ def download_offline_package(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
     if job.status != "committed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Offline package is not ready.")
+    if offline_package_expired(package) or (job.result or {}).get("offline_superseded"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
     root = Path(get_settings().offline_storage_dir).resolve()
     path = Path(package.storage_uri).resolve()
     if not path.is_relative_to(root) or not validate_final_artifact(path, expected_size=package.byte_size):

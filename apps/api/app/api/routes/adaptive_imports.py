@@ -26,9 +26,10 @@ from app.models.import_record import ImportRecord
 from app.models.project import Project
 from app.models.source_artifact import SourceArtifact
 from app.services.adaptive_import.contracts import AdaptiveImportError
+from app.services.adaptive_import import web_upload
 from app.services.adaptive_import.archive_sources import (
     ARCHIVE_SOURCE_TYPE,
-    archive_catalog,
+    archive_catalog_view,
     archive_file_recovery,
     remove_archive_sidecar,
 )
@@ -64,17 +65,23 @@ from app.services.adaptive_import.service import (
     validate_source_exclusion,
 )
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
-from app.services.feature_policies import effective_import_size_mb, get_feature_policy, scoped_policy
+from app.services.feature_policies import get_feature_policy, scoped_policy
 from app.services.uploads import (
     UploadLimitError,
     bounded_upload_staging_sync,
-    read_upload_bounded_sync,
     upload_size,
 )
 
 class ImportUploadRoute(APIRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
+        if self.endpoint.__name__ == "receive_upload_chunk":
+            async def receive_part(request):
+                from app.services.fixed_append_upload import upload_form
+                async with upload_form(request, 1, file_limit=web_upload.CHUNK_BYTES) as form:
+                    request._form = form
+                    return await handler(request)
+            return receive_part
         if self.endpoint.__name__ != "create_adaptive_import_session":
             return handler
 
@@ -263,6 +270,33 @@ def get_adaptive_upload_receipt(
     return {"receipt": {"import_id": str(record.id), "task_id": str(job.id), "status": job.status}}
 
 
+@router.put("/api/adaptive-import/requests/{request_id}/chunks")
+def start_chunk_upload(
+    request_id: uuid.UUID, manifest: web_upload.Manifest, request: Request, db: Session = Depends(get_db),
+    ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
+):
+    if manifest.append_target and not getattr(getattr(request.state, "auth", None), "user_id", None):
+        raise HTTPException(401)
+    try:
+        return web_upload.start(db, ownership_scope, request_id, manifest)
+    except AdaptiveImportError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/api/adaptive-import/requests/{request_id}/chunks")
+def receive_upload_chunk(
+    request_id: uuid.UUID, offset: int = Query(ge=0), sha256: str = Header(alias="X-Chunk-SHA256", pattern="^[a-f0-9]{64}$"),
+    chunk: UploadFile = File(...), db: Session = Depends(get_db),
+    ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
+):
+    try:
+        return web_upload.receive(db, ownership_scope, request_id, offset, chunk, sha256)
+    except AdaptiveImportError as exc:
+        raise _http_error(exc) from exc
+    except UploadLimitError as exc:
+        raise _upload_error(exc) from exc
+
+
 @router.post("/api/adaptive-import/sessions", status_code=status.HTTP_201_CREATED)
 def create_adaptive_import_session(
     files: list[UploadFile] = File(...),
@@ -321,6 +355,8 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
     try:
         with bounded_upload_staging_sync(files):
             previous = find_upload_request(db, ownership_scope, idempotency_key) if idempotency_key is not None else None
+            if previous is None and idempotency_key is not None and web_upload.pending(db, ownership_scope, idempotency_key):
+                raise HTTPException(409, {"code": "IMPORT_UPLOAD_REQUEST_PENDING"})
             if previous is not None:
                 existing = request_import(db, ownership_scope, previous)
                 if (existing.analysis_summary or {}).get("append_only") != append_only:
@@ -362,6 +398,9 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
             db.commit()
             db.refresh(record)
         return session_payload(record)
+    except HTTPException:
+        db.rollback()
+        raise
     except UploadLimitError as exc:
         db.rollback()
         if record is not None and not commit_attempted:
@@ -692,7 +731,6 @@ def replace_adaptive_import_artifact(
             "stored": asdict(stored), "sha256": digest,
         })
     try:
-        max_bytes = maximum
         sizes = [
             int(getattr(item, "byte_size", 0) or 0)
             for item in record.artifacts
@@ -707,13 +745,25 @@ def replace_adaptive_import_artifact(
                 sizes=sizes,
                 replacement=(artifact_id, file),
             ):
-                content = read_upload_bounded_sync(file, max_bytes)
+                from app.services.storage.local_storage import save_import_file_stream
+
+                file.file.seek(0)
+                with bounded_upload_staging_sync([file]):
+                    stored, digest = save_import_file_stream(
+                        record.id,
+                        file.filename or "replacement",
+                        file.file,
+                        max_bytes=maximum,
+                        chunk_size=64 * 1024,
+                        check_disk=True,
+                    )
+                new_path = Path(get_settings().import_storage_dir) / str(record.id) / stored.safe_filename
                 old_paths, new_path = replace_session_artifact(
                     db,
                     record,
                     artifact,
                     filename=file.filename or "replacement",
-                    content=content,
+                    stored_source=(stored, digest),
                 )
             db.commit()
             mutation_committed = True
@@ -748,6 +798,11 @@ def replace_adaptive_import_artifact(
                 if mutation_committed else "The replacement could not be saved.",
             },
         ) from exc
+    except Exception:
+        db.rollback()
+        if new_path is not None and not mutation_committed:
+            remove_source_paths([new_path])
+        raise
 
 
 @router.delete("/api/adaptive-import/sessions/{import_id}/artifacts/{artifact_id}")
@@ -808,8 +863,8 @@ def get_adaptive_import_archive(
 ) -> dict[str, Any]:
     record = _record(import_id, db, ownership_scope)
     try:
-        catalog = archive_catalog(record, artifact_id)
-        members = [item for item in catalog.get("members") or [] if isinstance(item, dict)]
+        catalog = archive_catalog_view(record, artifact_id)
+        members = catalog.get("members") or []
         references = catalog.get("unresolved_references") or []
         return {
             key: value

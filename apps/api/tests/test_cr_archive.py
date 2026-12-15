@@ -4,6 +4,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
@@ -61,7 +62,7 @@ def _run_job(job_id: str) -> None:
     raise AssertionError(f"Target background job was not claimed: {target_id}")
 
 
-def test_cr_archive_export_import_round_trip_and_duplicate_policies(client: TestClient) -> None:
+def test_cr_archive_export_import_round_trip_and_duplicate_policies(client: TestClient, monkeypatch) -> None:
     source_id = _commit_source(client)
     queued = client.post(
         f"/api/conversations/{source_id}/exports",
@@ -76,6 +77,14 @@ def test_cr_archive_export_import_round_trip_and_duplicate_policies(client: Test
     assert archive.status_code == 200
     assert archive.content.startswith(b"PK")
 
+    def forbid_full_read(*_args, **_kwargs):
+        pytest.fail(".cr preview must stream the upload to disk.")
+
+    # The streaming route no longer imports either whole-file reader. Guard
+    # both the service and any future local alias, including the async variant.
+    for name in ("read_upload_bounded_sync", "read_upload_bounded"):
+        monkeypatch.setattr(f"app.services.uploads.{name}", forbid_full_read)
+        monkeypatch.setattr(f"app.api.routes.imports.{name}", forbid_full_read, raising=False)
     preview = client.post(
         "/api/imports/preview",
         files={"files": ("archive.cr", archive.content, "application/vnd.chat-reader.archive+zip")},

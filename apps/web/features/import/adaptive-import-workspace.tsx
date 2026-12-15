@@ -241,6 +241,14 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
                 ? tr("还有 {0} 个对话需要设置或修复。已完成的处理会保留。", pendingCount)
                 : tr("正在整理导入计划。")}
           </p>
+          {session.state === "READY" && session.can_import && session.storage_preview && (
+            <p className="mt-1 text-xs leading-5 text-secondary">{tr(
+              session.storage_preview.partial
+                ? "正文与附件约 {0}，去重和其他内容以保存时为准。"
+                : "预计新增 {0}，以保存时为准。",
+              formatBytes(session.storage_preview.estimated_bytes),
+            )}</p>
+          )}
           {!invalidCount && session.state !== "READY" ? (
             <button type="button" disabled={overviewActionBusy} onClick={() => setGroupingOpen(true)} className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-secondary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50">
               <FolderCog className="h-3.5 w-3.5" />{tr("调整文件组合")}</button>
@@ -949,7 +957,7 @@ export function FormatIcon({ mode }: { mode: string }) {
 }
 
 export function modeLabel(mode: string, tr: ImportCopy): string { return mode === "JSON_MARKDOWN" ? "JSON + Markdown" : mode === "MARKDOWN" ? "Markdown" : mode === "JSON" ? "JSON" : tr("文本文件"); }
-export function formatBytes(value: number): string { return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${Math.round(value / 1024)} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`; }
+export function formatBytes(value: number): string { return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${Math.round(value / 1024)} KB` : value < 1024 ** 3 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${(value / 1024 ** 3).toFixed(2)} GiB`; }
 export function asObject(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 export function asArray(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
 function ErrorLine({ message, action = "read", onRetry, retrying = false }: {

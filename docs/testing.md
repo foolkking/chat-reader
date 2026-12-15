@@ -1,5 +1,60 @@
 # Testing
 
+<a id="import-export-capacity-2026-12-16"></a>
+## Import/export capacity candidate — 2026-12-16, local only
+
+The import path now has a checked-in, explicit large-input test switch:
+`READER_SCALE_ZIP64=1` runs `tests/verify_import_scale.py` with a ZIP64 upload
+containing a `4 GiB + 17 byte` attachment, 15,000 attachment objects, 15,000
+turns and 30,000 messages. The synthetic import completed in **418.57s**;
+the resulting message counts, attachment references and all 15,000 object
+hashes were checked against a fresh database. The archive was 4,296,300,637
+bytes. This mode requires a fresh task temp directory and at least 16 GiB of
+free disk; it is deliberately not part of ordinary CI.
+
+A separate synthetic Context export/restore-catalog run produced a
+4,308,134,792-byte ZIP with 15,003 members, a 3,077,516-byte manifest, 15,000
+unique attachment hashes and 30,000 message records. The streamed asset hashes
+matched the imported objects, and the disk-backed restore catalog was written
+and read successfully (**192.82s**). Export-object, entry and message business
+limits were set to 0 for this run; defaults were not changed. This was a
+task-local harness, not an independently scheduled CI test.
+
+Focused API coverage ran **210 passed, 5 skipped** in 398.55s. The skips were
+conditional test inputs not configured for this local run and an unavailable
+symlink capability; no assertions or skip rules were changed. Import-pairing
+stress separately covered 15,000 turns with repeated timestamps. CI schedule
+metadata now binds all **8,005** collected API cases: the prior 7,940 node IDs
+remain in order, 65 are additive, and the original three allowed skips are
+unchanged. Python schedule/evidence tests passed 30/30; Node quality-coverage
+and shard-evidence tests passed 65/65.
+
+Web lint, typecheck and production build passed; the import-compatibility
+Playwright contract passed 2/2. Focused Ruff passed. The single Alembic head is
+`20261215_0072`. Updater Go tests passed; five updater Python CI modules passed
+42/42 when the Git-provided `gzip.exe` was made visible to that test process
+only. The first updater test invocation without that executable failed with
+`FileNotFoundError`; it is retained as an environment failure, not represented
+as a product regression.
+
+The synthetic quota-settings browser workflow passed, including 390px layout,
+global and per-account unlimited values, restoring inherited values, reversible
+archive-limit removal, and confirmed one-byte/4.5-GiB account capacity. Import
+and Reader request/upload UX contracts passed 78/78. Context skill bundle
+reproducibility passed; the skill test suite passed 65 with one Windows
+symlink-capability skip. Browser-extension transfer tests passed 9/9 after
+installing their locked dependencies; the initial run lacked `jsdom` and failed
+1/9 for that environment reason. The rerun verified a 121,218,852-byte archive,
+105,906,195-byte attachment and 50,001 messages with bounded writes.
+
+The full API suite is **not locally certified**. An earlier run was interrupted
+at 59% after showing failure/error markers, without a final traceback/report.
+A fresh `pytest -x -vv` replay passed through 8% (including the earlier
+collection region) and was intentionally stopped because this machine advances
+the full suite slowly; it is not a pass and does not classify the older
+markers. Exact branch CI remains the next gate; no remote result, release or
+deployment is claimed here.
+
 <a id="reader-stability-repairs-2026-12-11"></a>
 ## Mermaid error layout and late-detail pagination — 2026-12-11
 

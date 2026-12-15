@@ -128,6 +128,7 @@ class InstanceFeaturePolicy(Base):
     __tablename__ = "instance_feature_policies"
     __table_args__ = (
         CheckConstraint("id = 1", name="ck_instance_feature_policies_singleton"),
+        CheckConstraint("maximum_storage_bytes BETWEEN 0 AND 9007199254740991", name="ck_instance_storage_bytes"),
         CheckConstraint("maximum_import_size_mb >= 0", name="ck_instance_feature_policies_import_size"),
         CheckConstraint("export_retention_minutes BETWEEN 1 AND 60", name="ck_feature_export_retention"),
         CheckConstraint(
@@ -143,6 +144,8 @@ class InstanceFeaturePolicy(Base):
     allow_user_skills: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     allow_skill_import: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     allow_user_import: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    storage_quota_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    maximum_storage_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
     maximum_import_size_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=512)
     maximum_merge_message_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1000)
     maximum_message_edit_chars: Mapped[int] = mapped_column(Integer, nullable=False, default=200000, server_default="200000")

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_schedule import SCHEDULE_SHA256, load_schedule, validate_api_sources
+from quality_schedule import SCHEDULE_SHA256, load_schedule, validate_api_collection, validate_api_sources
 
 
 def pytest_addoption(parser):
@@ -42,6 +42,7 @@ def pytest_collection_modifyitems(config, items):
     assert {nodeid.split("::")[0] for nodeid in full} == set(plan["assignment"])
     counts = Counter(nodeid.split("::")[0] for nodeid in full)
     assert all(counts[file] == count for file, count in plan.get("added_file_counts", {}).items()), "Additional coverage changed"
+    validate_api_collection(plan, full)
     state["collection"] = full
     selected, deselected = [], []
     for item in items:

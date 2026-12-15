@@ -2,6 +2,7 @@ import { authenticationGeneration, notifyAuthenticationFailure, AUTH_GENERATION_
 import { observeSessionResponse, serverSession } from "./server-session";
 import { archiveRequestSignal } from "./archive-task-state";
 import { withRequestDeadline } from "./request-deadline";
+import { IMPORT_PART_BYTES, uploadImportParts } from "./import-parts";
 import { sendUpload, type UploadProgress } from "./upload-transport";
 import type {AppendSelection} from "./append-selection";
 import type {
@@ -996,10 +997,14 @@ export type AppendInput = ({target:string;new_project_id?:never}|{new_project_id
   {edition:string;volume:number}&AppendSelection;
 export type AppendReview = {title:string;new_project_id?:string;project_name?:string|null;tail:{role:string;text:string|null}|null;live_share:boolean;receipt:string;add:number;skip:number;changed:number;missing:number;partial:boolean};
 export const appendImportApi = {
-  fromConversation:(cid:string,source:string,artifact:string,key:string,signal:AbortSignal)=>
+  fromConversation:(cid:string,source:string,key:string,signal:AbortSignal)=>
     fetchJson<{id:string}>(`/api/conversations/${encodeURIComponent(cid)}/append-imports/from-conversation`,{
-      ...jsonRequest("POST",{source,artifact}),headers:{"Content-Type":"application/json","Idempotency-Key":key},signal}),
+      ...jsonRequest("POST",{source}),headers:{"Content-Type":"application/json","Idempotency-Key":key},signal}),
   stage:(cid:string,files:File[],key:string,signal:AbortSignal) => {
+    if (needsImportParts(files)) {
+      return createAdaptiveImportSession(files, null, null, { requestId: key, signal, appendTarget: cid })
+        .then(session => ({ id: session.import_id }));
+    }
     const data = new FormData(); for (const file of files) data.append("files",file);
     return fetchJson<{id:string}>(`/api/conversations/${encodeURIComponent(cid)}/append-imports`,{method:"POST",body:data,headers:{"Idempotency-Key":key},signal});
   },
@@ -1726,35 +1731,55 @@ export async function getCleanupDismissal(scanId: string, signal?: AbortSignal):
   return fetchJson(`/api/content-cleanup/scans/${scanId}/dismissal`, { signal: cleanupReadSignal(signal) });
 }
 
+function needsImportParts(files: File[]) {
+  return files.reduce((sum, file) => sum + file.size, 0) > IMPORT_PART_BYTES;
+}
+
 export async function createAdaptiveImportSession(
   files: File[],
   repairProfileId?: string | null,
   targetProjectId?: string | null,
-  options?: { requestId: string; signal?: AbortSignal; onProgress?: (value: UploadProgress) => void },
+  options?: { requestId: string; signal?: AbortSignal; onProgress?: (value: UploadProgress) => void; appendTarget?: string },
 ): Promise<AdaptiveImportSession> {
-  const formData = new FormData();
-  for (const file of files) formData.append("files", file);
-  if (repairProfileId) formData.append("repair_profile_id", repairProfileId);
-  if (targetProjectId) formData.append("target_project_id", targetProjectId);
   const path = "/api/adaptive-import/sessions";
-  if (!options) return fetchJson<AdaptiveImportSession>(path, { method: "POST", body: formData });
   const generation = authenticationGeneration(), session = serverSession(), controller = new AbortController();
   if (session.status === "sign-in-required" || session.status === "unavailable") {
     throw new ApiRequestError("Server access is paused. Your local files are retained.", session.status === "sign-in-required" ? 401 : 503, path);
   }
+  const requestId = options?.requestId ?? crypto.randomUUID();
+  const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const changed = () => controller.abort();
-  window.addEventListener(AUTH_GENERATION_CHANGED_EVENT, changed);
-  try {
-    const response = await sendUpload(`${API_BASE_URL}${path}`, formData, {
-      headers: { Accept: "application/json", "Idempotency-Key": options.requestId },
-      signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
-      onProgress: value => { if (generation === authenticationGeneration()) options.onProgress?.(value); },
+  const report = (value: UploadProgress) => {
+    if (generation === authenticationGeneration()) options?.onProgress?.(value);
+  };
+  async function post(url: string, data: FormData, headers: Record<string, string>, onProgress: typeof report) {
+    const response = await sendUpload(`${API_BASE_URL}${url}`, data, {
+      headers: { Accept: "application/json", ...headers }, signal, onProgress,
     });
     if (generation !== authenticationGeneration()) throw new Error("Account changed");
     observeSessionResponse(response, session.userId);
     if (response.status === 401) notifyAuthenticationFailure(generation, response.headers.get("X-Chat-Reader-Auth-Reason"));
-    if (!response.ok) throw await getApiRequestError(response, path);
-    const result = await response.json() as AdaptiveImportSession;
+    if (!response.ok) throw await getApiRequestError(response, url);
+    return response.json();
+  }
+  window.addEventListener(AUTH_GENERATION_CHANGED_EVENT, changed);
+  try {
+    let result: AdaptiveImportSession;
+    if (needsImportParts(files)) {
+      const url = `/api/adaptive-import/requests/${encodeURIComponent(requestId)}/chunks`;
+      result = await uploadImportParts(files, signal, report,
+        sources => withRequestDeadline(deadline => fetchJson(url, { ...jsonRequest("PUT", {
+          files: sources, repair_profile_id: repairProfileId ?? undefined, target_project_id: targetProjectId ?? undefined,
+          append_target: options?.appendTarget,
+        }), signal: deadline }), signal),
+        (form, offset, digest, progress) => post(`${url}?offset=${offset}`, form, { "X-Chunk-SHA256": digest }, progress));
+    } else {
+      const formData = new FormData();
+      for (const file of files) formData.append("files", file);
+      if (repairProfileId) formData.append("repair_profile_id", repairProfileId);
+      if (targetProjectId) formData.append("target_project_id", targetProjectId);
+      result = await post(path, formData, { "Idempotency-Key": requestId }, report);
+    }
     if (generation !== authenticationGeneration()) throw new Error("Account changed");
     if (!result || typeof result.import_id !== "string" || !result.import_id || typeof result.state !== "string") {
       throw new Error("IMPORT_UPLOAD_RECEIPT_INVALID");
@@ -2343,7 +2368,7 @@ function localizedImportError(code: string): string | null {
     UPLOAD_MEMORY_PRESSURE: "服务器当前可用内存不足以安全分析所选文件。请减小单个文件或拆分批次后重试。",
     UPLOAD_QUEUE_FULL: "服务器的导入分析队列已满，请稍后重试。",
     UPLOAD_QUEUE_TIMEOUT: "服务器仍在分析其他大文件，本次尚未开始。请稍后重试。",
-    SESSION_TOO_LARGE: "替换后的文件会超过本次导入总容量限制。",
+    SESSION_TOO_LARGE: "本批文件合计超过当前导入总容量限制，请分批导入。",
     SESSION_STATE_INVALID: "当前导入状态已经变化，请返回概览后重试。",
   };
   return messages[code] ?? null;

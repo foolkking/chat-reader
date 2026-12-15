@@ -13,7 +13,20 @@ export function importStateLabel(state: string, zh: boolean): string {
   return labels[state]?.[zh ? 0 : 1] ?? (zh ? "状态待核对" : "Check status");
 }
 
+const quotaReasons: Record<string, [string, string]> = {
+  IMPORT_ATTACHMENT_TOO_LARGE: ["单个附件超过当前账户的附件上限，请检查单个附件额度。", "An attachment exceeds the account’s per-attachment limit. Check the attachment quota."],
+  ZIP_MEMBER_TOO_LARGE: ["ZIP 内有文件超过单项上限。请检查归档单项大小；插件附件请检查单个附件上限。", "A file inside the ZIP exceeds its limit. Check the archive item quota, or the attachment quota for extension assets."],
+  ZIP_ENTRY_LIMIT: ["ZIP 条目数或目录大小超限。请检查归档条目数和 ZIP 目录元数据上限。", "The ZIP has too many entries or too large a directory. Check entry and catalog limits."],
+  ZIP_METADATA_LIMIT: ["ZIP 清单或引用索引超限。请检查 ZIP 目录元数据和引用数上限。", "The ZIP manifest or reference index exceeds its limit. Check catalog size and reference quotas."],
+  ZIP_EXPANDED_LIMIT: ["ZIP 展开总量超过安全上限，请减小解压后的文件总量。", "Expanded ZIP size exceeds its safety limit. Reduce the total uncompressed size."],
+  ZIP_COMPRESSION_UNSAFE: ["ZIP 压缩比超过安全上限，请降低压缩率后重新打包。", "The ZIP compression ratio exceeds the safety limit. Repack with less compression."],
+  ZIP_PATH_DEPTH_LIMIT: ["ZIP 目录层级过深，请减少嵌套文件夹。", "ZIP paths are too deep. Reduce the number of nested folders."],
+  IMPORT_MANIFEST_TOO_LARGE: ["文件清单超过批量操作请求上限，请减少本批文件数或缩短文件名。", "The file list exceeds the batch request limit. Select fewer files or shorten their names."],
+  IMPORT_CHUNK_INVALID: ["上传分块校验失败，请重新选择原文件后重试。", "An upload part failed verification. Select the original files again and retry."],
+};
+
 const english: Record<string, string> = {
+  ...Object.fromEntries(Object.values(quotaReasons).map(([cn, en]) => [cn, en])),
   "预览工具": "Preview tools",
   "{0} 个对话": "{0} conversations",
   "使用的导入格式：": "Import format: ",
@@ -62,7 +75,7 @@ const english: Record<string, string> = {
   "缺少 {0} 个附件；正文和缺失引用已保留。": "{0} attachments are missing; text and missing references were retained.",
   "操作结果尚未确认。请在任务中心查看原任务，不要重复提交或重新上传。": "The operation result is unconfirmed. Check the original task in Tasks; do not submit or upload it again.",
   "累计等待资源已达 30 分钟，任务已暂停。请在任务中心继续原任务，无需重新上传。": "Resource waiting reached 30 minutes. Continue the paused original task in Tasks without uploading again.",
-  "单条消息超过 1 MiB 处理上限，未拆分或截断；请检查来源。": "One message exceeds the 1 MiB processing limit. It was not split or truncated; review the source.",
+  "单条消息超过当前处理上限，未拆分或截断；请检查来源。": "One message exceeds the configured processing limit. It was not split or truncated; review the source.",
   "服务器存储空间不足，源文件仍保留。处理已停止，请释放空间后在任务中心继续。": "Server storage is full and sources are retained. Processing stopped; free space, then continue in Tasks.",
   "处理单元超过内存工作区上限，已停止自动重试；源文件仍保留，请检查处理链路。": "A processing unit exceeded the workspace limit. Automatic retries stopped and sources are retained; review the processing path.",
   "等待服务器资源，系统会自动继续；源文件和当前映射保留，无需重新上传。": "Waiting for server resources. Processing will resume automatically; sources and the current mapping are retained, with no re-upload needed.",
@@ -135,13 +148,12 @@ const english: Record<string, string> = {
   "服务器当前可用内存不足以安全分析所选文件。请减小单个文件或拆分批次后重试。": "There is not enough available memory to safely analyze these files. Reduce the file size or split the batch, then retry.",
   "服务器的导入分析队列已满，请稍后重试。": "The import analysis queue is full. Please retry shortly.",
   "服务器仍在分析其他大文件，本次尚未开始。请稍后重试。": "The server is still analyzing another large upload. This request has not started; please retry shortly.",
-  "替换后的文件会超过本次导入总容量限制。": "The replacement would exceed this import session's total size limit.",
   "导入结果尚未确认。请返回概览检查当前状态，再决定是否重试。": "The import result is not confirmed. Return to the overview to check the current state before deciding whether to retry.",
   "请求结果尚未确认。请检查当前导入状态，再决定是否重试。": "The request result is not confirmed. Check the current import state before deciding whether to retry.",
   "登录状态已失效，请重新登录后重试。": "Your sign-in has expired. Sign in again and retry.",
   "没有权限完成这次导入。": "You do not have permission to complete this import.",
   "当前导入会话已不存在，请返回后重新选择文件。": "This import session no longer exists. Go back and choose the files again.",
-  "所选文件超过当前导入限制，请分批导入。": "The selected files exceed the current import limit. Import them in smaller batches.",
+  "上传请求被拒绝（HTTP 413），未返回具体配额。请管理员检查网关或反向代理的请求大小限制。": "Upload rejected (HTTP 413) without a specific quota. Ask an administrator to check the gateway or reverse proxy request size limit.",
   "导入操作失败，请稍后重试。": "The import operation failed. Please retry shortly.",
   "所选文件超过当前单文件大小限制。": "The selected file exceeds the current per-file limit.",
   "最后一项不能排除，请替换它的源文件或重新选择文件。": "The last item cannot be excluded. Replace its source or choose files again.",
@@ -189,6 +201,8 @@ const english: Record<string, string> = {
   "其他已识别格式仍可继续设置。替换、排除或重新组合这些文件后，系统会自动重新分析。": "You can configure other recognized formats now. Replacing, excluding or regrouping these files automatically runs analysis again.",
   "调整文件组合": "Adjust file groups", "导入格式处理状态": "Import format status", "已支持": "Supported", "可设置格式": "Can be mapped", "暂不可映射": "Cannot be mapped yet",
   "已支持 · 可直接导入": "Supported · Ready to import", "可设置格式 · 需要确认一次": "Mappable · Confirm the mapping once", "暂不可映射 · 需要先转换": "Not mappable · Convert the source first",
+  "正文与附件约 {0}，去重和其他内容以保存时为准。": "About {0} of text and files. Deduplication and other content are counted when saved.",
+  "预计新增 {0}，以保存时为准。": "Estimated increase of {0}. Confirmed when saved.",
   "准备导入 {0} 个对话、{1} 条消息。": "Ready to import {0} conversations and {1} messages.", "还有 {0} 个对话需要设置或修复。已完成的处理会保留。": "{0} conversations still need mapping or repair. Completed work is retained.",
   "正在整理导入计划。": "Preparing the import plan…", "正在导入": "Importing…", "进度待核对": "Progress unconfirmed", "导入 {0} 个对话": "Import {0} conversations", "个对话 ·": " conversations · ",
   "检测到来源结构变化，需要保存一个新版本。": "The source structure has changed. Save a new format version to continue.", "使用": "Use ", "修复格式": "Repair format", "设置格式": "Map format",
@@ -252,8 +266,8 @@ export function importFailureMessage(
   zh: boolean,
 ): string | null {
   if (legacyError === "IMPORT_RESOURCE_WAIT_EXPIRED" || (failure as { code?: unknown } | null)?.code === "IMPORT_RESOURCE_WAIT_EXPIRED") {
-    return zh ? "累计等待资源已达 30 分钟，任务已暂停。源文件和已完成的处理仍保留，可在任务中心继续原任务，无需重新上传。"
-      : "Resource waiting reached 30 minutes; the task is paused. Sources and completed work are retained. Continue the original task in Tasks without uploading again.";
+    return zh ? "此任务由旧版在资源等待后暂停。源文件和已完成的处理仍保留，可在任务中心继续原任务，无需重新上传。"
+      : "This task was paused by an older version while waiting for resources. Sources and completed work are retained. Continue the original task in Tasks without uploading again.";
   }
   const value = failure !== null && typeof failure === "object"
     ? failure as Record<string, unknown>
@@ -263,10 +277,18 @@ export function importFailureMessage(
       || legacyError === "The server cannot safely commit this import under current memory pressure. Retry when other work finishes, or split the source into smaller conversations."
       ? "UPLOAD_MEMORY_PRESSURE" : ""
   );
+  if (Object.hasOwn(quotaReasons, code)) return quotaReasons[code][zh ? 0 : 1];
   if (code === "IMPORT_MESSAGE_TOO_LARGE") {
-    return zh ? "单条消息超过 1 MiB 安全处理上限，未拆分或截断内容。源文件仍保留，请调整该条消息后替换来源。"
-      : "A single message exceeds the 1 MiB processing limit. Nothing was split or truncated. Sources are retained; adjust that message and replace the source.";
+    return zh ? "单条消息超过当前处理上限，未拆分或截断内容。源文件仍保留，请调整该条消息后替换来源。"
+      : "A single message exceeds the configured processing limit. Nothing was split or truncated. Sources are retained; adjust that message and replace the source.";
   }
+  if (code === "ACCOUNT_STORAGE_EXCEEDED" || legacyError === "ACCOUNT_STORAGE_EXCEEDED") {
+    const missing = (value?.details as { shortage_bytes?: number } | undefined)?.shortage_bytes;
+    const size = missing ? `${missing.toLocaleString()} B` : "";
+    return zh ? `账户空间不足${size ? `，还差 ${size}` : ""}。来源已保留。请在「设置 → 数据与备份」管理空间，再重试原任务。`
+      : `Account storage full${size ? ` (short by ${size})` : ""}. Source retained. Free space under Settings → Data & backup, then retry this task.`;
+  }
+  if (code === "STORAGE_POLICY_CHANGED") return zh ? "存储策略已变更，请重试原任务。" : "Storage policy changed. Retry this task.";
   if (code === "IMPORT_STORAGE_FULL") {
     return zh ? "服务器临时存储空间不足，处理已停止。源文件仍保留，请释放服务器空间后继续，无需重新上传。"
       : "Server staging storage is full. Processing stopped and sources are retained. Free server storage, then continue without uploading again.";
@@ -335,11 +357,12 @@ export function importFailureMessage(
 }
 
 const importCodeCopy: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(quotaReasons).map(([code, [cn]]) => [code, cn])),
   IMPORT_OPERATION_UNCONFIRMED: "操作结果尚未确认。请在任务中心查看原任务，不要重复提交或重新上传。",
   IMPORT_RESULT_UNCONFIRMED: "暂时无法核对原导入的结果，原文件和预览未改变。请重新读取，没有再次提交。",
   IMPORT_PREVIEW_UNCONFIRMED: "归档检查结果尚未确认，对话恢复尚未开始。请保留原文件，连接恢复后可重新检查；不会自动重试。",
-  IMPORT_RESOURCE_WAIT_EXPIRED: "累计等待资源已达 30 分钟，任务已暂停。请在任务中心继续原任务，无需重新上传。",
-  IMPORT_MESSAGE_TOO_LARGE: "单条消息超过 1 MiB 处理上限，未拆分或截断；请检查来源。",
+  IMPORT_RESOURCE_WAIT_EXPIRED: "此任务由旧版在资源等待后暂停。请在任务中心继续原任务，无需重新上传。",
+  IMPORT_MESSAGE_TOO_LARGE: "单条消息超过当前处理上限，未拆分或截断；请检查来源。",
   IMPORT_STORAGE_FULL: "服务器存储空间不足，源文件仍保留。处理已停止，请释放空间后在任务中心继续。",
   IMPORT_WORKSPACE_EXCEEDED: "处理单元超过内存工作区上限，已停止自动重试；源文件仍保留，请检查处理链路。",
   IMPORT_DISABLED: "管理员已关闭导入功能。",
@@ -355,7 +378,7 @@ const importCodeCopy: Record<string, string> = {
   SMALL_IMPORT_BUDGET_EXCEEDED: "这个 ZIP 超出了小内存安全处理范围。文件仍保存在服务器，尚未导入；请稍后重试，或缩小归档后重试。",
   UPLOAD_QUEUE_FULL: "服务器的导入分析队列已满，请稍后重试。",
   UPLOAD_QUEUE_TIMEOUT: "服务器仍在分析其他大文件，本次尚未开始。请稍后重试。",
-  SESSION_TOO_LARGE: "替换后的文件会超过本次导入总容量限制。",
+  SESSION_TOO_LARGE: "本批文件合计超过当前导入总容量限制，请分批导入。",
   SESSION_STATE_INVALID: "当前导入状态已变化，请返回概览后重试。",
   SESSION_STATE_CHANGED: "会话状态已变化，请先刷新会话状态再调整来源。其他文件和设置仍保留。",
   SOURCE_CHANGED: "保留的来源已变化，请替换来源并重新核对。旧预览不会被继续使用。",
@@ -415,7 +438,7 @@ export function importErrorMessage(error: unknown, tr: ImportCopy, action: Impor
     if (error.status === 403) return tr("没有权限完成这次导入。");
     if (error.status === 404) return tr("当前导入会话已不存在，请返回后重新选择文件。");
     if (error.status === 409) return tr("当前导入状态已变化，请返回概览后重试。");
-    if (error.status === 413) return tr("所选文件超过当前导入限制，请分批导入。");
+    if (error.status === 413) return tr("上传请求被拒绝（HTTP 413），未返回具体配额。请管理员检查网关或反向代理的请求大小限制。");
     return tr("导入操作失败，请稍后重试。");
   }
   if (error instanceof Error && error.message === "CONNECTION_FAILED") {

@@ -69,7 +69,7 @@ func (h *programHost) perform(op string, _, next Release, _, _ string) (string, 
 		return "", errors.New("synthetic fault")
 	}
 	if op == "classify-program" {
-		raw, _ := json.Marshal(cutover{Mode: "program", Roles: next.Transition.Roles, Recovery: "2026-11-18T03:00:00Z"})
+		raw, _ := json.Marshal(cutover{Mode: "program", Roles: next.Transition.Roles})
 		return string(raw), nil
 	}
 	return "", nil

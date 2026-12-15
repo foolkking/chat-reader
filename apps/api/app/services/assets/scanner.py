@@ -177,23 +177,34 @@ def scan_with_clamav(path: Path) -> str:
     return scan_attachment(path).status
 
 
-def detect_mime_type(path: Path, filename: str | None = None) -> tuple[str, str | None]:
-    # python-magic initializes and reuses process-global state. Serialize the
-    # optional import and first use so concurrent uploads cannot observe a
-    # partially initialized module when libmagic is unavailable.
-    with _MAGIC_DETECTION_LOCK:
-        try:
-            import magic  # type: ignore[import-not-found]
+class MimeDetector:
+    """Only cache an unavailable native library within this import, never a file result."""
+    def __init__(self) -> None:
+        self._unavailable = False
 
-            detected = str(magic.from_file(str(path), mime=True) or "application/octet-stream")
-        except (ImportError, OSError):
-            detected = (
-                _signature_mime(path)
-                or mimetypes.guess_type(filename or path.name)[0]
-                or "application/octet-stream"
-            )
-    extension = mimetypes.guess_extension(detected, strict=False)
-    return detected.lower(), extension.lower() if extension else None
+    def detect(self, path: Path, filename: str | None = None) -> tuple[str, str | None]:
+        detected = None
+        # Serialize python-magic initialization and use. A failed library load
+        # is costly per file; a file-specific error must not affect later files.
+        with _MAGIC_DETECTION_LOCK:
+            if not self._unavailable:
+                try:
+                    import magic  # type: ignore[import-not-found]
+                except (ImportError, OSError):
+                    self._unavailable = True
+                else:
+                    try:
+                        detected = str(magic.from_file(str(path), mime=True) or "application/octet-stream")
+                    except (ImportError, OSError):
+                        pass
+        if detected is None:
+            detected = _signature_mime(path) or mimetypes.guess_type(filename or path.name)[0] or "application/octet-stream"
+        extension = mimetypes.guess_extension(detected, strict=False)
+        return detected.lower(), extension.lower() if extension else None
+
+
+def detect_mime_type(path: Path, filename: str | None = None) -> tuple[str, str | None]:
+    return MimeDetector().detect(path, filename)
 
 
 def _signature_mime(path: Path) -> str | None:

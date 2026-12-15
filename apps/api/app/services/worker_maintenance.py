@@ -9,6 +9,7 @@ from sqlalchemy import text
 from app.core.observability import structured_event
 
 logger = logging.getLogger(__name__)
+MAINTENANCE_LANE_COUNT = 5
 
 
 def bound_worker_transaction(db) -> None:
@@ -46,6 +47,9 @@ def run_worker_maintenance(
         from app.services.assets.upload_service import cleanup_finished_uploads
         if permitted():
             cleanup_finished_uploads(session_factory, limit=20, should_continue=permitted)
+        if permitted():
+            from app.services.adaptive_import.web_upload_cleanup import expire_incomplete
+            expire_incomplete(session_factory, permitted)
 
     def cleanup_assets():
         from app.services.assets.lifecycle import cleanup_deleted_assets
@@ -53,11 +57,20 @@ def run_worker_maintenance(
             with session_factory() as db:
                 cleanup_deleted_assets(db, limit=20, should_continue=permitted)
 
+    def cleanup_offline():
+        from app.core.config import get_settings
+        from app.services.offline_download import reclaim_expired_offline_packages
+        if permitted():
+            reclaim_expired_offline_packages(
+                session_factory, Path(get_settings().offline_storage_dir), limit=20, should_continue=permitted,
+            )
+
     operations = (
         ("export", cleanup_exports),
         ("expired_share", cleanup_shares),
         ("upload_staging", cleanup_uploads),
         ("deleted_assets", cleanup_assets),
+        ("offline", cleanup_offline),
     )
     ordered = operations if exports_first else tuple(reversed(operations))
     start = start_lane % len(ordered)

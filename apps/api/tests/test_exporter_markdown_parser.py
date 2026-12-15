@@ -1,11 +1,16 @@
 import os
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from app.services.import_pipeline.exporter_json_parser import parse_exporter_json
-from app.services.import_pipeline.exporter_markdown_parser import parse_exporter_markdown
+from app.services.import_pipeline.exporter_json_parser import ExporterJsonMessage
+from app.services.import_pipeline.exporter_markdown_parser import (
+    _paired_message_sections,
+    parse_exporter_markdown,
+)
 
 
 def test_valid_exporter_markdown_parses_title_metadata_and_sections() -> None:
@@ -77,3 +82,74 @@ def test_real_paired_fixture_uses_bounded_fast_path() -> None:
     assert len(parsed.sections) == 398
     assert parsed.empty_message_count == 0
     assert elapsed < 10
+
+
+def test_unique_timestamp_pairing_accepts_fifteen_thousand_turns() -> None:
+    turns = 15_000
+    expected: list[ExporterJsonMessage] = []
+    lines = ["# Synthetic 15k-turn conversation", ""]
+    origin = datetime(2026, 1, 1)
+
+    for turn in range(turns):
+        for side, (heading, role, source_role) in enumerate(
+            (("Prompt", "user", "Prompt"), ("Response", "assistant", "Response"))
+        ):
+            message_index = turn * 2 + side
+            stamp = (origin + timedelta(seconds=message_index)).strftime("%Y-%m-%d %H:%M:%S")
+            body = f"Synthetic message {message_index}"
+            expected.append(ExporterJsonMessage(
+                role=role,
+                source_role=source_role,
+                text=body,
+                time=stamp,
+                index=message_index,
+                content_hash="",
+                is_empty=False,
+            ))
+            lines.extend((f"## {heading}:", stamp, "", body, ""))
+
+    sections, ignored_candidates, ignored_empty = _paired_message_sections(
+        "\n".join(lines), expected,
+    )
+
+    assert sections is not None
+    assert len(sections) == turns * 2
+    assert ignored_candidates == 0
+    assert ignored_empty == 0
+    assert sections[0].markdown_text.strip() == "Synthetic message 0"
+    assert sections[-1].markdown_text.strip() == f"Synthetic message {turns * 2 - 1}"
+
+
+def test_repeated_timestamp_pairing_accepts_fifteen_thousand_turns_without_candidate_matrix() -> None:
+    turns = 15_000
+    expected: list[ExporterJsonMessage] = []
+    lines = ["# Synthetic repeated-timestamp conversation", ""]
+    timestamps = ("2026-01-01 10:00:00", "2026-01-01 10:00:01")
+
+    for turn in range(turns):
+        for side, (heading, role, source_role) in enumerate(
+            (("Prompt", "user", "Prompt"), ("Response", "assistant", "Response"))
+        ):
+            message_index = turn * 2 + side
+            body = f"Synthetic repeated-time message {message_index}"
+            expected.append(ExporterJsonMessage(
+                role=role,
+                source_role=source_role,
+                text=body,
+                time=timestamps[side],
+                index=message_index,
+                content_hash="",
+                is_empty=False,
+            ))
+            lines.extend((f"## {heading}:", timestamps[side], "", body, ""))
+
+    sections, ignored_candidates, ignored_empty = _paired_message_sections(
+        "\n".join(lines), expected,
+    )
+
+    assert sections is not None
+    assert len(sections) == turns * 2
+    assert ignored_candidates == 0
+    assert ignored_empty == 0
+    assert sections[0].markdown_text.strip() == "Synthetic repeated-time message 0"
+    assert sections[-1].markdown_text.strip() == f"Synthetic repeated-time message {turns * 2 - 1}"

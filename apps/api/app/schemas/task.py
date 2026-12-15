@@ -32,7 +32,7 @@ class ImportFailureRead(BaseModel):
 class ImportResourceWaitRead(BaseModel):
     reason: str
     next_retry_at: datetime | None = None
-    remaining_seconds: float = Field(ge=0, le=1800)
+    waited_seconds: float = Field(default=0, ge=0)
 
 
 class TaskCancellationRequest(BaseModel):

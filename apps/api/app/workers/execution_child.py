@@ -92,7 +92,7 @@ def main():
             from app.core.config import get_settings
             from app.services.worker_maintenance import run_worker_maintenance
             run_worker_maintenance(SessionLocal, Path(get_settings().export_storage_dir), should_continue=lambda: True,
-                                   start_lane=task_id.int % 4)
+                                   start_lane=task_id.int)
             return 0
         if kind == "recovery":
             from app.core.config import get_settings

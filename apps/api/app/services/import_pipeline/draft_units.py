@@ -182,7 +182,7 @@ def indexed_drafts(path, record, db, maximum):
     allowed = {f.name for f in fields(CanonicalDraftConversation)} - {"stream_records"}
     total = {"conversations": 0, "messages": 0}
     # No copied bodies, migration or mutation of an existing reviewed draft.
-    with bounded_unit_admission(db, record, stage="commit"), tempfile.TemporaryDirectory(
+    with bounded_unit_admission(db, record, stage="commit", legacy_workspace=True), tempfile.TemporaryDirectory(
         prefix=".commit-units-", dir=path.parent,
     ) as temporary:
         directory = Path(temporary)

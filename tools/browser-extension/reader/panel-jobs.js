@@ -122,6 +122,7 @@ function taskBox(j){
       ()=>cmd({op:"check",key:j.key,decision:{...policy.decision,accept_partial:v.partial,accept_share:v.live_share,separate}})));
   }else if(["storage-full","capture-interrupted","upload-rejected","capture-limit","attention","cancelled"].includes(j.phase)&&!["retry","manual-resume"].includes(j.recoveryAction)){
     const path=j.sourcePath;
+    if(j.diagnostic?.code==="ACCOUNT_STORAGE_EXCEEDED")body.append(node("p","",L("账户空间不足。请在 Reader 的数据与备份中释放空间后重试原任务。","Free account storage under Data & backup in Reader, then retry the original task.")));
     if(j.diagnostic?.recovery==="free_storage")body.append(node("p","",L("请先释放 Reader 空间。","Free up space in Reader first.")));
     else if(j.diagnostic?.code==="READER_PACKAGE_INVALID")body.append(node("p","",L("此包不能导入，请重新选择来源。","This package cannot be imported. Choose the source again.")));
     if(path&&/^\/(?:g\/[\w-]+\/)?c\/[\w-]{1,128}\/?$/.test(path))body.append(btn(L("返回原对话","Open original conversation"),async()=>{await session();await chrome.tabs.create({url:"https://chatgpt.com"+path});}));

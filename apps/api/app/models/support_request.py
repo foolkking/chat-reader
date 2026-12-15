@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -56,6 +56,7 @@ class SupportMessage(Base):
 class UserLimitOverride(Base):
     __tablename__ = "user_limit_overrides"
     __table_args__ = (
+        CheckConstraint("storage_bytes IS NULL OR storage_bytes BETWEEN 0 AND 9007199254740991", name="ck_user_storage_bytes"),
         CheckConstraint("import_size_mb IS NULL OR (import_size_mb >= 0 AND import_size_mb <= 2147483647)", name="ck_user_limit_import"),
         CheckConstraint("merge_message_count IS NULL OR merge_message_count = 0 OR merge_message_count >= 2", name="ck_user_limit_merge"),
         CheckConstraint("revision >= 1", name="ck_user_limit_revision"),
@@ -120,6 +121,7 @@ class UserLimitOverride(Base):
     export_selected_count: Mapped[int | None] = mapped_column(Integer)
     extension_devices: Mapped[int | None] = mapped_column(Integer)
     extension_grant_days: Mapped[int | None] = mapped_column(Integer)
+    storage_bytes: Mapped[int | None] = mapped_column(BigInteger)
     import_size_mb: Mapped[int | None] = mapped_column(Integer)
     merge_message_count: Mapped[int | None] = mapped_column(Integer)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

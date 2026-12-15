@@ -3,8 +3,6 @@ import hashlib
 import hmac
 import re
 import uuid
-from contextlib import closing
-from dataclasses import replace
 from datetime import datetime, timezone
 from itertools import islice
 
@@ -53,7 +51,7 @@ def with_submitted_decision(summary, decision):
 
 def _last_message(cid):
     return select(Message.id).where(Message.conversation_id == cid, Message.is_deleted.is_(False)
-                                    ).order_by(Message.order_key.desc()).limit(1)
+                                    ).order_by(Message.order_key.desc(), Message.id.desc()).limit(1)
 
 
 def authorize(db, record, *, lock=False):
@@ -103,6 +101,56 @@ def target_for(db, record, cid, *, lock=False):
     return target
 
 
+def _lock_native_pair(db, owner_id, source_id, target_id):
+    """Lock both candidate tails, then both conversations, in stable UUID order."""
+    if source_id == target_id:
+        raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
+    ordered_ids = sorted((source_id, target_id), key=lambda value: value.bytes)
+    rows = db.execute(select(Conversation.id, Conversation.status).where(
+        Conversation.id.in_(ordered_ids),
+        Conversation.owner_user_id == owner_id,
+        Conversation.deleted_at.is_(None),
+    )).all()
+    statuses = {row.id: row.status for row in rows}
+    if source_id not in statuses:
+        raise AdaptiveImportError(
+            "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="validation",
+        )
+    if target_id not in statuses:
+        raise HTTPException(404)
+    if statuses[target_id] != "active":
+        raise HTTPException(409, {"code": "APPEND_TARGET_READ_ONLY"})
+
+    tails = {}
+    for conversation_id in ordered_ids:
+        tails[conversation_id] = db.scalar(
+            _last_message(conversation_id).with_for_update(of=Message, key_share=True)
+        )
+
+    conversations = {}
+    for conversation_id in ordered_ids:
+        conversations[conversation_id] = db.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.owner_user_id == owner_id,
+                Conversation.deleted_at.is_(None),
+            ).with_for_update().execution_options(populate_existing=True)
+        )
+    source, target = conversations[source_id], conversations[target_id]
+    if source is None or source.status != "active":
+        raise AdaptiveImportError(
+            "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="validation",
+        )
+    if target is None:
+        raise HTTPException(404)
+    if target.status != "active":
+        raise HTTPException(409, {"code": "APPEND_TARGET_READ_ONLY"})
+    if any(db.scalar(_last_message(conversation_id)) != tails[conversation_id]
+           for conversation_id in ordered_ids):
+        raise _TailMoved()
+    return source, target
+
+
 def tail_state(db, target, *, lock=False):
     from app.services.sharing.share_service import share_settings_revision
     # content_hash is maintained by both edit paths, but normalizes whitespace
@@ -135,7 +183,7 @@ def tail_state(db, target, *, lock=False):
 def _classified(db, record, cid, source, selection):
     """One page of source and duplicate flags, even for millions of selections."""
     coordinates = selection if isinstance(selection, dict) else {"indexes": selection}
-    selected = iter(choices.selected(record, source, **coordinates))
+    selected = iter(choices.selected(record, source, **coordinates, db=db))
     while rows := list(islice(selected, choices.PAGE)):
         by_item = {r["item"]: r for r in rows}
         seen, unchanged = set(), set()
@@ -188,7 +236,27 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
     coordinates = {"indexes": indexes} if ranges is None else {"ranges": ranges, "selected_count": selected_count}
     if (cid is None) == (new_project_id is None):
         raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
-    if new_project_id is not None:
+    source = choices.book(record, volume)
+    if source.get("native_conversation"):
+        if new_project_id is not None:
+            raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
+        from app.services.adaptive_import.native_append_source import verify_book
+        if lock:
+            try:
+                mode = authorize(db, record, lock=False)
+                if mode.get("target") and mode["target"] != str(cid):
+                    raise HTTPException(404)
+                _source, target = _lock_native_pair(
+                    db, record.owner_user_id, uuid.UUID(source["native_conversation"]), cid,
+                )
+            except _TailMoved:
+                current = review(db, record, cid, volume, **coordinates)[0]
+                raise HTTPException(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
+            verify_book(db, record.owner_user_id, source)
+        else:
+            verify_book(db, record.owner_user_id, source)
+            target = target_for(db, record, cid, lock=False)
+    elif new_project_id is not None:
         project = _project_for_excerpt(db, record, new_project_id, lock=lock)
         target = None
     else:
@@ -197,13 +265,12 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
         except _TailMoved:
             current = review(db, record, cid, volume, **coordinates)[0]
             raise HTTPException(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
-    source = choices.book(record, volume)
     intervals = choices.selection_ranges(**coordinates, count=source["count"])
     all_digest, fresh_digest = hashlib.sha256(), hashlib.sha256()
     total = added = changed = missing = 0
     def classified():
         if target is None:
-            for row in choices.selected(record, source, **coordinates):
+            for row in choices.selected(record, source, **coordinates, db=db):
                 yield row, False, False
         else:
             yield from _classified(db, record, cid, source, coordinates)
@@ -227,7 +294,7 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
     else:
         state, revision = tail_state(db, target, lock=lock)
     proof = choices.digest([str(record.owner_user_id), str(record.id), str(cid), volume, record.draft_sha256,
-        source["generation"], intervals, total, all_digest.hexdigest(), fresh_digest.hexdigest(),
+        source["generation"], source.get("native_revision"), intervals, total, all_digest.hexdigest(), fresh_digest.hexdigest(),
         changed, missing, revision, source["source_partial"]])
     receipt = hmac.new(get_settings().auth_secret_value().encode(), ("tail-v2:"+proof).encode(),
                        hashlib.sha256).hexdigest()
@@ -258,12 +325,290 @@ def next_key(previous):
     return previous + ("" if dot else ".") + "000001"
 
 
+def _persist_native_selected(
+    db, record, target, source, rows, info, progress,
+    *, previous, turns, preceding_standalone, last_question, here,
+):
+    """Copy selected current rows, reusing same-account asset objects in place."""
+    from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
+    from app.services.canonical import persistence as cp
+    from app.services.canonical.stream_persistence import _persist_one
+    from app.services.import_pipeline.canonical_draft import content_hash, normalize_text
+    from app.services.adaptive_import.native_append_source import (
+        attachment_descriptor,
+        attachment_usable,
+        message_signature,
+    )
+    from app.services.adaptive_import.bounded_io import checkpoint
+
+    source_id = uuid.UUID(source["native_conversation"])
+    source_attachment_type = "native_conversation_append"
+    completed = 0
+
+    while batch := list(islice(rows, choices.PAGE)):
+        attachment_cache = {}
+        transient_objects = []
+        message_ids = [uuid.UUID(row["native"]) for row in batch]
+        metadata_rows = db.execute(
+            select(
+                Message.id,
+                Message.role,
+                Message.author_label,
+                Message.order_key,
+                Message.turn_index,
+                Message.created_at,
+                Message.current_version_id,
+                Message.content_hash,
+            )
+            .where(
+                Message.conversation_id == source_id,
+                Message.id.in_(message_ids),
+                Message.is_deleted.is_(False),
+            )
+            .order_by(Message.order_key, Message.id)
+        ).all()
+        metadata = {row.id: row for row in metadata_rows}
+        if set(metadata) != set(message_ids):
+            raise AdaptiveImportError(
+                "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+            )
+
+        version_ids = [row.current_version_id for row in metadata_rows]
+        attachment_ids = list(db.scalars(
+            select(Attachment.id)
+            .join(MessageVersionAttachment, MessageVersionAttachment.attachment_id == Attachment.id)
+            .where(MessageVersionAttachment.message_version_id.in_(version_ids))
+            .distinct()
+            .order_by(Attachment.id)
+        ))
+        locked_attachments = db.scalars(
+            select(Attachment)
+            .where(Attachment.id.in_(attachment_ids))
+            .order_by(Attachment.id)
+            .with_for_update(of=Attachment)
+            .execution_options(populate_existing=True)
+        ).all() if attachment_ids else []
+        asset_ids = sorted(
+            {attachment.asset_object_id for attachment in locked_attachments if attachment.asset_object_id},
+            key=lambda value: value.bytes,
+        )
+        locked_assets = db.scalars(
+            select(AssetObject)
+            .where(AssetObject.id.in_(asset_ids))
+            .order_by(AssetObject.id)
+            .with_for_update(of=AssetObject)
+            .execution_options(populate_existing=True)
+        ).all() if asset_ids else []
+        assets_by_id = {asset.id: asset for asset in locked_assets}
+        linked_rows = db.execute(
+            select(MessageVersionAttachment, Attachment)
+            .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+            .where(MessageVersionAttachment.message_version_id.in_(version_ids))
+            .order_by(
+                MessageVersionAttachment.message_version_id,
+                MessageVersionAttachment.display_order,
+                MessageVersionAttachment.occurrence_key,
+            )
+            .execution_options(populate_existing=True)
+        ).all()
+        links_by_version = {}
+        for link, attachment in linked_rows:
+            asset = assets_by_id.get(attachment.asset_object_id)
+            links_by_version.setdefault(link.message_version_id, []).append((link, attachment, asset))
+            transient_objects.extend((link, attachment))
+        transient_objects.extend(locked_attachments)
+        transient_objects.extend(locked_assets)
+
+        for row in batch:
+            checkpoint()
+            message_id = uuid.UUID(row["native"])
+            current = metadata.get(message_id)
+            if current is None or current.current_version_id is None:
+                raise AdaptiveImportError(
+                    "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+                )
+            version = db.get(MessageVersion, current.current_version_id, populate_existing=True)
+            if version is None:
+                raise AdaptiveImportError(
+                    "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+                )
+            transient_objects.append(version)
+
+            source_links = links_by_version.get(version.id, [])
+            if not hmac.compare_digest(
+                message_signature(
+                    message_id,
+                    current.current_version_id,
+                    current.content_hash,
+                    [attachment_descriptor(link, attachment, asset)
+                     for link, attachment, asset in source_links],
+                ),
+                row["signature"],
+            ):
+                raise AdaptiveImportError(
+                    "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+                )
+            attachment_map = {}
+            copied_links = []
+            for link, source_attachment, asset in source_links:
+                object_id = asset.id if asset is not None else None
+                can_reuse = bool(
+                    source_attachment.conversation_id == source_id
+                    and attachment_usable(source_attachment, asset)
+                )
+                reusable_object_id = object_id if can_reuse else None
+                metadata_copy = dict(source_attachment.metadata_ or {})
+                for key in ("archive_artifact_id", "archive_member_id", "archive_path"):
+                    metadata_copy.pop(key, None)
+                source_attachment_key = choices.digest([
+                    str(source_attachment.id),
+                    str(reusable_object_id) if reusable_object_id else None,
+                    source_attachment.status,
+                    source_attachment.scan_status,
+                    source_attachment.resolution_status,
+                    source_attachment.original_filename,
+                    source_attachment.display_name,
+                    source_attachment.declared_mime_type,
+                    source_attachment.detected_mime_type,
+                    metadata_copy,
+                ])
+                target_attachment_id = attachment_cache.get(source_attachment_key)
+                if target_attachment_id is None:
+                    existing = db.scalar(select(Attachment).where(
+                        Attachment.conversation_id == target.id,
+                        Attachment.source_type == source_attachment_type,
+                        Attachment.source_attachment_id == source_attachment_key,
+                        Attachment.import_id.is_(None),
+                        Attachment.deleted_at.is_(None),
+                    ).execution_options(populate_existing=True))
+                    if existing is not None:
+                        target_attachment_id = existing.id
+                        transient_objects.append(existing)
+                        if can_reuse and existing.asset_object_id != reusable_object_id:
+                            raise AdaptiveImportError(
+                                "APPEND_SOURCE_CHANGED", "A reused attachment changed. Review it again.", layer="commit",
+                            )
+                    else:
+                        target_attachment_id = uuid.uuid4()
+                        copied_attachment = Attachment(
+                            id=target_attachment_id,
+                            conversation_id=target.id,
+                            asset_object_id=reusable_object_id,
+                            import_id=None,
+                            original_filename=source_attachment.original_filename[:500] or "attachment.bin",
+                            display_name=source_attachment.display_name[:500] or "Attachment",
+                            declared_mime_type=source_attachment.declared_mime_type,
+                            detected_mime_type=source_attachment.detected_mime_type,
+                            status="available" if can_reuse else "missing",
+                            scan_status=source_attachment.scan_status if can_reuse else "not_available",
+                            source_type=source_attachment_type,
+                            source_attachment_id=source_attachment_key,
+                            metadata_=metadata_copy,
+                            resolution_status="resolved" if can_reuse else "missing",
+                        )
+                        db.add(copied_attachment)
+                        transient_objects.append(copied_attachment)
+                    attachment_cache[source_attachment_key] = target_attachment_id
+                attachment_map[str(source_attachment.id)] = target_attachment_id
+                copied_links.append((link, target_attachment_id))
+
+            display_text = cp._rewrite_asset_markdown(version.display_text, {
+                source_id: str(target_id) for source_id, target_id in attachment_map.items()
+            })
+            plain_text = normalize_text(display_text)
+            order_key = next_key(previous)
+            orphan = current.role == "assistant" and (
+                not row["question"] or not last_question or here.get(row["question"]) != last_question
+            )
+            if current.role == "user" or orphan or preceding_standalone:
+                turns += 1
+            preceding_standalone = bool(orphan)
+            persistable = cp.PersistableMessage(
+                role=current.role,
+                plain_text=plain_text,
+                display_text=display_text,
+                order_key=order_key,
+                turn_index=max(0, turns - 1),
+                created_at=current.created_at,
+                content_hash=content_hash(display_text, current.role),
+                edit_type=version.edit_type or "native_append",
+                warnings=[],
+                source_conversation_id=str(source_id),
+                source_message_id=str(message_id),
+                source_current_version_id=str(version.id),
+                author_label=current.author_label,
+            )
+            identity = _persist_one(db, target, persistable)
+            new_message_id, version_map = identity[str(message_id)]
+            current_target_version_id = version_map[str(version.id)]
+            for link, target_attachment_id in copied_links:
+                db.add(MessageVersionAttachment(
+                    id=uuid.uuid4(),
+                    message_version_id=current_target_version_id,
+                    attachment_id=target_attachment_id,
+                    occurrence_key=(link.occurrence_key or uuid.uuid4().hex)[:255],
+                    placement=(link.placement or "inline")[:50],
+                    relation_type=(link.relation_type or "file")[:50],
+                    display_order=link.display_order,
+                    block_index=link.block_index,
+                    display_mode=(link.display_mode or "card")[:50],
+                    alt_text=link.alt_text,
+                    caption=link.caption,
+                ))
+            db.add(SourceMessageRef(
+                id=uuid.uuid4(),
+                message_id=new_message_id,
+                source_type="chat_reader",
+                source_profile="native_conversation_append_v1",
+                source_conversation_id=str(source_id),
+                source_message_id=str(message_id),
+                raw_metadata={
+                    "native_append": True,
+                    "native_append_import_id": str(record.id),
+                },
+            ))
+            if current.role == "user":
+                last_question = new_message_id
+                here = {row["item"]: new_message_id}
+                if not target.first_user_message:
+                    target.first_user_message = plain_text[:2000]
+            elif orphan:
+                db.query(Message).filter(Message.id == new_message_id).update(
+                    {"author_label": STANDALONE_ANSWER}, synchronize_session=False,
+                )
+            db.add(AppendItem(
+                conversation_id=target.id,
+                source_key=source["source"],
+                item_key=row["item"],
+                signature=row["signature"],
+                message_id=new_message_id,
+            ))
+            previous = order_key
+            db.flush()
+            checkpoint()
+            completed += 1
+            cp._report(progress, "persisting", 10 + round(65 * completed / max(info["add"], 1)),
+                       completed, info["add"])
+        for obj in transient_objects:
+            if obj in db:
+                db.expunge(obj)
+    if completed != info["add"]:
+        raise cp.CommitImportError("The selected source changed; review it again.")
+    return completed, turns
+
+
 def persist(db, record, progress):
-    from app.services.adaptive_import.memory_budget import import_analysis_admission
+    mode = (record.analysis_summary or {}).get("append_only") or {}
     # Keep the existing resource policy through final hashing and index rebuild,
-    # not just while the draft iterator happens to be open.
-    with import_analysis_admission(db, record, stage="commit"):
+    # not just while the draft iterator happens to be open. A native source
+    # streams only selected database rows and must not be charged as a staged
+    # archive or parser working set.
+    if mode.get("native_source"):
         result = _persist(db, record, progress)
+    else:
+        from app.services.adaptive_import.memory_budget import import_analysis_admission
+        with import_analysis_admission(db, record, stage="commit"):
+            result = _persist(db, record, progress)
     # Admission's final checkpoint can still reject the work. It must precede
     # the sole canonical commit, including the import receipt and derived rows.
     db.commit()
@@ -273,12 +618,8 @@ def persist(db, record, progress):
 def _persist(db, record, progress):
     from app.services.canonical import persistence as cp
     from app.services.canonical.stream_persistence import _persist_one, conversation_hash
-    from app.services.adaptive_import.archive_sources import verify_archive_sources
-    from app.services.adaptive_import.bounded_io import file_hash
-    from app.services.import_pipeline.draft_store import iter_import_draft
     from app.services.conversation_revision import bump_offline_revision
     from app.services.search.search_indexer import rebuild_search_and_toc_for_conversation
-    from app.services.adaptive_import.append_scratch import attachment_ids
     decision = submitted_decision(record.analysis_summary)
     if not decision:
         raise cp.CommitImportError("A reviewed selection is required.")
@@ -291,19 +632,34 @@ def _persist(db, record, progress):
         info, target, source, fresh = review(db, record, cid, decision["volume"], **coordinates, lock=True)
     except HTTPException as exc:
         if exc.status_code == 409 and isinstance(exc.detail, dict) and exc.detail.get("code") in {
-            "APPEND_REVIEW_CHANGED", "APPEND_TARGET_READ_ONLY", "APPEND_PROJECT_UNAVAILABLE",
+            "APPEND_REVIEW_CHANGED", "APPEND_SOURCE_CHANGED", "APPEND_TARGET_READ_ONLY",
+            "APPEND_PROJECT_UNAVAILABLE",
         }:
             raise AdaptiveImportError("APPEND_REVIEW_CHANGED", "Review the current destination again.", layer="commit") from exc
         raise
     if not consent(info, decision):
         raise AdaptiveImportError("APPEND_REVIEW_CHANGED", "Review the current destination again.", layer="commit")
-    # Both old and new durable draft formats, including small non-streaming uploads.
-    directory = choices.directory(record)
-    path = (directory.parent / record.draft_storage_uri).resolve()
-    if path.parent != directory or file_hash(path) != record.draft_sha256:
-        raise AdaptiveImportError("SOURCE_CHANGED", "The staged source changed; no messages were appended.", layer="commit")
-    verified = set()
-    verify_archive_sources(record, verified)
+    native = bool(source.get("native_conversation"))
+    if native:
+        # Native sources are paged from canonical rows. They have no ZIP,
+        # staged draft, attachment body copy, or archive verification step.
+        if project_id is not None or target is None:
+            raise AdaptiveImportError("APPEND_TARGET_INVALID", "Native append requires its existing destination.", layer="commit")
+        directory = None
+        verified = None
+    else:
+        # Both old and new durable draft formats, including small non-streaming uploads.
+        from app.services.adaptive_import.archive_sources import verify_archive_sources
+        from app.services.adaptive_import.append_scratch import attachment_ids
+        from app.services.adaptive_import.bounded_io import file_hash
+        from app.services.import_pipeline.draft_store import iter_import_draft
+        directory = choices.directory(record)
+        path = (directory.parent / record.draft_storage_uri).resolve()
+        if path.parent != directory or file_hash(path) != record.draft_sha256:
+            raise AdaptiveImportError("SOURCE_CHANGED", "The staged source changed; no messages were appended.", layer="commit")
+        verified = set()
+    if not native:
+        verify_archive_sources(record, verified)
     if project_id is not None:
         from app.services.editing.message_edit_service import _create_empty_conversation
         from app.services.ownership import OwnershipScope
@@ -335,7 +691,27 @@ def _persist(db, record, progress):
             for native in db.scalars(select(SourceMessageRef.source_message_id).where(SourceMessageRef.message_id == last_question,
                     SourceMessageRef.source_profile == PROFILE, SourceMessageRef.source_conversation_id == source["chat"])):
                 here[choices.digest(["id", native])] = last_question
-    if info["add"]:
+    if info["add"] and native:
+        _, turns = _persist_native_selected(
+            db,
+            record,
+            target,
+            source,
+            fresh,
+            info,
+            progress,
+            previous=previous,
+            turns=turns,
+            preceding_standalone=preceding_standalone,
+            last_question=last_question,
+            here=here,
+        )
+    elif info["add"]:
+        from contextlib import closing
+        from dataclasses import replace
+        from app.services.adaptive_import.append_scratch import attachment_ids
+        from app.services.import_pipeline.draft_store import iter_import_draft
+
         with attachment_ids(directory) as assets, closing(iter_import_draft(record, db=db)) as drafts:
             for volume, draft in enumerate(drafts):
                 if volume != decision["volume"]:
@@ -382,6 +758,8 @@ def _persist(db, record, progress):
                 break
             else:
                 raise cp.CommitImportError("The selected source is unavailable.")
+
+    if info["add"]:
         target.message_count += info["add"]
         target.turn_count = turns
         target.updated_at = target.sort_time = datetime.now(timezone.utc)
@@ -390,7 +768,16 @@ def _persist(db, record, progress):
             .order_by(Message.order_key).execution_options(yield_per=8)))
         bump_offline_revision(target)
         db.flush()
-        rebuild_search_and_toc_for_conversation(db, cid, message_ids=added_message_ids)
+        if native:
+            indexed_message_ids = select(SourceMessageRef.message_id).where(
+                SourceMessageRef.source_type == "chat_reader",
+                SourceMessageRef.source_profile == "native_conversation_append_v1",
+                SourceMessageRef.source_conversation_id == source["native_conversation"],
+                SourceMessageRef.raw_metadata["native_append_import_id"].as_string() == str(record.id),
+            )
+        else:
+            indexed_message_ids = added_message_ids
+        rebuild_search_and_toc_for_conversation(db, cid, message_ids=indexed_message_ids)
     result = {"target": str(cid), "added": info["add"], "skipped": info["skip"], "partial": info["partial"] and bool(info["add"])}
     if project_id is not None:
         result["created"] = True

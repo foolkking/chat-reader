@@ -51,7 +51,7 @@ def public_append_status(record):
     wait = result = None
     raw = summary.get("resource_wait")
     if (phase == "waiting_resources" and record.status in {"queued", "analyzing"} and isinstance(raw, dict)
-            and isinstance(raw.get("reason"), str) and type(raw.get("remaining_seconds")) in (int, float)):
+            and isinstance(raw.get("reason"), str)):
         wait = public_wait(summary)
         if wait is not None:
             stamp = wait["next_retry_at"]
@@ -88,7 +88,7 @@ def public_failure(record):
     if code == "IMPORT_STORAGE_FULL":
         recovery = "free_storage"
     elif code in {
-        "UPLOAD_MEMORY_PRESSURE", "SMALL_IMPORT_BUDGET_EXCEEDED",
+        "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "UPLOAD_MEMORY_PRESSURE", "SMALL_IMPORT_BUDGET_EXCEEDED",
         "UPLOAD_QUEUE_FULL", "UPLOAD_QUEUE_TIMEOUT", "IMPORT_RESOURCE_WAIT_EXPIRED",
     }:
         recovery = "review_in_reader" if summary.get("append_only") else "retry_existing"

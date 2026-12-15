@@ -37,9 +37,6 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
     if len(documents) == 1 and documents[0].reader_archive is not None:
         from app.services.adaptive_import.reader_package import analyze_index
         return analyze_index(documents[0].reader_archive)
-    if len(documents) == 1 and documents[0].path is not None:
-        from app.services.adaptive_import.stream_markdown import analyze_path
-        return analyze_path(documents[0])
     json_docs = [item for item in documents if item.extension in {".json", ".jsonl", ".gz"}]
     markdown_docs = [item for item in documents if item.extension in {".md", ".markdown"}]
     if len(json_docs) > 1 or len(markdown_docs) > 1 or not documents:
@@ -50,8 +47,16 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
             action="open_group_resolver",
         )
     if json_docs and markdown_docs:
-        json_analysis = analyze_json(json_docs[0].content)
-        markdown_analysis = analyze_markdown(markdown_docs[0].content)
+        json_analysis = (
+            analyze_json_path(json_docs[0])
+            if json_docs[0].path is not None
+            else analyze_json(json_docs[0].content)
+        )
+        if markdown_docs[0].path is not None:
+            from app.services.adaptive_import.stream_markdown import analyze_path
+            markdown_analysis = analyze_path(markdown_docs[0], paired=True)
+        else:
+            markdown_analysis = analyze_markdown(markdown_docs[0].content)
         signature = {"version": ANALYZER_VERSION, "mode": "JSON_MARKDOWN", "json": json_analysis.signature, "markdown": markdown_analysis.signature}
         return AnalysisResult(
             mode="JSON_MARKDOWN",
@@ -67,6 +72,8 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
             handling_class="MAPPABLE",
         )
     if json_docs:
+        if json_docs[0].path is not None:
+            return analyze_json_path(json_docs[0])
         from app.schemas.import_schema import SourceProfile
         from app.services.import_pipeline.source_detector import detect_source_profile
         detection = detect_source_profile(json_docs[0].filename, json_docs[0].content)
@@ -78,6 +85,9 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
             )
         return analyze_json(json_docs[0].content)
     if markdown_docs:
+        if markdown_docs[0].path is not None:
+            from app.services.adaptive_import.stream_markdown import analyze_path
+            return analyze_path(markdown_docs[0])
         from app.services.import_pipeline.transcript_markdown import parse_transcript
         try:
             transcript = parse_transcript(markdown_docs[0].content)
@@ -123,6 +133,128 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
                 handling_class="SUPPORTED",
             )
     raise AdaptiveImportError("SOURCE_UNSUPPORTED", "Only JSON and Markdown files can be analyzed.", layer="file")
+
+
+def analyze_json_path(document: SourceDocument) -> AnalysisResult:
+    from app.services.adaptive_import.json_disk_index import (
+        JsonDiskIndex, JsonIndexError, NoMessageStructureError,
+    )
+
+    if document.path is None:
+        raise AdaptiveImportError("JSON_INVALID", "The JSON source is unavailable.", layer="file")
+    try:
+        if _canjson_v2_manifest_path(document):
+            signature = {"version": ANALYZER_VERSION, "mode": "JSON", "builtin": "canjson-v2"}
+            return AnalysisResult(
+                mode="JSON", signature=signature, signature_digest=signature_digest(signature),
+                mapping_candidates={"message_locators": [], "suggested": {}}, semantic={},
+                handling_class="SUPPORTED",
+            )
+        with JsonDiskIndex(document.path) as index:
+            root = index.root_id
+            if root is None or index.node_kind(root) != "object":
+                return index.analyze()
+            format_node = index.child(root, "format")
+            version_node = index.child(root, "version")
+            messages_node = index.child(root, "messages")
+            if (
+                format_node is not None and version_node is not None and messages_node is not None
+                and index.read(format_node) == "chat-reader-canonical-export"
+                and index.read(version_node) == 1
+                and index.node_kind(messages_node) == "array"
+            ):
+                signature = {"version": ANALYZER_VERSION, "mode": "JSON", "builtin": "canjson-v1"}
+                return AnalysisResult(
+                    mode="JSON", signature=signature, signature_digest=signature_digest(signature),
+                    mapping_candidates={"message_locators": [], "suggested": {}}, semantic={},
+                    handling_class="SUPPORTED",
+                )
+            metadata_node = index.child(root, "metadata")
+            if metadata_node is not None and index.node_kind(metadata_node) == "object" and messages_node is not None and index.node_kind(messages_node) == "array":
+                exporter = True
+                for message_id in index.iter_children(messages_node):
+                    if index.node_kind(message_id) != "object":
+                        exporter = False
+                        break
+                    role_node = index.child(message_id, "role")
+                    say_node = index.child(message_id, "say")
+                    role = index.read(role_node) if role_node is not None else None
+                    # Recognition only needs the presence of `say`; decoding
+                    # its value here would pull an entire potentially-large
+                    # message body into memory before the message-wise parser
+                    # gets its turn.
+                    if str(role or "").strip().lower() not in {"prompt", "response"} or say_node is None:
+                        exporter = False
+                        break
+                if exporter:
+                    signature = {
+                        "version": ANALYZER_VERSION,
+                        "mode": "JSON",
+                        "builtin": "chatgpt-exporter-json",
+                    }
+                    return AnalysisResult(
+                        mode="JSON",
+                        signature=signature,
+                        signature_digest=signature_digest(signature),
+                        mapping_candidates={"message_locators": [], "suggested": {}},
+                        semantic={},
+                        handling_class="SUPPORTED",
+                    )
+            return index.analyze()
+    except NoMessageStructureError as exc:
+        raise AdaptiveImportError(
+            "NO_MESSAGE_STRUCTURE",
+            "No array of message-like objects was found in this JSON file.",
+            layer="analysis",
+            action="inspect_source",
+        ) from exc
+    except JsonIndexError as exc:
+        raise AdaptiveImportError("JSON_INVALID", "The JSON file is not valid UTF-8 JSON.", layer="file") from exc
+    except RecursionError as exc:
+        raise AdaptiveImportError("JSON_INVALID", "The JSON structure is too deeply nested to inspect safely.", layer="file") from exc
+
+
+def _canjson_v2_manifest_path(document: SourceDocument) -> bool:
+    import gzip
+
+    from app.services.processing_quotas import get_settings
+
+    path = document.path
+    if path is None:
+        return False
+    compressed = Path(document.filename).name.casefold().endswith(".gz")
+    try:
+        opener = gzip.open if compressed else open
+        with opener(path, "rb") as source:
+            # A compact ordinary JSON file is not a JSONL header. Never load it
+            # whole to test for a manifest; stop once we find the first newline.
+            length = 0
+            while chunk := source.readline(64 * 1024):
+                length += len(chunk)
+                if length > get_settings().canjson_max_line_bytes:
+                    return False
+                if chunk.endswith(b"\n"):
+                    break
+            if not compressed and document.extension == ".json" and not source.read(1):
+                return False
+            source.seek(0)
+            line = source.readline(length)
+        if len(line) > get_settings().canjson_max_line_bytes:
+            return False
+        record = json.loads(line)
+    except (OSError, EOFError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return (
+        isinstance(record, dict)
+        and record.get("record_type") == "manifest"
+        and record.get("format") == "chat-reader-canonical-jsonl"
+        and record.get("version") == 2
+    )
+
+
+def replace_analysis_signature(analysis: AnalysisResult, signature: dict[str, Any]) -> AnalysisResult:
+    from dataclasses import replace
+    return replace(analysis, signature=signature, signature_digest=signature_digest(signature))
 
 
 def analyze_json(content: bytes) -> AnalysisResult:
@@ -537,11 +669,18 @@ def _heading_metadata(label: str) -> dict[str, str | None]:
 
 
 def _type_name(value: Any) -> str:
-    if value is None: return "null"
-    if isinstance(value, bool): return "boolean"
-    if isinstance(value, int): return "integer"
-    if isinstance(value, float): return "number"
-    if isinstance(value, str): return "string"
-    if isinstance(value, list): return "array"
-    if isinstance(value, dict): return "object"
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
     return "unknown"

@@ -149,7 +149,10 @@ def test_late_invalid_stream_rolls_back_all_canonical_conversations(client):
     assert response.status_code == 201, response.text
     session = _complete_analysis(client, response.json())
     assert session["conversation_count"] == 2 and session["state"] == "READY"
-    path = Path(get_settings().import_storage_dir) / session["import_id"] / "canonical-draft.jsonl"
+    draft_directory = Path(get_settings().import_storage_dir) / session["import_id"]
+    manifests = list(draft_directory.glob("canonical-draft-v2-*.json"))
+    assert len(manifests) == 1
+    path = manifests[0]
     with path.open("ab") as handle:
         handle.write(b"invalid trailing draft\n")
     result = client.post(f"/api/imports/{session['import_id']}/commit")
@@ -171,6 +174,60 @@ def test_incremental_writer_preserves_original_draft_bytes_and_hash(tmp_path, mo
     assert (tmp_path / storage_uri).read_bytes() == expected
     assert b'"stream_records"' not in expected
     assert digest == hashlib.sha256(expected).hexdigest()
+
+
+@pytest.mark.parametrize("source_count", [1, 1200])
+def test_superseded_stream_draft_cleanup_includes_indexes_and_text_sidecars(tmp_path, monkeypatch, source_count):
+    from app.services.adaptive_import.stream_markdown import decode_message
+    from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
+    from app.services.import_pipeline.stream_draft import attach_stream_draft, owned_stream_draft_paths
+
+    monkeypatch.setattr(draft_store, "get_settings", lambda: SimpleNamespace(
+        import_storage_dir=tmp_path, import_draft_ttl_hours=24, max_import_file_size_mb=1,
+    ))
+    import app.services.import_pipeline.stream_draft as stream_draft
+    monkeypatch.setattr(stream_draft, "get_settings", lambda: SimpleNamespace(
+        import_storage_dir=tmp_path, import_draft_ttl_hours=24, max_import_file_size_mb=1,
+    ))
+
+    conversation = align_exporter_sources(parse_exporter_json(source()), None).conversation
+    body = "x" * (300 * 1024)
+    message = replace(conversation.messages[0], plain_text=body, display_text=body)
+    record = SimpleNamespace(
+        id=uuid.uuid4(), owner_user_id=None, source_fingerprint=",".join(hashlib.sha256(str(i).encode()).hexdigest() for i in range(source_count)),
+        artifacts=[],
+    )
+    directory = tmp_path / str(record.id)
+    spool = RecordSpool.write(directory, [{
+        "message": message, "source_refs": [], "attachments": [], "annotations": [],
+    }], prefix="messages", spill_text=True)
+    conversation = replace(
+        conversation,
+        messages=MappedSequence(spool, lambda raw: decode_message(raw["message"])),
+        stream_records=spool,
+    )
+    attach_stream_draft(record, [conversation])
+    manifest = tmp_path / record.draft_storage_uri
+    assert manifest.stat().st_size < 65536
+    assert len(list(stream_draft.iter_stream_draft(record))) == 1
+    fingerprint = record.source_fingerprint
+    record.source_fingerprint = fingerprint + ",different"
+    with pytest.raises(draft_store.ImportDraftError, match="source changed"):
+        list(stream_draft.iter_stream_draft(record))
+    record.source_fingerprint = fingerprint
+    paths = owned_stream_draft_paths(
+        manifest,
+        expected_sha256=record.draft_sha256,
+        owner=str(record.owner_user_id),
+        source_fingerprint=record.source_fingerprint,
+        summary=record.draft_summary,
+    )
+    assert manifest in paths
+    assert spool.path in paths and spool.path.with_suffix(".idx") in paths
+    assert any(path.name.startswith("messages-") and "-text-" in path.name for path in paths)
+    assert all(path.is_file() for path in paths)
+    unrelated = directory / "unrelated.jsonl"
+    assert unrelated not in paths
 
 
 def test_commit_admission_refuses_low_memory_before_materializing_a_draft(monkeypatch):
@@ -329,5 +386,46 @@ def test_canonical_import_worker_does_not_expose_persistence_exception_text(
     assert task.json()["error_message"] == status.json()["error_message"] == "IMPORT_COMMIT_FAILED"
     assert private_detail not in task.text + status.text + caplog.text
     assert client.get("/api/conversations").json() == []
-    root = tmp_path / "storage" / "imports" / import_id
-    assert root.is_dir() and (root / "canonical-draft.jsonl").is_file()
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(import_id))
+        draft = Path(get_settings().import_storage_dir) / record.draft_storage_uri
+        assert draft.is_file()
+        assert record.draft_summary["format_version"] == 2
+
+
+@pytest.mark.parametrize("corruption", ["count", "unknown-field", "duplicate-key"])
+def test_stream_draft_fully_validates_manifest_before_canonical_write(
+    client, monkeypatch, corruption,
+):
+    preview = client.post(
+        "/api/imports/preview",
+        files={"files": ("synthetic.json", source(), "application/json")},
+    )
+    assert preview.status_code == 200, preview.text
+    import_id = preview.json()["import_id"]
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(import_id))
+        path = Path(get_settings().import_storage_dir) / record.draft_storage_uri
+        raw = path.read_bytes()
+        if corruption == "count":
+            manifest = json.loads(raw)
+            manifest["message_count"] += 1
+            raw = json.dumps(manifest, separators=(",", ":")).encode()
+        elif corruption == "unknown-field":
+            manifest = json.loads(raw)
+            manifest["annotations"] = [{"preserve": "synthetic private content"}]
+            raw = json.dumps(manifest, separators=(",", ":")).encode()
+        else:
+            needle = b'"message_count":'
+            position = raw.index(needle)
+            raw = raw[:position] + b'"message_count":2,"message_count":' + raw[position + len(needle):]
+        path.write_bytes(raw)
+        record.draft_sha256 = hashlib.sha256(raw).hexdigest()
+        db.commit()
+
+    called = []
+    monkeypatch.setattr(persistence, "_persist_conversation", lambda *args, **kwargs: called.append(True))
+    response = client.post(f"/api/imports/{import_id}/commit")
+    assert response.status_code == 400, response.text
+    assert not called
+    assert client.get("/api/conversations").json() == []

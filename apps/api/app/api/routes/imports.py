@@ -1,5 +1,5 @@
 import logging
-import time
+import mimetypes
 import uuid
 import shutil
 from datetime import datetime, timezone
@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.observability import structured_event
 from app.models.import_record import ImportRecord
+from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.models.conversation import Conversation
 from app.models.source_artifact import SourceArtifact
 from app.models.project import Project
@@ -40,19 +41,21 @@ from app.services.import_queue import (
 )
 from app.services.task_errors import import_failure_from_exception, public_task_error
 from app.services.import_pipeline.canonical_draft import CanonicalDraftConversation, preview_markdown, preview_text
-from app.services.import_pipeline.exporter_aligner import align_exporter_sources
-from app.services.import_pipeline.exporter_json_parser import ExporterJsonParseError, parse_exporter_json
-from app.services.import_pipeline.exporter_markdown_parser import ExporterMarkdownPairingError, parse_exporter_markdown
-from app.services.import_pipeline.canjson_parser import CanJsonParseError, parse_canjson_v1, parse_canjson_v2
+from app.services.adaptive_import.contracts import AdaptiveImportError, SourceDocument
+from app.services.import_pipeline.exporter_json_parser import ExporterJsonParseError
+from app.services.import_pipeline.exporter_markdown_parser import ExporterMarkdownPairingError
+from app.services.import_pipeline.canjson_parser import CanJsonParseError
 from app.services.import_pipeline.draft_store import attach_import_draft
 from app.services.import_pipeline.source_detector import detect_source_profile
 from app.services.content_cleanup import queue_import_scan
-from app.services.storage.local_storage import save_import_file
+from app.services.storage.local_storage import save_import_file_stream
 from app.services.exporting.cr_archive import CrArchiveError, inspect_cr_archive
 from app.services.assets.lifecycle import delete_asset_files, release_import_assets
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 from app.services.feature_policies import scoped_policy, effective_import_size_mb, get_feature_policy
-from app.services.uploads import UploadLimitError, bounded_upload_analysis_sync, read_upload_bounded_sync
+from app.services.uploads import (
+    UploadLimitError, bounded_upload_staging_sync, upload_size,
+)
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
 logger = logging.getLogger(__name__)
@@ -72,9 +75,6 @@ PREVIEW_MESSAGE_LIMIT = 20
 PREVIEW_CONVERSATION_LIMIT = 20
 
 
-UploadedPreviewFile = tuple[str, bytes, SourceDetectionResult]
-
-
 @router.post("/preview", response_model=ImportPreviewResponse)
 def preview_import(
     files: list[UploadFile] = File(...),
@@ -91,216 +91,180 @@ def preview_import(
                 "message": "Import preview accepts at most one JSON file and one Markdown file.",
             },
         )
+    if len(files) == 1 and _extension(files[0].filename or "") == ".cr":
+        return _preview_cr_import_stream(files[0], db, ownership_scope)
+    return _preview_indexed_sources(files, db, ownership_scope)
 
+
+def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_scope: OwnershipScope) -> ImportPreviewResponse:
+    """Stage the sources in upload order; keep both companion files off the heap."""
     settings = get_settings()
-    policy = get_feature_policy(db)
-    if not policy.allow_user_import:
+    if not get_feature_policy(db).allow_user_import:
         raise HTTPException(status_code=403, detail="User import is disabled by the system administrator.")
     max_size_mb = effective_import_size_mb(db, ownership_scope.owner_user_id)
     max_bytes = max_size_mb * 1024 * 1024 or None
     total_limit = scoped_policy(db, ownership_scope.owner_user_id)["import_total_mb"] * 1024 * 1024
-    read_bytes = 0
+    total = 0
+    for upload in files:
+        extension = _extension(upload.filename or "")
+        if extension not in ALLOWED_EXTENSIONS:
+            raise HTTPException(422, detail={"code": "unsupported_source_profile", "message": "Unsupported file extension."})
+        if extension == ".cr":
+            raise HTTPException(422, detail={"code": "invalid_import_form", "message": ".cr must be imported by itself."})
+        size = upload_size(upload)
+        if not size:
+            raise HTTPException(400, detail="Uploaded file is empty.")
+        if max_bytes and size > max_bytes:
+            raise HTTPException(413, detail={"code": "FILE_TOO_LARGE", "message": f"File exceeds {max_size_mb}MB limit."})
+        total += size
+        if total_limit and total > total_limit:
+            raise HTTPException(413, detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The combined files exceed this deployment's import limit."})
     import_id = uuid.uuid4()
-    preview_files: list[ImportPreviewFile] = []
-    import_warnings: list[str] = []
-    total_bytes = 0
-    source_profiles: list[str] = []
-    uploaded_files: list[UploadedPreviewFile] = []
-    pending_files: list[tuple[str, bytes]] = []
-    conversation_preview: ConversationPreview | None = None
-    conversation_previews: list[ConversationPreview] = []
-    drafts = []
-    archive_summary: dict | None = None
-    archive_artifact: SourceArtifact | None = None
-    duplicate_conversation_id: uuid.UUID | None = None
     commit_attempted = False
-
-    analysis_guard = bounded_upload_analysis_sync(files, db=db)
     try:
-        analysis_guard.__enter__()
-    except UploadLimitError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": str(exc)},
-            headers={"Retry-After": "15"} if exc.status_code == 429 else None,
-        ) from exc
+        staged = []
+        with bounded_upload_staging_sync(files):
+            for upload in files:
+                filename = upload.filename or "upload"
+                extension = _extension(filename)
+                upload.file.seek(0)
+                stored_file, digest = save_import_file_stream(
+                    import_id, filename, upload.file, max_bytes=max_bytes, chunk_size=64 * 1024, check_disk=True,
+                )
+                source_path = Path(settings.import_storage_dir) / str(import_id) / stored_file.safe_filename
+                document = SourceDocument(str(uuid.uuid4()), filename, Path(filename).suffix.casefold(), b"", path=source_path)
+                staged.append((document, stored_file, digest, extension))
+        json_docs = [item[0] for item in staged if item[0].extension in {".json", ".jsonl", ".gz"}]
+        markdown_docs = [item[0] for item in staged if item[0].extension in {".md", ".markdown"}]
+        from types import SimpleNamespace
+        from app.services.adaptive_import.analysis import analyze_documents
+        from app.services.adaptive_import.memory_budget import bounded_unit_admission
+        from app.services.adaptive_import.profiles import match_builtin, normalize_builtin
 
-    try:
-        for upload in files:
+        with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis"):
             try:
-                content = read_upload_bounded_sync(upload, max_bytes)
-            except UploadLimitError as exc:
+                if not json_docs:
+                    from app.services.import_pipeline.exporter_pair_stream import check_markdown_only
+                    for companion in markdown_docs:
+                        check_markdown_only(companion.path)
+                    raise HTTPException(422, detail={"code": "json_required", "message": "Standardized JSON is required; Markdown is an optional validation companion."})
+                if len(json_docs) != 1:
+                    raise HTTPException(422, detail={"code": "invalid_import_form", "message": "Upload one JSON file and optionally one Markdown file."})
+                source_document = json_docs[0]
+                analysis = analyze_documents([source_document])
+            except ExporterMarkdownPairingError as exc:
+                raise HTTPException(422, detail={"code": exc.code, "message": str(exc)}) from exc
+            except AdaptiveImportError as exc:
+                status_code = 507 if exc.code == "IMPORT_STORAGE_FULL" else 422
+                code = exc.code if status_code == 507 else "unsupported_source_profile"
                 raise HTTPException(
-                    status_code=exc.status_code,
-                    detail={"code": exc.code, "message": str(exc)},
+                    status_code=status_code,
+                    detail={"code": code, "message": str(exc)},
                 ) from exc
-            read_bytes += len(content)
-            if total_limit and read_bytes > total_limit:
-                raise HTTPException(413, detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The combined files exceed this deployment's import limit."})
-            filename = upload.filename or "upload"
-            extension = _extension(filename)
-
-            if extension not in ALLOWED_EXTENSIONS:
+            builtin = match_builtin(analysis, [source_document])
+            if builtin is None or builtin.key not in {
+                "builtin:canjson-v1", "builtin:canjson-v2", "builtin:chat-reader-exporter",
+            }:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=422,
                     detail={
                         "code": "unsupported_source_profile",
-                        "message": f"Unsupported file extension: {extension or '(none)'}",
+                        "message": "JSON does not match a supported standardized import format.",
                     },
                 )
-            if not content:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-            if max_bytes is not None and len(content) > max_bytes:
-                raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail=f"File exceeds {max_size_mb}MB limit.",
-                )
-
-            pending_files.append((filename, content))
-
-        initial_detections = [
-            (filename, content, detect_source_profile(filename, content))
-            for filename, content in pending_files
-        ]
-        exporter_json = next(
-            ((filename, content) for filename, content, detection in initial_detections if detection.source_profile == SourceProfile.chatgpt_exporter_json),
-            None,
-        )
-        expected_messages = None
-        if exporter_json is not None:
             try:
-                expected_messages = parse_exporter_json(exporter_json[1]).messages
-            except ExporterJsonParseError:
-                # The canonical parser below returns the structured JSON error.
-                expected_messages = None
-
-        for filename, content, initial_detection in initial_detections:
-            detection = initial_detection
-            if detection.source_profile == SourceProfile.unknown and _extension(filename) in {".md", ".markdown"}:
-                detection = detect_source_profile(filename, content, expected_messages)
-            if detection.source_profile == SourceProfile.unknown:
+                if markdown_docs:
+                    if builtin.key != "builtin:chat-reader-exporter":
+                        raise HTTPException(422, detail={"code": "invalid_import_form", "message": "CanJSON must be imported by itself."})
+                    from app.services.import_pipeline.exporter_json_stream import normalize_exporter_json_path
+                    drafts = [normalize_exporter_json_path(source_document.path, builtin.name,
+                              markdown_path=markdown_docs[0].path, require_structure=True)]
+                else:
+                    drafts = normalize_builtin(builtin.key, [source_document])
+            except ExporterMarkdownPairingError as exc:
+                raise HTTPException(422, detail={"code": exc.code, "message": str(exc)}) from exc
+            except ExporterJsonParseError as exc:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail={"code": "unsupported_source_profile", "message": detection.reason, "warnings": detection.warnings},
+                    status_code=422,
+                    detail={"code": "invalid_exporter_json", "message": str(exc)},
+                ) from exc
+            except CanJsonParseError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "invalid_canjson", "message": str(exc)},
+                ) from exc
+            except AdaptiveImportError as exc:
+                status_code = 507 if exc.code == "IMPORT_STORAGE_FULL" else 422
+                raise HTTPException(
+                    status_code=status_code,
+                    detail={"code": exc.code, "message": str(exc)},
+                ) from exc
+            except ValueError as exc:
+                error_code = (
+                    "invalid_canjson"
+                    if builtin.key in {"builtin:canjson-v1", "builtin:canjson-v2"}
+                    else "invalid_exporter_json"
                 )
-            uploaded_files.append((filename, content, detection))
-
-        _validate_upload_set(uploaded_files)
-        if not any(item[2].source_profile == SourceProfile.chat_reader_cr_v2 for item in uploaded_files):
-            drafts = _build_supported_drafts(uploaded_files)
-            conversation_preview = _preview_from_draft(drafts[0]) if drafts else None
-
-        for filename, content, detection in uploaded_files:
-            stored_file = save_import_file(import_id, filename, content)
-            artifact = SourceArtifact(
-                id=uuid.uuid4(),
-                import_id=import_id,
-                source_type=detection.source_profile.value,
-                source_profile=detection.source_profile.value,
-                filename=filename,
-                safe_filename=stored_file.safe_filename,
-                sha256=detection.sha256,
-                byte_size=detection.size_bytes,
-                mime_guess=detection.mime_guess,
-                file_extension=detection.file_extension,
-                raw_storage_uri=stored_file.raw_storage_uri,
-                parsed_summary={},
-            )
-            db.add(artifact)
-            if detection.source_profile == SourceProfile.chat_reader_cr_v2:
-                try:
-                    archive_path = Path(settings.import_storage_dir) / str(import_id) / stored_file.safe_filename
-                    archive_summary = inspect_cr_archive(archive_path)
-                    artifact.parsed_summary = archive_summary
-                    archive_artifact = artifact
-                except CrArchiveError as exc:
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-            preview_files.append(
-                ImportPreviewFile(
-                    artifact_id=artifact.id,
-                    filename=filename,
-                    source_profile=detection.source_profile,
-                    confidence=detection.confidence,
-                    sha256=detection.sha256,
-                    byte_size=detection.size_bytes,
-                    mime_guess=detection.mime_guess,
-                    file_extension=detection.file_extension,
-                    warnings=detection.warnings,
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": error_code, "message": str(exc)},
+                ) from exc
+            if not drafts:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "alignment_failed", "message": "A canonical draft could not be built."},
                 )
-            )
-            import_warnings.extend(detection.warnings)
-            total_bytes += detection.size_bytes
-            source_profiles.append(detection.source_profile.value)
 
-        if archive_summary is not None:
-            conversation_preview = ConversationPreview(
-                title=archive_summary["title"],
-                source_type="chat_reader_archive",
-                source_profile="chat_reader_cr_v2",
-                alignment_status="archive_ready",
-                message_count=archive_summary["message_count"],
-                prompt_count=0,
-                response_count=0,
-                empty_message_count=0,
-                cleaned_thinking_summary_count=0,
-                first_user_message=None,
-                warnings=[],
-                messages=[],
-            )
-        if conversation_preview is not None:
-            import_warnings.extend(conversation_preview.warnings)
-            source_profiles = [conversation_preview.source_profile]
-
-        source_fingerprint = (
-            archive_summary["archive_fingerprint"] if archive_summary is not None else _combined_source_fingerprint(preview_files)
-        )
-        if archive_summary is not None:
-            existing = (
-                db.query(ImportRecord)
-                .filter(
-                    ownership_scope.predicate(ImportRecord),
-                    ImportRecord.source_fingerprint == source_fingerprint,
-                    ImportRecord.status == "committed",
-                    ImportRecord.conversation_id.is_not(None),
+            json_profile = {
+                "builtin:canjson-v1": SourceProfile.chat_reader_canjson_v1,
+                "builtin:canjson-v2": SourceProfile.chat_reader_canjson_v2,
+                "builtin:chat-reader-exporter": SourceProfile.chatgpt_exporter_json,
+            }[builtin.key]
+            preview_files = []
+            for document, stored_file, digest, extension in staged:
+                profile = json_profile if document is source_document else SourceProfile.chatgpt_exporter_markdown
+                confidence = {SourceProfile.chatgpt_exporter_markdown: 0.95, SourceProfile.chatgpt_exporter_json: 0.98}.get(profile, 1.0)
+                mime_guess = mimetypes.guess_type(document.filename)[0]
+                artifact = SourceArtifact(
+                    id=uuid.UUID(document.artifact_id), import_id=import_id, source_type=profile.value,
+                    source_profile=profile.value, filename=document.filename, safe_filename=stored_file.safe_filename,
+                    sha256=digest, byte_size=stored_file.byte_size, mime_guess=mime_guess, file_extension=extension,
+                    raw_storage_uri=stored_file.raw_storage_uri, parsed_summary={},
                 )
-                .order_by(ImportRecord.committed_at.desc())
-                .first()
+                db.add(artifact)
+                preview_files.append(ImportPreviewFile(
+                    artifact_id=artifact.id, filename=document.filename, source_profile=profile, confidence=confidence,
+                    sha256=digest, byte_size=stored_file.byte_size, mime_guess=mime_guess, file_extension=extension, warnings=[],
+                ))
+            conversation_preview = _preview_from_draft(drafts[0])
+            import_warnings = list(conversation_preview.warnings)
+            record = ImportRecord(
+                id=import_id, owner_user_id=ownership_scope.owner_user_id,
+                source_profile=_combined_source_profile([file.source_profile.value for file in preview_files]),
+                source_fingerprint=_combined_source_fingerprint(preview_files), status="previewed",
+                alignment_status=conversation_preview.alignment_status, warnings=import_warnings,
+                file_count=len(staged), total_bytes=sum(item.byte_size for item in preview_files),
+                json_filename=source_document.filename, md_filename=markdown_docs[0].filename if markdown_docs else None,
             )
-            duplicate_conversation_id = existing.conversation_id if existing else None
-            if archive_artifact is not None:
-                archive_artifact.parsed_summary = {
-                    **archive_summary,
-                    "duplicate_conversation_id": str(duplicate_conversation_id) if duplicate_conversation_id else None,
-                }
+            db.add(record)
+            attach_import_draft(record, drafts)
+            commit_attempted = True
+            db.commit()
 
-        import_record = ImportRecord(
-            id=import_id,
-            owner_user_id=ownership_scope.owner_user_id,
-            source_profile=_combined_source_profile(source_profiles),
-            source_fingerprint=source_fingerprint,
+        can_commit = conversation_preview.alignment_status not in {"conflict_detected", "failed"}
+        return ImportPreviewResponse(
+            import_id=import_id,
             status="previewed",
-            alignment_status=conversation_preview.alignment_status if conversation_preview else "not_applicable",
+            files=preview_files,
             warnings=import_warnings,
-            file_count=len(preview_files),
-            total_bytes=total_bytes,
-            json_filename=_first_filename_for_extension(preview_files, ".json")
-            or _first_filename_for_extension(preview_files, ".canonical.json")
-            or _first_filename_for_extension(preview_files, ".jsonl")
-            or _first_filename_for_extension(preview_files, ".canonical.jsonl")
-            or _first_filename_for_extension(preview_files, ".gz")
-            or _first_filename_for_extension(preview_files, ".canonical.jsonl.gz"),
-            md_filename=_first_filename_for_extension(preview_files, ".md")
-            or _first_filename_for_extension(preview_files, ".markdown"),
+            conversation_preview=conversation_preview,
+            conversation_previews=[],
+            can_commit=can_commit,
+            commit_endpoint=f"/api/imports/{import_id}/commit" if can_commit else None,
+            archive_summary=None,
+            duplicate_conversation_id=None,
+            compatibility=None,
         )
-        db.add(import_record)
-        if drafts:
-            attach_import_draft(import_record, drafts)
-        # A lost COMMIT acknowledgement is not proof of a rollback. Never
-        # revoke possibly durable source/draft bytes in request cleanup.
-        commit_attempted = True
-        db.commit()
-
     except HTTPException:
         db.rollback()
         raise
@@ -311,46 +275,231 @@ def preview_import(
             detail={"code": exc.code, "message": str(exc)},
             headers={"Retry-After": "15"} if exc.status_code == 429 else None,
         ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        if commit_attempted:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail={
+                    "code": "IMPORT_PREVIEW_UNCONFIRMED",
+                    "message": "The preview submission is not confirmed. Do not automatically upload or restore it again.",
+                },
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Import preview could not be saved.",
+        ) from exc
     except Exception as exc:
         db.rollback()
-        if not commit_attempted and not isinstance(exc, SQLAlchemyError):
+        if commit_attempted:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail={
+                    "code": "IMPORT_PREVIEW_UNCONFIRMED",
+                    "message": "The preview submission is not confirmed. Do not automatically upload or restore it again.",
+                },
+            ) from exc
+        raise
+    finally:
+        if not commit_attempted:
+            try:
+                _cleanup_import_directory(import_id)
+            except (OSError, RuntimeError, ValueError) as exc:
+                structured_event(
+                    logger,
+                    logging.WARNING,
+                    "import_preview_cleanup_failed",
+                    error_class=type(exc).__name__,
+                )
+
+
+def _preview_cr_import_stream(
+    upload: UploadFile,
+    db: Session,
+    ownership_scope: OwnershipScope,
+) -> ImportPreviewResponse:
+    """Keep the legacy .cr restore UI, but stage and inspect its ZIP on disk."""
+    if not get_feature_policy(db).allow_user_import:
+        raise HTTPException(status_code=403, detail="User import is disabled by the system administrator.")
+    settings = get_settings()
+    max_size_mb = effective_import_size_mb(db, ownership_scope.owner_user_id)
+    max_bytes = max_size_mb * 1024 * 1024 or None
+    total_limit = scoped_policy(db, ownership_scope.owner_user_id)["import_total_mb"] * 1024 * 1024
+    size = upload_size(upload)
+    if max_bytes is not None and size > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": "FILE_TOO_LARGE", "message": f"File exceeds {max_size_mb}MB limit."},
+        )
+    if total_limit and size > total_limit:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The file exceeds this deployment's import limit."},
+        )
+    upload.file.seek(0)
+    if upload.file.read(2) != b"PK":
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "unsupported_source_profile", "message": "The .cr file is not a ZIP archive."},
+        )
+    upload.file.seek(0)
+
+    import_id = uuid.uuid4()
+    commit_attempted = False
+    try:
+        with bounded_upload_staging_sync([upload]):
+            stored, digest = save_import_file_stream(
+                import_id, upload.filename or "archive.cr", upload.file,
+                max_bytes=max_bytes, chunk_size=64 * 1024, check_disk=True,
+            )
+        archive_path = Path(settings.import_storage_dir) / str(import_id) / stored.safe_filename
+        from types import SimpleNamespace
+        from app.services.adaptive_import.memory_budget import bounded_unit_admission
+        with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis"):
+            detection = detect_source_profile(upload.filename or "archive.cr", b"PK")
+            if detection.source_profile != SourceProfile.chat_reader_cr_v2:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "unsupported_source_profile",
+                        "message": detection.reason,
+                        "warnings": detection.warnings,
+                    },
+                )
+            archive_summary = inspect_cr_archive(archive_path)
+
+        detection = SourceDetectionResult(
+            source_profile=SourceProfile.chat_reader_cr_v2,
+            confidence=detection.confidence,
+            reason=detection.reason,
+            file_extension=detection.file_extension,
+            mime_guess=detection.mime_guess,
+            size_bytes=stored.byte_size,
+            sha256=digest,
+            warnings=detection.warnings,
+        )
+        artifact = SourceArtifact(
+            id=uuid.uuid4(), import_id=import_id,
+            source_type=detection.source_profile.value,
+            source_profile=detection.source_profile.value,
+            filename=upload.filename or "archive.cr",
+            safe_filename=stored.safe_filename,
+            sha256=digest,
+            byte_size=stored.byte_size,
+            mime_guess=detection.mime_guess,
+            file_extension=detection.file_extension,
+            raw_storage_uri=stored.raw_storage_uri,
+            parsed_summary=archive_summary,
+        )
+        existing = (
+            db.query(ImportRecord)
+            .filter(
+                ownership_scope.predicate(ImportRecord),
+                ImportRecord.source_fingerprint == archive_summary["archive_fingerprint"],
+                ImportRecord.status == "committed",
+                ImportRecord.conversation_id.is_not(None),
+            )
+            .order_by(ImportRecord.committed_at.desc())
+            .first()
+        )
+        duplicate_id = existing.conversation_id if existing else None
+        archive_summary = {
+            **archive_summary,
+            "duplicate_conversation_id": str(duplicate_id) if duplicate_id else None,
+        }
+        artifact.parsed_summary = archive_summary
+        preview_file = ImportPreviewFile(
+            artifact_id=artifact.id,
+            filename=artifact.filename,
+            source_profile=detection.source_profile,
+            confidence=detection.confidence,
+            sha256=detection.sha256,
+            byte_size=detection.size_bytes,
+            mime_guess=detection.mime_guess,
+            file_extension=detection.file_extension,
+            warnings=detection.warnings,
+        )
+        conversation_preview = ConversationPreview(
+            title=archive_summary["title"],
+            source_type="chat_reader_archive",
+            source_profile="chat_reader_cr_v2",
+            alignment_status="archive_ready",
+            message_count=archive_summary["message_count"],
+            prompt_count=0,
+            response_count=0,
+            empty_message_count=0,
+            cleaned_thinking_summary_count=0,
+            first_user_message=None,
+            warnings=[],
+            messages=[],
+        )
+        record = ImportRecord(
+            id=import_id,
+            owner_user_id=ownership_scope.owner_user_id,
+            source_profile="chat_reader_cr_v2",
+            source_fingerprint=archive_summary["archive_fingerprint"],
+            status="previewed",
+            alignment_status="archive_ready",
+            warnings=[],
+            file_count=1,
+            total_bytes=stored.byte_size,
+        )
+        db.add_all([artifact, record])
+        commit_attempted = True
+        db.commit()
+        return ImportPreviewResponse(
+            import_id=import_id,
+            status="previewed",
+            files=[preview_file],
+            warnings=[],
+            conversation_preview=conversation_preview,
+            conversation_previews=[],
+            can_commit=True,
+            commit_endpoint=f"/api/imports/{import_id}/commit",
+            archive_summary=archive_summary,
+            duplicate_conversation_id=duplicate_id,
+            compatibility="compatible",
+        )
+    except HTTPException:
+        db.rollback()
+        raise
+    except CrArchiveError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UploadLimitError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc)},
+            headers={"Retry-After": "15"} if exc.status_code == 429 else None,
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "IMPORT_PREVIEW_UNCONFIRMED",
+                "message": "The preview submission is not confirmed. Check Imports before uploading again.",
+            } if commit_attempted else "Import preview could not be saved.",
+        ) from exc
+    except Exception as exc:
+        db.rollback()
+        if not commit_attempted:
             raise
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
                 "code": "IMPORT_PREVIEW_UNCONFIRMED",
                 "message": "The preview submission is not confirmed. Do not automatically upload or restore it again.",
-            } if commit_attempted else "Import preview could not be saved.",
+            },
         ) from exc
     finally:
-        try:
-            if not commit_attempted:
-                try:
-                    _cleanup_import_directory(import_id)
-                except (OSError, RuntimeError, ValueError) as exc:
-                    # Preserve the original actionable rejection. Residue is
-                    # not reported as removed or silently queued for deletion.
-                    structured_event(logger, logging.WARNING, "import_preview_cleanup_failed",
-                                     error_class=type(exc).__name__)
-        finally:
-            # Release even when cleanup fails or an exception traceback lives
-            # beyond this request; GC is not an admission-lifetime mechanism.
-            analysis_guard.__exit__(None, None, None)
-
-    can_commit = conversation_preview is not None and conversation_preview.alignment_status not in {"conflict_detected", "failed"}
-    return ImportPreviewResponse(
-        import_id=import_id,
-        status="previewed",
-        files=preview_files,
-        warnings=import_warnings,
-        conversation_preview=conversation_preview,
-        conversation_previews=conversation_previews,
-        can_commit=can_commit,
-        commit_endpoint=f"/api/imports/{import_id}/commit" if can_commit else None,
-        archive_summary=archive_summary,
-        duplicate_conversation_id=duplicate_conversation_id,
-        compatibility="compatible" if archive_summary is not None else None,
-    )
+        if not commit_attempted:
+            try:
+                _cleanup_import_directory(import_id)
+            except (OSError, RuntimeError, ValueError) as exc:
+                structured_event(logger, logging.WARNING, "import_preview_cleanup_failed",
+                                 error_class=type(exc).__name__)
 
 
 @router.get("/{import_id}/source-artifacts", response_model=list[SourceArtifactRead])
@@ -591,7 +740,7 @@ def commit_import(
             "code": "IMPORT_ALREADY_PROCESSING",
             "message": str(exc),
         }) from exc
-    except CommitImportError as exc:
+    except (CommitImportError, StorageExceeded, StoragePolicyChanged) as exc:
         db.rollback()
         failure = import_failure_from_exception(exc, stage="commit")
         if failure["code"] != "TASK_FAILED":
@@ -606,6 +755,8 @@ def commit_import(
             }
             failed_record.completed_at = datetime.now(timezone.utc)
             db.commit()
+            if isinstance(exc, (StorageExceeded, StoragePolicyChanged)):
+                raise
             raise HTTPException(
                 status_code=429 if failure["retryable"] else 400,
                 detail={"code": failure["code"], "failure": failure},
@@ -703,96 +854,6 @@ def _combined_source_profile(source_profiles: list[str]) -> str:
 
 def _combined_source_fingerprint(files: list[ImportPreviewFile]) -> str:
     return ",".join(sorted(file.sha256 for file in files))
-
-
-def _first_filename_for_extension(files: list[ImportPreviewFile], extension: str) -> str | None:
-    for file in files:
-        if file.file_extension == extension:
-            return file.filename
-    return None
-
-
-def _validate_upload_set(files: list[UploadedPreviewFile]) -> None:
-    profiles = [item[2].source_profile for item in files]
-    if profiles.count(SourceProfile.chat_reader_cr_v2):
-        if len(files) != 1:
-            raise HTTPException(status_code=422, detail={"code": "invalid_import_form", "message": ".cr must be imported by itself."})
-        return
-    canjson_profiles = {SourceProfile.chat_reader_canjson_v1, SourceProfile.chat_reader_canjson_v2}
-    if any(profile in canjson_profiles for profile in profiles):
-        if len(files) != 1:
-            raise HTTPException(status_code=422, detail={"code": "invalid_import_form", "message": "CanJSON compatibility files must be imported by themselves."})
-        return
-    if SourceProfile.chatgpt_exporter_json not in profiles:
-        raise HTTPException(
-            status_code=422,
-            detail={"code": "json_required", "message": "Standardized JSON is required; Markdown is an optional validation companion."},
-        )
-    if profiles.count(SourceProfile.chatgpt_exporter_json) != 1 or profiles.count(SourceProfile.chatgpt_exporter_markdown) > 1 or len(files) > 2:
-        raise HTTPException(status_code=422, detail={"code": "invalid_import_form", "message": "Upload one JSON file and optionally one Markdown file."})
-
-
-def _build_supported_drafts(files: list[UploadedPreviewFile]) -> list[CanonicalDraftConversation]:
-    canjson = next((item for item in files if item[2].source_profile in {SourceProfile.chat_reader_canjson_v1, SourceProfile.chat_reader_canjson_v2}), None)
-    if canjson is not None:
-        try:
-            if canjson[2].source_profile == SourceProfile.chat_reader_canjson_v1:
-                return [parse_canjson_v1(canjson[1]).conversation]
-            return [parse_canjson_v2(canjson[1], compressed=canjson[0].lower().endswith(".gz")).conversation]
-        except CanJsonParseError as exc:
-            raise HTTPException(status_code=422, detail={"code": "invalid_canjson", "message": str(exc)}) from exc
-
-    exporter_json = next(
-        ((filename, content) for filename, content, detection in files if detection.source_profile == SourceProfile.chatgpt_exporter_json),
-        None,
-    )
-    exporter_markdown = next(
-        (
-            (filename, content)
-            for filename, content, detection in files
-            if detection.source_profile == SourceProfile.chatgpt_exporter_markdown
-        ),
-        None,
-    )
-
-    if exporter_json is None:
-        return []
-    markdown_result = None
-    json_started = time.perf_counter()
-    try:
-        json_result = parse_exporter_json(exporter_json[1])
-    except ExporterJsonParseError as exc:
-        raise HTTPException(status_code=422, detail={"code": "invalid_exporter_json", "message": str(exc)}) from exc
-    json_parse_ms = round((time.perf_counter() - json_started) * 1000, 2)
-
-    markdown_parse_ms = 0.0
-    if exporter_markdown is not None:
-        markdown_started = time.perf_counter()
-        try:
-            markdown_result = parse_exporter_markdown(exporter_markdown[1], json_result.messages)
-        except ExporterMarkdownPairingError as exc:
-            raise HTTPException(status_code=422, detail={"code": exc.code, "message": str(exc)}) from exc
-        finally:
-            markdown_parse_ms = round((time.perf_counter() - markdown_started) * 1000, 2)
-
-    alignment_started = time.perf_counter()
-    alignment = align_exporter_sources(json_result, markdown_result)
-    alignment_ms = round((time.perf_counter() - alignment_started) * 1000, 2)
-    logger.info(
-        "import_preview_parse_timing",
-        extra={
-            "json_parse_ms": json_parse_ms,
-            "markdown_parse_ms": markdown_parse_ms,
-            "alignment_ms": alignment_ms,
-            "json_message_count": len(json_result.messages),
-            "json_bytes": len(exporter_json[1]),
-            "markdown_bytes": len(exporter_markdown[1]) if exporter_markdown is not None else 0,
-            "alignment_status": alignment.alignment_status,
-        },
-    )
-    if alignment.conversation is None:
-        raise HTTPException(status_code=422, detail={"code": "alignment_failed", "message": "A canonical draft could not be built."})
-    return [alignment.conversation]
 
 
 def _preview_from_draft(conversation: CanonicalDraftConversation) -> ConversationPreview:

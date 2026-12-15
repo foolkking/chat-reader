@@ -12,7 +12,7 @@ from app.models.import_record import ImportRecord
 from app.services import uploads
 from app.services.import_pipeline import draft_store, draft_units
 from app.services.task_errors import import_failure_from_exception
-from test_import_message_units import MIB, constrain, database, preview, source
+from test_import_message_units import MIB, constrain, database, legacy_draft, preview, source
 import test_import_preview_api
 
 # Register the established isolated client as a fixture in this module only.
@@ -45,7 +45,9 @@ def test_spooled_source_and_live_headroom_select_an_admissible_representation(cl
     payload = source() + b" " * (256 << 10)
     previewed = client.post("/api/imports/preview", files={"files": ("padded.json", payload, "application/json")})
     assert previewed.status_code == 200
-    ident = previewed.json()["import_id"]
+    # The v1 bulk-to-indexed fallback requires an actual legacy draft. Newly
+    # reviewed v2 spools must never take the bulk lane (separate test below).
+    ident = legacy_draft(previewed.json()["import_id"])
     with database() as db:
         record = db.get(ImportRecord, uuid.UUID(ident))
         path = _disk_draft(record)
@@ -170,3 +172,18 @@ def test_outer_append_lane_keeps_its_own_memory_recheck_without_taking_another_s
                 next(draft_store.iter_import_draft(record, db=db))
             assert isinstance(error.value.__cause__, uploads.UploadLimitError)
             assert error.value.__cause__.code == "UPLOAD_MEMORY_PRESSURE"
+
+
+def test_current_exporter_spool_never_charges_entire_source_or_legacy_workspace(client, monkeypatch):
+    payload = source() + b" " * (256 << 10)
+    previewed = client.post("/api/imports/preview", files={"files": ("padded.json", payload, "application/json")})
+    assert previewed.status_code == 200
+    ident = previewed.json()["import_id"]
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(ident))
+        assert record.draft_summary["format_version"] == 2
+        assert sum(a.byte_size for a in record.artifacts) == len(payload)
+    checked = _change_headroom(monkeypatch, 160 * MIB, lambda _, available: available)
+    result = client.post(f"/api/imports/{ident}/commit")
+    assert result.status_code == 200 and result.json()["message_count"] == 2
+    assert checked and set(checked) == {128 * MIB}

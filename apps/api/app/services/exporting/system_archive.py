@@ -741,7 +741,7 @@ def _read_json(data: bytes):
 def _read_manifest(archive: zipfile.ZipFile) -> dict[str, Any]:
     try:
         with archive.open("manifest.json") as source:
-            data = source.read(get_settings().canjson_max_line_bytes + 1)
+            data = source.read(min(archive.getinfo("manifest.json").file_size, get_settings().canjson_max_line_bytes) + 1)
     except KeyError as exc:
         raise SystemArchiveError("System archive is missing its manifest.") from exc
     if len(data) > get_settings().canjson_max_line_bytes:

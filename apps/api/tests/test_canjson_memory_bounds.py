@@ -197,34 +197,37 @@ def test_background_gzip_resource_failure_preserves_sources_and_retries_same_tas
     state = client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()
     assert state["state"] == "ANALYZING" and state["can_import"] is False
     assert client.get("/api/conversations").json() == []
-    # Only exhaustion of the existing thirty-minute wait requires a manual
-    # retry. Exercise that boundary, rather than bypassing backoff or parsing
-    # compressed input without sufficient memory.
+    # Long elapsed time does not turn a valid import into a failure or require
+    # re-upload. Resource waiting stays durable and retains completed state.
     with database() as db:
         row = db.get(BackgroundJob, task_id)
         row.result = {**row.result, "resource_wait": {
             **row.result["resource_wait"],
-            "waiting_since": (datetime.now(timezone.utc) - timedelta(seconds=1801)).isoformat(),
-            "waited_seconds": 0,
+            "waiting_since": (datetime.now(timezone.utc) - timedelta(days=45)).isoformat(),
+            "waited_seconds": 45 * 24 * 60 * 60,
         }}
         finish_wait(row, "result")
         record = db.get(ImportRecord, uuid.UUID(queued["import_id"]))
         assert defer_resource(row, record, uploads._memory_pressure_error(), stage="analysis")
         db.commit()
-    failed = client.get(f"/api/tasks/{task_id}").json()
-    assert failed["status"] == "failed" and failed["phase"] == "resource_paused"
-    assert failed["error_message"] == "IMPORT_RESOURCE_WAIT_EXPIRED"
+    still_waiting = client.get(f"/api/tasks/{task_id}").json()
+    assert still_waiting["status"] == "queued" and still_waiting["phase"] == "waiting_resources"
+    assert still_waiting["error_message"] is None
+    assert still_waiting["resource_wait"]["waited_seconds"] >= 90 * 24 * 60 * 60
+    assert "remaining_seconds" not in still_waiting["resource_wait"]
     state = client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()
-    assert state["state"] == "FAILED"
+    assert state["state"] == "ANALYZING"
+    assert state["phase"] == "waiting_resources"
     root = tmp_path / "storage" / "imports" / queued["import_id"]
     sources = list(root.glob("*.gz"))
     assert len(sources) == 1 and sources[0].read_bytes() == compressed
     assert not (root / "canonical-draft.jsonl").exists()
 
     monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 16 * 1024**3)
-    retry = client.post(f"/api/tasks/{task_id}/retry")
-    assert retry.status_code == 200
-    assert retry.json()["resource_wait"] is None
+    with database() as db:
+        row = db.get(BackgroundJob, task_id)
+        row.next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
     completed = run_task()
     assert completed["job_id"] == str(task_id)
     assert completed["status"] == "committed", completed

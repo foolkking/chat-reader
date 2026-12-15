@@ -125,6 +125,7 @@ def append(db, record, target, draft, path, start, progress, verified):
         if not duplicate:
             needed.update(row["assets"])
     assets = _assets(db, record, target, draft, path, needed, verified)
+    rewrites = cp.AttachmentRewrites(assets) if assets else None
     units = Units(draft)
     active = select(Message).where(Message.conversation_id == target.id, Message.is_deleted.is_(False))
     last = db.scalar(active.order_by(Message.order_key.desc()).limit(1))
@@ -160,7 +161,8 @@ def append(db, record, target, draft, path, start, progress, verified):
             checkpoint()
         msg = replace(msg, order_key=previous, turn_index=max(turn, 0),
                       author_label=STANDALONE_ANSWER if orphan else msg.author_label)
-        msg = cp._rewrite_persistable_attachment_ids([msg], assets)[0]
+        if rewrites:
+            msg = cp._rewrite_persistable_attachment_ids([msg], rewrites)[0]
         identity = _persist_one(db, target, msg)
         unit = replace(draft, messages=[msg], stream_records=None, source_refs=refs,
                        attachments=links, annotations=[], notebooks=[])

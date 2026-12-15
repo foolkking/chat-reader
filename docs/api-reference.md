@@ -166,9 +166,10 @@ COMMIT回执丢失时保留可能已发布的文件并返回待核对结果。
 JSON/混合仍用标准内存准入。旧同步200结果保留兼容。
 
 `GET /api/tasks/{id}`的health/preview完成结果为`result.operation_result`。
-session/task增加`resource_wait: {reason,next_retry_at,remaining_seconds}`；
-等待是queued/waiting_resources，累计30分钟耗尽是failed/resource_paused，
-代码`IMPORT_RESOURCE_WAIT_EXPIRED`。显式retry复用原job ID。
+session/task增加`resource_wait: {reason,next_retry_at,waited_seconds}`；
+资源不足时任务保持queued/waiting_resources并按间隔自动重试，不因等待时长
+自动失败；源文件与已完成处理保留，用户仍可取消或在需要时继续原任务。
+旧版本已暂停的`IMPORT_RESOURCE_WAIT_EXPIRED`任务仍可显式retry并复用原job ID。
 资源等待中的canonical提交可cancel，回READY并保留草稿；分析cancel
 仍按现有整会话规则。未知POST结果先查原任务，不自动重放。
 owner、状态/版本检查和canonical commit授权不减少。已部署migration0060

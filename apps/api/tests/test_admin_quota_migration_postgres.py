@@ -30,7 +30,7 @@ def test_quota_upgrade_preserves_explicit_values_and_refuses_lossy_downgrade(iso
     with pytest.raises(AssertionError, match="Restore legacy product quotas"):
         migrate("20261130_0067", "downgrade")
     with engine.begin() as db:
-        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261208_0071"
+        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261215_0072"
         assert db.scalar(sa.text("SELECT maximum_bundle_object_mb FROM instance_feature_policies")) == 512
         db.execute(sa.text("UPDATE instance_feature_policies SET maximum_bundle_object_mb=256"))
     migrate("20261130_0067", "downgrade")
@@ -54,3 +54,65 @@ def test_upgrade_materializes_custom_parser_environment_once(isolated_schema, mo
         migrate("20261130_0067", "downgrade")
     monkeypatch.setenv("BUNDLE_MAX_OBJECT_BYTES", str(3 * 1024**2))
     migrate("20261130_0067", "downgrade")
+
+
+def test_storage_settlement_serializes_last_byte_and_releases_after_rollback(isolated_schema):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from app.models.administration import InstanceFeaturePolicy
+    from app.models.conversation import Conversation
+    from app.models.user import User
+    from app.services.account_storage import StorageExceeded, summary, watch_account
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    with Session(engine) as db:
+        user = User(normalized_email="storage-concurrent@example.test")
+        db.add(user)
+        policy = db.get(InstanceFeaturePolicy, 1) or InstanceFeaturePolicy(id=1)
+        policy.storage_quota_enabled = True
+        policy.maximum_storage_bytes = 1
+        db.add(policy)
+        db.commit()
+        owner = user.id
+
+    first, second, release = Event(), Event(), Event()
+
+    def write(hold):
+        with Session(engine) as db:
+            db.execute(sa.text("SET LOCAL lock_timeout = '10s'"))
+            watch_account(db, owner)
+            db.add(Conversation(owner_user_id=owner, title="test", display_title="test", source_type="synthetic",
+                                source_profile="synthetic", parser_version="1", description_markdown="a"))
+            if not hold:
+                second.set()
+            db.flush()
+            if hold:
+                first.set()
+                assert release.wait(10)
+            try:
+                db.commit()
+                return "ok"
+            except StorageExceeded as exc:
+                db.rollback()
+                assert exc.details["shortage_bytes"] == 1
+                return "full"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(write, True)
+        try:
+            assert first.wait(10) or one.result()
+            two = pool.submit(write, False)
+            assert second.wait(10)
+            assert not two.done()
+        finally:
+            release.set()
+        assert (one.result(), two.result()) == ("ok", "full")
+    with Session(engine) as db:
+        watch_account(db, owner)
+        assert summary(db, owner)["used_bytes"] == 1
+        db.query(Conversation).filter_by(owner_user_id=owner).one().description_markdown = ""
+        db.commit()
+        assert summary(db, owner)["used_bytes"] == 0
+    assert write(False) == "ok"

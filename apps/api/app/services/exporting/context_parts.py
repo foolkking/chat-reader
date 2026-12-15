@@ -165,7 +165,11 @@ def write_parts(manifest, members, *, maximum, directory, stem, cleanup_paths, p
                             rows[position:position + 1] = children
                             subdivided = True
                             break
-                    # No lossy fallback. Caller may explicitly exclude this asset.
+                    # The split target is a delivery preference, not an object quota.
+                    from app.services.processing_quotas import capacity_mode
+                    if capacity_mode():
+                        return None
+                    # Legacy policy: caller may explicitly exclude this asset.
                     error = ContextPackageError("CONTEXT_SPLIT_MEMBER_TOO_LARGE")
                     error.member_path = piece.path
                     raise error

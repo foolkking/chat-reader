@@ -247,24 +247,36 @@ func (e *engine) view() view {
 		v.Notes = r.Notes
 		v.Bytes = r.Bytes
 		v.Prepared = s.ready()
+		if e.configuration == nil && !qualifies(s.Current, r) {
+			v.Blocked = "program_transition_required"
+		}
 		if v.Prepared {
 			v.DownloadMS = s.Prepared.DownloadMS
 			v.ReadyMS = s.Prepared.ReadyMS
 			p := s.Prepared.Plan
-			if p.Mode == "" {
-				p = cutover{Mode: "full", Reason: "no_pair_proof"}
+			if e.configuration == nil && p.Mode != "program" {
+				// A prepared job from an older updater may have authorized the
+				// former full-maintenance path. Never present that as a web action;
+				// if the signed pair still qualifies, allow a fresh preparation.
+				v.Prepared = false
+				v.Preparation = ""
+				v.Plan = nil
+			} else {
+				if p.Mode == "" {
+					p = cutover{Mode: "full", Reason: "no_pair_proof"}
+				}
+				v.Plan = &p
+				v.Preparation = s.Prepared.JobID
 			}
-			v.Plan = &p
-			v.Preparation = s.Prepared.JobID
 		}
 		if !eligible(s.Current, r) {
 			v.Blocked = "incompatible_release"
 		}
 	}
 	if s.Previous != nil && s.ConfigPrevious != identity(*s.Previous) && reversible(s.Current, *s.Previous) {
-		v.Previous = s.Previous.Version
-		v.PreviousID = identity(*s.Previous)
 		if s.FastPrevious != nil {
+			v.Previous = s.Previous.Version
+			v.PreviousID = identity(*s.Previous)
 			v.RollbackPlan = &s.FastPrevious.Plan
 		}
 	}
@@ -346,16 +358,29 @@ func (e *engine) start(action string, i intent) error {
 			return errors.New("incompatible_release")
 		}
 		c = *s.Candidate
-		if (action == "apply") != s.ready() {
+		ready := s.ready()
+		if action == "apply" && !ready {
+			return errors.New("preparation_required_or_already_ready")
+		}
+		if action == "prepare" && ready &&
+			!(e.configuration == nil && s.Prepared.Plan.Mode != "program" && qualifies(s.Current, c.Release)) {
 			return errors.New("preparation_required_or_already_ready")
 		}
 		if action == "apply" && ((i.Preparation != "" && i.Preparation != s.Prepared.JobID) ||
-			(s.Prepared.Plan.Mode == "program" && i.Preparation != s.Prepared.JobID)) {
+			(e.configuration == nil && (s.Prepared.Plan.Mode != "program" ||
+				!qualifies(s.Current, c.Release) || i.Preparation != s.Prepared.JobID))) {
 			return errors.New("stale_preparation")
+		}
+		if e.configuration == nil && !qualifies(s.Current, c.Release) {
+			return errors.New("program_transition_required")
 		}
 	case "rollback":
 		if s.Previous == nil || s.ConfigPrevious == identity(*s.Previous) || !reversible(s.Current, *s.Previous) {
 			return errors.New("unsafe_rollback")
+		}
+		if e.configuration == nil && (s.FastPrevious == nil ||
+			s.FastPrevious.StageID == "" || s.FastPrevious.Plan.Mode != "program") {
+			return errors.New("program_rollback_unavailable")
 		}
 		c.Release = *s.Previous
 	default:
@@ -437,15 +462,13 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		} else if qualifies(old, next) {
 			reply, err := e.h.perform("classify-program", old, next, fp, dir)
 			if err != nil || strict([]byte(reply), &plan) != nil ||
-				!((plan.Mode == "full" && plan.Reason == "mutable_host") || (plan.Mode == "program" &&
-					reflect.DeepEqual(plan.Roles, next.Transition.Roles) && plan.Recovery != "")) {
+				!(plan.Mode == "program" && reflect.DeepEqual(plan.Roles, next.Transition.Roles)) {
 				e.phase("refused", "recovery_or_profile")
 				return
 			}
-		} else if next.Transition != nil {
-			plan.Reason = "different_baseline"
-		} else if next.Schema != old.Schema {
-			plan.Reason = "schema_change"
+		} else {
+			e.phase("refused", "program_transition_required")
+			return
 		}
 		if atomic(filepath.Join(dir, "plan.json"), plan, 0600) != nil {
 			e.phase("refused", "job_storage")
@@ -485,6 +508,10 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 	// actual retained image identities and current backup headroom before fencing.
 	if (action == "apply" || plan.Mode == "program") && (!idRE.MatchString(preparedID) || atomicBytes(filepath.Join(dir, "staging-job"), []byte(preparedID), 0600) != nil) {
 		e.phase("refused", "job_storage")
+		return
+	}
+	if e.configuration == nil && plan.Mode != "program" {
+		e.phase("refused", "program_transition_required")
 		return
 	}
 	if plan.Mode == "program" {

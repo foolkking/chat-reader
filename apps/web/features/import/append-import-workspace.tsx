@@ -104,7 +104,8 @@ function FileStage({target,epoch}:{target:string;epoch:number}){
       setError(unknown?tr("上传结果未确认；保留了文件，重试会先核对原请求。","Upload not confirmed. Your files are retained; retry checks the original request first."):
         e instanceof ApiRequestError&&e.status===507?tr("Reader 暂存空间不足。文件已保留，腾出空间后可重试。","Reader needs more storage. Your files are retained for retry."):
         e instanceof ApiRequestError&&e.status===429?tr("Reader 正在接收其他文件，请稍后重试。","Reader is receiving another upload. Try again shortly."):
-        e instanceof ApiRequestError&&e.status===413?tr("文件超过管理员设置的上传额度。","The file exceeds the upload allowance set by your administrator."):
+        e instanceof ApiRequestError&&e.code==="FILE_TOO_LARGE"?tr("文件超过管理员设置的追加单文件上限。","The file exceeds the per-file append limit."):
+        e instanceof ApiRequestError&&e.status===413?tr("上传请求被拒绝（HTTP 413），请管理员检查网关的请求大小限制。","Upload rejected (HTTP 413). Ask an administrator to check the gateway request size limit."):
         tr("未能受理文件。请检查导入权限和文件格式。","Files were not accepted. Check import permissions and file format."));
     }finally{if(flight.current===ctrl){flight.current=null;if(current())setSending(false);}}
   };

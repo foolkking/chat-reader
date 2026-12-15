@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload, with_loader_criteria
 from app.core.config import get_settings
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
+from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.heading import Heading
 from app.models.message import Message
@@ -415,19 +416,23 @@ def _build_offline_package(
             OfflinePackageArtifact.scope_type == scope,
             OfflinePackageArtifact.scope_id == (conversation_id or project_id),
         )
+        .with_for_update()
         .all()
     )
-    cleanup_paths: list[Path] = []
+    superseded_ids = []
     for previous in previous_artifacts:
-        previous_path = Path(previous.storage_uri).resolve()
-        if previous_path.is_relative_to(root) and previous_path.is_file():
-            cleanup_paths.append(previous_path)
-        publication_db.delete(previous)
+        previous_job = publication_db.get(BackgroundJob, previous.job_id)
+        if previous_job is None or previous_job.status != "committed" or previous_job.job_type != "offline_package":
+            continue
+        # Hide immediately at commit but keep a durable reference until unlink.
+        # This also covers a crash after publication or a still-active response.
+        previous_job.result = {**(previous_job.result or {}), "offline_superseded": True}
+        superseded_ids.append(previous.id)
     publication_db.add(artifact)
     publication_db.flush()
     # The worker owns the outer transaction. Cleanup is deliberately deferred
     # until that transaction has committed successfully.
-    setattr(artifact, "_cleanup_paths", cleanup_paths)
+    setattr(artifact, "_superseded_ids", superseded_ids)
     _report(progress_callback, "publishing", 99, total, total)
     return artifact
 

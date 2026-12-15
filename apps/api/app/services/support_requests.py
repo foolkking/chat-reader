@@ -188,7 +188,8 @@ def reply_request(db: Session, actor: User, request_id: uuid.UUID, payload: Requ
 
 def override_read(db, user_id):
     row = db.get(UserLimitOverride, user_id)
-    return {"revision": row.revision if row else 0,
+    from app.services.account_storage import summary
+    return {"storage": summary(db, user_id), "revision": row.revision if row else 0,
             "approved": {"import_size_mb": row.import_size_mb, "merge_message_count": row.merge_message_count} if row else {},
             "effective": effective_limits(db, user_id), "hard_bounds": limit_bounds(),
             "extra_approved": {name: getattr(row, name, None) for name in EXTRA},
@@ -198,7 +199,7 @@ def override_read(db, user_id):
 def _apply_limits(db, actor, owner, limits, *, replace=False):
     bounds = limit_bounds()
     if replace:
-        bounds = {**bounds, "merge_message_count": 2147483647, **{k: spec[2] for k,spec in EXTRA.items()}}
+        bounds = {**bounds, "storage_bytes": 2**53 - 1, "merge_message_count": 2147483647, **{k: spec[2] for k,spec in EXTRA.items()}}
     if any(value is not None and value > bounds[name] for name, value in limits.items()):
         raise SupportError("LIMIT_EXCEEDS_DEPLOYMENT")
     row = db.get(UserLimitOverride, owner, populate_existing=True)
@@ -255,6 +256,9 @@ def update_override(db, actor, user_id, payload: LimitOverrideUpdate, key: str):
     user = db.get(User, user_id, populate_existing=True)
     if user is None or (user.role != "USER" and user.id != actor.id):
         raise SupportError("USER_NOT_FOUND", 404)
+    if "storage_bytes" in payload.limits.model_fields_set:
+        from app.services.account_storage import lock_account_storage
+        lock_account_storage(db, user_id)
     current = override_read(db, user_id)
     digest = _digest({"actor": str(actor.id), "payload": {**payload.model_dump(), "limits": payload.limits.model_dump(exclude_unset=True)}})
     existing = db.get(UserLimitOverride, user_id)
@@ -267,7 +271,7 @@ def update_override(db, actor, user_id, payload: LimitOverrideUpdate, key: str):
     # The original two-key PUT replaces both values, including an empty-object reset.
     # Versioned supplemental keys not sent by an older UI are left untouched.
     values = payload.limits.model_dump(exclude_unset=True)
-    if not (set(values) & EXTRA.keys()):
+    if "storage_bytes" not in values and not (set(values) & EXTRA.keys()):
         values = {"import_size_mb": None, "merge_message_count": None, **values}
     changed = _apply_limits(db, actor, user_id, values, replace=True)
     changed.last_operation_key, changed.last_operation_digest = key, digest

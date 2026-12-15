@@ -16,7 +16,7 @@ function fixture({ status = 200, hungHeaders = false } = {}) {
   const dependencies = {
     "./offline-access": { authenticationGeneration: () => generation, notifyAuthenticationFailure: g => failures.push(g) },
     "./server-session": { serverSession: () => ({ status: "ready", userId: "synthetic-owner" }), observeSessionResponse() {} },
-    "./archive-task-state": {}, "./request-deadline": deadline, "./upload-transport": {},
+    "./archive-task-state": {}, "./request-deadline": deadline, "./upload-transport": {}, "./import-parts": {},
   };
   new Function("exports", "require", "fetch", "window", compiledApi)(api,
     name => { assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; },
