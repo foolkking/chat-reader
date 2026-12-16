@@ -76,8 +76,9 @@ test("PostgreSQL fallback keeps the previously verified digest, health probe and
 test("release rehearsal PostgreSQL pulls are digest-pinned and mirror-failover only", () => {
   const digest = sources.postgres.split("@")[1];
   assert.ok(rehearsalPostgres.includes(`digest='${digest}'`));
-  assert.ok(rehearsalPostgres.includes('"public.ecr.aws/docker/library/postgres:16-alpine@$digest"'));
-  assert.ok(rehearsalPostgres.includes('"docker.io/library/postgres:16-alpine@$digest"'));
+  assert.match(rehearsalPostgres, /for registry in public\.ecr\.aws\/docker\/library docker\.io\/library; do/);
+  assert.match(rehearsalPostgres, /source="\$registry\/postgres:16-alpine@\$digest"/);
+  assert.match(rehearsalPostgres, /if \[ "\$platform" != linux\/amd64 \]; then/);
   assert.match(rehearsalPostgres, /docker pull --platform linux\/amd64 "\$source"/);
   assert.match(rehearsalPostgres, /docker tag "\$source" postgres:16-alpine/);
   assert.doesNotMatch(rehearsalPostgres, /docker pull postgres:16-alpine(?:\s|$)/);
