@@ -599,7 +599,7 @@ def checkpoint():
     )
 
 
-def verify(expected_pairs=1):
+def verify():
     s = json.loads((ROOT / "state.json").read_text())
     assert (
         s["Current"]["version"] == "v1.0.0"
@@ -611,8 +611,7 @@ def verify(expected_pairs=1):
     now = {p.parent.parent.name for p in (LAB / "backups").glob("update-*/chat-reader-*/SHA256SUMS")}
     assert (
         not (PUBLIC / "maintenance").exists()
-        and existing <= now
-        and len(now - existing) == 2 * expected_pairs
+        and now == existing
     )
     assert snapshot() == initial["runtime"]
 
@@ -651,7 +650,8 @@ def verify(expected_pairs=1):
         == b"7129"
     )
     print(
-        f"Verified {expected_pairs} upgrade/rollback pair(s), {2 * expected_pairs} five-component backups, four file sentinels, PostgreSQL sentinel/identity and six configuration hashes."
+        "Verified application-only upgrade/rollback, no data backup or maintenance, "
+        "four file sentinels, PostgreSQL sentinel/identity and six configuration hashes."
     )
 
 

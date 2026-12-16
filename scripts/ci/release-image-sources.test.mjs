@@ -10,6 +10,7 @@ const webDockerfile = read("apps/web/Dockerfile");
 const postgresService = read("scripts/ci/postgres-service.sh");
 const rehearsalPostgres = read("scripts/ci/pull-rehearsal-postgres.sh");
 const rehearsalScript = read("scripts/ci/update-rehearsal.sh");
+const updateLab = read("scripts/ci/update-lab.py");
 
 // These immutable indexes were compared with Docker Hub and their amd64 configs.
 // Update pins only with new same-source evidence; see CI_REGISTRY_SOURCE_2026-10-10.md.
@@ -85,6 +86,18 @@ test("release rehearsal PostgreSQL pulls are digest-pinned and mirror-failover o
   assert.match(publishUpdate, /bash scripts\/ci\/pull-rehearsal-postgres\.sh\n\s+python3 scripts\/ci\/publish_update\.py program-proof/);
   assert.match(rehearsalScript, /update-lab\.py update-configuration-lab\.py rehearsal_process\.py update-lab-negative\.py update-program-lab\.py update-program-negative\.py pull-rehearsal-postgres\.sh/);
   assert.match(rehearsalScript, /docker exec "\$lab" sh \/lab\/source\/scripts\/ci\/pull-rehearsal-postgres\.sh/);
+});
+
+test("release browser rehearsals pin the apt-backed Playwright environment and qualify app-only updates", () => {
+  assert.match(jobFrom(publishUpdate, "rehearse"), /runs-on: ubuntu-24\.04/);
+  assert.match(jobFrom(publishUpdate, "program-acceptance"), /runs-on: ubuntu-24\.04/);
+  assert.match(rehearsalScript, /playwright install --with-deps chromium/);
+  assert.match(rehearsalScript, /UPDATE_LAB_PROGRAM=api\+web UPDATE_LAB_CACHE=cold/);
+  assert.match(rehearsalScript, /node scripts\/ci\/update-lab-browser\.cjs/);
+  assert.match(updateLab, /and now == existing/);
+  assert.match(updateLab, /not \(PUBLIC \/ "maintenance"\)\.exists\(\)/);
+  assert.match(updateLab, /snapshot\(\) == initial\["runtime"\]/);
+  assert.doesNotMatch(updateLab, /len\(now - existing\) == 2 \* expected_pairs/);
 });
 
 test("API base argument preserves the existing Python default", () => {
