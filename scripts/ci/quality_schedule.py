@@ -155,7 +155,19 @@ def validate_api_collection(api, collection):
     """Bind current module inventories and prove old node IDs remain present."""
     for file, revision in api.get("collection_revisions", {}).items():
         actual = [node for node in collection if node.split("::")[0] == file]
-        assert actual == revision["nodeids"], "Revised API collection changed: " + file
+        expected = revision["nodeids"]
+        if actual != expected:
+            mismatch = next(
+                (index for index, (found, planned) in enumerate(zip(actual, expected)) if found != planned),
+                min(len(actual), len(expected)),
+            )
+            found = actual[mismatch] if mismatch < len(actual) else "<missing>"
+            planned = expected[mismatch] if mismatch < len(expected) else "<missing>"
+            raise AssertionError(
+                f"Revised API collection changed: {file} "
+                f"(expected {len(expected)} nodes, collected {len(actual)}; "
+                f"first difference at {mismatch}: expected {planned!r}, collected {found!r})"
+            )
         previous = revision["previous_nodeids"]
         previous_set = set(previous)
         assert [node for node in actual if node in previous_set] == previous, "Original API node IDs or order changed: " + file

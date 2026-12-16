@@ -109,6 +109,7 @@ function fixture({ selected, locale = "en-US", caps = true } = {}) {
     "../lib/api": api,
     "../lib/offline-access": { authenticationGeneration: () => generation },
     "../lib/archive-task-state": archiveState, "../lib/archive-recovery": archiveRecovery,
+    "./account-storage": { AccountStorage: "AccountStorage" },
     "./archive-ui": archiveUi,
     "./preferences-provider": { usePreferences: () => ({ resolvedLocale: locale, retryPreferenceSync: noop }) },
     "./interaction-dialog-provider": { useInteractionDialog: () => ({ confirm: options => {

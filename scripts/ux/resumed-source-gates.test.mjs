@@ -138,9 +138,18 @@ test("drag notices retain a single cancellable numeric browser timer", () => {
 test("translation dictionaries contain unique keys while preserving the 500-file guidance", () => {
   const source = read("features/import/import-workspace-copy.ts");
   const ast = ts.createSourceFile("copy.ts", source, ts.ScriptTarget.Latest, true);
-  const declaration = ast.statements.find(node => ts.isVariableStatement(node)
-    && node.declarationList.declarations.some(item => item.name.getText(ast) === "english")).declarationList.declarations[0];
-  const names = declaration.initializer.properties.map(item => item.name.text);
+  const declaration = name => ast.statements.find(node => ts.isVariableStatement(node)
+    && node.declarationList.declarations.some(item => item.name.getText(ast) === name))
+    .declarationList.declarations[0].initializer;
+  const dictionaryKeys = object => object.properties.filter(ts.isPropertyAssignment).map(property => {
+    if (ts.isStringLiteralLike(property.name) || ts.isIdentifier(property.name)) return property.name.text;
+    return null;
+  });
+  const english = declaration("english"), quotaReasons = declaration("quotaReasons");
+  const generatedQuotaCopy = english.properties.find(ts.isSpreadAssignment);
+  assert.match(generatedQuotaCopy?.expression.getText(ast) ?? "", /^Object\.fromEntries\(Object\.values\(quotaReasons\)\.map/);
+  const names = [...dictionaryKeys(quotaReasons), ...dictionaryKeys(english)];
+  assert.ok(names.every(name => name !== null), "Read literal dictionary keys");
   assert.equal(new Set(names).size, names.length);
   assert.match(source, /"一次最多分析 500 个文件。": "Analyze up to 500 files at a time\."/);
 });

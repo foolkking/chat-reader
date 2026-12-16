@@ -75,6 +75,7 @@ const english: Record<string, string> = {
   "缺少 {0} 个附件；正文和缺失引用已保留。": "{0} attachments are missing; text and missing references were retained.",
   "操作结果尚未确认。请在任务中心查看原任务，不要重复提交或重新上传。": "The operation result is unconfirmed. Check the original task in Tasks; do not submit or upload it again.",
   "累计等待资源已达 30 分钟，任务已暂停。请在任务中心继续原任务，无需重新上传。": "Resource waiting reached 30 minutes. Continue the paused original task in Tasks without uploading again.",
+  "此任务由旧版在资源等待后暂停。请在任务中心继续原任务，无需重新上传。": "This task was paused by an older version while waiting for resources. Continue the original task in Tasks without uploading again.",
   "单条消息超过当前处理上限，未拆分或截断；请检查来源。": "One message exceeds the configured processing limit. It was not split or truncated; review the source.",
   "服务器存储空间不足，源文件仍保留。处理已停止，请释放空间后在任务中心继续。": "Server storage is full and sources are retained. Processing stopped; free space, then continue in Tasks.",
   "处理单元超过内存工作区上限，已停止自动重试；源文件仍保留，请检查处理链路。": "A processing unit exceeded the workspace limit. Automatic retries stopped and sources are retained; review the processing path.",

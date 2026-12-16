@@ -118,6 +118,7 @@ function fixture({ resumeImportId, storedId, locale = "en-US", initialRead, lane
     "../../lib/auth-client": { readAccountCapabilities: noop },
     "../../lib/offline-db": { getActiveOfflineStorageContext: () => ({ userId: null }) },
     "../../components/support-limit-action": { SupportLimitAction: "SupportLimitAction" },
+    "../../components/account-storage": { AccountStorage: "AccountStorage" },
     "./import-preview-card": { ImportPreviewCard: "ImportPreviewCard" },
     "./adaptive-import-workspace": { AdaptiveImportWorkspace: "AdaptiveImportWorkspace" },
     // Batch disposition owns its separate operation/receipt tests; this fixture
@@ -1311,13 +1312,13 @@ for (const locale of ["zh-CN", "en-US"]) test(`${locale}: durable resource waiti
   } finally { f.dispose(); }
 });
 
-for (const locale of ["zh-CN", "en-US"]) test(`${locale}: exhausted resource wait requires explicit original-job continuation`, async () => {
+for (const locale of ["zh-CN", "en-US"]) test(`${locale}: legacy resource-wait failure offers explicit original-job continuation`, async () => {
   const paused = { ...session("FAILED", "analysis_failed"), error_message: "IMPORT_RESOURCE_WAIT_EXPIRED",
     failure: { code: "IMPORT_RESOURCE_WAIT_EXPIRED", stage: "analysis", retryable: true } };
   const f = fixture({ locale, resumeImportId: "synthetic-import", initialRead: async () => paused });
   try {
     await f.settle();
-    assert.match(text(f.tree()), /30/);
+    assert.match(text(f.tree()), locale === "zh-CN" ? /旧版.*资源等待/ : /older version.*waiting for resources/i);
     assert.match(text(f.tree()), locale === "zh-CN" ? /暂停/ : /paused/);
     assert.equal(f.calls.filter(row => row[0] === "retry").length, 0);
     await f.mutations[3].run("synthetic-analysis"); await f.settle();
