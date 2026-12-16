@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import program_proof as proof
+import program_fixture_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,6 +28,29 @@ def load(name, rel):
 stream = load("stream", "deploy/backup_stream.py")
 host = load("adapter", "deploy/updater/host.py")
 restore = load("isolated_restore", "deploy/updater/prove_recovery.py")
+
+
+class ProgramScratch(unittest.TestCase):
+    def test_scratch_exists_before_certificate_and_is_reused_by_enrollment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scratch = program_fixture_paths.ensure_program_scratch(root)
+            self.assertEqual(scratch, root / "program-scratch")
+            self.assertTrue(scratch.is_dir())
+            if os.name == "posix":
+                self.assertEqual(scratch.stat().st_mode & 0o777, 0o700)
+
+            round_file = scratch / "round.json"
+            round_file.write_text('{"synthetic":true}', encoding="utf8")
+            self.assertEqual(program_fixture_paths.ensure_program_scratch(root), scratch)
+            self.assertEqual(round_file.read_text(encoding="utf8"), '{"synthetic":true}')
+
+    def test_scratch_refuses_a_non_directory_collision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "program-scratch").write_text("not a directory", encoding="utf8")
+            with self.assertRaises(ValueError):
+                program_fixture_paths.ensure_program_scratch(root)
 
 
 class Bundle(unittest.TestCase):

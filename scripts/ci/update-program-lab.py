@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import time
 
+from program_fixture_paths import ensure_program_scratch
+
 
 def module(name, file):
     spec = importlib.util.spec_from_file_location(name, file)
@@ -82,8 +84,8 @@ def control():
 
 def enroll(mib):
     assert state()["Current"]["version"] == "v1.0.0" and len(backups()) == 2
-    scratch = lab.LAB / "program-scratch"
-    scratch.mkdir(mode=0o700)
+    scratch = ensure_program_scratch(lab.LAB)
+    assert (scratch / "round.json").is_file() and not (scratch / "round.json").is_symlink()
     img = lab.run("docker", "inspect", "-f", "{{.Image}}", "updatefixture-postgres-1").decode().strip()
     rec = lab.ETC / "program-recovery.json"
     lab.run(
@@ -187,6 +189,7 @@ def cert(scope):
         "api",
         "api+web",
     )
+    scratch = ensure_program_scratch(lab.LAB)
     old = json.loads((lab.LAB / "initial/update-v1.json").read_bytes())
     target = lab.LAB / "feed" / "update-v1.json"
     proof = {
@@ -217,7 +220,7 @@ def cert(scope):
             )
         )
     )
-    lab.dump(lab.LAB / "program-scratch/round.json", ids())
+    lab.dump(scratch / "round.json", ids())
     return {"old": old["revision"], "next": json.loads(target.read_bytes())["revision"]}
 
 
