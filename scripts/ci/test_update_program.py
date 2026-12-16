@@ -45,6 +45,34 @@ class ProgramScratch(unittest.TestCase):
             self.assertEqual(program_fixture_paths.ensure_program_scratch(root), scratch)
             self.assertEqual(round_file.read_text(encoding="utf8"), '{"synthetic":true}')
 
+    def test_enrollment_round_is_created_once_from_current_container_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            identities = {"api": "container-a", "web": "container-b"}
+            round_file = program_fixture_paths.ensure_program_round(root, identities)
+            self.assertEqual(round_file, root / "program-scratch" / "round.json")
+            self.assertEqual(json.loads(round_file.read_bytes()), identities)
+            if os.name == "posix":
+                self.assertEqual(round_file.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(program_fixture_paths.ensure_program_round(root, identities), round_file)
+
+    def test_enrollment_round_refuses_stale_identity_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            identities = {"api": "container-a", "web": "container-b"}
+            round_file = program_fixture_paths.ensure_program_round(root, identities)
+            with self.assertRaises(ValueError):
+                program_fixture_paths.ensure_program_round(root, {"api": "container-x", "web": "container-b"})
+            self.assertEqual(json.loads(round_file.read_bytes()), identities)
+
+    def test_enrollment_round_refuses_a_directory_collision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scratch = program_fixture_paths.ensure_program_scratch(root)
+            (scratch / "round.json").mkdir()
+            with self.assertRaises(ValueError):
+                program_fixture_paths.ensure_program_round(root, {"api": "container-a"})
+
     def test_scratch_refuses_a_non_directory_collision(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

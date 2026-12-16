@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 
-from program_fixture_paths import ensure_program_scratch
+from program_fixture_paths import ensure_program_round, ensure_program_scratch
 
 
 def module(name, file):
@@ -85,7 +85,8 @@ def control():
 def enroll(mib):
     assert state()["Current"]["version"] == "v1.0.0" and len(backups()) == 1
     scratch = ensure_program_scratch(lab.LAB)
-    assert (scratch / "round.json").is_file() and not (scratch / "round.json").is_symlink()
+    round_file = ensure_program_round(lab.LAB, ids())
+    assert round_file == scratch / "round.json" and round_file.is_file() and not round_file.is_symlink()
     img = lab.run("docker", "inspect", "-f", "{{.Image}}", "updatefixture-postgres-1").decode().strip()
     rec = lab.ETC / "program-recovery.json"
     lab.run(

@@ -109,6 +109,7 @@ test("release browser rehearsals pin the apt-backed Playwright environment and q
   const benchmark = rehearsalScript.indexOf("scripts/ci/program-benchmark.py");
   assert.ok(setup >= 0 && enrolled > setup && browser > enrolled && verified > browser);
   assert.ok(stressEnrolled > setup && benchmark > stressEnrolled);
+  assert.match(programLab, /ensure_program_round\(lab\.LAB,\s*ids\(\)\)/);
   assert.match(rehearsalScript, /UPDATE_LAB_PROGRAM=api\+web UPDATE_LAB_CACHE=cold/);
   assert.match(programBenchmark, /UPDATE_LAB_PROGRAM=scope/);
   assert.match(rehearsalScript, /UPDATE_LAB_CONTAINER="\$lab" UPDATE_LAB_LOGIN=/);
