@@ -26,12 +26,13 @@ _UNSELECTED = (
 
 def _real_zip_fresh(tmp_path, body, *arguments):
     # The original passive-import guard forbids every on-disk database. Real
-    # canonical commits need owned heading-count scratch and, on Linux, the
-    # cold libmagic loader's read-only cache query. Scope both to the actual
-    # commit; keep passive imports, other processes and network IO forbidden.
+    # analysis/commit work needs owned archive-index and heading-count scratch,
+    # plus libmagic's read-only cache query on Linux. Keep unrelated databases,
+    # other processes and network IO forbidden.
     scratch_guard = """
         import re
         _owned_heading_scratch = None
+        _owned_catalog_scratch = None
         def _is_owned_heading_scratch(value):
             if _owned_heading_scratch is None or not isinstance(value, (str, Path)):
                 return False
@@ -41,6 +42,30 @@ def _real_zip_fresh(tmp_path, body, *arguments):
                 root.is_relative_to(Path(sys.argv[2]).resolve())
                 and path.parent == root
                 and re.fullmatch(r"\\.heading-counts-[a-f0-9]{32}\\.sqlite", path.name) is not None
+            )
+        def _is_owned_catalog_index(value):
+            if _owned_catalog_scratch is None or not isinstance(value, (str, Path)):
+                return False
+            raw = str(value)
+            if raw.startswith("file:"):
+                from urllib.parse import unquote, urlsplit
+                uri = urlsplit(raw)
+                if uri.query != "mode=ro&immutable=1":
+                    return False
+                path_value = unquote(uri.path)
+                if sys.platform == "win32" and re.match(r"^/[A-Za-z]:/", path_value):
+                    path_value = path_value[1:]
+                path = Path(path_value).resolve()
+            else:
+                path = Path(value).resolve()
+            root = _owned_catalog_scratch.resolve()
+            return (
+                root.is_relative_to(Path(sys.argv[2]).resolve())
+                and path.parent == root
+                and re.fullmatch(
+                    r"\\.?archive-[0-9a-f-]{36}-[a-f0-9]{32}\\.json(?:\\.[a-f0-9]{32}\\.tmp)?",
+                    path.name,
+                ) is not None
             )
         def _is_readonly_libmagic_discovery(args):
             if sys.platform != "linux" or not isinstance(_owned_heading_scratch, Path):
@@ -61,7 +86,7 @@ def _real_zip_fresh(tmp_path, body, *arguments):
     assert _GUARDED_HEADER.count(process_clause) == 1
     header = _GUARDED_HEADER.replace(
         clause,
-        'if event == "sqlite3.connect" and args[0] != ":memory:" and not _is_owned_heading_scratch(args[0]):',
+        'if event == "sqlite3.connect" and args[0] != ":memory:" and not _is_owned_heading_scratch(args[0]) and not _is_owned_catalog_index(args[0]):',
     ).replace(
         process_clause,
         'if event == "socket.connect" or (event == "subprocess.Popen" and not _is_readonly_libmagic_discovery(args)):',
@@ -285,6 +310,7 @@ def test_real_dedicated_zip_analysis_and_commit_keep_selected_formats_and_source
             job = service.queue_session_analysis(db, record)
             record_id, job_id = record.id, job.id
             db.commit()
+        _owned_catalog_scratch = Path(settings.import_storage_dir) / str(record_id)
         with factory() as db:
             kind, claimed, token = claim(db)
             assert kind == "job" and claimed == job_id

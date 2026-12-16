@@ -142,6 +142,7 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
 
     if document.path is None:
         raise AdaptiveImportError("JSON_INVALID", "The JSON source is unavailable.", layer="file")
+    official_graph = False
     try:
         if _canjson_v2_manifest_path(document):
             signature = {"version": ANALYZER_VERSION, "mode": "JSON", "builtin": "canjson-v2"}
@@ -153,7 +154,19 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
         with JsonDiskIndex(document.path) as index:
             root = index.root_id
             if root is None or index.node_kind(root) != "object":
+                official_graph = _is_official_graph_index(index)
+                if official_graph:
+                    raise AdaptiveImportError(
+                        "NO_MESSAGE_STRUCTURE",
+                        "OpenAI official conversation graph input is no longer supported.",
+                        layer="analysis",
+                        action="inspect_source",
+                        details={
+                            "warnings": ["OpenAI official conversation graph input is no longer supported."]
+                        },
+                    )
                 return index.analyze()
+            official_graph = _is_official_graph_index(index)
             format_node = index.child(root, "format")
             version_node = index.child(root, "version")
             messages_node = index.child(root, "messages")
@@ -187,6 +200,21 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
                         exporter = False
                         break
                 if exporter:
+                    # Retain the indexed structure in the family signature.
+                    # Otherwise one-message shape drift (such as newly added
+                    # fields) is silently collapsed into the same family.
+                    if index.array_size(messages_node):
+                        analyzed = index.analyze()
+                        signature = {**analyzed.signature, "builtin": "chatgpt-exporter-json"}
+                        return AnalysisResult(
+                            mode=analyzed.mode,
+                            signature=signature,
+                            signature_digest=signature_digest(signature),
+                            mapping_candidates=analyzed.mapping_candidates,
+                            diagnostics=analyzed.diagnostics,
+                            semantic=analyzed.semantic,
+                            handling_class="SUPPORTED",
+                        )
                     signature = {
                         "version": ANALYZER_VERSION,
                         "mode": "JSON",
@@ -207,11 +235,34 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
             "No array of message-like objects was found in this JSON file.",
             layer="analysis",
             action="inspect_source",
+            details={
+                "warnings": ["OpenAI official conversation graph input is no longer supported."]
+            } if official_graph else None,
         ) from exc
     except JsonIndexError as exc:
         raise AdaptiveImportError("JSON_INVALID", "The JSON file is not valid UTF-8 JSON.", layer="file") from exc
     except RecursionError as exc:
         raise AdaptiveImportError("JSON_INVALID", "The JSON structure is too deeply nested to inspect safely.", layer="file") from exc
+
+
+def _is_official_graph_index(index) -> bool:
+    """Identify retired official exports from indexed keys without reading bodies."""
+    root = index.root_id
+    if root is None:
+        return False
+    candidates = [root]
+    if index.node_kind(root) == "array":
+        first = next(index.iter_children(root), None)
+        candidates = [first] if first is not None else []
+    for candidate in candidates:
+        if index.node_kind(candidate) != "object":
+            continue
+        if all(
+            index.child(candidate, key) is not None
+            for key in ("mapping", "current_node", "title")
+        ):
+            return True
+    return False
 
 
 def _canjson_v2_manifest_path(document: SourceDocument) -> bool:

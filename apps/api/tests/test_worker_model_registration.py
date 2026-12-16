@@ -105,7 +105,7 @@ def test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables
         assert models.ImportRecord is original
         print(json.dumps({"maintenance": maintenance_count, **facts()}))
     """)
-    assert result["maintenance"] == 55
+    assert result["maintenance"] == 56
     assert result["tables"] == _declared_tables()
     assert result["mappers"] == 96
 

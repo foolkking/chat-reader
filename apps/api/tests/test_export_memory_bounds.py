@@ -214,6 +214,10 @@ def test_cr_readers_never_request_an_unbounded_json_record(monkeypatch, entry, r
         def open(self, *_):
             return Source(b'{"body":"' + b"x" * 256 + b'"}\n')
 
+        def getinfo(self, _):
+            from types import SimpleNamespace
+            return SimpleNamespace(file_size=265)
+
     try:
         with pytest.raises(cr_archive.CrArchiveError, match="size limit|oversized"):
             reader(Package(), entry)

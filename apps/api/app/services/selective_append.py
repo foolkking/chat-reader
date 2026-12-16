@@ -688,9 +688,9 @@ def _persist(db, record, progress):
                     AppendItem.source_key == source["source"], AppendItem.message_id == last_question)):
             here[key] = last_question
         if source["chat"]:
-            for native in db.scalars(select(SourceMessageRef.source_message_id).where(SourceMessageRef.message_id == last_question,
+            for source_message_id in db.scalars(select(SourceMessageRef.source_message_id).where(SourceMessageRef.message_id == last_question,
                     SourceMessageRef.source_profile == PROFILE, SourceMessageRef.source_conversation_id == source["chat"])):
-                here[choices.digest(["id", native])] = last_question
+                here[choices.digest(["id", source_message_id])] = last_question
     if info["add"] and native:
         _, turns = _persist_native_selected(
             db,

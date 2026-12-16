@@ -157,9 +157,13 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
             except AdaptiveImportError as exc:
                 status_code = 507 if exc.code == "IMPORT_STORAGE_FULL" else 422
                 code = exc.code if status_code == 507 else "unsupported_source_profile"
+                detail = {"code": code, "message": str(exc)}
+                warnings = (exc.details or {}).get("warnings")
+                if isinstance(warnings, list):
+                    detail["warnings"] = [str(item) for item in warnings if isinstance(item, str)]
                 raise HTTPException(
                     status_code=status_code,
-                    detail={"code": code, "message": str(exc)},
+                    detail=detail,
                 ) from exc
             builtin = match_builtin(analysis, [source_document])
             if builtin is None or builtin.key not in {

@@ -80,9 +80,10 @@ def test_cancellation_during_analysis_rolls_back_before_removing_sources(
     def analyze(*args, **kwargs):
         from app.services.adaptive_import.memory_budget import current_budget
         budget = current_budget()
-        assert (budget is not None) == bounded_zip
-        if budget is not None:
-            assert budget.streaming == streaming
+        # All supported source imports now use the disk-indexed message-wise
+        # processing lane; ZIP v1 remains budgeted but not streaming.
+        assert budget is not None
+        assert budget.streaming == (streaming if bounded_zip else True)
         if pause_at == "before_parse":
             pause()
         return original_analyze(*args, **kwargs)
