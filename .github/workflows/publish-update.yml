@@ -50,7 +50,7 @@ jobs:
           RELEASE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
         run: |
           corepack pnpm install --frozen-lockfile --ignore-scripts
-          docker pull postgres:16-alpine >/dev/null
+          bash scripts/ci/pull-rehearsal-postgres.sh
           python3 scripts/ci/publish_update.py program-proof
       - name: Isolated host updater acceptance (ephemeral runner)
         run: bash scripts/ci/update-rehearsal.sh "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" "$GITHUB_SHA"

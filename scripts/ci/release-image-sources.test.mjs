@@ -4,9 +4,12 @@ import { test } from "node:test";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const workflow = read(".github/workflows/build-release-images.yml");
+const publishUpdate = read(".github/workflows/publish-update.yml");
 const apiDockerfile = read("apps/api/Dockerfile");
 const webDockerfile = read("apps/web/Dockerfile");
 const postgresService = read("scripts/ci/postgres-service.sh");
+const rehearsalPostgres = read("scripts/ci/pull-rehearsal-postgres.sh");
+const rehearsalScript = read("scripts/ci/update-rehearsal.sh");
 
 // These immutable indexes were compared with Docker Hub and their amd64 configs.
 // Update pins only with new same-source evidence; see CI_REGISTRY_SOURCE_2026-10-10.md.
@@ -68,6 +71,19 @@ test("PostgreSQL fallback keeps the previously verified digest, health probe and
       `${name} must connect to the same owned fixture port`);
   }
   assert.doesNotMatch(postgresService, /docker (?:system|volume|network) prune|compose down/);
+});
+
+test("release rehearsal PostgreSQL pulls are digest-pinned and mirror-failover only", () => {
+  const digest = sources.postgres.split("@")[1];
+  assert.ok(rehearsalPostgres.includes(`digest='${digest}'`));
+  assert.ok(rehearsalPostgres.includes('"public.ecr.aws/docker/library/postgres:16-alpine@$digest"'));
+  assert.ok(rehearsalPostgres.includes('"docker.io/library/postgres:16-alpine@$digest"'));
+  assert.match(rehearsalPostgres, /docker pull --platform linux\/amd64 "\$source"/);
+  assert.match(rehearsalPostgres, /docker tag "\$source" postgres:16-alpine/);
+  assert.doesNotMatch(rehearsalPostgres, /docker pull postgres:16-alpine(?:\s|$)/);
+  assert.match(publishUpdate, /bash scripts\/ci\/pull-rehearsal-postgres\.sh\n\s+python3 scripts\/ci\/publish_update\.py program-proof/);
+  assert.match(rehearsalScript, /update-lab\.py update-configuration-lab\.py rehearsal_process\.py update-lab-negative\.py update-program-lab\.py update-program-negative\.py pull-rehearsal-postgres\.sh/);
+  assert.match(rehearsalScript, /docker exec "\$lab" sh \/lab\/source\/scripts\/ci\/pull-rehearsal-postgres\.sh/);
 });
 
 test("API base argument preserves the existing Python default", () => {
