@@ -96,6 +96,7 @@ test("release browser rehearsals pin the apt-backed Playwright environment and q
   assert.match(jobFrom(publishUpdate, "program-acceptance"), /runs-on: ubuntu-24\.04/);
   assert.match(rehearsalScript, /playwright install --with-deps chromium/);
   assert.match(updateLab, /def seed_recovery_backup\(base\):/);
+  assert.match(updateLab, /backup_root = LAB \/ "backups" \/ \("update-" \+ revision\[:32\]\)/);
   assert.match(updateLab, /BACKUP_DEDUPLICATE="0"/);
   assert.match(updateLab, /UPDATER_BATCH_READER="1"/);
   assert.match(updateLab, /verify_backup\.sh/);

@@ -262,7 +262,7 @@ def fixture_version(base, rev, tag, folder, *, failure_schema=None, failed_start
 def seed_recovery_backup(base):
     """Create and independently verify the full data recovery point used by the program fixture."""
     revision = hashlib.sha1(("synthetic-" + base + "a").encode()).hexdigest()
-    backup_root = LAB / "backups" / ("update-recovery-seed-" + revision[:12])
+    backup_root = LAB / "backups" / ("update-" + revision[:32])
     backup_root.mkdir(mode=0o700)
     env = dict(
         os.environ,
