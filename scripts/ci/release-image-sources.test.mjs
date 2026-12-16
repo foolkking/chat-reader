@@ -93,6 +93,7 @@ test("release browser rehearsals pin the apt-backed Playwright environment and q
   assert.match(jobFrom(publishUpdate, "program-acceptance"), /runs-on: ubuntu-24\.04/);
   assert.match(rehearsalScript, /playwright install --with-deps chromium/);
   assert.match(rehearsalScript, /UPDATE_LAB_PROGRAM=api\+web UPDATE_LAB_CACHE=cold/);
+  assert.match(rehearsalScript, /UPDATE_LAB_CONTAINER="\$lab" UPDATE_LAB_LOGIN=/);
   assert.match(rehearsalScript, /node scripts\/ci\/update-lab-browser\.cjs/);
   assert.match(updateLab, /and now == existing/);
   assert.match(updateLab, /not \(PUBLIC \/ "maintenance"\)\.exists\(\)/);
