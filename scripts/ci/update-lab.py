@@ -42,6 +42,16 @@ def run(*args, stdin=None, env=None):
         env=env,
     )
     if p.returncode:
+        detail = ""
+        if len(args) > 1 and Path(args[0]) == LIB / "updater" and args[1] == "enroll":
+            detail = next(
+                (
+                    line
+                    for line in p.stderr.decode("utf-8", errors="replace").splitlines()
+                    if line.startswith("adapter refused enroll at ")
+                ),
+                "",
+            )
         raise RuntimeError(
             "fixture command failed: "
             + str(args[0])
@@ -50,8 +60,23 @@ def run(*args, stdin=None, env=None):
             + " (exit "
             + str(p.returncode)
             + ")"
+            + (": " + detail if detail else "")
         )
     return p.stdout
+
+
+def enable_enrollment_refusal_location():
+    """Enable code-location-only diagnostics in this disposable synthetic lab."""
+    adapter = LIB / "host.py"
+    source = adapter.read_text()
+    guard = 'if isinstance(locals().get("req"), dict) and req.get("inherited_adapter_lock") is True:'
+    diagnostic_guard = (
+        'if locals().get("operation") == "enroll" or '
+        '(isinstance(locals().get("req"), dict) and req.get("inherited_adapter_lock") is True):'
+    )
+    if source.count(guard) != 1:
+        raise RuntimeError("Could not install synthetic enrollment diagnostics.")
+    adapter.write_text(source.replace(guard, diagnostic_guard))
 
 
 def dump(p, value):
@@ -270,6 +295,9 @@ def setup(base, configuration=False, failed_web=False, configuration_case=""):
     (LIB.parent).chmod(0o755)
     for f in ("host.py", "gateway_config.py", "nginx.conf", "program-profile.yml", "prove_recovery.py", "program_scratch.py"):
         shutil.copyfile(DIST / "deploy/updater" / f, LIB / f)
+    # Only this newly created, disposable fixture emits the adapter's
+    # sanitized refusal location; installed hosts keep their opaque errors.
+    enable_enrollment_refusal_location()
     for f in (
         "preflight_release_space.sh",
         "backup.sh",
