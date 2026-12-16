@@ -259,6 +259,31 @@ def fixture_version(base, rev, tag, folder, *, failure_schema=None, failed_start
     )
 
 
+def seed_recovery_backup(base):
+    """Create and independently verify the full data recovery point used by the program fixture."""
+    revision = hashlib.sha1(("synthetic-" + base + "a").encode()).hexdigest()
+    backup_root = LAB / "backups" / ("update-recovery-seed-" + revision[:12])
+    backup_root.mkdir(mode=0o700)
+    env = dict(
+        os.environ,
+        BACKUP_DIR=str(backup_root),
+        BACKUP_DEDUPLICATE="0",
+        COMPOSE_FILE=str(DIST / "docker-compose.production.yml"),
+        COMPOSE_ENV_FILE=str(LAB / "instance.env"),
+        COMPOSE_PROJECT_NAME="updatefixture",
+        POSTGRES_IMAGE="postgres:16-alpine",
+        SOURCE_SHA=revision,
+        UPDATER_BATCH_READER="1",
+    )
+    created = run("sh", LIB / "backup.sh", env=env)
+    print(created.decode("utf-8", errors="replace").strip(), flush=True)
+    saved = sorted(backup_root.glob("chat-reader-*"))
+    if len(saved) != 1:
+        raise RuntimeError("expected exactly one synthetic recovery backup")
+    verified = run("sh", LIB / "verify_backup.sh", saved[0], env=env)
+    print(verified.decode("utf-8", errors="replace").strip(), flush=True)
+
+
 def setup(base, configuration=False, failed_web=False, configuration_case=""):
     # Positive marker, private engine, fresh roots and NO preexisting containers/volumes.
     assert (LAB / "dedicated-engine").read_text().strip() == "disposable-nested-engine"
@@ -551,6 +576,8 @@ def launch(base, configuration=False):
         env=environ,
     )
     run(LIB / "updater", "enroll")
+    if not configuration:
+        seed_recovery_backup(base)
     checkpoint()
     for cmd, kw in [
         ("progress", dict(user=65534, group=65534, extra_groups=[])),

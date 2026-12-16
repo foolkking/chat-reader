@@ -13,6 +13,7 @@ const rehearsalScript = read("scripts/ci/update-rehearsal.sh");
 const programBenchmark = read("scripts/ci/program-benchmark.py");
 const rehearsalBrowser = read("scripts/ci/update-lab-browser.cjs");
 const updateLab = read("scripts/ci/update-lab.py");
+const programLab = read("scripts/ci/update-program-lab.py");
 
 // These immutable indexes were compared with Docker Hub and their amd64 configs.
 // Update pins only with new same-source evidence; see CI_REGISTRY_SOURCE_2026-10-10.md.
@@ -94,12 +95,21 @@ test("release browser rehearsals pin the apt-backed Playwright environment and q
   assert.match(jobFrom(publishUpdate, "rehearse"), /runs-on: ubuntu-24\.04/);
   assert.match(jobFrom(publishUpdate, "program-acceptance"), /runs-on: ubuntu-24\.04/);
   assert.match(rehearsalScript, /playwright install --with-deps chromium/);
-  assert.doesNotMatch(rehearsalScript, /UPDATE_LAB_PROGRAM=/, "the initial rehearsal must qualify the full maintenance path before program-only enrollment");
+  assert.match(updateLab, /def seed_recovery_backup\(base\):/);
+  assert.match(updateLab, /BACKUP_DEDUPLICATE="0"/);
+  assert.match(updateLab, /UPDATER_BATCH_READER="1"/);
+  assert.match(updateLab, /verify_backup\.sh/);
+  assert.match(updateLab, /if not configuration:\s+seed_recovery_backup\(base\)/);
+  assert.match(programLab, /len\(backups\(\)\) == 1/);
   const browser = rehearsalScript.indexOf("node scripts/ci/update-lab-browser.cjs");
   const verified = rehearsalScript.indexOf("update-lab.py verify");
-  const enrolled = rehearsalScript.indexOf("update-program-lab.py enroll 4352");
+  const setup = rehearsalScript.indexOf("update-lab.py setup \"$sha\"");
+  const enrolled = rehearsalScript.indexOf("update-program-lab.py enroll 4");
+  const stressEnrolled = rehearsalScript.indexOf("update-program-lab.py enroll 4352");
   const benchmark = rehearsalScript.indexOf("scripts/ci/program-benchmark.py");
-  assert.ok(browser >= 0 && verified > browser && enrolled > verified && benchmark > enrolled);
+  assert.ok(setup >= 0 && enrolled > setup && browser > enrolled && verified > browser);
+  assert.ok(stressEnrolled > setup && benchmark > stressEnrolled);
+  assert.match(rehearsalScript, /UPDATE_LAB_PROGRAM=api\+web UPDATE_LAB_CACHE=cold/);
   assert.match(programBenchmark, /UPDATE_LAB_PROGRAM=scope/);
   assert.match(rehearsalScript, /UPDATE_LAB_CONTAINER="\$lab" UPDATE_LAB_LOGIN=/);
   assert.match(rehearsalScript, /node scripts\/ci\/update-lab-browser\.cjs/);

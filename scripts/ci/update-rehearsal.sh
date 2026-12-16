@@ -43,17 +43,18 @@ if [[ ${3:-} == configuration-* ]]; then
 fi
 docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py setup "$sha"
 umask 077; docker cp "$lab:/lab/browser-login.json" "$work/login.json"
-# Establish ordinary full-update/rollback recovery points before enrolling the opt-in program profile.
-UPDATE_LAB_CONTAINER="$lab" UPDATE_LAB_LOGIN="$work/login.json" \
-  UPDATE_LAB_METRICS="$RUNNER_TEMP/update-timings.json" \
-  node scripts/ci/update-lab-browser.cjs
-docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py verify
 if [[ ${3:-} == program ]]; then
   docker exec "$lab" python3 -B /lab/source/scripts/ci/update-program-lab.py enroll 4352
   UPDATE_LAB_CONTAINER="$lab" UPDATE_LAB_LOGIN="$work/login.json" python3 scripts/ci/program-benchmark.py "$RUNNER_TEMP/program-samples"
   docker exec "$lab" python3 -B /lab/source/scripts/ci/update-program-negative.py |& tee "$RUNNER_TEMP/program-samples/faults.log"
   exit 0
 fi
+docker exec "$lab" python3 -B /lab/source/scripts/ci/update-program-lab.py enroll 4
+UPDATE_LAB_CONTAINER="$lab" UPDATE_LAB_LOGIN="$work/login.json" \
+  UPDATE_LAB_PROGRAM=api+web UPDATE_LAB_CACHE=cold \
+  UPDATE_LAB_METRICS="$RUNNER_TEMP/update-timings.json" \
+  node scripts/ci/update-lab-browser.cjs
+docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py verify
 UPDATE_LAB_LOGIN="$work/login.json" node scripts/ci/update-lab-sidebar.cjs
 docker exec "$lab" python3 /lab/source/scripts/ci/update-lab-negative.py
 # Ship the same static updater executable that passed the isolated rehearsal.

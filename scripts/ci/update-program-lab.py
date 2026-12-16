@@ -83,7 +83,7 @@ def control():
 
 
 def enroll(mib):
-    assert state()["Current"]["version"] == "v1.0.0" and len(backups()) == 2
+    assert state()["Current"]["version"] == "v1.0.0" and len(backups()) == 1
     scratch = ensure_program_scratch(lab.LAB)
     assert (scratch / "round.json").is_file() and not (scratch / "round.json").is_symlink()
     img = lab.run("docker", "inspect", "-f", "{{.Image}}", "updatefixture-postgres-1").decode().strip()
