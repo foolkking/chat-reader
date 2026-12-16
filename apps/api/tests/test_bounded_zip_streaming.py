@@ -356,7 +356,12 @@ def test_workspace_and_storage_failures_are_not_automatic_retries():
         assert not defer_resource(row, record, error, stage="analysis")
 
 
-@pytest.mark.parametrize("storage_errno", [errno.ENOSPC, errno.EDQUOT])
+# Collection IDs are CI identities, not platform errno values. Pin both so the
+# full-suite coverage manifest is identical on Windows and Linux.
+@pytest.mark.parametrize("storage_errno", [
+    pytest.param(errno.ENOSPC, id="28"),
+    pytest.param(errno.EDQUOT, id="10069"),
+])
 def test_health_storage_exhaustion_is_not_reported_as_mapping_drift(bounded_client, monkeypatch, storage_errno):
     from app.services.adaptive_import import service
     ready = _complete_analysis(bounded_client, queued(bounded_client))

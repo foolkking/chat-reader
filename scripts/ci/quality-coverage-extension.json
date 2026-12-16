@@ -1633,7 +1633,7 @@
     },
     "tests/test_bounded_zip_streaming.py": {
       "previous_source_lf_sha256": "0be1c4aea5254fc3156b89d44411293f9b8e121ad1c19d44d45145b54e620643",
-      "source_lf_sha256": "95523e2537f601b74b79c8cbe1244830ca57496e38d3cea514b0f9cb8210e72c",
+      "source_lf_sha256": "91cd552c34490f2a0703767dc6b6d8a9a09fac18cebcce1f0ce82dba1e6030cf",
       "previous_nodeids": [
         "tests/test_bounded_zip_streaming.py::test_effective_capacity_not_zip_size_drives_reserve[320-128]",
         "tests/test_bounded_zip_streaming.py::test_effective_capacity_not_zip_size_drives_reserve[640-128]",
@@ -1741,7 +1741,7 @@
         "tests/test_bounded_zip_streaming.py::test_stream_blocks_preserve_task_ordinals_and_offsets"
       ],
       "added_nodeids": [],
-      "reason": "Update JSON admission to the disk-index path and resource wait to durable non-expiring retries; preserve all prior node IDs and order."
+      "reason": "Pin storage errno collection IDs across Windows and Linux; keep JSON disk-index admission and durable resource-wait assertions while preserving reviewed node IDs."
     },
     "tests/test_canjson_memory_bounds.py": {
       "previous_source_lf_sha256": "75b24b966c0ad274c37585268e646e28aa2e23572aa49a624bcb9e9b8dfee00c",
