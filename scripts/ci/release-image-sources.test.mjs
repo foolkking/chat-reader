@@ -84,7 +84,7 @@ test("release rehearsal PostgreSQL pulls are digest-pinned and mirror-failover o
   assert.match(rehearsalPostgres, /docker tag "\$source" postgres:16-alpine/);
   assert.doesNotMatch(rehearsalPostgres, /docker pull postgres:16-alpine(?:\s|$)/);
   assert.match(publishUpdate, /bash scripts\/ci\/pull-rehearsal-postgres\.sh\n\s+python3 scripts\/ci\/publish_update\.py program-proof/);
-  assert.match(rehearsalScript, /update-lab\.py update-configuration-lab\.py rehearsal_process\.py update-lab-negative\.py update-program-lab\.py update-program-negative\.py pull-rehearsal-postgres\.sh/);
+  assert.match(rehearsalScript, /update-lab\.py update-configuration-lab\.py rehearsal_process\.py update-lab-negative\.py update-program-lab\.py program_fixture_paths\.py update-program-negative\.py pull-rehearsal-postgres\.sh/);
   assert.match(rehearsalScript, /docker exec "\$lab" sh \/lab\/source\/scripts\/ci\/pull-rehearsal-postgres\.sh/);
 });
 
