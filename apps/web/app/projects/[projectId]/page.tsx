@@ -2,5 +2,5 @@ import { ProjectConversationList } from "../../../features/projects/project-conv
 
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
-  return <ProjectConversationList projectId={projectId} />;
+  return <ProjectConversationList key={projectId} projectId={projectId} />;
 }

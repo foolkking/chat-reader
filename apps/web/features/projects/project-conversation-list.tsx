@@ -285,22 +285,6 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
   }, [projectId, queryClient]);
 
   useEffect(() => {
-    batchStop.current?.abort();
-    batchStop.current = null;
-    setBulkBusy(null);
-    setBatchProgress(null);
-    setBatchNotice(null);
-    setUndo(null);
-    setNewConversationOpen(false);
-    sortScope.current = null;
-    setSortError(false);
-    setSelectedConversationIds(new Set());
-    setMergeOrderIds([]);
-    setSelectionMode(false);
-    setMergeOpenScope(null);
-  }, [projectId]);
-
-  useEffect(() => {
     if (selectedConversationIds.size > 0) setSelectionMode(true);
   }, [selectedConversationIds.size]);
 
