@@ -78,6 +78,7 @@
 3. 首次启用只读程序 profile 是独立维护操作：先确认没有活动/未解决任务，停止 `chat-reader-updater.service`（独立进度服务可保留），运行 `/usr/local/lib/chat-reader-updater/updater audit-hardening`；原可写容器的程序、配置、数据卷与入口核验必须通过。失败则不接入。
 4. `systemctl enable --now chat-reader-program-scratch.service` 准备三个 root 私有磁盘临时目录；这些是程序临时文件，不是用户业务卷。沿用本机原项目名、`--project-directory`、`--env-file`、Compose 与镜像指针，只追加 `/usr/local/lib/chat-reader-updater/program-profile.yml`，用 `up -d --no-deps --no-build --pull never api web import-worker` 重建**同版本**程序。不要运行 migrate 或重建 PostgreSQL。
 5. 由 root 建立 `0600` 的 `/etc/chat-reader/updater/program-profile.enabled`，确认同版本站点健康后执行 `updater enroll-hardening`。成功再启动协调器，复核主域和全部别名；失败时保留现场，按原镜像与配置恢复同版本并重新审计。不要混用 profile 标记与旧布局，不手写指纹。后续所有运维 Compose 操作均须保留此覆盖层及独立的 `WORKER_IMAGE`。
+6. 仅换程序资格还要求一个已在隔离环境实际恢复过的五组件数据集。root 将 `prove_recovery.py` 生成的证明安装为 `/etc/chat-reader/updater/program-recovery.json`（`root:root`、`0600`），然后运行 `/usr/local/lib/chat-reader-updater/updater refresh-recovery`。该命令重新核验备份文件并写入 root 私有 seal；文件或身份变化、seal 超过 7 天或恢复证明无效时，程序更新必须拒绝。计划中的 `recovery_at` 是该数据集的实际备份时间，不是 seal 刷新时间。此操作不创建备份；仅换程序及其回滚仍不恢复或回滚数据库/文件。若宿主备份被禁用或没有可验证数据集，不能使用要求恢复 seal 的程序快路径。
 
 ### 什么版本有资格
 

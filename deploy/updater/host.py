@@ -1779,10 +1779,12 @@ class Host:
             if not PROFILE.is_file():
                 raise ValueError("program profile is not enrolled")
             self.program_public(self.old)
+            recovery = self.known_recovery()
             return json.dumps(
                 {
                     "mode": "program",
                     "roles": self.new["transition"]["roles"],
+                    "recovery_at": recovery["at"],
                 }
             )
         if op in ("enroll", "admit"):
