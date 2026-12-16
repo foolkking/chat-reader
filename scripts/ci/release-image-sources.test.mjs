@@ -10,6 +10,7 @@ const webDockerfile = read("apps/web/Dockerfile");
 const postgresService = read("scripts/ci/postgres-service.sh");
 const rehearsalPostgres = read("scripts/ci/pull-rehearsal-postgres.sh");
 const rehearsalScript = read("scripts/ci/update-rehearsal.sh");
+const rehearsalBrowser = read("scripts/ci/update-lab-browser.cjs");
 const updateLab = read("scripts/ci/update-lab.py");
 
 // These immutable indexes were compared with Docker Hub and their amd64 configs.
@@ -99,6 +100,14 @@ test("release browser rehearsals pin the apt-backed Playwright environment and q
   assert.match(updateLab, /not \(PUBLIC \/ "maintenance"\)\.exists\(\)/);
   assert.match(updateLab, /snapshot\(\) == initial\["runtime"\]/);
   assert.doesNotMatch(updateLab, /len\(now - existing\) == 2 \* expected_pairs/);
+});
+
+test("release browser rehearsal preserves the 240-second readiness bound and reports updater terminal state", () => {
+  assert.match(rehearsalBrowser, /const deadline=Date\.now\(\)\+240000/);
+  assert.match(rehearsalBrowser, /update preparation terminal diagnostics:/);
+  assert.match(rehearsalBrowser, /prepared state without restart control:/);
+  assert.match(rehearsalBrowser, /update preparation timeout diagnostics:/);
+  assert.match(rehearsalBrowser, /public_timings_ms:/);
 });
 
 test("API base argument preserves the existing Python default", () => {

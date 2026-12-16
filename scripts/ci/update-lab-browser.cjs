@@ -55,6 +55,27 @@ async function main(){
     return runtime.getByRole("region",{name:/Version updates|版本更新/});};
   const measured=[];
   const statusURL=origin+"/__updates/status";
+  const safeCode=value=>typeof value==="string"&&/^[a-z0-9_-]{1,64}$/.test(value)?value:undefined;
+  const prepareDiagnostics=async()=>{
+    const [response,projection]=await Promise.all([
+      ctx.request.get(origin+"/api/admin/updates",{timeout:2000}).catch(()=>null),
+      ctx.request.get(statusURL,{timeout:2000}).catch(()=>null),
+    ]);
+    const current=response?.ok()?await response.json().catch(()=>null):null;
+    const status=projection?.status()===200?await projection.json().catch(()=>null):null;
+    return {
+      api_status:response?.status()??null,
+      prepared:current?.prepared===true,
+      blocked:safeCode(current?.blocked),
+      plan:current?.plan?{mode:safeCode(current.plan.mode),roles:Array.isArray(current.plan.roles)?current.plan.roles.filter(r=>["api","web"].includes(r)):undefined}:undefined,
+      job:current?.job?{action:safeCode(current.job.action),phase:safeCode(current.job.phase),reason:safeCode(current.job.reason)}:undefined,
+      public_phase:safeCode(status?.phase),
+      public_reason:safeCode(status?.reason),
+      public_timings_ms:status?.timings_ms&&typeof status.timings_ms==="object"?Object.fromEntries(
+        Object.entries(status.timings_ms).filter(([key,value])=>safeCode(key)&&Number.isFinite(value))
+      ):undefined,
+    };
+  };
   const locationBefore=new Map();
   // The settings document must survive maintenance. Reload the independent
   // protected JSON in a second tab, retaining the primary tab and its focus.
@@ -109,7 +130,31 @@ async function main(){
     const timer=setInterval(async()=>{if(observing)return;observing=true;try{if((await ctx.request.get(origin+"/api/health")).status()!==200 ||
       (await ctx.request.get(origin+"/login")).status()!==200)stopped=true;}catch{stopped=true;}finally{observing=false;}},350);
     const restart=panel.getByRole("button",{name:/Restart to upgrade|重启并升级/});
-    try{await download.click();await restart.waitFor({timeout:240000});}finally{clearInterval(timer);}
+    try{
+      await download.click();
+      const deadline=Date.now()+240000;let preparedAt=null,last;
+      while(Date.now()<deadline){
+        if(await restart.isVisible())break;
+        last=await prepareDiagnostics();
+        if(["refused","recovery_required"].includes(last.job?.phase)){
+          console.log("update preparation terminal diagnostics: "+JSON.stringify(last));
+          throw new Error(`update preparation ended in ${last.job.phase}${last.job.reason?` (${last.job.reason})`:""}`);
+        }
+        if(last.prepared){
+          preparedAt??=Date.now();
+          if(Date.now()-preparedAt>=10000){
+            console.log("prepared state without restart control: "+JSON.stringify({...last,visible_text:(await panel.innerText()).slice(0,1200)}));
+            throw new Error("API reports prepared but the restart control did not appear");
+          }
+        }
+        await delay(1000);
+      }
+      if(!(await restart.isVisible())){
+        last=await prepareDiagnostics();
+        console.log("update preparation timeout diagnostics: "+JSON.stringify({...last,visible_text:(await panel.innerText()).slice(0,1200)}));
+        throw new Error("restart control did not appear within 240000ms");
+      }
+    }finally{clearInterval(timer);}
     const elapsed=Math.round(performance.now()-begin), state=await (await ctx.request.get(origin+"/api/admin/updates")).json();
     assert.ok(!stopped && state.prepared && state.archive_bytes>0);assert.ok(state.download_ms>0 && state.ready_ms>=state.download_ms);
     measured.push({action:"prepare",archive_bytes:state.archive_bytes,download_ms:state.download_ms,ready_host_ms:state.ready_ms,click_to_ready_ms:elapsed,
