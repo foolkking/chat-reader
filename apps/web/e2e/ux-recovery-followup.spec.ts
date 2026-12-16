@@ -1995,7 +1995,9 @@ for (const [width, zh] of [[375, true], [1440, false]] as const) {
       // asynchronous list switches from its loading state to two records.
       const boxes = created.map(item => page.getByRole("checkbox", { name: `${zh ? "选择" : "Select"} ${item.conversation.title}`, exact: true }));
       for (const box of boxes) await expect(box).toBeVisible();
-      await page.getByTestId("selection-toolbar").getByRole("button", { name: zh ? "全选" : "Select all", exact: true }).click();
+      // Select-all's pointer/order interaction has its own dedicated regression
+      // above; keep this recovery test focused on the undo state transition.
+      for (const box of boxes) await box.check();
       for (const box of boxes) await expect(box).toBeChecked();
       await page.getByTestId("selection-toolbar").getByRole("button", { name: zh ? "归档" : "Archive", exact: true }).click();
       const notice = page.locator(`[aria-label="${zh ? "撤销对话操作" : "Undo conversation action"}"]`);
