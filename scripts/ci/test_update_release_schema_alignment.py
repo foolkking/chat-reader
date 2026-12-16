@@ -26,3 +26,6 @@ class ReleaseSchemaAlignment(unittest.TestCase):
         contract = json.loads((ROOT / 'deploy/updater/compatibility.json').read_text())
         self.assertEqual(contract['schema'], next(iter(heads)))
         self.assertTrue(set(contract['from_schemas']) <= set(revisions))
+        # 0072 requires separate maintenance from older schemas. The web updater
+        # may only continue application releases after that migration is already current.
+        self.assertEqual(contract['from_schemas'], [contract['schema']])
