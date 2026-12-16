@@ -10,6 +10,7 @@ const webDockerfile = read("apps/web/Dockerfile");
 const postgresService = read("scripts/ci/postgres-service.sh");
 const rehearsalPostgres = read("scripts/ci/pull-rehearsal-postgres.sh");
 const rehearsalScript = read("scripts/ci/update-rehearsal.sh");
+const programBenchmark = read("scripts/ci/program-benchmark.py");
 const rehearsalBrowser = read("scripts/ci/update-lab-browser.cjs");
 const updateLab = read("scripts/ci/update-lab.py");
 
@@ -93,7 +94,13 @@ test("release browser rehearsals pin the apt-backed Playwright environment and q
   assert.match(jobFrom(publishUpdate, "rehearse"), /runs-on: ubuntu-24\.04/);
   assert.match(jobFrom(publishUpdate, "program-acceptance"), /runs-on: ubuntu-24\.04/);
   assert.match(rehearsalScript, /playwright install --with-deps chromium/);
-  assert.match(rehearsalScript, /UPDATE_LAB_PROGRAM=api\+web UPDATE_LAB_CACHE=cold/);
+  assert.doesNotMatch(rehearsalScript, /UPDATE_LAB_PROGRAM=/, "the initial rehearsal must qualify the full maintenance path before program-only enrollment");
+  const browser = rehearsalScript.indexOf("node scripts/ci/update-lab-browser.cjs");
+  const verified = rehearsalScript.indexOf("update-lab.py verify");
+  const enrolled = rehearsalScript.indexOf("update-program-lab.py enroll 4352");
+  const benchmark = rehearsalScript.indexOf("scripts/ci/program-benchmark.py");
+  assert.ok(browser >= 0 && verified > browser && enrolled > verified && benchmark > enrolled);
+  assert.match(programBenchmark, /UPDATE_LAB_PROGRAM=scope/);
   assert.match(rehearsalScript, /UPDATE_LAB_CONTAINER="\$lab" UPDATE_LAB_LOGIN=/);
   assert.match(rehearsalScript, /node scripts\/ci\/update-lab-browser\.cjs/);
   assert.match(updateLab, /and now == existing/);

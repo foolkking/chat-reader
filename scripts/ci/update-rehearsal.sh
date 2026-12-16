@@ -43,8 +43,8 @@ if [[ ${3:-} == configuration-* ]]; then
 fi
 docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py setup "$sha"
 umask 077; docker cp "$lab:/lab/browser-login.json" "$work/login.json"
-UPDATE_LAB_PROGRAM=api+web UPDATE_LAB_CACHE=cold \
-  UPDATE_LAB_CONTAINER="$lab" UPDATE_LAB_LOGIN="$work/login.json" \
+# Establish ordinary full-update/rollback recovery points before enrolling the opt-in program profile.
+UPDATE_LAB_CONTAINER="$lab" UPDATE_LAB_LOGIN="$work/login.json" \
   UPDATE_LAB_METRICS="$RUNNER_TEMP/update-timings.json" \
   node scripts/ci/update-lab-browser.cjs
 docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py verify
