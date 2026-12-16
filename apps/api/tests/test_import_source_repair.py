@@ -99,8 +99,6 @@ def test_missing_old_source_can_be_replaced_and_stale_request_never_stages(clien
 def test_sync_replacement_parser_failure_removes_only_new_staged_file(
     client, tmp_path, monkeypatch, synthetic_capacity,
 ):
-    if synthetic_capacity:
-        pytest.skip("Queued replacement does not parse in the request.")
     before = stopped(client, "PAUSED")
     root = tmp_path / "storage" / "imports" / before["import_id"]
     existing = {path.name: path.read_bytes() for path in root.iterdir() if path.is_file()}
@@ -108,7 +106,13 @@ def test_sync_replacement_parser_failure_removes_only_new_staged_file(
     def fail_after_staging(*_args, **_kwargs):
         raise RuntimeError("synthetic replacement parser failure")
 
-    monkeypatch.setattr(adaptive_imports, "replace_session_artifact", fail_after_staging)
+    if synthetic_capacity:
+        monkeypatch.setattr(
+            "app.services.adaptive_import.service.replace_session_artifact",
+            fail_after_staging,
+        )
+    else:
+        monkeypatch.setattr(adaptive_imports, "replace_session_artifact", fail_after_staging)
     endpoint = (
         f"/api/adaptive-import/sessions/{before['import_id']}/artifacts/"
         f"{before['sources'][0]['artifact_id']}"
@@ -118,11 +122,25 @@ def test_sync_replacement_parser_failure_removes_only_new_staged_file(
         files={"file": ("replacement.json", source(), "application/json")},
         data={"expected_updated_at": before["updated_at"]},
     )
-    assert response.status_code == 500
+    if synthetic_capacity:
+        assert response.status_code == 202, response.text
+        staged = {
+            path.name for path in root.iterdir() if path.is_file()
+        } - set(existing)
+        assert len(staged) == 1
+        job_id, factory = claim(response.json())
+        process_background_job(job_id, session_factory=factory)
+    else:
+        assert response.status_code == 500
 
     after = {path.name: path.read_bytes() for path in root.iterdir() if path.is_file()}
     assert after == existing
-    assert client.get(f"/api/adaptive-import/sessions/{before['import_id']}").json()["state"] == "PAUSED"
+    state = client.get(f"/api/adaptive-import/sessions/{before['import_id']}").json()["state"]
+    assert state == ("FAILED" if synthetic_capacity else "PAUSED")
+    if synthetic_capacity:
+        with database() as db:
+            job = db.get(BackgroundJob, job_id)
+            assert job is not None and job.status == "failed"
 
 
 def test_active_analysis_refuses_replacement_before_staging(client, tmp_path):

@@ -2231,7 +2231,7 @@
     },
     "tests/test_import_source_repair.py": {
       "previous_source_lf_sha256": "a014b1916b0522be8acf63f6a9440e17475a2d36b02cb71d86e8996a57d2e4ef",
-      "source_lf_sha256": "92a8b575148984864c281736effacf8dd181b2b50454a569dca72470e3e5d17e",
+      "source_lf_sha256": "42fdb6afa521139838bf08b25cf181814c2ada2fd23e5ccea9962f5794516208",
       "previous_nodeids": [
         "tests/test_import_source_repair.py::test_replacement_repairs_first_analysis_without_starting_a_new_session[legacy-FAILED]",
         "tests/test_import_source_repair.py::test_replacement_repairs_first_analysis_without_starting_a_new_session[legacy-PAUSED]",
@@ -2306,7 +2306,7 @@
         "tests/test_import_source_repair.py::test_sync_replacement_parser_failure_removes_only_new_staged_file[legacy]",
         "tests/test_import_source_repair.py::test_sync_replacement_parser_failure_removes_only_new_staged_file[worker]"
       ],
-      "reason": "Add cleanup checks for synchronous and worker parser failures; preserve all prior node IDs and order."
+      "reason": "Keep both applicable protocols under test: synchronous replacement still removes only its new staged file after parser failure; queued worker failure also removes its hash-verified unreferenced staging file while retaining prior sources. Preserve all prior node IDs and order."
     },
     "tests/test_import_unit_admission.py": {
       "previous_source_lf_sha256": "3eb40a034508bf9c69ec81ff08a7bd63a35413391de64971dd9d2258395fdd0f",

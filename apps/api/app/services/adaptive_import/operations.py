@@ -140,6 +140,48 @@ def execute_operation(db, record, payload):
     return None
 
 
+def cleanup_failed_replacement(db, payload, *, owner_user_id) -> None:
+    """Remove a queued replacement only when it is still an unreferenced staged file."""
+    if payload.get("operation") != "replace":
+        return
+    arguments = payload.get("arguments") or {}
+    stored = arguments.get("stored") or {}
+    filename = stored.get("safe_filename")
+    expected_digest = arguments.get("sha256")
+    try:
+        import_id = uuid.UUID(str(payload.get("import_id")))
+    except (TypeError, ValueError):
+        return
+    if not isinstance(filename, str) or Path(filename).name != filename:
+        return
+    if not isinstance(expected_digest, str) or len(expected_digest) != 64:
+        return
+
+    from app.models.import_record import ImportRecord
+    from app.models.source_artifact import SourceArtifact
+    from app.services.adaptive_import.bounded_io import file_hash
+
+    record = db.get(ImportRecord, import_id)
+    if record is None or record.owner_user_id != owner_user_id:
+        return
+    referenced = db.query(SourceArtifact.id).filter(
+        SourceArtifact.import_id == import_id,
+        SourceArtifact.safe_filename == filename,
+    ).first()
+    if referenced is not None:
+        return
+
+    from app.services.adaptive_import import service
+
+    root = service._session_root(import_id).resolve()
+    path = root / filename
+    if path.is_symlink() or path.resolve(strict=False).parent != root or not path.is_file():
+        return
+    if file_hash(path) != expected_digest:
+        return
+    path.unlink()
+
+
 def _restore_read_state(record):
     record.status = "previewed" if record.session_state == "READY" else "resolving"
     record.phase = "ready" if record.session_state == "READY" else "profile_resolution"

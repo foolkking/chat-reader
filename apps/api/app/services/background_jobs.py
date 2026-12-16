@@ -964,6 +964,8 @@ def process_background_job(
                         sync_system_archive_record(db, job, status="CANCELLED")
                     _sync_adaptive_import_record_after_job(db, job, status="cancelled", now=now)
                     db.commit()
+                if job.status == "cancelled":
+                    _cleanup_terminal_replacement(db, job)
                 return
             if job.status != "processing":
                 return
@@ -1735,6 +1737,7 @@ def process_background_job(
                     sync_system_archive_record(db, job, status="CANCELLED")
                 _sync_adaptive_import_record_after_job(db, job, status="cancelled", now=now)
                 db.commit()
+                _cleanup_terminal_replacement(db, job)
     except Exception as exc:
         structured_event(
             logger,
@@ -1793,6 +1796,7 @@ def process_background_job(
                     db, job, status="cancelled" if cancelled else "failed", now=now,
                 )
                 db.commit()
+                _cleanup_terminal_replacement(db, job)
 
 
 def retry_background_job(job: BackgroundJob) -> BackgroundJob:
@@ -1985,3 +1989,24 @@ def _sync_adaptive_import_record_after_job(
                 **(record.analysis_summary or {}),
                 "failure": failure,
             }
+
+
+def _cleanup_terminal_replacement(db: Session, job: BackgroundJob) -> None:
+    if (
+        job.job_type != "adaptive_import_analysis"
+        or job.status not in {"failed", "cancelled"}
+        or (job.payload or {}).get("operation") != "replace"
+    ):
+        return
+    try:
+        from app.services.adaptive_import.operations import cleanup_failed_replacement
+
+        cleanup_failed_replacement(db, job.payload or {}, owner_user_id=job.owner_user_id)
+    except Exception as exc:
+        structured_event(
+            logger,
+            logging.WARNING,
+            "adaptive_import_replacement_cleanup_failed",
+            job_id=str(job.id),
+            error_class=type(exc).__name__,
+        )
