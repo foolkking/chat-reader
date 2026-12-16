@@ -203,8 +203,19 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
                     # Retain the indexed structure in the family signature.
                     # Otherwise one-message shape drift (such as newly added
                     # fields) is silently collapsed into the same family.
+                    analyzed = None
                     if index.array_size(messages_node):
-                        analyzed = index.analyze()
+                        try:
+                            analyzed = index.analyze()
+                        except NoMessageStructureError:
+                            # The source is still recognizably an exporter
+                            # document, but malformed message values (for
+                            # example, object/array `say`) are rejected by
+                            # the exporter parser after profile selection.
+                            # Do not turn its specific validation error into
+                            # a generic unsupported-profile response.
+                            pass
+                    if analyzed is not None:
                         signature = {**analyzed.signature, "builtin": "chatgpt-exporter-json"}
                         return AnalysisResult(
                             mode=analyzed.mode,
