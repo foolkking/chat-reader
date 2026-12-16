@@ -15,26 +15,42 @@ function operator(...args){
 }
 async function main(){
  const credential=JSON.parse(fs.readFileSync(process.env.UPDATE_LAB_LOGIN,"utf8"));
- const browser=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH} : {channel:"chromium"});
- try {
-  const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1440,height:900},locale:"en-US",serviceWorkers:"block"});
-  const p=await ctx.newPage();p.setDefaultTimeout(20000);
-  assert.equal((await ctx.request.get(origin+"/api/admin/updates")).status(),401);
-  assert.equal((await ctx.request.get(origin+"/__updates/status")).status(),404);
-  await p.goto(origin+"/login");
-  await rehearsalLogin({
-    submit:async()=>{
-      await p.locator("#login-email").fill(credential.email);await p.locator("#login-password").fill(credential.password);
-      const response=await Promise.all([
-        p.waitForResponse(r=>r.url()===origin+"/api/auth/login"&&r.request().method()==="POST"),
-        p.getByRole("button",{name:/^(Sign in|登录)$/}).click()
-      ]);
-      return response[0];
-    },
-    wait:delay,
-    record:value=>console.log("auth admission: "+JSON.stringify(value))
-  });
-  await p.waitForURL(u=>u.pathname==="/");
+  const browser=await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH} : {channel:"chromium"});
+  try {
+   const sessionState=process.env.UPDATE_LAB_SESSION_STATE;
+   const contextOptions={ignoreHTTPSErrors:true,viewport:{width:1440,height:900},locale:"en-US",serviceWorkers:"block"};
+   if(sessionState){
+    assert.equal(fs.statSync(sessionState).mode&0o077,0,"root-session state must be private");
+    const anonymous=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
+    try{
+     assert.equal((await anonymous.request.get(origin+"/api/admin/updates")).status(),401);
+     assert.equal((await anonymous.request.get(origin+"/__updates/status")).status(),404);
+    }finally{await anonymous.close();}
+   }
+   const ctx=await browser.newContext(sessionState?{...contextOptions,storageState:sessionState}:contextOptions);
+   const p=await ctx.newPage();p.setDefaultTimeout(20000);
+   if(sessionState){
+    assert.equal((await ctx.request.get(origin+"/api/admin/updates")).status(),200,"reused root session must remain authorized");
+    await p.goto(origin+"/");
+    await p.waitForURL(u=>u.pathname==="/");
+   }else{
+    assert.equal((await ctx.request.get(origin+"/api/admin/updates")).status(),401);
+    assert.equal((await ctx.request.get(origin+"/__updates/status")).status(),404);
+    await p.goto(origin+"/login");
+    await rehearsalLogin({
+      submit:async()=>{
+        await p.locator("#login-email").fill(credential.email);await p.locator("#login-password").fill(credential.password);
+        const response=await Promise.all([
+          p.waitForResponse(r=>r.url()===origin+"/api/auth/login"&&r.request().method()==="POST"),
+          p.getByRole("button",{name:/^(Sign in|登录)$/}).click()
+        ]);
+        return response[0];
+      },
+      wait:delay,
+      record:value=>console.log("auth admission: "+JSON.stringify(value))
+    });
+    await p.waitForURL(u=>u.pathname==="/");
+   }
   const noOrigin=await ctx.request.post(origin+"/api/admin/updates/check",{headers:{Origin:"https://foreign.example.test"}});assert.equal(noOrigin.status(),403);
   let versionReads=0, checkedSystem=false;
   p.on("request",r=>{if(new URL(r.url()).pathname==="/api/admin/updates")versionReads++;});

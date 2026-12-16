@@ -1,7 +1,8 @@
 """Destructive only inside the marked, throwaway update rehearsal. Never on a host.
 
-Run AFTER positive UI tests. The last scenario deliberately leaves the fixture
-fenced and preserves its new backup, journal, old pointer and database.
+Run AFTER positive UI tests. All destructive scenarios are limited to the
+marked disposable lab; schema-changing candidates must be rejected before any
+maintenance, backup, or data mutation.
 """
 import base64
 import hashlib
@@ -15,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import time
+from urllib.parse import urlsplit
 import urllib.error
 import urllib.request
 
@@ -22,6 +24,12 @@ spec = importlib.util.spec_from_file_location("fixture", Path(__file__).with_nam
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 P = m.LAB
+
+program_spec = importlib.util.spec_from_file_location(
+    "program_lab", Path(__file__).with_name("update-program-lab.py")
+)
+program_lab = importlib.util.module_from_spec(program_spec)
+program_spec.loader.exec_module(program_lab)
 
 
 def state():
@@ -37,8 +45,56 @@ def run(*args, **kw):
     return m.run(*args, **kw)
 
 
-def browser():
-    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def browser(session_state=None):
+    cookies = http.cookiejar.CookieJar()
+    if session_state is not None:
+        source = Path(session_state)
+        check(source.is_file() and not source.is_symlink(), "private browser session state is required")
+        check(source.stat().st_mode & 0o077 == 0, "browser session state must be private")
+        saved = json.loads(source.read_bytes())
+        host = urlsplit(m.ORIGIN).hostname
+        items = saved.get("cookies")
+        check(isinstance(items, list) and items, "browser session has no reusable cookies")
+        for item in items:
+            domain = item.get("domain")
+            check(
+                isinstance(domain, str) and domain.lstrip(".") == host,
+                "browser session cookie is outside the isolated fixture",
+            )
+            # urllib's cookiejar canonicalizes host-only cookies for localhost
+            # to localhost.local when it receives Set-Cookie. Playwright's
+            # storageState keeps the browser spelling, so mirror that mapping.
+            cookie_domain = "localhost.local" if host == "localhost" else domain
+            domain_specified = domain.startswith(".") and host != "localhost"
+            expiry = item.get("expires")
+            expires = int(expiry) if isinstance(expiry, (int, float)) and expiry > 0 else None
+            rest = {}
+            if item.get("httpOnly"):
+                rest["HttpOnly"] = True
+            if item.get("sameSite"):
+                rest["SameSite"] = item["sameSite"]
+            cookies.set_cookie(
+                http.cookiejar.Cookie(
+                    version=0,
+                    name=item["name"],
+                    value=item["value"],
+                    port=None,
+                    port_specified=False,
+                    domain=cookie_domain,
+                    domain_specified=domain_specified,
+                    domain_initial_dot=domain_specified and domain.startswith("."),
+                    path=item.get("path", "/"),
+                    path_specified=True,
+                    secure=bool(item.get("secure")),
+                    expires=expires,
+                    discard=expires is None,
+                    comment=None,
+                    comment_url=None,
+                    rest=rest,
+                    rfc2109=False,
+                )
+            )
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
 
 
 def request(agent, path, data=None):
@@ -251,41 +307,42 @@ def main():
     bad = hashlib.sha1(("bad-start" + a).encode()).hexdigest()
     m.fixture_version(a, bad, "v1.2.0", P / "bad-start", failed_start=True)
     switch_feed(P / "bad-start", P / "previous-good-feed")
+    program_lab.cert("web")
     post("check")
     wait_job(job("prepare"), {"prepared"})
     wait_job(job("apply"), {"restored"}, "old_version_verified")
     intact(baseline)
     check(state()["Current"]["revision"] == a, "old pointer after startup error")
-    print("PASS: signed broken startup safely restored old app; no database rollback", flush=True)
+    print("PASS: signed broken Web startup safely restored old app; no database rollback", flush=True)
 
-    broken = hashlib.sha1(("bad-migration" + a).encode()).hexdigest()
+    before_job = state()["Job"]
+    before_backups = program_lab.backups()
+    before_runtime = program_lab.ids()
+    broken = hashlib.sha1(("schema-transition" + a).encode()).hexdigest()
     m.fixture_version(a, broken, "v1.3.0", P / "bad-migration", failure_schema="20990101_9999")
     switch_feed(P / "bad-migration", P / "previous-bad-start-feed")
     post("check")
-    wait_job(job("prepare"), {"prepared"})
-    n = job("apply")
-    wait_job(n, {"recovery_required"}, "preserve_and_recover")
-    receipt = m.ROOT / "jobs" / n / "backup/receipt"
+    code, candidate = request(root, "/api/admin/updates")
     check(
-        receipt.is_file()
-        and (m.PUBLIC / "maintenance").read_text() == n
-        and (m.ROOT / "jobs" / n / "schema-attempted").is_file(),
-        "quarantine evidence",
+        code == 200 and candidate.get("blocked") == "program_transition_required",
+        "schema-changing release was not marked unavailable to the web updater",
     )
-    restart_control()
-    time.sleep(1)
+    token = secrets.token_hex(16)
+    post("ticket", {"id": token})
+    intent = dict(id=token, expected=candidate["revision"], target=candidate["target_id"])
+    code, _ = request(root, "/api/admin/updates/prepare", intent)
+    check(code == 409, "web updater accepted a schema-changing candidate")
     check(
-        state()["Job"]["phase"] == "recovery_required"
-        and request(root, "/login")[0] == 503
-        and request(root, "/__updates/status")[1]["phase"] == "recovery_required"
-        and state()["Current"]["revision"] == a,
-        "crash replay or unexpected release",
+        state()["Current"]["revision"] == a
+        and state()["Job"] == before_job
+        and program_lab.backups() == before_backups
+        and program_lab.ids() == before_runtime
+        and not (m.PUBLIC / "maintenance").exists()
+        and m.snapshot() == baseline
+        and request(root, "/api/health")[0] == 200,
+        "schema-changing web update changed the incumbent or its data",
     )
-    check(m.snapshot() == baseline, "config/postgres altered")
-    print(
-        "PASS: signed failed migration stayed quarantined across daemon restart; five-component backup and original pointer retained",
-        flush=True,
-    )
+    print("PASS: schema-changing candidate refused before backup, migration, or maintenance", flush=True)
 
 
 if __name__ == "__main__":

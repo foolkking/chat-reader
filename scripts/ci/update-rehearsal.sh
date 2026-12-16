@@ -5,8 +5,10 @@ set -euo pipefail
 archive=$(realpath -e "$1"); sha=$2
 [[ "$archive" == "$RUNNER_TEMP/verified-release/chat-reader-images.tar.gz" && "$sha" =~ ^[0-9a-f]{40}$ ]]
 root=$(pwd -P); lab="cr-update-lab-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; work=$(mktemp -d "$RUNNER_TEMP/update-lab.XXXXXX")
+session_state="$RUNNER_TEMP/program-root-session-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
 export TMPDIR="$work" TMP="$work" TEMP="$work"
 test ! -e "$work/login.json"
+test ! -e "$session_state"
 GOTOOLCHAIN=local go version
 (cd deploy/updater && GOTOOLCHAIN=local go test ./...)
 cp -a deploy/updater "$work/updater-source"
@@ -26,7 +28,14 @@ lab_image=$(bash scripts/ci/pull-rehearsal-engine.sh)
 docker run -d --pull=never --platform linux/amd64 --privileged --name "$lab" "${limits[@]}" --label "cr.rehearsal=${GITHUB_RUN_ID}" -p 127.0.0.1:32481:443 \
   "$lab_image" \
   dockerd -H unix:///var/run/docker.sock >/dev/null
-trap 'if [[ "$(docker inspect -f "{{index .Config.Labels \"cr.rehearsal\"}}" "$lab")" == "$GITHUB_RUN_ID" ]]; then docker stop "$lab" >/dev/null; fi' EXIT
+cleanup() {
+  rm -f -- "$session_state"
+  if [[ "$(docker inspect -f "{{index .Config.Labels \"cr.rehearsal\"}}" "$lab" 2>/dev/null || true)" == "$GITHUB_RUN_ID" ]]; then
+    docker exec "$lab" rm -f /lab/program-root-session.json >/dev/null 2>&1 || true
+    docker stop "$lab" >/dev/null
+  fi
+}
+trap cleanup EXIT
 for _ in $(seq 1 60); do docker exec "$lab" docker info >/dev/null 2>&1 && break; sleep 1; done
 docker exec "$lab" sh -ec 'apk add --no-cache python3 nginx openssl coreutils tar gzip ca-certificates >/dev/null; ln -sf /usr/local/bin/docker /usr/bin/docker; mkdir -p /lab/source/deploy /lab/source/scripts/ci; printf disposable-nested-engine >/lab/dedicated-engine'
 docker cp "$work/updater" "$lab:/lab/updater"
@@ -45,8 +54,13 @@ docker exec "$lab" python3 /lab/source/scripts/ci/update-lab.py setup "$sha"
 umask 077; docker cp "$lab:/lab/browser-login.json" "$work/login.json"
 if [[ ${3:-} == program ]]; then
   docker exec "$lab" python3 -B /lab/source/scripts/ci/update-program-lab.py enroll 4352
-  UPDATE_LAB_CONTAINER="$lab" UPDATE_LAB_LOGIN="$work/login.json" python3 scripts/ci/program-benchmark.py "$RUNNER_TEMP/program-samples"
-  docker exec "$lab" python3 -B /lab/source/scripts/ci/update-program-negative.py |& tee "$RUNNER_TEMP/program-samples/faults.log"
+  UPDATE_LAB_CONTAINER="$lab" UPDATE_LAB_LOGIN="$work/login.json" \
+    UPDATE_LAB_SESSION_STATE="$session_state" \
+    python3 scripts/ci/program-benchmark.py "$RUNNER_TEMP/program-samples"
+  docker cp "$session_state" "$lab:/lab/program-root-session.json"
+  docker exec "$lab" chmod 600 /lab/program-root-session.json
+  docker exec -e UPDATE_LAB_SESSION_STATE=/lab/program-root-session.json "$lab" \
+    python3 -B /lab/source/scripts/ci/update-program-negative.py |& tee "$RUNNER_TEMP/program-samples/faults.log"
   exit 0
 fi
 docker exec "$lab" python3 -B /lab/source/scripts/ci/update-program-lab.py enroll 4

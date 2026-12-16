@@ -120,8 +120,10 @@ def assert_bytes(imp, digest):
 
 def main():
     p.guard()
-    n.root = n.browser()
-    n.login(n.root, json.loads((m.LAB / "browser-login.json").read_bytes()))
+    session_state = os.environ.get("UPDATE_LAB_SESSION_STATE")
+    assert session_state == "/lab/program-root-session.json"
+    n.root = n.browser(session_state)
+    assert n.request(n.root, "/api/admin/updates")[0] == 200, "reused root browser session is not authorized"
     baseline = p.backups()
     no_delay = threading.Event()
     no_delay.set()

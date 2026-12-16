@@ -15,6 +15,20 @@ def main():
     p.add_argument("--count", type=int, choices=(1, 5), default=5)
     a = p.parse_args()
     a.directory.mkdir(exist_ok=False)
+    state_value = os.environ.get("UPDATE_LAB_SESSION_STATE")
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if not state_value or not runner_temp:
+        raise RuntimeError("program rehearsal requires a private temporary root-session state")
+    session_state = Path(state_value).resolve()
+    if session_state.parent != Path(runner_temp).resolve() or session_state.exists():
+        raise RuntimeError("program session state must be a fresh file directly under RUNNER_TEMP")
+    subprocess.run(
+        ["node", str(Path(__file__).with_name("program-session-state.cjs"))],
+        env=os.environ.copy(),
+        check=True,
+    )
+    if not session_state.is_file() or session_state.stat().st_mode & 0o077:
+        raise RuntimeError("program root-session state is missing or not private")
     records = []
     for n in range(1, a.count + 1):
         for thermal in ("cold", "warm"):
