@@ -152,13 +152,21 @@ def main() -> None:
                     raise SystemExit("Canonical commit did not complete.")
                 conversations = db.query(Conversation).filter_by(owner_user_id=record.owner_user_id).all()
                 conversation_ids = [item.id for item in conversations]
-                attachments = db.query(Attachment).filter_by(import_id=record.id).all()
                 counts = {
                     "conversation_count": len(conversations),
                     "message_count": db.query(Message).filter(Message.conversation_id.in_(conversation_ids)).count(),
-                    "attachment_count": len(attachments),
-                    "reference_count": db.query(MessageVersionAttachment).join(Attachment).filter(Attachment.import_id == record.id).count(),
                 }
+                # Import provenance is retired after commit. Canonical
+                # attachments remain owned by their conversation, which is
+                # the durable identity this gate must verify.
+                attachments = db.query(Attachment).filter(Attachment.conversation_id.in_(conversation_ids)).all()
+                counts["attachment_count"] = len(attachments)
+                counts["reference_count"] = (
+                    db.query(MessageVersionAttachment)
+                    .join(Attachment)
+                    .filter(Attachment.conversation_id.in_(conversation_ids))
+                    .count()
+                )
                 if counts != {"conversation_count": 1, "message_count": 4, "attachment_count": 14, "reference_count": 13}:
                     raise SystemExit("Canonical counts differ from the fixture contract.")
                 from app.services.assets.asset_store import get_asset_store

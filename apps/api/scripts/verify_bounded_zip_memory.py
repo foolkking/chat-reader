@@ -151,8 +151,15 @@ def main():
                     raise SystemExit("Conversation count mismatch.")
                 conversation_id = conversations[0].id
                 messages = db.query(Message).filter_by(conversation_id=conversation_id).count()
-                attachments = db.query(Attachment).filter_by(import_id=record.id).all()
-                refs = db.query(MessageVersionAttachment).join(Attachment).filter(Attachment.import_id == record.id).count()
+                # Import provenance is retired after commit. Canonical
+                # attachments remain owned by their conversation.
+                attachments = db.query(Attachment).filter_by(conversation_id=conversation_id).all()
+                refs = (
+                    db.query(MessageVersionAttachment)
+                    .join(Attachment)
+                    .filter(Attachment.conversation_id == conversation_id)
+                    .count()
+                )
                 blocks = db.query(RenderBlock).join(MessageVersion).join(Message).filter(Message.conversation_id == conversation_id).count()
                 if (messages != expected["messages"] or len(attachments) != expected["attachments"]
                         or refs != expected["references"] or (case != "small" and blocks < 6000)):

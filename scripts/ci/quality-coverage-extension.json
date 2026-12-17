@@ -898,7 +898,120 @@
         "tests/test_zip_worker_selected_parser_imports.py::test_explicit_legacy_parser_reexports_keep_real_objects[app.services.canonical.persistence-CrArchiveError-app.services.exporting.cr_archive]",
         "tests/test_zip_worker_selected_parser_imports.py::test_explicit_legacy_parser_reexports_keep_real_objects[app.services.canonical.persistence-import_cr_archive-app.services.exporting.cr_archive]"
       ],
-      "reason": "Allow only this import attempt’s archive-catalog SQLite index in the subprocess isolation guard; retain all collected cases and all unrelated database/process/network prohibitions."
+      "reason": "Allow only this import attempt\u2019s archive-catalog SQLite index in the subprocess isolation guard; retain all collected cases and all unrelated database/process/network prohibitions."
+    },
+    "tests/test_offline_context_recovery.py": {
+      "previous_source_lf_sha256": "02566ff3d721840b666251884cd5e2c4734701a01a567de8c713fedf3952e496",
+      "source_lf_sha256": "80c52d3907ed86803449231e343a8f9243c1721a892975a906b1cd39fab5e0f2",
+      "nodeids": [
+        "tests/test_offline_context_recovery.py::test_repaired_six_context_pairs_build_a_complete_47_conversation_package"
+      ],
+      "reason": "Keep the repaired multi-conversation fixture as separate one-conversation server packages; local Dexie/offline package compatibility remains unchanged."
+    },
+    "tests/test_zip_markdown_attachments.py": {
+      "previous_source_lf_sha256": "9d6d805908fb14a79ce47a9e9603664904fa4307d59521616fcfa72af57b66f0",
+      "source_lf_sha256": "900a01811f1fcca208abf5722a2e62a63c671839f869f023455896a4fdde8846",
+      "nodeids": [
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-conversation.md-assets/note.md-assets/note.md-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-conversation.md-files/note.markdown-files/note.markdown-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-conversation.md-additional/note.MD-./additional/note.MD-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-nested/conversation.md-nested/assets/note.md-assets/note.md-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-conversation.md-FILES/notes space.MARKDOWN-FILES/notes%20space.MARKDOWN-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-conversation.md-ConversationTitle_files/note.md-ConversationTitle_files/note.md-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-conversation.md-\\u9644\\u5f55/reference.markdown-\\u9644\\u5f55/reference.markdown-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[legacy-v1-nested/conversation.md-nested/support/docs/note.md-support/docs/note.md-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-conversation.md-assets/note.md-assets/note.md-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-conversation.md-files/note.markdown-files/note.markdown-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-conversation.md-additional/note.MD-./additional/note.MD-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-nested/conversation.md-nested/assets/note.md-assets/note.md-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-conversation.md-FILES/notes space.MARKDOWN-FILES/notes%20space.MARKDOWN-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-conversation.md-ConversationTitle_files/note.md-ConversationTitle_files/note.md-]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-conversation.md-\\u9644\\u5f55/reference.markdown-\\u9644\\u5f55/reference.markdown-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_markdown_resource_is_one_real_attachment_not_another_conversation[bounded-v2-nested/conversation.md-nested/support/docs/note.md-support/docs/note.md-bundle/]",
+        "tests/test_zip_markdown_attachments.py::test_shared_markdown_resource_has_each_real_owner_and_occurrence[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_shared_markdown_resource_has_each_real_owner_and_occurrence[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_unreferenced_resource_markdown_is_not_decoded_or_silently_attached[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_unreferenced_resource_markdown_is_not_decoded_or_silently_attached[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_arbitrary_subdirectories_are_resources_even_with_transcript_names_and_roles[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_arbitrary_subdirectories_are_resources_even_with_transcript_names_and_roles[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_code_example_does_not_make_markdown_resource_a_conversation_or_attachment[legacy-v1-`[example](assets/note.md)`]",
+        "tests/test_zip_markdown_attachments.py::test_code_example_does_not_make_markdown_resource_a_conversation_or_attachment[legacy-v1-```markdown\\n[example](assets/note.md)\\n```]",
+        "tests/test_zip_markdown_attachments.py::test_code_example_does_not_make_markdown_resource_a_conversation_or_attachment[legacy-v1-<pre><a href=\"assets/note.md\">example</a></pre>]",
+        "tests/test_zip_markdown_attachments.py::test_code_example_does_not_make_markdown_resource_a_conversation_or_attachment[bounded-v2-`[example](assets/note.md)`]",
+        "tests/test_zip_markdown_attachments.py::test_code_example_does_not_make_markdown_resource_a_conversation_or_attachment[bounded-v2-```markdown\\n[example](assets/note.md)\\n```]",
+        "tests/test_zip_markdown_attachments.py::test_code_example_does_not_make_markdown_resource_a_conversation_or_attachment[bounded-v2-<pre><a href=\"assets/note.md\">example</a></pre>]",
+        "tests/test_zip_markdown_attachments.py::test_dedicated_export_retains_manifest_and_referenced_markdown_attachment_semantics[legacy-v1-True-True]",
+        "tests/test_zip_markdown_attachments.py::test_dedicated_export_retains_manifest_and_referenced_markdown_attachment_semantics[legacy-v1-True-False]",
+        "tests/test_zip_markdown_attachments.py::test_dedicated_export_retains_manifest_and_referenced_markdown_attachment_semantics[legacy-v1-False-True]",
+        "tests/test_zip_markdown_attachments.py::test_dedicated_export_retains_manifest_and_referenced_markdown_attachment_semantics[bounded-v2-True-True]",
+        "tests/test_zip_markdown_attachments.py::test_dedicated_export_retains_manifest_and_referenced_markdown_attachment_semantics[bounded-v2-True-False]",
+        "tests/test_zip_markdown_attachments.py::test_dedicated_export_retains_manifest_and_referenced_markdown_attachment_semantics[bounded-v2-False-True]",
+        "tests/test_zip_markdown_attachments.py::test_manual_markdown_classification_remains_authoritative_and_version_fenced[legacy-v1-conversation]",
+        "tests/test_zip_markdown_attachments.py::test_manual_markdown_classification_remains_authoritative_and_version_fenced[legacy-v1-excluded]",
+        "tests/test_zip_markdown_attachments.py::test_manual_markdown_classification_remains_authoritative_and_version_fenced[bounded-v2-conversation]",
+        "tests/test_zip_markdown_attachments.py::test_manual_markdown_classification_remains_authoritative_and_version_fenced[bounded-v2-excluded]",
+        "tests/test_zip_markdown_attachments.py::test_explicit_nested_transcript_selection_inspects_its_resources_without_overriding_exclusions[legacy-v1-False]",
+        "tests/test_zip_markdown_attachments.py::test_explicit_nested_transcript_selection_inspects_its_resources_without_overriding_exclusions[legacy-v1-True]",
+        "tests/test_zip_markdown_attachments.py::test_explicit_nested_transcript_selection_inspects_its_resources_without_overriding_exclusions[bounded-v2-False]",
+        "tests/test_zip_markdown_attachments.py::test_explicit_nested_transcript_selection_inspects_its_resources_without_overriding_exclusions[bounded-v2-True]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[legacy-v1-paths0]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[legacy-v1-paths1]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[legacy-v1-paths2]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[legacy-v1-paths3]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[bounded-v2-paths0]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[bounded-v2-paths1]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[bounded-v2-paths2]",
+        "tests/test_zip_markdown_attachments.py::test_independent_markdown_and_resource_named_only_bundles_keep_existing_review[bounded-v2-paths3]",
+        "tests/test_zip_markdown_attachments.py::test_link_to_another_ordinary_markdown_conversation_is_not_guessed_as_an_attachment[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_link_to_another_ordinary_markdown_conversation_is_not_guessed_as_an_attachment[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_small_zip_qualification_uses_the_same_selected_documents[entries0-True]",
+        "tests/test_zip_markdown_attachments.py::test_small_zip_qualification_uses_the_same_selected_documents[entries1-True]",
+        "tests/test_zip_markdown_attachments.py::test_small_zip_qualification_uses_the_same_selected_documents[entries2-True]",
+        "tests/test_zip_markdown_attachments.py::test_small_zip_qualification_uses_the_same_selected_documents[entries3-False]",
+        "tests/test_zip_markdown_attachments.py::test_small_zip_qualification_uses_the_same_selected_documents[entries4-False]",
+        "tests/test_zip_markdown_attachments.py::test_small_zip_qualification_uses_the_same_selected_documents[entries5-True]",
+        "tests/test_zip_markdown_attachments.py::test_generic_markdown_attachment_retains_real_legacy_small_zip_admission",
+        "tests/test_zip_markdown_attachments.py::test_old_available_catalog_without_optional_source_or_classification_fields_still_commits[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_old_available_catalog_without_optional_source_or_classification_fields_still_commits[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_enabling_body_in_old_dedicated_catalog_binds_new_missing_resources_to_verified_source[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_enabling_body_in_old_dedicated_catalog_binds_new_missing_resources_to_verified_source[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_available_source_cache_cannot_authorize_missing_member_without_catalog_binding[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_available_source_cache_cannot_authorize_missing_member_without_catalog_binding[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_new_nested_body_scans_missing_and_blocked_references_and_allows_explicit_alias[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_new_nested_body_scans_missing_and_blocked_references_and_allows_explicit_alias[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_new_nested_body_cannot_overwrite_explicit_attachment_owner[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_new_nested_body_cannot_overwrite_explicit_attachment_owner[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_reselecting_inspected_body_does_not_duplicate_references_or_lose_explicit_exclusion[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_reselecting_inspected_body_does_not_duplicate_references_or_lose_explicit_exclusion[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_enabling_nested_body_requires_standard_legacy_admission_and_preserves_current_plan[http]",
+        "tests/test_zip_markdown_attachments.py::test_enabling_nested_body_requires_standard_legacy_admission_and_preserves_current_plan[worker]",
+        "tests/test_zip_markdown_attachments.py::test_late_markdown_attachment_failure_cannot_publish_another_transcript_from_the_same_zip[legacy-v1-crc]",
+        "tests/test_zip_markdown_attachments.py::test_late_markdown_attachment_failure_cannot_publish_another_transcript_from_the_same_zip[legacy-v1-scanner]",
+        "tests/test_zip_markdown_attachments.py::test_late_markdown_attachment_failure_cannot_publish_another_transcript_from_the_same_zip[legacy-v1-source_changed]",
+        "tests/test_zip_markdown_attachments.py::test_late_markdown_attachment_failure_cannot_publish_another_transcript_from_the_same_zip[bounded-v2-crc]",
+        "tests/test_zip_markdown_attachments.py::test_late_markdown_attachment_failure_cannot_publish_another_transcript_from_the_same_zip[bounded-v2-scanner]",
+        "tests/test_zip_markdown_attachments.py::test_late_markdown_attachment_failure_cannot_publish_another_transcript_from_the_same_zip[bounded-v2-source_changed]",
+        "tests/test_zip_markdown_attachments.py::test_changed_zip_without_attachments_cannot_commit_its_stale_transcript[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_changed_zip_without_attachments_cannot_commit_its_stale_transcript[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_non_utf8_markdown_is_preserved_as_attachment_bytes_not_decoded_as_a_transcript[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_referenced_non_utf8_markdown_is_preserved_as_attachment_bytes_not_decoded_as_a_transcript[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_source_verification_cache_is_shared_across_documents_and_attachment_checks[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_source_verification_cache_is_shared_across_documents_and_attachment_checks[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_blocked_reference_ordinal_tracks_current_selected_document_layer_after_demotion[legacy-v1]",
+        "tests/test_zip_markdown_attachments.py::test_blocked_reference_ordinal_tracks_current_selected_document_layer_after_demotion[bounded-v2]",
+        "tests/test_zip_markdown_attachments.py::test_stale_classification_returns_refresh_conflict_before_memory_admission[legacy-v1-None]",
+        "tests/test_zip_markdown_attachments.py::test_stale_classification_returns_refresh_conflict_before_memory_admission[legacy-v1-201326592]",
+        "tests/test_zip_markdown_attachments.py::test_stale_classification_returns_refresh_conflict_before_memory_admission[bounded-v2-None]",
+        "tests/test_zip_markdown_attachments.py::test_stale_classification_returns_refresh_conflict_before_memory_admission[bounded-v2-201326592]",
+        "tests/test_zip_markdown_attachments.py::test_non_zip_commit_does_not_enter_archive_source_verification",
+        "tests/test_zip_markdown_attachments.py::test_markdown_attachment_identity_does_not_bypass_integrity_or_atomic_commit[legacy-v1-crc]",
+        "tests/test_zip_markdown_attachments.py::test_markdown_attachment_identity_does_not_bypass_integrity_or_atomic_commit[legacy-v1-scanner]",
+        "tests/test_zip_markdown_attachments.py::test_markdown_attachment_identity_does_not_bypass_integrity_or_atomic_commit[legacy-v1-source_changed]",
+        "tests/test_zip_markdown_attachments.py::test_markdown_attachment_identity_does_not_bypass_integrity_or_atomic_commit[bounded-v2-crc]",
+        "tests/test_zip_markdown_attachments.py::test_markdown_attachment_identity_does_not_bypass_integrity_or_atomic_commit[bounded-v2-scanner]",
+        "tests/test_zip_markdown_attachments.py::test_markdown_attachment_identity_does_not_bypass_integrity_or_atomic_commit[bounded-v2-source_changed]"
+      ],
+      "reason": "Verify canonical conversation-owned attachments and references remain intact after source provenance and staged import material are retired."
     }
   },
   "settings_fixture_revisions": {
@@ -1683,7 +1796,7 @@
   "api_collection_revisions": {
     "tests/test_artifact_transaction_boundary.py": {
       "previous_source_lf_sha256": "cde6265c81a5f6001ad5bc9ba8a3c84250280949a3dd253b2ccdfc77f566e1fd",
-      "source_lf_sha256": "c761f74b40089509f872b735be075d7097b0a8a084c0b6d830d3770f1b100b85",
+      "source_lf_sha256": "6069d4dd7dfcc12871528bc7007695ab21bf079171d8df7645f38874c61ec648",
       "previous_nodeids": [
         "tests/test_artifact_transaction_boundary.py::test_offline_outer_commit_failure_preserves_previous_committed_package",
         "tests/test_artifact_transaction_boundary.py::test_export_outer_commit_failure_never_exposes_uncommitted_artifact",
@@ -2231,7 +2344,7 @@
     },
     "tests/test_import_source_repair.py": {
       "previous_source_lf_sha256": "a014b1916b0522be8acf63f6a9440e17475a2d36b02cb71d86e8996a57d2e4ef",
-      "source_lf_sha256": "42fdb6afa521139838bf08b25cf181814c2ada2fd23e5ccea9962f5794516208",
+      "source_lf_sha256": "e1478c6a9ee73c4e6c5986434bcefb790262e1c6eebe8ce3e5f9305b3519c1fe",
       "previous_nodeids": [
         "tests/test_import_source_repair.py::test_replacement_repairs_first_analysis_without_starting_a_new_session[legacy-FAILED]",
         "tests/test_import_source_repair.py::test_replacement_repairs_first_analysis_without_starting_a_new_session[legacy-PAUSED]",
@@ -2283,6 +2396,12 @@
         "tests/test_import_source_repair.py::test_paused_missing_source_can_be_excluded_in_selection_order[worker]",
         "tests/test_import_source_repair.py::test_source_exclusion_keeps_unaffected_group_identity_and_removes_zip_children[legacy]",
         "tests/test_import_source_repair.py::test_source_exclusion_keeps_unaffected_group_identity_and_removes_zip_children[worker]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[legacy-replace]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[legacy-exclude_source]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[legacy-exclude_group]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[worker-replace]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[worker-exclude_source]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[worker-exclude_group]",
         "tests/test_import_source_repair.py::test_bounded_zip_exclusion_cleans_its_actual_catalog_only_after_success[legacy]",
         "tests/test_import_source_repair.py::test_bounded_zip_exclusion_cleans_its_actual_catalog_only_after_success[worker]",
         "tests/test_import_source_repair.py::test_exclusion_does_not_accept_changed_remaining_bytes[legacy]",
@@ -2304,9 +2423,15 @@
       ],
       "added_nodeids": [
         "tests/test_import_source_repair.py::test_sync_replacement_parser_failure_removes_only_new_staged_file[legacy]",
-        "tests/test_import_source_repair.py::test_sync_replacement_parser_failure_removes_only_new_staged_file[worker]"
+        "tests/test_import_source_repair.py::test_sync_replacement_parser_failure_removes_only_new_staged_file[worker]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[legacy-replace]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[legacy-exclude_source]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[legacy-exclude_group]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[worker-replace]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[worker-exclude_source]",
+        "tests/test_import_source_repair.py::test_source_expiry_keeps_first_upload_deadline_after_source_repair[worker-exclude_group]"
       ],
-      "reason": "Keep both applicable protocols under test: synchronous replacement still removes only its new staged file after parser failure; queued worker failure also removes its hash-verified unreferenced staging file while retaining prior sources. Preserve all prior node IDs and order."
+      "reason": "Preserve all prior replacement/exclusion cases and test that replacement or exclusion retains the first-upload 24-hour expiry deadline across legacy and worker protocols."
     },
     "tests/test_import_unit_admission.py": {
       "previous_source_lf_sha256": "3eb40a034508bf9c69ec81ff08a7bd63a35413391de64971dd9d2258395fdd0f",
@@ -2657,7 +2782,7 @@
     },
     "tests/test_append_existing_conversation.py": {
       "previous_source_lf_sha256": "4fdba6900478e0680bb272feed92a4031a66170c8b30ac11ab4dc1e3a2e592e3",
-      "source_lf_sha256": "343cad97bea6dfd3e2365f4d3997064dc519d350f1f771cd0cff9ab695f61a59",
+      "source_lf_sha256": "4c0a91b612758ba747aa14ed51ce3c4d5008264ed00d885d27a9fd7e1ae286af",
       "previous_nodeids": [
         "tests/test_append_existing_conversation.py::test_current_conversation_is_fixed_subject_source_is_kept_and_reexport_dedupes",
         "tests/test_append_existing_conversation.py::test_existing_source_is_not_an_arbitrary_file_or_permission_bypass[self]",
@@ -2694,7 +2819,7 @@
         "tests/test_append_existing_conversation.py::test_source_revision_change_after_queue_prevents_worker_commit",
         "tests/test_append_existing_conversation.py::test_attachment_change_after_queue_invalidates_native_append"
       ],
-      "reason": "Retain the original append security/recovery node IDs while testing native server-side append, source revalidation, and safe asset reuse."
+      "reason": "Preserve all original append cases and native append source-revalidation tests; after source cleanup, retain a minimal completed-result receipt and prove an identical confirm retry remains idempotent without keeping the submitted selection."
     },
     "tests/test_admin_upload_quotas.py": {
       "previous_source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d",
@@ -2775,6 +2900,53 @@
         "tests/test_admin_quota_migration_postgres.py::test_storage_settlement_serializes_last_byte_and_releases_after_rollback"
       ],
       "reason": "Add serialized account-storage byte settlement and rollback release under PostgreSQL; preserve all prior node IDs and order."
+    },
+    "tests/test_import_source_cleanup.py": {
+      "previous_source_lf_sha256": "f952e35406b2ff470e378b2aacaa87c67c82816bc2695535079ff7664ee61c84",
+      "source_lf_sha256": "9cffdaf4642b4e331885a5dec7dfa1caf685b4adfd8fa0876f6e1acfc18f0781",
+      "previous_nodeids": [
+        "tests/test_import_source_cleanup.py::test_pending_cleanup_survives_process_interruption_and_private_binding_is_not_exposed",
+        "tests/test_import_source_cleanup.py::test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory[False]",
+        "tests/test_import_source_cleanup.py::test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory[True]",
+        "tests/test_import_source_cleanup.py::test_reconfigured_root_is_not_rebound_to_unrelated_directory",
+        "tests/test_import_source_cleanup.py::test_missing_storage_root_is_unknown_not_proof_of_completed_cleanup",
+        "tests/test_import_source_cleanup.py::test_session_cleanup_rejects_non_uuid_targets_before_touching_files[../preserved]",
+        "tests/test_import_source_cleanup.py::test_session_cleanup_rejects_non_uuid_targets_before_touching_files[/outside]",
+        "tests/test_import_source_cleanup.py::test_session_cleanup_rejects_non_uuid_targets_before_touching_files[not-an-import-id]",
+        "tests/test_import_source_cleanup.py::test_changed_directory_is_protected_not_reported_as_removed[file]",
+        "tests/test_import_source_cleanup.py::test_changed_directory_is_protected_not_reported_as_removed[symlink]",
+        "tests/test_import_source_cleanup.py::test_stale_receipt_cannot_delete_sources_or_override_a_new_request",
+        "tests/test_import_source_cleanup.py::test_other_owner_cannot_see_or_retry_pending_cleanup",
+        "tests/test_import_source_cleanup.py::test_pending_cleanup_has_separate_bounded_window_and_does_not_claim_active_slots",
+        "tests/test_import_source_cleanup.py::test_receipt_respects_real_postgres_lock_and_retries_after_release"
+      ],
+      "nodeids": [
+        "tests/test_import_source_cleanup.py::test_pending_cleanup_survives_process_interruption_and_private_binding_is_not_exposed",
+        "tests/test_import_source_cleanup.py::test_regular_import_can_be_abandoned_and_keeps_only_a_minimal_receipt",
+        "tests/test_import_source_cleanup.py::test_successful_import_removes_source_but_keeps_canonical_conversation",
+        "tests/test_import_source_cleanup.py::test_import_source_ttl_is_24_hours_and_active_analysis_is_protected",
+        "tests/test_import_source_cleanup.py::test_failed_analysis_retry_does_not_reset_first_upload_deadline",
+        "tests/test_import_source_cleanup.py::test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory[False]",
+        "tests/test_import_source_cleanup.py::test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory[True]",
+        "tests/test_import_source_cleanup.py::test_reconfigured_root_is_not_rebound_to_unrelated_directory",
+        "tests/test_import_source_cleanup.py::test_missing_storage_root_is_unknown_not_proof_of_completed_cleanup",
+        "tests/test_import_source_cleanup.py::test_session_cleanup_rejects_non_uuid_targets_before_touching_files[../preserved]",
+        "tests/test_import_source_cleanup.py::test_session_cleanup_rejects_non_uuid_targets_before_touching_files[/outside]",
+        "tests/test_import_source_cleanup.py::test_session_cleanup_rejects_non_uuid_targets_before_touching_files[not-an-import-id]",
+        "tests/test_import_source_cleanup.py::test_changed_directory_is_protected_not_reported_as_removed[file]",
+        "tests/test_import_source_cleanup.py::test_changed_directory_is_protected_not_reported_as_removed[symlink]",
+        "tests/test_import_source_cleanup.py::test_stale_receipt_cannot_delete_sources_or_override_a_new_request",
+        "tests/test_import_source_cleanup.py::test_other_owner_cannot_see_or_retry_pending_cleanup",
+        "tests/test_import_source_cleanup.py::test_pending_cleanup_has_separate_bounded_window_and_does_not_claim_active_slots",
+        "tests/test_import_source_cleanup.py::test_receipt_respects_real_postgres_lock_and_retries_after_release"
+      ],
+      "added_nodeids": [
+        "tests/test_import_source_cleanup.py::test_regular_import_can_be_abandoned_and_keeps_only_a_minimal_receipt",
+        "tests/test_import_source_cleanup.py::test_successful_import_removes_source_but_keeps_canonical_conversation",
+        "tests/test_import_source_cleanup.py::test_import_source_ttl_is_24_hours_and_active_analysis_is_protected",
+        "tests/test_import_source_cleanup.py::test_failed_analysis_retry_does_not_reset_first_upload_deadline"
+      ],
+      "reason": "Add source deletion after successful commit, explicit abandonment, the first-upload 24-hour deadline and retry deadline preservation. Keep activity protection and all prior cleanup assertions."
     }
   },
   "api_new_file_nodeids": {

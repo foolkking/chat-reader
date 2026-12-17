@@ -48,6 +48,16 @@ canonical asset, import source, or `OFFLINE_STORAGE_DIR/.reader-extension/`.
 | Unreferenced orphan/staging Offline files | No automatic retention deadline | `ARTIFACT_CLEANUP_GRACE_HOURS` defaults to 24 hours and is only a technical race-safety minimum. After the grace period, an unreferenced file may appear in a dry-run report. Deletion still requires an explicit category plus exact confirmed tokens and a fresh safety recheck. Automatic cleanup is disabled. |
 | Downloaded browser Offline Library | Browser-managed, no server TTL | Imported data lives in the Library Dexie/Cache Storage boundary until the user updates/removes it or the browser evicts storage. Server package replacement or Task Center expiry does not delete an already imported local library. Persistent-storage approval reduces eviction risk but is not an infinite-retention guarantee. |
 
+After a selective append commits, its source and draft are retired like other
+successful imports. The remaining authenticated status/idempotency receipt is
+limited to the target, result counts/flags, and a fixed-size digest of the
+submitted decision; it does not retain selected indexes/ranges or source
+content. The owner may read that final result and repeat the identical confirm,
+but cannot reopen choices or submit a new selection. Native conversation
+append reads canonical rows and creates no import-directory files, so cleanup
+retires its database draft without treating a missing imports directory as a
+missing storage mount.
+
 ## Re-entry contract
 
 - Supervised task/scan recovery (local 2026-11-13) recognizes independent

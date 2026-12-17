@@ -66,10 +66,23 @@ def owner(request):
     return user
 
 
-def source(db, request, iid, *, lock=False):
+def source(db, request, iid, *, lock=False, allow_committed_result=False):
     q = select(ImportRecord).where(ImportRecord.id == iid, ImportRecord.owner_user_id == owner(request))
     rec = db.scalar((q.with_for_update() if lock else q).execution_options(populate_existing=True))
-    if not rec or not (rec.analysis_summary or {}).get("append_only"):
+    if not rec:
+        raise HTTPException(404)
+    summary = rec.analysis_summary or {}
+    if (
+        allow_committed_result
+        and rec.status == "committed"
+        and isinstance(summary.get("append_result"), dict)
+    ):
+        # A completed append is a small authenticated result receipt; its
+        # temporary source/device authorization must not outlive source cleanup.
+        return rec
+    if rec.status == "committed":
+        raise HTTPException(404)
+    if not summary.get("append_only"):
         raise HTTPException(404)
     service.authorize(db, rec)
     return rec
@@ -105,15 +118,18 @@ def metadata(r):
     s = r.analysis_summary or {}
     failure = public_failure(r)
     decision = service.submitted_decision(s)
+    mode = s.get("append_only") or {}
+    result = s.get("append_result")
     # Only the authenticated owner reads this projection. A reopened tab needs
     # the exact staged coordinates, not yesterday's consent to modify the tail.
     submitted = {k: decision[k] for k in ("edition", "target", "new_project_id", "volume", "indexes", "ranges", "selected_count") if k in decision} if (
         decision and not s.get("append_result") and decision.get("edition") == r.draft_sha256) else None
-    return {"id": str(r.id), "target": s["append_only"].get("target"), "excerpt": bool(s["append_only"].get("device")),
+    return {"id": str(r.id), "target": mode.get("target") or (result or {}).get("target"),
+            "excerpt": bool(mode.get("device")),
             "edition": r.draft_sha256, "state": r.session_state, "status": r.status, "phase": r.phase,
             "progress": r.progress, "error": failure["code"] if failure else None, "failure": failure,
-            "result": s.get("append_result"), "pending_receipt": decision.get("receipt"), "submitted_selection": submitted,
-            "can_create": service.can_create(s["append_only"]),
+            "result": result, "pending_receipt": decision.get("receipt"), "submitted_selection": submitted,
+            "can_create": service.can_create(mode),
             "selection_capabilities": {"ranges": True, "max_ranges": processing_quota("append_ranges"), "legacy_max_indexes": processing_quota("append_legacy_indexes")},
             "sources": [{k: b[k] for k in ("ordinal", "title", "count")}
                         for b in (r.draft_summary or {}).get("append_choices", [])]}
@@ -235,7 +251,7 @@ def stage_conversation(cid: UUID, body: ExistingSource, request: Request,
 @router.get("/api/append-imports/{iid}")
 def status(iid: UUID, request: Request, response: Response, db: Session = DB):
     response.headers["Cache-Control"] = "private, no-store"
-    return metadata(source(db, request, iid))
+    return metadata(source(db, request, iid, allow_committed_result=True))
 
 
 @router.get("/api/append-imports/{iid}/targets")
@@ -355,14 +371,26 @@ def preview(iid: UUID, body: Selection, request: Request, db: Session = DB):
 
 @router.post("/api/append-imports/{iid}/confirm", status_code=202)
 def confirm(iid: UUID, body: Confirm, request: Request, response: Response, db: Session = DB):
-    r = source(db, request, iid, lock=True)
+    r = source(db, request, iid, lock=True, allow_committed_result=True)
     decision = body.model_dump(mode="json", exclude_none=True)
     if "indexes" in decision:
         decision["indexes"] = sorted(decision["indexes"])
-    if r.status in {"committed", "queued", "processing"}:
+    if r.status == "committed":
+        expected = (r.analysis_summary or {}).get("_append_decision_digest")
+        submitted = service.submitted_decision(r.analysis_summary)
+        matches = (
+            service.matches_decision_digest(expected, decision)
+            if expected
+            else submitted == decision
+        )
+        if not matches:
+            raise HTTPException(409, {"code": "APPEND_ALREADY_SUBMITTED"})
+        response.status_code = 200
+        return metadata(r)
+    if r.status in {"queued", "processing"}:
         if service.submitted_decision(r.analysis_summary) != decision:
             raise HTTPException(409, {"code": "APPEND_ALREADY_SUBMITTED"})
-        response.status_code = 200 if r.status == "committed" else 202
+        response.status_code = 202
         return metadata(r)
     current = reviewed(db, r, body, lock=True)
     if not service.consent(current, decision):

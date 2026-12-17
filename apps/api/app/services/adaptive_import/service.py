@@ -943,7 +943,12 @@ def select_profile_revision(db: Session, record: ImportRecord, family: ImportStr
 
 def session_payload(record: ImportRecord) -> dict[str, Any]:
     from app.services.adaptive_import.resource_wait import public_wait
-    from app.services.adaptive_import.source_cleanup import KEY, SOURCE_RETENTION_KEY, public_receipt
+    from app.services.adaptive_import.source_cleanup import (
+        APPEND_DECISION_DIGEST_KEY,
+        KEY,
+        SOURCE_RETENTION_KEY,
+        public_receipt,
+    )
     families = ordered_families(record)
     groups = ordered_groups(record)
     artifacts = ordered_artifacts(record)
@@ -1039,7 +1044,7 @@ def session_payload(record: ImportRecord) -> dict[str, Any]:
         "warnings": record.warnings or [],
         "analysis_summary": {
             key: value for key, value in (record.analysis_summary or {}).items()
-            if key not in {KEY, SOURCE_RETENTION_KEY}
+            if key not in {KEY, SOURCE_RETENTION_KEY, APPEND_DECISION_DIGEST_KEY}
         },
     }
 

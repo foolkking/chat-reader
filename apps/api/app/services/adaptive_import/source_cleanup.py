@@ -13,6 +13,7 @@ from app.services.worker_maintenance import bound_worker_transaction
 
 KEY = "_source_cleanup"
 SOURCE_RETENTION_KEY = "_source_retention"
+APPEND_DECISION_DIGEST_KEY = "_append_decision_digest"
 UNFINISHED = ("pending", "running", "failed", "blocked")
 SOURCE_RETENTION = timedelta(hours=24)
 _CLEANUP_BATCH = 20
@@ -68,14 +69,60 @@ def schedule_receipt(record: ImportRecord, root: Path, *, reason: str = "abandon
     previous = (record.analysis_summary or {}).get(KEY)
     digest = (previous.get("root_digest") if isinstance(previous, dict) and previous.get("version") == 1 else None)
     revision = str(uuid.uuid4())
+    receipt = {
+        "version": 1,
+        "state": "pending",
+        "revision": revision,
+        "root_digest": digest or root_digest(root),
+        "reason": reason,
+        "requested_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if reason == "committed":
+        operation = committed_operation_receipt(record)
+        if operation is not None:
+            receipt["committed_operation"] = operation
     record.analysis_summary = {
         **(record.analysis_summary or {}),
-        KEY: {"version": 1, "state": "pending", "revision": revision,
-              "root_digest": digest or root_digest(root),
-              "reason": reason,
-              "requested_at": datetime.now(timezone.utc).isoformat()},
+        KEY: receipt,
     }
     return revision
+
+
+def committed_operation_receipt(record: ImportRecord) -> dict | None:
+    """Retain the small result needed to recover a completed selective append.
+
+    Source files, drafts, message indexes and the submitted selection are
+    retired. The fixed-size selection digest still makes a repeated confirm
+    idempotent without preserving the selection payload.
+    """
+    summary = record.analysis_summary or {}
+    mode = summary.get("append_only")
+    result = summary.get("append_result")
+    if not isinstance(mode, dict) or not isinstance(result, dict):
+        return None
+    target = result.get("target")
+    if not isinstance(target, str):
+        return None
+    safe_result = {"target": target}
+    for key in ("added", "skipped"):
+        value = result.get(key)
+        if type(value) is int and value >= 0:
+            safe_result[key] = value
+    for key in ("partial", "created"):
+        value = result.get(key)
+        if type(value) is bool:
+            safe_result[key] = value
+    safe_mode = {"target": target}
+    device = mode.get("device")
+    if isinstance(device, str):
+        safe_mode["device"] = device
+    from app.services.selective_append import decision_digest, submitted_decision
+    decision = submitted_decision(summary)
+    return {
+        "append_only": safe_mode,
+        "append_result": safe_result,
+        APPEND_DECISION_DIGEST_KEY: decision_digest(decision) if decision else None,
+    }
 
 
 def preserve_first_upload_timestamp(record: ImportRecord) -> dict | None:
@@ -128,13 +175,20 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 or receipt.get("state") not in {*UNFINISHED, "completed"}
             ):
                 return
+            has_source_files = record.source_profile != "native_conversation_append_v1"
+            operation = receipt.get("committed_operation") if receipt.get("reason") == "committed" else None
             record.analysis_summary = {
+                **(operation if isinstance(operation, dict) else {}),
                 KEY: {**receipt, "state": "running", "checked_at": datetime.now(timezone.utc).isoformat()},
             }
             db.commit()
         if receipt.get("root_digest") != root_digest(root):
             raise SourceCleanupBlocked()
-        remove_files(import_id, storage_root=root)
+        # Native conversation append sources are paged from canonical database
+        # rows and never create an import directory. Do not mistake the absent
+        # imports mount for an unprovable cleanup target.
+        if has_source_files:
+            remove_files(import_id, storage_root=root)
         with Session(bind=bind) as db:
             bound_worker_transaction(db)
             record = db.query(ImportRecord).filter_by(id=import_id).with_for_update().one_or_none()
@@ -155,6 +209,7 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 storage_keys = release_import_assets(db, record.id)
             _retire_import_metadata(db, record, current)
             record.analysis_summary = {
+                **(record.analysis_summary or {}),
                 KEY: {**current, "state": "completed", "completed_at": datetime.now(timezone.utc).isoformat()}
             }
             db.commit()
@@ -169,7 +224,9 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 current = dict((record.analysis_summary or {}).get(KEY) or {}) if record else {}
                 if record and current.get("version") == 1 and current.get("revision") == revision:
                     state = "blocked" if isinstance(exc, SourceCleanupBlocked) else "failed"
+                    operation = current.get("committed_operation") if current.get("reason") == "committed" else None
                     record.analysis_summary = {
+                        **(operation if isinstance(operation, dict) else {}),
                         KEY: {**current, "state": state, "checked_at": datetime.now(timezone.utc).isoformat()}
                     }
                     db.commit()
@@ -200,7 +257,8 @@ def _retire_import_metadata(db: Session, record: ImportRecord, receipt: dict) ->
     record.draft_sha256 = None
     record.draft_summary = {}
     record.draft_expires_at = None
-    record.analysis_summary = {}
+    operation = receipt.get("committed_operation") if receipt.get("reason") == "committed" else None
+    record.analysis_summary = dict(operation) if isinstance(operation, dict) else {}
     record.warnings = []
     if receipt.get("reason") != "committed":
         record.source_profile = "discarded-cleanup"

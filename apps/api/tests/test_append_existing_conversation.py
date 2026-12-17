@@ -99,7 +99,21 @@ def test_current_conversation_is_fixed_subject_source_is_kept_and_reexport_dedup
     assert (approved["add"], approved["skip"], approved["partial"]) == (2, 0, False)
     assert c.post(endpoint(first, "confirm"), json={**body, "receipt": approved["receipt"]}).status_code == 202
     run(first)
-    assert c.get(f"/api/append-imports/{first}").json()["result"]["added"] == 2
+    completed = c.get(f"/api/append-imports/{first}").json()
+    assert completed["result"]["added"] == 2
+    from app.services.adaptive_import.source_cleanup import public_receipt
+    with auth_middleware.SessionLocal() as db:
+        committed_record = db.get(ImportRecord, uuid.UUID(first))
+        assert public_receipt(committed_record)["state"] == "completed"
+        assert committed_record.draft_sha256 is None
+        assert "append_decision" not in committed_record.analysis_summary
+        assert committed_record.analysis_summary.get("_append_decision_digest")
+    repeated = c.post(endpoint(first, "confirm"), json={**body, "receipt": approved["receipt"]})
+    assert repeated.status_code == 200
+    assert repeated.json()["result"] == completed["result"]
+    assert c.get(f"/api/append-imports/{first}/choices", params={
+        "edition": metadata["edition"], "volume": 0, "page": 0,
+    }).status_code == 404
 
     again, again_meta = ready(c, destination, source)
     second_body = {**body, "edition": again_meta["edition"]}

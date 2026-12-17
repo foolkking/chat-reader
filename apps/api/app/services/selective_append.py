@@ -1,6 +1,7 @@
 """Import selected messages into an existing conversation or a fresh, independent one."""
 import hashlib
 import hmac
+import json
 import re
 import uuid
 from datetime import datetime, timezone
@@ -35,6 +36,16 @@ def submitted_decision(summary):
     # downgrade, its newer write leaves the unknown range key untouched.
     summary = summary or {}
     return summary.get("append_decision") or summary.get("append_range_decision") or summary.get("append_create_decision") or {}
+
+
+def decision_digest(decision):
+    """Keep only a fixed-size idempotency receipt after retiring append inputs."""
+    encoded = json.dumps(decision, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def matches_decision_digest(expected, decision):
+    return isinstance(expected, str) and hmac.compare_digest(expected, decision_digest(decision))
 
 
 def with_submitted_decision(summary, decision):
