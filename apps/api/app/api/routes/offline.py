@@ -96,6 +96,8 @@ def get_offline_package(
     job = db.get(BackgroundJob, package.job_id)
     if job is None or not _owns_job(job, ownership_scope):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
+    if package.scope_type != "conversation":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
     if job.status != "committed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Offline package is not ready.")
     if offline_package_expired(package) or (job.result or {}).get("offline_superseded"):
@@ -130,6 +132,8 @@ def download_offline_package(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
     job = db.get(BackgroundJob, package.job_id)
     if job is None or not _owns_job(job, ownership_scope):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
+    if package.scope_type != "conversation":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package not found.")
     if job.status != "committed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Offline package is not ready.")

@@ -1,7 +1,10 @@
 """Failed and paused source repair keeps the session and explicit commit boundary."""
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import uuid
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 from app.api.routes import adaptive_imports
 from app.core.config import get_settings
@@ -225,6 +228,84 @@ def test_source_exclusion_keeps_unaffected_group_identity_and_removes_zip_childr
     assert after["groups"][0]["id"] == loose_group["id"]
     assert len(after["groups"]) == 1 and not after["archives"]
     assert after["total_bytes"] == len(source())
+
+
+@pytest.mark.parametrize("operation", ["replace", "exclude_source", "exclude_group"])
+def test_source_expiry_keeps_first_upload_deadline_after_source_repair(
+    client, synthetic_capacity, operation,
+):
+    from app.core.config import get_settings
+    from app.services.adaptive_import.source_cleanup import (
+        SOURCE_RETENTION_KEY,
+        cleanup_terminal_import_sources,
+    )
+
+    before = _create(client, [
+        ("old.json", source(), "application/json"),
+        ("new.json", source(), "application/json"),
+    ])
+    now = datetime.now(timezone.utc)
+    first_upload_at = now - timedelta(hours=25)
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(before["import_id"]))
+        artifacts = sorted(record.artifacts, key=lambda item: item.filename)
+        assert [item.filename for item in artifacts] == ["new.json", "old.json"]
+        old_source = next(item for item in artifacts if item.filename == "old.json")
+        old_source.created_at = first_upload_at
+        next(item for item in artifacts if item.filename == "new.json").created_at = now - timedelta(hours=1)
+        factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+        db.commit()
+
+    if operation == "exclude_source":
+        response = exclude(
+            client,
+            before,
+            next(item["artifact_id"] for item in before["sources"] if item["filename"] == "old.json"),
+        )
+    elif operation == "exclude_group":
+        group = next(
+            item for item in before["groups"]
+            if any(file["filename"] == "old.json" for file in item["files"])
+        )
+        response = client.delete(
+            f"/api/adaptive-import/sessions/{before['import_id']}/groups/{group['id']}",
+        )
+    else:
+        artifact = next(item for item in before["sources"] if item["filename"] == "old.json")
+        response = client.put(
+            f"/api/adaptive-import/sessions/{before['import_id']}/artifacts/{artifact['artifact_id']}",
+            files={"file": ("replacement.json", source(), "application/json")},
+            data={"expected_updated_at": before["updated_at"]},
+        )
+    after = (
+        response.json() if operation == "exclude_group"
+        else exclusion_result(client, response, synthetic_capacity)
+    )
+    assert after["state"] == "READY"
+    if operation == "replace":
+        with database() as db:
+            record = db.get(ImportRecord, uuid.UUID(before["import_id"]))
+            replaced = next(item for item in record.artifacts if item.filename == "replacement.json")
+            assert replaced.created_at.replace(tzinfo=timezone.utc) == first_upload_at
+    else:
+        assert SOURCE_RETENTION_KEY not in after["analysis_summary"]
+
+    cleanup_now = now + timedelta(minutes=1)
+    root = Path(get_settings().import_storage_dir).resolve()
+    source_dir = root / before["import_id"]
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(before["import_id"]))
+        if operation != "replace":
+            assert record.analysis_summary[SOURCE_RETENTION_KEY]["first_uploaded_at_ms"] == int(
+                first_upload_at.timestamp() * 1000
+            )
+        # Keep draft expiry independent so this assertion exercises the source
+        # retention deadline rather than the separate preview-draft deadline.
+        record.draft_expires_at = cleanup_now + timedelta(hours=1)
+        db.commit()
+
+    assert cleanup_terminal_import_sources(factory, root, now=cleanup_now)["completed"] == 1
+    assert not source_dir.exists()
 
 
 def test_bounded_zip_exclusion_cleans_its_actual_catalog_only_after_success(client, tmp_path, synthetic_capacity):

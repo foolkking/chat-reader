@@ -196,7 +196,9 @@ def commit_import_preview(
         raise CommitImportError("Import has already been committed.")
     if (import_record.analysis_summary or {}).get("append_only"):
         from app.services.selective_append import persist
-        return persist(db, import_record, progress_callback)
+        result = persist(db, import_record, progress_callback)
+        _cleanup_committed_import_sources(db, import_record.id)
+        return result
 
     artifacts = (
         db.query(SourceArtifact)
@@ -380,7 +382,18 @@ def commit_import_preview(
     import_record.warnings = list(dict.fromkeys((import_record.warnings or []) + all_warnings))
     from app.services.adaptive_import.profile_access import grant_successful_import
     grant_successful_import(db, import_record)
+    # Import provenance is operational state. Canonical attachment rows keep
+    # their content-addressed assets but must not depend on the disposable
+    # import-session lifecycle.
+    from app.models.attachment import AssetObjectLease
+    db.query(AssetObjectLease).filter(
+        AssetObjectLease.holder_type == "import", AssetObjectLease.holder_id == str(import_id),
+    ).delete(synchronize_session=False)
+    db.query(Attachment).filter(Attachment.import_id == import_id).update(
+        {Attachment.import_id: None}, synchronize_session=False,
+    )
     db.commit()
+    _cleanup_committed_import_sources(db, import_id)
 
     return CommitImportResult(
         import_id=import_id,
@@ -390,6 +403,21 @@ def commit_import_preview(
         message_count=total_messages,
         warnings=import_record.warnings,
     )
+
+
+def _cleanup_committed_import_sources(db: Session, import_id: uuid.UUID) -> None:
+    """Immediately retire successful import sources after canonical COMMIT."""
+    from app.core.config import get_settings
+    from app.services.adaptive_import.service import remove_session_files
+    from app.services.adaptive_import.source_cleanup import finish_receipt, schedule_receipt
+
+    record = db.get(ImportRecord, import_id, populate_existing=True)
+    if record is None or record.status != "committed" or record.committed_at is None:
+        return
+    root = Path(get_settings().import_storage_dir).resolve()
+    revision = schedule_receipt(record, root, reason="committed")
+    db.commit()
+    finish_receipt(db.get_bind(), import_id, root, revision, remove_session_files)
 
 
 def _build_persistable_conversations(import_id: uuid.UUID, artifacts: list[SourceArtifact]) -> list[PersistableConversation]:

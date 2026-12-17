@@ -694,6 +694,8 @@ def queue_offline_package(
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> BackgroundJob:
     from app.services.offline_packages import OfflinePackageError, changed_conversations, select_conversations
+    if scope != "conversation" or conversation_id is None or project_id is not None:
+        raise OfflinePackageError("Server offline packages must target one conversation.", 422)
     conversations = select_conversations(
         db,
         scope=scope,

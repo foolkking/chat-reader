@@ -37,6 +37,11 @@ def queue_import_scan(*args, **kwargs):
 def queue_import(record: ImportRecord, db: Session) -> ImportRecord:
     if record.status in ACTIVE_IMPORT_STATUSES or record.status == "committed":
         return record
+    cleanup = (record.analysis_summary or {}).get("_source_cleanup")
+    if record.source_profile == "discarded-cleanup" or (
+        isinstance(cleanup, dict) and cleanup.get("reason") in {"abandoned", "expired"}
+    ):
+        raise ValueError("The retained import source has been discarded or expired.")
     now = datetime.now(timezone.utc)
     record.status = "queued"
     record.phase = "queued"

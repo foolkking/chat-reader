@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.core.observability import structured_event
 
 logger = logging.getLogger(__name__)
-MAINTENANCE_LANE_COUNT = 5
+MAINTENANCE_LANE_COUNT = 6
 
 
 def bound_worker_transaction(db) -> None:
@@ -65,12 +65,22 @@ def run_worker_maintenance(
                 session_factory, Path(get_settings().offline_storage_dir), limit=20, should_continue=permitted,
             )
 
+    def cleanup_import_sources():
+        from app.core.config import get_settings
+        from app.services.adaptive_import.source_cleanup import cleanup_terminal_import_sources
+        if permitted():
+            cleanup_terminal_import_sources(
+                session_factory, Path(get_settings().import_storage_dir),
+                limit=10, should_continue=permitted,
+            )
+
     operations = (
         ("export", cleanup_exports),
         ("expired_share", cleanup_shares),
         ("upload_staging", cleanup_uploads),
         ("deleted_assets", cleanup_assets),
         ("offline", cleanup_offline),
+        ("import_sources", cleanup_import_sources),
     )
     ordered = operations if exports_first else tuple(reversed(operations))
     start = start_lane % len(ordered)

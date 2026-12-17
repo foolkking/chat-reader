@@ -657,6 +657,11 @@ def remove_input_group(db: Session, record: ImportRecord, group: ImportInputGrou
             layer="archive",
             action="review_archive",
         )
+    from app.services.adaptive_import.source_cleanup import (
+        SOURCE_RETENTION_KEY,
+        preserve_first_upload_timestamp,
+    )
+    source_retention = preserve_first_upload_timestamp(record)
     paths = [_source_path(record, item) for item in artifacts]
     record.file_count -= len(artifacts)
     record.total_bytes -= sum(item.byte_size for item in artifacts)
@@ -667,6 +672,11 @@ def remove_input_group(db: Session, record: ImportRecord, group: ImportInputGrou
     db.expire(record, ["artifacts", "input_groups", "structure_families"])
     _refresh_source_fingerprint(record)
     analyze_session(db, record)
+    if source_retention:
+        record.analysis_summary = {
+            **(record.analysis_summary or {}),
+            SOURCE_RETENTION_KEY: source_retention,
+        }
     return paths
 
 
@@ -695,7 +705,12 @@ def exclude_session_source(db: Session, record: ImportRecord, artifact: SourceAr
     """
     validate_source_exclusion(record, artifact)
     from app.services.adaptive_import.bounded_io import file_hash
+    from app.services.adaptive_import.source_cleanup import (
+        SOURCE_RETENTION_KEY,
+        preserve_first_upload_timestamp,
+    )
 
+    source_retention = preserve_first_upload_timestamp(record)
     excluded = {str(artifact.id), *(
         str(item.id) for item in record.artifacts
         if item.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE
@@ -771,6 +786,11 @@ def exclude_session_source(db: Session, record: ImportRecord, artifact: SourceAr
         "source_order": [str(item.id) for item in ordered_artifacts(record)
                          if item.source_type != ARCHIVE_DOCUMENT_SOURCE_TYPE],
     }
+    if source_retention:
+        record.analysis_summary = {
+            **record.analysis_summary,
+            SOURCE_RETENTION_KEY: source_retention,
+        }
     if previous_draft and previous_draft != record.draft_storage_uri:
         old = Path(previous_draft)
         old = old if old.is_absolute() else Path(get_settings().import_storage_dir).resolve() / old
@@ -923,7 +943,7 @@ def select_profile_revision(db: Session, record: ImportRecord, family: ImportStr
 
 def session_payload(record: ImportRecord) -> dict[str, Any]:
     from app.services.adaptive_import.resource_wait import public_wait
-    from app.services.adaptive_import.source_cleanup import KEY, public_receipt
+    from app.services.adaptive_import.source_cleanup import KEY, SOURCE_RETENTION_KEY, public_receipt
     families = ordered_families(record)
     groups = ordered_groups(record)
     artifacts = ordered_artifacts(record)
@@ -1017,7 +1037,10 @@ def session_payload(record: ImportRecord) -> dict[str, Any]:
             for family in families
         ],
         "warnings": record.warnings or [],
-        "analysis_summary": {key: value for key, value in (record.analysis_summary or {}).items() if key != KEY},
+        "analysis_summary": {
+            key: value for key, value in (record.analysis_summary or {}).items()
+            if key not in {KEY, SOURCE_RETENTION_KEY}
+        },
     }
 
 

@@ -62,18 +62,21 @@ def test_repaired_six_context_pairs_build_a_complete_47_conversation_package(cli
             os.link(source, destination)
         assert audit_local_attachment_storage(db, Path(get_settings().asset_storage_dir), verify_sha256=True).clean
         revisions = {str(row.id): row.offline_revision for row in conversations}
-        queued = client.post("/api/offline/packages", headers={"Idempotency-Key": str(uuid.uuid4())},
+        rejected = client.post("/api/offline/packages", headers={"Idempotency-Key": str(uuid.uuid4())},
             json={"scope": "all", "include_assets": "none"})
-        assert queued.status_code == 202, queued.text
-        _run_job(queued.json()["job_id"])
-        downloaded = client.get(f'/api/offline/packages/{queued.json()["package_id"]}/download')
-        assert downloaded.status_code == 200, downloaded.text
-        with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
-            payload = json.loads(archive.read("package.json"))
-        assert payload["version"] == 3 and len(payload["conversations"]) == 47
-        adopted = [row["continuation"] for row in payload["conversations"] if row.get("continuation")]
-        assert len(adopted) == 6
-        for state in adopted:
+        assert rejected.status_code == 422
+        for conversation in conversations[:6]:
+            queued = client.post("/api/offline/packages", headers={"Idempotency-Key": str(uuid.uuid4())},
+                json={"scope": "conversation", "conversation_id": str(conversation.id), "include_assets": "none"})
+            assert queued.status_code == 202, queued.text
+            _run_job(queued.json()["job_id"])
+            downloaded = client.get(f'/api/offline/packages/{queued.json()["package_id"]}/download')
+            assert downloaded.status_code == 200, downloaded.text
+            with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
+                payload = json.loads(archive.read("package.json"))
+            assert payload["version"] == 3 and len(payload["conversations"]) == 1
+            assert payload["conversations"][0]["id"] == str(conversation.id)
+            state = payload["conversations"][0]["continuation"]
             assert set(state["members"]) == {"current", "index"}
             for member in state["members"].values():
                 data = member["text"].encode()

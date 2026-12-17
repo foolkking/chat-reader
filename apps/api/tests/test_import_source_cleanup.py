@@ -4,6 +4,7 @@ import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,11 +12,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.main import app
 from app.models.background_job import BackgroundJob
+from app.models.conversation import Conversation
 from app.models.import_record import ImportRecord
+from app.models.source_artifact import SourceArtifact
 from app.models.user import User
 from app.services.adaptive_import import service, source_cleanup
 from app.services.ownership import OwnershipScope, ownership_scope_from_request
-from test_import_analysis_queue import client, database, queue, source, synthetic_headroom  # noqa: F401
+from test_import_analysis_queue import claim, client, database, queue, source, synthetic_headroom  # noqa: F401
 from test_import_profile_postgres import isolated_schema  # noqa: F401
 
 
@@ -41,6 +44,177 @@ def test_pending_cleanup_survives_process_interruption_and_private_binding_is_no
     assert not path.exists()
 
 
+def test_regular_import_can_be_abandoned_and_keeps_only_a_minimal_receipt(client, tmp_path):
+    response = client.post(
+        "/api/imports/preview",
+        files={"files": ("source.json", b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[]}', "application/json")},
+    )
+    assert response.status_code == 200, response.text
+    import_id = response.json()["import_id"]
+    root = tmp_path / "storage" / "imports"
+    source_dir = root / import_id
+    assert any(source_dir.iterdir())
+
+    deleted = client.delete(f"/api/imports/{import_id}")
+
+    assert deleted.status_code == 204
+    assert not source_dir.exists()
+    task = client.get(f"/api/tasks/{import_id}")
+    assert task.status_code == 200
+    assert task.json()["status"] == "cancelled"
+    assert task.json()["result"]["source_cleanup"]["state"] == "completed"
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(import_id))
+        assert record.source_profile == "discarded-cleanup"
+        assert record.file_count == record.total_bytes == record.total_messages == 0
+        assert db.query(SourceArtifact).filter_by(import_id=record.id).count() == 0
+
+
+def test_successful_import_removes_source_but_keeps_canonical_conversation(client, monkeypatch):
+    payload = {
+        "metadata": {"title": "Cleanup success fixture", "powered_by": "ChatGPT Exporter"},
+        "messages": [
+            {"role": "Prompt", "say": "Keep canonical data.", "time": "2026-07-01 10:00:00"},
+            {"role": "Response", "say": "The uploaded original is temporary.", "time": "2026-07-01 10:01:00"},
+        ],
+    }
+    response = client.post(
+        "/api/imports/preview",
+        files={"files": ("source.json", json.dumps(payload).encode(), "application/json")},
+    )
+    assert response.status_code == 200, response.text
+    import_id = uuid.UUID(response.json()["import_id"])
+    from app.core.config import get_settings
+    source_dir = Path(get_settings().import_storage_dir).resolve() / str(import_id)
+    assert source_dir.is_dir()
+    remove_session_files = service.remove_session_files
+
+    def require_committed_before_removal(target_id, *, storage_root=None):
+        with database() as observer:
+            committed_record = observer.get(ImportRecord, target_id)
+            assert committed_record is not None and committed_record.status == "committed"
+            assert committed_record.committed_at is not None
+        return remove_session_files(target_id, storage_root=storage_root)
+
+    monkeypatch.setattr(service, "remove_session_files", require_committed_before_removal)
+
+    committed = client.post(f"/api/imports/{import_id}/commit")
+
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["status"] == "committed"
+    assert not source_dir.exists()
+    conversation_id = uuid.UUID(committed.json()["conversation_ids"][0])
+    with database() as db:
+        record = db.get(ImportRecord, import_id)
+        assert record.status == "committed"
+        assert db.query(SourceArtifact).filter_by(import_id=import_id).count() == 0
+        conversation = db.get(Conversation, conversation_id)
+        assert conversation is not None and conversation.display_title == "Cleanup success fixture"
+        assert db.query(ImportRecord).filter_by(id=import_id).count() == 1
+
+
+def test_import_source_ttl_is_24_hours_and_active_analysis_is_protected(client, tmp_path):
+    from app.core.config import get_settings
+    from app.services.adaptive_import.source_cleanup import cleanup_terminal_import_sources
+    from sqlalchemy.orm import sessionmaker
+
+    response = client.post(
+        "/api/imports/preview",
+        files={"files": ("source.json", b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[]}', "application/json")},
+    )
+    assert response.status_code == 200, response.text
+    import_id = uuid.UUID(response.json()["import_id"])
+    root = Path(get_settings().import_storage_dir).resolve()
+    source_dir = root / str(import_id)
+    derived = source_dir / ".normalized-synthetic.json"
+    derived.write_text('{"synthetic":true}', encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    with database() as db:
+        record = db.get(ImportRecord, import_id)
+        # A long-lived empty session must not shorten the user's retry window:
+        # retention begins with the original file's upload/staging timestamp.
+        record.created_at = now - timedelta(days=30)
+        artifact = db.query(SourceArtifact).filter_by(import_id=import_id).one()
+        artifact.created_at = now - timedelta(hours=23)
+        factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+        db.commit()
+
+    assert cleanup_terminal_import_sources(factory, root, now=now)["completed"] == 0
+    assert derived.is_file()
+    with database() as db:
+        artifact = db.query(SourceArtifact).filter_by(import_id=import_id).one()
+        artifact.created_at = now - timedelta(hours=25)
+        active_id = uuid.uuid4()
+        active = BackgroundJob(
+            id=active_id,
+            job_type="adaptive_import_analysis", status="queued", phase="queued",
+            payload={"import_id": str(import_id)},
+        )
+        db.add(active)
+        db.commit()
+    assert cleanup_terminal_import_sources(factory, root, now=now)["completed"] == 0
+    assert derived.is_file()
+
+    with database() as db:
+        db.get(BackgroundJob, active_id).status = "failed"
+        record = db.get(ImportRecord, import_id)
+        # A user-stopped session has no active worker, but its source should
+        # still expire on the original upload deadline rather than forever.
+        record.status = "paused"
+        record.session_state = "PAUSED"
+        db.commit()
+    assert cleanup_terminal_import_sources(factory, root, now=now)["completed"] == 1
+    assert not source_dir.exists()
+    with database() as db:
+        record = db.get(ImportRecord, import_id)
+        assert record.source_profile == "discarded-cleanup"
+        assert record.error_message == "IMPORT_SOURCE_EXPIRED"
+
+
+def test_failed_analysis_retry_does_not_reset_first_upload_deadline(client):
+    from app.core.config import get_settings
+    from app.services.adaptive_import.source_cleanup import cleanup_terminal_import_sources
+    from app.services.background_jobs import process_background_job
+
+    response = client.post(
+        "/api/adaptive-import/sessions",
+        files=[("files", ("broken.zip", b"not a zip", "application/zip"))],
+    )
+    assert response.status_code == 201, response.text
+    pending = response.json()
+    job_id, factory = claim(pending)
+    process_background_job(job_id, session_factory=factory)
+    assert client.get(f"/api/tasks/{job_id}").json()["status"] == "failed"
+
+    first_upload_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(pending["import_id"]))
+        artifact = db.query(SourceArtifact).filter_by(import_id=record.id).one()
+        artifact.created_at = first_upload_at
+        record.draft_expires_at = datetime.now(timezone.utc) + timedelta(days=1)
+        db.commit()
+
+    retried = client.post(f"/api/tasks/{job_id}/retry")
+    assert retried.status_code == 200, retried.text
+    job_id, retry_factory = claim(pending)
+    process_background_job(job_id, session_factory=retry_factory)
+    assert client.get(f"/api/tasks/{job_id}").json()["status"] == "failed"
+
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(pending["import_id"]))
+        artifact = db.query(SourceArtifact).filter_by(import_id=record.id).one()
+        assert artifact.created_at.replace(tzinfo=timezone.utc) == first_upload_at
+        factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+        db.commit()
+
+    root = Path(get_settings().import_storage_dir).resolve()
+    source_dir = root / pending["import_id"]
+    assert cleanup_terminal_import_sources(factory, root, now=datetime.now(timezone.utc))["completed"] == 1
+    assert not source_dir.exists()
+    with database() as db:
+        assert db.get(ImportRecord, uuid.UUID(pending["import_id"])).error_message == "IMPORT_SOURCE_EXPIRED"
+
+
 @pytest.mark.parametrize("commit_happened", [False, True])
 def test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory(client, tmp_path, monkeypatch, commit_happened):
     queued = queue(client, count=1)
@@ -60,7 +234,10 @@ def test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_dire
         assert client.delete(f"/api/adaptive-import/sessions/{queued['import_id']}").status_code == 204
     assert not (tmp_path / "storage" / "imports" / queued["import_id"]).exists()
     state = client.get(f"/api/tasks/{queued['import_id']}").json()
-    assert state["result"]["source_cleanup"]["state"] == ("completed" if commit_happened else "pending")
+    # A final receipt commit with an uncertain result remains visibly retryable.
+    # The source directory is already absent; reconciliation makes the metadata
+    # cleanup durable without ever restarting the import.
+    assert state["result"]["source_cleanup"]["state"] == "failed"
     assert client.post(f"/api/tasks/{queued['import_id']}/retry").json()["result"]["source_cleanup"]["state"] == "completed"
     assert client.get(f"/api/tasks/{queued['analysis_task_id']}").json()["status"] == "cancelled"
 

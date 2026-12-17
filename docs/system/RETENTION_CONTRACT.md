@@ -1,6 +1,6 @@
 # Task And Offline Retention Contract
 
-Last reviewed: **2026-12-15** (local candidate, not a deployment receipt).
+Last reviewed: **2026-12-18** (local candidate, not a deployment receipt).
 Task visibility, draft admission expiry and physical source retention are
 separate policies; none implies a general scheduled purge.
 
@@ -17,13 +17,15 @@ The browser's imported Offline Library is local Dexie/IndexedDB plus Cache
 Storage. The server's `OFFLINE_STORAGE_DIR` is separate: the worker builds a
 `.crpkg` there so the browser can download and import it. This is a temporary
 **delivery** artifact, not another canonical copy of the conversation. The Web
-queue requests one conversation at a time. Existing project/all packages also
-expire. From successful publication (not enqueue), metadata and new downloads
-are available for **180 seconds**, or until successful replacement if earlier.
-Replays do not refresh the window. A 404 tells the existing client to retry by
-regenerating only the affected conversation. Active transfers renew their lease;
-expiry does not interrupt them. The worker rechecks leases and file ownership
-in a bounded maintenance pass between jobs. This is a local, untested candidate, not a deployed production policy. Physical deletion may lag expiry
+queue creates one conversation at a time; project/all requests are rejected for
+new server packages. Existing legacy project/all artifacts remain eligible for
+expiry cleanup. From successful publication (not enqueue), metadata and new
+downloads are available for **180 seconds**, or until successful replacement
+if earlier. Replays do not refresh the window. A 404 tells the existing client
+to regenerate only the affected conversation. Active transfers renew their
+lease; expiry does not interrupt them. The worker rechecks leases and file
+ownership in a bounded maintenance pass between jobs. This is a local
+candidate, not a deployed production policy. Physical deletion may lag expiry
 while busy, after a failed unlink, or until a crashed transfer's lease expires.
 Missing files can be reconciled; unsafe or shared paths are not unlinked.
 Neither this cleanup nor replacing the server package evicts a local download,
@@ -33,14 +35,14 @@ canonical asset, import source, or `OFFLINE_STORAGE_DIR/.reader-extension/`.
 
 | Object | Current window | What expiry/replacement means |
 | --- | --- | --- |
-| Staged adaptive-import source | Retained while queued/processing and after failure or an acknowledged retain-stop (`PAUSED`) | Explicit resume verifies source/version; separate confirmed disposal uses post-commit cleanup. Legacy cancellation without retention keeps its disposal behavior. Closing the dialog, choosing new files, a draft expiry or Task Center expiry does not delete retained sources. Successful imports currently retain their source files; there is no general automatic source-retention purge. |
+| Staged adaptive-import source and parser-derived files | Protected while queued/processing; other uncommitted sessions (including failed, blocked, needs-grouping, resolving, paused and previewed) are retained for retry for at most 24 hours from the first source upload | Successful canonical commit schedules durable cleanup only after its database transaction commits; confirmed abandonment also cleans after commit. The batch cleaner removes originals, normalized caches, disk indexes, spool/sidecars and expired drafts; it never deletes canonical attachment objects from a successful import. Retries, source replacement and exclusion of the earliest source do not reset the 24-hour deadline. Active workers are protected; failed filesystem cleanup remains retryable. |
 | Terminal Task Center result | `TASK_TERMINAL_RESULT_RETENTION_SECONDS`, default 600 seconds; accepted range 60 seconds to 24 hours | `/api/tasks/active` may return committed, failed, or cancelled jobs/imports completed inside this window so users can reopen a result after navigation or refresh. Falling outside the window removes it from this active-result view; it does not create or promise a permanent task history. |
 | Merge admission receipt | While its owned `BackgroundJob` exists; not limited by the terminal-result window | Read-only request lookup and same-key replay return the original task across statuses, including failed/cancelled. This creates no permanent history UI, new retention promise or automatic retry. |
 | Batch-deletion item checkpoint (local supervised follow-up) | While the owned task exists; Task Center visibility is still separate | Explicit retry after administrator interruption preserves a valid committed `next_index`, processed counters and both success/failure receipts. Only remaining items run; earlier failed items are neither silently replayed nor dropped. No permanent history or new purge policy. |
 | Completed account deletion with pending file cleanup | Until cleanup completes | Canonical deletion remains committed. `/api/tasks/active` includes a separate bounded window of up to 20 pending cleanup results beyond terminal retention, without consuming the active-job limit. Tasks groups them under Needs attention and retries only remaining cleanup; file keys stay in the worker payload. This is unfinished work, not a permanent completed-task history. |
 | Explicitly discarded import with unfinished source cleanup (2026-11-11 worktree) | Until explicit cleanup retry confirms removal | At most20 owned canceled sessions appear in a separate Needs attention window, outside active-job slots/terminal expiry. The private receipt remains on ImportRecord; retry never re-analyzes or imports. Paused, failed, completed and expired drafts do not acquire disposal intent. Approved account deletion transfers only these unfinished receipts to the deleting Root owner. No automatic purge/retry or new history service. |
 | Temporary user-facing Export | Successful publication pins the Root policy: default 180 seconds, allowed 1–60 minutes | Explicit close requests early release when enabled. Active downloads are protected; expired files are reclaimed by the worker, and retained task metadata allows regeneration from current owned data. Legacy deadlines remain unchanged. |
-| Current server Offline Package | 180 seconds after publication | Applies also to existing committed packages. The worker unlinks the file before retiring the artifact row; task metadata remains. A failed replacement does not revoke the prior package early. |
+| Current server Offline Package | One conversation; 180 seconds after publication | New server packages cannot contain a whole project/library. The worker honors active download leases, unlinks the file before retiring the artifact row, and retains task metadata. Existing browser Dexie/Cache Storage copies are local and unaffected. A failed replacement does not revoke the prior package early. |
 | Verified extension release cache | One authenticated snapshot per configured publisher source | `ReleaseStore` keeps the current neutral extension ZIP under `OFFLINE_STORAGE_DIR/.reader-extension/` so the service can serve the verified package when upstream is unavailable. It is a regenerable distribution cache, not a user's offline conversation library or canonical application data. |
 | Superseded server package | Unavailable once replacement commits | Try cleanup after commit; a blocked or failed unlink remains tracked for the periodic expiry pass. |
 | Unreferenced orphan/staging Offline files | No automatic retention deadline | `ARTIFACT_CLEANUP_GRACE_HOURS` defaults to 24 hours and is only a technical race-safety minimum. After the grace period, an unreferenced file may appear in a dry-run report. Deletion still requires an explicit category plus exact confirmed tokens and a fresh safety recheck. Automatic cleanup is disabled. |

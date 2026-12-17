@@ -32,7 +32,7 @@ class OfflineCatalogResponse(BaseModel):
 
 
 class OfflinePackageCreate(BaseModel):
-    scope: Literal["conversation", "project", "all"]
+    scope: Literal["conversation"]
     conversation_id: UUID | None = None
     project_id: UUID | None = None
     known_revisions: dict[UUID, int] = Field(default_factory=dict)
@@ -55,7 +55,7 @@ class OfflinePackageQueued(BaseModel):
     package_id: UUID
     job_id: UUID
     status: str
-    scope: Literal["conversation", "project", "all"]
+    scope: Literal["conversation"]
     estimated_bytes: int = Field(ge=0)
     catalog_revision: str
 

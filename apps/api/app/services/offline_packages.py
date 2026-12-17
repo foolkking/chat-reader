@@ -42,7 +42,7 @@ from app.services.assets.image_geometry import selected_geometry
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 from app.services.exporting.export_service import _source_refs_by_message
 from app.services.exporting.context_package import _project_context
-from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope, get_owned
+from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope
 from app.services.offline_continuation import OfflineDependencyError, offline_continuation
 
 ProgressCallback = Callable[[str, int, int, int], None]
@@ -226,6 +226,11 @@ def select_conversations(
     project_id: uuid.UUID | None,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> list[Conversation]:
+    # Server-created delivery artifacts are intentionally scoped to one
+    # conversation. Project/all-library management belongs to the browser's
+    # local Dexie library and must not create large server-side packages.
+    if scope != "conversation":
+        raise OfflinePackageError("Server offline packages must target one conversation.", 422)
     query = db.query(Conversation).filter(
         Conversation.deleted_at.is_(None),
         Conversation.status == "active",
@@ -235,17 +240,8 @@ def select_conversations(
         if conversation_id is None:
             raise OfflinePackageError("conversation_id is required.")
         query = query.filter(Conversation.id == conversation_id)
-    elif scope == "project":
-        if project_id is None:
-            raise OfflinePackageError("project_id is required.")
-        project = get_owned(db, Project, project_id, ownership_scope)
-        if project is None or project.is_archived:
-            raise OfflinePackageError("Project not found.", 404)
-        query = query.join(ProjectConversation, ProjectConversation.conversation_id == Conversation.id).filter(
-            ProjectConversation.project_id == project_id
-        )
-    elif scope != "all":
-        raise OfflinePackageError("Unsupported offline package scope.")
+    else:
+        raise OfflinePackageError("Server offline packages must target one conversation.", 422)
     conversations = query.order_by(Conversation.sort_time.desc(), Conversation.id.asc()).all()
     if scope == "conversation" and not conversations:
         raise OfflinePackageError("Conversation not found.", 404)

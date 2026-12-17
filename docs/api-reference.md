@@ -1277,7 +1277,7 @@ Web 只提交用户实际更改的字段。冲突保留草稿，读取最新设�
 | Method | Path | 说明 |
 | --- | --- | --- |
 | GET | `/api/offline/catalog` | 返回 catalog revision、conversation `revision` 与包含附件的估算大小 |
-| POST | `/api/offline/packages` | 排队生成 conversation/project/all 离线包；`asset_mode=none|small|all` |
+| POST | `/api/offline/packages` | 排队生成单个 conversation 离线包；新请求不再接受 project/all；`asset_mode=none|small|all` |
 | GET | `/api/offline/packages/{package_id}` | 查询 artifact 元数据 |
 | GET | `/api/offline/packages/{package_id}/download` | 下载 `.crpkg` |
 

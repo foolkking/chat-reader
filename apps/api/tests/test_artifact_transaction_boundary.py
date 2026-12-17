@@ -273,12 +273,13 @@ def test_download_rejects_artifacts_until_the_owning_job_commits(client, tmp_pat
                 id=export_id, job_id=export_job_id, conversation_id=None, scope_type="system", format="system",
                 filename=export_path.name, storage_uri=str(export_path), sha256="pending", byte_size=export_path.stat().st_size,
                 expires_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc) + __import__("datetime").timedelta(hours=1),
-            ),
-            OfflinePackageArtifact(
-                id=offline_id, job_id=offline_job_id, subject_key="local:default", scope_type="all", scope_id=None,
-                catalog_revision="pending", filename=offline_path.name, storage_uri=str(offline_path), sha256="pending",
-                byte_size=offline_path.stat().st_size, conversation_count=0,
-            ),
+                ),
+                OfflinePackageArtifact(
+                    id=offline_id, job_id=offline_job_id, subject_key="local:default",
+                    scope_type="conversation", scope_id=uuid.uuid4(),
+                    catalog_revision="pending", filename=offline_path.name, storage_uri=str(offline_path), sha256="pending",
+                    byte_size=offline_path.stat().st_size, conversation_count=0,
+                ),
         ])
         db.commit()
     assert client.get(f"/api/exports/{export_id}/download").status_code == 409

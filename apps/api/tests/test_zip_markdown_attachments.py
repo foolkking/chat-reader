@@ -151,6 +151,9 @@ def test_referenced_markdown_resource_is_one_real_attachment_not_another_convers
         assert len(derived) == 1 and derived[0].filename == main
     result = _commit(zip_client, ready)
     assert len(result["conversation_ids"]) == 1 and result["message_count"] == 2
+    # The original ZIP and parser-derived files are temporary. Canonical
+    # attachment bytes remain available after that per-import directory is gone.
+    assert not (Path(get_settings().import_storage_dir).resolve() / ready["import_id"]).exists()
     conversation_id = result["conversation_ids"][0]
     items = zip_client.get(f"/api/conversations/{conversation_id}/attachments").json()["items"]
     assert len(items) == 1
