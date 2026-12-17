@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { rehearsalLogin } = require("./rehearsal-login.cjs");
+const { execute: browserLoginFlow } = require("./rehearsal-login-browser.cjs");
 const reply = (status, retryAfter) => ({ status: () => status, headers: () => ({ "retry-after": retryAfter }) });
 function fixture(replies) {
   const events = [], waits = []; let calls = 0;
@@ -10,6 +11,9 @@ function fixture(replies) {
     wait: async ms => { waits.push(ms); }, record: event => events.push(event),
   }) };
 }
+test("the browser acceptance flow extracted from the real updater rehearsal compiles", () => {
+  assert.equal(typeof browserLoginFlow, "function");
+});
 test("normal login is measured once without waiting", async () => {
   const f = fixture([reply(200)]); await f.run();
   assert.equal(f.calls(), 1); assert.deepEqual(f.waits, []);

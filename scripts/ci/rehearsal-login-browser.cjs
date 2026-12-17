@@ -9,7 +9,13 @@ const source = process.env.REHEARSAL_LOGIN_SOURCE
 const begin = source.indexOf('  await rehearsalLogin({');
 const end = source.indexOf('  const noOrigin=', begin);
 assert.ok(begin > 0 && end > begin);
-const execute = new (Object.getPrototypeOf(async function(){}).constructor)("p", "origin", "credential", "rehearsalLogin", "delay", "console", source.slice(begin, end));
+const loginFlow = source.slice(begin, end);
+const enclosingBranch = /\n[ \t]*}\s*$/.exec(loginFlow);
+assert.ok(enclosingBranch, "login flow must end before its enclosing branch closes");
+const execute = new (Object.getPrototypeOf(async function(){}).constructor)(
+  "p", "origin", "credential", "rehearsalLogin", "delay", "console",
+  loginFlow.slice(0, -enclosingBranch[0].length),
+);
 const origin = "https://rehearsal.invalid";
 const html = `<!doctype html><form><input id="login-email"><input id="login-password" type="password"><button type="submit" disabled>Sign in</button></form><script>
 const e=document.querySelector('#login-email'),p=document.querySelector('#login-password'),b=document.querySelector('button');let busy=false;
@@ -47,4 +53,8 @@ async function main() {
   } finally { await browser.close(); }
   console.log(JSON.stringify({ fixture: "actual adapter with isolated browser form, not production", cases }, null, 2));
 }
-main().catch(error => { console.error(error.stack); process.exitCode = 1; });
+if (require.main === module) {
+  main().catch(error => { console.error(error.stack); process.exitCode = 1; });
+}
+
+module.exports = { execute };
