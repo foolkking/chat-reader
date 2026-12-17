@@ -1,5 +1,61 @@
 # Testing
 
+<a id="v0173-releases-passed-production-held-2026-12-17"></a>
+## Reader and plugin releases passed; production deployment held — 2026-12-17
+
+Reader `v0.1.73` was published at `2026-12-17T04:15:13Z` from exact tag
+commit `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`. Protected publish run
+`49967407435` and its exact qualification child `49967427771` both completed
+successfully. The qualification child passed all 19 jobs. The publish run
+passed `rehearse` (`154031277107`), `program-acceptance` (`154031277027`),
+all eight configuration cases (`154031277163`, `154031277170`,
+`154031277206`, `154031277208`, `154031277210`, `154031277222`,
+`154031277264`, `154031277271`), and signed `publish` (`154038955624`).
+The `v0.1.73` image archive asset SHA-256 is
+`2581becb3b6c0d879f060b80fa1634536a3cf3ff2d4bde20d30f515d4908af1d`.
+
+The plugin `reader-v0.3.26` release remains published (2026-12-16); its ZIP
+SHA-256 is `adeadf909bc5c924d2656161b5907490ebb2901aa45b0a07cdf5663f163d63b8`.
+Thus both requested release artifacts are available.
+
+The production host was read-only inspected; no service, volume, database,
+backup, updater state, or DNS was changed. At `2026-12-17T04:27:49Z`, the
+server still ran Reader `v0.1.51 / 371094c2f4b7f23f2b5ca7eb60cc8254f2109773`,
+schema `20261208_0071`; its updater was on `.51`, candidate `.52`, with no
+prepared operation. Both configured HTTPS names returned `/login` and
+`/api/health` HTTP 200 during the preceding read-only check.
+
+The signed `.73` manifest requires schema `20261215_0072` and lists only that
+schema in `from_schemas`; the current `0071` production instance cannot apply
+it through the app-only web updater. The `0072` migration adds account storage
+policy fields with disabled/zero defaults and checks; it does not copy or
+rewrite attachment volumes, but it remains a separate database maintenance.
+
+Backup/capacity admission is not met:
+
+- Root filesystem free: `11,571,789,824` bytes.
+- Conservative `backup.sh` preflight for the current PostgreSQL plus all four
+  business volumes and its 256 MiB headroom: `13,158,771,735` bytes, a
+  shortfall of `1,586,981,911` bytes.
+- `/mnt/r2` is mounted read-only and contains the old full backup
+  (`7,934,392,320` bytes). Under the reported 10 GB combined upload limit it
+  has `2,065,607,680` bytes left. E already has an approximately
+  `7,937,791,172`-byte copy, but a copy is not an independent restore
+  verification or a fresh pre-migration recovery set; E also lacks room for
+  an independent full restore.
+- Current code does **not** implement a genuine differential data backup:
+  backup output is PostgreSQL plus four complete volume archives;
+  deduplication only hard-links byte-identical whole component archives, and
+  the updater disables it.
+
+No backup was uploaded or deleted. Do not bypass the backup admission, write
+directly to the read-only mount, use the stale 0071 data as if it were current,
+or delete the only verified recovery set. Production replacement remains
+blocked pending a supported destination/capacity for a fresh, actually
+recoverable pre-migration set and its restore verification. The original
+`v0.1.72` failure remains separately recorded below; it was not overwritten
+by `.73`.
+
 <a id="v0172-exact-release-rehearsal-2026-12-17"></a>
 ## Reader `v0.1.72` exact release rehearsal — failed, not published — 2026-12-17
 

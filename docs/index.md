@@ -1,6 +1,6 @@
 # 文档导航
 
-- [2026-12-17 Reader 发布续接：`.72` 隔离演练失败与夹具漏传 preparation；修复后须新精确门禁，未发布/未部署](../PROJECT_STATE.md) · [`.72` 失败证据与修复边界](testing.md#v0172-exact-release-rehearsal-2026-12-17)
+- [2026-12-17 Reader `v0.1.73` 与插件 `reader-v0.3.26` 均已发布；生产因 schema 0071→0072 与备份容量门禁未部署](testing.md#v0173-releases-passed-production-held-2026-12-17) · [`.72` 原始失败与修复](testing.md#v0172-exact-release-rehearsal-2026-12-17) · [当前状态](../PROJECT_STATE.md)
 - [账户存储与旧额度切换](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [数据库维护 0072](deployment.md#storage-0072) · [ZIP64、分页目录和中断恢复](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#zip64)
 
 - [2026-12-16 导入/导出容量本地复核：4 GiB 附件、15,000 轮/附件及 4.3 GB 导出；精确 CI 待提交后运行](testing.md#import-export-capacity-2026-12-16)
