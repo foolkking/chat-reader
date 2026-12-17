@@ -1,8 +1,11 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { rehearsalLogin } = require("./rehearsal-login.cjs");
-const { execute: browserLoginFlow } = require("./rehearsal-login-browser.cjs");
+const { createLoginFlow } = require("./rehearsal-login-source.cjs");
+const browserLoginSource = fs.readFileSync(path.join(__dirname, "update-lab-browser.cjs"), "utf8");
 const reply = (status, retryAfter) => ({ status: () => status, headers: () => ({ "retry-after": retryAfter }) });
 function fixture(replies) {
   const events = [], waits = []; let calls = 0;
@@ -12,7 +15,7 @@ function fixture(replies) {
   }) };
 }
 test("the browser acceptance flow extracted from the real updater rehearsal compiles", () => {
-  assert.equal(typeof browserLoginFlow, "function");
+  assert.equal(typeof createLoginFlow(browserLoginSource), "function");
 });
 test("normal login is measured once without waiting", async () => {
   const f = fixture([reply(200)]); await f.run();

@@ -47,19 +47,15 @@ async function main(){
     const context = `${width}px drag to ${name}`;
     console.log(context);
     const pickup = row.getByRole("link").first();
-    // hover() checks the live hit target. A row's bounding box alone can be outside the scrollport.
-    await p.evaluate(() => {
-     window.lastDragPickup = null;
-     document.addEventListener("pointermove", event => {
-      window.lastDragPickup = {x: event.clientX, y: event.clientY};
-     }, {capture: true, once: true});
-    });
-    await pickup.hover();
-    const hit = await pickup.evaluate(el => {
-     const point = window.lastDragPickup;
-     return point && el.contains(document.elementFromPoint(point.x, point.y)) ? point : null;
-    });
-    assert.ok(hit, `${context}: pointer did not land on the source link`);
+    // Choose a stable point in the visible scrollport, move the real pointer there,
+    // then assert the live hit target before starting the drag.
+    const hit = await dropPoint(pickup, .5, context + " source");
+    await p.mouse.move(hit.x, hit.y);
+    const landed = await pickup.evaluate((el, point) => {
+     const target = document.elementFromPoint(point.x, point.y);
+     return el.isConnected && target !== null && el.contains(target);
+    }, hit);
+    assert.ok(landed, `${context}: pointer did not land on the source link`);
     await p.mouse.down();await p.mouse.move(hit.x+14,hit.y,{steps:5});await p.getByTestId("sidebar-drag-overlay").waitFor();
     const first=await dropPoint(heading,.5,context);
     await p.mouse.move(first.x,first.y,{steps:15});await p.waitForTimeout(550);
