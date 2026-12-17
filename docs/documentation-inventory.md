@@ -1,6 +1,6 @@
 # Markdown 文档台账
 
-2026-12-17 更新器程序快路径验收修正候选：同步 `PROJECT_STATE.md` 与 `system/ONLINE_UPDATES.md`，记录精确发布门禁的 `recovery_at` 失败根因、root-only `refresh-recovery` seal 前置条件及当前完整数据备份并非差异备份的实际边界。修正仅在隔离工作树，未发布或部署。
+2026-12-17 更新器程序快路径验收修正候选：同步 `PROJECT_STATE.md`、`docs/index.md` 与 `system/ONLINE_UPDATES.md`，记录 `v0.1.71` 精确发布门禁的 sidebar 拖拽竞态和恢复点只在 prepare 校验、apply 前未复核的真实安全缺陷；候选在 apply 预检及停止应用容器前再次验证 root-only seal、备份身份及计划绑定的 `recovery_at`，保留原负向断言。当前完整数据备份并非差异备份。仅在隔离工作树，尚未通过新精确 CI、发布或部署。
 
 2026-12-16 导入/导出容量候选本地复核：同步 `PROJECT_STATE.md`、`docs/index.md`、`docs/testing.md` 与 Adaptive Import 合同。记录 4 GiB+17-byte ZIP64 附件、15,000 轮/附件、30,000 条消息的本地导入，4.3 GB Context 导出/磁盘目录恢复及当前 API 收集/本地门禁边界；明确宽规模用例不属于普通 CI、全量 API 本地运行未完成，避免把本机证据写成精确 CI 或生产验收。
 

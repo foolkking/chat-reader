@@ -6,23 +6,28 @@ const origin="https://localhost:32481";
 async function dropPoint(heading, fraction, context) {
  const deadline = Date.now() + 11000;
  while (Date.now() < deadline) {
-  await heading.scrollIntoViewIfNeeded({timeout: Math.max(1, deadline - Date.now())});
-  const point = await heading.evaluate(async (el, fraction) => {
-   const measure = () => {
-    const pane = el.closest("[data-sidebar-navigation-scroll]")?.getBoundingClientRect();
-    if (!pane || !el.isConnected || !el.getClientRects().length) return null;
-    const rect = el.getBoundingClientRect();
-    const left = Math.max(0, rect.left, pane.left), right = Math.min(innerWidth, rect.right, pane.right);
-    const top = Math.max(0, rect.top, pane.top), bottom = Math.min(innerHeight, rect.bottom, pane.bottom);
-    if (right - left < 4 || bottom - top < 4) return null;
-    return {x: left + (right - left) * fraction, y: top + Math.min(16, (bottom - top) / 2)};
-   };
-   const before = measure();
-   await new Promise(requestAnimationFrame);
-   const after = measure();
-   return before && after && Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1 ? after : null;
-  }, fraction);
-  if (point) return point;
+  try {
+   await heading.scrollIntoViewIfNeeded({timeout: Math.max(1, deadline - Date.now())});
+   const point = await heading.evaluate(async (el, fraction) => {
+    const measure = () => {
+     const pane = el.closest("[data-sidebar-navigation-scroll]")?.getBoundingClientRect();
+     if (!pane || !el.isConnected || !el.getClientRects().length) return null;
+     const rect = el.getBoundingClientRect();
+     const left = Math.max(0, rect.left, pane.left), right = Math.min(innerWidth, rect.right, pane.right);
+     const top = Math.max(0, rect.top, pane.top), bottom = Math.min(innerHeight, rect.bottom, pane.bottom);
+     if (right - left < 4 || bottom - top < 4) return null;
+     return {x: left + (right - left) * fraction, y: top + Math.min(16, (bottom - top) / 2)};
+    };
+    const before = measure();
+    await new Promise(requestAnimationFrame);
+    const after = measure();
+    return before && after && Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1 ? after : null;
+   }, fraction);
+   if (point) return point;
+  } catch (error) {
+   if (!/Element is not attached to the DOM/.test(String(error?.message))) throw error;
+  }
+  await new Promise(resolve => setTimeout(resolve, 50));
  }
  throw Error(`${context}: drop heading never settled inside the sidebar`);
 }
@@ -47,8 +52,10 @@ async function main(){
     const context = `${width}px drag to ${name}`;
     console.log(context);
     const pickup = row.getByRole("link").first();
-    // Choose a stable point in the visible scrollport, move the real pointer there,
-    // then assert the live hit target before starting the drag.
+    // The expanded group can render its row asynchronously; wait for the real link
+    // before measuring a stable point in the visible scrollport.
+    await pickup.waitFor({state:"visible",timeout:11000});
+    // Move the real pointer there, then assert the live hit target before dragging.
     const hit = await dropPoint(pickup, .5, context + " source");
     await p.mouse.move(hit.x, hit.y);
     const landed = await pickup.evaluate((el, point) => {
