@@ -129,6 +129,15 @@ def job(op, duplicate=False):
     n = secrets.token_hex(16)
     post("ticket", {"id": n})
     intent = dict(id=n, expected=s["revision"], target=s["target_id"])
+    if op == "apply":
+        preparation = s.get("preparation")
+        check(
+            isinstance(preparation, str)
+            and len(preparation) == 32
+            and all(c in "0123456789abcdef" for c in preparation),
+            "prepared update identity is missing or invalid",
+        )
+        intent["preparation"] = preparation
     post(op, intent, 202)
     if duplicate:
         post(op, intent, 202)

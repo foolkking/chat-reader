@@ -1,5 +1,35 @@
 # Testing
 
+<a id="v0172-exact-release-rehearsal-2026-12-17"></a>
+## Reader `v0.1.72` exact release rehearsal — failed, not published — 2026-12-17
+
+The protected-tag release run `49955936997` tested exact tag SHA
+`09ff882641bc622265f1550ae4ad2b5d46e00da5`. Its qualification run,
+`program-acceptance` job `153994375137`, and all eight configuration-acceptance
+jobs passed. The isolated `rehearse` job `153994375156` failed in the negative
+bad-Web-startup recovery case: the harness's apply helper omitted the required
+`preparation` identity, so the updater correctly returned HTTP 409 while the
+fixture expected HTTP 202. The same helper pattern already passes the
+preparation identity in `update-program-negative.py`; this was a stale fixture
+request, not evidence to weaken the stale-preparation check.
+
+The candidate added a checked `preparation` value to the negative fixture's
+apply request. Locally, the updater Python suite passed **56/56** after mapping
+only the test subprocess's `gzip` invocation to Git for Windows' gzip binary;
+the fixture's deliberately damaged archive emitted its expected gzip/tar
+diagnostic. The first direct run retained **55 passed / 1 environment error**
+(`gzip` absent from PATH), and a first wrapper attempt retained five import
+errors because it replaced `subprocess.Popen` with a function rather than a
+class. Go updater tests, `go vet`, a Linux/amd64 build, Python AST, Ruff and
+`git diff --check` passed. The full nested Docker rehearsal cannot run on this
+workstation because only a Docker client is present and no daemon is available.
+This change therefore requires a new immutable candidate's exact
+protected-tag qualification,
+isolated rehearsal, program acceptance, all configuration acceptance jobs and
+signed publication. `v0.1.72` remains failed and is not to be retagged or
+deployed; the failure record is retained. No production write or outage
+occurred.
+
 <a id="import-export-capacity-2026-12-16"></a>
 ## Import/export capacity candidate — 2026-12-16, local only
 
