@@ -898,7 +898,7 @@
         "tests/test_zip_worker_selected_parser_imports.py::test_explicit_legacy_parser_reexports_keep_real_objects[app.services.canonical.persistence-CrArchiveError-app.services.exporting.cr_archive]",
         "tests/test_zip_worker_selected_parser_imports.py::test_explicit_legacy_parser_reexports_keep_real_objects[app.services.canonical.persistence-import_cr_archive-app.services.exporting.cr_archive]"
       ],
-      "reason": "Allow only this import attempt\u2019s archive-catalog SQLite index in the subprocess isolation guard; retain all collected cases and all unrelated database/process/network prohibitions."
+      "reason": "Allow only this import attempt’s archive-catalog SQLite index in the subprocess isolation guard; retain all collected cases and all unrelated database/process/network prohibitions."
     },
     "tests/test_offline_context_recovery.py": {
       "previous_source_lf_sha256": "02566ff3d721840b666251884cd5e2c4734701a01a567de8c713fedf3952e496",
@@ -2903,7 +2903,7 @@
     },
     "tests/test_import_source_cleanup.py": {
       "previous_source_lf_sha256": "f952e35406b2ff470e378b2aacaa87c67c82816bc2695535079ff7664ee61c84",
-      "source_lf_sha256": "9cffdaf4642b4e331885a5dec7dfa1caf685b4adfd8fa0876f6e1acfc18f0781",
+      "source_lf_sha256": "fc7d2774d2ae6d2b9fa8c18c73d3b8d218edf4417ad5809a2f2d2bf4233bf4cd",
       "previous_nodeids": [
         "tests/test_import_source_cleanup.py::test_pending_cleanup_survives_process_interruption_and_private_binding_is_not_exposed",
         "tests/test_import_source_cleanup.py::test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory[False]",
@@ -2946,7 +2946,7 @@
         "tests/test_import_source_cleanup.py::test_import_source_ttl_is_24_hours_and_active_analysis_is_protected",
         "tests/test_import_source_cleanup.py::test_failed_analysis_retry_does_not_reset_first_upload_deadline"
       ],
-      "reason": "Add source deletion after successful commit, explicit abandonment, the first-upload 24-hour deadline and retry deadline preservation. Keep activity protection and all prior cleanup assertions."
+      "reason": "Add regular Web import abandonment, idempotent receipt recovery, source removal, and active/committed source protection; retain every prior node ID and cleanup assertion."
     }
   },
   "api_new_file_nodeids": {

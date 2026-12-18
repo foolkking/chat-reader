@@ -50,7 +50,6 @@ from app.services.import_pipeline.source_detector import detect_source_profile
 from app.services.content_cleanup import queue_import_scan
 from app.services.storage.local_storage import save_import_file_stream
 from app.services.exporting.cr_archive import CrArchiveError, inspect_cr_archive
-from app.services.assets.lifecycle import delete_asset_files, release_import_assets
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 from app.services.feature_policies import scoped_policy, effective_import_size_mb, get_feature_policy
 from app.services.uploads import (
@@ -556,21 +555,39 @@ def get_import(
 
 
 @router.delete("/{import_id:uuid}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_expired_import(
+def abandon_import(
     import_id: uuid.UUID,
     db: Session = Depends(get_db),
     ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
 ) -> Response:
     record = _get_import_or_404(import_id, db, ownership_scope)
-    now = datetime.now(timezone.utc)
-    expires_at = record.draft_expires_at
-    if record.status != "previewed" or expires_at is None or (expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)) > now:
-        raise HTTPException(status_code=409, detail="Only expired, uncommitted import previews can be deleted.")
-    storage_keys = release_import_assets(db, import_id)
-    db.delete(record)
-    db.commit()
-    delete_asset_files(storage_keys)
-    _cleanup_import_directory(import_id)
+    # Serialize abandonment with canonical commit/worker claims. Adaptive
+    # analysis has its own cancellation protocol; this legacy endpoint must
+    # never remove its live source directory.
+    db.refresh(record, with_for_update=True)
+    from app.services.adaptive_import.service import cancel_session
+    from app.services.adaptive_import.source_cleanup import public_receipt
+
+    receipt = public_receipt(record)
+    if receipt and receipt["state"] in {"pending", "running", "completed"}:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    try:
+        if record.status in {"queued", "processing", "analyzing"} or record.session_state in {"ANALYZING", "IMPORTING", "CANCELING"}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "SESSION_STATE_INVALID", "message": "An active import must be stopped through its task before its sources can be discarded."},
+            )
+        cancel_session(record)
+        db.commit()
+    except AdaptiveImportError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
+    except HTTPException:
+        db.rollback()
+        raise
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

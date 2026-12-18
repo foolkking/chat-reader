@@ -62,12 +62,47 @@ def test_regular_import_can_be_abandoned_and_keeps_only_a_minimal_receipt(client
     task = client.get(f"/api/tasks/{import_id}")
     assert task.status_code == 200
     assert task.json()["status"] == "cancelled"
-    assert task.json()["result"]["source_cleanup"]["state"] == "completed"
+    receipt = task.json()["result"]["source_cleanup"]
+    assert receipt["state"] == "completed"
     with database() as db:
         record = db.get(ImportRecord, uuid.UUID(import_id))
         assert record.source_profile == "discarded-cleanup"
         assert record.file_count == record.total_bytes == record.total_messages == 0
         assert db.query(SourceArtifact).filter_by(import_id=record.id).count() == 0
+
+    # Repeated abandon is idempotent and leaves the completed receipt intact.
+    assert client.delete(f"/api/imports/{import_id}").status_code == 204
+    assert client.get(f"/api/tasks/{import_id}").json()["result"]["source_cleanup"] == receipt
+
+    # Active worker/canonical states must not discard their source directory.
+    protected_states = (
+        ("queued", "READY"),
+        ("processing", "READY"),
+        ("analyzing", "ANALYZING"),
+        ("analyzing", "READY"),  # Status alone must fence stale/inconsistent session state.
+        ("committed", "COMPLETED"),
+    )
+    for index, (protected_status, session_state) in enumerate(protected_states):
+        response = client.post(
+            "/api/imports/preview",
+            files={"files": (f"protected-{index}.json", b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[]}', "application/json")},
+        )
+        assert response.status_code == 200, response.text
+        protected_id = response.json()["import_id"]
+        protected_dir = root / protected_id
+        assert any(protected_dir.iterdir())
+        with database() as db:
+            record = db.get(ImportRecord, uuid.UUID(protected_id))
+            record.status = protected_status
+            record.session_state = session_state
+            if protected_status == "committed":
+                record.committed_at = datetime.now(timezone.utc)
+            db.commit()
+
+        rejected = client.delete(f"/api/imports/{protected_id}")
+
+        assert rejected.status_code == 409, (protected_status, rejected.text)
+        assert protected_dir.is_dir() and any(protected_dir.iterdir())
 
 
 def test_successful_import_removes_source_but_keeps_canonical_conversation(client, monkeypatch):
