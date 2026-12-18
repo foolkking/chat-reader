@@ -1,6 +1,10 @@
 """Durable, retryable cleanup for import originals and parser-derived storage."""
 import hashlib
 import logging
+import os
+import re
+import shutil
+import stat
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,6 +21,38 @@ APPEND_DECISION_DIGEST_KEY = "_append_decision_digest"
 UNFINISHED = ("pending", "running", "failed", "blocked")
 SOURCE_RETENTION = timedelta(hours=24)
 _CLEANUP_BATCH = 20
+_SPOOL_PREFIXES = (
+    "records", "conversations", "exporter-json-messages", "exporter-combo",
+    "json-messages", "json-markdown-messages", "headers", "enriched",
+    "context-canjson-messages", "canjson-v1-messages", "reader-source",
+    "native", "messages",
+)
+_SPOOL_FILE = re.compile(
+    rf"^(?:{'|'.join(_SPOOL_PREFIXES)})-[0-9a-f]{{32}}"
+    r"(?:\.jsonl|\.idx|-text\.tmp|-text-[0-9a-f]{64}\.utf8)$"
+)
+_DRAFT_FILE = re.compile(
+    r"^canonical-draft(?:-v2-[0-9a-f]{32}|-[0-9a-f]{32})?\.(?:json|jsonl)$"
+)
+_DRAFT_TEMP = re.compile(
+    r"^\.canonical-draft(?:-v2-[0-9a-f]{32}|-[0-9a-f]{32})?"
+    r"\.(?:json|jsonl)\.[0-9a-f]{32}\.tmp$"
+)
+_ARCHIVE_CATALOG_TEMP = re.compile(
+    r"^\.archive-[0-9a-f]{32}(?:-[0-9a-f]{32})?\.json\.[0-9a-f]{32}\.tmp$"
+)
+_NORMALIZATION_CACHE = re.compile(r"^\.normalized-[0-9a-f]{64}\.json$")
+_CANJSON_SCRATCH = re.compile(
+    r"^\.canjson-v2-[0-9a-f]{32}\.sqlite3(?:-(?:journal|wal|shm))?$"
+)
+_HEADING_COUNTS = re.compile(
+    r"^\.heading-counts-[0-9a-f]{32}\.sqlite(?:-(?:journal|wal|shm))?$"
+)
+_VERIFIED_PREFIX = re.compile(
+    r"^\.verified-(?:context-)?[0-9a-f]{32}-[0-9a-f]{64}\.count$"
+)
+_ASSET_PROGRESS_TEMP = re.compile(r"^\.asset-progress-[0-9a-f]{32}\.tmp$")
+_COMMIT_UNITS_DIRECTORY = re.compile(r"^\.commit-units-[A-Za-z0-9_-]{1,32}$")
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +73,12 @@ def eligible(record: ImportRecord, receipt: dict | None = None) -> bool:
         return (
             record.status not in {"queued", "processing", "committed", "canceled", "cancelled"}
             and record.committed_at is None
+        )
+    if reason == "draft_expired":
+        return (
+            record.status not in {"queued", "processing", "committed", "canceled", "cancelled"}
+            and record.committed_at is None
+            and record.draft_expires_at is not None
         )
     return (
         record.status in {"canceled", "cancelled"}
@@ -64,7 +106,7 @@ def public_receipt(record: ImportRecord) -> dict | None:
 
 
 def schedule_receipt(record: ImportRecord, root: Path, *, reason: str = "abandoned") -> str:
-    if reason not in {"abandoned", "committed", "expired"}:
+    if reason not in {"abandoned", "committed", "expired", "draft_expired"}:
         raise ValueError("Unsupported import source cleanup reason.")
     previous = (record.analysis_summary or {}).get(KEY)
     digest = (previous.get("root_digest") if isinstance(previous, dict) and previous.get("version") == 1 else None)
@@ -77,10 +119,17 @@ def schedule_receipt(record: ImportRecord, root: Path, *, reason: str = "abandon
         "reason": reason,
         "requested_at": datetime.now(timezone.utc).isoformat(),
     }
-    if reason == "committed":
-        operation = committed_operation_receipt(record)
-        if operation is not None:
-            receipt["committed_operation"] = operation
+    operation = committed_operation_receipt(record)
+    if reason == "committed" and record.warnings:
+        # Preserve only the API result needed to make a repeated commit
+        # idempotent. The import row itself still drops its source warnings
+        # with the rest of its operational metadata below.
+        operation = {
+            **(operation or {}),
+            "_commit_result": {"warnings": list(record.warnings)},
+        }
+    if operation is not None:
+        receipt["terminal_operation"] = operation
     record.analysis_summary = {
         **(record.analysis_summary or {}),
         KEY: receipt,
@@ -89,40 +138,125 @@ def schedule_receipt(record: ImportRecord, root: Path, *, reason: str = "abandon
 
 
 def committed_operation_receipt(record: ImportRecord) -> dict | None:
-    """Retain the small result needed to recover a completed selective append.
+    """Retain only bounded receipts needed after import source retirement.
 
     Source files, drafts, message indexes and the submitted selection are
     retired. The fixed-size selection digest still makes a repeated confirm
     idempotent without preserving the selection payload.
     """
     summary = record.analysis_summary or {}
+    retained: dict = {}
+    analysis_task_id = _uuid_string(summary.get("analysis_task_id"))
+    if analysis_task_id:
+        retained["analysis_task_id"] = analysis_task_id
+    device = _uuid_string(summary.get("extension_device"))
+    if device:
+        retained["extension_device"] = device
+
+    transfer = _safe_transfer(summary.get("extension_transfer"))
+    if transfer is not None:
+        retained["extension_transfer"] = transfer
+
+    outcome = summary.get("extension_outcome")
+    if outcome in {"unchanged", "separate_copy", "created", "appended"}:
+        retained["extension_outcome"] = outcome
+
+    result = _safe_extension_result(summary.get("extension_result"))
+    if result is not None:
+        retained["extension_result"] = result
+
+    source_digest = summary.get("extension_source_digest")
+    if isinstance(source_digest, str) and re.fullmatch(r"[0-9a-f]{64}", source_digest):
+        retained["extension_source_digest"] = source_digest
+
     mode = summary.get("append_only")
-    result = summary.get("append_result")
-    if not isinstance(mode, dict) or not isinstance(result, dict):
+    append_result = summary.get("append_result")
+    if isinstance(mode, dict) and isinstance(append_result, dict):
+        target = _uuid_string(append_result.get("target")) or _uuid_string(mode.get("target"))
+        if target:
+            safe_mode = {"target": target}
+            for key in ("device", "source"):
+                value = _uuid_string(mode.get(key))
+                if value:
+                    safe_mode[key] = value
+            native_source = mode.get("native_source")
+            if isinstance(native_source, str) and len(native_source) <= 128 and native_source.isascii():
+                safe_mode["native_source"] = native_source
+            safe_result = {"target": target}
+            for key in ("added", "skipped"):
+                value = append_result.get(key)
+                if type(value) is int and 0 <= value <= 2**53 - 1:
+                    safe_result[key] = value
+            for key in ("partial", "created"):
+                value = append_result.get(key)
+                if type(value) is bool:
+                    safe_result[key] = value
+            retained["append_only"] = safe_mode
+            retained["append_result"] = safe_result
+            from app.services.selective_append import decision_digest, submitted_decision
+            decision = submitted_decision(summary)
+            if decision:
+                retained[APPEND_DECISION_DIGEST_KEY] = decision_digest(decision)
+
+    options = summary.get("commit_options")
+    lane = options.get("image_lane_width") if isinstance(options, dict) else None
+    if type(lane) is int and 44 <= lane <= 8192:
+        retained["commit_options"] = {"image_lane_width": lane}
+    return retained or None
+
+
+def _uuid_string(value) -> str | None:
+    try:
+        parsed = uuid.UUID(value) if isinstance(value, str) else None
+    except (TypeError, ValueError, AttributeError):
         return None
-    target = result.get("target")
-    if not isinstance(target, str):
+    return str(parsed) if parsed is not None else None
+
+
+def _safe_transfer(value) -> dict | None:
+    if not isinstance(value, dict):
         return None
-    safe_result = {"target": target}
-    for key in ("added", "skipped"):
-        value = result.get(key)
-        if type(value) is int and value >= 0:
-            safe_result[key] = value
-    for key in ("partial", "created"):
-        value = result.get(key)
-        if type(value) is bool:
-            safe_result[key] = value
-    safe_mode = {"target": target}
-    device = mode.get("device")
-    if isinstance(device, str):
-        safe_mode["device"] = device
-    from app.services.selective_append import decision_digest, submitted_decision
-    decision = submitted_decision(summary)
+    size, digest = value.get("size"), value.get("sha256")
+    if (type(size) is not int or not 0 <= size <= 2**63 - 1
+            or not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+            or type(value.get("excerpt", False)) is not bool
+            or type(value.get("accepted", False)) is not bool):
+        return None
+    project = value.get("project")
+    if project is not None and _uuid_string(project) is None:
+        return None
     return {
-        "append_only": safe_mode,
-        "append_result": safe_result,
-        APPEND_DECISION_DIGEST_KEY: decision_digest(decision) if decision else None,
+        "size": size,
+        "sha256": digest,
+        "project": project,
+        "excerpt": value.get("excerpt", False),
+        "accepted": value.get("accepted", False),
     }
+
+
+def _safe_extension_result(value) -> dict | None:
+    if not isinstance(value, dict) or value.get("version") != 1:
+        return None
+    action = value.get("action")
+    added = value.get("added_messages")
+    completeness = value.get("completeness")
+    if (action not in {"unchanged", "separate_copy", "created", "appended"}
+            or type(added) is not int or not 0 <= added <= 2**53 - 1
+            or completeness not in {"partial", "complete", "unknown"}):
+        return None
+    result = {"version": 1, "action": action, "added_messages": added, "completeness": completeness}
+    project = value.get("saved_project")
+    if isinstance(project, dict) and project.get("state") in {"project", "unclassified", "unavailable"}:
+        state = project["state"]
+        safe_project = {"state": state}
+        if state == "project":
+            project_id, name = _uuid_string(project.get("id")), project.get("name")
+            if project_id and isinstance(name, str) and len(name) <= 200:
+                safe_project.update(id=project_id, name=name)
+            else:
+                safe_project = {"state": "unavailable"}
+        result["saved_project"] = safe_project
+    return result
 
 
 def preserve_first_upload_timestamp(record: ImportRecord) -> dict | None:
@@ -175,8 +309,18 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 or receipt.get("state") not in {*UNFINISHED, "completed"}
             ):
                 return
+            if receipt.get("reason") == "draft_expired" and _source_expired(
+                record, datetime.now(timezone.utc),
+            ):
+                # The source TTL is an absolute ceiling from the first upload.
+                # A failed derived-file cleanup must not extend it.
+                receipt["reason"] = "expired"
             has_source_files = record.source_profile != "native_conversation_append_v1"
-            operation = receipt.get("committed_operation") if receipt.get("reason") == "committed" else None
+            protected_source_names = {
+                artifact.safe_filename for artifact in record.artifacts
+                if isinstance(artifact.safe_filename, str)
+            }
+            operation = receipt.get("terminal_operation") or receipt.get("committed_operation")
             record.analysis_summary = {
                 **(operation if isinstance(operation, dict) else {}),
                 KEY: {**receipt, "state": "running", "checked_at": datetime.now(timezone.utc).isoformat()},
@@ -187,7 +331,12 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
         # Native conversation append sources are paged from canonical database
         # rows and never create an import directory. Do not mistake the absent
         # imports mount for an unprovable cleanup target.
-        if has_source_files:
+        reason = receipt.get("reason")
+        if has_source_files and reason == "draft_expired":
+            remove_derived_session_files(
+                import_id, storage_root=root, protected_filenames=protected_source_names,
+            )
+        elif has_source_files:
             remove_files(import_id, storage_root=root)
         with Session(bind=bind) as db:
             bound_worker_transaction(db)
@@ -207,7 +356,10 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 storage_keys = []
             else:
                 storage_keys = release_import_assets(db, record.id)
-            _retire_import_metadata(db, record, current)
+            if current.get("reason") == "draft_expired":
+                _retire_expired_draft_metadata(record, current)
+            else:
+                _retire_import_metadata(db, record, current)
             record.analysis_summary = {
                 **(record.analysis_summary or {}),
                 KEY: {**current, "state": "completed", "completed_at": datetime.now(timezone.utc).isoformat()}
@@ -224,7 +376,7 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 current = dict((record.analysis_summary or {}).get(KEY) or {}) if record else {}
                 if record and current.get("version") == 1 and current.get("revision") == revision:
                     state = "blocked" if isinstance(exc, SourceCleanupBlocked) else "failed"
-                    operation = current.get("committed_operation") if current.get("reason") == "committed" else None
+                    operation = current.get("terminal_operation") or current.get("committed_operation")
                     record.analysis_summary = {
                         **(operation if isinstance(operation, dict) else {}),
                         KEY: {**current, "state": state, "checked_at": datetime.now(timezone.utc).isoformat()}
@@ -257,7 +409,7 @@ def _retire_import_metadata(db: Session, record: ImportRecord, receipt: dict) ->
     record.draft_sha256 = None
     record.draft_summary = {}
     record.draft_expires_at = None
-    operation = receipt.get("committed_operation") if receipt.get("reason") == "committed" else None
+    operation = receipt.get("terminal_operation") or receipt.get("committed_operation")
     record.analysis_summary = dict(operation) if isinstance(operation, dict) else {}
     record.warnings = []
     if receipt.get("reason") != "committed":
@@ -276,6 +428,18 @@ def _retire_import_metadata(db: Session, record: ImportRecord, receipt: dict) ->
             record.status = "failed"
             record.session_state = "FAILED"
             record.error_message = "IMPORT_SOURCE_EXPIRED"
+
+
+def _retire_expired_draft_metadata(record: ImportRecord, receipt: dict) -> None:
+    """Retire an expired preview while preserving uploads for explicit rebuild."""
+    operation = receipt.get("terminal_operation") or receipt.get("committed_operation")
+    record.draft_storage_uri = None
+    record.draft_sha256 = None
+    record.draft_summary = {}
+    # Keep the deadline so the API continues to report an expired preview and
+    # offers an explicit rebuild instead of misreporting it as a new session.
+    record.analysis_summary = dict(operation) if isinstance(operation, dict) else {}
+    record.warnings = []
 
 
 def transfer_discarded_receipts(db: Session, previous_owner: uuid.UUID, cleanup_owner: uuid.UUID) -> None:
@@ -357,6 +521,7 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
             ImportRecord.status.notin_(("queued", "processing", "committed", "canceled", "cancelled"))
             & ImportRecord.draft_expires_at.is_not(None)
             & (ImportRecord.draft_expires_at <= timestamp)
+            & ImportRecord.draft_storage_uri.is_not(None)
         )
         missing_success_cleanup = (
             (ImportRecord.status == "committed")
@@ -379,8 +544,14 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
                 reason = "committed"
             elif record.status in {"cancelled", "canceled"} and record.session_state == "CANCELED":
                 reason = "abandoned"
-            elif record.draft_expires_at is not None and _utc(record.draft_expires_at) <= timestamp:
+            elif (
+                record.draft_expires_at is not None
+                and _utc(record.draft_expires_at) <= timestamp
+                and _source_expired(record, timestamp)
+            ):
                 reason = "expired"
+            elif record.draft_expires_at is not None and _utc(record.draft_expires_at) <= timestamp:
+                reason = "draft_expired"
             else:
                 reason = "expired"
             revision = schedule_receipt(record, root, reason=reason)
@@ -411,6 +582,147 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
         else:
             result["deferred"] += 1
     return result
+
+
+def remove_derived_session_files(
+    import_id: uuid.UUID,
+    *,
+    storage_root: Path,
+    protected_filenames: set[str],
+) -> None:
+    """Remove expired parser/draft files without touching staged source bytes.
+
+    This deliberately leaves ZIP catalogs and extracted archive members until
+    source expiry: the catalog currently carries the owner's archive
+    classifications and reference choices, which must remain rebuildable.
+    """
+    try:
+        identity = str(uuid.UUID(str(import_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise SourceCleanupBlocked() from exc
+    root = Path(storage_root).resolve()
+    if root.is_symlink() or not root.is_dir():
+        raise SourceCleanupBlocked()
+    target = root / identity
+    try:
+        metadata = target.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        not stat.S_ISDIR(metadata.st_mode)
+        or target.is_symlink()
+        or target.resolve().parent != root
+        or target.resolve() != target
+    ):
+        raise SourceCleanupBlocked()
+
+    protected = {Path(name).name for name in protected_filenames}
+    for path in target.iterdir():
+        if path.name in protected:
+            continue
+        metadata = path.lstat()
+        if _is_expired_derived_directory(path.name):
+            _remove_owned_derived_directory(path, target, metadata)
+            continue
+        if not _is_expired_derived_name(path.name):
+            continue
+        if (not stat.S_ISREG(metadata.st_mode) or path.is_symlink()
+                or getattr(metadata, "st_file_attributes", 0)
+                & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+                or path.resolve().parent != target):
+            raise SourceCleanupBlocked()
+        path.unlink()
+    # Re-resolve after unlinking; storage roots may be remounted or replaced
+    # while the bounded cleanup pass is running.
+    try:
+        current = target.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        root.resolve() != root
+        or not stat.S_ISDIR(current.st_mode)
+        or target.is_symlink()
+        or target.resolve().parent != root
+        or target.resolve() != target
+    ):
+        raise SourceCleanupBlocked()
+
+
+def _is_expired_derived_name(name: str) -> bool:
+    if (
+        _DRAFT_FILE.fullmatch(name)
+        or _DRAFT_TEMP.fullmatch(name)
+        or _ARCHIVE_CATALOG_TEMP.fullmatch(name)
+        or _NORMALIZATION_CACHE.fullmatch(name)
+        or _SPOOL_FILE.fullmatch(name)
+        or _VERIFIED_PREFIX.fullmatch(name)
+        or _ASSET_PROGRESS_TEMP.fullmatch(name)
+        or _HEADING_COUNTS.fullmatch(name)
+    ):
+        return True
+    if _CANJSON_SCRATCH.fullmatch(name):
+        return True
+    if re.fullmatch(r"\.json-index-[A-Za-z0-9_-]+\.sqlite3(?:-(?:journal|wal|shm))?", name):
+        return True
+    if re.fullmatch(r"\.json-markdown-join-[A-Za-z0-9_-]+\.sqlite3(?:-(?:journal|wal|shm))?", name):
+        return True
+    if re.fullmatch(r"\.append-assets-[A-Za-z0-9_-]+\.sqlite(?:-(?:journal|wal|shm))?", name):
+        return True
+    return bool(
+        re.fullmatch(r"\.checkpoint-[0-9a-f]{32}\.tmp", name)
+        or re.fullmatch(r"\.upload-[0-9a-f]{32}\.part", name)
+    )
+
+
+def _is_expired_derived_directory(name: str) -> bool:
+    return bool(_COMMIT_UNITS_DIRECTORY.fullmatch(name))
+
+
+def _remove_owned_derived_directory(path: Path, session_root: Path, metadata) -> None:
+    """Remove only a private commit scratch tree, refusing links and reparse points."""
+    if (not stat.S_ISDIR(metadata.st_mode) or path.is_symlink()
+            or getattr(metadata, "st_file_attributes", 0)
+            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+            or path.resolve().parent != session_root):
+        raise SourceCleanupBlocked()
+
+    # This tree is made by tempfile.TemporaryDirectory inside this exact import
+    # session. Inspect every entry before recursive deletion so a replaced path,
+    # link, or reparse point cannot redirect cleanup outside the session.
+    for current, directories, files in os.walk(path, followlinks=False):
+        parent = Path(current)
+        for name in directories:
+            child = parent / name
+            child_info = child.lstat()
+            if (not stat.S_ISDIR(child_info.st_mode) or child.is_symlink()
+                    or getattr(child_info, "st_file_attributes", 0)
+                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+                    or child.resolve().parent != parent.resolve()):
+                raise SourceCleanupBlocked()
+        for name in files:
+            child = parent / name
+            child_info = child.lstat()
+            if (not stat.S_ISREG(child_info.st_mode) or child.is_symlink()
+                    or getattr(child_info, "st_file_attributes", 0)
+                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+                    or child.resolve().parent != parent.resolve()):
+                raise SourceCleanupBlocked()
+
+    current = path.lstat()
+    if (not stat.S_ISDIR(current.st_mode) or path.is_symlink()
+            or path.resolve().parent != session_root):
+        raise SourceCleanupBlocked()
+    shutil.rmtree(path)
+
+
+def _source_expired(record: ImportRecord, timestamp: datetime) -> bool:
+    summary = record.analysis_summary if isinstance(record.analysis_summary, dict) else {}
+    retention = summary.get(SOURCE_RETENTION_KEY)
+    stored = retention.get("first_uploaded_at_ms") if isinstance(retention, dict) else None
+    if type(stored) is int and stored > 0:
+        return stored <= _epoch_millis(timestamp - SOURCE_RETENTION)
+    uploaded = [_utc(item.created_at) for item in record.artifacts if item.created_at is not None]
+    return bool(uploaded and min(uploaded) <= timestamp - SOURCE_RETENTION)
 
 
 def db_job_active_subquery():

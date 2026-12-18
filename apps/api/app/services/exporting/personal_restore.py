@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 
 from sqlalchemy import text
@@ -29,17 +30,23 @@ from app.services.preferences import update_preferences
 
 def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUID,
                              expected_digest: str, include_preferences: bool = False,
-                             progress_callback=None, heartbeat=None):
-    with open_personal_archive(path, heartbeat=heartbeat) as archive:
+                             progress_callback=None, heartbeat=None, archive_override=None,
+                             restore_id_override: uuid.UUID | None = None,
+                             record_restore: bool = True, allow_inactive: bool = False):
+    archive_context = (
+        open_personal_archive(path, heartbeat=heartbeat)
+        if archive_override is None else nullcontext(archive_override)
+    )
+    with archive_context as archive:
         if archive.content_digest != expected_digest:
             raise SystemArchiveError("Archive changed since preview. Preview it again.", 409)
         if db.get_bind().dialect.name == "postgresql":
             key = int.from_bytes(hashlib.sha256(f"archive-restore:{owner_user_id}:{expected_digest}".encode()).digest()[:8], "big", signed=True)
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
         owner = db.get(User, owner_user_id, populate_existing=True)
-        if owner is None or not owner.can_login:
+        if owner is None or (not allow_inactive and not owner.can_login):
             raise SystemArchiveError("The restore account is unavailable.", 403)
-        previous = db.get(ArchiveRestoreReceipt, (owner_user_id, expected_digest), populate_existing=True)
+        previous = db.get(ArchiveRestoreReceipt, (owner_user_id, expected_digest), populate_existing=True) if record_restore else None
         if previous:
             return {**previous.result, "already_restored": True}
         from app.services.exporting.archive_user_features import (
@@ -55,7 +62,7 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
         # Everything after the successful preview is one nested transaction.
         # The worker can still roll back the outer transaction after this returns.
         with db.begin_nested():
-            restore_id = uuid.uuid5(owner_user_id, f"personal-archive:{expected_digest}")
+            restore_id = restore_id_override or uuid.uuid5(owner_user_id, f"personal-archive:{expected_digest}")
             def target(name, source):
                 return uuid.uuid5(restore_id, f"{name}:{source}") if source is not None else None
             attachment_map = {uuid.UUID(source): target("attachments", source) for source in archive.ids["attachments"]}
@@ -157,8 +164,9 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                 "project_ids": first_projects, "conversation_ids": first_conversations,
                 "missing_assets": archive.preview()["missing_assets"], "preferences_imported": bool(include_preferences and archive.counts["preferences"]),
                 "already_restored": False}
-            db.add(ArchiveRestoreReceipt(owner_user_id=owner_user_id, content_digest=expected_digest,
-                                        restore_id=restore_id, result=result))
+            if record_restore:
+                db.add(ArchiveRestoreReceipt(owner_user_id=owner_user_id, content_digest=expected_digest,
+                                            restore_id=restore_id, result=result))
             db.flush()
             _report(progress_callback, "publishing", 99, 1, 1)
         return result

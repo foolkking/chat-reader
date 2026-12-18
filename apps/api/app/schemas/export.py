@@ -44,7 +44,7 @@ class ConversationBatchExportRequest(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    format: Literal["markdown_v2", "canjson_v2", "markdown_bundle", "canjson_bundle", "cr_v2", "context_package"]
+    format: Literal["markdown_v2", "canjson_v2", "markdown_bundle", "canjson_bundle", "context_package"]
     message_ids: list[UUID] | None = None
     version_scope: Literal["current", "all"] = "current"
     include_metadata: bool = True
@@ -85,11 +85,6 @@ class ExportRequest(BaseModel):
                 raise ValueError("Attachment bundles export the current conversation only")
             if self.toc_mode != "none" or self.compression != "none":
                 raise ValueError("Attachment bundles do not accept TOC or compression options")
-        if self.format == "cr_v2":
-            if self.message_ids:
-                raise ValueError(".cr archives cannot be limited to selected messages")
-            if self.toc_mode != "none" or self.compression != "none":
-                raise ValueError(".cr archives do not accept TOC or compression options")
         if self.format == "context_package":
             if self.message_ids or self.version_scope != "current":
                 raise ValueError("Context packages export current versions in a contiguous scope")

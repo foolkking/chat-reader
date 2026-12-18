@@ -1,4 +1,5 @@
 """Project selection uses the authenticated append page and its existing worker."""
+import re
 import uuid
 
 import pytest
@@ -72,7 +73,12 @@ def test_new_conversation_is_atomic_independent_and_idempotent(paired):
         assert str(db.scalar(select(ProjectConversation.project_id).filter_by(conversation_id=conv.id))) == pid
         assert db.query(MessageVersionAttachment).count() == 1
         summary = db.get(ImportRecord, uuid.UUID(iid)).analysis_summary
-        assert "append_create_decision" in summary and "append_decision" not in summary
+        assert "append_create_decision" not in summary and "append_decision" not in summary
+        assert re.fullmatch(r"[0-9a-f]{64}", summary["_append_decision_digest"])
+        assert "analysis_task_id" in summary
+    repeated = c.post(confirm, json=approved)
+    assert repeated.status_code == 200
+    assert repeated.json()["result"] == result.json()["result"]
     device = c.get(EXT + "/imports/" + iid, headers=grant).json()
     assert device["result"] == {"created": True, "added": 1, "skipped": 0, "partial": False}
     assert all(value not in str(device) for value in (pid, cid, preview["receipt"], preview["title"]))

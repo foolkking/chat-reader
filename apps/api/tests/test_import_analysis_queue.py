@@ -354,7 +354,10 @@ def test_queued_cancel_stops_work_and_removes_only_its_staged_sources(client, tm
     )
     assert response.status_code == (200 if via_tasks else 204), response.text
     assert client.get(f"/api/tasks/{queued['analysis_task_id']}").json()["status"] == "cancelled"
-    assert client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()["state"] == "CANCELED"
+    task = client.get(f"/api/tasks/{queued['import_id']}").json()
+    assert task["status"] == "cancelled"
+    assert task["result"]["source_cleanup"]["state"] == "completed"
+    assert client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").status_code == 404
     assert not path.exists()
     with database() as db:
         assert claim_next_job(db, job_type="adaptive_import_analysis") is None
@@ -453,12 +456,12 @@ def test_cancel_cleanup_failure_retains_sources_without_failing_committed_cancel
             if via_tasks else client.delete(f"/api/adaptive-import/sessions/{queued['import_id']}")
         )
     assert response.status_code == (200 if via_tasks else 204), response.text
-    assert client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()["state"] == "CANCELED"
+    assert client.get(f"/api/tasks/{queued['import_id']}").json()["result"]["source_cleanup"]["state"] == "failed"
     assert client.get(f"/api/tasks/{queued['analysis_task_id']}").json()["status"] == "cancelled"
     assert (path / "source-0.json").read_bytes() == source()
     events = [
         json.loads(record.message) for record in caplog.records
-        if "adaptive_import_cancel_cleanup_failed" in record.message
+        if "adaptive_import_cleanup_receipt_failed" in record.message
     ]
     assert len(events) == 1
     assert events[0]["error_class"] == "PermissionError"
@@ -486,6 +489,7 @@ def test_discard_cleanup_failure_is_durable_and_retry_does_not_restart_analysis(
     assert retried.status_code == 200, retried.text
     assert retried.json()["result"]["source_cleanup"]["state"] == "completed"
     assert not path.exists()
+    assert client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").status_code == 404
     after = client.get(f"/api/tasks/{queued['analysis_task_id']}").json()
     assert after == before
     assert not any(row["job_id"] == queued["import_id"] for row in client.get("/api/tasks/active").json())
@@ -517,7 +521,8 @@ def test_processing_cancel_only_updates_the_job_until_worker_acknowledges(client
     assert client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()["state"] == "CANCELING"
     process_background_job(job_id, session_factory=factory)
     assert client.get(f"/api/tasks/{job_id}").json()["status"] == "cancelled"
-    assert client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()["state"] == "CANCELED"
+    assert client.get(f"/api/tasks/{queued['import_id']}").json()["result"]["source_cleanup"]["state"] == "completed"
+    assert client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").status_code == 404
     assert not path.exists()
 
 

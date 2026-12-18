@@ -4,6 +4,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.main import app
@@ -51,7 +53,7 @@ def _import_attachment_conversation(client) -> str:
     return commit.json()["conversation_ids"][0]
 
 
-def test_system_archive_v5_empty_instance_restore_round_trip(client, tmp_path: Path, monkeypatch) -> None:
+def test_system_archive_v6_additive_restore_round_trip(client, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("ASSET_STORAGE_DIR", str(tmp_path / "assets"))
     monkeypatch.setenv("ASSET_STORAGE_BACKEND", "local")
     monkeypatch.setenv("ATTACHMENT_SCANNER", "disabled")
@@ -124,9 +126,9 @@ def test_system_archive_v5_empty_instance_restore_round_trip(client, tmp_path: P
     with zipfile.ZipFile(io.BytesIO(archive_bytes)) as package:
         manifest = json.loads(package.read("manifest.json"))
         assert manifest["format"] == "chat-reader-system-archive"
-        assert manifest["version"] == 5
+        assert manifest["version"] == 6
         assert "data/users.jsonl" in package.namelist()
-        assert manifest["restore_mode"] == "empty_instance_only"
+        assert manifest["restore_mode"] == "additive"
         names = set(package.namelist())
         assert "data/message_versions.jsonl" in names
         assert "data/attachment_occurrences.jsonl" in names
@@ -144,58 +146,43 @@ def test_system_archive_v5_empty_instance_restore_round_trip(client, tmp_path: P
             target.writestr(info.filename, payload)
     tampered_archive = tampered_buffer.getvalue()
 
-    nonempty = client.post(
+    # System restores must go through the reviewed asynchronous flow. The old
+    # one-shot route could bypass account mapping, task recovery and receipts.
+    retired = client.post(
         "/api/system/archive/restore",
         files={"file": ("system.cr", archive_bytes, "application/vnd.chat-reader.archive+zip")},
     )
-    assert nonempty.status_code == 409
+    assert retired.status_code == 404, retired.text
 
-    override = app.dependency_overrides[get_db]
-    generator = override()
+    archive_path = tmp_path / "system.cr"
+    archive_path.write_bytes(archive_bytes)
+    tampered_path = tmp_path / "tampered.cr"
+    tampered_path.write_bytes(tampered_archive)
+    from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
+
+    generator = app.dependency_overrides[get_db]()
     db = next(generator)
     try:
-        db.query(ConversationAnnotation).delete(synchronize_session=False)
-        db.query(ConversationNotebook).delete(synchronize_session=False)
-        db.query(ReadingPosition).delete(synchronize_session=False)
-        db.query(MessageVersionAttachment).delete(synchronize_session=False)
-        db.query(SourceMessageRef).delete(synchronize_session=False)
-        db.query(Heading).delete(synchronize_session=False)
-        db.query(SearchDocument).delete(synchronize_session=False)
-        db.query(ConversationEvent).delete(synchronize_session=False)
-        db.query(RenderBlock).delete(synchronize_session=False)
-        db.query(Attachment).delete(synchronize_session=False)
-        db.query(MessageVersion).delete(synchronize_session=False)
-        db.query(Message).delete(synchronize_session=False)
-        db.query(ProjectConversation).delete(synchronize_session=False)
-        db.query(Conversation).delete(synchronize_session=False)
-        db.query(AssetObject).delete(synchronize_session=False)
-        db.query(Project).delete(synchronize_session=False)
+        with pytest.raises(SystemArchiveError, match="size validation"):
+            restore_system_archive(db, tampered_path, target_root_id=LEGACY_OWNER_USER_ID)
+        counts = restore_system_archive(db, archive_path, target_root_id=LEGACY_OWNER_USER_ID)
+        assert counts["conversations"] == 1
+        assert counts["attachments"] == 3
+        assert counts["attachment_occurrences"] == 1
         db.commit()
     finally:
         db.close()
         generator.close()
 
-    tampered = client.post(
-        "/api/system/archive/restore",
-        files={"file": ("tampered.cr", tampered_archive, "application/vnd.chat-reader.archive+zip")},
-    )
-    assert tampered.status_code == 400
-    assert "size validation" in tampered.json()["detail"].lower()
-
-    restored = client.post(
-        "/api/system/archive/restore",
-        files={"file": ("system.cr", archive_bytes, "application/vnd.chat-reader.archive+zip")},
-    )
-    assert restored.status_code == 200, restored.text
-    assert restored.json()["restored"]["conversations"] == 1
-    assert restored.json()["restored"]["attachments"] == 3
-    assert restored.json()["restored"]["attachment_occurrences"] == 1
-
-    generator = override()
+    generator = app.dependency_overrides[get_db]()
     db = next(generator)
     try:
-        restored_conversation = db.get(Conversation, uuid.UUID(conversation_id))
-        assert restored_conversation is not None
+        assert db.query(Conversation).filter_by(owner_user_id=LEGACY_OWNER_USER_ID).count() == 2
+        restored_conversation = db.query(Conversation).filter(
+            Conversation.owner_user_id == LEGACY_OWNER_USER_ID,
+            Conversation.title == "System archive fixture",
+            Conversation.id != uuid.UUID(conversation_id),
+        ).one()
         restored_message = db.query(Message).filter(Message.conversation_id == restored_conversation.id).one()
         assert db.query(MessageVersion).filter(MessageVersion.message_id == restored_message.id).count() == 2
         assert db.query(RenderBlock).join(MessageVersion).filter(MessageVersion.message_id == restored_message.id).count() > 0

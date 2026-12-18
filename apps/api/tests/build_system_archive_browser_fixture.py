@@ -1,4 +1,4 @@
-"""Build a synthetic v5 archive for the fresh-instance browser gate only."""
+"""Build a synthetic v6 archive for the fresh-instance browser gate only."""
 import os
 import shutil
 import sys

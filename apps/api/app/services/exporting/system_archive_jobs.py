@@ -16,9 +16,8 @@ from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.models.user import User
 from app.services.exporting.archive_jobs import ACTIVE, UPLOAD_SCOPE, _existing, _lock_key, _new_job, _upload, _utc, owned_preview, receive_archive, require_account
-from app.services.exporting.system_archive import SystemArchiveError, require_empty_system_instance, restore_system_archive
+from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
 from app.services.exporting.system_archive_preflight import open_system_archive
-from app.services.exporting.system_archive_configuration import require_configuration_restore_target
 
 
 from app.services.exporting.archive_task_status import SYSTEM_JOB_TYPES, sync_system_archive_record
@@ -114,27 +113,30 @@ def _confirmed_mapping(db, preview, owner):
     return mapping
 
 
-def queue_system_restore(db, *, owner, preview_id, expected_digest, base_revision):
+def queue_system_restore(
+    db, *, owner, preview_id, expected_digest, base_revision,
+    system_configuration_choice="keep_target",
+):
     preview = system_preview(db, owner, preview_id)
+    if system_configuration_choice not in {"keep_target", "merge_non_conflicting"}:
+        raise SystemArchiveError("Unsupported system-configuration choice.", 422)
     _review_lock(db, owner, preview_id)
     if preview.result.get("content_digest") != expected_digest:
         raise SystemArchiveError("Archive changed since preview. Preview it again.", 409)
     revision = ownership_revision(db, preview_id)
     if revision != base_revision:
         raise SystemArchiveError("Ownership choices changed. Review them before confirming.", 409)
-    key = f"system-restore:{preview.id}:{revision}"
+    key = f"system-restore:{preview.id}:{revision}:{system_configuration_choice}"
     existing = _existing(db, owner, "system_archive_restore", key)
     if existing and existing.status != "cancelled":
         return existing
     _upload(db, preview, lock=True)
     previous = db.get(ArchiveRestoreReceipt, (owner, expected_digest))
     if previous is None:
-        require_empty_system_instance(db)
-        if preview.result.get("configuration_included"):
-            require_configuration_restore_target(db)
         _confirmed_mapping(db, preview, owner)
     job = _new_job(db, owner, "system_archive_restore", key, {
         "parent_task_id": str(preview.id), "content_digest": expected_digest, "ownership_revision": revision,
+        "system_configuration_choice": system_configuration_choice,
     })
     db.add(SystemBackupRecord(operation="RESTORE", status="QUEUED", requested_by_user_id=owner,
         background_job_id=job.id, content_digest=expected_digest, summary={}))
@@ -159,23 +161,44 @@ def discard_system_upload(db, *, owner, preview_id):
 def _save_source_accounts(db, job, archive):
     db.query(ArchiveRestoreAccount).filter_by(preview_job_id=job.id).delete(synchronize_session=False)
     source_root = False
-    if archive.version == 5:
-        for index, row in enumerate(archive.rows("users"), start=1):
-            root = row["role"] == "ADMIN"
-            source_root |= root
-            collision = not root and db.query(User.id).filter(User.normalized_email == row["normalized_email"]).first() is not None
-            db.add(ArchiveRestoreAccount(preview_job_id=job.id, source_key=row["id"], source_role=row["role"],
-                normalized_email=row["normalized_email"], display_name=row.get("display_name"),
-                decision="ROOT" if root else "UNSET" if collision else "NEW", target_user_id=job.owner_user_id if root else None))
-            if index % 250 == 0:
-                db.flush()
+    for index, row in enumerate(archive.rows("users"), start=1):
+        root = row["role"] == "ADMIN"
+        source_root |= root
+        db.add(ArchiveRestoreAccount(preview_job_id=job.id, source_key=row["id"], source_role=row["role"],
+            normalized_email=row["normalized_email"], display_name=row.get("display_name"),
+            # Every non-root source requires an explicit administrator decision,
+            # even when its email appears unused. The collision flag is only a
+            # suggestion; no account is auto-created or auto-merged at preview.
+            decision="ROOT" if root else "UNSET", target_user_id=job.owner_user_id if root else None))
+        if index % 250 == 0:
+            db.flush()
     for source in sorted(archive.referenced_owners):
-        if archive.version == 5 and source != "unowned":
+        if source != "unowned":
             continue
         db.add(ArchiveRestoreAccount(preview_job_id=job.id, source_key=source,
-            source_role="UNOWNED" if source == "unowned" else "LEGACY",
-            decision="EXISTING" if source_root else "UNSET", target_user_id=job.owner_user_id if source_root else None))
+            source_role="UNOWNED", decision="EXISTING" if source_root else "UNSET",
+            target_user_id=job.owner_user_id if source_root else None))
     db.flush()
+
+
+def _system_configuration_conflicts(db, archive):
+    from app.models.access import InstanceAccessSetting
+    from app.models.administration import InstanceFeaturePolicy, SystemSkill
+    source_skills = list(archive.rows("system_skills"))
+    target_skills = db.query(SystemSkill).all()
+    target_keys = {row.skill_key for row in target_skills}
+    target_bundled = {row.bundled_key for row in target_skills if row.bundled_key}
+    collisions = sum(
+        row["skill_key"] in target_keys
+        or bool(row.get("bundled_key") and row["bundled_key"] in target_bundled)
+        for row in source_skills
+    )
+    return {
+        "system_skill_keys": collisions,
+        "target_has_feature_policy": db.get(InstanceFeaturePolicy, 1) is not None,
+        "target_has_access_policy": db.get(InstanceAccessSetting, 1) is not None,
+        "target_policy_always_wins": True,
+    }
 
 
 def process_system_archive_job(db, job, report):
@@ -209,6 +232,7 @@ def process_system_archive_job(db, job, report):
             result = archive.preview()
             result.pop("source_accounts", None)
             return {**result, "account_count": account_rows(db, job.id).count(),
+                    "system_configuration_conflicts": _system_configuration_conflicts(db, archive),
                     "already_restored": db.get(ArchiveRestoreReceipt, (job.owner_user_id, archive.content_digest)) is not None,
                     "expires_at": _utc(artifact.expires_at).isoformat()}
     if db.get_bind().dialect.name == "postgresql":
@@ -220,10 +244,15 @@ def process_system_archive_job(db, job, report):
         raise SystemArchiveError("Ownership choices changed. Confirm a new restore from the preview.", 409)
     mapping = _confirmed_mapping(db, preview, job.owner_user_id)
     counts = restore_system_archive(db, path, target_root_id=job.owner_user_id, owner_mapping=mapping,
-        expected_digest=payload["content_digest"], progress_callback=progress, heartbeat=heartbeat)
+        expected_digest=payload["content_digest"],
+        system_configuration_choice=payload.get("system_configuration_choice", "keep_target"),
+        progress_callback=progress, heartbeat=heartbeat)
     result = {"restore_id": str(uuid.uuid5(job.owner_user_id, f"system-archive:{payload['content_digest']}")),
         "counts": counts, "parent_task_id": str(preview.id), "already_restored": False,
-        "missing_assets": preview.result.get("missing_assets", 0), "preferences_imported": bool(counts.get("preferences"))}
+        "missing_assets": preview.result.get("missing_assets", 0),
+        "preferences_imported": bool(counts.get("preferences_imported")),
+        "preferences_pending_choice": counts.get("preferences_pending_choice", 0),
+        "system_configuration_choice": payload.get("system_configuration_choice", "keep_target")}
     db.add(ArchiveRestoreReceipt(owner_user_id=job.owner_user_id, content_digest=payload["content_digest"],
         restore_id=uuid.UUID(result["restore_id"]), result=result))
     db.flush()

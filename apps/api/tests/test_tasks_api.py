@@ -303,12 +303,12 @@ def test_legacy_batch_item_errors_and_scan_job_errors_are_safe_read_projections(
     ("conversation_export", "markdown_bundle", "markdown_bundle"),
     ("conversation_export", "canjson_bundle", "canjson_bundle"),
     ("conversation_export", "context_package", "context_package"),
-    ("conversation_export", "cr_v2", "cr_v2"),
-    ("conversation_export", None, "cr_v2"),
+    ("conversation_export", "cr_v2", None),
+    ("conversation_export", None, "context_package"),
     ("conversation_export", "unknown-private-value", None),
     ("conversation_batch_export", None, "canjson_batch"),
     ("attachment_batch_download", None, "attachments_zip"),
-    ("personal_archive_export", None, "cr_v2"),
+    ("personal_archive_export", None, "personal_cr"),
     ("conversation_merge", None, None),
 ])
 def test_task_identity_survives_reload_and_retry_without_exposing_payload(

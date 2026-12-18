@@ -32,7 +32,58 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       expect(source.status()).toBe(201);
       const conversationId = (await source.json()).conversation.id;
       expect((await context.request.post(`${base}/api/conversations/${conversationId}/shares`, { headers, data: { title: "Synthetic shared reading" } })).status()).toBe(200);
-      const page = await context.newPage(); await page.goto(base);
+      const preferences = await (await context.request.get(`${base}/api/preferences`)).json();
+      const pendingChoices = [
+        { id: crypto.randomUUID(), created_at: "2026-12-18T10:00:00Z" },
+        { id: crypto.randomUUID(), created_at: "2026-12-18T11:00:00Z" },
+      ];
+      let remainingChoices = [...pendingChoices];
+      const decisions: string[] = [];
+      const page = await context.newPage();
+      await page.route("**/api/preferences", async route => {
+        if (route.request().method() !== "GET") return route.continue();
+        await route.fulfill({
+          status: 200,
+          json: { ...preferences, archive_preference_adoptions: remainingChoices },
+        });
+      });
+      await page.route("**/api/preferences/archive-adoptions/**", async route => {
+        const decision = route.request().postDataJSON().decision;
+        decisions.push(decision);
+        remainingChoices = remainingChoices.slice(1);
+        await route.fulfill({
+          status: 200,
+          json: { ...preferences, archive_preference_adoptions: remainingChoices },
+        });
+      });
+      await page.goto(base);
+      const archiveNotice = page.getByRole("complementary", { name: /Archive preference choice|归档偏好选择/ });
+      await expect(archiveNotice).toBeVisible();
+      await expect(page.getByText(
+        locale === "zh-CN" ? "正在加载对话" : "Loading conversations",
+        { exact: true },
+      )).toHaveCount(0);
+      await expect(archiveNotice).toContainText(locale === "zh-CN" ? "待确认 2 份" : "2 decisions pending");
+      await expect(archiveNotice).toContainText(locale === "zh-CN" ? "当前设置未被覆盖" : "Your settings are unchanged");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.E2E_SETTINGS_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.E2E_SETTINGS_SCREENSHOTS}/archive-preferences-${width}-${locale}.png` });
+      }
+      await archiveNotice.getByRole("button", { name: locale === "zh-CN" ? "保留当前设置" : "Keep current settings" }).click();
+      await expect(archiveNotice).toContainText(locale === "zh-CN" ? "待确认 1 份" : "1 decision pending");
+      await expect(archiveNotice).toBeFocused();
+      // The test account is authenticated; the ordinary login route redirects
+      // back home as soon as its session check finishes. Explicit reauth keeps
+      // this public route stable while verifying the private banner is hidden.
+      await page.goto(`${base}/login?reauth=1`);
+      await expect(page).toHaveURL(`${base}/login?reauth=1`);
+      await expect(archiveNotice).toHaveCount(0);
+      await page.goto(base);
+      await expect(archiveNotice).toBeVisible();
+      await archiveNotice.getByRole("button", { name: locale === "zh-CN" ? "应用归档偏好" : "Apply archived preferences" }).click();
+      await expect(archiveNotice.getByRole("status")).toContainText(locale === "zh-CN" ? "已应用归档偏好" : "Archived preferences applied");
+      await expect(archiveNotice).toHaveCount(1);
+      expect(decisions).toEqual(["keep", "adopt"]);
       const shares = await openSettings(page, /^(My shares|我的分享)$/);
       const row = shares.getByRole("article", { name: "Synthetic shared reading" });
       await expect(row).toBeVisible();
@@ -65,7 +116,7 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       const name = account.getByRole("textbox", { name: /Display name|显示名称/ });
       await name.fill("Synthetic Reader");
       await account.getByRole("button", { name: /Save account details|保存账户信息/ }).click();
-      await expect(account.getByRole("status")).toContainText(/saved|已保存/);
+      await expect(account.getByRole("status").filter({ hasText: /Account details saved|账户信息已保存/ })).toContainText(/saved|已保存/);
       expect((await (await context.request.get(`${base}/api/auth/me`)).json()).display_name).toBe("Synthetic Reader");
       const emailRect = await account.getByLabel(/^(Email|邮箱)$/).boundingBox(), nameRect = await name.boundingBox();
       if (width >= 768) expect(Math.abs(emailRect!.y - nameRect!.y)).toBeLessThan(2);
@@ -87,28 +138,9 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
 
       const backup = await openSettings(page, /Data.*backup|数据与备份|Data archive|数据归档/);
       await backup.getByRole("button", { name: /^(Restore archive|恢复归档)$/ }).click();
-      await backup.getByRole("button", { name: /Restore a conversation archive|恢复单个对话归档/ }).click();
-      const archive = page.getByRole("dialog", { name: /Restore conversation archive|恢复对话归档/ });
-      await expect(archive.getByTestId("import-file-input")).toHaveAttribute("accept", ".cr");
-      // Real legacy archive export -> preview -> worker restore -> canonical messages.
-      if (width === 375) {
-        const queued = await context.request.post(`${base}/api/conversations/${conversationId}/exports`, { headers });
-        expect(queued.status()).toBe(202);
-        const job = (await queued.json()).job_id;
-        await expect.poll(async () => (await (await context.request.get(`${base}/api/tasks/${job}`)).json()).status).toBe("committed");
-        const completed = await (await context.request.get(`${base}/api/tasks/${job}`)).json();
-        const file = await context.request.get(`${base}${completed.result.download_url}`);
-        expect(file.ok()).toBe(true);
-        await archive.getByTestId("import-file-input").setInputFiles({ name: "synthetic.cr", mimeType: "application/octet-stream", buffer: await file.body() });
-        await archive.getByTestId("preview-import-button").click();
-        await expect(archive.getByTestId("commit-import-button")).toBeEnabled();
-        await archive.getByTestId("commit-import-button").click();
-        await expect(archive.getByText(/Import complete|导入已完成/, { exact: true })).toBeVisible();
-        const conversations = await (await context.request.get(`${base}/api/conversations?scope=all&include_archived=true`)).json();
-        expect(conversations).toHaveLength(2);
-        expect(conversations.every((item: { message_count: number }) => item.message_count === 2)).toBe(true);
-      }
-      await page.getByTestId("import-dialog-close").click();
+      await expect(backup.getByRole("button", { name: /Restore a conversation archive|恢复单个对话归档/ })).toHaveCount(0);
+      await expect(backup.getByLabel(/Personal archive file|个人归档文件/)).toHaveAttribute("accept", ".cr");
+      if (process.env.E2E_SETTINGS_SCREENSHOTS) await page.screenshot({ path: `${process.env.E2E_SETTINGS_SCREENSHOTS}/personal-restore-${width}-${locale}.png` });
       await page.goto(base);
       if (width < 768) await page.getByRole("button", { name: /^(Open sidebar|打开侧栏)$/ }).click();
       await page.getByRole("button", { name: /^(Import data|导入数据)$/ }).click();
@@ -118,7 +150,8 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       await expect(importer.getByRole("alert")).toContainText(/\.cr/);
       await expect(importer.getByTestId("preview-import-button")).toBeDisabled();
       await importer.getByTestId("import-selected-files").getByRole("button", { name: /^(?:Remove file: wrong\.cr|移除文件：wrong\.cr)$/ }).click();
-      // Context is a portable conversation, while .cr still belongs to backup.
+      // Context is a portable conversation. Personal and system .cr archives
+      // use their dedicated backup restore flows, not ordinary import.
       // Exercise the real exporter, upload, analysis and worker commit, not a
       // forged preview or a file-extension-only acceptance assertion.
       const queuedContext = await context.request.post(`${base}/api/conversations/${conversationId}/exports?background=true`, {
@@ -137,7 +170,9 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       await importer.getByTestId("commit-import-button").click();
       await expect(importer.getByTestId("import-completion-summary")).toBeVisible();
       const restored = await (await context.request.get(`${base}/api/conversations?scope=all&include_archived=true`)).json();
-      expect(restored).toHaveLength(width === 375 ? 3 : 2);
+      // Backend conversation count is independent of viewport and locale: one
+      // original plus one imported copy.
+      expect(restored).toHaveLength(2);
       expect(restored.every((item: { message_count: number }) => item.message_count === 2)).toBe(true);
       if (width === 375 && locale === "zh-CN") {
         await page.goto(`${base}/conversations/${conversationId}`);

@@ -11,7 +11,6 @@ class SourceProfile(StrEnum):
     chatgpt_exporter_combo = "chatgpt_exporter_combo"
     chat_reader_canjson_v1 = "chat_reader_canjson_v1"
     chat_reader_canjson_v2 = "chat_reader_canjson_v2"
-    chat_reader_cr_v2 = "chat_reader_cr_v2"
     unknown = "unknown"
 
 

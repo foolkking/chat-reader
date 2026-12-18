@@ -29,7 +29,9 @@ export type NeighborhoodExpansionState = {
 export type ScopedSort = { mode: ConversationSortMode; direction: SortDirection };
 export type NavigationRules = { all: ScopedSort; project_default: ScopedSort; unclassified: ScopedSort; blocks: "projects_first" | "unclassified_first" };
 export type NavigationSort = NavigationRules & { recommendation_backup?: (NavigationRules & { project_mode: ProjectSortMode; project_direction: SortDirection }) | null };
+export type ArchivePreferenceAdoptionRead = { id: string; created_at: string };
 export type UserPreferenceRead = {
+  archive_preference_adoptions?: ArchivePreferenceAdoptionRead[];
   navigation_sort?: NavigationSort;
   theme_mode: ThemeMode;
   locale_mode: LocaleMode;
@@ -916,6 +918,12 @@ export type BackgroundTaskRead = {
     already_restored?: boolean;
     can_restore?: boolean;
     collection_capacity?: Array<{ collection: string; current: number; incoming: number; limit: number }>;
+    system_configuration_conflicts?: {
+      system_skill_keys: number;
+      target_has_feature_policy: boolean;
+      target_has_access_policy: boolean;
+      target_policy_always_wins: true;
+    };
   } & Record<string, unknown>;
   error_message: string | null;
   queued_at: string | null;

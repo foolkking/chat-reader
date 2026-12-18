@@ -2,7 +2,8 @@
 
 Only synthetic, task-local SQLite and file storage. The ZIP check needs about
 1.5 GiB of free disk space. Set READER_SCALE_ZIP64=1 to also run the 4 GiB +
-17 byte object with 15,000 files and turns. Allow at least 16 GiB free then.
+17 byte object with 15,000 files and turns. Set READER_SCALE_PLUGIN=1 to run
+15,000 plugin attachments and turns. Allow at least 16 GiB free for ZIP64.
 Use only task-local temporary directories and run serially.
 """
 import hashlib
@@ -135,8 +136,17 @@ def test_long_exporter_json(web_client, monkeypatch):
 def test_many_extension_assets(paired, monkeypatch):
     _real_memory(monkeypatch)
     c, headers, _ = paired
-    n = 2100
+    n = 15000 if os.environ.get('READER_SCALE_PLUGIN') == '1' else 2100
     configure(c, 0, object_mb=0)
+    if n > 2100:
+        # This is test data, not a new product cap: exercise the documented
+        # unlimited admin setting instead of inheriting the ordinary 5,000-entry
+        # default while proving the plugin path handles a larger valid package.
+        response = c.put('/api/admin/features', json={
+            'maximum_bundle_entries': 0,
+            'maximum_bundle_objects': 0,
+        })
+        assert response.status_code == 200, response.text
     files = members(b'placeholder')
     manifest = json.loads(files['manifest.json'])
     del files['assets/report.csv']
@@ -164,7 +174,7 @@ def test_many_extension_assets(paired, monkeypatch):
     files['conversation.md'] = bytes(md)
     iid, state = analyze(c, headers, files)
     assert state['failure'] is None, state['failure']
-    assert state['review'], state.get('phase')
+    assert state['review'], f"phase={state.get('phase')} wait={state.get('wait')} failure={state.get('failure')}"
     assert commit(c, headers, iid, state['review'])
     with auth_middleware.SessionLocal() as db:
         assert db.query(Message).count() == 2 * n

@@ -1833,18 +1833,17 @@ def session_recovery_status(record: ImportRecord, artifacts=None) -> dict[str, A
     if expiry is not None and expiry.tzinfo is None:
         expiry = expiry.replace(tzinfo=timezone.utc)
     draft_status = "missing"
-    if record.draft_storage_uri:
-        if expiry is not None and expiry <= datetime.now(timezone.utc):
-            draft_status = "expired"
-        else:
-            try:
-                root = Path(get_settings().import_storage_dir).resolve()
-                stored = Path(record.draft_storage_uri)
-                path = stored.resolve() if stored.is_absolute() else (root / stored).resolve()
-                if path.is_relative_to(root) and path.is_file() and record.draft_sha256:
-                    draft_status = "ready"
-            except (OSError, ValueError):
-                pass
+    if expiry is not None and expiry <= datetime.now(timezone.utc):
+        draft_status = "expired"
+    elif record.draft_storage_uri:
+        try:
+            root = Path(get_settings().import_storage_dir).resolve()
+            stored = Path(record.draft_storage_uri)
+            path = stored.resolve() if stored.is_absolute() else (root / stored).resolve()
+            if path.is_relative_to(root) and path.is_file() and record.draft_sha256:
+                draft_status = "ready"
+        except (OSError, ValueError):
+            pass
     unfinished = record.session_state in {"READY", "RESOLVING", "NEEDS_GROUPING", "FAILED", "COLLECTING", "ANALYZING", "PAUSED"}
     # An explicit repair must also be available for a corrupt/missing sidecar.
     # Listing a batch never reads or rebuilds the sidecar/ZIP.

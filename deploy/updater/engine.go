@@ -463,7 +463,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 			reply, err := e.h.perform("classify-program", old, next, fp, dir)
 			if err != nil || strict([]byte(reply), &plan) != nil ||
 				!(plan.Mode == "program" && reflect.DeepEqual(plan.Roles, next.Transition.Roles)) {
-				e.phase("refused", "recovery_or_profile")
+				e.phase("refused", "program_profile_or_state")
 				return
 			}
 		} else {
@@ -505,7 +505,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		return
 	}
 	// No remote reads, image loading, or compilation on the restart path. Recheck
-	// actual retained image identities and current backup headroom before fencing.
+	// actual retained image identities and current disk headroom before fencing.
 	if (action == "apply" || plan.Mode == "program") && (!idRE.MatchString(preparedID) || atomicBytes(filepath.Join(dir, "staging-job"), []byte(preparedID), 0600) != nil) {
 		e.phase("refused", "job_storage")
 		return

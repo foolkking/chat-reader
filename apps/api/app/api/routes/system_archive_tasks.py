@@ -1,4 +1,4 @@
-"""Root-only asynchronous archive review and restoration; legacy routes remain."""
+"""Root-only asynchronous system archive review and restoration."""
 import uuid
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
@@ -15,8 +15,7 @@ from app.api.routes.tasks import background_job_read
 from app.schemas.task import BackgroundTaskRead
 from app.services.administration import require_root_admin, record_admin_audit, request_id_from
 from app.services.exporting.archive_jobs import archive_task_result
-from app.services.exporting.system_archive import SystemArchiveError, require_empty_system_instance
-from app.services.exporting.system_archive_configuration import require_configuration_restore_target
+from app.services.exporting.system_archive import SystemArchiveError
 from app.services.exporting.system_archive_jobs import (
     SYSTEM_JOB_TYPES, account_rows, discard_system_upload, ownership_revision, queue_system_restore,
     receive_system_archive, system_preview, update_account_choice,
@@ -35,20 +34,15 @@ class RestoreConfirmation(BaseModel):
     preview_job_id: uuid.UUID
     content_digest: str = Field(pattern="^[0-9a-f]{64}$")
     ownership_revision: str = Field(pattern="^[0-9a-f]{64}$")
+    system_configuration_choice: str = Field(default="keep_target", pattern="^(keep_target|merge_non_conflicting)$")
 
 
 @router.get("/capabilities")
 def capabilities(request: Request, db: Session = Depends(get_db)):
     require_root_admin(request, db)
     settings = get_settings()
-    reason = None
-    try:
-        require_empty_system_instance(db)
-        require_configuration_restore_target(db)
-    except SystemArchiveError as exc:
-        reason = str(exc)
     return {"maximum_upload_bytes": settings.bundle_max_compressed_bytes, "upload_lifetime_hours": 24,
-            "empty_instance": reason is None, "restore_blocked_reason": reason,
+            "additive_restore": True,
             "smtp_configured": bool(settings.smtp_host and settings.smtp_from_address)}
 
 
@@ -149,7 +143,8 @@ def confirm_restore(payload: RestoreConfirmation, request: Request, db: Session 
     actor = require_root_admin(request, db)
     try:
         job = queue_system_restore(db, owner=actor.id, preview_id=payload.preview_job_id,
-            expected_digest=payload.content_digest, base_revision=payload.ownership_revision)
+            expected_digest=payload.content_digest, base_revision=payload.ownership_revision,
+            system_configuration_choice=payload.system_configuration_choice)
         # The job/backup record owns the final result. This audit records the
         # explicit confirmation without source emails, content or filenames.
         from app.models.administration import AdminAuditLog

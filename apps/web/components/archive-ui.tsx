@@ -2,7 +2,7 @@ import type { BackgroundTaskRead } from "../lib/types";
 
 const active = (task: BackgroundTaskRead) => ["queued", "processing", "cancelling"].includes(task.status);
 
-export function archiveTaskLabel(task: BackgroundTaskRead, zh: boolean) { return task.job_type.endsWith("_archive_export") ? (task.job_type.startsWith("system_") ? (zh ? "系统数据备份" : "System backup") : (zh ? "个人数据备份" : "Personal backup")) : task.job_type.endsWith("_archive_preflight") ? (zh ? "归档内容预检" : "Archive preview") : (task.job_type.startsWith("system_") ? (zh ? "系统归档恢复" : "System restore") : (zh ? "个人归档恢复" : "Personal restore")); }
+export function archiveTaskLabel(task: BackgroundTaskRead, zh: boolean) { return task.job_type.endsWith("_archive_export") ? (task.job_type.startsWith("system_") ? (zh ? "系统归档导出" : "System archive export") : (zh ? "个人归档导出" : "Personal archive export")) : task.job_type.endsWith("_archive_preflight") ? (zh ? "归档内容预检" : "Archive preview") : (task.job_type.startsWith("system_") ? (zh ? "系统归档恢复" : "System restore") : (zh ? "个人归档恢复" : "Personal restore")); }
 export function archiveError(message: string, zh: boolean) {
   if (!zh) return message || "The archive operation failed. Refresh and retry.";
   if (/PERSONAL_COLLECTION_CAPACITY/i.test(message)) return "恢复后个人集合将超过上限，尚未恢复任何数据。请先整理下方超限的集合，再刷新预检。";

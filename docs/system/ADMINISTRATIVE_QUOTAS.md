@@ -25,18 +25,18 @@
 <a id="import-limits"></a>
 ## 导入额度（2026-12-15 本地候选）
 
-设置 → 管理 → 功能与默认值。日常先看普通单文件、「导入与附件」里的整批总量、文件数、单个附件。合并消息不控制导入轮数。账户留空才继承，0 表示该项不另设业务上限。已有正值和新实例默认值不自动改变。
+设置 → 管理 → 功能与默认值。主区集中展示普通单文件、批次总量、来源文件数、单附件和 Markdown 单条正文；「归档与长对话」披露归档压缩/展开大小、单项大小、条目数、附件对象数和标准消息数。该组摘要只显示当前启用项数，避免挤成长串数值；批量取消会先改成待保存草稿，可恢复到本次读取的已保存值。合并消息不控制导入轮数。账户留空才继承，标记为 `0 = 不限` 的字段不再施加该项业务上限；已有正值和新实例默认值不自动改变。
 
-- 「归档与长对话」摘要展示仍生效的四项可选额度。可单独调整，或点「取消这四项限制」后「保存功能策略」；保存前可恢复原值。四项为 ZIP 内单个文件、ZIP 条目数、归档对象数（导出与恢复）、标准格式消息数（不是轮数）。不取消普通上传、单个附件、展开总量或单条 Markdown 正文限制。
+- 「归档与长对话」中的六项归档业务额度均可分别调整，也可用批量操作设为 `0`：归档压缩大小、展开总量、单个 ZIP 文件、ZIP 条目数、归档附件对象数、标准格式消息数（不是轮数）。此操作不修改普通上传、来源文件数、单附件和 Markdown 单条正文限制。
 - 手工上传 ZIP 的单文件额度只看压缩包本身。ZIP 内单项默认为 256 MiB，取消后仍受展开总量约束；选定的附件还需符合单个附件额度。默认展开总量 2,048 MiB，目录/清单元数据 8 MiB。设备包附件见下节。
-- 「插件、追加与附件下载」和「高级：解压与格式安全」按需展开。插件及固定目标追加可以使用独立上传值。权限、扫描和资源检查始终生效。
+- 「插件、追加与附件下载」和「高级：解压与格式安全」按需展开。插件及固定目标追加可以使用独立上传值。压缩比、路径/嵌套、目录元数据、校验、扫描和实际资源准入与业务容量额度分离，不由批量解除额度关闭。
 
 ## 优先级与边界
 
 - 系统值由 `InstanceFeaturePolicy` 保存；`UserLimitOverride` 非空值覆盖系统值，可高于或低于系统值。账户 `null` 才是继承，`0` 不是继承。
 - 标有「0 为不限」的字段没有额外业务额度。普通单文件和普通批次总量独立执行；取消单文件额度不自动取消批次额度。
 - 系统追加/插件上传的 `-1` 继承普通单文件，`0` 不设业务额度；账户对应字段留空继承系统，不能填写 `-1`。
-- 解压总量、元数据预算、压缩比、结构深度、Skill 和授权期限保持正数，但均可在管理页和账户覆盖中调整。提高上传额度不会暗中提高解压预算；它们是两个有明确标签的独立设置。
+- 可取消的归档压缩/展开/单项大小和数量限制用 `0` 表示不限；结构安全、目录元数据等内部解析预算仍是正数，位于高级区，不作为普通用户导入配额。它们属于格式完整性或临时处理准入，不代表系统容量；发现它们阻挡合法的大包时，应验证资源单位处理方案并调整对应管理值，而不是要求用户拆小数据。
 - 上传所有者、授权、路径穿越、哈希/格式/来源完整性、真实磁盘和内存准入、取消及租约校验不因额度放宽而取消。内存不足/磁盘不足是可重试的资源状态，不伪装成固定大小超限。
 - `2147483647` 是数据库整数字段的可表示边界，不是已验证上传大小。浏览器测试保存 20 GiB 额度不代表实际传输了 20 GiB。
 - 后台并发额度 0 表示不另加账户限制，不突破当前两个执行槽或硬件准入；1 串行、2 双槽。Context 每包大小默认 480 MB（十进制）。详见[执行与分包合同](INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)。
@@ -69,14 +69,14 @@ Nginx 配套配置对后端鉴权的上传及内容写入路径取消旧静态�
 
 普通单文件：`maximum_import_size_mb` / `import_size_mb`，0 不限；合并消息数：`maximum_merge_message_count` / `merge_message_count`，0 不限。其余如下。单位在界面标签中展示。
 
-| 账户字段 | 系统字段 | 最小值 | 新实例默认值 |
+| 账户字段 | 系统字段 | API 最小值 | 新实例默认值 |
 | --- | --- | ---: | ---: |
 | `background_tasks` | `maximum_background_tasks` | 0 | 2 |
 | `context_part_mb` | `maximum_context_part_mb` | 1 | 480 |
 | `append_legacy_indexes` | `maximum_append_legacy_indexes` | 1 | 250 |
 | `append_ranges` | `maximum_append_ranges` | 1 | 4096 |
 | `append_decision_kib` | `maximum_append_decision_kib` | 1 | 256 |
-| `markdown_message_mb` | `maximum_markdown_message_mb` | 1 | 1 |
+| `markdown_message_mb` | `maximum_markdown_message_mb` | 0 | 1 |
 | `offline_compressed_mb` | `maximum_offline_compressed_mb` | 1 | 512 |
 | `offline_expanded_mb` | `maximum_offline_expanded_mb` | 1 | 512 |
 | `offline_entry_mb` | `maximum_offline_entry_mb` | 1 | 256 |
@@ -107,8 +107,8 @@ Nginx 配套配置对后端鉴权的上传及内容写入路径取消旧静态�
 | `bundle_objects` | `maximum_bundle_objects` | 0 | 2000 |
 | `bundle_entries` | `maximum_bundle_entries` | 0 | 5000 |
 | `bundle_object_mb` | `maximum_bundle_object_mb` | 0 | 256 |
-| `bundle_expanded_mb` | `maximum_bundle_expanded_mb` | 1 | 2048 |
-| `bundle_compressed_mb` | `maximum_bundle_compressed_mb` | 1 | 512 |
+| `bundle_expanded_mb` | `maximum_bundle_expanded_mb` | 0 | 2048 |
+| `bundle_compressed_mb` | `maximum_bundle_compressed_mb` | 0 | 512 |
 | `frozen_share_mb` | `maximum_frozen_share_mb` | 0 | 24 |
 | `frozen_share_blocks` | `maximum_frozen_share_blocks` | 0 | 50000 |
 | `frozen_share_headings` | `maximum_frozen_share_headings` | 0 | 5000 |

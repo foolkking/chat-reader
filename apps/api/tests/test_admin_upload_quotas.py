@@ -201,28 +201,71 @@ def test_optional_archive_limits_can_be_removed_without_disabling_expansion_or_a
     assert owner_login(c).status_code == 200
     aid, _ = user(c)
     assert owner_login(c).status_code == 200
-    names = ('bundle_object_mb', 'bundle_entries', 'bundle_objects', 'canonical_messages')
+    names = ('bundle_compressed_mb', 'bundle_expanded_mb', 'bundle_object_mb',
+             'bundle_entries', 'bundle_objects', 'canonical_messages')
     disabled = {'maximum_' + key: 0 for key in names}
-    saved = c.put('/api/admin/features', json={**disabled, 'maximum_bundle_expanded_mb': 48})
+    saved = c.put('/api/admin/features', json=disabled)
     assert saved.status_code == 200, saved.text
     caps = c.get('/api/auth/capabilities').json()
     assert all(caps[name] == 0 for name in disabled)
-    assert caps['maximum_bundle_expanded_mb'] == 48
-    assert c.put('/api/admin/features', json={'maximum_bundle_expanded_mb': 0}).status_code == 422
     response = c.put(f'/api/admin/users/{aid}/limit-overrides', json={
-        'base_revision': 0, 'limits': {'bundle_object_mb': 2, 'bundle_entries': 7, 'canonical_messages': 0},
+        'base_revision': 0, 'limits': {'bundle_compressed_mb': 0, 'bundle_expanded_mb': 0,
+                                       'bundle_object_mb': 4096, 'bundle_entries': 15000,
+                                       'bundle_objects': 15000, 'canonical_messages': 15000},
         'reason': 'Synthetic archive settings'}, headers={'Idempotency-Key': str(uuid.uuid4())})
     assert response.status_code == 200, response.text
     with auth_middleware.SessionLocal() as db:
         with processing_policy(db, None):
-            assert active_settings().bundle_max_object_bytes == active_settings().bundle_max_expanded_bytes == 48 * 1024**2
-            assert active_settings().bundle_max_entries > 5000
-            assert active_settings().bundle_max_objects > 2000
-            assert active_settings().canjson_max_messages > 100000
+            assert active_settings().bundle_max_compressed_bytes > 4 * 1024**3
+            assert active_settings().bundle_max_object_bytes > 4 * 1024**3
+            assert active_settings().bundle_max_expanded_bytes > 4 * 1024**3
+            assert active_settings().bundle_max_entries > 15000
+            assert active_settings().bundle_max_objects > 15000
+            assert active_settings().canjson_max_messages > 15000
         with processing_policy(db, aid):
-            assert active_settings().bundle_max_object_bytes == 2 * 1024**2
-            assert active_settings().bundle_max_entries == 7
-            assert active_settings().canjson_max_messages > 100000
+            assert active_settings().bundle_max_compressed_bytes > 4 * 1024**3
+            assert active_settings().bundle_max_expanded_bytes > 4 * 1024**3
+            assert active_settings().bundle_max_object_bytes == 4096 * 1024**2
+            assert active_settings().bundle_max_entries == 15000
+            assert active_settings().bundle_max_objects == 15000
+            assert active_settings().canjson_max_messages == 15000
+
+
+def test_personal_and_system_archive_routes_use_admin_upload_limit(auth_client, monkeypatch, tmp_path):
+    c = auth_client
+    assert owner_login(c).status_code == 200
+    monkeypatch.setattr(get_settings(), "export_storage_dir", str(tmp_path / "archive-uploads"))
+    payload = b"synthetic archive upload" * 45_000
+    assert len(payload) > 1024**2
+    routes = (
+        ("/api/me/archive", "personal"),
+        ("/api/system/archive", "system"),
+    )
+
+    # A low configured value must be enforced by both upload paths, even though
+    # the deployment parser defaults are much higher.
+    assert c.put("/api/admin/features", json={"maximum_bundle_compressed_mb": 1}).status_code == 200
+    for prefix, scope in routes:
+        response = c.post(
+            f"{prefix}/previews",
+            files={"file": (f"synthetic-{scope}.cr", payload, "application/octet-stream")},
+            headers={"Idempotency-Key": f"synthetic-{scope}-too-large"},
+        )
+        assert response.status_code == 413, response.text
+
+    # Raising the administrator setting above the legacy 512 MiB baseline is
+    # reflected in capabilities and admits uploads on both endpoints.
+    configured = 4096 * 1024**2
+    assert c.put("/api/admin/features", json={"maximum_bundle_compressed_mb": 4096}).status_code == 200
+    assert c.get("/api/me/archive/capabilities").json()["maximum_upload_bytes"] == configured
+    assert c.get("/api/system/archive/capabilities").json()["maximum_upload_bytes"] == configured
+    for prefix, scope in routes:
+        response = c.post(
+            f"{prefix}/previews",
+            files={"file": (f"synthetic-{scope}.cr", payload, "application/octet-stream")},
+            headers={"Idempotency-Key": f"synthetic-{scope}-within-limit"},
+        )
+        assert response.status_code == 202, response.text
 
 
 def test_every_quota_has_matching_admin_account_and_database_contract():
@@ -321,6 +364,9 @@ def test_markdown_line_and_message_budget_can_be_raised_without_truncation(tmp_p
         list(text_lines(source))
     assert failure.value.code == "IMPORT_MESSAGE_TOO_LARGE"
     values["markdown_message_mb"] = 2
+    with processing_values(values):
+        assert "".join(text_lines(source)) == body
+    values["markdown_message_mb"] = 0
     with processing_values(values):
         assert "".join(text_lines(source)) == body
 

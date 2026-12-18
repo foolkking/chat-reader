@@ -66,8 +66,6 @@ _FORMAT_EXPORTS = {
     "_extract_content": "app.services.import_pipeline.official_normalizer",
     "_metadata_preview": "app.services.import_pipeline.official_normalizer",
     "resolve_primary_path": "app.services.import_pipeline.official_primary_path",
-    "CrArchiveError": "app.services.exporting.cr_archive",
-    "import_cr_archive": "app.services.exporting.cr_archive",
 }
 
 
@@ -209,53 +207,6 @@ def commit_import_preview(
     if not artifacts:
         raise CommitImportError("Import has no source artifacts to commit.")
 
-    archive_artifact = next(
-        (artifact for artifact in artifacts if artifact.source_profile in {"chat_reader_cr_v2", "chat_reader_archive_v1"}),
-        None,
-    )
-    if archive_artifact is not None:
-        from app.services.exporting.cr_archive import CrArchiveError, import_cr_archive
-
-        try:
-            conversation, message_count = import_cr_archive(
-                db,
-                import_record=import_record,
-                artifact=archive_artifact,
-                progress_callback=progress_callback,
-            )
-        except CrArchiveError as exc:
-            raise CommitImportError(str(exc)) from exc
-        now = datetime.now(timezone.utc)
-        import_record.conversation_id = conversation.id
-        import_record.status = "committed"
-        import_record.phase = "completed"
-        import_record.session_state = "COMPLETED"
-        import_record.progress = 100
-        import_record.processed_messages = message_count
-        import_record.total_messages = message_count
-        import_record.committed_at = now
-        import_record.completed_at = now
-        import_record.heartbeat_at = now
-        import_record.error_message = None
-        db.add(
-            ConversationEvent(
-                id=uuid.uuid4(),
-                conversation_id=conversation.id,
-                event_type="conversation_imported",
-                payload={"import_id": str(import_id), "source_profile": archive_artifact.source_profile},
-                created_by="system",
-            )
-        )
-        db.commit()
-        return CommitImportResult(
-            import_id=import_id,
-            status="committed",
-            conversation_ids=[conversation.id],
-            conversation_count=1,
-            message_count=message_count,
-            warnings=[],
-        )
-
     _report(progress_callback, "parsing", 3, 0, 0)
     if import_record.draft_storage_uri:
         expected_conversations = int((import_record.draft_summary or {}).get("conversation_count") or 0)
@@ -379,7 +330,8 @@ def commit_import_preview(
     import_record.completed_at = import_record.committed_at
     import_record.heartbeat_at = import_record.committed_at
     import_record.error_message = None
-    import_record.warnings = list(dict.fromkeys((import_record.warnings or []) + all_warnings))
+    committed_warnings = list(dict.fromkeys((import_record.warnings or []) + all_warnings))
+    import_record.warnings = committed_warnings
     from app.services.adaptive_import.profile_access import grant_successful_import
     grant_successful_import(db, import_record)
     # Import provenance is operational state. Canonical attachment rows keep
@@ -401,7 +353,7 @@ def commit_import_preview(
         conversation_ids=conversation_ids,
         conversation_count=len(conversation_ids),
         message_count=total_messages,
-        warnings=import_record.warnings,
+        warnings=committed_warnings,
     )
 
 

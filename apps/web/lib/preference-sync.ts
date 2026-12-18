@@ -105,7 +105,25 @@ function mergeServer(state: PreferenceSyncState, fresh: UserPreferenceRead): voi
     Object.assign(server, { [key]: fresh[key] });
     server.field_revisions[key] = fieldRevision(fresh, key);
   }
+  server.archive_preference_adoptions = fresh.archive_preference_adoptions ?? [];
   server.updated_at = fresh.updated_at; state.server = server; state.confirmed = true;
+}
+
+export async function mergePreferenceSnapshot(fresh: UserPreferenceRead): Promise<void> {
+  const db = offlineDb, access = captureOfflineAccess();
+  await db.transaction("rw", db.settings, async () => {
+    const state = await readPreferenceState(db);
+    if (!state) throw new Error("Preferences are still loading.");
+    mergeServer(state, fresh);
+    if (!Object.keys(state.changes).length) {
+      delete state.error;
+      delete state.retryAfter;
+      state.attempts = 0;
+    }
+    await write(state, db);
+  });
+  assertOfflineAccess(access);
+  notify();
 }
 
 const running = new WeakMap<typeof offlineDb, Promise<void>>();

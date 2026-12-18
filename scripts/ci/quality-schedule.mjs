@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 
 export const BASE_SCHEDULE_SHA256 = "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee";
-export const COVERAGE_SHA256 = "febd964ea46d4e5b54ccf3874b88877b1e1201bd91b469b3ae5c6b6adbe4aa9e";
+export const COVERAGE_SHA256 = "6d9ca89f6257c98d4c9b92b38c0b6bd6054ed5dba1e117acf3ae91e66a9ea9ae";
 export const ORIGINAL_SHA256 = "af1523d28f658f4bd3d1b3a6ad2f018250b5b909db0f7b81f4e00eeeb212084c";
 export const digest = (data) => crypto.createHash("sha256").update(data).digest("hex");
 export const SCHEDULE_SHA256 = digest(`${BASE_SCHEDULE_SHA256}:${COVERAGE_SHA256}`);
@@ -40,7 +40,28 @@ export function extendCoverage(plan, extension) {
   assert.deepEqual(Object.keys(extension).sort(), [
     "api", "api_collection_revisions", "api_fixture_revisions", "api_new_file_nodeids",
     "base_schedule_sha256", "reason", "schema_version", "settings_fixture_revisions",
+    "web_assignment_revisions",
   ]);
+  const web = plan.web;
+  for (const [name, entry] of Object.entries(extension.web_assignment_revisions)) {
+    assert.ok(name in web.assignment && name in web.weights_ms, `Unknown Web gate: ${name}`);
+    assert.deepEqual(Object.keys(entry).sort(), [
+      "duration_ms", "job_id", "previous_shard", "reason", "run_id", "shard",
+    ]);
+    assert.equal(entry.previous_shard, web.assignment[name], `Unreviewed previous shard: ${name}`);
+    assert.ok(Number.isInteger(entry.shard) && entry.shard >= 1 && entry.shard <= web.shards);
+    assert.notEqual(entry.shard, entry.previous_shard, `A scheduling revision must move the gate: ${name}`);
+    assert.ok(typeof entry.reason === "string" && entry.reason.trim());
+    assert.ok(Number.isSafeInteger(entry.run_id) && entry.run_id > 0);
+    assert.ok(Number.isSafeInteger(entry.job_id) && entry.job_id > 0);
+    assert.ok(Number.isSafeInteger(entry.duration_ms) && entry.duration_ms > 0);
+    web.assignment[name] = entry.shard;
+    web.weights_ms[name] = entry.duration_ms;
+  }
+  web.estimated_work_ms = Array(web.shards).fill(0);
+  for (const [name, shard] of Object.entries(web.assignment)) {
+    web.estimated_work_ms[shard - 1] += web.weights_ms[name];
+  }
   assert.ok(Object.keys(extension.api).length);
   const api = plan.api;
   const originalApiAssignment = new Set(Object.keys(api.assignment));
@@ -75,26 +96,36 @@ export function extendCoverage(plan, extension) {
   let additionalExistingCases = 0;
   for (const [file, entry] of Object.entries(extension.api_collection_revisions)) {
     assert.ok(file in api.assignment && !(file in extension.api_new_file_nodeids));
-    assert.deepEqual(Object.keys(entry).sort(), [
+    const required = [
       "added_nodeids", "nodeids", "previous_nodeids", "previous_source_lf_sha256", "reason", "source_lf_sha256",
-    ]);
+    ].sort();
+    const keys = Object.keys(entry).sort();
+    assert.ok(
+      JSON.stringify(keys) === JSON.stringify(required)
+        || JSON.stringify(keys) === JSON.stringify([...required, "removed_nodeids"].sort()),
+      `Unexpected collection revision fields: ${file}`,
+    );
     assert.equal(entry.previous_source_lf_sha256, api.source_lf_sha256[file]);
     assert.match(entry.source_lf_sha256, /^[0-9a-f]{64}$/);
     assert.ok(typeof entry.reason === "string" && entry.reason.trim());
     const { previous_nodeids: previous, nodeids: current, added_nodeids: added } = entry;
-    for (const nodes of [previous, current, added]) {
+    const removed = entry.removed_nodeids ?? [];
+    for (const nodes of [previous, current, added, removed]) {
       assert.ok(Array.isArray(nodes) && new Set(nodes).size === nodes.length);
       assert.ok(nodes.every(node => typeof node === "string" && node.startsWith(`${file}::test_`)));
     }
     assert.ok(previous.length && current.length);
     assert.ok(!previous.some(node => added.includes(node)));
-    assert.deepEqual(new Set(current), new Set([...previous, ...added]));
-    assert.deepEqual(current.filter(node => previous.includes(node)), previous);
+    assert.ok(removed.every(node => previous.includes(node)), `Removed nodes must be from the previous collection: ${file}`);
+    assert.ok(!removed.some(node => added.includes(node)), `A node cannot be both removed and added: ${file}`);
+    const expected = new Set([...previous.filter(node => !removed.includes(node)), ...added]);
+    assert.deepEqual(new Set(current), expected);
+    assert.deepEqual(current.filter(node => previous.includes(node)), previous.filter(node => !removed.includes(node)));
     api.source_lf_sha256[file] = entry.source_lf_sha256;
     api.fixture_revised_nodeids[file] = current;
     api.collection_revisions[file] = entry;
     if (originalApiAssignment.has(file)) {
-      additionalExistingCases += added.length;
+      additionalExistingCases += added.length - removed.length;
     } else {
       assert.ok(file in extension.api);
       assert.equal(current.length, api.added_file_counts[file]);

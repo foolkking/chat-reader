@@ -32,7 +32,15 @@ ACCOUNT_FIELDS = {"owner_user_id", "user_id", "created_by_user_id", "updated_by_
 
 
 def configuration_queries(db):
-    rows = {name: db.query(model).order_by(*inspect(model).primary_key) for name, model in CONFIGURATION_MODELS.items()}
+    rows = {}
+    for name, model in CONFIGURATION_MODELS.items():
+        if name == "profile_revisions":
+            query = db.query(model).order_by(model.profile_id, model.revision, model.id)
+        elif name == "rule_revisions":
+            query = db.query(model).order_by(model.rule_id, model.revision, model.id)
+        else:
+            query = db.query(model).order_by(*inspect(model).primary_key)
+        rows[name] = query
     from app.models.skill_bundle import SkillFileObject, SkillBundleMember
     rows["skill_file_objects"] = db.query(SkillFileObject).filter(
         SkillFileObject.sha256.in_(db.query(SkillBundleMember.object_sha256))

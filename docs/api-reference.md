@@ -686,21 +686,32 @@ The settings UI offers ZIP download/replacement without content/history viewing.
 
 ## 系统归档任务（工作树，2026-10-02）
 
-全部 Root 专用，普通用户返回 404。旧同步 `/api/system/archive/restore` 保留。
+归档预检、账户映射与恢复均为 Root 专用，普通用户返回 404。系统 `.cr` 恢复只走异步审查流程；旧同步 `/api/system/archive/restore` 已移除。恢复为新增式，不要求目标实例为空，也不覆盖目标全局策略。
 
 | 方法 | 路径 | 行为 |
 | --- | --- | --- |
-| GET | `/api/system/archive/capabilities` | 上传限制、空实例/配置原因、SMTP 状态 |
+| GET | `/api/system/archive/capabilities` | 上传限制、上传保留时长、追加式恢复能力与 SMTP 状态 |
 | GET | `/api/system/archive/tasks` | 本人系统任务，`before` 游标、`limit` 1–100 默认30；实时 artifact 状态 |
 | POST | `/api/system/archive/previews` | multipart `file` + 必填 `Idempotency-Key`，202 后台预检 |
 | GET | `/api/system/archive/previews/{id}/accounts` | `offset/limit/unresolved_only`，总数/未决数/全清单 revision |
 | GET | `/api/system/archive/account-targets` | `q/offset/limit` 搜索目标账户 |
 | PATCH | `/api/system/archive/previews/{id}/accounts/{source_key}` | `base_revision/decision/target_user_id`；NEW/EXISTING 草稿，冲突409 |
-| POST | `/api/system/archive/restores` | `preview_job_id/content_digest/ownership_revision`，202；空实例检查与重复恢复幂等 |
+| POST | `/api/system/archive/restores` | `preview_job_id/content_digest/ownership_revision`，202；显式账户映射、配置选择与重复恢复幂等 |
 | DELETE | `/api/system/archive/previews/{id}` | 204移除临时来源；活跃任务409 |
 
 导出沿用 `/api/system/archive/exports`；同 key 并发去重、不同选项409。上传24小时
 后不能新确认，已确认恢复仍可完成。详见 [Data Archive Contract](system/DATA_ARCHIVE_CONTRACT.md)。
+映射到既有账户时，归档偏好不会静默替换当前值；对应账户会收到可执行的站内选择。
+新建账户保留归档偏好，但必须按恢复结果重新设置密码。
+
+## 归档偏好采纳
+
+`GET /api/preferences` 与偏好同步回执会附带当前账户尚未处理的
+`archive_preference_adoptions`。既有账户完成系统归档映射后，可逐项明确采纳或保留当前值：
+
+| 方法 | 路径 | 行为 |
+| --- | --- | --- |
+| POST | `/api/preferences/archive-adoptions/{id}` | `{decision: "adopt" \| "keep"}`；仅能处理本人待决定项；同一决定可幂等重试，反向重复决定返回 409 |
 
 ## 个人数据归档（工作树，2026-10-02）
 
@@ -1247,8 +1258,7 @@ Web 只提交用户实际更改的字段。冲突保留草稿，读取最新设�
 | GET | `/api/conversations/{id}/exports/canjson` | 流式 CanJSON v2 JSONL；支持 metadata、versions、annotations、notebook、source refs、message ids 和 gzip |
 | POST | `/api/conversations/{id}/exports` | API 兼容多种内部 format；产品 UI 只调用附件 Markdown/CanJSON package |
 | GET | `/api/conversations/{id}/export` | 一个兼容周期的旧接口；`canonical_json` 仍映射 CanJSON v1 |
-| POST | `/api/system/archive/exports` | 生成系统 `.cr v5`，配置 schema 1；包含无凭据身份、历史附件、格式/规则授权与发布、偏好、既有 Skill 和功能/访问策略，可选择 archived |
-| POST | `/api/system/archive/restore` | v4/v5 空实例恢复，保留旧 v5 无配置扩展兼容；可选 multipart `owner_mapping` JSON 字段指定旧账户归属；非空/配置冲突/缺少必要映射或 SMTP 返回 409 |
+| POST | `/api/system/archive/exports` | 生成系统 `.cr v6` 与当前配置扩展；包含无凭据账户身份、历史附件、个人数据与配置；可选择 archived |
 
 对话产品 UI 默认导出 Context Package，并保留 CanJSON/Markdown；附件独立选择。Context 始终排队生成 `.context.zip`，可携带完整范围的已保存 Current/Index；部分范围导出排除接续文件。manifest 分开记录 conversation/asset completeness，Raw 使用 canonical JSONL v2 并包含批注定位必需的历史版本。其他格式继续提供流式文件或附件 Bundle；metadata-only 保留附件记录。完整合同见本页 Context 节及 [Context Package](system/CONTEXT_PACKAGE_CONTRACT.md)，应用备份见 [Data Archive](system/DATA_ARCHIVE_CONTRACT.md)。
 

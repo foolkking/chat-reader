@@ -2,12 +2,12 @@
 
 ## Conversation integrity and reading position — local candidate, 2026-12-08
 
-Single-conversation archives write `chat-reader-archive` **v3** and still read
-v1/v2/v3; the API option `cr_v2` retains its historical name. Before preview
-fingerprinting or restore writes, the reader verifies the complete manifest
-member set, byte sizes and streamed SHA-256 digests, rejecting duplicate names.
-Checksums detect corruption, not authenticity. Existing resource limits,
-attachment scanning and transactional publication are unchanged.
+At the 2026-12-08 checkpoint, single-conversation archives wrote
+`chat-reader-archive` v3 and read v1/v2/v3; the API option `cr_v2` retained its
+historical name. That format was superseded by the breaking `.cr` contract
+below on 2026-12-18. The old integrity description remains historical evidence;
+current `.cr` acceptance is defined only by the personal v1 and system v6
+contract below.
 
 Export reading positions are scoped to the requesting subject. Restore assigns
 the importing owner and remaps message/version/block locator UUIDs into the new
@@ -29,10 +29,12 @@ and corrected in the [audit and restore evidence](../evidence/table-archive-offl
 Released in exact `67e6336` after complete CI `42043078359`; see the
 [release receipt](../execution/RECOVERY_CONSISTENCY_RELEASE_2026-11-06.md).
 
-Optional `user_features_version:1` adds collections and reading baselines to
-personal v1/system v5 archives without changing their existing format numbers.
-Old archives remain accepted. Ownership/reference validation, remapping and
-deduplication are described in the [current contract](COMPREHENSIVE_OPTIMIZATION_CONTRACT.md).
+At that release, optional `user_features_version:1` added collections and
+reading baselines to personal v1/system v5 archives without changing their
+format numbers. Older archives were accepted by that release. The current
+breaking `.cr` formats and compatibility rules are specified below.
+Ownership/reference validation, remapping and deduplication are described in
+the [current contract](COMPREHENSIVE_OPTIMIZATION_CONTRACT.md).
 Browser drafts, local permission, sessions/credentials and Share links are excluded.
 The dated no-portability limitations below are superseded for these declared tables.
 Current personal preview also reports per-collection current/incoming/limit and
@@ -99,56 +101,62 @@ these preferences and immutable Bundle history. Archive versions are unchanged.
 
 `.cr` uses a format discriminator in `manifest.json`; its version is unrelated
 to the offline `.crpkg` version. Offline package v1/v2/v3 and Dexie v2 are
-unchanged. Legacy conversation `.cr` reading is unchanged.
+unchanged. The earlier single-conversation `.cr` read/write contract below is
+superseded; do not infer it remains accepted from the historical checkpoint
+sections above.
 
-System exports now use `chat-reader-system-archive`, version **5**. They retain
-the existing canonical tables and add a whitelist of account identity fields.
-Empty projects, historical message versions, deleted/detached attachment
-identities, and their physical objects are retained. Tombstoned annotations are
-included so conflict references remain valid. Derived blocks/search/headings
-are rebuilt during restore, rather than treated as source truth.
+### Current `.cr` contract — local candidate, 2026-12-18
 
-System v4 remains readable. For authenticated restores its missing identities
-require an explicit source-account-to-target-account mapping. The optional
-`owner_mapping` multipart field is a JSON object whose values are target UUIDs;
-`unowned` identifies pre-account rows. Unknown targets/sources are rejected.
-Auth-disabled development retains its legacy identity compatibility only.
+Personal `.cr` is `chat-reader-personal-archive` v1; system `.cr` is
+`chat-reader-system-archive` v6 with the current declared configuration,
+Skill-bundle, Context-file, support-request and personal-feature extensions.
+Only system v6 is accepted. Legacy single-conversation `.cr` and old system
+archive versions are rejected rather than interpreted as the new contract.
+Offline `.crpkg` v1/v2/v3 and browser Dexie v2 are unchanged.
 
-Version 5 maps the archived administrator to the authenticated target Root
-Admin without changing the target credentials or account settings. Ordinary
-accounts get new UUIDs and fresh unknown passwords; the existing one-use
-password-reset flow is required. Approval, enabled/disabled status and email
-verification requirements remain effective. Conflicting emails require an
-explicit mapping, never automatic account takeover. Project/conversation
-owners and Reader subject keys are remapped together. If explicitly merged
-owners cause duplicate project names/defaults, the projects remain distinct
-with a restored-name suffix and only the first default flag.
+System v6 retains account-owned canonical data, empty projects, message
+history, deleted/detached attachment identities and available object bytes.
+Tombstoned annotations remain available for conflict references. Derived
+search/heading/render data is rebuilt from canonical content.
+
+System restore is additive to a populated instance and always uses the
+asynchronous upload → full preflight → explicit account mapping → confirmation
+flow. The old synchronous `/api/system/archive/restore` endpoint is removed.
+Root maps to the current Root Admin; each ordinary source account must be
+explicitly mapped to an existing account or a new account. Email is only a
+suggestion and never grants automatic identity merging. New accounts retain
+portable source data but have no source password and must set one through the
+existing reset flow. Approval, disabled state and verification requirements
+remain effective.
+
+Project/conversation owners and Reader subject keys are remapped together.
+Imported projects remain distinct; duplicate names receive a restored suffix.
+Target global policies and credentials remain authoritative. Optional global
+configuration merge adds only non-conflicting system Skills; it does not
+replace target policy. Canonical rows, configuration, assets and the restore
+receipt commit or roll back together.
+
+An existing mapped account's current display/reading/sorting preferences are
+not overwritten during restore. The user receives a persistent in-app choice
+to apply the archived preference set or keep current settings; neither choice
+is made on the user's behalf. The pending choice is durable and scoped to that
+account and archive digest; adopt/keep are idempotent, and an opposite second
+choice is rejected. New accounts receive their portable preferences during
+restore. User formats, rules, Skills and collections follow the additive merge
+contract: equivalent content is reused and existing selections remain; target
+global publication/policy is not changed.
 
 No archive identity contains password hashes, deployment digests, sessions,
-verification/reset grants or usable sharing credentials. This application data
-archive is not the server disaster-recovery backup.
-
-New v5 exports declare `configuration_version: 1` and include all format/rule
-identities, immutable revisions, grants, publications (including withdrawals),
-aliases, preferences and personal exceptions; account preferences and existing
-personal/system Skill content/selections; and feature/access policies. Missing
-policy rows are serialized as their effective non-secret defaults from the
-same read-only snapshot. V5 archives without this extension remain readable;
-they restore only their originally declared data. Unknown extension versions
-and undeclared files are rejected.
-
-Configuration preflight validates field types, checksums, references, source
-accounts, alias cycles, selected-version relationships, Skill ownership and
-category, unique system defaults and policy limits. Restore remaps all account
-references while retaining configuration identities/revisions. Public and
-withdrawn states remain distinct. Existing target personal/learned configuration
-or customized system Skills prevents empty-instance restoration; only bootstrap
-rules/Skills/policies may be replaced. Two source accounts cannot silently merge
-their settings/grants. Target preference field revisions advance through the
-existing preference service rather than being replaced with source counters.
-Restoring a policy that requires email verification needs target SMTP configured
-first; credentials/environment values never come from the archive. Configuration,
-identity, canonical rows and new files commit or roll back together.
+verification/reset grants or usable sharing credentials. A `.cr` is a
+user/system migration archive, **not** the server disaster-recovery backup.
+System v6 requires `configuration_version: 1` and the current declared
+extensions; unknown extension versions, missing declared members and
+undeclared files are rejected. Preflight validates types, checksums, references,
+source accounts, alias cycles, selected-version relationships, Skill ownership/
+category and policy constraints. Two source accounts cannot silently map to one
+existing account. Target preference revisions advance through the existing
+preference service, not source counters. Credentials/environment values never
+come from an archive.
 
 ## Integrity and transaction boundaries
 
@@ -174,7 +182,8 @@ oversized expansion/lines, invalid/duplicate-key JSON, missing tables,
 incorrect record counts, checksums and object sizes. All declared canonical
 entries and included assets are validated before writes. JSONL restore reads
 are repeatable bounded iterators and flush in batches without intermediate
-commits. Existing empty-instance constraints remain in force.
+commits. Current system v6 restore is additive; an empty-instance prerequisite
+does not apply.
 
 Archive-created physical objects are tied to the SQLAlchemy transaction.
 Rollback, commit failure and session close remove those objects; nested
@@ -251,25 +260,37 @@ snapshot capability. No reminders or automatic backup scheduling are added.
 Root settings separate system backup and restore. `/api/system/archive/*`
 provides capabilities, paginated task history, streamed upload/preflight,
 paginated source accounts, searchable targets, version-checked choices,
-explicit restore confirmation and source removal. Previous synchronous
-`/restore` and admin backup routes remain compatible. Normal accounts cannot
-access system previews, ownership choices or tasks.
+explicit restore confirmation and source removal. System restores use the
+asynchronous review flow only; the former synchronous `/restore` route is
+removed. Normal accounts cannot access system previews, ownership choices or
+tasks.
 
 Migration `20261002_0042` adds `archive_restore_accounts`, keyed by preview and
 source identity, with role, decision, target and optional source labels. Drafts
 persist across refresh and paging. Their revision covers every choice, including
 unloaded pages. Stale edits/confirmations return 409. Root maps to the current
-Root; new ordinary identities need password reset; conflicting emails and v4
-owners require explicit selection. Active restore locks choices. Failure allows
-amendment; retrying the old task rejects changed choices.
+Root; new ordinary identities need password reset; conflicting emails and every
+ordinary source identity require explicit selection. Active restore locks
+choices. Failure allows amendment; retrying the old task rejects changed
+choices.
 
 The worker verifies upload bytes and the full archive before writing. Global
-PostgreSQL restore locking, model-defined table locks and a second empty-instance
-check prevent competing restores/business writes bypassing admission. Existing
-account preference locks precede table locks to avoid lock inversion with normal
-preference saves. Rows, configuration, files, receipt and final task status commit
-together. A re-uploaded restored archive returns the prior result even though the
-instance is now occupied.
+PostgreSQL restore locking and model-defined table locks serialize competing
+restore/business writes without requiring an empty target. Existing account
+preference locks precede table locks to avoid lock inversion with normal
+preference saves. Canonical rows, configuration, files, preference-adoption
+choices, receipt and final task status commit together. A re-uploaded restored
+archive returns the prior result.
+
+Migration `20261218_0073` records a pending preference-adoption choice for each
+existing mapped account with portable preferences. `GET /api/preferences` and
+preference-sync receipts expose the pending IDs; the app presents a persistent
+in-context notice with “apply archived preferences” or “keep current settings”.
+Only the account owner can resolve a choice. Applying advances ordinary field
+revisions through the preference service; keeping discards the pending payload.
+The same choice is idempotent, while attempting the opposite decision returns
+409. Unsynced browser-local preference changes block adoption until synchronized,
+so local changes are not silently lost.
 
 Uploads expire for new confirmation after 24 hours; accepted restores can finish
 later. Cancellation, removal and ownership updates share review locking. Task
@@ -293,9 +314,12 @@ prior stage-four GitHub CI does not cover this working tree.
 - `test_archive_export_limits.py`: repetitive-content round trips, export/restore
   capacity parity, failed publication and cancellation during repacking.
 - `test_system_archive_accounts.py`: explicit legacy mappings.
-- `test_system_archive_configuration.py`: configuration round trip, historical v5
-  compatibility, corrupt settings/references, occupied targets and SMTP admission.
-- `test_system_archive_api.py`: queued v5 export and attachment round trip.
+- `test_system_archive_configuration.py`: configuration round trip, unsupported
+  legacy rejection, corrupt settings/references and SMTP admission.
+- `test_system_archive_api.py`: v6 export and attachment round trip, retired
+  synchronous restore route.
+- `test_system_archive_tasks.py`: authenticated review, mapping, additive restore,
+  idempotency, and per-account preference adoption/keep.
 - `test_personal_archive.py`: owned scope, held versions, configuration privacy,
   archive filter and unavailable-account rejection.
 - `test_system_archive_postgres.py`: new-instance identity/FK/password-reset
@@ -331,7 +355,7 @@ disposable database URL. Dated counts and outstanding gates belong to
 
 ### Context file extension (2026-10-02, local)
 
-Personal v1 and system v5 archives also declare `context_files_version: 1` and
+Personal v1 and system v6 archives also declare `context_files_version: 1` and
 include `context_member_objects`, `context_bindings`, `continuation_revisions`
 and `continuation_states`. Member bytes live at `context/objects/<prefix>/<sha256>`;
 private storage keys are excluded. Queries follow the exported conversation scope.
@@ -351,7 +375,7 @@ idempotency, corruption, legacy omission, fresh system restore and rollback.
 Migrated PostgreSQL tests pass personal and system restore/rollback; concurrent
 export/cleanup and UI inclusion-list acceptance remain pending.
 
-New personal v1 and system v5 archives declare `skill_bundle_version: 1`.
+New personal v1 and system v6 archives declare `skill_bundle_version: 1`.
 They add `skill_bundle_revisions`, `skill_bundle_members` and `skill_file_objects`
 JSONL tables. Private file members are stored once at `skills/objects/<prefix>/<sha>`;
 storage keys are omitted. They do not increase attachment statistics. Personal

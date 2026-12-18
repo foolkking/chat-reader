@@ -12,19 +12,24 @@ const button = "btn-secondary min-h-11 px-3 text-sm";
 
 export function SystemArchiveOwnership({ preview, online, busy, canRestore, onRestore, onBusyChange }: {
   preview: BackgroundTaskRead; online: boolean; busy: boolean; canRestore: boolean;
-  onRestore: (revision: string) => Promise<void>; onBusyChange: (busy: boolean) => void;
+  onRestore: (revision: string, systemConfigurationChoice: "keep_target" | "merge_non_conflicting") => Promise<void>;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const { resolvedLocale } = usePreferences(), zh = resolvedLocale === "zh-CN", client = useQueryClient();
   const [offset, setOffset] = useState(0), [unresolvedOnly, setUnresolvedOnly] = useState(false);
   const [editing, setEditing] = useState<ArchiveAccountChoice | null>(null), [saving, setSaving] = useState(false);
   const [search, setSearch] = useState(""), [query, setQuery] = useState(""), [targetOffset, setTargetOffset] = useState(0);
   const [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [systemConfigurationChoice, setSystemConfigurationChoice] =
+    useState<"keep_target" | "merge_non_conflicting">("keep_target");
   const heading = useRef<HTMLHeadingElement>(null), searchInput = useRef<HTMLInputElement>(null);
   const accounts = useQuery({ queryKey: ["system-archive-accounts", preview.job_id, offset, unresolvedOnly],
     queryFn: () => getArchiveAccountChoices(preview.job_id, offset, unresolvedOnly), enabled: online, retry: false });
   const targets = useQuery({ queryKey: ["system-archive-targets", query, targetOffset],
     queryFn: () => findArchiveAccountTargets(query, targetOffset), enabled: online && !!editing, retry: false });
   const repeated = preview.result.already_restored === true;
+  const skillConflicts = preview.result.system_configuration_conflicts?.system_skill_keys ?? 0;
+  const archivedSystemSkills = Number(preview.result.counts?.system_skills ?? 0);
   useEffect(() => { onBusyChange(saving); }, [saving, onBusyChange]);
   useEffect(() => { if (editing) searchInput.current?.focus(); }, [editing]);
   useEffect(() => {
@@ -51,7 +56,26 @@ export function SystemArchiveOwnership({ preview, online, busy, canRestore, onRe
   const rowName = (row: ArchiveAccountChoice) => row.email || row.display_name || (row.role === "UNOWNED" ? (zh ? "尚未归属账户的资料" : "Materials without an owner") : (zh ? `旧账户 ${row.source_key.slice(0, 8)}` : `Legacy account ${row.source_key.slice(0, 8)}`));
 
   return <section className="grid min-w-0 gap-3 border-t border-ui pt-4" aria-labelledby="archive-ownership-title">
-    <div><h4 id="archive-ownership-title" ref={heading} tabIndex={-1} className="text-sm font-semibold text-primary outline-none">{zh ? "确认账户归属" : "Review account ownership"}</h4><p className="mt-1 text-xs leading-5 text-secondary">{preview.result.configuration_included ? (zh ? "包含账户偏好、格式、规则、Skill 及功能／访问策略；恢复时一起导入。" : "Account preferences, formats, rules, Skills and feature / access policies are included in this restore.") : (zh ? "这份旧归档不包含系统配置，仅恢复其中声明的资料。" : "This earlier archive has no system configuration. Only its declared materials will be restored.")}</p></div>
+    <div><h4 id="archive-ownership-title" ref={heading} tabIndex={-1} className="text-sm font-semibold text-primary outline-none">{zh ? "确认账户归属" : "Review account ownership"}</h4><p className="mt-1 text-xs leading-5 text-secondary">{zh ? "对话、阅读状态和个人资料按账户新增。请逐一核对来源归属；下方可选择是否添加不冲突的系统 Skill。" : "Conversations, reading state and personal materials are added per account. Review each source mapping, then choose whether to add non-conflicting system Skills."}</p></div>
+    {preview.result.configuration_included && !repeated ? <fieldset className="grid gap-2 rounded-lg border border-ui p-3">
+      <legend className="px-1 text-sm font-medium text-primary">{zh ? "系统 Skill（可选）" : "System Skills (optional)"}</legend>
+      <p className="text-xs leading-5 text-secondary">{zh
+        ? `归档包含 ${archivedSystemSkills} 个系统 Skill；预检发现 ${skillConflicts} 个与目标匹配。恢复时会再次检查，目标项不会被替换。`
+        : `The archive contains ${archivedSystemSkills} system Skills; preview found ${skillConflicts} matches on this instance. Matches are rechecked during restore and never replaced.`}</p>
+      <label className="flex min-h-11 items-start gap-2 text-sm text-primary">
+        <input type="radio" name={`system-configuration-${preview.job_id}`} value="keep_target"
+          checked={systemConfigurationChoice === "keep_target"} disabled={busy || saving}
+          onChange={() => setSystemConfigurationChoice("keep_target")} className="mt-1 accent-[var(--accent)]" />
+        <span>{zh ? "不导入系统 Skill，保留目标实例（默认）" : "Do not import system Skills; keep the target unchanged (default)"}</span>
+      </label>
+      <label className="flex min-h-11 items-start gap-2 text-sm text-primary">
+        <input type="radio" name={`system-configuration-${preview.job_id}`} value="merge_non_conflicting"
+          checked={systemConfigurationChoice === "merge_non_conflicting"} disabled={busy || saving}
+          onChange={() => setSystemConfigurationChoice("merge_non_conflicting")} className="mt-1 accent-[var(--accent)]" />
+        <span>{zh ? "只添加不冲突的系统 Skill；同名或同 Bundle 项保留目标值" : "Add only non-conflicting system Skills; keep target entries with matching keys or Bundles"}</span>
+      </label>
+      <p className="text-xs leading-5 text-secondary">{zh ? "可合并的全局项目仅限系统 Skill；功能／访问策略和用户额度不从归档迁入。" : "System Skills are the only global items that can be merged; feature/access policies and user quotas are never imported."}</p>
+    </fieldset> : null}
     {accounts.isPending ? <p role="status" className="text-sm text-secondary">{zh ? "正在读取账户归属…" : "Loading account ownership…"}</p> : null}
     {accounts.isError ? <div role="alert" className="grid gap-2 text-sm text-[var(--danger)]"><p>{zh ? "读取归属失败，请联网重试。" : "Unable to load ownership. Reconnect and retry."}</p><button type="button" className={button} disabled={!online} onClick={() => void accounts.refetch()}>{zh ? "重试读取归属" : "Retry ownership"}</button></div> : null}
     {repeated ? <p className="rounded-lg bg-subtle p-3 text-sm leading-6 text-primary">{zh ? "这份归档已有成功恢复记录。再次确认只返回原结果，不重复创建账户和资料。" : "This archive has already been restored. Confirming again returns the original result without creating accounts or materials again."}</p> : accounts.data ? <>
@@ -65,7 +89,7 @@ export function SystemArchiveOwnership({ preview, online, busy, canRestore, onRe
         {targets.data && targets.data.total > 20 ? <div className="flex items-center justify-between gap-2"><button type="button" className={button} disabled={targetOffset === 0 || saving} onClick={() => setTargetOffset(targetOffset - 20)}>{zh ? "上一页账户" : "Previous accounts"}</button><button type="button" className={button} disabled={targetOffset + 20 >= targets.data.total || saving} onClick={() => setTargetOffset(targetOffset + 20)}>{zh ? "下一页账户" : "Next accounts"}</button></div> : null}
         <button type="button" disabled={saving} className="btn-ghost min-h-11 px-3 text-sm" onClick={returnToList}>{zh ? "返回归属清单" : "Back to ownership list"}</button>
       </div> : <>
-        <div className="divide-y divide-[var(--border)] border-y border-ui">{accounts.data.items.map((row) => <div key={row.source_key} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] sm:items-center sm:gap-3">
+        <div data-testid="system-archive-ownership-list" className="divide-y divide-[var(--border)] border-y border-ui">{accounts.data.items.map((row) => <div key={row.source_key} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] sm:items-center sm:gap-3">
           <div className="min-w-0"><p className="break-words text-sm text-primary">{rowName(row)}</p><p className="mt-1 text-xs text-secondary">{row.role === "ADMIN" ? "Root Admin" : row.role === "USER" ? (zh ? "归档中的账户" : "Archived account") : (zh ? "旧版归档来源" : "Earlier archive source")}</p></div><ArrowRight aria-hidden="true" className="hidden h-4 w-4 text-secondary sm:block" />
           <div className="min-w-0 break-words text-sm text-secondary">{row.decision === "ROOT" ? (zh ? "当前 Root Admin · 凭据保留" : "Current Root Admin · credentials retained") : row.decision === "NEW" ? <>{zh ? "新建账户" : "Create account"}<span className="mt-1 block text-xs">{zh ? "首次登录前需重设密码" : "Password reset before first login"}</span></> : row.decision === "EXISTING" && row.target ? <>{row.target.email || row.target.display_name}<span className="mt-1 block text-xs">{zh ? "使用已有账户" : "Use existing account"}</span></> : <span className="text-[var(--warning)]">{zh ? "请选择归属账户" : "Choose an owner"}</span>}</div>
           {row.decision === "ROOT" ? <Check aria-label={zh ? "已确认" : "Confirmed"} className="h-4 w-4 text-accent" /> : <button type="button" disabled={busy || saving || !online} className={button} onClick={() => edit(row)}>{row.decision === "UNSET" || !row.target && row.decision === "EXISTING" ? (zh ? "选择账户" : "Choose account") : (zh ? "更改归属" : "Change owner")}</button>}
@@ -76,6 +100,6 @@ export function SystemArchiveOwnership({ preview, online, busy, canRestore, onRe
     </> : null}
     {error ? <p role="alert" className="break-words text-sm text-[var(--danger)]">{error}</p> : null}
     {notice ? <p role="status" className="text-sm text-accent">{notice}</p> : null}
-    {!editing ? <div className="sticky bottom-0 grid gap-2 border-t border-ui bg-raised pb-1 pt-3"><p className="text-xs leading-5 text-secondary">{zh ? "归属选择自动保存。确认将按上方清单恢复所有资料；重复提交同一归档不会重复创建。" : "Ownership choices save automatically. Confirm to restore all reviewed materials. Repeating the same archive creates no duplicates."}</p><button type="button" className="btn-primary min-h-11 px-4 text-sm" disabled={busy || saving || !online || accounts.isError || accounts.isFetching || !accounts.data || (!repeated && (!canRestore || accounts.data.unresolved > 0))} onClick={() => { setError(""); void onRestore(accounts.data!.revision); }}>{busy ? (zh ? "正在提交恢复…" : "Submitting restore…") : repeated ? (zh ? "查看已有恢复结果" : "Retrieve previous restore result") : (zh ? "确认恢复系统归档" : "Restore system archive")}</button></div> : null}
+    {!editing ? <div data-testid="system-archive-ownership-actions" className="grid gap-2 border-t border-ui pt-3"><p className="text-xs leading-5 text-secondary">{zh ? "归属选择自动保存。确认后只新增资料；目标内容和全局策略不被静默覆盖。重复提交同一归档不会重复创建。" : "Ownership choices save automatically. Restore adds material without silently replacing target content or global policies. Repeating the same archive creates no duplicates."}</p><button type="button" className="btn-primary min-h-11 px-4 text-sm" disabled={busy || saving || !online || accounts.isError || accounts.isFetching || !accounts.data || (!repeated && (!canRestore || accounts.data.unresolved > 0))} onClick={() => { setError(""); void onRestore(accounts.data!.revision, systemConfigurationChoice); }}>{busy ? (zh ? "正在提交恢复…" : "Submitting restore…") : repeated ? (zh ? "查看已有恢复结果" : "Retrieve previous restore result") : (zh ? "确认恢复系统归档" : "Restore system archive")}</button></div> : null}
   </section>;
 }

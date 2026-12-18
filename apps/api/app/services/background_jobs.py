@@ -194,7 +194,7 @@ def queue_conversation_export(
     include_notebook: bool = False,
     include_metadata: bool = True,
     include_source_refs: bool = True,
-    export_format: str = "cr_v2",
+    export_format: str = "context_package",
     context_scope: str = "full_conversation",
     context_attachment_policy: str = "include",
     continuation_policy: str = "auto",
@@ -204,6 +204,8 @@ def queue_conversation_export(
     plain_options: dict | None = None,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> BackgroundJob:
+    if export_format not in {"markdown_v2", "canjson_v2", "markdown_bundle", "canjson_bundle", "context_package"}:
+        raise MessageEditError("Single-conversation .cr archives are no longer supported.", 422)
     conversation = get_owned(db, Conversation, conversation_id, ownership_scope)
     if conversation is None or conversation.deleted_at is not None:
         raise MessageEditError("Conversation not found.", 404)
@@ -244,7 +246,7 @@ def queue_conversation_export(
         from app.services.exporting.archive_jobs import _existing
         existing = _existing(db, ownership_scope.owner_user_id, "conversation_export", idempotency_key)
         if existing is not None:
-            defaults = {"export_format": "cr_v2", "include_metadata": True, "include_source_refs": True,
+            defaults = {"export_format": "context_package", "include_metadata": True, "include_source_refs": True,
                         "include_description": False, "include_annotations": False, "include_notebook": False,
                         "context_scope": "full_conversation", "context_attachment_policy": "include",
                         "continuation_policy": "auto", "context_split": False, "context_excluded_attachment_ids": []}
@@ -1186,17 +1188,7 @@ def process_background_job(
                         progress_callback=report,
                     )
                 else:
-                    from app.services.exporting.cr_archive import create_cr_archive
-                    artifact = create_cr_archive(
-                        db,
-                        conversation_id=conversation_id,
-                        job_id=job.id,
-                        progress_callback=report,
-                        include_description=bool(payload.get("include_description")),
-                        include_annotations=bool(payload.get("include_annotations")),
-                        include_notebook=bool(payload.get("include_notebook")),
-                        subject_key=str(payload.get("subject_key") or (str(job.owner_user_id) if job.owner_user_id else "local:default")),
-                    )
+                    raise MessageEditError("Unsupported conversation export format.", 422)
                 job_result = {
                     "conversation_id": str(conversation_id),
                     "artifact_id": str(artifact.id),

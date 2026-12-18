@@ -9,18 +9,23 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   const base = read("./quality-schedule-v2.json"), active = loadSchedule();
   assert.equal(SCHEDULE_SHA256, digest(`${BASE_SCHEDULE_SHA256}:${COVERAGE_SHA256}`));
   assert.deepEqual(active.settings, base.settings);
-  assert.deepEqual(active.web, base.web);
+  const expectedWeb = structuredClone(base.web);
+  expectedWeb.assignment["Formula reading, focus tools and timed return regression"] = 2;
+  expectedWeb.weights_ms["Formula reading, focus tools and timed return regression"] = 450_000;
+  expectedWeb.estimated_work_ms = [600_000, 1_303_000, 852_000];
+  assert.deepEqual(active.web, expectedWeb);
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1005);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1005);
-  assert.equal(active.api.collected_count, 8015);
-  assert.equal(active.api.expected_passed, 8012);
-  assert.equal(active.api.additional_existing_cases, 26);
-  assert.equal(Object.keys(active.api.collection_revisions).length, 26);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1002);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1002);
+  assert.equal(active.api.collected_count, 8012);
+  assert.equal(active.api.expected_passed, 8009);
+  assert.equal(active.api.additional_existing_cases, 30);
+  assert.equal(Object.keys(active.api.collection_revisions).length, 32);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 5);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 979);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 972);
+  assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
     "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_reading_presets.py": 7, "test_extension_diagnostics.py": 34, "test_append_selection_ranges.py": 24,
@@ -53,7 +58,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_account_storage.py", 7, 2],
     ["test_exporter_pair_stream.py", 7, 4],
     ["test_json_disk_index.py", 9, 1],
-    ["test_updater_backup_config.py", 3, 1],
+    ["test_updater_backup_config.py", 4, 1],
     ["test_web_import_chunks.py", 15, 3],
   ]) {
     assert.equal(active.api.added_file_counts[`tests/${file}`], count);
@@ -92,6 +97,12 @@ test("coverage extensions reject unreviewed old files, shard bounds, counts, has
     value => { Object.values(value.settings_fixture_revisions)[0].cases[0].file = "foreign.spec.ts"; },
     value => { const cases = Object.values(value.settings_fixture_revisions)[0].cases; cases.push(cases[0]); },
     value => { Object.values(value.settings_fixture_revisions)[0].shard = 2; },
+    value => { Object.values(value.web_assignment_revisions)[0].previous_shard = 3; },
+    value => { Object.values(value.web_assignment_revisions)[0].shard = 4; },
+    value => { Object.values(value.web_assignment_revisions)[0].duration_ms = 0; },
+    value => { Object.values(value.web_assignment_revisions)[0].reason = " "; },
+    value => { Object.values(value.web_assignment_revisions)[0].unreviewed = true; },
+    value => { delete value.web_assignment_revisions; },
     value => { Object.values(value.api_collection_revisions)[0].previous_source_lf_sha256 = "0".repeat(64); },
     value => { Object.values(value.api_collection_revisions)[0].source_lf_sha256 = "unverified"; },
     value => { Object.values(value.api_collection_revisions)[0].previous_nodeids = []; },
@@ -106,15 +117,47 @@ test("coverage extensions reject unreviewed old files, shard bounds, counts, has
   }
 });
 
+test("collection removals require an exact reviewed allowlist and preserve net case totals", () => {
+  const base = read("./quality-schedule-v2.json"), original = read("./quality-coverage-extension.json");
+  const normal = loadSchedule();
+  const [file, source] = Object.entries(original.api_collection_revisions)[0];
+  const removed = source.previous_nodeids.at(-1);
+  const undeclared = structuredClone(original);
+  undeclared.api_collection_revisions[file].nodeids =
+    undeclared.api_collection_revisions[file].nodeids.filter(node => node !== removed);
+  assert.throws(() => extendCoverage(structuredClone(base), undeclared));
+
+  const reviewed = structuredClone(original);
+  const revision = reviewed.api_collection_revisions[file];
+  revision.nodeids = revision.nodeids.filter(node => node !== removed);
+  revision.removed_nodeids = [removed];
+  const active = extendCoverage(structuredClone(base), reviewed);
+  const delta = file in base.api.assignment ? 1 : 0;
+  assert.equal(active.api.additional_existing_cases, normal.api.additional_existing_cases - delta);
+  assert.equal(active.api.collected_count, normal.api.collected_count - delta);
+  assert.equal(active.api.expected_passed, normal.api.expected_passed - delta);
+
+  const unknownRemoval = structuredClone(reviewed);
+  unknownRemoval.api_collection_revisions[file].removed_nodeids = [`${file}::test_not_in_previous_collection`];
+  assert.throws(() => extendCoverage(structuredClone(base), unknownRemoval));
+
+  const duplicateRemoval = structuredClone(reviewed);
+  duplicateRemoval.api_collection_revisions[file].removed_nodeids.push(removed);
+  assert.throws(() => extendCoverage(structuredClone(base), duplicateRemoval));
+});
+
 test("reviewed Settings navigation adaptation preserves all original native cases and deadlines", () => {
   const schedule = validateSettingsSources();
   const format = schedule.settings_fixture_revisions["settings-format-health.spec.ts"];
   const help = schedule.settings_fixture_revisions["settings-help-runtime.spec.ts"];
   const presentation = schedule.settings_fixture_revisions["settings-presentation.spec.ts"];
+  const systemBackup = schedule.settings_fixture_revisions["settings-system-backup.spec.ts"];
   assert.equal(format.cases.length, 6);
   assert.equal(help.cases.length, 6);
   assert.equal(help.cases.filter(item => item.timeout === 180_000).length, 4);
   assert.equal(presentation.cases.filter(item => item.timeout === 180_000).length, 6);
+  assert.equal(systemBackup.cases.length, 4);
+  assert.ok(systemBackup.cases.every(item => item.timeout === 90_000));
   const bulk = schedule.settings_fixture_revisions["settings-batch-export.spec.ts"];
   assert.equal(bulk.cases.length, 7);
   const signout = schedule.settings_fixture_revisions["settings-pending-signout.spec.ts"];

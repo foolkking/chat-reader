@@ -16,6 +16,7 @@ from app.models.content_cleanup import ContentCleanupRuleGrant
 from app.models.attachment import AssetObject, Attachment
 from app.models.auth import AuthPrincipal
 from app.models.background_job import BackgroundJob
+from app.models.archive_restore import ArchivePreferenceAdoption
 from app.models.conversation import Conversation
 from app.models.offline_package_artifact import OfflinePackageArtifact
 from app.models.project import Project
@@ -217,6 +218,9 @@ def execute_user_account_delete(
     transfer_discarded_receipts(db, target_user_id, job.owner_user_id)
 
     db.query(PreferenceSyncReceipt).filter(PreferenceSyncReceipt.subject_key == subject).delete(synchronize_session=False)
+    db.query(ArchivePreferenceAdoption).filter(
+        ArchivePreferenceAdoption.owner_user_id == target_user_id
+    ).delete(synchronize_session=False)
     db.query(ReadingPositionSyncReceipt).filter(ReadingPositionSyncReceipt.subject_key == subject).delete(synchronize_session=False)
     db.query(UserPreference).filter(UserPreference.subject_key == subject).delete(synchronize_session=False)
     db.query(ReadingPosition).filter(ReadingPosition.subject_key == subject).delete(synchronize_session=False)

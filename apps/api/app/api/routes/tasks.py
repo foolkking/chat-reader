@@ -404,14 +404,14 @@ def _offline_download_target(job_type: str, payload: dict) -> OfflineDownloadTar
 
 def _task_export_format(job_type: str, payload: dict) -> str | None:
     if job_type == "conversation_export":
-        value = payload.get("export_format", "cr_v2")
-        return value if value in {"cr_v2", "context_package", "markdown_bundle", "canjson_bundle", "markdown_v2", "canjson_v2"} else None
+        value = payload.get("export_format", "context_package")
+        return value if value in {"context_package", "markdown_bundle", "canjson_bundle", "markdown_v2", "canjson_v2"} else None
     return {
         "conversation_batch_export": "canjson_batch",
         "context_package_export": "context_package",
         "attachment_batch_download": "attachments_zip",
-        "personal_archive_export": "cr_v2",
-        "system_archive_export": "cr_v2",
+        "personal_archive_export": "personal_cr",
+        "system_archive_export": "system_cr",
     }.get(job_type)
 
 

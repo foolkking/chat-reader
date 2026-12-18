@@ -1,0 +1,153 @@
+{
+  "format": "chat-reader-production-deployment-receipt-v1",
+  "checked_at": "2026-12-18T00:20:50+08:00",
+  "server_alias": "king",
+  "release": {
+    "version": "v0.1.73",
+    "revision": "f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc",
+    "archive_bytes": 181555926,
+    "archive_sha256": "2581becb3b6c0d879f060b80fa1634536a3cf3ff2d4bde20d30f515d4908af1d",
+    "qualification_run_id": 49967427771,
+    "publish_run_id": 49967407435,
+    "api_config": "sha256:58e1ee83ac73806e3bcb0b85ad96f7d3a366cec5365da56c2b458d7f92517397",
+    "web_config": "sha256:360e914551d629ff6bba638fba5cb357c456c393892969d0cc448cddd0f31f7f"
+  },
+  "cleanup": {
+    "active_jobs_leases_before_cleanup": 0,
+    "committed_source_originals": {
+      "files": 599,
+      "bytes": 4050983849
+    },
+    "expired_committed_drafts": {
+      "database_rows": 269,
+      "files": 967,
+      "bytes": 347807482
+    },
+    "unreferenced_normalized_cache": {
+      "files": 282,
+      "bytes": 112933812
+    },
+    "unreferenced_import_spools": {
+      "files": 584,
+      "bytes": 207403112
+    },
+    "expired_offline_packages": {
+      "files": 65,
+      "bytes": 1310374524,
+      "reaper": "v0.1.73 reclaim_expired_offline_packages",
+      "failed": 0,
+      "deferred": 0
+    },
+    "total_removed_bytes": 6029502779,
+    "preserved": [
+      "canonical PostgreSQL records",
+      "canonical attachment assets",
+      "failed and paused import source files",
+      "unexpired draft",
+      "unknown/unreferenced files outside exact cleanup predicates"
+    ],
+    "effect": "Committed source originals cannot be used for source-based reanalysis or repair; canonical imported records and source metadata remain."
+  },
+  "backup": {
+    "scope": "pre-migration core data only; not a service/image backup",
+    "schema": "20261208_0071",
+    "components": [
+      "postgres.dump",
+      "assets.tar.gz",
+      "imports.tar.gz"
+    ],
+    "excluded": [
+      "service images",
+      "application configuration",
+      "logs",
+      "file-empty exports volume",
+      "file-empty offline volume"
+    ],
+    "bytes": 4591820800,
+    "sha256": "944baed6bb7e85c0dea5cc2d3926a6875ee249750c5a2d545c004d24811eebf7",
+    "r2_object": "chat-reader-backups/core-v0.1.73-20261217T142118Z/chat-reader-data-core-pre-v0.1.73-20261217T142118Z.tar",
+    "upload_method": "r2-upload",
+    "restore_proof_file": "/root/chat-reader-restore-proof-20261217T152033Z.json",
+    "restore_proof_sha256": "f0a18db0520e14aab82a437fc009f43b9134a53792dd0c2236367fa1203d9c91",
+    "restore": {
+      "isolated_postgresql": true,
+      "schema": "20261208_0071",
+      "counts_conversations_messages_assets_sources_imports": "119|9595|8305|751|339",
+      "restored_local_asset_rows": 8305,
+      "attachment_archive_files_sha256_checked": 8335,
+      "retained_import_archive_files_sha256_checked": 378,
+      "asset_file_manifest_sha256": "076928bf421cadc5627bc4a1f6014c0d30b9d992be4635238831d559f060a49b",
+      "import_file_manifest_sha256": "dfffb6220ec6415618b0de5a166091f2547b8e80498e061882b735f1bf03fc40"
+    },
+    "remote_readback": {
+      "method": "rclone check --download --one-way",
+      "differences": 0,
+      "matching_files": 1,
+      "r2_file_count": 1,
+      "r2_total_bytes": 4591820800,
+      "reported_combined_limit_bytes": 9500000000
+    },
+    "previous_r2_backup": {
+      "files": 8,
+      "bytes": 7934390539,
+      "removed_after_new_restore_and_deployment_verification": true
+    },
+    "differential_backup_implemented": false
+  },
+  "migration": {
+    "from": "20261208_0071",
+    "to": "20261215_0072",
+    "result": "success",
+    "method": "exact preloaded v0.1.73 migrate image; Compose service pull_policy never",
+    "failed_attempt": {
+      "command_option": "docker compose run --pull never",
+      "result": "unknown flag: --pull",
+      "database_changed": false,
+      "resolution": "reran without --pull after verifying migrate service pull_policy never"
+    }
+  },
+  "runtime": {
+    "api_revision": "f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc",
+    "worker_revision": "f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc",
+    "web_revision": "f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc",
+    "api_healthy": true,
+    "worker_state": "idle",
+    "worker_heartbeat_age_seconds": 16,
+    "web_healthy": true,
+    "database_schema": "20261215_0072",
+    "counts_conversations_messages_assets_sources_imports": "119|9595|8305|751|339",
+    "storage_quota_enabled": false,
+    "maximum_storage_bytes": 0,
+    "public_probes": {
+      "https://chat.king.2bd.net/api/health": 200,
+      "https://chat.king.2bd.net/": 307,
+      "https://foolkkk.cv/api/health": 200,
+      "https://foolkkk.cv/": 307,
+      "unauthenticated_api_admin_updates": 401
+    },
+    "postgres_container_replaced": false,
+    "business_volumes_replaced": false,
+    "production_env_changed": false,
+    "nginx_changed": false
+  },
+  "updater_follow_up": {
+    "service_active": true,
+    "status_service_active": true,
+    "control_cli": "Updater unavailable",
+    "private_state_current": "v0.1.51/20261208_0071",
+    "private_state_candidate": "v0.1.52",
+    "private_state_last_job": "refused/insufficient_space",
+    "actual_current_pointer": "v0.1.73/20261215_0072",
+    "state_mismatch_existed_before_this_deployment": true,
+    "state_or_signatures_manually_edited": false,
+    "web_update_or_rollback_verified": false,
+    "rollback_image_pointer": "v0.1.51",
+    "rollback_image_compatibility_with_0072_verified": false
+  },
+  "root_disk_available_bytes_after_cleanup": 17287122944,
+  "follow_up_required": [
+    "Repair/reconcile host updater through a supported audited enrollment procedure; do not hand-edit state, signatures, or journals.",
+    "Verify an application-only rollback build against schema 20261215_0072 without downgrading or restoring user data.",
+    "Implement and test a real single-generation differential data backup before claiming future backups upload only changes."
+  ]
+}

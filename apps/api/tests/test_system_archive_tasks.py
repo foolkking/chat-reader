@@ -1,5 +1,7 @@
 """Real authenticated API/worker system restore, ownership review and retry paths."""
 import uuid
+import json
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -8,11 +10,12 @@ import pytest
 from app.core import auth_middleware
 from app.core.config import get_settings
 from app.models.administration import SystemBackupRecord
-from app.models.archive_restore import ArchiveRestoreAccount, ArchiveRestoreReceipt
+from app.models.archive_restore import ArchivePreferenceAdoption, ArchiveRestoreAccount, ArchiveRestoreReceipt
 from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.export_artifact import ExportArtifact
 from app.models.project import Project
+from app.models.user_preference import UserPreference
 from app.models.user import User
 from app.services.auth import ROOT_ADMIN_USER_ID
 from app.services.background_jobs import claim_next_job, process_background_job
@@ -20,6 +23,7 @@ from test_auth import auth_client, owner_login  # noqa: F401
 from test_admin_system import _normal_user_session
 from test_system_archive_configuration import configuration_source
 from test_system_archive_integrity import archive_db, archive_bytes  # noqa: F401
+from test_personal_restore import repack
 
 
 def run_job(job_id, kind):
@@ -51,13 +55,58 @@ def confirmation(client, task):
     return {"preview_job_id": task["job_id"], "content_digest": task["result"]["content_digest"], "ownership_revision": review["revision"]}
 
 
+def choose_all_unmapped_as_new(client, task):
+    preview_id = task["job_id"]
+    page = client.get(f"/api/system/archive/previews/{preview_id}/accounts", params={"limit": 100}).json()
+    revision = page["revision"]
+    for row in page["items"]:
+        if row["decision"] != "UNSET":
+            continue
+        response = client.patch(
+            f"/api/system/archive/previews/{preview_id}/accounts/{row['source_key']}",
+            json={"decision": "NEW", "target_user_id": None, "base_revision": revision},
+        )
+        assert response.status_code == 200, response.text
+        revision = response.json()["revision"]
+
+
+def system_archive_with_extra_accounts(path, destination, count):
+    """Add valid, isolated account/project rows to a real v6 export fixture."""
+    with zipfile.ZipFile(path) as source:
+        users = [json.loads(line) for line in source.read("data/users.jsonl").splitlines()]
+        projects = [json.loads(line) for line in source.read("data/projects.jsonl").splitlines()]
+        user_template = next(row for row in users if row["role"] == "USER")
+        project_template = next(row for row in projects if row.get("owner_user_id") == user_template["id"])
+
+    def add_accounts(files, _manifest):
+        current_users = [json.loads(line) for line in files["data/users.jsonl"].splitlines()]
+        current_projects = [json.loads(line) for line in files["data/projects.jsonl"].splitlines()]
+        for index in range(count - len(current_users)):
+            user_id = str(uuid.uuid4())
+            current_users.append({**user_template, "id": user_id,
+                "normalized_email": f"archive-page-{index}-{uuid.uuid4().hex[:8]}@example.test"})
+            current_projects.append({**project_template, "id": str(uuid.uuid4()),
+                "owner_user_id": user_id, "name": f"Archive page project {index}", "is_default": True})
+        files["data/users.jsonl"] = b"".join((json.dumps(row, separators=(",", ":")) + "\n").encode() for row in current_users)
+        files["data/projects.jsonl"] = b"".join((json.dumps(row, separators=(",", ":")) + "\n").encode() for row in current_projects)
+    return repack(path, destination, add_accounts)
+
+
 def test_system_archive_preview_restore_and_duplicate_receipt(auth_client, archive_db):
     path, users = configuration_source(archive_db)
     assert owner_login(auth_client).status_code == 200
     task = preview(auth_client, path)
     review = auth_client.get(f"/api/system/archive/previews/{task['job_id']}/accounts").json()
-    assert review["total"] == 2 and review["unresolved"] == 0
-    assert {row["decision"] for row in review["items"]} == {"ROOT", "NEW"}
+    assert review["total"] == 2 and review["unresolved"] == 1
+    assert {row["decision"] for row in review["items"]} == {"ROOT", "UNSET"}
+    source_user = next(row for row in review["items"] if row["role"] == "USER")
+    chosen = auth_client.patch(
+        f"/api/system/archive/previews/{task['job_id']}/accounts/{source_user['source_key']}",
+        json={"decision": "NEW", "target_user_id": None, "base_revision": review["revision"]},
+    )
+    assert chosen.status_code == 200, chosen.text
+    review = auth_client.get(f"/api/system/archive/previews/{task['job_id']}/accounts").json()
+    assert review["unresolved"] == 0
     with auth_middleware.SessionLocal() as db:
         assert db.query(Conversation).count() == 0
         assert db.query(ArchiveRestoreAccount).count() == 2
@@ -92,35 +141,133 @@ def test_system_archive_preview_restore_and_duplicate_receipt(auth_client, archi
     assert auth_client.get(f"/api/tasks/{task['job_id']}").json()["result"]["artifact_available"] is False
 
 
-def test_legacy_system_ownership_is_explicit_paginated_and_persistent(auth_client, tmp_path):
+def test_existing_account_archive_preferences_require_owner_choice(auth_client, archive_db):
+    from app.core import auth_middleware
+
+    source_path, source_users = configuration_source(archive_db)
+    target_user_id, target_token = _normal_user_session(auth_client)
     assert owner_login(auth_client).status_code == 200
-    sources = sorted(str(uuid.uuid4()) for _ in range(3))
-    path = tmp_path / "legacy-system.cr"
-    path.write_bytes(archive_bytes({"projects": [{"id": str(uuid.uuid4()), "owner_user_id": key,
-        "name": "Synthetic legacy project", "is_default": False} for key in sources]}))
-    task = preview(auth_client, path)
-    url = f"/api/system/archive/previews/{task['job_id']}/accounts"
-    first = auth_client.get(url, params={"limit": 2}).json()
-    second = auth_client.get(url, params={"offset": 2, "limit": 2}).json()
-    assert first["total"] == first["unresolved"] == 3
-    assert len(first["items"]) == 2 and len(second["items"]) == 1
-    assert auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, task)).status_code == 409
-    revision = first["revision"]
-    for source in sources:
-        response = auth_client.patch(f"{url}/{source}", json={"decision": "EXISTING", "target_user_id": str(ROOT_ADMIN_USER_ID), "base_revision": revision})
-        assert response.status_code == 200, response.text
-        revision = response.json()["revision"]
-    assert auth_client.patch(f"{url}/{sources[0]}", json={"decision": "EXISTING", "target_user_id": str(ROOT_ADMIN_USER_ID), "base_revision": first["revision"]}).status_code == 409
-    assert auth_client.get(url, params={"unresolved_only": True}).json()["items"] == []
-    queued = auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, task))
+    with auth_middleware.SessionLocal() as db:
+        root = db.query(User).filter_by(role="ADMIN").one()
+        root_preference = db.get(UserPreference, str(root.id)) or UserPreference(subject_key=str(root.id))
+        root_preference.theme_mode = "dark"
+        db.add(root_preference)
+        db.add(UserPreference(subject_key=str(target_user_id), theme_mode="light"))
+        db.commit()
+
+    task = preview(auth_client, source_path)
+    review = auth_client.get(f"/api/system/archive/previews/{task['job_id']}/accounts").json()
+    source_user = next(row for row in review["items"] if row["role"] == "USER")
+    mapped = auth_client.patch(
+        f"/api/system/archive/previews/{task['job_id']}/accounts/{source_user['source_key']}",
+        json={
+            "decision": "EXISTING",
+            "target_user_id": str(target_user_id),
+            "base_revision": review["revision"],
+        },
+    )
+    assert mapped.status_code == 200, mapped.text
+    confirmed = auth_client.get(f"/api/system/archive/previews/{task['job_id']}/accounts").json()
+    queued = auth_client.post(
+        "/api/system/archive/restores",
+        json={
+            "preview_job_id": task["job_id"],
+            "content_digest": task["result"]["content_digest"],
+            "ownership_revision": confirmed["revision"],
+        },
+    )
     assert queued.status_code == 202, queued.text
     run_job(queued.json()["job_id"], "system_archive_restore")
     result = auth_client.get(f"/api/tasks/{queued.json()['job_id']}").json()
     assert result["status"] == "committed", result
+    assert result["result"]["preferences_imported"] is False
+    assert result["result"]["preferences_pending_choice"] == 2
+
+    root_preferences = auth_client.get("/api/preferences").json()
+    assert root_preferences["theme_mode"] == "dark"
+    assert len(root_preferences["archive_preference_adoptions"]) == 1
+    root_choice = root_preferences["archive_preference_adoptions"][0]["id"]
+    kept = auth_client.post(
+        f"/api/preferences/archive-adoptions/{root_choice}",
+        json={"decision": "keep"},
+    )
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["theme_mode"] == "dark"
+    assert kept.json()["archive_preference_adoptions"] == []
+    assert auth_client.post(
+        f"/api/preferences/archive-adoptions/{root_choice}",
+        json={"decision": "keep"},
+    ).status_code == 200
+    assert auth_client.post(
+        f"/api/preferences/archive-adoptions/{root_choice}",
+        json={"decision": "adopt"},
+    ).status_code == 409
+
+    auth_client.cookies.clear()
+    auth_client.cookies.set("chat_reader_session", target_token)
+    auth_client.cookies.set("chat_reader_session_present", "1")
+    target_preferences = auth_client.get("/api/preferences").json()
+    assert target_preferences["theme_mode"] == "light"
+    assert len(target_preferences["archive_preference_adoptions"]) == 1
+    target_choice = target_preferences["archive_preference_adoptions"][0]["id"]
+    adopted = auth_client.post(
+        f"/api/preferences/archive-adoptions/{target_choice}",
+        json={"decision": "adopt"},
+    )
+    assert adopted.status_code == 200, adopted.text
+    assert adopted.json()["theme_mode"] == "dark"
+    assert adopted.json()["archive_preference_adoptions"] == []
+    assert auth_client.post(
+        f"/api/preferences/archive-adoptions/{target_choice}",
+        json={"decision": "adopt"},
+    ).json()["theme_mode"] == "dark"
+    assert auth_client.post(
+        f"/api/preferences/archive-adoptions/{target_choice}",
+        json={"decision": "keep"},
+    ).status_code == 409
+
     with auth_middleware.SessionLocal() as db:
-        projects = db.query(Project).all()
-        assert len(projects) == 3 and len({row.name for row in projects}) == 3
-        assert {row.owner_user_id for row in projects} == {ROOT_ADMIN_USER_ID}
+        assert db.query(ArchivePreferenceAdoption).filter_by(owner_user_id=target_user_id).one().status == "ADOPTED"
+        assert db.query(UserPreference).filter_by(subject_key=str(target_user_id)).one().theme_mode == "dark"
+        assert db.query(ArchiveRestoreReceipt).count() == 1
+    assert source_users[0].role == "USER"
+
+
+def test_v6_account_ownership_requires_explicit_choices_and_is_paginated(auth_client, archive_db, tmp_path):
+    assert owner_login(auth_client).status_code == 200
+    original, _ = configuration_source(archive_db)
+    path = system_archive_with_extra_accounts(original, tmp_path / "paged-system.cr", 21)
+    task = preview(auth_client, path)
+    url = f"/api/system/archive/previews/{task['job_id']}/accounts"
+    first = auth_client.get(url, params={"limit": 20}).json()
+    second = auth_client.get(url, params={"offset": 20, "limit": 20}).json()
+    assert first["total"] > 20
+    assert first["unresolved"] == first["total"] - 1
+    assert len(first["items"]) == 20 and len(second["items"]) == first["total"] - 20
+    root = next(row for row in first["items"] + second["items"] if row["role"] == "ADMIN")
+    assert root["decision"] == "ROOT"
+    assert auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, task)).status_code == 409
+    revision = first["revision"]
+    source = next(row["source_key"] for row in first["items"] if row["role"] == "USER")
+    response = auth_client.patch(f"{url}/{source}", json={"decision": "NEW", "target_user_id": None, "base_revision": revision})
+    assert response.status_code == 200, response.text
+    assert auth_client.patch(f"{url}/{source}", json={"decision": "NEW", "target_user_id": None, "base_revision": revision}).status_code == 409
+    refreshed = auth_client.get(url, params={"unresolved_only": True}).json()
+    assert refreshed["unresolved"] == first["unresolved"] - 1
+
+
+def test_v4_system_archive_is_rejected_before_ownership_review(auth_client, tmp_path):
+    assert owner_login(auth_client).status_code == 200
+    path = tmp_path / "legacy-v4.cr"
+    path.write_bytes(archive_bytes({"projects": [{"id": str(uuid.uuid4()), "owner_user_id": None,
+        "name": "Synthetic legacy project", "is_default": False}]}, archive_version=4))
+    task = upload(auth_client, path)
+    run_job(task["job_id"], "system_archive_preflight")
+    result = auth_client.get(f"/api/tasks/{task['job_id']}").json()
+    assert result["status"] == "failed"
+    assert auth_client.get(f"/api/system/archive/previews/{task['job_id']}/accounts").status_code == 409
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(ArchiveRestoreAccount).filter_by(preview_job_id=uuid.UUID(task["job_id"])).count() == 0
 
 
 def test_system_archive_all_entry_points_hide_from_normal_user(auth_client, archive_db):
@@ -149,6 +296,7 @@ def test_system_archive_upload_expiry_and_queue_admission(auth_client, archive_d
         db.commit()
     assert auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, expired)).status_code == 410
     admitted = preview(auth_client, path)
+    choose_all_unmapped_as_new(auth_client, admitted)
     queued = auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, admitted))
     assert queued.status_code == 202
     with auth_middleware.SessionLocal() as db:

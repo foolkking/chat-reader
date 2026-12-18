@@ -9,7 +9,7 @@ import { usePreferences } from "./preferences-provider";
 
 import { StorageLimit } from "./account-storage";
 import { useInteractionDialog } from "./interaction-dialog-provider";
-import { visibleQuotaGroups, optionalArchiveQuotas, quotaFields, quotaGroups, type QuotaName } from "../lib/quota-fields";
+import { visibleQuotaGroups, archiveProductQuotas, quotaFields, quotaGroups, type QuotaName } from "../lib/quota-fields";
 import { AccountQuotaSettings } from "./admin-account-quotas";
 
 const fields = [
@@ -45,6 +45,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   const [recovery, setRecovery] = useState<"review" | "check" | null>(null);
   const [comparison, setComparison] = useState<string[]>([]);
   const [notice, setNotice] = useState<"saved" | "matches" | "server" | "" >("");
+  const [expandedQuotaGroups, setExpandedQuotaGroups] = useState<Record<string, boolean>>({});
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const generation = useRef(authenticationGeneration());
@@ -142,17 +143,8 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       }} className="input-base mt-2 min-h-11 w-full px-3 text-base" />
     </label>;
   };
-  const archiveFields = optionalArchiveQuotas.map(name => `maximum_${name}` as const).filter(k => policy?.[k] != null);
-  const archiveSummary = archiveFields.flatMap(k => {
-    const value = policy?.[k];
-    if (!value) return [];
-    switch (k) {
-      case "maximum_bundle_object_mb": return [zh ? `单项 ${value} MiB` : `${value} MiB per item`];
-      case "maximum_bundle_entries": return [zh ? `${value} 个条目` : `${value} entries`];
-      case "maximum_bundle_objects": return [zh ? `${value} 个归档对象` : `${value} archive objects`];
-      case "maximum_canonical_messages": return [zh ? `${value} 条标准消息` : `${value} Canonical messages`];
-    }
-  });
+  const archiveFields = archiveProductQuotas.map(name => `maximum_${name}` as const).filter(k => policy?.[k] != null);
+  const activeArchiveQuotaCount = archiveFields.filter(key => Number(policy?.[key]) > 0).length;
   function setArchiveQuotas(restore: boolean) {
     if (!policy || !saved) return;
     const next = { ...policy };
@@ -181,22 +173,30 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       {!policy.storage_quota_enabled && <div className="space-y-3">
         <h3 className="text-sm font-medium text-primary">{zh ? "导入与附件" : "Import and attachments"}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-sm text-secondary">{zh ? "普通导入单文件（MiB，0 为不限）" : "Ordinary import per file (MiB; 0 for no product quota)"}<input type="number" min={0} max={2147483647} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+          <label className="min-w-0 text-sm text-secondary">{zh ? "普通导入单文件上限（MiB）" : "Ordinary import per-file maximum (MiB)"}<span className="ml-1 text-xs">{zh ? "0 为不限" : "0 = unlimited"}</span><input type="number" min={0} max={2147483647} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
           {quotaGroups.find(g => g.id === "upload")!.keys.map(quotaInput)}
         </div>
       </div>}
-      {visibleQuotaGroups(Boolean(policy.storage_quota_enabled)).filter(g => g.id !== "upload").map(group => <details key={group.id} open={group.open} className="border-t border-ui">
+      {visibleQuotaGroups(Boolean(policy.storage_quota_enabled)).filter(g => g.id !== "upload").map(group => <details key={group.id}
+        open={expandedQuotaGroups[group.id] ?? group.open}
+        onToggle={event => {
+          const isOpen = event.currentTarget.open;
+          setExpandedQuotaGroups(previous => (previous[group.id] ?? group.open) === isOpen
+            ? previous
+            : { ...previous, [group.id]: isOpen });
+        }}
+        className="border-t border-ui">
         <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">
           {zh ? group.zh : group.en}
           {group.id === "parsing" && archiveFields.length > 0 ? <span className="ml-2 text-xs font-normal text-secondary">
-            {archiveSummary.length ? archiveSummary.join(" · ") : (zh ? "单项和数量不限" : "No item size or count quotas")}
+            {zh ? `${activeArchiveQuotaCount}/${archiveFields.length} 项上限启用` : `${activeArchiveQuotaCount}/${archiveFields.length} limits active`}
           </span> : null}
         </summary>
-        {group.id === "parsing" && archiveFields.length === optionalArchiveQuotas.length ? <div className="mb-4 space-y-2">
-          <p className="text-xs leading-5 text-secondary">{zh ? "普通 ZIP 内的文件单独计限。可取消单项大小、条目数、归档对象数和标准格式消息数限制。展开总量和格式安全检查仍然有效。" : "Files inside ordinary ZIPs have a separate quota. Remove the per-item, entry, archive object and Canonical message limits without disabling expansion or format checks."}</p>
+        {group.id === "parsing" && archiveFields.length === archiveProductQuotas.length ? <div className="mb-4 space-y-2">
+          <p className="text-xs leading-5 text-secondary">{zh ? "这些是归档导入与导出的业务上限；设为 0 可取消该项上限。批量操作仅修改待保存值，页面底部保存后生效，也可恢复本次读取的原值。压缩比、路径/层级、校验、扫描及实际资源准入仍会执行。" : "These are product limits for archive import and export; set a value to 0 to remove that limit. Bulk changes are drafts until saved and can be restored to the values read here. Compression-ratio, path/depth, integrity, scanning and actual resource admission checks remain active."}</p>
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-secondary min-h-11 px-3 text-sm" disabled={!archiveSummary.length} onClick={() => setArchiveQuotas(false)}>{zh ? "取消这四项限制" : "Remove these four limits"}</button>
-            {archiveFields.some(k => policy[k] !== saved?.[k]) ? <button type="button" className="min-h-11 text-sm text-primary underline" onClick={() => setArchiveQuotas(true)}>{zh ? "恢复已保存的四项" : "Restore four saved values"}</button> : null}
+            <button type="button" className="btn-secondary min-h-11 px-3 text-sm" disabled={!activeArchiveQuotaCount} onClick={() => setArchiveQuotas(false)}>{zh ? "取消归档大小与数量上限" : "Remove archive size and count limits"}</button>
+            {archiveFields.some(k => policy[k] !== saved?.[k]) ? <button type="button" className="min-h-11 text-sm text-primary underline" onClick={() => setArchiveQuotas(true)}>{zh ? "恢复已保存的上限" : "Restore saved limits"}</button> : null}
           </div>
         </div> : null}
         <div className="grid gap-4 pb-4 sm:grid-cols-2">{group.keys.map(quotaInput)}</div>

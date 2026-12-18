@@ -16,7 +16,6 @@ from app.schemas.export import ExportRequest, ConversationBatchExportRequest, Pr
 from app.services.background_jobs import queue_conversation_auto_clean, queue_conversation_derived_rebuild, queue_conversation_export
 from app.services.editing.message_edit_service import MessageEditError
 from app.api.routes.tasks import background_job_read
-from app.services.exporting.cr_archive import ARCHIVE_MIME
 from app.services.exporting.attachment_bundle import BUNDLE_MIME, CANJSON_BUNDLE_FORMAT, MARKDOWN_BUNDLE_FORMAT
 from app.services.exporting.context_package import CONTEXT_PACKAGE_FORMAT, CONTEXT_PACKAGE_MIME
 from app.services.artifact_lifecycle import validate_final_artifact
@@ -28,6 +27,7 @@ from app.api.routes.exports import direct_export_response
 
 
 router = APIRouter(tags=["exports"])
+PORTABLE_ARCHIVE_MIME = "application/vnd.chat-reader.archive+zip"
 
 
 @router.get("/api/projects/{project_id}/export-preview")
@@ -116,7 +116,7 @@ def queue_archive_export(
             include_notebook=include_notebook,
             include_metadata=payload.include_metadata if payload is not None else True,
             include_source_refs=payload.include_source_refs if payload is not None else True,
-            export_format=payload.format if payload is not None else "cr_v2",
+            export_format=payload.format if payload is not None else "context_package",
             context_scope=payload.context_scope if payload is not None else "full_conversation",
             context_attachment_policy=payload.context_attachment_policy if payload is not None else "include",
             continuation_policy=payload.continuation_policy if payload is not None else "auto",
@@ -225,7 +225,7 @@ def download_archive(
         if artifact.format == CONTEXT_PACKAGE_FORMAT
         else BUNDLE_MIME
         if artifact.format in {MARKDOWN_BUNDLE_FORMAT, CANJSON_BUNDLE_FORMAT, "attachment-batch-zip", "chat-reader-conversation-batch", "chat-reader-plain-export"}
-        else ARCHIVE_MIME
+        else PORTABLE_ARCHIVE_MIME
     )
     return ExportFileResponse(path, media_type=media_type, filename=artifact.filename,
                               headers={"Cache-Control": "private, no-store"},

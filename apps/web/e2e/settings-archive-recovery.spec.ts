@@ -81,7 +81,7 @@ for (const system of [false, true]) for (const [width, locale] of [[375, "zh-CN"
       await expect(panel.getByRole("alert").filter({ hasText: /Archive operation failed|归档操作未完成/ })).toBeVisible();
       staleFailure = await (await context.request.get(`${base}/api/tasks/${id}`)).json();
       await panel.getByRole("button", { name: /Refresh archive records|刷新归档记录/ }).click();
-      await expect(panel.getByRole("region", { name: /Backup and restore records|备份与恢复记录/ }).getByRole("button", { name: /Archive preview.*Failed|归档内容预检.*失败/ })).toBeVisible();
+      await expect(panel.getByRole("region", { name: /Archive and restore records|归档与恢复记录/ }).getByRole("button", { name: /Archive preview.*Failed|归档内容预检.*失败/ })).toBeVisible();
       holdReads = new Promise<void>(resolve => { releaseReads = resolve; });
       await page.route(`**/api/tasks/${id}`, async route => { await holdReads; await route.continue(); });
       // A hanging refresh must not keep an acknowledged retry disabled. Keep a

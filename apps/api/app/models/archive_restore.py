@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, JSON, String, Uuid
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, JSON, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -31,3 +31,33 @@ class ArchiveRestoreAccount(Base):
     display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     decision: Mapped[str] = mapped_column(String(16), nullable=False, default="UNSET")
     target_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class ArchivePreferenceAdoption(Base):
+    """A user's explicit choice to adopt preferences from a mapped system archive."""
+
+    __tablename__ = "archive_preference_adoptions"
+    __table_args__ = (
+        CheckConstraint("status IN ('PENDING', 'ADOPTED', 'KEPT')", name="ck_archive_preference_adoption_status"),
+        Index("ix_archive_preference_adoptions_owner_status", "owner_user_id", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    preference_payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="PENDING")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+Index(
+    "uq_archive_preference_adoptions_source",
+    ArchivePreferenceAdoption.owner_user_id,
+    ArchivePreferenceAdoption.content_digest,
+    ArchivePreferenceAdoption.source_key,
+    unique=True,
+)

@@ -193,7 +193,7 @@ jobs:
         run: node scripts/ux/image-scale-slider-browser.mjs
 
       - name: Formula reading, focus tools and timed return regression
-        if: ${{ inputs.shard == 1 }}
+        if: ${{ inputs.shard == 2 }}
         env:
           PLAYWRIGHT_USE_BUNDLED_CHROMIUM: "1"
         run: node scripts/ux/reader-interaction-browser.mjs

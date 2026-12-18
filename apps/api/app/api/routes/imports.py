@@ -49,7 +49,7 @@ from app.services.import_pipeline.draft_store import attach_import_draft
 from app.services.import_pipeline.source_detector import detect_source_profile
 from app.services.content_cleanup import queue_import_scan
 from app.services.storage.local_storage import save_import_file_stream
-from app.services.exporting.cr_archive import CrArchiveError, inspect_cr_archive
+from app.services.assets.lifecycle import delete_asset_files, release_import_assets
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 from app.services.feature_policies import scoped_policy, effective_import_size_mb, get_feature_policy
 from app.services.uploads import (
@@ -60,7 +60,6 @@ router = APIRouter(prefix="/api/imports", tags=["imports"])
 logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {
-    ".cr",
     ".json",
     ".md",
     ".markdown",
@@ -90,8 +89,14 @@ def preview_import(
                 "message": "Import preview accepts at most one JSON file and one Markdown file.",
             },
         )
-    if len(files) == 1 and _extension(files[0].filename or "") == ".cr":
-        return _preview_cr_import_stream(files[0], db, ownership_scope)
+    if any(_extension(item.filename or "") == ".cr" for item in files):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "LEGACY_CONVERSATION_ARCHIVE_UNSUPPORTED",
+                "message": "Single-conversation .cr archives are no longer supported. Use a personal or system archive.",
+            },
+        )
     return _preview_indexed_sources(files, db, ownership_scope)
 
 
@@ -108,8 +113,6 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
         extension = _extension(upload.filename or "")
         if extension not in ALLOWED_EXTENSIONS:
             raise HTTPException(422, detail={"code": "unsupported_source_profile", "message": "Unsupported file extension."})
-        if extension == ".cr":
-            raise HTTPException(422, detail={"code": "invalid_import_form", "message": ".cr must be imported by itself."})
         size = upload_size(upload)
         if not size:
             raise HTTPException(400, detail="Uploaded file is empty.")
@@ -316,195 +319,6 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
                 )
 
 
-def _preview_cr_import_stream(
-    upload: UploadFile,
-    db: Session,
-    ownership_scope: OwnershipScope,
-) -> ImportPreviewResponse:
-    """Keep the legacy .cr restore UI, but stage and inspect its ZIP on disk."""
-    if not get_feature_policy(db).allow_user_import:
-        raise HTTPException(status_code=403, detail="User import is disabled by the system administrator.")
-    settings = get_settings()
-    max_size_mb = effective_import_size_mb(db, ownership_scope.owner_user_id)
-    max_bytes = max_size_mb * 1024 * 1024 or None
-    total_limit = scoped_policy(db, ownership_scope.owner_user_id)["import_total_mb"] * 1024 * 1024
-    size = upload_size(upload)
-    if max_bytes is not None and size > max_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail={"code": "FILE_TOO_LARGE", "message": f"File exceeds {max_size_mb}MB limit."},
-        )
-    if total_limit and size > total_limit:
-        raise HTTPException(
-            status_code=413,
-            detail={"code": "IMPORT_TOTAL_SIZE_LIMIT", "message": "The file exceeds this deployment's import limit."},
-        )
-    upload.file.seek(0)
-    if upload.file.read(2) != b"PK":
-        raise HTTPException(
-            status_code=422,
-            detail={"code": "unsupported_source_profile", "message": "The .cr file is not a ZIP archive."},
-        )
-    upload.file.seek(0)
-
-    import_id = uuid.uuid4()
-    commit_attempted = False
-    try:
-        with bounded_upload_staging_sync([upload]):
-            stored, digest = save_import_file_stream(
-                import_id, upload.filename or "archive.cr", upload.file,
-                max_bytes=max_bytes, chunk_size=64 * 1024, check_disk=True,
-            )
-        archive_path = Path(settings.import_storage_dir) / str(import_id) / stored.safe_filename
-        from types import SimpleNamespace
-        from app.services.adaptive_import.memory_budget import bounded_unit_admission
-        with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis"):
-            detection = detect_source_profile(upload.filename or "archive.cr", b"PK")
-            if detection.source_profile != SourceProfile.chat_reader_cr_v2:
-                raise HTTPException(
-                    status_code=422,
-                    detail={
-                        "code": "unsupported_source_profile",
-                        "message": detection.reason,
-                        "warnings": detection.warnings,
-                    },
-                )
-            archive_summary = inspect_cr_archive(archive_path)
-
-        detection = SourceDetectionResult(
-            source_profile=SourceProfile.chat_reader_cr_v2,
-            confidence=detection.confidence,
-            reason=detection.reason,
-            file_extension=detection.file_extension,
-            mime_guess=detection.mime_guess,
-            size_bytes=stored.byte_size,
-            sha256=digest,
-            warnings=detection.warnings,
-        )
-        artifact = SourceArtifact(
-            id=uuid.uuid4(), import_id=import_id,
-            source_type=detection.source_profile.value,
-            source_profile=detection.source_profile.value,
-            filename=upload.filename or "archive.cr",
-            safe_filename=stored.safe_filename,
-            sha256=digest,
-            byte_size=stored.byte_size,
-            mime_guess=detection.mime_guess,
-            file_extension=detection.file_extension,
-            raw_storage_uri=stored.raw_storage_uri,
-            parsed_summary=archive_summary,
-        )
-        existing = (
-            db.query(ImportRecord)
-            .filter(
-                ownership_scope.predicate(ImportRecord),
-                ImportRecord.source_fingerprint == archive_summary["archive_fingerprint"],
-                ImportRecord.status == "committed",
-                ImportRecord.conversation_id.is_not(None),
-            )
-            .order_by(ImportRecord.committed_at.desc())
-            .first()
-        )
-        duplicate_id = existing.conversation_id if existing else None
-        archive_summary = {
-            **archive_summary,
-            "duplicate_conversation_id": str(duplicate_id) if duplicate_id else None,
-        }
-        artifact.parsed_summary = archive_summary
-        preview_file = ImportPreviewFile(
-            artifact_id=artifact.id,
-            filename=artifact.filename,
-            source_profile=detection.source_profile,
-            confidence=detection.confidence,
-            sha256=detection.sha256,
-            byte_size=detection.size_bytes,
-            mime_guess=detection.mime_guess,
-            file_extension=detection.file_extension,
-            warnings=detection.warnings,
-        )
-        conversation_preview = ConversationPreview(
-            title=archive_summary["title"],
-            source_type="chat_reader_archive",
-            source_profile="chat_reader_cr_v2",
-            alignment_status="archive_ready",
-            message_count=archive_summary["message_count"],
-            prompt_count=0,
-            response_count=0,
-            empty_message_count=0,
-            cleaned_thinking_summary_count=0,
-            first_user_message=None,
-            warnings=[],
-            messages=[],
-        )
-        record = ImportRecord(
-            id=import_id,
-            owner_user_id=ownership_scope.owner_user_id,
-            source_profile="chat_reader_cr_v2",
-            source_fingerprint=archive_summary["archive_fingerprint"],
-            status="previewed",
-            alignment_status="archive_ready",
-            warnings=[],
-            file_count=1,
-            total_bytes=stored.byte_size,
-        )
-        db.add_all([artifact, record])
-        commit_attempted = True
-        db.commit()
-        return ImportPreviewResponse(
-            import_id=import_id,
-            status="previewed",
-            files=[preview_file],
-            warnings=[],
-            conversation_preview=conversation_preview,
-            conversation_previews=[],
-            can_commit=True,
-            commit_endpoint=f"/api/imports/{import_id}/commit",
-            archive_summary=archive_summary,
-            duplicate_conversation_id=duplicate_id,
-            compatibility="compatible",
-        )
-    except HTTPException:
-        db.rollback()
-        raise
-    except CrArchiveError as exc:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except UploadLimitError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": str(exc)},
-            headers={"Retry-After": "15"} if exc.status_code == 429 else None,
-        ) from exc
-    except SQLAlchemyError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail={
-                "code": "IMPORT_PREVIEW_UNCONFIRMED",
-                "message": "The preview submission is not confirmed. Check Imports before uploading again.",
-            } if commit_attempted else "Import preview could not be saved.",
-        ) from exc
-    except Exception as exc:
-        db.rollback()
-        if not commit_attempted:
-            raise
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={
-                "code": "IMPORT_PREVIEW_UNCONFIRMED",
-                "message": "The preview submission is not confirmed. Do not automatically upload or restore it again.",
-            },
-        ) from exc
-    finally:
-        if not commit_attempted:
-            try:
-                _cleanup_import_directory(import_id)
-            except (OSError, RuntimeError, ValueError) as exc:
-                structured_event(logger, logging.WARNING, "import_preview_cleanup_failed",
-                                 error_class=type(exc).__name__)
-
-
 @router.get("/{import_id}/source-artifacts", response_model=list[SourceArtifactRead])
 def list_source_artifacts(
     import_id: uuid.UUID,
@@ -555,39 +369,47 @@ def get_import(
 
 
 @router.delete("/{import_id:uuid}", status_code=status.HTTP_204_NO_CONTENT)
-def abandon_import(
+def delete_expired_import(
     import_id: uuid.UUID,
     db: Session = Depends(get_db),
     ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
 ) -> Response:
     record = _get_import_or_404(import_id, db, ownership_scope)
-    # Serialize abandonment with canonical commit/worker claims. Adaptive
-    # analysis has its own cancellation protocol; this legacy endpoint must
-    # never remove its live source directory.
+    # Serialize repeated discard requests. Replaying an unfinished or completed
+    # cleanup must not create a fresh revision while its file deletion is
+    # running or after the terminal receipt has been recorded.
     db.refresh(record, with_for_update=True)
-    from app.services.adaptive_import.service import cancel_session
     from app.services.adaptive_import.source_cleanup import public_receipt
-
     receipt = public_receipt(record)
     if receipt and receipt["state"] in {"pending", "running", "completed"}:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
-    try:
-        if record.status in {"queued", "processing", "analyzing"} or record.session_state in {"ANALYZING", "IMPORTING", "CANCELING"}:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "SESSION_STATE_INVALID", "message": "An active import must be stopped through its task before its sources can be discarded."},
-            )
-        cancel_session(record)
-        db.commit()
-    except AdaptiveImportError as exc:
-        db.rollback()
+    if (
+        record.status in {"queued", "processing", "analyzing", "committed"}
+        or record.session_state in {"COLLECTING", "ANALYZING"}
+        or record.committed_at is not None
+    ):
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": exc.code, "message": str(exc)},
-        ) from exc
-    except HTTPException:
-        db.rollback()
-        raise
+            status_code=409,
+            detail="An active or committed import cannot be abandoned.",
+        )
+    from app.models.background_job import BackgroundJob
+    active_analysis = db.query(BackgroundJob.id).filter(
+        BackgroundJob.job_type == "adaptive_import_analysis",
+        BackgroundJob.status.in_(("queued", "processing", "cancelling")),
+        BackgroundJob.payload["import_id"].as_string() == str(record.id),
+    ).first()
+    if active_analysis is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for the active analysis task to stop before abandoning this import.",
+        )
+    from app.services.adaptive_import.service import cancel_session
+    from app.services.adaptive_import.service import AdaptiveImportError
+    try:
+        cancel_session(record)
+    except AdaptiveImportError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -704,7 +526,6 @@ def commit_import(
         db.query(SourceArtifact)
         .filter(
             SourceArtifact.import_id == import_id,
-            SourceArtifact.source_profile.in_(("chat_reader_cr_v2", "chat_reader_archive_v1")),
         )
         .first()
     )
@@ -794,7 +615,7 @@ def commit_import(
         ) from exc
     response.status_code = status.HTTP_200_OK
     db.refresh(import_record)
-    return _commit_response(import_record, db, result.message_count)
+    return _commit_response(import_record, db, result.message_count, warnings=result.warnings)
 
 
 def _get_import_or_404(
@@ -823,7 +644,7 @@ def _import_status(record: ImportRecord, db: Session) -> ImportStatusResponse:
         message_count=message_count,
         filename=primary_filename(record),
         error_message=public_task_error(record.error_message, fallback="IMPORT_FAILED"),
-        warnings=record.warnings or [],
+        warnings=_import_response_warnings(record),
         queued_at=record.queued_at,
         started_at=record.started_at,
         heartbeat_at=record.heartbeat_at,
@@ -831,11 +652,27 @@ def _import_status(record: ImportRecord, db: Session) -> ImportStatusResponse:
     )
 
 
-def _commit_response(record: ImportRecord, db: Session, message_count: int | None = None) -> CommitImportResponse:
+def _commit_response(
+    record: ImportRecord,
+    db: Session,
+    message_count: int | None = None,
+    *,
+    warnings: list[str] | None = None,
+) -> CommitImportResponse:
     task = _import_status(record, db)
     payload = task.model_dump()
     payload["message_count"] = message_count if message_count is not None else task.message_count
+    if warnings is not None:
+        payload["warnings"] = list(dict.fromkeys((record.warnings or []) + warnings))
     return CommitImportResponse(**payload)
+
+
+def _import_response_warnings(record: ImportRecord) -> list[str]:
+    if record.status == "committed":
+        result = (record.analysis_summary or {}).get("_commit_result")
+        if isinstance(result, dict) and isinstance(result.get("warnings"), list):
+            return [warning for warning in result["warnings"] if isinstance(warning, str)]
+    return record.warnings or []
 
 
 def _message_count(db: Session, conversation_ids: list[uuid.UUID]) -> int:

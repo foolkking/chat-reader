@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { settingsAdmin, settingsAppearance } from "./settings-test-helper";
 
 test.use({ trace: "off", actionTimeout: 15_000 });
@@ -25,11 +25,31 @@ async function fixture(admin: APIRequestContext) {
   expect((await admin.put("/api/admin/features", { data: { allow_share_links: true, maximum_merge_message_count: 1000, export_retention_minutes: 3 } })).status()).toBe(200);
   return () => admin.put("/api/admin/features", { data: original });
 }
+async function assertArchiveLimitDraftIsReversible(dialog: Locator, page: Page, width: number) {
+  const summary = dialog.locator("summary").filter({ hasText: /归档与长对话|Archives and long conversations/ });
+  await summary.click();
+  const archive = summary.locator("xpath=..");
+  const limits = archive.locator('input[type="number"]');
+  await expect(limits).toHaveCount(6);
+  const before = await limits.evaluateAll(elements => elements.map(element => (element as HTMLInputElement).value));
+  expect(before.every(value => Number(value) > 0)).toBe(true);
+  await shot(page, `archive-limits-${width}`);
+
+  await archive.getByRole("button", { name: /取消归档大小与数量上限|Remove archive size and count limits/ }).click();
+  await expect.poll(() => limits.evaluateAll(elements => elements.map(element => (element as HTMLInputElement).value))).toEqual(Array(6).fill("0"));
+  await expect(archive.getByRole("button", { name: /恢复已保存的上限|Restore saved limits/ })).toBeVisible();
+  await archive.getByRole("button", { name: /恢复已保存的上限|Restore saved limits/ }).click();
+  await expect.poll(() => limits.evaluateAll(elements => elements.map(element => (element as HTMLInputElement).value))).toEqual(before);
+  await expect(archive.getByRole("button", { name: /恢复已保存的上限|Restore saved limits/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(保存功能策略|Save feature policy)$/ })).toBeDisabled();
+  await shot(page, `archive-limits-restored-${width}`);
+}
 for (const width of [375, 768, 1440]) {
   test(`${width}px: stale feature settings cannot reopen sharing or overwrite another limit`, async ({ page, playwright, baseURL }) => {
     const admin = await settingsAdmin(playwright.request, baseURL!); const restore = await fixture(admin);
     try {
       const dialog = await open(page, admin, baseURL!, width);
+      await assertArchiveLimitDraftIsReversible(dialog, page, width);
       const merge = dialog.getByRole("spinbutton", { name: /合并消息上限|Merge message limit/ });
       await merge.fill("1200");
       expect((await admin.put("/api/admin/features", { data: { allow_share_links: false, export_retention_minutes: 8 } })).status()).toBe(200);

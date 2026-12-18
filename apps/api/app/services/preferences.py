@@ -1,9 +1,11 @@
 import hashlib
 import json
+import uuid
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.models.archive_restore import ArchivePreferenceAdoption
 from app.models.import_record import utc_now
 from app.models.user_preference import PreferenceSyncReceipt, UserPreference
 from app.schemas.preferences import PreferenceSyncRequest, PreferenceSyncResponse, UserPreferenceRead, UserPreferenceUpdate
@@ -57,10 +59,71 @@ def update_preferences(db: Session, payload: UserPreferenceUpdate, subject_key: 
     return preference
 
 
-def preference_read(preference: UserPreference) -> UserPreferenceRead:
+def preference_read(preference: UserPreference, db: Session | None = None) -> UserPreferenceRead:
+    adoptions = []
+    if db is not None:
+        try:
+            owner_user_id = uuid.UUID(preference.subject_key)
+        except (ValueError, TypeError):
+            owner_user_id = None
+        if owner_user_id is not None:
+            adoptions = [
+                {"id": row.id, "created_at": row.created_at}
+                for row in db.query(ArchivePreferenceAdoption)
+                .filter_by(owner_user_id=owner_user_id, status="PENDING")
+                .order_by(ArchivePreferenceAdoption.created_at, ArchivePreferenceAdoption.id)
+            ]
     return UserPreferenceRead(**{key: getattr(preference, key) for key in PREFERENCE_FIELDS},
+        archive_preference_adoptions=adoptions,
         field_revisions={key: (preference.field_revisions or {}).get(key, 1) for key in PREFERENCE_FIELDS},
         created_at=preference.created_at, updated_at=preference.updated_at)
+
+
+class ArchivePreferenceAdoptionError(ValueError):
+    def __init__(self, message: str, status_code: int = 409):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def resolve_archive_preference_adoption(
+    db: Session,
+    *,
+    subject_key: str,
+    adoption_id: uuid.UUID,
+    decision: str,
+) -> UserPreference:
+    if decision not in {"adopt", "keep"}:
+        raise ArchivePreferenceAdoptionError("Choose whether to adopt or keep the current preferences.")
+    try:
+        owner_user_id = uuid.UUID(subject_key)
+    except (ValueError, TypeError) as error:
+        raise ArchivePreferenceAdoptionError("Archive preference choice not found.", 404) from error
+
+    _lock(db, subject_key)
+    adoption = (
+        db.query(ArchivePreferenceAdoption)
+        .filter_by(id=adoption_id, owner_user_id=owner_user_id)
+        .with_for_update()
+        .one_or_none()
+    )
+    if adoption is None:
+        raise ArchivePreferenceAdoptionError("Archive preference choice not found.", 404)
+
+    terminal_status = "ADOPTED" if decision == "adopt" else "KEPT"
+    if adoption.status != "PENDING":
+        if adoption.status != terminal_status:
+            raise ArchivePreferenceAdoptionError("This archive preference choice was already resolved.")
+        return get_or_create_preferences(db, subject_key)
+
+    preference = get_or_create_preferences(db, subject_key)
+    if decision == "adopt":
+        payload = UserPreferenceUpdate.model_validate(adoption.preference_payload)
+        _apply(preference, payload.model_dump(exclude_none=True, exclude_unset=True))
+    adoption.status = terminal_status
+    adoption.preference_payload = {}
+    adoption.resolved_at = utc_now()
+    db.flush()
+    return preference
 
 
 def preserve_restored_manual_positions(db: Session, subject_key: str, project_ids, *, allow_inactive=False) -> None:
@@ -87,7 +150,7 @@ def sync_preferences(db: Session, payload: PreferenceSyncRequest, subject_key: s
     applied = {key: value for key, value in values.items() if key not in conflicts}
     _apply(preference, applied)
     db.flush()
-    result = PreferenceSyncResponse(operation_id=payload.operation_id, preferences=preference_read(preference), applied=list(applied), conflicts=conflicts)
+    result = PreferenceSyncResponse(operation_id=payload.operation_id, preferences=preference_read(preference, db), applied=list(applied), conflicts=conflicts)
     db.add(PreferenceSyncReceipt(subject_key=subject_key, operation_id=payload.operation_id, request_hash=digest, response=result.model_dump(mode="json")))
     db.flush()
     return result

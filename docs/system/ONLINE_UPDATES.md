@@ -1,5 +1,7 @@
 # 网页升级与恢复
 
+**2026-12-18 生产状态：** Reader 已手动部署至 `v0.1.73/0072`，但宿主 updater 的 state 仍为 `.51/0071`（候选 `.52`），控制 CLI 返回 `Updater unavailable`。没有手改 updater state、签名或 journal；在受支持的状态重新登记/核对完成前，Web 更新及回滚不可用。R2 目前只有一份已隔离恢复验证的完整核心数据归档；项目尚未实现真正的差分备份或差分轮换。生产回执见 [`reader-v0.1.73.json`](../evidence/production-deploy-2026-12-17/reader-v0.1.73.json)。
+
 **2026-12-15 本地候选与更正后的目标，未发布/部署：** 当前代码候选只做经签名证明的应用级更新与回滚，不迁移或自动恢复数据；这不满足用户后来确认的备份目标。目标是通过宿主配置选择备份位置或明确禁用，并在网页更新时仅保留一份可恢复的**数据差分备份**；Release/镜像及可再生成的离线交付包、扩展发布缓存不属于该数据备份。应用版本回滚独立于数据备份，只回退应用版本，数据库与文件保持最新。差分集仍需占用变化/删除数据所需空间，不能承诺零额外空间；需在实施时验证数据库与文件的一致性、单份原子替换和恢复性。此目标尚未实现。应用转换不合格时网页拒绝，不降级为完整维护；发行镜像仍整体下载，Docker 只在本机复用相同内容层。详见[日常使用与容量边界](#管理员日常使用)及 `PROJECT_STATE.md`。
 
 <a id="registered-ingress"></a>
@@ -69,7 +71,7 @@
 
 存储上，网页下载的是**完整签名发行包，不是网络差分包**；Docker 按内容摘要复用已存在层，降低重复镜像占用。成功装载后删除本次传输包，仍保留当前与一个精确应用回滚版本所需的镜像层；不会自动清理共享/悬空镜像、业务数据或备份。准备空间按完整下载包、加载所需空间和新增镜像层检查。
 
-当前候选宿主配置 `/etc/chat-reader/updater/host.json` 中 `backups` 可省略或设为 `null`，表示**不启用宿主备份目录**；指定时必须是已存在的绝对真实目录，由 root 独占。当前网页应用更新仍不读取该目录、不产生数据备份。用户更正后的目标则要求：配置到的数据备份必须是可独立校验、可恢复的单份差分数据集；省略/禁用时，更新行为须按明确策略执行，且不依赖 `/mnt/r2` 或其他人人未必拥有的挂载盘。现有候选尚不满足此目标；在完成一致性、空间准入、原子轮换及恢复验证前，不得声称已实现。
+当前候选宿主配置 `/etc/chat-reader/updater/host.json` 中 `backups` 可省略或设为 `null`，表示**不启用宿主备份目录**；指定时必须是已存在的绝对真实目录，由 root 独占。符合资格的网页程序更新与应用回滚不读取此目录、不创建/恢复数据备份，也不要求 recovery seal；它们只允许同 schema、Provider ABI、job ABI 的应用切换，数据库及文件保持最新。旧的完整维护备份脚本仍会生成 PostgreSQL dump 与业务卷归档，不是目标中的差分备份，也不会因配置了 `backups` 而自动变成差分。用户更正后的目标仍未实现：需要一个可独立校验、可恢复、可原子轮换的单份数据差分集；宿主目标可配置或明确禁用，不依赖 `/mnt/r2` 等固定挂载。完成一致性、容量准入、清理及隔离恢复验证前，不得声称已实现。
 
 ### 首次启用仅换程序（独立维护窗口）
 
@@ -78,7 +80,7 @@
 3. 首次启用只读程序 profile 是独立维护操作：先确认没有活动/未解决任务，停止 `chat-reader-updater.service`（独立进度服务可保留），运行 `/usr/local/lib/chat-reader-updater/updater audit-hardening`；原可写容器的程序、配置、数据卷与入口核验必须通过。失败则不接入。
 4. `systemctl enable --now chat-reader-program-scratch.service` 准备三个 root 私有磁盘临时目录；这些是程序临时文件，不是用户业务卷。沿用本机原项目名、`--project-directory`、`--env-file`、Compose 与镜像指针，只追加 `/usr/local/lib/chat-reader-updater/program-profile.yml`，用 `up -d --no-deps --no-build --pull never api web import-worker` 重建**同版本**程序。不要运行 migrate 或重建 PostgreSQL。
 5. 由 root 建立 `0600` 的 `/etc/chat-reader/updater/program-profile.enabled`，确认同版本站点健康后执行 `updater enroll-hardening`。成功再启动协调器，复核主域和全部别名；失败时保留现场，按原镜像与配置恢复同版本并重新审计。不要混用 profile 标记与旧布局，不手写指纹。后续所有运维 Compose 操作均须保留此覆盖层及独立的 `WORKER_IMAGE`。
-6. 仅换程序资格还要求一个已在隔离环境实际恢复过的五组件数据集。root 将 `prove_recovery.py` 生成的证明安装为 `/etc/chat-reader/updater/program-recovery.json`（`root:root`、`0600`），然后运行 `/usr/local/lib/chat-reader-updater/updater refresh-recovery`。该命令重新核验备份文件并写入 root 私有 seal；文件或身份变化、seal 超过 7 天或恢复证明无效时，程序更新必须拒绝。准备时记录的 `recovery_at` 是该数据集的实际备份时间，不是 seal 刷新时间；用户确认应用更新后会复核 seal、备份身份和 `recovery_at`，并在停应用容器前的最后一道门再次确认仍与计划一致。准备后或切换期间备份被替换、改动、过期或证明失效时，应用更新必须在停服前拒绝，不得依赖准备阶段的旧检查结果。此操作不创建备份；仅换程序及其回滚仍不恢复或回滚数据库/文件。若宿主备份被禁用或没有可验证数据集，不能使用要求恢复 seal 的程序快路径。
+6. 同 schema 的应用程序快路径不要求配置备份目录、五组件恢复证明或 `program-recovery` seal；它不写入、读取或恢复业务数据。准备和确认阶段仍须逐次验证签名计划、程序布局、卷指纹、schema/ABI 与预期 revision；确认或切换前置条件不符即拒绝，不能降级数据或扩大到数据库/业务卷。schema、Provider ABI、job ABI 或数据存储合同变化不属于此快路径，应由单独的受控数据维护流程处理。现有五组件 `prove_recovery.py`/`refresh-recovery` 说明仅适用于旧完整维护流程，不能作为程序快路径的运行前置或把完整快照当成差分集。
 
 ### 什么版本有资格
 

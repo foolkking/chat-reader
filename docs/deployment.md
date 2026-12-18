@@ -1,24 +1,18 @@
 # 生产部署
 
-**2026-12-17 最新候选：Release 已就绪，生产未部署。** Reader `v0.1.73`
-（精确 commit `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`）及插件
-`reader-v0.3.26` 均已发布。生产只读状态仍为 Reader `v0.1.51 / schema
-0071`；`.73` manifest 只接受 `0072`，必须单独维护迁移，不能点网页更新绕过。
-当前备份仍为完整五组件备份而非差分；服务器根分区比现有全量备份预检少
-`1,586,981,911` bytes，`/mnt/r2` 只读且剩余上传配额约 2.07 GB。尚未对生产
-写入、停服、迁移、上传或清理任何备份。**先满足可实际恢复的当前数据回滚集
-及空间准入，再按下方 0072 维护合同部署。** 精确 Release/生产读数/容量依据见
-[本轮验证记录](testing.md#v0173-releases-passed-production-held-2026-12-17)。
+**2026-12-18 已部署 Reader `v0.1.73` / `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`，数据库为 `20261215_0072`。** API、worker、Web 镜像 revision 精确匹配签名 Release；`chat.king.2bd.net` 与 `foolkkk.cv` 的健康接口均为 200，登录页均重定向 307。升级前核心数据包在隔离 PostgreSQL、附件目录和导入目录中实际恢复及逐文件校验后才上传；旧 R2 备份已轮换，R2 现在只保留一个 4,591,820,800-byte 数据归档。**该归档是完整核心数据，不是差分；后续差分机制仍未实现。**
+
+**不要使用网页更新或回滚。** 宿主 updater 的服务虽 active，控制 CLI 返回 `Updater unavailable`；私有登记仍指向 `.51/0071`、缓存候选 `.52`，与当前 `.73/0072` 指针不一致。没有手工改写 state 或签名登记。部署前 `.51` 镜像仍在，但其对 0072 schema 的运行兼容尚未验证，不能视为已验证可用的应用回滚。完整状态、备份摘要、恢复证明和失败尝试见[生产回执](evidence/production-deploy-2026-12-17/reader-v0.1.73.json)；Release 精确 CI 和插件 Release 证据见[资格记录](testing.md#v0173-releases-passed-production-held-2026-12-17)。
 
 <a id="storage-0072"></a>
-### 账户存储的数据库维护（候选）
+### 账户存储的数据库维护（已部署）
 
 `20261215_0072` 在 `20261208_0071` 上增加实例开关、默认字节上限和账户覆盖。旧配置保持生效，无需扫描资产或回填用量。网页更新仅适用于数据库版本一致的应用包。跨越本次迁移须单独安排维护，不能通过网页更新自动执行；签名包的 `from_schemas` 只接受 `20261215_0072`，因此 0071 实例不会被网页更新器接管迁移。
 
-1. 核对发布与数据库版本。确认升级前的应用和数据恢复点有效，停止写入并排空执行中的任务。不要删除唯一可恢复的备份。
-2. 使用与候选发行版匹配的 API 环境，在 `apps/api` 运行 `python -m alembic current` 和 `python -m alembic heads`。确认唯一目标为 `20261215_0072` 后执行 `python -m alembic upgrade head`，再查 `current`。迁移失败时保持维护状态并排查。
-3. 启动匹配的 API、worker 和 Web，验证健康状态、旧额度读回、用量接口及一次小文件导入。需要启用时由管理员按[账户存储规则](system/ADMINISTRATIVE_QUOTAS.md#account-storage)切换。
-4. 应用回退保持最新数据。不同数据库版本之间的回退要单独评估兼容性，网页回退不执行降级。若存储开关、非零默认值或账户覆盖仍在使用，0072 会拒绝丢失设置的降级。
+1. 本次已在应用停写后创建 `.51/0071` 前置核心数据集并验证隔离恢复；只在 R2 新对象完成校验后才移除旧对象。
+2. 使用已加载的精确 `.73` migrate/API 镜像运行 `alembic upgrade 20261215_0072`；初次命令尝试的 Compose `run --pull never` 在服务器 Compose 2.27 上返回 `unknown flag: --pull`，没有迁移。依赖生产 migrate 服务已核验的 `pull_policy: never` 后重跑成功，数据库 current 为 `20261215_0072`。
+3. 以 `--no-build --no-deps --force-recreate` 切换 API、worker、Web；PostgreSQL、业务卷、`.env.production`、Nginx 和其他容器未替换。两域健康 200、根页面 307；匿名管理接口 401；容器标签 revision 均为 `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`。升级前后 canonical counts 相同：119 对话、9,595 消息、8,305 asset rows、751 source artifacts、339 imports。Storage policy 默认仍关闭且最大值 0。
+4. 应用回滚必须保持当前数据，不执行 schema downgrade。当前 `.51` 回滚镜像与 0072 的兼容性尚未独立核验，且 updater state/pointer 不一致；在完成 updater 修复和同-schema/旧应用兼容复核前，不执行回滚。
 
 ### 插件同仓库分发（候选）
 

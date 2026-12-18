@@ -23,18 +23,6 @@ def detect_source_profile(
     sha256 = hashlib.sha256(content).hexdigest()
     warnings: list[str] = []
 
-    if extension == ".cr" and content.startswith(b"PK"):
-        return _result(
-            SourceProfile.chat_reader_cr_v2,
-            1.0,
-            "File is a Chat Reader ZIP64 archive container.",
-            extension,
-            "application/vnd.chat-reader.archive+zip",
-            size_bytes,
-            sha256,
-            warnings,
-        )
-
     jsonl_first = _first_jsonl_record(content, extension, warnings)
     if isinstance(jsonl_first, dict) and (
         jsonl_first.get("record_type") == "manifest"

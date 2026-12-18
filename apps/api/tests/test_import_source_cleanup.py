@@ -206,6 +206,89 @@ def test_import_source_ttl_is_24_hours_and_active_analysis_is_protected(client, 
         assert record.error_message == "IMPORT_SOURCE_EXPIRED"
 
 
+def test_expired_draft_cleanup_removes_crash_left_indexes_but_keeps_retryable_upload(tmp_path):
+    identity = uuid.uuid4()
+    root = tmp_path / "imports"
+    session = root / str(identity)
+    session.mkdir(parents=True)
+
+    retained = [
+        session / "original-upload.zip",
+        session / "archive-catalog-00000000000000000000000000000000.json",
+        session / "unrelated-user-note.txt",
+    ]
+    for path in retained:
+        path.write_text("synthetic retained data", encoding="utf-8")
+
+    derived = [
+        session / f".canjson-v2-{uuid.uuid4().hex}.sqlite3",
+        session / f".canjson-v2-{uuid.uuid4().hex}.sqlite3-journal",
+        session / f".normalized-{'a' * 64}.json",
+        session / f"messages-{uuid.uuid4().hex}.jsonl",
+        session / f"messages-{uuid.uuid4().hex}.idx",
+        session / f"messages-{uuid.uuid4().hex}-text.tmp",
+        session / f"canonical-draft-v2-{uuid.uuid4().hex}.json",
+        session / f".canonical-draft-v2-{uuid.uuid4().hex}.json.{uuid.uuid4().hex}.tmp",
+        session / f".canonical-draft.jsonl.{uuid.uuid4().hex}.tmp",
+        session / f".archive-{uuid.uuid4().hex}.json.{uuid.uuid4().hex}.tmp",
+        session / f".archive-{uuid.uuid4().hex}-{uuid.uuid4().hex}.json.{uuid.uuid4().hex}.tmp",
+        session / f".verified-{uuid.uuid4().hex}-{'a' * 64}.count",
+        session / f".verified-context-{uuid.uuid4().hex}-{'b' * 64}.count",
+        session / f".asset-progress-{uuid.uuid4().hex}.tmp",
+        session / f".heading-counts-{uuid.uuid4().hex}.sqlite-wal",
+        session / f".json-index-{uuid.uuid4().hex}.sqlite3-shm",
+        session / f".json-markdown-join-{uuid.uuid4().hex}.sqlite3-wal",
+        session / f".append-assets-{uuid.uuid4().hex}.sqlite-journal",
+        session / f".checkpoint-{uuid.uuid4().hex}.tmp",
+        session / f".upload-{uuid.uuid4().hex}.part",
+    ]
+    for path in derived:
+        path.write_text("synthetic derived data", encoding="utf-8")
+
+    commit_scratch = session / ".commit-units-abc_123-xy"
+    commit_scratch.mkdir()
+    (commit_scratch / "messages.idx").write_text("synthetic offsets", encoding="utf-8")
+    (commit_scratch / "headers-00000000000000000000000000000000.jsonl").write_text(
+        "synthetic headers", encoding="utf-8",
+    )
+
+    source_cleanup.remove_derived_session_files(
+        identity,
+        storage_root=root,
+        protected_filenames={"original-upload.zip"},
+    )
+
+    assert all(path.is_file() for path in retained)
+    assert all(not path.exists() for path in derived)
+    assert not commit_scratch.exists()
+
+
+def test_expired_draft_cleanup_refuses_commit_scratch_symlink(tmp_path):
+    identity = uuid.uuid4()
+    root = tmp_path / "imports"
+    session = root / str(identity)
+    session.mkdir(parents=True)
+    external = tmp_path / "external"
+    external.mkdir()
+    marker = external / "keep.txt"
+    marker.write_text("synthetic external data", encoding="utf-8")
+    link = session / ".commit-units-synthetic"
+    try:
+        link.symlink_to(external, target_is_directory=True)
+    except OSError:
+        if os.name == "nt":
+            pytest.skip("Windows user cannot create a test symlink")
+        raise
+
+    with pytest.raises(source_cleanup.SourceCleanupBlocked):
+        source_cleanup.remove_derived_session_files(
+            identity,
+            storage_root=root,
+            protected_filenames=set(),
+        )
+    assert marker.read_text(encoding="utf-8") == "synthetic external data"
+
+
 def test_failed_analysis_retry_does_not_reset_first_upload_deadline(client):
     from app.core.config import get_settings
     from app.services.adaptive_import.source_cleanup import cleanup_terminal_import_sources

@@ -38,7 +38,7 @@ from app.services.exporting.archive_accounts import (
 
 
 SYSTEM_ARCHIVE_FORMAT = "chat-reader-system-archive"
-SYSTEM_ARCHIVE_VERSION = 5
+SYSTEM_ARCHIVE_VERSION = 6
 SYSTEM_ARCHIVE_MIME = "application/vnd.chat-reader.archive+zip"
 
 
@@ -134,7 +134,7 @@ def create_system_archive(
         return _create_data_archive(
             db, rows=rows, job_id=job_id, include_archived=include_archived,
             archive_format=SYSTEM_ARCHIVE_FORMAT, archive_version=SYSTEM_ARCHIVE_VERSION,
-            scope_type="system", restore_mode="empty_instance_only", progress_callback=progress_callback,
+            scope_type="system", restore_mode="additive", progress_callback=progress_callback,
             payload_transform=lambda name, payload: ({key: value for key, value in payload.items() if key in IDENTITY_FIELDS} if name == "users" else portable_feature_payload(name, portable_support_payload(name, payload), conversation_ids, project_ids)),
             manifest_metadata={"configuration_version": CONFIGURATION_VERSION, "skill_bundle_version": 1, "context_files_version": 1, "support_requests_version": 1, "user_features_version": 1},
             archive_validator=inspect_system_archive,
@@ -374,182 +374,216 @@ def _create_data_archive(
     return artifact
 
 
-def require_empty_system_instance(db: Session) -> None:
-    from app.services.exporting.archive_user_features import MODELS as FEATURE_MODELS
-    occupied_models = (
-        Conversation,
-        Message,
-        MessageVersion,
-        AssetObject,
-        Attachment,
-        MessageVersionAttachment,
-        ConversationAnnotation,
-        ConversationNotebook,
-        SourceMessageRef,
-        ReadingPosition,
-        ProjectConversation,
-    )
-    if any(db.query(model).first() is not None for model in (*occupied_models, *FEATURE_MODELS.values())):
-        raise SystemArchiveError("System archives can only be restored into an empty instance.", 409)
-    if db.query(Project.id).filter(Project.is_default.is_(False)).first() is not None:
-        raise SystemArchiveError("System archives can only be restored into an empty instance.", 409)
-
-
 def restore_system_archive(
     db: Session, archive_path: Path, *, target_root_id: uuid.UUID | None = None,
     owner_mapping: dict[str, str] | None = None, expected_digest: str | None = None,
+    system_configuration_choice: str = "keep_target",
     progress_callback=None, heartbeat=None,
 ) -> dict[str, int]:
     from app.services.exporting.system_archive_preflight import open_system_archive
-    from app.services.exporting.system_archive_configuration import CONFIGURATION_MODELS, require_configuration_restore_target, require_configuration_restore_environment, restore_system_configuration
-    require_empty_system_instance(db)
+    from app.services.exporting.system_archive_configuration import CONFIGURATION_MODELS
+    if system_configuration_choice not in {"keep_target", "merge_non_conflicting"}:
+        raise SystemArchiveError("Unsupported system-configuration choice.", 422)
     store = get_asset_store()
     try:
         with open_system_archive(archive_path, heartbeat=heartbeat) as checked:
             if expected_digest is not None and checked.content_digest != expected_digest:
                 raise SystemArchiveError("Archive changed since preview. Preview it again.", 409)
             if db.get_bind().dialect.name == "postgresql":
-                tables = {model.__tablename__ for model in TABLE_MODELS.values()}
-                from app.services.exporting.archive_user_features import MODELS as FEATURE_MODELS
-                tables.update(model.__tablename__ for model in FEATURE_MODELS.values())
-                from app.services.exporting.archive_context import CONTEXT_TABLES
-                tables.update(model.__tablename__ for model in CONTEXT_TABLES.values())
-                if checked.has_configuration:
-                    # Match the preference service's lock order before locking
-                    # its table. Otherwise an in-flight preference save can
-                    # hold its advisory lock while waiting for our table lock.
-                    from app.services.preferences import _lock as lock_preferences
-                    subjects = {str(value) for value in (owner_mapping or {}).values()}
-                    if target_root_id:
-                        subjects.add(str(target_root_id))
-                    for subject in sorted(subjects):
-                        lock_preferences(db, subject)
-                    tables.update(model.__tablename__ for model in CONFIGURATION_MODELS.values())
-                # Only model-defined identifiers enter this statement. Concurrent
-                # business writes cannot invalidate the empty-instance check.
+                from app.services.preferences import _lock as lock_preferences
+                subjects = {str(value) for value in (owner_mapping or {}).values() if value}
+                if target_root_id:
+                    subjects.add(str(target_root_id))
+                for subject in sorted(subjects):
+                    lock_preferences(db, subject)
+                tables = {model.__tablename__ for model in checked.table_models.values()}
+                tables.update(model.__tablename__ for model in CONFIGURATION_MODELS.values())
+                # Serialize additive graph writes against concurrent imports and
+                # settings updates; the populated target is intentionally kept.
                 db.execute(text(f"LOCK TABLE {', '.join(sorted(tables))} IN SHARE ROW EXCLUSIVE MODE"))
-            require_empty_system_instance(db)
             archive, version = checked.archive, checked.version
-            records = {name: checked.rows(name) for name in checked.table_models}
-            if checked.has_configuration:
-                require_configuration_restore_target(db)
-                require_configuration_restore_environment(checked)
+            if version != 6:
+                raise SystemArchiveError("Only the current additive system archive format can be restored.")
+            existing_user_ids = {str(value) for (value,) in db.query(User.id).all()}
             mapping = restore_account_mapping(
-                db, identities=records.get("users", []), referenced_owners=checked.referenced_owners,
-                target_root_id=target_root_id, owner_mapping=owner_mapping, legacy=version == 4,
+                db, identities=list(checked.rows("users")), referenced_owners=checked.referenced_owners,
+                target_root_id=target_root_id, owner_mapping=owner_mapping, legacy=False,
                 allow_legacy_identity=not get_settings().auth_enabled,
             )
-            if progress_callback:
-                progress_callback("restoring", 25, 0, checked.counts["conversations"])
-            def owned(rows):
-                return (remap_account_payload(row, mapping) for row in rows)
-            if db.query(Project.id).filter(Project.is_default.is_(True)).count():
-                db.query(Project).filter(Project.is_default.is_(True)).delete(synchronize_session=False)
-                db.flush()
-
-            used_names: set[tuple[uuid.UUID | None, str]] = set()
-            defaults: set[uuid.UUID | None] = set()
-            def projects():
-                for row in owned(records["projects"]):
-                    owner, original = row.get("owner_user_id"), row["name"]
-                    counter = 1
-                    while (owner, row["name"]) in used_names:
-                        counter += 1
-                        row["name"] = f"{original} (restored {counter})"
-                    used_names.add((owner, row["name"]))
-                    if row.get("is_default"):
-                        row["is_default"] = owner not in defaults
-                        defaults.add(owner)
-                    yield row
-            _restore_rows(db, Project, projects())
-            _restore_rows(db, Conversation, owned(records["conversations"]))
-            _restore_rows(db, Message, records["messages"], overrides={"current_version_id": None})
-            _restore_rows(db, MessageVersion, records["message_versions"], overrides={"blocks": []})
-            for index, payload in enumerate(records["messages"], start=1):
-                message = db.get(Message, uuid.UUID(payload["id"]))
-                message.current_version_id = uuid.UUID(payload["current_version_id"]) if payload.get("current_version_id") else None
-                if index % 250 == 0:
-                    db.flush()
-
-            for index, payload in enumerate(records["asset_objects"], start=1):
-                if progress_callback:
-                    progress_callback("restoring_assets", 45, index - 1, checked.counts["asset_objects"])
-                archive_entry = payload.pop("archive_path", None)
-                if not archive_entry:
-                    decoded = _decode_payload(AssetObject, payload)
-                    decoded.update({
-                        "storage_backend": store.backend,
-                        "storage_key": f"missing/{decoded['id']}",
-                        "status": "missing",
-                    })
-                    db.add(AssetObject(**decoded))
-                    if index % 250 == 0:
-                        db.flush()
+            mapped_user_targets = [
+                target for source, target in mapping.items()
+                if source != "unowned" and target is not None
+            ]
+            if len(mapped_user_targets) != len(set(mapped_user_targets)):
+                raise ArchiveOwnershipError("Map each source account to a distinct target account.")
+            merged_counts: dict[str, int] = {}
+            # Restore owners of shared learned configuration before accounts
+            # that merely hold grants. Otherwise an arbitrary UUID sort can
+            # make the first grantee become the new profile/rule owner, and
+            # later owner imports would silently attach history to that user.
+            configuration_owners = {
+                str(row[field])
+                for name, field in (("profiles", "owner_user_id"), ("rules", "owner_user_id"))
+                for row in checked.rows(name)
+                if row.get(field) is not None and str(row[field]) in mapping
+            }
+            user_sources = sorted(mapping, key=lambda source: (source not in configuration_owners, source))
+            from app.services.exporting.personal_restore import restore_personal_archive
+            from app.services.exporting.system_archive_user_view import SystemArchiveUserView
+            from app.models.archive_restore import ArchivePreferenceAdoption
+            from app.schemas.preferences import UserPreferenceUpdate
+            from app.services.preferences import PREFERENCE_FIELDS
+            for index, source_key in enumerate(user_sources, start=1):
+                target_id = mapping[source_key]
+                if target_id is None:
                     continue
-                if not str(archive_entry).startswith("assets/objects/"):
-                    raise SystemArchiveError("System archive contains an invalid attachment object path.")
-                with archive.open(archive_entry) as source:
-                    staged = store.stage(source, max_bytes=get_settings().bundle_max_object_bytes, quarantine=False)
-                if staged.byte_size != int(payload.get("byte_size", -1)):
-                    discard_owned_temporary(staged.path, category="system_archive_restore")
-                    raise SystemArchiveError("System archive attachment size mismatch.")
-                if staged.sha256 != payload.get("sha256"):
-                    discard_owned_temporary(staged.path, category="system_archive_restore")
-                    raise SystemArchiveError("System archive attachment checksum mismatch.")
-                storage_key = store.object_key()
-                track_archive_object(db, store, storage_key)
-                try:
-                    store.promote(staged.path, storage_key)
-                finally:
-                    discard_owned_temporary(staged.path, category="system_archive_restore")
-                decoded = _decode_payload(AssetObject, payload)
-                decoded.update({"storage_backend": store.backend, "storage_key": storage_key})
-                db.add(AssetObject(**decoded))
-                if index % 250 == 0:
-                    db.flush()
-            db.flush()
-
-            _restore_rows(db, Attachment, records["attachments"], overrides={"import_id": None})
-            _restore_rows(db, ProjectConversation, records["project_conversations"])
-            _restore_rows(db, MessageVersionAttachment, records["attachment_occurrences"])
-            _restore_rows(db, SourceMessageRef, records["source_refs"])
-            _restore_self_referencing_rows(db, ConversationAnnotation, owned(records["annotations"]), "conflict_of_id")
-            _restore_self_referencing_rows(db, ConversationNotebook, owned(records["notebooks"]), "conflict_of_id")
-            _restore_rows(db, ReadingPosition, owned(records["reading_positions"]))
-            if checked.has_configuration:
+                view = SystemArchiveUserView(checked, source_key, checked.content_digest)
+                sub_restore_id = uuid.uuid5(
+                    target_id, f"system-archive:{checked.content_digest}:{source_key}",
+                )
+                restored = restore_personal_archive(
+                    db, archive_path, owner_user_id=target_id,
+                    expected_digest=view.content_digest,
+                    include_preferences=str(target_id) not in existing_user_ids,
+                    progress_callback=progress_callback, heartbeat=heartbeat,
+                    archive_override=view, restore_id_override=sub_restore_id,
+                    record_restore=False, allow_inactive=True,
+                )
+                for name, count in restored["counts"].items():
+                    merged_counts[name] = merged_counts.get(name, 0) + count
+                merged_counts["preferences_imported"] = (
+                    merged_counts.get("preferences_imported", 0)
+                    + int(restored["preferences_imported"])
+                )
+                if str(target_id) in existing_user_ids:
+                    preference_row = next(view.rows("preferences"), None)
+                    if preference_row is not None:
+                        candidate = UserPreferenceUpdate.model_validate({
+                            field: preference_row[field]
+                            for field in PREFERENCE_FIELDS
+                            if field in preference_row
+                        }).model_dump(mode="json", exclude_none=True, exclude_unset=True)
+                        if candidate:
+                            adoption = db.query(ArchivePreferenceAdoption).filter_by(
+                                owner_user_id=target_id,
+                                content_digest=checked.content_digest,
+                                source_key=source_key,
+                            ).with_for_update().one_or_none()
+                            if adoption is None:
+                                db.add(ArchivePreferenceAdoption(
+                                    owner_user_id=target_id,
+                                    content_digest=checked.content_digest,
+                                    source_key=source_key,
+                                    preference_payload=candidate,
+                                ))
+                                merged_counts["preferences_pending_choice"] = (
+                                    merged_counts.get("preferences_pending_choice", 0) + 1
+                                )
                 if progress_callback:
-                    progress_callback("restoring_configuration", 70, 0, 1)
-                restore_system_configuration(db, checked, mapping)
-            from app.services.exporting.archive_context import restore_context
-            restore_context(db, checked, lambda name, source: uuid.UUID(source) if source is not None else None)
-            from app.services.exporting.archive_user_features import restore_system_features
-            restore_system_features(db, checked, owned)
-            # Restored ranks are intentional, even when sorting is currently
-            # automatic. Switching modes must not initialize over those ranks.
-            from app.services.preferences import preserve_restored_manual_positions
-            # An account can own conversations without a non-default project.
-            # Its saved global/unclassified positions must survive too.
-            restored_projects = {str(owner): [] for (owner,) in db.query(Conversation.owner_user_id).distinct()}
-            for project in db.query(Project).all():
-                restored_projects.setdefault(str(project.owner_user_id), []).append(project.id)
-            from app.services.ownership import LEGACY_SUBJECT_KEY
-            for subject, project_ids in restored_projects.items():
-                preserve_restored_manual_positions(db, LEGACY_SUBJECT_KEY if subject == "None" else subject,
-                                                  project_ids, allow_inactive=True)
-            db.flush()
+                    progress_callback("restoring_accounts", min(70, 25 + round(45 * index / max(len(user_sources), 1))),
+                                      index, len(user_sources))
 
-            for index, payload in enumerate(records["conversations"], start=1):
-                rebuild_conversation_derived_data(db, uuid.UUID(payload["id"]))
-                if progress_callback:
-                    progress_callback("rebuilding", 75 + round(20 * index / max(1, checked.counts["conversations"])), index, checked.counts["conversations"])
+            system_skills_added = 0
+            if system_configuration_choice == "merge_non_conflicting":
+                system_skills_added = _merge_non_conflicting_system_skills(
+                    db, checked, mapping, checked.content_digest,
+                )
+            merged_counts["system_skills_added"] = system_skills_added
+            # Instance feature/access policies, published system configuration,
+            # and account-limit overrides always remain those of the target.
             db.flush()
-            return {name: len(items) for name, items in records.items()}
+            return merged_counts
     except ArchiveOwnershipError as exc:
         raise SystemArchiveError(str(exc), 409) from exc
     except (zipfile.BadZipFile, IntegrityError, KeyError, TypeError, ValueError, UnicodeError) as exc:
         if isinstance(exc, SystemArchiveError):
             raise
         raise SystemArchiveError("System archive is malformed or incomplete.") from exc
+
+
+def _merge_non_conflicting_system_skills(db, archive, mapping, digest: str) -> int:
+    """Add source system Skills without replacing any target Skill or policy."""
+    from app.models.administration import SystemSkill
+    from app.services.exporting.archive_skill_bundles import restore_bundle_history
+
+    existing = db.query(SystemSkill).all()
+    existing_keys = {row.skill_key for row in existing}
+    existing_bundles = {row.bundled_key for row in existing if row.bundled_key}
+    existing_defaults = {
+        (row.category, row.locale)
+        for row in existing
+        if row.default_enabled and row.status == "ACTIVE"
+    }
+    targets: dict[str, uuid.UUID] = {}
+    raw_namespace = next(iter(mapping.values()))
+    namespace = raw_namespace if isinstance(raw_namespace, uuid.UUID) else uuid.UUID(str(raw_namespace))
+    added = 0
+    for row in archive.rows("system_skills"):
+        if row["skill_key"] in existing_keys or (
+            row.get("bundled_key") and row["bundled_key"] in existing_bundles
+        ):
+            continue
+        target_id = uuid.uuid5(namespace, f"system-archive-skill:{digest}:{row['id']}")
+        # A deterministic ID makes a retried in-transaction restore safe even
+        # if an operator retries after an interrupted request.
+        if db.get(SystemSkill, target_id) is not None:
+            raise SystemArchiveError("A deterministic system Skill restore identity is already occupied.")
+        payload = _decode_payload(SystemSkill, row)
+        payload["id"] = target_id
+        scope = (row["category"], row["locale"])
+        if row["default_enabled"] and scope in existing_defaults:
+            # The destination's global default wins. Keep the imported Skill
+            # available to administrators, but never silently replace a
+            # destination default during a non-conflicting merge.
+            payload["default_enabled"] = False
+        elif row["default_enabled"] and row["status"] == "ACTIVE":
+            existing_defaults.add(scope)
+        for field in ("created_by_user_id", "updated_by_user_id"):
+            source_id = str(row.get(field)) if row.get(field) else None
+            payload[field] = mapping.get(source_id) if source_id else None
+        db.add(SystemSkill(**payload))
+        targets[row["id"]] = target_id
+        existing_keys.add(row["skill_key"])
+        if row.get("bundled_key"):
+            existing_bundles.add(row["bundled_key"])
+        added += 1
+    db.flush()
+    if targets and "skill_bundle_revisions" in archive.table_models:
+        bundle_view = _SystemSkillBundleView(archive, set(targets))
+        restore_bundle_history(db, bundle_view, {}, system_targets=targets)
+    return added
+
+
+class _SystemSkillBundleView:
+    """Restrict immutable bundle history to the system Skills actually added."""
+
+    def __init__(self, archive, selected_system_skill_ids: set[str]):
+        self.archive = archive.archive
+        self.heartbeat = archive.heartbeat
+        self.table_models = {
+            name: model for name, model in archive.table_models.items()
+            if name in {"system_skills", "skill_bundle_revisions", "skill_bundle_members", "skill_file_objects"}
+        }
+        self._selected = {name: [] for name in self.table_models}
+        revisions: set[str] = set()
+        for row in archive.rows("system_skills"):
+            if row["id"] in selected_system_skill_ids:
+                self._selected["system_skills"].append(row)
+        for row in archive.rows("skill_bundle_revisions"):
+            if row.get("system_skill_id") in selected_system_skill_ids:
+                self._selected["skill_bundle_revisions"].append(row)
+                revisions.add(row["id"])
+        hashes: set[str] = set()
+        for row in archive.rows("skill_bundle_members"):
+            if row["revision_id"] in revisions:
+                self._selected["skill_bundle_members"].append(row)
+                hashes.add(row["object_sha256"])
+        self._selected["skill_file_objects"] = [
+            row for row in archive.rows("skill_file_objects") if row["sha256"] in hashes
+        ]
+
+    def rows(self, name):
+        return iter(self._selected.get(name, ()))
 
 
 def _restore_rows(db: Session, model, rows: list[dict], overrides: dict[str, Any] | None = None) -> None:

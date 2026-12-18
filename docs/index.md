@@ -1,6 +1,7 @@
 # 文档导航
 
-- [2026-12-17 Reader `v0.1.73` 与插件 `reader-v0.3.26` 均已发布；生产因 schema 0071→0072 与备份容量门禁未部署](testing.md#v0173-releases-passed-production-held-2026-12-17) · [`.72` 原始失败与修复](testing.md#v0172-exact-release-rehearsal-2026-12-17) · [当前状态](../PROJECT_STATE.md)
+- [2026-12-18 Reader `v0.1.73/0072` 已部署：主域/别名均健康，R2 仅一份已恢复验证的核心数据备份](evidence/production-deploy-2026-12-17/reader-v0.1.73.json) · [更新器登记仍待修复、差分备份尚未实现](system/ONLINE_UPDATES.md#管理员日常使用) · [当前状态](../PROJECT_STATE.md)
+- [2026-12-17 Reader `v0.1.73` 与插件 `reader-v0.3.26` 精确发布资格及签名发布通过](testing.md#v0173-releases-passed-production-held-2026-12-17) · [`.72` 原始失败与修复](testing.md#v0172-exact-release-rehearsal-2026-12-17)
 - [账户存储与旧额度切换](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [数据库维护 0072](deployment.md#storage-0072) · [ZIP64、分页目录和中断恢复](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#zip64)
 
 - [2026-12-16 导入/导出容量本地复核：4 GiB 附件、15,000 轮/附件及 4.3 GB 导出；精确 CI 待提交后运行](testing.md#import-export-capacity-2026-12-16)
@@ -23,9 +24,7 @@
 
 - [2026-12-09 批注整体复审：统一窗口、草稿/焦点、附件行动；候选验证与截图](evidence/annotation-reading-2026-12-09/README.md)
 
-**当前交付（2026-12-09）：Reader v0.1.36 / 0071、桌面插件 [0.3.24 已替换并读回](evidence/domain-plugin-2026-12-09/README.md#desktop-delivery)，浏览器重载未验证。** 12 月 8 日的生产依据见
-[生产健康、精确CI、独立恢复与单份回滚、桌面读回](evidence/plugin-popup-projects-2026-12-08/production.json)。
-浏览器重载和真实账号验收未代做；下方候选及旧“当前交付”为对应时间的历史检查点。
+**当前生产交付（2026-12-18）：Reader `v0.1.73 / 0072`**；主域与 `foolkkk.cv` 健康均 200。R2 中仅留一份经过隔离恢复验证的核心数据归档。宿主网页更新器 state 与实际版本不一致，不能使用更新或回滚；真正差分备份流程也未实现。详见[生产回执和恢复边界](evidence/production-deploy-2026-12-17/reader-v0.1.73.json)。
 
 - [2026-12-08 双端候选：插件浮窗、原位项目管理及权限审查](evidence/plugin-popup-projects-2026-12-08/README.md)
 

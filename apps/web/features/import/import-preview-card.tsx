@@ -118,7 +118,6 @@ function sourceProfileLabel(profile?: string): string {
     case "chatgpt_exporter_combo": return "标准化 JSON + Markdown";
     case "chat_reader_canjson_v1": return "CanJSON v1 (Legacy)";
     case "chat_reader_canjson_v2": return "CanJSON v2";
-    case "chat_reader_cr_v2": return ".cr v2";
     default: return profile || "已识别格式";
   }
 }

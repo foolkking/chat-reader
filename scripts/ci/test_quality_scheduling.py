@@ -10,7 +10,7 @@ import re
 import unittest
 
 import yaml
-from quality_schedule import load_schedule
+from quality_schedule import extend_coverage, load_schedule
 from quality_dag import validate_dag
 
 
@@ -84,6 +84,72 @@ class QualitySchedulingTests(unittest.TestCase):
         self.assertIn("for phase in baseline candidate; do", comparison)
         self.assertIn('exit "$candidate_failed"', comparison)
         self.assertNotIn("download-artifact", comparison)
+
+    def test_api_collection_removals_require_exact_review_and_adjust_only_net_count(self):
+        base = json.loads(read("scripts/ci/quality-schedule-v2.json"))
+        original = json.loads(read("scripts/ci/quality-coverage-extension.json"))
+        normal = load_schedule()
+        file, revision = next(iter(original["api_collection_revisions"].items()))
+        removed = revision["previous_nodeids"][-1]
+
+        undeclared = copy.deepcopy(original)
+        changed = undeclared["api_collection_revisions"][file]
+        changed["nodeids"] = [node for node in changed["nodeids"] if node != removed]
+        with self.assertRaises(AssertionError):
+            extend_coverage(copy.deepcopy(base), undeclared)
+
+        reviewed = copy.deepcopy(original)
+        changed = reviewed["api_collection_revisions"][file]
+        changed["nodeids"] = [node for node in changed["nodeids"] if node != removed]
+        changed["removed_nodeids"] = [removed]
+        active = extend_coverage(copy.deepcopy(base), reviewed)
+        delta = 1 if file in base["api"]["assignment"] else 0
+        self.assertEqual(
+            active["api"]["additional_existing_cases"],
+            normal["api"]["additional_existing_cases"] - delta,
+        )
+        self.assertEqual(active["api"]["collected_count"], normal["api"]["collected_count"] - delta)
+        self.assertEqual(active["api"]["expected_passed"], normal["api"]["expected_passed"] - delta)
+
+        unknown = copy.deepcopy(reviewed)
+        unknown["api_collection_revisions"][file]["removed_nodeids"] = [
+            file + "::test_not_in_previous_collection"
+        ]
+        with self.assertRaises(AssertionError):
+            extend_coverage(copy.deepcopy(base), unknown)
+
+        duplicate = copy.deepcopy(reviewed)
+        duplicate["api_collection_revisions"][file]["removed_nodeids"].append(removed)
+        with self.assertRaises(AssertionError):
+            extend_coverage(copy.deepcopy(base), duplicate)
+
+    def test_measured_web_gate_move_is_reviewed_and_preserves_the_gate(self):
+        base = json.loads(read("scripts/ci/quality-schedule-v2.json"))
+        extension = json.loads(read("scripts/ci/quality-coverage-extension.json"))
+        name = "Formula reading, focus tools and timed return regression"
+        revision = extension["web_assignment_revisions"][name]
+        self.assertEqual(revision["previous_shard"], 1)
+        self.assertEqual(revision["shard"], 2)
+        self.assertEqual(revision["run_id"], 49967427771)
+        self.assertEqual(revision["job_id"], 154017203892)
+        self.assertEqual(revision["duration_ms"], 450000)
+        active = extend_coverage(copy.deepcopy(base), copy.deepcopy(extension))
+        self.assertEqual(active["web"]["assignment"][name], 2)
+        self.assertEqual(active["web"]["weights_ms"][name], 450000)
+        self.assertEqual(active["web"]["estimated_work_ms"], [600000, 1303000, 852000])
+        self.assertEqual(active["web"]["gate_groups"], base["web"]["gate_groups"])
+
+        for mutate in (
+            lambda value: value["web_assignment_revisions"][name].update(previous_shard=3),
+            lambda value: value["web_assignment_revisions"][name].update(shard=4),
+            lambda value: value["web_assignment_revisions"][name].update(duration_ms=0),
+            lambda value: value["web_assignment_revisions"][name].update(reason=" "),
+            lambda value: value["web_assignment_revisions"][name].update(unreviewed=True),
+        ):
+            changed = copy.deepcopy(extension)
+            mutate(changed)
+            with self.subTest(revision=changed["web_assignment_revisions"][name]), self.assertRaises(AssertionError):
+                extend_coverage(copy.deepcopy(base), changed)
 
     def test_fixed_explicit_callers_have_no_shared_runner_or_cross_quality_dependency(self):
         self.assertEqual(len(self.main["jobs"]), 19)

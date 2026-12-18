@@ -27,6 +27,10 @@ from test_system_archive_integrity import archive_db, seed_archive_source  # noq
 
 def test_expired_import_preview_keeps_sources_and_rebuilds_saved_mapping(client, tmp_path):
     import uuid
+    from sqlalchemy.orm import sessionmaker
+    from app.core.config import get_settings
+    from app.services.adaptive_import.source_cleanup import cleanup_terminal_import_sources
+
     session = _save_mapping(client, _create(client, [("synthetic.json", _json_bytes(), "application/json")]))
     assert session["can_import"]
     identity = uuid.UUID(session["import_id"])
@@ -37,9 +41,26 @@ def test_expired_import_preview_keeps_sources_and_rebuilds_saved_mapping(client,
         record.draft_expires_at = datetime.now(timezone.utc) - timedelta(days=1)
         original_groups = [(str(group.id), group.artifact_ids) for group in record.input_groups]
         original_families = [(str(f.id), f.mapping_draft, str(f.matched_revision_id)) for f in record.structure_families]
+        bind = db.get_bind()
+        source_dir = Path(get_settings().import_storage_dir).resolve() / str(identity)
+        stale_files = [
+            source_dir / (".normalized-" + "a" * 64 + ".json"),
+            source_dir / ("json-messages-" + "b" * 32 + ".jsonl"),
+            source_dir / ("json-messages-" + "b" * 32 + ".idx"),
+            source_dir / (".json-index-test.sqlite3"),
+        ]
+        for path in stale_files:
+            path.write_text("derived", encoding="utf-8")
         db.commit()
     finally:
         db.close(); generator.close()
+    factory = sessionmaker(bind=bind, expire_on_commit=False)
+    cleanup = cleanup_terminal_import_sources(
+        factory, source_dir.parent, now=datetime.now(timezone.utc),
+    )
+    assert cleanup == {"completed": 1, "failed": 0, "deferred": 0}
+    assert all(not path.exists() for path in stale_files)
+    assert source_dir.is_dir()
     base = f"/api/adaptive-import/sessions/{identity}"
     detail = client.get(base).json()
     listed = client.get("/api/adaptive-import/sessions").json()["items"][0]
@@ -72,11 +93,14 @@ def test_expired_import_preview_keeps_sources_and_rebuilds_saved_mapping(client,
     assert missing["source_status"] == "missing"
     assert missing["allowed_actions"] == ["resume", "view_sources", "discard"]
     assert not missing["can_import"]
-    # Missing source still permits discarding this unfinished batch, never a
-    # rebuild/commit. The saved format must survive that explicit discard.
+    # Missing source still permits discarding the unfinished batch, never a
+    # rebuild/commit. The terminal task receipt remains after source metadata is retired.
     assert client.delete(base, params={"expected_updated_at": missing["updated_at"]}).status_code == 204
-    discarded = client.get(base).json()
-    assert discarded["state"] == "CANCELED"
+    assert client.get(base).status_code == 404
+    discarded = client.get(f"/api/tasks/{identity}")
+    assert discarded.status_code == 200
+    assert discarded.json()["status"] == "cancelled"
+    assert discarded.json()["result"]["source_cleanup"]["state"] == "completed"
     reused = _create(client, [("replacement.json", _json_bytes(), "application/json")])
     assert reused["state"] == "READY" and reused["can_import"]
     assert client.get("/api/conversations").json() == []

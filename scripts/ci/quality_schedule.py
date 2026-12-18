@@ -9,7 +9,7 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 ORIGINAL_SHA256 = "af1523d28f658f4bd3d1b3a6ad2f018250b5b909db0f7b81f4e00eeeb212084c"
 BASE_SCHEDULE_SHA256 = "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee"
-COVERAGE_SHA256 = "febd964ea46d4e5b54ccf3874b88877b1e1201bd91b469b3ae5c6b6adbe4aa9e"
+COVERAGE_SHA256 = "6d9ca89f6257c98d4c9b92b38c0b6bd6054ed5dba1e117acf3ae91e66a9ea9ae"
 SCHEDULE_SHA256 = hashlib.sha256(f"{BASE_SCHEDULE_SHA256}:{COVERAGE_SHA256}".encode()).hexdigest()
 
 
@@ -58,7 +58,26 @@ def extend_coverage(value, extension):
     assert set(extension) == {
         "schema_version", "base_schedule_sha256", "reason", "api", "api_fixture_revisions",
         "api_collection_revisions", "api_new_file_nodeids", "settings_fixture_revisions",
+        "web_assignment_revisions",
     }
+    web = value["web"]
+    for name, entry in extension["web_assignment_revisions"].items():
+        assert name in web["assignment"] and name in web["weights_ms"]
+        assert set(entry) == {
+            "previous_shard", "shard", "reason", "run_id", "job_id", "duration_ms",
+        }
+        assert type(entry["previous_shard"]) is int
+        assert entry["previous_shard"] == web["assignment"][name]
+        assert type(entry["shard"]) is int and 1 <= entry["shard"] <= web["shards"]
+        assert entry["shard"] != entry["previous_shard"]
+        assert isinstance(entry["reason"], str) and entry["reason"].strip()
+        for key in ("run_id", "job_id", "duration_ms"):
+            assert type(entry[key]) is int and entry[key] > 0
+        web["assignment"][name] = entry["shard"]
+        web["weights_ms"][name] = entry["duration_ms"]
+    web["estimated_work_ms"] = [0] * web["shards"]
+    for name, shard in web["assignment"].items():
+        web["estimated_work_ms"][shard - 1] += web["weights_ms"][name]
     api = value["api"]
     original_api_assignment = set(api["assignment"])
     assert extension["api"] and not (set(extension["api"]) & set(api["assignment"]))
@@ -91,10 +110,12 @@ def extend_coverage(value, extension):
     additional_existing_cases = 0
     for file, entry in extension["api_collection_revisions"].items():
         assert file in api["assignment"] and file not in extension["api_new_file_nodeids"]
-        assert set(entry) == {
+        required = {
             "previous_source_lf_sha256", "source_lf_sha256", "previous_nodeids",
             "nodeids", "added_nodeids", "reason",
         }
+        keys = set(entry)
+        assert keys in {frozenset(required), frozenset(required | {"removed_nodeids"})}
         assert entry["previous_source_lf_sha256"] == api["source_lf_sha256"][file]
         assert re.fullmatch(r"[0-9a-f]{64}", entry["source_lf_sha256"])
         assert isinstance(entry["reason"], str) and entry["reason"].strip()
@@ -106,14 +127,21 @@ def extend_coverage(value, extension):
             assert all(node.startswith(file + "::test_") for node in nodes)
         assert previous_nodes and current_nodes
         previous_set = set(previous_nodes)
+        removed_nodes = entry.get("removed_nodeids", [])
+        assert isinstance(removed_nodes, list) and len(removed_nodes) == len(set(removed_nodes))
+        assert set(removed_nodes) <= previous_set
         assert not previous_set.intersection(added_nodes)
-        assert set(current_nodes) == previous_set.union(added_nodes)
-        assert [node for node in current_nodes if node in previous_set] == previous_nodes
+        assert not set(removed_nodes).intersection(added_nodes)
+        expected_nodes = (previous_set - set(removed_nodes)) | set(added_nodes)
+        assert set(current_nodes) == expected_nodes
+        assert [node for node in current_nodes if node in previous_set] == [
+            node for node in previous_nodes if node not in set(removed_nodes)
+        ]
         api["source_lf_sha256"][file] = entry["source_lf_sha256"]
         api["fixture_revised_nodeids"][file] = current_nodes
         api["collection_revisions"][file] = entry
         if file in original_api_assignment:
-            additional_existing_cases += len(added_nodes)
+            additional_existing_cases += len(added_nodes) - len(removed_nodes)
         else:
             assert file in extension["api"]
             assert len(current_nodes) == api["added_file_counts"][file]
@@ -152,7 +180,7 @@ def extend_coverage(value, extension):
 
 
 def validate_api_collection(api, collection):
-    """Bind current module inventories and prove old node IDs remain present."""
+    """Bind current module inventories and prove approved test changes exactly."""
     for file, revision in api.get("collection_revisions", {}).items():
         actual = [node for node in collection if node.split("::")[0] == file]
         expected = revision["nodeids"]
@@ -170,8 +198,12 @@ def validate_api_collection(api, collection):
             )
         previous = revision["previous_nodeids"]
         previous_set = set(previous)
-        assert [node for node in actual if node in previous_set] == previous, "Original API node IDs or order changed: " + file
-        assert set(actual) == previous_set.union(revision["added_nodeids"]), "API additions changed: " + file
+        removed = set(revision.get("removed_nodeids", []))
+        assert [node for node in actual if node in previous_set] == [
+            node for node in previous if node not in removed
+        ], "Unreviewed API node removal or order change: " + file
+        assert set(actual) == (previous_set - removed).union(revision["added_nodeids"]), \
+            "API additions/removals changed: " + file
     for file, expected in api.get("new_file_nodeids", {}).items():
         actual = [node for node in collection if node.split("::")[0] == file]
         assert actual == expected, "New API file collection changed: " + file

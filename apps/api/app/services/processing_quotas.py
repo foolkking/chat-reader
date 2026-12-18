@@ -53,7 +53,12 @@ def get_settings():
 def processing_quota(name):
     from app.services.quota_fields import EXTRA
     values = _quotas.get()
-    return values[name] if values is not None else EXTRA[name][3]
+    value = values[name] if values is not None else EXTRA[name][3]
+    # The public Markdown per-message limit is a maximum; zero removes the
+    # product quota. The streaming reader still bounds IO and checks memory.
+    if value == 0 and name == "markdown_message_mb":
+        return 2**31 - 1
+    return value
 
 
 def quota_length(name):
@@ -85,8 +90,16 @@ def processing_values(values):
     if values.get("storage_quota_enabled"):
         values = {**values, **dict.fromkeys(CAPACITY_INTERNAL, 2**31 - 1)}
     effective = dict(values)
+    # Zero is the documented "no product quota" value. Parser implementations
+    # use positive byte budgets, so translate only at this request/job-local
+    # boundary. This does not bypass CRC/hash/path/depth/ratio or resource gates.
+    for name in ("bundle_compressed_mb", "bundle_expanded_mb"):
+        if effective.get(name) == 0:
+            effective[name] = 2**31 - 1
+    if effective.get("markdown_message_mb") == 0:
+        effective["markdown_message_mb"] = 2**31 - 1
     if not values["bundle_object_mb"]:
-        effective["bundle_object_mb"] = values["bundle_expanded_mb"]
+        effective["bundle_object_mb"] = effective["bundle_expanded_mb"]
     for name in ("bundle_entries", "bundle_objects", "canonical_messages"):
         if not values[name]:
             effective[name] = 2**31 - 1

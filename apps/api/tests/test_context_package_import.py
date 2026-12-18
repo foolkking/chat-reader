@@ -147,12 +147,17 @@ def test_context_with_large_archive_size_is_admitted_by_canjson_working_set(clie
     monkeypatch.setattr(memory_budget, "process_resident_memory_bytes", lambda: 80 * 1024**2)
     ready = _complete_analysis(client, queued)
     assert ready["state"] == "READY", ready
-    assert _commit(client, ready)["status"] == "committed"
     with database() as db:
         record = db.get(ImportRecord, uuid.UUID(queued["import_id"]))
         assert record.draft_summary["format_version"] == 2
         artifact = next(item for item in record.artifacts if item.source_type == "adaptive_archive")
         assert memory_budget._source_memory_size(record, artifact) < 1024**2
+    assert _commit(client, ready)["status"] == "committed"
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(queued["import_id"]))
+        assert record.draft_summary == {}
+        assert record.draft_storage_uri is None
+        assert not record.artifacts
 
 
 @pytest.mark.parametrize("bounded", [False, True])
@@ -330,7 +335,8 @@ def test_actual_offline_export_restores_snapshot_not_false_complete_proof(client
     data = (Path(__file__).parent / "fixtures/context-offline" / f"{mode}.context.zip").read_bytes()
     session = _create(client, [("offline.context.zip", data, "application/zip")])
     assert session["state"] == "READY", session
-    _commit(client, session)
+    committed = _commit(client, session)
+    assert any("未核实" in warning for warning in committed["warnings"])
     with database() as db:
         conversation = db.query(Conversation).one()
         assert conversation.display_title == "Synthetic offline recovery"
@@ -345,4 +351,4 @@ def test_actual_offline_export_restores_snapshot_not_false_complete_proof(client
         else:
             assert asset.asset_object_id is None and asset.status == "missing"
         record = db.get(ImportRecord, uuid.UUID(session["import_id"]))
-        assert any("未核实" in warning for warning in record.warnings)
+        assert record.warnings == []

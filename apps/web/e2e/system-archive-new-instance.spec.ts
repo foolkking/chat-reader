@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { settingsAdmin, settingsAppearance } from "./settings-test-helper";
 
 test.use({ trace: "off", actionTimeout: 20_000 });
-test.skip(!process.env.E2E_SYSTEM_ARCHIVE_SOURCE, "Requires a fresh disposable PostgreSQL instance and a synthetic v5 archive");
+test.skip(!process.env.E2E_SYSTEM_ARCHIVE_SOURCE, "Requires a fresh disposable PostgreSQL instance and a synthetic v6 archive");
 
 async function openSystem(page: Page) {
   await page.getByRole("button", { name: /^(Settings|设置)$/ }).click();
@@ -49,7 +49,7 @@ test("new instance restores identities and configuration, downloads a new archiv
     await expect(panel.getByText(/No duplicates were created|本次没有重复创建/)).toBeVisible();
     expect(await (await context.request.get(`${base}/api/admin/access/users`)).json()).toHaveLength(2);
     await panel.getByRole("button", { name: /Back to options|返回操作选择/ }).click();
-    await panel.getByRole("button", { name: /Back up the system|备份整个系统/, exact: true }).click();
+    await panel.getByRole("button", { name: /Export system archive|导出系统归档/, exact: true }).click();
     await panel.getByRole("button", { name: /Create system archive|生成系统归档/ }).click();
     const link = panel.getByRole("button", { name: /Download system archive|下载系统归档/ });
     await expect(link).toBeVisible();

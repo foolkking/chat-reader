@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import path from "node:path";
 
 const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER === "1";
 const useBundledChromium = process.env.PLAYWRIGHT_USE_BUNDLED_CHROMIUM === "1";
@@ -22,7 +23,12 @@ const testIgnore = runPwaNegativeMatrix
 const gateEvidenceReporter = process.env.PLAYWRIGHT_GATE_ID
   ? [["./e2e/gate-evidence-reporter.ts", {
       gateId,
-      outputFile: `test-results/${gateId}/gate-evidence.json`,
+      outputFile: path.join(
+        process.env.PLAYWRIGHT_OUTPUT_DIR
+          ? path.resolve(process.env.PLAYWRIGHT_OUTPUT_DIR)
+          : `test-results/${gateId}`,
+        "gate-evidence.json",
+      ),
     }]] as const
   : [];
 // Only isolated Settings shards enable these genuine Playwright reporters.
@@ -38,7 +44,9 @@ const jsonReporter = process.env.PLAYWRIGHT_JSON_OUTPUT_NAME
 export default defineConfig({
   testDir: "./e2e",
   testIgnore,
-  outputDir: `test-results/${gateId}`,
+  outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR
+    ? path.resolve(process.env.PLAYWRIGHT_OUTPUT_DIR)
+    : `test-results/${gateId}`,
   timeout: 90_000,
   expect: { timeout: 60_000 },
   fullyParallel: false,

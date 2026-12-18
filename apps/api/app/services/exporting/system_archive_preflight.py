@@ -25,14 +25,22 @@ class SystemArchive(PersonalArchive):
         _validate_members(archive)
         self.manifest = _read_manifest(archive)
         self.version = self.manifest.get("version")
-        if self.manifest.get("format") != SYSTEM_ARCHIVE_FORMAT or self.version not in {4, 5}:
+        if (self.manifest.get("format") != SYSTEM_ARCHIVE_FORMAT or self.version != 6
+                or self.manifest.get("restore_mode") != "additive"):
             raise SystemArchiveError("Unsupported system archive format.")
         extension = self.manifest.get("configuration_version")
-        if extension is not None and (extension != CONFIGURATION_VERSION or self.version != 5):
+        if extension != CONFIGURATION_VERSION:
             raise SystemArchiveError("Unsupported system archive configuration version.")
-        self.has_configuration = extension is not None
-        self.table_models = {**TABLE_MODELS, **({"users": User} if self.version == 5 else {}),
-                             **(CONFIGURATION_MODELS if self.has_configuration else {})}
+        required_extensions = {
+            "skill_bundle_version": 1,
+            "context_files_version": 1,
+            "support_requests_version": 1,
+            "user_features_version": 1,
+        }
+        if any(self.manifest.get(name) != version for name, version in required_extensions.items()):
+            raise SystemArchiveError("System archive is missing a required portable-data section.")
+        self.has_configuration = True
+        self.table_models = {**TABLE_MODELS, "users": User, **CONFIGURATION_MODELS}
         from app.services.exporting.archive_skill_bundles import bundle_table_models
         self.table_models = bundle_table_models(self.table_models, self.manifest)
         from app.services.exporting.archive_context import context_table_models
@@ -79,9 +87,9 @@ class SystemArchive(PersonalArchive):
                             raise SystemArchiveError("Archive contains duplicate account emails.")
                         emails.add(email)
             self.ids[name] = keys
-        if roots > 1:
-            raise SystemArchiveError("Archive contains ambiguous account identities.")
-        if self.version == 5 and self.referenced_owners - self.ids["users"] - {"unowned"}:
+        if roots != 1:
+            raise SystemArchiveError("A system archive must contain exactly one Root Admin identity.")
+        if self.referenced_owners - self.ids["users"] - {"unowned"}:
             raise SystemArchiveError("Archive is missing a referenced account identity.")
         self._validate_references()
         if self.has_configuration:
@@ -104,8 +112,14 @@ class SystemArchive(PersonalArchive):
     def preview(self):
         result = super().preview()
         result.pop("include_preferences_default")
-        result.update(restore_mode="empty_instance_only", configuration_included=self.has_configuration,
+        result.update(restore_mode="additive", configuration_included=self.has_configuration,
                       archive_version=self.version, source_accounts=sorted(self.referenced_owners))
+        result["system_configuration"] = {
+            "feature_policy_rows": self.counts.get("feature_policy", 0),
+            "access_policy_rows": self.counts.get("access_policy", 0),
+            "system_skill_rows": self.counts.get("system_skills", 0),
+            "target_configuration_wins": True,
+        }
         return result
 
 

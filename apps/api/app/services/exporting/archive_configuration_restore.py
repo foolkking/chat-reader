@@ -48,6 +48,19 @@ def _restore_profiles(db, archive, owner):
     aliases = {row["old_profile_id"]: row["canonical_profile_id"] for row in archive.rows("profile_aliases")}
     targets, revisions, related = {}, {}, {}
     preferences_before = {row.profile_id for row in db.query(ImportProfilePreference).filter_by(user_id=owner)}
+    # Deduplicate against configuration that existed before this restore, not
+    # against an earlier revision in the same archive. Two historical source
+    # revisions can have identical content while still representing distinct
+    # version history that must survive an additive restore.
+    existing_revision_ids = {row[0] for row in db.query(ImportProfileRevision.id).all()}
+    grantable_revisions = {
+        row["revision_id"] for row in archive.rows("profile_grants")
+        if row.get("revision_id")
+    }
+    grantable_revisions.update(
+        row["current_revision_id"] for row in archive.rows("profile_preferences")
+        if row.get("current_revision_id")
+    )
     for payload in archive.rows("profile_revisions"):
         source = _source_canonical(payload["profile_id"], aliases)
         profile_data = profiles[source]
@@ -59,12 +72,39 @@ def _restore_profiles(db, archive, owner):
             raise SystemArchiveError("Archive import format configuration checksum mismatch.")
         if db.get_bind().dialect.name == "postgresql":
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(digest[:16], 16) - (1 << 63)})
-        candidates = db.query(ImportProfileRevision, ImportProfile.source_mode).join(ImportProfile, ImportProfile.id == ImportProfileRevision.profile_id).filter(
-            or_(ImportProfileRevision.configuration_digest == digest, ImportProfileRevision.configuration_digest.is_(None)), ImportProfile.kind == "LEARNED",
+        # A system archive restores an owner's full revision history before
+        # restoring other accounts' grants. If two historical revisions have
+        # identical content, a later grantee must retain the exact source
+        # revision identity; choosing an arbitrary digest match could silently
+        # grant the wrong historical revision.
+        revision = None
+        source_revision_id = uuid.UUID(payload["id"])
+        source_revision = db.query(ImportProfileRevision, ImportProfile.source_mode).join(
+            ImportProfile, ImportProfile.id == ImportProfileRevision.profile_id,
+        ).filter(
+            ImportProfileRevision.id == source_revision_id,
+            ImportProfile.kind == "LEARNED",
             ImportProfileRevision.status.in_(("VERIFIED", "SUPERSEDED")),
-        ).order_by(ImportProfileRevision.created_at, ImportProfileRevision.id).yield_per(250)
-        revision = next((candidate for candidate, mode in candidates if profile_digest(source_mode=mode,
-            **{key: getattr(candidate, key) for key in fields}) == digest), None)
+            ImportProfileRevision.id.in_(existing_revision_ids),
+        ).one_or_none()
+        if source_revision is not None:
+            candidate, mode = source_revision
+            if profile_digest(source_mode=mode, **{
+                key: getattr(candidate, key) for key in fields
+            }) == digest:
+                revision = candidate
+        if revision is None:
+            candidates = db.query(ImportProfileRevision, ImportProfile.source_mode).join(
+                ImportProfile, ImportProfile.id == ImportProfileRevision.profile_id,
+            ).filter(
+                or_(ImportProfileRevision.configuration_digest == digest, ImportProfileRevision.configuration_digest.is_(None)),
+                ImportProfile.kind == "LEARNED",
+                ImportProfileRevision.status.in_(("VERIFIED", "SUPERSEDED")),
+                ImportProfileRevision.id.in_(existing_revision_ids),
+            ).order_by(ImportProfileRevision.created_at, ImportProfileRevision.id).yield_per(250)
+            revision = next((candidate for candidate, mode in candidates if profile_digest(
+                source_mode=mode, **{key: getattr(candidate, key) for key in fields}
+            ) == digest), None)
         if revision is not None:
             target = canonical_profile_id(db, revision.profile_id)
         else:
@@ -88,7 +128,8 @@ def _restore_profiles(db, archive, owner):
         targets.setdefault(source, target)
         related.setdefault(source, set()).add(target)
         revisions[payload["id"]] = revision.id
-        grant_profile(db, owner, revision, reason="RESTORED", display_name=profile_data["name"])
+        if payload["id"] in grantable_revisions:
+            grant_profile(db, owner, revision, reason="RESTORED", display_name=profile_data["name"])
     for source in profiles:
         canonical = _source_canonical(source, aliases)
         if canonical in targets: targets[source] = targets[canonical]
@@ -109,6 +150,15 @@ def _restore_rules(db, archive, owner):
     aliases = {row["old_rule_id"]: row["canonical_rule_id"] for row in archive.rows("rule_aliases")}
     targets, revisions, related = {}, {}, {}
     preferences_before = {row.rule_id for row in db.query(RulePreference).filter_by(user_id=owner)}
+    existing_revision_ids = {row[0] for row in db.query(RuleRevision.id).all()}
+    grantable_revisions = {
+        row["revision_id"] for row in archive.rows("rule_grants")
+        if row.get("revision_id")
+    }
+    grantable_revisions.update(
+        row["current_revision_id"] for row in archive.rows("rule_preferences")
+        if row.get("current_revision_id")
+    )
     if any(row["kind"] == "BUILTIN" for row in rules.values()): ensure_builtin_rules(db)
     for payload in archive.rows("rule_revisions"):
         source = _source_canonical(payload["rule_id"], aliases)
@@ -128,11 +178,34 @@ def _restore_rules(db, archive, owner):
             if payload.get("configuration_digest") and payload["configuration_digest"] != digest:
                 raise SystemArchiveError("Archive noise rule configuration checksum mismatch.")
             _configuration_lock(db, digest)
-            candidates = db.query(RuleRevision, Rule.scope).join(Rule, Rule.id == RuleRevision.rule_id).filter(
-                or_(RuleRevision.configuration_digest == digest, RuleRevision.configuration_digest.is_(None)), Rule.kind == "USER_LITERAL",
-            ).order_by(RuleRevision.created_at, RuleRevision.id).yield_per(250)
-            revision = next((candidate for candidate, scope in candidates if rule_digest(
-                {key: getattr(candidate, key) for key in MATCH_FIELDS}, scope=scope) == digest), None)
+            # Preserve source revision references across account-scoped system
+            # archive views even when multiple revisions share one digest.
+            revision = None
+            source_revision_id = uuid.UUID(payload["id"])
+            source_revision = db.query(RuleRevision, Rule.scope).join(
+                Rule, Rule.id == RuleRevision.rule_id,
+            ).filter(
+                RuleRevision.id == source_revision_id,
+                Rule.kind == "USER_LITERAL",
+                RuleRevision.id.in_(existing_revision_ids),
+            ).one_or_none()
+            if source_revision is not None:
+                candidate, scope = source_revision
+                if rule_digest({
+                    key: getattr(candidate, key) for key in MATCH_FIELDS
+                }, scope=scope) == digest:
+                    revision = candidate
+            if revision is None:
+                candidates = db.query(RuleRevision, Rule.scope).join(
+                    Rule, Rule.id == RuleRevision.rule_id,
+                ).filter(
+                    or_(RuleRevision.configuration_digest == digest, RuleRevision.configuration_digest.is_(None)),
+                    Rule.kind == "USER_LITERAL",
+                    RuleRevision.id.in_(existing_revision_ids),
+                ).order_by(RuleRevision.created_at, RuleRevision.id).yield_per(250)
+                revision = next((candidate for candidate, scope in candidates if rule_digest(
+                    {key: getattr(candidate, key) for key in MATCH_FIELDS}, scope=scope
+                ) == digest), None)
             if revision is not None:
                 target = canonical_rule_id(db, revision.rule_id)
             else:
@@ -146,7 +219,8 @@ def _restore_rules(db, archive, owner):
                     revision=ordinal + 1, **config, configuration_digest=digest, created_by_user_id=owner,
                     default_decision="KEEP", supersedes_revision_id=revisions.get(payload.get("supersedes_revision_id")))
                 db.add(revision); db.flush()
-            grant_rule(db, OwnershipScope(owner), revision, reason="RESTORED", name=rule_data["name"])
+            if payload["id"] in grantable_revisions:
+                grant_rule(db, OwnershipScope(owner), revision, reason="RESTORED", name=rule_data["name"])
         targets.setdefault(source, target); related.setdefault(source, set()).add(target)
         revisions[payload["id"]] = revision.id
     for source in rules:

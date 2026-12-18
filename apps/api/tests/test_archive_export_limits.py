@@ -22,6 +22,12 @@ from test_system_archive_integrity import archive_db, seed_archive_source  # noq
 def export(db, job, owner, kind, **kwargs):
     if kind == "personal":
         return create_personal_archive(db, job_id=job.id, owner_user_id=owner, **kwargs)
+    # A system archive must contain exactly one Root Admin identity. The
+    # shared personal fixture creates ordinary users; promote only the chosen
+    # synthetic exporter for this system-archive test path.
+    from app.models.user import User
+    db.get(User, owner).role = "ADMIN"
+    db.flush()
     return create_system_archive(db, job_id=job.id, include_archived=True, **kwargs)
 
 

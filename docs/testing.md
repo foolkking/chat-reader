@@ -1,7 +1,26 @@
 # Testing
 
+<a id="web-shard-rebalance-candidate-2026-12-18"></a>
+## Web CI shard rebalance candidate — 2026-12-18
+
+The successful baseline qualification child was run `49967427771`
+(`f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`). Its Web shard jobs were:
+shard 1, job `154017203892`, 1,816 seconds; shard 2, job `154017204116`,
+969 seconds; shard 3, job `154017204047`, 1,257 seconds. The unchanged
+“Formula reading, focus tools and timed return regression” step consumed
+450 seconds on shard 1. This candidate moves that whole step to shard 2 and
+binds the assignment to the exact run, job, and observed duration. No command,
+assertion, evidence upload, or other gate is removed or relaxed.
+
+Subtracting/adding the observed step duration predicts shard totals of 1,366,
+1,419, and 1,257 seconds respectively; the projected maximum falls from
+1,816 seconds to 1,419 seconds (about 6m37s). This is only a forecast because
+runner variance and other step durations can change. The current revision must
+pass a fresh exact full CI run before this improvement can be considered
+verified; compare its actual shard/job durations against this baseline.
+
 <a id="v0173-releases-passed-production-held-2026-12-17"></a>
-## Reader and plugin releases passed; production deployment held — 2026-12-17
+## Reader and plugin releases passed; Reader production deployed — 2026-12-18
 
 Reader `v0.1.73` was published at `2026-12-17T04:15:13Z` from exact tag
 commit `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`. Protected publish run
@@ -18,43 +37,74 @@ The plugin `reader-v0.3.26` release remains published (2026-12-16); its ZIP
 SHA-256 is `adeadf909bc5c924d2656161b5907490ebb2901aa45b0a07cdf5663f163d63b8`.
 Thus both requested release artifacts are available.
 
-The production host was read-only inspected; no service, volume, database,
-backup, updater state, or DNS was changed. At `2026-12-17T04:27:49Z`, the
-server still ran Reader `v0.1.51 / 371094c2f4b7f23f2b5ca7eb60cc8254f2109773`,
-schema `20261208_0071`; its updater was on `.51`, candidate `.52`, with no
-prepared operation. Both configured HTTPS names returned `/login` and
-`/api/health` HTTP 200 during the preceding read-only check.
+At `2026-12-17T04:27:49Z`, production was `.51/0071`; see the read-only
+predeployment measurements in the original review context. The current
+deployment was later performed as a separate maintenance after the requested
+core-data cleanup and actual restore verification.
 
-The signed `.73` manifest requires schema `20261215_0072` and lists only that
-schema in `from_schemas`; the current `0071` production instance cannot apply
-it through the app-only web updater. The `0072` migration adds account storage
-policy fields with disabled/zero defaults and checks; it does not copy or
-rewrite attachment volumes, but it remains a separate database maintenance.
+### Core-data cleanup and restore gate
 
-Backup/capacity admission is not met:
+The four approved cleanup categories were rechecked under stopped API/worker/Web
+and zero active jobs/leases. Removed: committed source originals (599 files,
+4,050,983,849 bytes), expired committed drafts (967 files / 269 DB rows,
+347,807,482 bytes), unreferenced normalized cache (282 files, 112,933,812
+bytes), unreferenced import spools (584 files, 207,403,112 bytes), and expired
+offline packages (65 files, 1,310,374,524 bytes) using the release reaper.
+Combined removal was **6,029,502,779 bytes**. Failed/paused sources, canonical
+database and assets were retained.
+Committed source originals are no longer available for source-based reanalysis
+or repair; canonical imported records and source metadata were retained.
 
-- Root filesystem free: `11,571,789,824` bytes.
-- Conservative `backup.sh` preflight for the current PostgreSQL plus all four
-  business volumes and its 256 MiB headroom: `13,158,771,735` bytes, a
-  shortfall of `1,586,981,911` bytes.
-- `/mnt/r2` is mounted read-only and contains the old full backup
-  (`7,934,392,320` bytes). Under the reported 10 GB combined upload limit it
-  has `2,065,607,680` bytes left. E already has an approximately
-  `7,937,791,172`-byte copy, but a copy is not an independent restore
-  verification or a fresh pre-migration recovery set; E also lacks room for
-  an independent full restore.
-- Current code does **not** implement a genuine differential data backup:
-  backup output is PostgreSQL plus four complete volume archives;
-  deduplication only hard-links byte-identical whole component archives, and
-  the updater disables it.
+The pre-migration full **core-data** archive contains only `postgres.dump`,
+`assets.tar.gz`, and `imports.tar.gz` (plus checksums/manifests). It excludes
+services/images, logs, and file-empty export/offline volumes. Size is
+`4,591,820,800` bytes; SHA-256 is
+`944baed6bb7e85c0dea5cc2d3926a6875ee249750c5a2d545c004d24811eebf7`.
+An isolated PostgreSQL restore returned schema `20261208_0071` and counts
+`119/9595/8305/751/339` (conversations/messages/assets/source artifacts/imports).
+All 8,335 attachment files and 378 retained import files were extracted and
+matched against per-file SHA-256 manifests. Only after this proof and successful
+new deployment was the old eight-file R2 backup purged.
 
-No backup was uploaded or deleted. Do not bypass the backup admission, write
-directly to the read-only mount, use the stale 0071 data as if it were current,
-or delete the only verified recovery set. Production replacement remains
-blocked pending a supported destination/capacity for a fresh, actually
-recoverable pre-migration set and its restore verification. The original
-`v0.1.72` failure remains separately recorded below; it was not overwritten
-by `.73`.
+The archive was uploaded with `r2-upload` to
+`chat-reader-backups/core-v0.1.73-20261217T142118Z/chat-reader-data-core-pre-v0.1.73-20261217T142118Z.tar`.
+Remote `rclone check --download --one-way` reported **0 differences, 1 matching
+file**. Final R2 count/bytes are **1 / 4,591,820,800**, below the reported
+9,500,000,000-byte limit. This is a full current-at-cutover core-data snapshot,
+not differential backup. The project/runtime still has no genuine
+change-only backup chain or updater integration; future delta backup is
+unfinished.
+
+### Migration and deployment
+
+Using the exact loaded `.73` migration image, database upgrade
+`20261208_0071 → 20261215_0072` succeeded. The first Compose invocation used
+unsupported `run --pull never` (`unknown flag: --pull`) and made no migration
+change; it was rerun without that flag after verifying the production `migrate`
+service has `pull_policy: never`. API, import worker and Web were recreated
+from the `.73` images only. PostgreSQL, volumes, production env, Nginx and
+unrelated containers were not replaced. At `2026-12-18T00:20:50+08:00`, all
+three application roles had the exact `.73` revision; API/Web were healthy,
+worker was idle with a 16-second heartbeat, both domains returned health 200
+and login redirect 307, and unauthenticated admin-update access returned 401.
+Canonical counts remain `119/9595/8305/751/339`; storage quota remains disabled
+with maximum `0`. Full sanitized evidence is in
+[`reader-v0.1.73.json`](evidence/production-deploy-2026-12-17/reader-v0.1.73.json).
+
+### Remaining updater and rollback risk
+
+The updater services are active, but its supported control CLI still returns
+`Updater unavailable`. Its private state remains `.51/0071`, candidate `.52`,
+and prior job `refused/insufficient_space`, while the actual image pointer and
+database are `.73/0072`. This state inconsistency existed before deployment;
+no updater state, signature, or journal was edited. Web update/rollback is
+therefore **not verified or usable**. The rollback image pointer names `.51`,
+but `.51` compatibility with the new `0072` schema has not been independently
+proven. Do not run a web rollback or downgrade data. A supported updater
+reconciliation and same-schema application rollback audit remain outstanding.
+
+The earlier `.72` failure remains separately recorded below; it was not
+overwritten by `.73`.
 
 <a id="v0172-exact-release-rehearsal-2026-12-17"></a>
 ## Reader `v0.1.72` exact release rehearsal — failed, not published — 2026-12-17

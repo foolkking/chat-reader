@@ -9,7 +9,7 @@ MODULE_EXPORTS = {
     "background_job": ("BackgroundJob",),
     "attachment_public_link": ("AttachmentPublicLink",),
     "support_request": ("SupportRequest", "SupportMessage", "UserLimitOverride"),
-    "archive_restore": ("ArchiveRestoreAccount", "ArchiveRestoreReceipt"),
+    "archive_restore": ("ArchivePreferenceAdoption", "ArchiveRestoreAccount", "ArchiveRestoreReceipt"),
     "auth": ("AuthLoginThrottle", "AuthPrincipal", "AuthRateLimit", "AuthSession"),
     "annotation": ("AnnotationSyncReceipt", "ConversationAnnotation", "ConversationNotebook"),
     "task_execution_control": ("TaskExecutionControl",),

@@ -70,7 +70,7 @@ export function SettingsFocusedDialog({ category: initialCategory, onClose, rest
           {category === "requests" ? <SupportRequestsPanel initialRequestId={initialSupportRequestId} initialKind={initialSupportKind} initialLimits={initialSupportLimits} onDirtyChange={setDirty} onOpenUser={id => { setSelectedAdminUser(id); setCategory("admin-users"); }} /> : null}
           {category === "admin-runtime" ? <AdminRuntimePanel /> : null}
           {category === "offline" ? <OfflineSyncCenter onDirtyChange={setDirty} initialConflictKey={initialConflictKey} initialJobId={initialOfflineJobId} initialTarget={initialOfflineTarget} /> : null}
-          {category === "data" ? <DataBackupPanel focused onDirtyChange={setDirty} initialTaskId={initialArchiveTaskId} onRestoreConversation={() => { void requestClose().then((closed) => { if (closed) openImportDialog({ initialMode: "archive" }); }); }} /> : null}
+          {category === "data" ? <DataBackupPanel focused onDirtyChange={setDirty} initialTaskId={initialArchiveTaskId} /> : null}
           {category === "shares" ? <MySharesPanel onDirtyChange={setDirty} onOpenConversation={(id) => { void requestClose().then((closed) => { if (closed) { onNavigate?.(); router.push(`/conversations/${encodeURIComponent(id)}`); } }); }} /> : null}
           {category === "formats" ? <ImportFormatSettings focused onDirtyChange={setDirty} onOpenImport={(options) => { void requestClose().then((closed) => { if (closed) openImportDialog(options); }); }} /> : null}
           {category === "cleanup" ? <ContentCleanupRuleSettings embedded onDirtyChange={setDirty} onOpenTasks={() => { void requestClose().then(closed => { if (closed) window.dispatchEvent(new Event("chat-reader:open-task-center")); }); }} /> : null}

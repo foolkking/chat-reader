@@ -10,31 +10,27 @@ from app.services.exporting.archive_accounts import restore_account_mapping
 from test_system_archive_integrity import archive_db, archive_bytes  # noqa: F401
 
 
-def test_legacy_archive_requires_explicit_ownership_mapping(archive_db, tmp_path, monkeypatch):
+def test_older_system_archive_requires_v6_format(archive_db, tmp_path, monkeypatch):
     root = User(role="ADMIN", normalized_email="target-root@example.test")
     archive_db.add(root); archive_db.commit()
     source = uuid.uuid4()
     path = tmp_path / "legacy.cr"
-    path.write_bytes(archive_bytes({"projects": [{"id": str(uuid.uuid4()), "owner_user_id": str(source), "name": "Synthetic legacy project", "is_default": False}]}))
+    path.write_bytes(archive_bytes({"projects": [{"id": str(uuid.uuid4()), "owner_user_id": str(source), "name": "Synthetic legacy project", "is_default": False}]}, archive_version=4))
     monkeypatch.setenv("AUTH_ENABLED", "true")
     get_settings.cache_clear()
-    with pytest.raises(SystemArchiveError, match="explicit mapping") as error:
+    with pytest.raises(SystemArchiveError, match="Unsupported system archive format") as error:
         restore_system_archive(archive_db, path, target_root_id=root.id)
-    assert error.value.status_code == 409
+    assert error.value.status_code == 400
     archive_db.rollback()
     assert archive_db.query(Project).count() == 0
-    restored = restore_system_archive(archive_db, path, target_root_id=root.id, owner_mapping={str(source): str(root.id)})
-    archive_db.commit()
-    assert restored["projects"] == 1
-    assert archive_db.query(Project).one().owner_user_id == root.id
 
 
-def test_legacy_mapping_cannot_target_nonexistent_account(archive_db, tmp_path, monkeypatch):
+def test_older_unowned_system_archive_is_rejected(archive_db, tmp_path, monkeypatch):
     path = tmp_path / "legacy.cr"
-    path.write_bytes(archive_bytes({"projects": [{"id": str(uuid.uuid4()), "owner_user_id": None, "name": "Unowned synthetic", "is_default": False}]}))
+    path.write_bytes(archive_bytes({"projects": [{"id": str(uuid.uuid4()), "owner_user_id": None, "name": "Unowned synthetic", "is_default": False}]}, archive_version=4))
     monkeypatch.setenv("AUTH_ENABLED", "true")
     get_settings.cache_clear()
-    with pytest.raises(SystemArchiveError, match="unavailable"):
+    with pytest.raises(SystemArchiveError, match="Unsupported system archive format"):
         restore_system_archive(archive_db, path, owner_mapping={"unowned": str(uuid.uuid4())})
     archive_db.rollback()
     assert archive_db.query(Project).count() == 0

@@ -827,7 +827,6 @@ function taskTypeLabel(task: BackgroundTaskRead, zh: boolean): string {
 function taskFormatLabel(task: BackgroundTaskRead, zh: boolean): string | null {
   const format = task.export_format;
   return ({
-    cr_v2: ".cr",
     context_package: ".context.zip",
     markdown_bundle: zh ? "Markdown · 含附件" : "Markdown · attachments",
     markdown_v2: zh ? "Markdown · 单文件 ZIP" : "Markdown · single-file ZIP",

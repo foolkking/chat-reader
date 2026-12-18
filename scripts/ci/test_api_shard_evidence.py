@@ -64,11 +64,11 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8015)
-        self.assertEqual(plan["api"]["expected_passed"], 8012)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 979)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 26)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 26)
+        self.assertEqual(plan["api"]["collected_count"], 8012)
+        self.assertEqual(plan["api"]["expected_passed"], 8009)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 972)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 30)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 32)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 5)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
@@ -99,13 +99,18 @@ class ApiShardTests(unittest.TestCase):
             ("test_account_storage.py", 7, 2),
             ("test_exporter_pair_stream.py", 7, 4),
             ("test_json_disk_index.py", 9, 1),
-            ("test_updater_backup_config.py", 3, 1),
+            ("test_updater_backup_config.py", 4, 1),
             ("test_web_import_chunks.py", 15, 3),
         ):
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
             self.assertEqual(plan["api"]["assignment"]["tests/" + file], shard)
-        for family in ("settings", "web"):
-            self.assertEqual(plan[family], original[family])
+        self.assertEqual(plan["settings"], original["settings"])
+        expected_web = copy.deepcopy(original["web"])
+        formula_gate = "Formula reading, focus tools and timed return regression"
+        expected_web["assignment"][formula_gate] = 2
+        expected_web["weights_ms"][formula_gate] = 450_000
+        expected_web["estimated_work_ms"] = [600_000, 1_303_000, 852_000]
+        self.assertEqual(plan["web"], expected_web)
         for file, index in original["api"]["assignment"].items():
             self.assertEqual(plan["api"]["assignment"][file], index)
         self.assertEqual(plan["api"]["allowed_skips"], original["api"]["allowed_skips"])

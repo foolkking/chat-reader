@@ -25,11 +25,33 @@ from app.models.project import Project
 from app.models.user import User
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
 from app.services.exporting.system_archive import (
-    TABLE_MODELS, SystemArchiveError, _canonical_queries, _read_jsonl,
+    SYSTEM_ARCHIVE_FORMAT, TABLE_MODELS, SystemArchiveError, _canonical_queries, _read_jsonl,
     _validate_members, create_system_archive, restore_system_archive,
 )
 from app.services.ownership import OwnershipScope
 from app.services.exporting.archive_transaction import track_archive_object
+
+
+def _current_system_archive_tables():
+    from app.services.exporting.system_archive_configuration import CONFIGURATION_MODELS, CONFIGURATION_VERSION
+
+    manifest = {
+        "skill_bundle_version": 1,
+        "context_files_version": 1,
+        "support_requests_version": 1,
+        "user_features_version": 1,
+    }
+    tables = {**TABLE_MODELS, "users": User, **CONFIGURATION_MODELS}
+    from app.services.exporting.archive_skill_bundles import bundle_table_models
+    from app.services.exporting.archive_context import context_table_models
+    from app.services.exporting.archive_support import support_table_models
+    from app.services.exporting.archive_user_features import feature_table_models
+
+    tables = bundle_table_models(tables, manifest)
+    tables = context_table_models(tables, manifest)
+    tables = support_table_models(tables, manifest)
+    tables = feature_table_models(tables, manifest)
+    return tables, {"configuration_version": CONFIGURATION_VERSION, **manifest}
 
 
 @pytest.fixture
@@ -46,16 +68,35 @@ def archive_db(tmp_path, monkeypatch):
     get_settings.cache_clear()
 
 
-def archive_bytes(rows=None, *, transform=None, assets=None):
-    rows = rows or {}
+def archive_bytes(rows=None, *, transform=None, assets=None, archive_version=6):
+    tables, extensions = _current_system_archive_tables()
+    rows = {name: list(values) for name, values in (rows or {}).items()}
+    if not rows.get("users"):
+        rows["users"] = [{
+            "id": str(uuid.uuid4()),
+            "normalized_email": "synthetic-root@example.test",
+            "display_name": "Synthetic Root",
+            "role": "ADMIN",
+            "status": "ACTIVE",
+            "email_verification_required": False,
+            "approval_status": "APPROVED",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+        }]
     entries = {}
     declarations = []
-    for name in TABLE_MODELS:
+    for name in tables:
         path = f"data/{name}.jsonl"
         payload = b"".join((json.dumps(row) + "\n").encode() for row in rows.get(name, []))
         entries[path] = payload
         declarations.append({"path": path, "byte_size": len(payload), "sha256": hashlib.sha256(payload).hexdigest(), "record_count": len(rows.get(name, []))})
-    manifest = {"format": "chat-reader-system-archive", "version": 4, "canonical_entries": declarations}
+    manifest = {
+        "format": SYSTEM_ARCHIVE_FORMAT,
+        "version": archive_version,
+        "restore_mode": "additive",
+        **extensions,
+        "canonical_entries": declarations,
+    }
     entries.update(assets or {})
     if transform:
         transform(entries, manifest)
@@ -181,6 +222,8 @@ def seed_archive_source(db):
 
 def test_export_keeps_empty_projects_history_and_deleted_attachment_references(archive_db):
     users, conversations, job, _ = seed_archive_source(archive_db)
+    users[0].role = "ADMIN"
+    archive_db.commit()
     rows = _canonical_queries(archive_db, include_archived=True, ownership_scope=OwnershipScope(users[0].id), subject_keys=[str(users[0].id)])
     assert [row.id for row in rows["conversations"]] == [conversations[0].id]
     assert rows["projects"].count() == 1
@@ -226,9 +269,33 @@ def test_restore_assets_follow_outer_transaction_outcome(archive_db, tmp_path, o
     checksum = hashlib.sha256(data).hexdigest()
     entry = f"assets/objects/{checksum[:2]}/{checksum}"
     payload = {"id": str(uuid.uuid4()), "sha256": checksum, "byte_size": len(data), "detected_mime_type": "text/plain", "archive_path": entry, "status": "available"}
+    source_root_id, conversation_id = uuid.uuid4(), uuid.uuid4()
+    root = {
+        "id": str(source_root_id), "normalized_email": "archive-root@example.test",
+        "display_name": "Synthetic Root", "role": "ADMIN", "status": "ACTIVE",
+        "email_verification_required": False, "approval_status": "APPROVED",
+        "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+    }
+    conversation = {
+        "id": str(conversation_id), "owner_user_id": str(source_root_id),
+        "title": "Synthetic conversation", "display_title": "Synthetic conversation",
+        "source_type": "test", "source_profile": "test", "parser_version": "test",
+    }
+    attachment = {
+        "id": str(uuid.uuid4()), "conversation_id": str(conversation_id),
+        "asset_object_id": payload["id"], "original_filename": "synthetic.txt",
+        "display_name": "Synthetic attachment", "status": "available",
+        "scan_status": "clean", "metadata_": {},
+    }
     path = tmp_path / "transaction.cr"
-    path.write_bytes(archive_bytes({"asset_objects": [payload]}, assets={entry: data}))
-    assert restore_system_archive(archive_db, path)["asset_objects"] == 1
+    path.write_bytes(archive_bytes({
+        "users": [root], "conversations": [conversation],
+        "attachments": [attachment], "asset_objects": [payload],
+    }, assets={entry: data}))
+    target_root = User(normalized_email="target-root@example.test", role="ADMIN")
+    archive_db.add(target_root)
+    archive_db.commit()
+    assert restore_system_archive(archive_db, path, target_root_id=target_root.id)["asset_objects"] == 1
     key = archive_db.query(AssetObject).one().storage_key
     stored = get_asset_store().resolve_key(key)
     assert stored.read_bytes() == data

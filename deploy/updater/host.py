@@ -1175,10 +1175,10 @@ class Host:
         )
         if op == "program-preflight":
             self.pointer_matches(self.old)
-            # Recovery evidence is checked again at apply time: the backup can
-            # change after prepare, while the app-only plan remains staged.
-            recovery = self.known_recovery()
-            need(j["Plan"].get("recovery_at") == recovery["at"])
+            # This signed pair changes application images only: schema and
+            # storage ABIs are fixed above, and data volumes stay mounted.
+            # Image rollback keeps current data, so it must not depend on an
+            # optional disaster-recovery backup being configured.
             self.program_budget()
             need(self.fingerprint() == self.fp)
             self.exclusive()
@@ -1227,10 +1227,8 @@ class Host:
                     self.program_ready(self.old, roles)
                     return
             else:
-                # Close the gap between program-preflight and the destructive
-                # stop: backup state must still match immediately before cutover.
-                recovery = self.known_recovery()
-                need(j["Plan"].get("recovery_at") == recovery["at"])
+                # Recheck the same-schema, same-storage signed application pair
+                # immediately before cutover; rollback never restores data.
                 durable(self.dir / "program-mutating", "1")
             # Do not let Compose's default timeout SIGKILL a live upload or transaction.
             # No timeout on the Docker daemon's stop operation; no worker drain/fence.
@@ -1787,12 +1785,10 @@ class Host:
             if not PROFILE.is_file():
                 raise ValueError("program profile is not enrolled")
             self.program_public(self.old)
-            recovery = self.known_recovery()
             return json.dumps(
                 {
                     "mode": "program",
                     "roles": self.new["transition"]["roles"],
-                    "recovery_at": recovery["at"],
                 }
             )
         if op in ("enroll", "admit"):

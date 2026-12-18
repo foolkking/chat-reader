@@ -229,6 +229,16 @@ export async function getPreferences(signal?: AbortSignal): Promise<UserPreferen
   return fetchJson<UserPreferenceRead>("/api/preferences", { signal });
 }
 
+export async function resolveArchivePreferenceAdoption(
+  adoptionId: string,
+  decision: "adopt" | "keep",
+): Promise<UserPreferenceRead> {
+  return fetchJson<UserPreferenceRead>(
+    `/api/preferences/archive-adoptions/${encodeURIComponent(adoptionId)}`,
+    jsonRequest("POST", { decision }),
+  );
+}
+
 export async function updatePreferences(input: UserPreferenceUpdate): Promise<UserPreferenceRead> {
   return fetchJson<UserPreferenceRead>("/api/preferences", jsonRequest("PATCH", input));
 }
@@ -1528,7 +1538,7 @@ export type ArchiveAccountChoice = { source_key: string; role: string; email: st
 export type ArchiveAccountPage = { total: number; matched: number; unresolved: number; offset: number; limit: number;
   revision: string; items: ArchiveAccountChoice[] };
 export function getSystemArchiveCapabilities(): Promise<{ maximum_upload_bytes: number; upload_lifetime_hours: number;
-  empty_instance: boolean; restore_blocked_reason: string | null; smtp_configured: boolean }> {
+  additive_restore: boolean; smtp_configured: boolean }> {
   return fetchJson("/api/system/archive/capabilities", { signal: archiveRequestSignal() });
 }
 export function getSystemArchiveTasks(before?: string): Promise<BackgroundTaskRead[]> {
@@ -1545,8 +1555,10 @@ export function saveArchiveAccountChoice(previewId: string, sourceKey: string, r
     base_revision: revision, decision: target ? "EXISTING" : "NEW", target_user_id: target,
   }));
 }
-export function confirmSystemArchiveRestore(previewId: string, digest: string, revision: string): Promise<BackgroundTaskRead> {
-  return fetchJson("/api/system/archive/restores", { ...jsonRequest("POST", { preview_job_id: previewId, content_digest: digest, ownership_revision: revision }), signal: archiveRequestSignal() });
+export function confirmSystemArchiveRestore(previewId: string, digest: string, revision: string,
+  systemConfigurationChoice: "keep_target" | "merge_non_conflicting"): Promise<BackgroundTaskRead> {
+  return fetchJson("/api/system/archive/restores", { ...jsonRequest("POST", { preview_job_id: previewId,
+    content_digest: digest, ownership_revision: revision, system_configuration_choice: systemConfigurationChoice }), signal: archiveRequestSignal() });
 }
 export function discardSystemArchiveUpload(previewId: string): Promise<void> {
   return fetchJson(`/api/system/archive/previews/${encodeURIComponent(previewId)}`, { method: "DELETE", signal: archiveRequestSignal() });

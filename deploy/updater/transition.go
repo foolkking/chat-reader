@@ -30,10 +30,9 @@ type installedRole struct {
 	Image    Image  `json:"image"`
 }
 type cutover struct {
-	Mode     string   `json:"mode"`
-	Reason   string   `json:"reason,omitempty"`
-	Recovery string   `json:"recovery_at,omitempty"`
-	Roles    []string `json:"roles,omitempty"`
+	Mode   string   `json:"mode"`
+	Reason string   `json:"reason,omitempty"`
+	Roles  []string `json:"roles,omitempty"`
 }
 
 func verifyTransition(c Config, r Release, manifest, raw, sig []byte) (*transition, error) {

@@ -120,7 +120,7 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "en-US"]] 
       const download = await downloadPromise, filePath = await download.path();
       expect(filePath).toBeTruthy();
       await panel.getByRole("button", { name: /Back to options|返回操作选择/ }).click();
-      await panel.getByRole("group", { name: /Backup action|备份操作/ }).getByRole("button", { name: /Restore archive|恢复归档/ }).click();
+      await panel.getByRole("group", { name: /Archive action|归档操作/ }).getByRole("button", { name: /Restore archive|恢复归档/ }).click();
       await panel.getByLabel(/Personal archive file|个人归档文件/).setInputFiles(filePath!);
       await panel.getByRole("button", { name: /Upload & preview|上传并预检/ }).click();
       await expect(panel.getByRole("button", { name: /Restore these materials|确认新增恢复/ })).toBeVisible();
@@ -132,7 +132,7 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "en-US"]] 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.reload({ waitUntil: "domcontentloaded" });
       panel = await openBackup(page);
-      await panel.getByRole("region", { name: /Backup and restore records|备份与恢复记录/ }).getByRole("button", { name: /Archive preview|归档内容预检/ }).first().click();
+      await panel.getByRole("region", { name: /Archive and restore records|归档与恢复记录/ }).getByRole("button", { name: /Archive preview|归档内容预检/ }).first().click();
       await panel.getByRole("button", { name: /Restore these materials|确认新增恢复/ }).click();
       await expect(panel.getByText(/Added .*1 conversations|已新增 .*1 个对话/)).toBeVisible();
       const tasks = await (await context.request.get(`${base}/api/me/archive/tasks`)).json();
@@ -148,7 +148,7 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "en-US"]] 
       const again = await (await context.request.get(`${base}/api/me/archive/tasks`)).json();
       expect(again.filter((task: { job_type: string; result: { already_restored?: boolean } }) => task.job_type === "personal_archive_restore" && task.result.already_restored)).toHaveLength(1);
       await context.setOffline(true);
-      await expect(panel.getByText(/Personal backups and restores need a connection|个人备份与恢复需要联网/)).toBeVisible();
+      await expect(panel.getByText(/Personal .cr archive export and restore need a connection|个人 .cr 归档导出与恢复需要联网/)).toBeVisible();
       await context.setOffline(false);
     } finally { await context.close(); await admin.dispose(); }
   });

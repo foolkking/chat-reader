@@ -4,10 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { liveQuery } from "dexie";
 import { usePathname } from "next/navigation";
 import { offlineDb } from "../lib/offline-db";
-import { effectivePreferences, flushPreferenceSync, initializePreferenceState, queuePreferenceChanges, readPreferenceState, resolvePreferenceConflict, type PreferenceSyncState } from "../lib/preference-sync";
+import { resolveArchivePreferenceAdoption as saveArchivePreferenceChoice } from "../lib/api";
+import { effectivePreferences, flushPreferenceSync, initializePreferenceState, mergePreferenceSnapshot, queuePreferenceChanges, readPreferenceState, resolvePreferenceConflict, type PreferenceSyncState } from "../lib/preference-sync";
 import { SERVER_SESSION_CHANGED } from "../lib/server-session";
 import { resolveLocale, translate, type ResolvedLocale, type TranslationKey } from "../lib/i18n";
 import type {
+  ArchivePreferenceAdoptionRead,
   ConversationSortMode,
   NavigationSort,
   LocaleMode,
@@ -41,6 +43,8 @@ type PreferencesContextValue = {
   annotationDefaultPosition: "floating" | "docked";
   preferenceSync: PreferenceSyncState | null;
   preferenceStorageError: boolean;
+  archivePreferenceAdoptions: ArchivePreferenceAdoptionRead[];
+  resolveArchivePreferenceAdoption: (id: string, decision: "adopt" | "keep") => Promise<void>;
   retryPreferenceSync: () => Promise<void>;
   persistPreferenceDraft: () => Promise<void>;
   resolvePreference: (field: PreferenceField, choice: "local" | "server", revision: number, sequence: number) => Promise<void>;
@@ -203,6 +207,19 @@ export function PreferencesProvider({
       setBootAttempt((value) => value + 1);
     } catch { setPreferenceStorageError(true); }
   }, [initialPreferences, syncPreferenceUpdate]);
+  const archivePreferenceAdoptions = preferenceSync?.server.archive_preference_adoptions ?? [];
+  const resolveArchivePreferenceAdoption = useCallback(async (id: string, decision: "adopt" | "keep") => {
+    await flushPreferenceSync({ refresh: true, retry: true });
+    const state = await readPreferenceState();
+    if (!state || state.error || state.flight || Object.keys(state.changes).length) {
+      throw new Error(resolvedLocale === "zh-CN"
+        ? "请先联网并同步当前偏好；未解决的本机偏好变更不会被覆盖。"
+        : "Connect and sync your current preferences first. Unsynced local changes will not be overwritten.");
+    }
+    const fresh = await saveArchivePreferenceChoice(id, decision);
+    await mergePreferenceSnapshot(fresh);
+    setPreferenceStorageError(false);
+  }, [resolvedLocale]);
   const persistPreferenceDraft = useCallback(async () => {
     if (!Object.keys(unpersisted.current).length) return;
     await initializePreferenceState(initialPreferences);
@@ -264,6 +281,7 @@ export function PreferencesProvider({
     projectSortMode,
     projectSortDirection,
     readerDefaultFocus, annotationDefaultPosition, preferenceSync, preferenceStorageError, retryPreferenceSync, persistPreferenceDraft,
+    archivePreferenceAdoptions, resolveArchivePreferenceAdoption,
     resolvePreference: resolvePreferenceConflict, setReaderDefaultFocus, setAnnotationDefaultPosition,
     resolvedTheme,
     resolvedLocale,
@@ -276,9 +294,120 @@ export function PreferencesProvider({
     setConversationSort,
     setProjectSort,
     t: (key, values) => translate(resolvedLocale, key, values),
-  }), [navigationSort, setNavigationSort, conversationSortDirection, conversationSortMode, localeMode, projectSortDirection, projectSortMode, readerDensityMode, readerFontSizePx, readerWidthMode, resolvedLocale, resolvedTheme, sectionTocMode, setConversationSort, setLocaleMode, setProjectSort, setReaderDensityMode, setReaderFontSizePx, setReaderWidthMode, setSectionTocMode, setThemeMode, themeMode, readerDefaultFocus, annotationDefaultPosition, preferenceSync, preferenceStorageError, retryPreferenceSync, persistPreferenceDraft, setReaderDefaultFocus, setAnnotationDefaultPosition]);
+  }), [navigationSort, setNavigationSort, conversationSortDirection, conversationSortMode, localeMode, projectSortDirection, projectSortMode, readerDensityMode, readerFontSizePx, readerWidthMode, resolvedLocale, resolvedTheme, sectionTocMode, setConversationSort, setLocaleMode, setProjectSort, setReaderDensityMode, setReaderFontSizePx, setReaderWidthMode, setSectionTocMode, setThemeMode, themeMode, readerDefaultFocus, annotationDefaultPosition, preferenceSync, preferenceStorageError, retryPreferenceSync, persistPreferenceDraft, setReaderDefaultFocus, setAnnotationDefaultPosition, archivePreferenceAdoptions, resolveArchivePreferenceAdoption]);
 
-  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
+  return <PreferencesContext.Provider value={value}>
+    <ArchivePreferenceAdoptionNotice visible={privatePage} />
+    {children}
+  </PreferencesContext.Provider>;
+}
+
+function ArchivePreferenceAdoptionNotice({ visible }: { visible: boolean }) {
+  const { archivePreferenceAdoptions, resolvedLocale, resolveArchivePreferenceAdoption } = usePreferences();
+  const zh = resolvedLocale === "zh-CN";
+  const [busy, setBusy] = useState<"adopt" | "keep" | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState<"adopt" | "keep" | "">("");
+  const regionRef = useRef<HTMLElement>(null);
+  const pending = archivePreferenceAdoptions[0];
+  const pendingDate = pending ? new Date(pending.created_at) : null;
+  const pendingDateLabel = pendingDate && !Number.isNaN(pendingDate.getTime())
+    ? new Intl.DateTimeFormat(zh ? "zh-CN" : "en-US", { dateStyle: "medium", timeStyle: "short" }).format(pendingDate)
+    : "";
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  async function decide(decision: "adopt" | "keep") {
+    if (!pending || busy) return;
+    setBusy(decision);
+    setError("");
+    setNotice("");
+    try {
+      await resolveArchivePreferenceAdoption(pending.id, decision);
+      setNotice(decision);
+      window.requestAnimationFrame(() => regionRef.current?.focus());
+    } catch (caught) {
+      setError(caught instanceof Error
+        ? caught.message
+        : (zh ? "保存选择失败，请重试。" : "Could not save your choice. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!visible || (!pending && !notice)) return null;
+  return (
+    <aside
+      ref={regionRef}
+      tabIndex={-1}
+      className="border-b border-ui bg-raised px-4 py-3 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
+      aria-label={zh ? "归档偏好选择" : "Archive preference choice"}
+      aria-busy={Boolean(busy)}
+    >
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-x-6">
+        {pending ? (
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <p className="text-sm font-medium text-primary">
+                {zh ? "有一组归档偏好待你确认" : "Archived preferences need your decision"}
+              </p>
+              <p className="text-xs text-secondary">
+                {zh
+                  ? `待确认 ${archivePreferenceAdoptions.length} 份 · 从最早的一份开始`
+                  : `${archivePreferenceAdoptions.length} decision${archivePreferenceAdoptions.length === 1 ? "" : "s"} pending · oldest first`}
+                {pendingDateLabel ? ` · ${pendingDateLabel}` : ""}
+              </p>
+            </div>
+            <p className="mt-1 text-sm leading-relaxed text-secondary">
+              {zh
+                ? "当前设置未被覆盖。应用会更新主题、语言、导航、阅读显示和排序偏好；不会更改对话、笔记或管理员设置。"
+                : "Your settings are unchanged. Applying updates appearance, language, navigation, reading and sorting preferences—not conversations, notes or administrator settings."}
+            </p>
+            {notice ? (
+              <p role="status" aria-live="polite" className="mt-1 text-sm font-medium text-secondary">
+                {notice === "adopt"
+                  ? (zh ? "已应用这组归档偏好。" : "Archived preferences applied.")
+                  : (zh ? "已保留当前偏好。" : "Current preferences kept.")}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p role="status" aria-live="polite" className="text-sm text-secondary">
+            {notice === "adopt"
+              ? (zh ? "已应用归档偏好。" : "Archived preferences applied.")
+              : (zh ? "已保留当前偏好。" : "Current preferences kept.")}
+          </p>
+        )}
+        {pending ? (
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+            <button
+              type="button"
+              className="btn-primary min-h-11 w-full px-4 text-sm sm:w-auto"
+              disabled={Boolean(busy)}
+              aria-busy={busy === "adopt"}
+              onClick={() => void decide("adopt")}
+            >
+              {busy === "adopt" ? (zh ? "正在应用…" : "Applying…") : (zh ? "应用归档偏好" : "Apply archived preferences")}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary min-h-11 w-full px-4 text-sm sm:w-auto"
+              disabled={Boolean(busy)}
+              aria-busy={busy === "keep"}
+              onClick={() => void decide("keep")}
+            >
+              {busy === "keep" ? (zh ? "正在保存…" : "Saving…") : (zh ? "保留当前设置" : "Keep current settings")}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {error ? <p role="alert" className="mx-auto mt-2 max-w-7xl text-sm text-[var(--danger)]">{error}</p> : null}
+    </aside>
+  );
 }
 
 export function usePreferences(): PreferencesContextValue {

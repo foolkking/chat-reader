@@ -5,6 +5,15 @@ import uuid
 from pydantic import BaseModel, Field, model_validator
 
 
+class ArchivePreferenceAdoptionRead(BaseModel):
+    id: uuid.UUID
+    created_at: datetime
+
+
+class ArchivePreferenceAdoptionDecision(BaseModel):
+    decision: Literal["adopt", "keep"]
+
+
 ThemeMode = Literal["light", "dark", "system"]
 LocaleMode = Literal["auto", "zh-CN", "en-US"]
 ResolvedTheme = Literal["light", "dark"]
@@ -41,6 +50,7 @@ class NavigationSort(NavigationRules):
 
 
 class UserPreferenceRead(BaseModel):
+    archive_preference_adoptions: list[ArchivePreferenceAdoptionRead] = Field(default_factory=list)
     navigation_sort: NavigationSort = Field(default_factory=NavigationSort)
     theme_mode: ThemeMode
     locale_mode: LocaleMode

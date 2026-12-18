@@ -195,7 +195,7 @@ func TestSpecificRefusalBeforeMaintenance(t *testing.T) {
 		op, reason string
 	}{
 		{"admit", "configuration_or_runtime"},
-		{"classify-program", "recovery_or_profile"},
+		{"classify-program", "program_profile_or_state"},
 	} {
 		t.Run(tc.op+"/"+tc.reason, func(t *testing.T) {
 			e, _, run := fixture(t)
