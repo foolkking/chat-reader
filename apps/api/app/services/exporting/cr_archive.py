@@ -56,7 +56,6 @@ JSONL_ENTRIES = (
 )
 ATTACHMENT_JSONL_ENTRIES = ("attachments.jsonl", "attachment_refs.jsonl")
 MAX_ARCHIVE_ENTRIES = 32
-MAX_COMPRESSION_RATIO = 200
 ProgressCallback = Callable[[str, int, int, int], None]
 _BODY_BATCH_BYTES = 2 * 1024 * 1024
 
@@ -1189,7 +1188,8 @@ def _open_validated_zip(path: Path) -> zipfile.ZipFile:
         if posix.is_absolute() or ".." in posix.parts or info.is_dir():
             archive.close()
             raise CrArchiveError("Archive contains an unsafe path.")
-        if info.compress_size > 0 and info.file_size / info.compress_size > MAX_COMPRESSION_RATIO:
+        if (info.compress_size > 0
+                and info.file_size / info.compress_size > settings.bundle_max_compression_ratio):
             archive.close()
             raise CrArchiveError("Archive compression ratio is unsafe.")
         if info.filename.startswith("assets/objects/") and info.file_size > settings.bundle_max_object_bytes:

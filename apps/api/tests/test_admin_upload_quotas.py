@@ -43,8 +43,11 @@ def test_admin_file_and_total_settings_override_legacy_environment(auth_client, 
 
 
 def test_user_override_above_old_ceiling_and_unlimited_are_isolated(auth_client):
+    from app.schemas.support_request import RequestedLimits
+
     c = auth_client
     assert owner_login(c).status_code == 200
+    assert RequestedLimits.model_validate({"import_size_mb": 0}).import_size_mb == 0
     assert c.put("/api/admin/features", json={"maximum_import_size_mb": 1}).status_code == 200
     aid, a = user(c)
     _, b = user(c)

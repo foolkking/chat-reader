@@ -4,7 +4,7 @@ import json
 import uuid
 import weakref
 from contextlib import contextmanager
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from sqlalchemy import event
@@ -242,6 +242,28 @@ def test_cr_zip_rejects_oversized_input_before_parsing(tmp_path, monkeypatch, li
             cr_archive._open_validated_zip(path)
     finally:
         get_settings.cache_clear()
+    if limit == "BUNDLE_MAX_OBJECT_BYTES":
+        # A raised administrator compression-ratio policy must not be shadowed
+        # by the retired hard-coded 200:1 ceiling. Lowering the policy still
+        # rejects the same archive before any archive member is consumed.
+        ratio_path = tmp_path / "high-ratio.cr"
+        payload = b"\x00" * (2 * 1024 * 1024)
+        with ZipFile(ratio_path, "w", compression=ZIP_DEFLATED, compresslevel=9) as package:
+            package.writestr("messages.jsonl", payload)
+        with ZipFile(ratio_path) as package:
+            ratio = package.getinfo("messages.jsonl").file_size / package.getinfo("messages.jsonl").compress_size
+        assert ratio > 200
+        monkeypatch.setenv("BUNDLE_MAX_COMPRESSION_RATIO", str(int(ratio) + 1))
+        get_settings.cache_clear()
+        try:
+            with cr_archive._open_validated_zip(ratio_path) as package:
+                assert package.getinfo("messages.jsonl").file_size == len(payload)
+            monkeypatch.setenv("BUNDLE_MAX_COMPRESSION_RATIO", str(int(ratio) - 1))
+            get_settings.cache_clear()
+            with pytest.raises(cr_archive.CrArchiveError, match="compression ratio"):
+                cr_archive._open_validated_zip(ratio_path)
+        finally:
+            get_settings.cache_clear()
 
 
 def test_cr_import_rejects_duplicate_object_ids_without_restaging_them(tmp_path, monkeypatch):

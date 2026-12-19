@@ -859,7 +859,7 @@
     },
     "tests/test_export_memory_bounds.py": {
       "previous_source_lf_sha256": "7ef659b15cf6e209cd08db5c67b4c9ba682790a8edc33f352e6ff868ff8e067f",
-      "source_lf_sha256": "9b8ab304d26615bfc7b8573a0e703d77769ece90bb559d6f7b5bb2e5300eafe1",
+      "source_lf_sha256": "bae87e2b0861ef2c5dcc41fb50a9207bddb67d4a8e5c08b30dfccd4981a9551e",
       "nodeids": [
         "tests/test_export_memory_bounds.py::test_cr_export_does_not_retain_all_historical_bodies",
         "tests/test_export_memory_bounds.py::test_legacy_markdown_download_spools_without_retaining_all_bodies",
@@ -885,7 +885,7 @@
         "tests/test_export_memory_bounds.py::test_failed_cr_export_removes_its_private_staging_file",
         "tests/test_export_memory_bounds.py::test_search_index_flushes_long_bodies_before_500_documents"
       ],
-      "reason": "Provide the fake ZIP package member metadata required by the bounded CR reader; retain all 23 collected cases and their existing assertions."
+      "reason": "Provide the fake ZIP package member metadata required by the bounded CR reader and prove the administrator-controlled compression-ratio threshold; retain all 23 collected cases and their existing assertions."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "b52ae56cd965c9f8ccf02f95e1e3ccb270aae21c4c3ebf26fddc9d7298db28d9",
@@ -3179,7 +3179,7 @@
     },
     "tests/test_admin_upload_quotas.py": {
       "previous_source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d",
-      "source_lf_sha256": "c60bcf68666adc662d039473e814136d2c261543c1cbc0b005f6f5ce35cdf07a",
+      "source_lf_sha256": "4077ce51cc67fd96e1739b8a13ae9a167cac57f72e1e00f49d6e431c550afaaa",
       "previous_nodeids": [
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[0]",
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[8]",
@@ -3240,7 +3240,7 @@
         "tests/test_admin_upload_quotas.py::test_optional_archive_limits_can_be_removed_without_disabling_expansion_or_account_policy",
         "tests/test_admin_upload_quotas.py::test_personal_and_system_archive_routes_use_admin_upload_limit"
       ],
-      "reason": "Add removal of optional archive quotas without disabling expansion/account policy; preserve all prior node IDs and order."
+      "reason": "Add removal of optional archive quotas without disabling expansion/account policy, and verify account override requests accept zero as unlimited; preserve all prior node IDs and order."
     },
     "tests/test_admin_quota_migration_postgres.py": {
       "previous_source_lf_sha256": "52390c933c8a2e2deb364699f3e7075ba81591c02936549342b1a4bb4a2065df",

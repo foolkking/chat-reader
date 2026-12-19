@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class RequestedLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    import_size_mb: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
+    import_size_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     merge_message_count: int | None = Field(default=None, ge=2, le=2147483647, strict=True)
 
 
