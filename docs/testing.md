@@ -1,5 +1,89 @@
 # Testing
 
+<a id="reader-0074-qualification"></a>
+## Reader 0074 and plugin qualification — 2026-12-19
+
+Reader tag `v0.1.78` resolves to `b76716753d1e95ec7d445bc63418f98207bb46d6`.
+[Branch CI](https://github.com/foolkking/chat-reader/actions/runs/50494979631)
+passed 7/7 in 25m33s. The [protected release workflow](https://github.com/foolkking/chat-reader/actions/runs/50495144643)
+dispatched [full qualification](https://github.com/foolkking/chat-reader/actions/runs/50495170308)
+for the same commit. All 19 qualification jobs passed on attempt 1.
+The source tag creation reported a ruleset bypass for the configured SSH
+identity. No protection rules or prior tags were changed.
+
+| Elapsed time | `49967427771` baseline | `50495170308` |
+|---|---:|---:|
+| Web shard 1 | 30m16s | 16m37s |
+| Web shard 2 | 16m09s | 25m14s |
+| Web shard 3 | 20m57s | 21m47s |
+| Slowest API shard | 18m14s | 26m45s |
+| Full qualification | 31m46s | 28m27s |
+
+The slowest Web shard improved by 5m02s. API shard 1 (`155806248655`)
+was the longest job in this run. The total reduction was 3m19s. These
+observations include runner variation. The baseline assignment and
+forecast are retained [below](#web-shard-rebalance-candidate-2026-12-18).
+
+API aggregation `155814254563` matched native JUnit and lifecycle data
+for 8,035 unique cases. 8,032 passed and the three existing real-file
+fixture tests were skipped. Settings aggregation `155811177473` matched
+470 unique passes without retries, skips or failures. The disposable
+PostgreSQL baseline and `pgoutput` replay drill passed separately.
+
+Plugin [release `reader-v0.3.27`](https://github.com/foolkking/chat-reader/releases/tag/reader-v0.3.27)
+was published at `2026-12-19T10:10:31Z` from `a0c9e56f59072778771b51795f823d995f64aab9`
+by [run `50474518676`](https://github.com/foolkking/chat-reader/actions/runs/50474518676)
+on attempt 1. The downloaded 401,538-byte ZIP passed all 70 entry checks,
+reported version `0.3.27` and matched the published SHA-256
+`8c0b12f6b39724c208f0e08b894a7bc93a1a72893adcfe96cc7eed91a42063f0`.
+The plugin sources, installer template and workflow were unchanged between
+the plugin and Reader commits.
+
+Reader `v0.1.78` was published at `2026-12-19T14:44:39Z` from the same
+commit. Its seven Release assets were downloaded and checked against the
+GitHub-provided digests. The image archive SHA-256 is
+`290e170861927f1b194cf2d942ebf713e41f2a3caa7797e38a1fd571197f78a7`;
+the updater kit SHA-256 is
+`f770890b3791694b019e6de32650647cb811ca308320d4dcbd2123a8b3690eae`.
+The signed manifest, updater checksum and embedded program evidence were
+verified with the repository's pinned Ed25519 public key; its fingerprint
+matches the existing [deployment evidence](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.json).
+The evidence classifies this update as `unproven_changes`, so it is a full
+maintenance candidate rather than a Web program-only update.
+
+<a id="import-release-regressions-2026-12-19"></a>
+## Import scale and release regressions — 2026-12-19
+
+The manual scale pass ran `apps/api/tests/verify_import_scale.py`
+with `READER_SCALE_ZIP64=1` and `READER_SCALE_PLUGIN=1`. Four cases passed
+in 1,256.81 seconds on the development revision. The Web and plugin fixtures
+used temporary SQLite databases and real files. PostgreSQL recovery and
+the tag workflow have separate evidence.
+
+| Fixture | Verified scope |
+|---|---|
+| Web ZIP | 468,818,330 bytes, 512 attachments, 1,200 turns and 112 upload parts |
+| Web ZIP64 | 4,298,969,923 bytes in 1,025 parts, including a 4,294,967,313-byte file, 15,000 attachments and 15,000 turns under a 5 GiB account quota |
+| Exporter JSON | 5,000 turns |
+| Extension | 15,000 attachments and 15,000 turns with per-turn hashes and stored file checks under explicitly unlimited entry and object quotas |
+
+Release attempts retained for diagnosis:
+
+| Tag | Publish / qualification run, attempt 1 | Failed checks |
+|---|---|---|
+| `v0.1.74` | `50170419800` / `50170457423` | Worker ZIP, API shards, Settings and Web evidence |
+| `v0.1.75` | `50188878245` / `50188917530` | API suites |
+| `v0.1.76` | `50482927787` / `50482948412` | API and Settings aggregation. Corrected one escaped pytest ID and nine reviewed browser source locations in `e3e9cdd3`. |
+| `v0.1.77` | `50489146456` / `50489170895` | All 19 qualification jobs passed. Both rehearsal jobs still asserted a mandatory `recovery_at` on a same-schema application plan. |
+
+The program lab now checks the stored upload hash before commit, the removal
+of source rows and files after commit, and exact message roles and bodies
+after rollback. A corrupted copy must fail independent recovery validation.
+An altered staged role list must be rejected before stopping any container.
+Preparation, application and rollback must also work without the optional
+recovery receipt and seal. Failed imports remain hard failures. The 30 samples
+retain the 30-second transfer and 15-second confirmation limits per operation.
+
 <a id="web-shard-rebalance-candidate-2026-12-18"></a>
 ## Web CI shard rebalance candidate — 2026-12-18
 

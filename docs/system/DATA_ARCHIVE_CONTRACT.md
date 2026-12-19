@@ -105,7 +105,8 @@ unchanged. The earlier single-conversation `.cr` read/write contract below is
 superseded; do not infer it remains accepted from the historical checkpoint
 sections above.
 
-### Current `.cr` contract — local candidate, 2026-12-18
+<a id="current-cr"></a>
+### Current `.cr` contract
 
 Personal `.cr` is `chat-reader-personal-archive` v1; system `.cr` is
 `chat-reader-system-archive` v6 with the current declared configuration,

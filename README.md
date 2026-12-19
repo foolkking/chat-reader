@@ -10,7 +10,7 @@ Share password. The deployed account boundary and remaining verification debt
 are recorded in [`PROJECT_STATE.md`](PROJECT_STATE.md).
 See [`docs/system/AUTHENTICATION_CONTRACT.md`](docs/system/AUTHENTICATION_CONTRACT.md).
 
-Chat Reader 是面向 AI 对话内容的长期阅读与管理系统。Adaptive Import 能确定性识别内置或用户学习过的 JSON / Markdown 格式，并支持有界 ZIP 来源分析；陌生结构只需 Mapping 一次，之后会成为可复用的导入格式。完整恢复继续使用 `.cr`。
+Chat Reader 是面向 AI 对话内容的长期阅读与管理系统。Adaptive Import 支持内置或用户学习过的 JSON / Markdown 格式和有界 ZIP 来源分析。陌生结构完成一次映射后即可复用。个人和系统数据迁移使用 [`.cr` 归档](docs/system/DATA_ARCHIVE_CONTRACT.md#current-cr)。服务器灾备使用独立配置的[核心数据差分备份](docs/system/CORE_BACKUP.md)。
 
 ## 核心能力
 

@@ -1,14 +1,16 @@
 # 文档导航
 
-- [核心数据差分备份](system/CORE_BACKUP.md) · 部署候选：默认关闭，与程序更新及归档迁移分离。
+- [核心数据差分备份](system/CORE_BACKUP.md) · [个人与系统 `.cr` 迁移](system/DATA_ARCHIVE_CONTRACT.md#current-cr) · [网页程序更新与回滚](system/ONLINE_UPDATES.md#管理员日常使用)
 
-- [2026-12-19 本地额度候选：合并消息上限允许设置 1 或 0（不限），迁移 0074；精确 CI 待跑](system/ADMINISTRATIVE_QUOTAS.md#import-limits) · [迁移部署边界](deployment.md)
+- [2026-12-19 Reader `v0.1.78` 已发布](testing.md#reader-0074-qualification) · schema `20261219_0074`；生产仍需独立维护升级
 
-- [2026-12-18 Reader `v0.1.73/0072` 已部署：主域/别名均健康，R2 仅一份已恢复验证的核心数据备份](evidence/production-deploy-2026-12-17/reader-v0.1.73.json) · [更新器登记仍待修复、差分备份尚未实现](system/ONLINE_UPDATES.md#管理员日常使用) · [当前状态](../PROJECT_STATE.md)
+- [按账户存储与分项额度](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [从 0072 迁移到 0074](deployment.md#storage-0074) · [合并消息上限 0/1](system/ADMINISTRATIVE_QUOTAS.md#升级与发布)
+
+- [2026-12-18 生产回执，Reader `v0.1.73/0072` 主域和别名健康，R2 保留一份完整快照](evidence/production-deploy-2026-12-17/reader-v0.1.73.json) · [更新器登记仍待修复，生产差分备份未启用](../PROJECT_STATE.md)
 - [2026-12-17 Reader `v0.1.73` 与插件 `reader-v0.3.26` 精确发布资格及签名发布通过](testing.md#v0173-releases-passed-production-held-2026-12-17) · [`.72` 原始失败与修复](testing.md#v0172-exact-release-rehearsal-2026-12-17)
 - [账户存储与旧额度切换](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [数据库维护 0072](deployment.md#storage-0072) · [ZIP64、分页目录和中断恢复](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#zip64)
 
-- [2026-12-16 导入/导出容量本地复核：4 GiB 附件、15,000 轮/附件及 4.3 GB 导出；精确 CI 待提交后运行](testing.md#import-export-capacity-2026-12-16)
+- [2026-12-16 导入与导出本地规模测试，4 GiB 附件、15,000 轮和 4.3 GB 导出](testing.md#import-export-capacity-2026-12-16)
 - [2026-12-15 本地候选：导入分片、磁盘索引、配对解析与规模测试](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts) · [单文件不限、附件与归档额度](system/ADMINISTRATIVE_QUOTAS.md#import-limits) · [离线下载包 180 秒过期，本机资料不变](system/RETENTION_CONTRACT.md)
 - [2026-12-14 本地候选：原生选择性追加、网页仅应用更新/回滚与可选备份路径](system/ADAPTIVE_IMPORT_CONTRACT.md#native-conversation-append) · [网页更新合同与容量边界](system/ONLINE_UPDATES.md#管理员日常使用)
 - [2026-12-12 本地候选：插件节选在 Reader 选择追加或按项目新建、隐藏与恢复悬浮条](system/BROWSER_EXTENSION.md#excerpt-destination)
