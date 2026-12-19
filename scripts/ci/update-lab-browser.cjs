@@ -178,7 +178,11 @@ async function main(){
     console.log("prepare metrics: "+JSON.stringify(measured.at(-1)));
     if(scope){
       assert.equal(state.plan?.mode,"program");assert.deepEqual(state.plan.roles,scope.split("+"));
-      assert.ok(state.plan.recovery_at);operator("cache",scope,thermal);
+      // Program-only updates deliberately do not carry or require a data
+      // recovery point. Data backup/restore is an independent maintenance
+      // operation; application rollback keeps the mounted data current.
+      assert.equal(state.plan.recovery_at,undefined);
+      operator("cache",scope,thermal);
     }
     await restart.click();
    }

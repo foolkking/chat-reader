@@ -226,20 +226,14 @@ def main():
         m.run("umount", small)
     print("PASS: invalid pair signature and bounded fast staging disk refused without fencing", flush=True)
     prepare()
-    proof = json.loads((m.ETC / "program-recovery.json").read_text())
-    # Never corrupt even the lab's only verified recovery point. Substitute a
-    # separate damaged copy at its old filename while keeping the valid inode.
-    archive = m.LAB / "backups" / proof["backup"] / "imports.tar.gz"
-    saved = m.LAB / "program-scratch" / "intact-recovery.tar.gz"
-    assert not saved.exists()
-    archive.rename(saved)
-    try:
-        archive.write_bytes(b"damaged fixture copy")
-        n.wait_job(submit("apply"), {"refused"}, "recovery_or_profile")
-        intact(baseline)
-        print("PASS: changed recovery point refused before stop; no slow fallback", flush=True)
-    finally:
-        os.replace(saved, archive)
+    # Program-only updates are independent of disaster-recovery data. Remove
+    # both the optional receipt and its root-only seal before applying the
+    # already-prepared same-schema pair; this must still succeed without
+    # touching the mounted data volumes.
+    (m.ETC / "program-recovery.json").unlink()
+    (m.ROOT / "program-recovery-seal.json").unlink()
+    n.wait_job(submit("apply"), {"succeeded"})
+    print("PASS: program-only update succeeded without a recovery receipt or seal", flush=True)
     # Verify every byte of the large post-backup data after all mutations.
     seed = json.loads((m.LAB / "program-scratch/baseline.json").read_text())["mib"]
     b = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(32768))

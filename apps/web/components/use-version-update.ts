@@ -5,7 +5,7 @@ import { withRequestDeadline } from "../lib/request-deadline";
 
 export type Action = "prepare" | "apply" | "rollback";
 export type Job = { id: string; phase: string; action: Action; reason?: string; target?: string; timings_ms?: Record<string, number> };
-export type Plan = { mode: "program" | "full"; roles?: ("api" | "web")[]; reason?: string; recovery_at?: string };
+export type Plan = { mode: "program" | "full"; roles?: ("api" | "web")[]; reason?: string };
 type State = {
   source: string; channel: string; current: string; revision: string; target?: string; target_id?: string;
   previous?: string; previous_id?: string; notes?: string; blocked?: string; job?: Job; archive_bytes?: number;
