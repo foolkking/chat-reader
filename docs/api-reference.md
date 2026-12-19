@@ -1,5 +1,7 @@
 # API 参考
 
+- [核心数据差分备份](system/CORE_BACKUP.md) · 仅根管理员 GET /api/admin/core-backup 读取状态，POST 同路径请求备份（202；未启用 409，心跳过期 503）。不接收路径、密钥或命令。
+
 ## 当前对话末尾追加（2026-12-03 候选）
 
 `POST /api/conversations/{cid}/append-imports/from-conversation`：

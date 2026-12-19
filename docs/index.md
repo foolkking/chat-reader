@@ -1,5 +1,7 @@
 # 文档导航
 
+- [核心数据差分备份](system/CORE_BACKUP.md) · 部署候选：默认关闭，与程序更新及归档迁移分离。
+
 - [2026-12-19 本地额度候选：合并消息上限允许设置 1 或 0（不限），迁移 0074；精确 CI 待跑](system/ADMINISTRATIVE_QUOTAS.md#import-limits) · [迁移部署边界](deployment.md)
 
 - [2026-12-18 Reader `v0.1.73/0072` 已部署：主域/别名均健康，R2 仅一份已恢复验证的核心数据备份](evidence/production-deploy-2026-12-17/reader-v0.1.73.json) · [更新器登记仍待修复、差分备份尚未实现](system/ONLINE_UPDATES.md#管理员日常使用) · [当前状态](../PROJECT_STATE.md)

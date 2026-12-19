@@ -1,5 +1,7 @@
 # Task And Offline Retention Contract
 
+- [核心数据差分备份](CORE_BACKUP.md) · 导入原件、索引、草稿和临时离线包不进灾备。对话级离线包 180 秒到期；下载租约有效时保留。
+
 Last reviewed: **2026-12-18** (local candidate, not a deployment receipt).
 Task visibility, draft admission expiry and physical source retention are
 separate policies; none implies a general scheduled purge.

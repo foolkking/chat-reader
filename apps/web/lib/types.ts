@@ -922,7 +922,9 @@ export type BackgroundTaskRead = {
       system_skill_keys: number;
       target_has_feature_policy: boolean;
       target_has_access_policy: boolean;
-      target_policy_always_wins: true;
+      access_policy_retained: true;
+      account_overrides: number;
+      feature_changes: { field: string; current: boolean | number; incoming: boolean | number }[];
     };
   } & Record<string, unknown>;
   error_message: string | null;

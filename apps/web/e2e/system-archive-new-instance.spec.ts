@@ -23,6 +23,15 @@ test("new instance restores identities and configuration, downloads a new archiv
     await panel.getByRole("button", { name: "Restore archive", exact: true }).click();
     await panel.getByLabel("System archive file (.cr)").setInputFiles(process.env.E2E_SYSTEM_ARCHIVE_SOURCE!);
     await panel.getByRole("button", { name: "Upload & preview" }).click();
+    await expect(panel.getByText("2 sources · 1 need a choice")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Restore system archive", exact: true })).toBeDisabled();
+    await panel.getByRole("button", { name: "Choose account", exact: true }).click();
+    await panel.getByRole("button", { name: "Create an account with this email (password reset required)" }).click();
+    const features = panel.getByRole("checkbox", { name: /Use archived features and defaults/ });
+    await expect(features).not.toBeChecked();
+    await panel.getByText(/Compare \d+ changed settings/).click();
+    await expect(panel.getByRole("row").filter({ hasText: "Import limit per file" })).toContainText("64");
+    await features.check();
     await expect(panel.getByText("2 sources · 0 need a choice")).toBeVisible();
     await expect(panel.getByText("Current Root Admin · credentials retained")).toBeVisible();
     await expect(panel.getByText("Password reset before first login", { exact: true })).toBeVisible();

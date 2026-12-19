@@ -34,14 +34,19 @@ class RestoreConfirmation(BaseModel):
     preview_job_id: uuid.UUID
     content_digest: str = Field(pattern="^[0-9a-f]{64}$")
     ownership_revision: str = Field(pattern="^[0-9a-f]{64}$")
-    system_configuration_choice: str = Field(default="keep_target", pattern="^(keep_target|merge_non_conflicting)$")
+    system_configuration_choice: str = Field(default="keep_target", pattern="^(keep_target|merge_non_conflicting|adopt_features|adopt_features_and_skills)$")
 
 
 @router.get("/capabilities")
 def capabilities(request: Request, db: Session = Depends(get_db)):
     require_root_admin(request, db)
+    from app.models.conversation import Conversation
+    from app.models.project import Project
     settings = get_settings()
-    return {"maximum_upload_bytes": settings.bundle_max_compressed_bytes, "upload_lifetime_hours": 24,
+    # Informational only: populated instances are equally eligible for additive restore.
+    empty = not (db.query(Conversation.id).first() or db.query(Project.id).filter_by(is_default=False).first()
+                 or db.query(User.id).filter(User.role != "ADMIN").first())
+    return {"empty_instance": empty, "maximum_upload_bytes": settings.bundle_max_compressed_bytes, "upload_lifetime_hours": 24,
             "additive_restore": True,
             "smtp_configured": bool(settings.smtp_host and settings.smtp_from_address)}
 

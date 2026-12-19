@@ -72,7 +72,7 @@ container_id="$(docker run --detach --rm --pull=never --platform linux/amd64 \
   --env POSTGRES_PASSWORD=chat_reader_ci \
   --health-cmd "pg_isready -U chat_reader -d chat_reader" \
   --health-interval 5s --health-timeout 5s --health-retries 20 \
-  "$image")"
+  "$image" -c wal_level=logical -c max_slot_wal_keep_size=1024MB)"
 if [[ ! "$container_id" =~ ^[0-9a-f]{64}$ ]]; then
   echo "Docker did not return a valid disposable container identity." >&2
   exit 1

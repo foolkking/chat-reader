@@ -55,6 +55,20 @@ def _execution_access(request, response, db):
     return actor
 
 
+@router.get("/core-backup")
+def read_core_backup(request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    from app.services.core_backup_status import snapshot
+    _execution_access(request, response, db)
+    return snapshot(db)
+
+
+@router.post("/core-backup", status_code=202)
+def request_core_backup(request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    from app.services.core_backup_status import snapshot
+    actor = _execution_access(request, response, db)
+    return snapshot(db, actor=actor.id, request_id=request_id_from(request))
+
+
 def _execution_unavailable(db, *, write=False):
     try:
         db.rollback()

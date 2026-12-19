@@ -356,7 +356,7 @@ export function validateRestoreReport(report) {
   requireEvidence(entry.identity.file === "system-archive-new-instance.spec.ts"
     && entry.identity.timeout === 180_000, "original restore source or deadline changed");
   const source = fs.readFileSync(path.join(REPO, "apps/web/e2e/system-archive-new-instance.spec.ts"), "utf8").replaceAll("\r\n", "\n");
-  requireEvidence(sha256(source) === "8045174fa3ee3c67b203eaee25a3fccf9c218a4408e01b8d38c9dd0192d55334",
+  requireEvidence(sha256(source) === "1655bd01f233f3b15c5ce414a57a92a5f9725e1850176457002aed5af8c0d8cb",
     "original restore test source changed");
   return cases;
 }

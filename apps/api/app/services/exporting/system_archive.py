@@ -39,6 +39,8 @@ from app.services.exporting.archive_accounts import (
 
 SYSTEM_ARCHIVE_FORMAT = "chat-reader-system-archive"
 SYSTEM_ARCHIVE_VERSION = 6
+FEATURE_CHOICES = {"adopt_features", "adopt_features_and_skills"}
+CONFIGURATION_CHOICES = {"keep_target", "merge_non_conflicting", *FEATURE_CHOICES}
 SYSTEM_ARCHIVE_MIME = "application/vnd.chat-reader.archive+zip"
 
 
@@ -377,18 +379,22 @@ def _create_data_archive(
 def restore_system_archive(
     db: Session, archive_path: Path, *, target_root_id: uuid.UUID | None = None,
     owner_mapping: dict[str, str] | None = None, expected_digest: str | None = None,
-    system_configuration_choice: str = "keep_target",
+    system_configuration_choice: str = "keep_target", feature_revision: str | None = None,
     progress_callback=None, heartbeat=None,
 ) -> dict[str, int]:
     from app.services.exporting.system_archive_preflight import open_system_archive
     from app.services.exporting.system_archive_configuration import CONFIGURATION_MODELS
-    if system_configuration_choice not in {"keep_target", "merge_non_conflicting"}:
+    if system_configuration_choice not in CONFIGURATION_CHOICES:
         raise SystemArchiveError("Unsupported system-configuration choice.", 422)
     store = get_asset_store()
     try:
         with open_system_archive(archive_path, heartbeat=heartbeat) as checked:
             if expected_digest is not None and checked.content_digest != expected_digest:
                 raise SystemArchiveError("Archive changed since preview. Preview it again.", 409)
+            adopt_features = system_configuration_choice in FEATURE_CHOICES
+            if adopt_features:
+                from app.services.feature_policies import _lock_policy
+                _lock_policy(db)
             if db.get_bind().dialect.name == "postgresql":
                 from app.services.preferences import _lock as lock_preferences
                 subjects = {str(value) for value in (owner_mapping or {}).values() if value}
@@ -416,7 +422,8 @@ def restore_system_archive(
             ]
             if len(mapped_user_targets) != len(set(mapped_user_targets)):
                 raise ArchiveOwnershipError("Map each source account to a distinct target account.")
-            merged_counts: dict[str, int] = {}
+            merged_counts: dict[str, int] = {"users": len(mapped_user_targets)}
+            shared_sources = {name: set() for name in ("profiles", "profile_revisions", "rules", "rule_revisions")}
             # Restore owners of shared learned configuration before accounts
             # that merely hold grants. Otherwise an arbitrary UUID sort can
             # make the first grantee become the new profile/rule owner, and
@@ -437,7 +444,7 @@ def restore_system_archive(
                 target_id = mapping[source_key]
                 if target_id is None:
                     continue
-                view = SystemArchiveUserView(checked, source_key, checked.content_digest)
+                view = SystemArchiveUserView(checked, source_key, checked.content_digest, account_mapping=mapping)
                 sub_restore_id = uuid.uuid5(
                     target_id, f"system-archive:{checked.content_digest}:{source_key}",
                 )
@@ -450,7 +457,11 @@ def restore_system_archive(
                     record_restore=False, allow_inactive=True,
                 )
                 for name, count in restored["counts"].items():
-                    merged_counts[name] = merged_counts.get(name, 0) + count
+                    if name in shared_sources:
+                        shared_sources[name].update(view.ids[name])
+                        merged_counts[name] = len(shared_sources[name])
+                    else:
+                        merged_counts[name] = merged_counts.get(name, 0) + count
                 merged_counts["preferences_imported"] = (
                     merged_counts.get("preferences_imported", 0)
                     + int(restored["preferences_imported"])
@@ -484,13 +495,35 @@ def restore_system_archive(
                                       index, len(user_sources))
 
             system_skills_added = 0
-            if system_configuration_choice == "merge_non_conflicting":
+            if system_configuration_choice in {"merge_non_conflicting", "adopt_features_and_skills"}:
                 system_skills_added = _merge_non_conflicting_system_skills(
                     db, checked, mapping, checked.content_digest,
                 )
             merged_counts["system_skills_added"] = system_skills_added
-            # Instance feature/access policies, published system configuration,
-            # and account-limit overrides always remain those of the target.
+            if adopt_features:
+                from app.services.feature_policies import POLICY_FIELDS, FeaturePolicyConflict, update_feature_policy
+                from app.models.support_request import UserLimitOverride
+                source_policy = next(iter(checked.rows("feature_policy")), None)
+                if not source_policy or not feature_revision or not target_root_id:
+                    raise SystemArchiveError("Preview feature changes before adopting them.", 409)
+                try:
+                    _, changes = update_feature_policy(
+                        db, actor_user_id=target_root_id, base_revision=feature_revision,
+                        values={key: source_policy[key] for key in POLICY_FIELDS},
+                    )
+                except FeaturePolicyConflict as exc:
+                    raise SystemArchiveError("Feature settings changed. Preview the archive again.", 409) from exc
+                merged_counts["feature_changes"] = len(changes)
+                # Never replace the quota of an account already on this instance.
+                for grant in checked.rows("user_limit_overrides"):
+                    target_id = mapping[grant["user_id"]]
+                    if target_id is None or str(target_id) in existing_user_ids:
+                        continue
+                    payload = _decode_payload(UserLimitOverride, grant)
+                    payload.update(user_id=target_id, updated_by_user_id=mapping.get(grant.get("updated_by_user_id")),
+                                   last_operation_key=None, last_operation_digest=None)
+                    db.add(UserLimitOverride(**payload))
+            # Access and registration policy always stay with the destination.
             db.flush()
             return merged_counts
     except ArchiveOwnershipError as exc:

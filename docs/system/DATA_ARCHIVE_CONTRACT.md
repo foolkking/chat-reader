@@ -131,9 +131,11 @@ remain effective.
 
 Project/conversation owners and Reader subject keys are remapped together.
 Imported projects remain distinct; duplicate names receive a restored suffix.
-Target global policies and credentials remain authoritative. Optional global
-configuration merge adds only non-conflicting system Skills; it does not
-replace target policy. Canonical rows, configuration, assets and the restore
+Target settings win by default. The administrator can separately merge
+non-conflicting system Skills and adopt the displayed feature-policy changes.
+A policy revision mismatch aborts the transaction. Only newly created accounts
+can receive archived quota overrides, and only when adopting feature settings.
+Existing account overrides, sign-in policy and credentials remain unchanged. Canonical rows, configuration, assets and the restore
 receipt commit or roll back together.
 
 An existing mapped account's current display/reading/sorting preferences are

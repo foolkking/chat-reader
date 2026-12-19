@@ -98,8 +98,9 @@ def test_export_outer_commit_failure_never_exposes_uncommitted_artifact(client, 
     caplog.set_level(logging.INFO, logger="app.services.background_jobs")
     conversation_id = commit_edit_sample(client)["conversation_id"]
     factory = _factory_from_client()
+    assert conversation_id
     queued = client.post(
-        f"/api/conversations/{conversation_id}/exports",
+        "/api/me/archive/exports", json={},
         headers={"Idempotency-Key": "release-b-export-commit-failure"},
     ).json()
     job_id = _claim(factory)
@@ -111,7 +112,9 @@ def test_export_outer_commit_failure_never_exposes_uncommitted_artifact(client, 
         failed = db.get(BackgroundJob, job_id)
         assert failed is not None and failed.status == "failed"
     published_files = list((tmp_path / "storage" / "exports" / str(job_id)).glob("*.cr"))
-    assert len(published_files) == 1  # Allowed orphan; no committed DB reference exists.
+    assert '"event":"artifact_published"' in caplog.text  # Publication really preceded the fault.
+    assert published_files == []  # Rollback must also reclaim the private archive.
+    assert not list((tmp_path / "storage" / "exports" / str(job_id)).glob("*.tmp.*"))
     assert '"event":"background_job_failed"' in caplog.text
     assert '"error_class":"RuntimeError"' in caplog.text
     assert "injected outer commit failure" not in caplog.text

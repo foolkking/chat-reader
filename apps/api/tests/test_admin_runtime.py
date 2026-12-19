@@ -49,10 +49,14 @@ def roots(monkeypatch, tmp_path):
 
 
 def test_runtime_permissions_and_app_info_whitelist(auth_client, monkeypatch, tmp_path):
+    for method in (auth_client.get, auth_client.post):
+        assert method("/api/admin/core-backup").status_code == 401
     assert auth_client.get("/api/admin/runtime-status").status_code == 401
     assert auth_client.get("/api/app-info").status_code == 401
     _, token = _normal_user_session(auth_client)
     auth_client.cookies.set("chat_reader_session", token)
+    for method in (auth_client.get, auth_client.post):
+        assert method("/api/admin/core-backup").status_code == 404
     assert auth_client.get("/api/admin/runtime-status").status_code == 404
     metadata = tmp_path / "metadata.json"
     metadata.write_text(json.dumps({"revision": "b" * 40, "password": "synthetic-secret"}))
@@ -66,6 +70,8 @@ def test_runtime_permissions_and_app_info_whitelist(auth_client, monkeypatch, tm
         assert auth_client.get("/api/app-info").json()["revision"] is None
     assert owner_login(auth_client).status_code == 200
     roots(monkeypatch, tmp_path)
+    assert auth_client.get("/api/admin/core-backup").json() == {"state": "disabled"}
+    assert auth_client.post("/api/admin/core-backup").status_code == 409
     response = auth_client.get("/api/admin/runtime-status")
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]

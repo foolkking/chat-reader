@@ -54,7 +54,8 @@ def test_postgres_preview_and_concurrent_confirmation_create_one_restore_job(per
         assert job.status == "committed", job.error_message
         assert db.query(Conversation).filter_by(owner_user_id=owner).count() == 1
         assert db.query(ArchiveRestoreReceipt).count() == 1
-        assert db.query(ExportArtifact).filter_by(scope_type="archive_upload").count() == 1
+        assert db.query(ExportArtifact).filter_by(scope_type="archive_upload").count() == 0
+        assert queue_personal_restore(db, owner=owner, preview_id=preview_id, expected_digest=digest).id == ids[0]
 
 
 def test_postgres_cancellation_after_nested_restore_rolls_back_everything(personal_restore_target, monkeypatch):

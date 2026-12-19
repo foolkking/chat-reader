@@ -251,55 +251,68 @@ def test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies
             kwargs = dict(scope=scope, conversation_id=owned_ids[0] if scope == "conversation" else None,
                 project_id=project.id if scope == "project" else None, known_revisions={}, include_assets=asset_mode,
                 idempotency_key=str(uuid.uuid4()), subject_key=str(owner), ownership_scope=OwnershipScope(owner))
-            job = queue_offline_package(db, **kwargs)
-            job_id = job.id
-            db.commit()
-            assert queue_offline_package(db, **kwargs).id == job_id
-            assert db.query(BackgroundJob).count() == 1
-            db.commit()
-        with factory() as db:
-            kind, claimed, token = claim(db)
-            assert kind == "job" and claimed == job_id
-        with factory() as db:
-            # Match execution_child's fresh read, including SQLite's timestamp representation.
-            claimed_job = db.get(BackgroundJob, job_id)
-            expected_execution = (
-                claimed_job.attempt_count, claimed_job.started_at, claimed_job.payload["execution_token"],
-            )
-        process_background_job(job_id, factory, expected_execution=expected_execution)
-        assert reconcile("job", job_id, token, factory)
-        with factory() as db:
-            job = db.get(BackgroundJob, job_id)
-            assert job.status == "committed", job.error_message
-            assert job.attempt_count == 1 and job.progress == 100 and job.completed_at is not None
-            assert db.get(TaskExecutionControl, SLOT).finished_at is not None
-            package = db.query(OfflinePackageArtifact).filter_by(job_id=job_id).one()
-            source = Path(package.storage_uri)
-            assert source.resolve().is_relative_to(Path(settings.offline_storage_dir).resolve())
-            assert hashlib.sha256(source.read_bytes()).hexdigest() == package.sha256
-            assert source.stat().st_size == package.byte_size
-            with ZipFile(source) as archive:
-                assert archive.testzip() is None and archive.namelist() == ["package.json"]
-                payload = json.loads(archive.read("package.json"))
-            expected_ids = owned_ids[:1] if scope == "conversation" else owned_ids
-            assert package.conversation_count == len(expected_ids)
-            assert payload["version"] == 3 and payload["asset_mode"] == asset_mode
-            assert payload["update_mode"] == "conversation-delta"
-            assert {item["id"] for item in payload["conversations"]} == {str(cid) for cid in expected_ids}
-            for item in payload["conversations"]:
-                cid = uuid.UUID(item["id"])
-                assert [row["current_version"]["display_text"] for row in item["messages"]] == [
-                    body for _, body in messages[cid]]
-                assert all(row["source_refs"][0]["source_metadata"] == {"model": "synthetic-model"}
-                           for row in item["messages"])
-                assert item["project_context"]["description"] == "Synthetic project context"
-                assert item["annotations"][0]["anchor_status"] == "valid"
-                assert len(item["annotations"]) == 1
-                assert item["notebook"]["title"] == "Synthetic notebook"
-                assert len(item["notebook"]["blocks"]) == 2
-            assert "must-not-export" not in json.dumps(payload)
-            assert db.query(Conversation).count() == 3 and db.query(Message).count() == 4
-            assert len(list(Path(settings.offline_storage_dir).iterdir())) == 1
+            if scope != "conversation":
+                from app.services.offline_packages import OfflinePackageError
+                try:
+                    queue_offline_package(db, **kwargs)
+                except OfflinePackageError as error:
+                    assert "one conversation" in str(error)
+                else:
+                    raise AssertionError("A multi-conversation package was admitted")
+                assert db.query(BackgroundJob).count() == 0
+        expected_ids = owned_ids[:1] if scope == "conversation" else owned_ids
+        for number, current_id in enumerate(expected_ids, 1):
+            with factory() as db:
+                kwargs.update(scope="conversation", conversation_id=current_id, project_id=None,
+                              idempotency_key=str(uuid.uuid4()))
+                job = queue_offline_package(db, **kwargs)
+                job_id = job.id
+                db.commit()
+                assert queue_offline_package(db, **kwargs).id == job_id
+                assert db.query(BackgroundJob).count() == number
+                db.commit()
+            with factory() as db:
+                kind, claimed, token = claim(db)
+                assert kind == "job" and claimed == job_id
+            with factory() as db:
+                # Match execution_child's fresh read, including SQLite's timestamp representation.
+                claimed_job = db.get(BackgroundJob, job_id)
+                expected_execution = (
+                    claimed_job.attempt_count, claimed_job.started_at, claimed_job.payload["execution_token"],
+                )
+            process_background_job(job_id, factory, expected_execution=expected_execution)
+            assert reconcile("job", job_id, token, factory)
+            with factory() as db:
+                job = db.get(BackgroundJob, job_id)
+                assert job.status == "committed", job.error_message
+                assert job.attempt_count == 1 and job.progress == 100 and job.completed_at is not None
+                assert db.get(TaskExecutionControl, SLOT).finished_at is not None
+                package = db.query(OfflinePackageArtifact).filter_by(job_id=job_id).one()
+                source = Path(package.storage_uri)
+                assert source.resolve().is_relative_to(Path(settings.offline_storage_dir).resolve())
+                assert hashlib.sha256(source.read_bytes()).hexdigest() == package.sha256
+                assert source.stat().st_size == package.byte_size
+                with ZipFile(source) as archive:
+                    assert archive.testzip() is None and archive.namelist() == ["package.json"]
+                    payload = json.loads(archive.read("package.json"))
+                assert package.conversation_count == 1
+                assert payload["version"] == 3 and payload["asset_mode"] == asset_mode
+                assert payload["update_mode"] == "conversation-delta"
+                assert {item["id"] for item in payload["conversations"]} == {str(current_id)}
+                for item in payload["conversations"]:
+                    cid = uuid.UUID(item["id"])
+                    assert [row["current_version"]["display_text"] for row in item["messages"]] == [
+                        body for _, body in messages[cid]]
+                    assert all(row["source_refs"][0]["source_metadata"] == {"model": "synthetic-model"}
+                               for row in item["messages"])
+                    assert item["project_context"]["description"] == "Synthetic project context"
+                    assert item["annotations"][0]["anchor_status"] == "valid"
+                    assert len(item["annotations"]) == 1
+                    assert item["notebook"]["title"] == "Synthetic notebook"
+                    assert len(item["notebook"]["blocks"]) == 2
+                assert "must-not-export" not in json.dumps(payload)
+                assert db.query(Conversation).count() == 3 and db.query(Message).count() == 4
+                assert len(list(Path(settings.offline_storage_dir).iterdir())) == number
         assert not any(name in sys.modules for name in blocked)
         engine.dispose()
         print(json.dumps({"scope": scope, "asset_mode": asset_mode,

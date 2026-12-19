@@ -107,27 +107,29 @@ def test_system_restore_keeps_bundle_history_in_fresh_instance(archive_db, confi
     get_settings.cache_clear()
     root, _ = bootstrap_target(configuration_target)
     if fail_after_restore:
-        from app.services.exporting import system_archive_configuration as configuration
-        original = configuration.restore_system_configuration
+        from app.services.exporting import system_archive as configuration
+        original = configuration._merge_non_conflicting_system_skills
         def interrupted(*args, **kwargs):
             original(*args, **kwargs)
             raise RuntimeError('Synthetic interruption after member restoration')
-        monkeypatch.setattr(configuration, 'restore_system_configuration', interrupted)
+        monkeypatch.setattr(configuration, '_merge_non_conflicting_system_skills', interrupted)
         with pytest.raises(RuntimeError, match='Synthetic interruption'):
-            restore_system_archive(configuration_target, Path(artifact.storage_uri), target_root_id=root)
+            restore_system_archive(configuration_target, Path(artifact.storage_uri), target_root_id=root, system_configuration_choice="merge_non_conflicting")
         configuration_target.rollback()
         assert configuration_target.query(SkillBundleRevision).count() == 0
         assert configuration_target.query(SkillFileObject).count() == 0
         assert not [p for p in (tmp_path / 'restored-objects').rglob('*') if p.is_file()]
         return
-    restore_system_archive(configuration_target, Path(artifact.storage_uri), target_root_id=root)
+    restore_system_archive(configuration_target, Path(artifact.storage_uri), target_root_id=root, system_configuration_choice="merge_non_conflicting")
     configuration_target.commit()
-    restored = configuration_target.get(UserSkill, personal.id)
+    restored = configuration_target.query(UserSkill).one()
+    assert restored.id != personal.id
     assert restored.subject_key != personal.subject_key
     assert script_bytes(configuration_target, restored, 1) == b'personal-v1'
     for locale in ('en', 'zh-CN'):
         assert resolve_skill(configuration_target, category='EXPORT_CONTEXT', locale=locale, subject_key=restored.subject_key)['id'] == str(restored.id)
-    restored_system = configuration_target.get(SystemSkill, system.id)
+    restored_system = configuration_target.query(SystemSkill).filter_by(skill_key=system.skill_key).one()
+    assert restored_system.id != system.id
     assert restored_system.bundle_revision == 2
     assert script_bytes(configuration_target, restored_system, 2) == b'system-v2'
 

@@ -17,11 +17,11 @@ from app.services.exporting.archive_jobs import (
     owned_preview, receive_archive, request_archive_upload_release,
     require_account,
 )
-from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
+from app.services.exporting.system_archive import CONFIGURATION_CHOICES, SystemArchiveError, restore_system_archive
 from app.services.exporting.system_archive_preflight import open_system_archive
 
 
-from app.services.exporting.archive_task_status import SYSTEM_JOB_TYPES  # noqa: F401
+from app.services.exporting.archive_task_status import SYSTEM_JOB_TYPES, sync_system_archive_record  # noqa: F401
 
 
 def require_archive_admin(db, owner):
@@ -119,7 +119,7 @@ def queue_system_restore(
     system_configuration_choice="keep_target",
 ):
     preview = system_preview(db, owner, preview_id)
-    if system_configuration_choice not in {"keep_target", "merge_non_conflicting"}:
+    if system_configuration_choice not in CONFIGURATION_CHOICES:
         raise SystemArchiveError("Unsupported system-configuration choice.", 422)
     _review_lock(db, owner, preview_id)
     if preview.result.get("content_digest") != expected_digest:
@@ -191,11 +191,21 @@ def _system_configuration_conflicts(db, archive):
         or bool(row.get("bundled_key") and row["bundled_key"] in target_bundled)
         for row in source_skills
     )
+    from app.services.feature_policies import POLICY_FIELDS, feature_policy_revision, get_feature_policy
+    has_policy = db.get(InstanceFeaturePolicy, 1) is not None
+    target = get_feature_policy(db)
+    source = next(iter(archive.rows("feature_policy")), {})
     return {
+        "feature_revision": feature_policy_revision(target),
+        "feature_changes": [
+            {"field": key, "current": getattr(target, key), "incoming": source[key]}
+            for key in POLICY_FIELDS if key in source and getattr(target, key) != source[key]
+        ],
+        "account_overrides": archive.counts.get("user_limit_overrides", 0),
         "system_skill_keys": collisions,
-        "target_has_feature_policy": db.get(InstanceFeaturePolicy, 1) is not None,
+        "target_has_feature_policy": has_policy,
         "target_has_access_policy": db.get(InstanceAccessSetting, 1) is not None,
-        "target_policy_always_wins": True,
+        "access_policy_retained": True,
     }
 
 
@@ -250,6 +260,7 @@ def process_system_archive_job(db, job, report):
     counts = restore_system_archive(db, path, target_root_id=job.owner_user_id, owner_mapping=mapping,
         expected_digest=payload["content_digest"],
         system_configuration_choice=payload.get("system_configuration_choice", "keep_target"),
+        feature_revision=preview.result.get("system_configuration_conflicts", {}).get("feature_revision"),
         progress_callback=progress, heartbeat=heartbeat)
     result = {"restore_id": str(uuid.uuid5(job.owner_user_id, f"system-archive:{payload['content_digest']}")),
         "counts": counts, "parent_task_id": str(preview.id), "already_restored": False,

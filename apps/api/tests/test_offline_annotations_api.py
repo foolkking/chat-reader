@@ -314,7 +314,7 @@ def test_non_text_reading_points_deduplicate_only_the_same_block_offset(client: 
 
 
 def test_cr_v2_optional_private_entries_round_trip(client: TestClient) -> None:
-    conversation_id, message, _ = _message_context(client)
+    conversation_id, message, version = _message_context(client)
     client.patch(f"/api/conversations/{conversation_id}", json={"description_markdown": "private description"})
     annotation = client.post(
         f"/api/conversations/{conversation_id}/annotations",
@@ -329,29 +329,24 @@ def test_cr_v2_optional_private_entries_round_trip(client: TestClient) -> None:
             "blocks": [{"id": str(uuid.uuid4()), "type": "annotation_reference", "annotation_id": annotation["id"]}],
         },
     )
-    queued = client.post(
-        f"/api/conversations/{conversation_id}/exports?include_description=true&include_annotations=true&include_notebook=true",
-        headers={"Idempotency-Key": "cr-v2-private"},
-    )
-    assert queued.status_code == 202
-    _run_job(queued.json()["job_id"])
-    task = client.get(f"/api/tasks/{queued.json()['job_id']}").json()
-    archive = client.get(task["result"]["download_url"])
-    assert archive.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
-        manifest = json.loads(bundle.read("manifest.json"))
-        assert manifest["version"] == 3
-        assert {"annotations.jsonl", "notebook.json"}.issubset(bundle.namelist())
-        assert json.loads(bundle.read("conversation.json"))["description_markdown"] == "private description"
+    from test_attachment_operation_semantics import personal_round_trip
 
-    preview = client.post(
-        "/api/imports/preview",
-        files={"files": ("private.cr", archive.content, "application/vnd.chat-reader.archive+zip")},
-    )
-    assert preview.status_code == 200
-    committed = client.post(f"/api/imports/{preview.json()['import_id']}/commit")
-    assert committed.status_code == 200
-    imported_id = committed.json()["conversation_ids"][0]
+    def inspect_bundle(bundle):
+        assert {"data/annotations.jsonl", "data/notebooks.jsonl"}.issubset(bundle.namelist())
+        entries = [json.loads(line) for line in bundle.read("data/conversations.jsonl").splitlines()]
+        assert next(row for row in entries if row["id"] == conversation_id)["description_markdown"] == "private description"
+
+    position = client.put(f"/api/conversations/{conversation_id}/reading-position", json={
+        "message_id": message["id"], "block_index": 0, "scroll_offset": 123,
+        "anchor_data": {"current_version_id": version["id"]},
+    })
+    assert position.status_code == 200, position.text
+    imported_id = personal_round_trip(client, conversation_id, inspect_bundle)
+    restored = client.get(f"/api/conversations/{imported_id}/reading-position").json()["position"]
+    copied = client.get(f"/api/conversations/{imported_id}/message-window").json()["items"]
+    anchor = next(item for item in copied if item["id"] == restored["message_id"])
+    assert anchor["id"] != message["id"] and restored["scroll_offset"] == 123
+    assert restored["anchor_data"]["current_version_id"] == anchor["current_version"]["id"]
     assert client.get(f"/api/conversations/{imported_id}").json()["description_markdown"] == "private description"
     assert client.get(f"/api/conversations/{imported_id}/annotations").json()[0]["comment_markdown"] == "private note"
     assert len(client.get(f"/api/conversations/{imported_id}/notebook").json()["blocks"]) == 1

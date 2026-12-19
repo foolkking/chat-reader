@@ -33,6 +33,12 @@ export type SystemSkill = { bundle_revision?: number; bundle_url?: string | null
 export type FeaturePolicy = Partial<Record<import("./quota-fields").QuotaInstanceName,number>> & { storage_quota_enabled?: boolean; maximum_storage_bytes?: number; transfer_override_accounts?: number; deployment_bounds?:import("./quota-fields").DeploymentBounds;  allow_share_links: boolean; allow_public_share: boolean; allow_share_password: boolean; allow_user_skills: boolean; allow_skill_import: boolean; allow_user_import: boolean; maximum_import_size_mb: number; maximum_merge_message_count: number; export_retention_minutes: number; export_release_on_close: boolean; updated_at: string; revision: string };
 export type FeaturePolicyPatch = Partial<Omit<FeaturePolicy, "updated_at" | "revision" | "deployment_bounds" | "transfer_override_accounts">>;
 export type BackgroundTask = { job_id: string; job_type: string; status: string; phase: string; progress: number };
+export type CoreBackup = {
+  state: "idle" | "disabled" | "offline" | "queued" | "running" | "success" | "failed" | "stale";
+  schedule?: string; timezone?: string; last_success?: string; lsn?: string; target_available?: boolean;
+  lag_bytes?: number | null; wal_bytes?: number | null; available_bytes?: number | null; written_bytes?: number;
+  generation?: number; error?: string | null;
+};
 export type BackupRecord = { id: string; operation: "BACKUP" | "RESTORE"; status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED"; artifact_name: string | null; byte_size: number | null; summary: Record<string, unknown>; created_at: string; completed_at: string | null };
 export type AuditEntry = { id: string; actor_user_id: string; action: string; target_user_id: string | null; resource_type: string | null; resource_id: string | null; result: string; metadata: Record<string, unknown>; request_id: string | null; created_at: string };
 export type AuditRow = AuditEntry & { actor_email: string | null; actor_name: string | null; target_email: string | null; target_name: string | null };
@@ -67,6 +73,8 @@ export type AdminExecutionResult = {
 export type AdminExecutionSnapshot = { current: AdminExecutionResult | null; last_stop: AdminExecutionResult | null; untracked: boolean };
 
 export const adminApi = {
+  coreBackup: (signal?: AbortSignal) => request<CoreBackup>("/api/admin/core-backup", { signal }),
+  requestCoreBackup: (signal?: AbortSignal) => request<CoreBackup>("/api/admin/core-backup", { ...json("POST", {}), signal }),
   runtimeStatus: (signal?: AbortSignal) => request<AdminRuntimeStatus>("/api/admin/runtime-status", { signal }),
   runtimeExecution: (signal?: AbortSignal) => request<AdminExecutionSnapshot>("/api/admin/runtime-execution", { signal }),
   runtimeExecutionResult: (identity: AdminExecutionIdentity, signal?: AbortSignal) => request<AdminExecutionResult>(

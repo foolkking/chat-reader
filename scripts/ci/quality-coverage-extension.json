@@ -71,7 +71,7 @@
     "tests/test_import_batch_experience.py": {
       "count": 7,
       "shard": 4,
-      "source_lf_sha256": "ee8c2304fc0dcb0769ace3bba5dcc0de1044c19bd9347240773bf229425fac92"
+      "source_lf_sha256": "8514d97cae51c01176841efdb66fa61f110d7d3bd66589bb87ed6a1d0474e509"
     },
     "tests/test_import_message_units.py": {
       "count": 39,
@@ -327,6 +327,11 @@
       "count": 15,
       "shard": 3,
       "source_lf_sha256": "69f2c0d5de041522e690aaecf185616ddd38571d8a0502f2f8ec26b8418dde01"
+    },
+    "tests/test_logical_replication.py": {
+      "count": 17,
+      "shard": 1,
+      "source_lf_sha256": "256d1c2185954a27ca83525cb4f7ae19a33eddfbdcbdfe97cbc617db13e4637e"
     }
   },
   "api_fixture_revisions": {
@@ -496,7 +501,7 @@
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",
-      "source_lf_sha256": "2bfc0ea92fe6b4a0b2f06f45fd84b4b78453ac4b12b4d2ee97d390ce2b53fe58",
+      "source_lf_sha256": "9cb3f134cd23641706edbe898ba479e8626c903e0afe4d92aaef6d01d0b96d1c",
       "nodeids": [
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[none]",
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[uvicorn.__main__]",
@@ -516,7 +521,7 @@
         "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-hash_password-app.services.auth]",
         "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-verify_password-app.services.auth]"
       ],
-      "reason": "Migration 0065 adds ExtensionPairing and account storage adds its table. Require both maintenance registrations and exactly 96 complete mappers; preserve all 17 original node IDs, class identity, exports, eager-module budgets and skip policy."
+      "reason": "Bind the new preference adoption mapper and retain original export identity."
     },
     "tests/test_merge_history_and_cancellation.py": {
       "previous_source_lf_sha256": "087558388abadd0481874e534c153d342430180be5550de807c8b534014b579d",
@@ -569,7 +574,7 @@
     },
     "tests/test_adaptive_import_api.py": {
       "previous_source_lf_sha256": "718d30955aa4228fa3657dd360136d763b199628226d32e81298c602a15caa50",
-      "source_lf_sha256": "ea2883e66755ab24d3a5e194f0aa5497f5e9aa10bff18425c2e38993c3ca764d",
+      "source_lf_sha256": "3dae427450298a80806d4fdbbd84672200be9534214dcfdda29d02931e6d7575",
       "nodeids": [
         "tests/test_adaptive_import_api.py::test_unknown_mapping_direct_import_then_same_structure_matches",
         "tests/test_adaptive_import_api.py::test_native_json_is_a_builtin_profile",
@@ -644,7 +649,7 @@
         "tests/test_adaptive_import_api.py::test_adaptive_upload_enforces_total_session_limit",
         "tests/test_adaptive_import_api.py::test_adaptive_nginx_capacity_is_scoped_to_exact_route"
       ],
-      "reason": "User-approved authoritative admin/account quotas: set explicit policy instead of obsolete environment ceilings; preserve independent file/total checks, actual receipt assertions, all original cases, deadlines, security and skips."
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
     },
     "tests/test_diagnostics.py": {
       "previous_source_lf_sha256": "164d9359593c1a923a5f65233894994fc503b678715a48717aea0ebba1ad4e9e",
@@ -816,23 +821,23 @@
     },
     "tests/test_support_archives.py": {
       "previous_source_lf_sha256": "9f49571b2f710bdfe0f837e6674288e9782e088948bb4d5b111c0fc7cd354ca7",
-      "source_lf_sha256": "a50887fbcf0210b0f92be2e858ebd2b433476d48670f1ab17d108804c52a3355",
+      "source_lf_sha256": "b9697f30583099a4835fc3a1a47b83d9b0b77147d3b99bb8561a2ca52296ec61",
       "nodeids": [
         "tests/test_support_archives.py::test_personal_history_is_scoped_recoverable_and_never_reapproves",
         "tests/test_support_archives.py::test_system_support_roundtrip_remaps_accounts_and_bounds_grants",
         "tests/test_support_archives.py::test_old_personal_archive_without_extension_is_readable"
       ],
-      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
     },
     "tests/test_cr_archive_postgres.py": {
       "previous_source_lf_sha256": "45431e7fc0aada2c500a022c90c2a5e6fc1bea7f67b7ea7b9db8b9aab3425867",
-      "source_lf_sha256": "c93d3c7b79eadd0aa093a5ed584f459e5d18474c043e1dbacbcfddf830e9c775",
+      "source_lf_sha256": "7ff312fa0395b1b19fce1d5ce64d7788015294c0131810b4261cfaa4d192c428",
       "nodeids": [
         "tests/test_cr_archive_postgres.py::test_cr_attachment_lookup_does_not_distinct_json_entities_on_postgresql",
         "tests/test_cr_archive_postgres.py::test_cr_body_cursor_and_bounded_search_copy_work_on_postgresql",
         "tests/test_cr_archive_postgres.py::test_cr_reference_roundtrip_uses_real_postgres_transactions"
       ],
-      "reason": "Keep the existing real PostgreSQL roundtrip and all node IDs; additionally exercise private description, owner-scoped reading position and anchor remapping through download/restore. No assertion, skip, timeout or transaction gate removed."
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
     },
     "tests/test_archive_export_limits.py": {
       "previous_source_lf_sha256": "4e018dfd097184a533292f89df63a034da62d5f4c5532a29145d1ad8e77a5bfe",
@@ -919,7 +924,7 @@
     },
     "tests/test_zip_worker_selected_parser_imports.py": {
       "previous_source_lf_sha256": "8b2cacf909653bb82bf8805e8913c2d3bfaee49fd8adb2393bb504c2bfbc4c11",
-      "source_lf_sha256": "b28d95fd103f6ea56d2d7a6021f8f4a59d50a92df6598232c3700fb4852c9029",
+      "source_lf_sha256": "75bf98fb39e37bd02b747fd023c432e3753e27f05d08c8dd50d94105ebc9135c",
       "nodeids": [
         "tests/test_zip_worker_selected_parser_imports.py::test_real_zip_dependency_guard_rejects_nonowned_sqlite[wrong_name]",
         "tests/test_zip_worker_selected_parser_imports.py::test_real_zip_dependency_guard_rejects_nonowned_sqlite[sibling]",
@@ -965,7 +970,7 @@
         "tests/test_zip_worker_selected_parser_imports.py::test_explicit_legacy_parser_reexports_keep_real_objects[app.services.canonical.persistence-CrArchiveError-app.services.exporting.cr_archive]",
         "tests/test_zip_worker_selected_parser_imports.py::test_explicit_legacy_parser_reexports_keep_real_objects[app.services.canonical.persistence-import_cr_archive-app.services.exporting.cr_archive]"
       ],
-      "reason": "Allow only this import attempt’s archive-catalog SQLite index in the subprocess isolation guard; retain all collected cases and all unrelated database/process/network prohibitions."
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
     },
     "tests/test_offline_context_recovery.py": {
       "previous_source_lf_sha256": "02566ff3d721840b666251884cd5e2c4734701a01a567de8c713fedf3952e496",
@@ -1079,6 +1084,153 @@
         "tests/test_zip_markdown_attachments.py::test_markdown_attachment_identity_does_not_bypass_integrity_or_atomic_commit[bounded-v2-source_changed]"
       ],
       "reason": "Verify canonical conversation-owned attachments and references remain intact after source provenance and staged import material are retired."
+    },
+    "tests/test_admin_runtime.py": {
+      "previous_source_lf_sha256": "003678f819165ebc1e90865e3c64185c817524ea4b0d84422055fbd007c0ca1e",
+      "source_lf_sha256": "0db226d1cd795033ab577fc83d34d0600577daaf8f386f0b52f3cb44a7557088",
+      "nodeids": [
+        "tests/test_admin_runtime.py::test_build_metadata_writer_validates_revision_without_runtime_environment",
+        "tests/test_admin_runtime.py::test_runtime_permissions_and_app_info_whitelist",
+        "tests/test_admin_runtime.py::test_runtime_real_aggregates_latest_archive_and_read_only",
+        "tests/test_admin_runtime.py::test_runtime_counts_pauses_and_both_cancel_spellings_without_hiding_unknowns",
+        "tests/test_admin_runtime.py::test_runtime_source_cleanup_counts_only_discarded_sessions_and_does_not_expose_bindings",
+        "tests/test_admin_runtime.py::test_postgres_source_cleanup_aggregate_reuses_its_grouped_expression",
+        "tests/test_admin_runtime.py::test_worker_liveness_is_not_inferred_from_finished_jobs[10-alive_idle]",
+        "tests/test_admin_runtime.py::test_worker_liveness_is_not_inferred_from_finished_jobs[500-stale]",
+        "tests/test_admin_runtime.py::test_worker_liveness_is_not_inferred_from_finished_jobs[-10-unavailable]",
+        "tests/test_admin_runtime.py::test_partial_metrics_and_remote_assets_are_explicit",
+        "tests/test_admin_runtime.py::test_storage_budget_counts_directories_and_honors_deadline",
+        "tests/test_admin_runtime.py::test_postgres_timeout_recovery_and_read_only_snapshot"
+      ],
+      "reason": "Assert root permissions and disabled-by-default backup controls."
+    },
+    "tests/test_attachment_operation_semantics.py": {
+      "previous_source_lf_sha256": "06d2f40673ec8a5efec5ae9c97de3a3ff297923795a6ed5486d2caac2745e58f",
+      "source_lf_sha256": "ff9371b0f0488c85d7fd3b19c6004be542cedc71e19039a52bba64ab9588d51d",
+      "nodeids": [
+        "tests/test_attachment_operation_semantics.py::test_copy_operations_preserve_literal_examples_and_rewrite_only_live_references[False-merge]",
+        "tests/test_attachment_operation_semantics.py::test_copy_operations_preserve_literal_examples_and_rewrite_only_live_references[False-split]",
+        "tests/test_attachment_operation_semantics.py::test_copy_operations_preserve_literal_examples_and_rewrite_only_live_references[False-cr_restore]",
+        "tests/test_attachment_operation_semantics.py::test_copy_operations_preserve_literal_examples_and_rewrite_only_live_references[True-merge]",
+        "tests/test_attachment_operation_semantics.py::test_copy_operations_preserve_literal_examples_and_rewrite_only_live_references[True-split]",
+        "tests/test_attachment_operation_semantics.py::test_copy_operations_preserve_literal_examples_and_rewrite_only_live_references[True-cr_restore]",
+        "tests/test_attachment_operation_semantics.py::test_existing_missing_files_survive_explicit_message_transform[False-split_conversation]",
+        "tests/test_attachment_operation_semantics.py::test_existing_missing_files_survive_explicit_message_transform[False-split_message]",
+        "tests/test_attachment_operation_semantics.py::test_existing_missing_files_survive_explicit_message_transform[False-merge_messages]",
+        "tests/test_attachment_operation_semantics.py::test_existing_missing_files_survive_explicit_message_transform[True-split_conversation]",
+        "tests/test_attachment_operation_semantics.py::test_existing_missing_files_survive_explicit_message_transform[True-split_message]",
+        "tests/test_attachment_operation_semantics.py::test_existing_missing_files_survive_explicit_message_transform[True-merge_messages]",
+        "tests/test_attachment_operation_semantics.py::test_message_merge_preserves_indented_code_in_canonical_source"
+      ],
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
+    },
+    "tests/test_context_archives.py": {
+      "previous_source_lf_sha256": "21cb1af1a3e94c6e2f9c85e671d6829e6fb431c796aca831f1b17ae5271fe480",
+      "source_lf_sha256": "da7ef6e011d02ad5597328303e6791ad69b620b9cdf6c7a7f67ef935048ae430",
+      "nodeids": [
+        "tests/test_context_archives.py::test_personal_context_roundtrip_and_idempotency",
+        "tests/test_context_archives.py::test_corrupt_context_member_rejected",
+        "tests/test_context_archives.py::test_system_context_restore[False]",
+        "tests/test_context_archives.py::test_system_context_restore[True]",
+        "tests/test_context_archives.py::test_pre_context_extension_archive_remains_readable"
+      ],
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
+    },
+    "tests/test_exporter_markdown_repair.py": {
+      "previous_source_lf_sha256": "9864a965ab050897302acc1bb359e87179a90e9b145689851fe11a4fafa93631",
+      "source_lf_sha256": "034134e756dbce48c8885b31436928a6ff020f0a816ff755f1a712ce56a7497f",
+      "nodeids": [
+        "tests/test_exporter_markdown_repair.py::test_markdown_repair_creates_versions_rebuilds_indexes_and_is_idempotent",
+        "tests/test_exporter_markdown_repair.py::test_markdown_repair_skips_manual_current_versions"
+      ],
+      "reason": "Seed the pre-retirement source pair for the historical markdown repair command."
+    },
+    "tests/test_offline_annotations_api.py": {
+      "previous_source_lf_sha256": "2a9c8757cba93b4c4c5545aab4e955841aa9099ff59230116061318af1ae13aa",
+      "source_lf_sha256": "c830feeb7c7eb181ccd163059d00baeeba43fee12e8025963230b12bbb699996",
+      "nodeids": [
+        "tests/test_offline_annotations_api.py::test_direct_context_update_refreshes_offline_package",
+        "tests/test_offline_annotations_api.py::test_annotations_revision_conflict_sync_idempotency_and_notebook",
+        "tests/test_offline_annotations_api.py::test_text_annotation_types_create_update_and_export",
+        "tests/test_offline_annotations_api.py::test_annotation_anchor_relocates_and_marks_stale_after_message_edits",
+        "tests/test_offline_annotations_api.py::test_reading_point_bookmarks_deduplicate_and_remap_without_claiming_missing_source",
+        "tests/test_offline_annotations_api.py::test_non_text_reading_points_deduplicate_only_the_same_block_offset",
+        "tests/test_offline_annotations_api.py::test_cr_v2_optional_private_entries_round_trip",
+        "tests/test_offline_annotations_api.py::test_offline_catalog_and_package_are_downloadable",
+        "tests/test_offline_annotations_api.py::test_offline_package_reports_store_level_progress"
+      ],
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
+    },
+    "tests/test_personal_archive_jobs_postgres.py": {
+      "previous_source_lf_sha256": "27c3d03aa479e6e92ff29b555f08533d6139e9f9e3e772ee48c9c85a9553d029",
+      "source_lf_sha256": "063d0e914813a3b6812a805397102d1926d54e5a9b97fe2dd6943085ca491296",
+      "nodeids": [
+        "tests/test_personal_archive_jobs_postgres.py::test_postgres_preview_and_concurrent_confirmation_create_one_restore_job",
+        "tests/test_personal_archive_jobs_postgres.py::test_postgres_cancellation_after_nested_restore_rolls_back_everything",
+        "tests/test_personal_archive_jobs_postgres.py::test_postgres_disabled_owner_cannot_execute_already_queued_restore"
+      ],
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
+    },
+    "tests/test_skill_bundle_archives.py": {
+      "previous_source_lf_sha256": "25838925757e3eb832051fef06e52c73ed623fcfdb897d839de46b9f9efd436a",
+      "source_lf_sha256": "abef5f5b8993b92517aa0dd25ea4064533c1fc094684b8e86a847aebf23351e8",
+      "nodeids": [
+        "tests/test_skill_bundle_archives.py::test_personal_archive_keeps_distinct_scripts_all_versions_and_idempotency",
+        "tests/test_skill_bundle_archives.py::test_bundle_corruption_rejected_before_writes",
+        "tests/test_skill_bundle_archives.py::test_system_restore_keeps_bundle_history_in_fresh_instance[False]",
+        "tests/test_skill_bundle_archives.py::test_system_restore_keeps_bundle_history_in_fresh_instance[True]",
+        "tests/test_skill_bundle_archives.py::test_legacy_archive_without_bundle_extension_remains_readable",
+        "tests/test_skill_bundle_archives.py::test_restore_merges_history_without_switching_existing_personal_revision"
+      ],
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
+    },
+    "tests/test_system_archive_tasks_postgres.py": {
+      "previous_source_lf_sha256": "5991a398a4ea9bda6114f4178d7d24613640905abdcd62f49a5fee2188db8e42",
+      "source_lf_sha256": "1222291cbe66a4bf1bbbaecf6b710474ef90c990c533a0945b7667f96985ab73",
+      "nodeids": [
+        "tests/test_system_archive_tasks_postgres.py::test_system_restore_concurrent_confirmation_and_real_worker",
+        "tests/test_system_archive_tasks_postgres.py::test_late_system_restore_cancellation_rolls_back_identity_configuration_and_files",
+        "tests/test_system_archive_tasks_postgres.py::test_system_archive_choice_migration_round_trip",
+        "tests/test_system_archive_tasks_postgres.py::test_system_export_concurrent_request_is_idempotent",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_waits_for_preferences_without_inverting_table_lock_order"
+      ],
+      "reason": "Exercise supported archive and lifecycle paths; retain exact test IDs, ownership, failure and transactional assertions."
+    },
+    "tests/test_worker_optional_dependency_imports.py": {
+      "previous_source_lf_sha256": "452b84d438a402ca22a31d707240c48680fa6b939df51571589c0f202414dbe1",
+      "source_lf_sha256": "f08e2248fa2e4bda06f946771e47d7d40a686b3cdda116d4955b9e9c352c3357",
+      "nodeids": [
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.core.observability]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.ownership]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.subject_account]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.worker_maintenance]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.execution_control]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.background_jobs]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.worker_liveness]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.assets.scanner]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.offline_packages]",
+        "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.export_retention]",
+        "tests/test_worker_optional_dependency_imports.py::test_request_type_is_still_fastapis_exact_starlette_reexport[app.core.observability]",
+        "tests/test_worker_optional_dependency_imports.py::test_request_type_is_still_fastapis_exact_starlette_reexport[app.services.ownership]",
+        "tests/test_worker_optional_dependency_imports.py::test_auth_disabled_account_boundary_needs_no_api_or_database",
+        "tests/test_worker_optional_dependency_imports.py::test_unconfigured_remote_scanner_rejects_without_importing_http_client",
+        "tests/test_worker_optional_dependency_imports.py::test_selected_account_boundary_keeps_exact_api_exception[active-False-False]",
+        "tests/test_worker_optional_dependency_imports.py::test_selected_account_boundary_keeps_exact_api_exception[disabled-False-True]",
+        "tests/test_worker_optional_dependency_imports.py::test_selected_account_boundary_keeps_exact_api_exception[disabled-True-False]",
+        "tests/test_worker_optional_dependency_imports.py::test_selected_account_boundary_keeps_exact_api_exception[missing-False-True]",
+        "tests/test_worker_optional_dependency_imports.py::test_selected_account_boundary_keeps_exact_api_exception[missing-True-True]",
+        "tests/test_worker_optional_dependency_imports.py::test_selected_account_boundary_keeps_exact_api_exception[invalid-False-True]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[none-conversation]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[none-project]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[none-all]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[small-conversation]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[small-project]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[small-all]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[all-conversation]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[all-project]",
+        "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[all-all]"
+      ],
+      "reason": "Verify one real offline artifact per owned conversation and reject aggregate package requests."
     }
   },
   "settings_fixture_revisions": {
@@ -2143,7 +2295,7 @@
   "api_collection_revisions": {
     "tests/test_artifact_transaction_boundary.py": {
       "previous_source_lf_sha256": "cde6265c81a5f6001ad5bc9ba8a3c84250280949a3dd253b2ccdfc77f566e1fd",
-      "source_lf_sha256": "6069d4dd7dfcc12871528bc7007695ab21bf079171d8df7645f38874c61ec648",
+      "source_lf_sha256": "8ec96f9783f4891e6648b8c8ff357f47e13c7f44f5f41df736c63c1e843b54b4",
       "previous_nodeids": [
         "tests/test_artifact_transaction_boundary.py::test_offline_outer_commit_failure_preserves_previous_committed_package",
         "tests/test_artifact_transaction_boundary.py::test_export_outer_commit_failure_never_exposes_uncommitted_artifact",
@@ -2622,7 +2774,7 @@
     },
     "tests/test_import_preview_failure_boundaries.py": {
       "previous_source_lf_sha256": "0a818a35873f991fd76fffba16f49a63ede7d98ee409c9c10ab3cb455df388ee",
-      "source_lf_sha256": "82761b77ad599d6c4c6b077cf97f782738797d0b18fde860fc64a9c379b0428c",
+      "source_lf_sha256": "7971b0448a72b4501b0261f27b0169f50a22cc732ef3b8eb9cf84a3df4103413",
       "previous_nodeids": [
         "tests/test_import_preview_failure_boundaries.py::test_uncertain_preview_commit_never_removes_source_or_draft[SQLAlchemyError-False-json]",
         "tests/test_import_preview_failure_boundaries.py::test_uncertain_preview_commit_never_removes_source_or_draft[SQLAlchemyError-False-cr]",
@@ -3763,6 +3915,25 @@
       "tests/test_web_import_chunks.py::test_unlimited_file_does_not_hide_archive_or_attachment_reason[bundle_entries-ZIP_ENTRY_LIMIT]",
       "tests/test_web_import_chunks.py::test_attachment_rewrites_preserve_code_unknown_ids_and_legacy_keys",
       "tests/test_web_import_chunks.py::test_capacity_recheck_rolls_back_and_retries_same_staged_upload"
+    ],
+    "tests/test_logical_replication.py": [
+      "tests/test_logical_replication.py::test_pgoutput_v1_relation_and_transaction_are_decoded_without_copying_values",
+      "tests/test_logical_replication.py::test_pgoutput_update_delete_and_truncate_preserve_key_and_unchanged_fields",
+      "tests/test_logical_replication.py::test_pgoutput_binary_null_and_logical_message_fields_are_bounded_views",
+      "tests/test_logical_replication.py::test_malformed_or_unsupported_pgoutput_fails_closed[]",
+      "tests/test_logical_replication.py::test_malformed_or_unsupported_pgoutput_fails_closed[?unsupported]",
+      "tests/test_logical_replication.py::test_malformed_or_unsupported_pgoutput_fails_closed[B\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01]",
+      "tests/test_logical_replication.py::test_malformed_or_unsupported_pgoutput_fails_closed[I\\x00\\x00\\x00*X]",
+      "tests/test_logical_replication.py::test_malformed_or_unsupported_pgoutput_fails_closed[I\\x00\\x00\\x00*N\\x00\\x01t\\xff\\xff\\xff\\xff]",
+      "tests/test_logical_replication.py::test_malformed_or_unsupported_pgoutput_fails_closed[R\\x00\\x00\\x00*public\\x00entries\\x00d\\x00\\x02\\x01id\\x00\\x00\\x00\\x0b\\x86\\xff\\xff\\xff\\xff\\x00body\\x00\\x00\\x00\\x00\\x19\\xff\\xff\\xff\\xfftrailing]",
+      "tests/test_logical_replication.py::test_transaction_stream_rejects_invalid_boundaries_and_unmapped_relations[messages0]",
+      "tests/test_logical_replication.py::test_transaction_stream_rejects_invalid_boundaries_and_unmapped_relations[messages1]",
+      "tests/test_logical_replication.py::test_transaction_stream_rejects_invalid_boundaries_and_unmapped_relations[messages2]",
+      "tests/test_logical_replication.py::test_transaction_stream_rejects_invalid_boundaries_and_unmapped_relations[messages3]",
+      "tests/test_logical_replication.py::test_lsn_format_round_trip_and_rejects_non_unsigned_64_bit_values",
+      "tests/test_logical_replication.py::test_replay_builds_parameterized_insert_update_delete_and_uses_key_columns",
+      "tests/test_logical_replication.py::test_replay_rejects_outside_allowlist_unknown_binary_and_unidentifiable_updates",
+      "tests/test_logical_replication.py::test_replay_checkpoint_is_idempotent_and_commits_with_the_transaction"
     ]
   }
 }

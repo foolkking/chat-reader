@@ -54,6 +54,15 @@ jobs:
         run: |
           (cd deploy/updater && GOTOOLCHAIN=local go test ./...)
           python -m unittest discover -s scripts/ci -p 'test_update*.py'
+      - name: Restore encrypted baseline and pgoutput increments on disposable PostgreSQL
+        if: inputs.shard == 1
+        env:
+          SETTINGS_POSTGRES_INTEGRATION: "1"
+          AUTH_SESSION_SECRET: synthetic-settings-postgres-ci-secret-0123456789
+        run: |
+          python -m pip install --no-deps --require-hashes -r deploy/core_backup/requirements.lock
+          cd apps/api
+          python -m pytest -q tests/verify_core_backup.py
       - name: Context runtime and distributed Bundle consistency
         run: |
           python tools/context-skills/build.py --output apps/web/public/skills --check

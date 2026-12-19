@@ -77,9 +77,13 @@ def test_system_support_roundtrip_remaps_accounts_and_bounds_grants(archive_db, 
     monkeypatch.setenv("MAX_IMPORT_FILE_SIZE_MB", "500")
     get_settings.cache_clear()
     root, _ = bootstrap_target(configuration_target)
-    restore_system_archive(configuration_target, Path(artifact.storage_uri), target_root_id=root)
+    from app.services.feature_policies import feature_policy_revision, get_feature_policy
+    revision = feature_policy_revision(get_feature_policy(configuration_target))
+    restore_system_archive(configuration_target, Path(artifact.storage_uri), target_root_id=root,
+                           system_configuration_choice="adopt_features", feature_revision=revision)
     configuration_target.commit()
-    restored = configuration_target.get(SupportRequest, row.id)
+    restored = configuration_target.query(SupportRequest).one()
+    assert restored.id != row.id
     assert restored.owner_user_id != users[0].id
     grant = configuration_target.get(UserLimitOverride, restored.owner_user_id)
     # Explicit account grants are no longer silently clamped by the obsolete

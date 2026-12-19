@@ -1,5 +1,7 @@
 # 生产部署
 
+- [核心数据差分备份](system/CORE_BACKUP.md) · 0074 需独立维护迁移。程序更新与回滚不回退数据，也不启用宿主备份。
+
 **2026-12-18 已部署 Reader `v0.1.73` / `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`，数据库为 `20261215_0072`。** API、worker、Web 镜像 revision 精确匹配签名 Release；`chat.king.2bd.net` 与 `foolkkk.cv` 的健康接口均为 200，登录页均重定向 307。升级前核心数据包在隔离 PostgreSQL、附件目录和导入目录中实际恢复及逐文件校验后才上传；旧 R2 备份已轮换，R2 现在只保留一个 4,591,820,800-byte 数据归档。**该归档是完整核心数据，不是差分；后续差分机制仍未实现。**
 
 **不要使用网页更新或回滚。** 宿主 updater 的服务虽 active，控制 CLI 返回 `Updater unavailable`；私有登记仍指向 `.51/0071`、缓存候选 `.52`，与当前 `.73/0072` 指针不一致。没有手工改写 state 或签名登记。部署前 `.51` 镜像仍在，但其对 0072 schema 的运行兼容尚未验证，不能视为已验证可用的应用回滚。完整状态、备份摘要、恢复证明和失败尝试见[生产回执](evidence/production-deploy-2026-12-17/reader-v0.1.73.json)；Release 精确 CI 和插件 Release 证据见[资格记录](testing.md#v0173-releases-passed-production-held-2026-12-17)。

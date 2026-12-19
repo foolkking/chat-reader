@@ -13,6 +13,40 @@ from test_merge_history_and_cancellation import (
 )
 
 
+def personal_round_trip(client, source_id, inspect_bundle=None):
+    import io
+    import json
+    import zipfile
+
+    def complete(response):
+        assert response.status_code == 202, response.text
+        job_id = response.json()["job_id"]
+        _complete_background_job(job_id)
+        task = client.get(f"/api/tasks/{job_id}").json()
+        assert task["status"] == "committed", task
+        return task["result"]
+
+    result = complete(client.post("/api/me/archive/exports", json={},
+                                  headers={"Idempotency-Key": str(uuid.uuid4())}))
+    archive = client.get(result["download_url"])
+    assert archive.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+        manifest = json.loads(bundle.read("manifest.json"))
+        assert manifest["format"] == "chat-reader-personal-archive" and manifest["version"] == 1
+        assert bundle.testzip() is None
+        if inspect_bundle:
+            inspect_bundle(bundle)
+    preview = client.post("/api/me/archive/previews", headers={"Idempotency-Key": str(uuid.uuid4())},
+                          files={"file": ("personal.cr", archive.content, "application/octet-stream")})
+    checked = complete(preview)
+    restored = complete(client.post("/api/me/archive/restores", json={
+        "preview_job_id": preview.json()["job_id"], "content_digest": checked["content_digest"],
+    }))
+    target = str(uuid.uuid5(uuid.UUID(restored["restore_id"]), f"conversations:{source_id}"))
+    assert target in restored["conversation_ids"] and target != source_id
+    return target
+
+
 @pytest.mark.parametrize("operation", ["merge", "split", "cr_restore"])
 @pytest.mark.parametrize("with_attachment", [False, True])
 def test_copy_operations_preserve_literal_examples_and_rewrite_only_live_references(client, operation, with_attachment):
@@ -63,20 +97,7 @@ def test_copy_operations_preserve_literal_examples_and_rewrite_only_live_referen
         assert copied.status_code == 200, copied.text
         target_id = copied.json()["conversation_id"]
     else:
-        queued = client.post(f"/api/conversations/{conversation_id}/exports", headers={"Idempotency-Key": "synthetic-reference-roundtrip"})
-        assert queued.status_code == 202, queued.text
-        _complete_background_job(queued.json()["job_id"])
-        task = client.get(f"/api/tasks/{queued.json()['job_id']}").json()
-        assert task["status"] == "committed", task
-        archive = client.get(task["result"]["download_url"])
-        assert archive.status_code == 200
-        preview = client.post("/api/imports/preview", files={
-            "files": ("synthetic.cr", archive.content, "application/vnd.chat-reader.archive+zip"),
-        })
-        assert preview.status_code == 200, preview.text
-        restored = client.post(f"/api/imports/{preview.json()['import_id']}/commit")
-        assert restored.status_code == 200, restored.text
-        target_id = restored.json()["conversation_ids"][0]
+        target_id = personal_round_trip(client, conversation_id)
     copied_version = _window(client, target_id)[0]["current_version"]
     target_attachments = client.get(f"/api/conversations/{target_id}/attachments").json()["items"]
     expected = literal

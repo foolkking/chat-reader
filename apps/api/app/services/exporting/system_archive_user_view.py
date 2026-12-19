@@ -20,7 +20,8 @@ def _owner(value):
 
 
 class SystemArchiveUserView:
-    def __init__(self, archive, source_key: str, restore_digest: str):
+    def __init__(self, archive, source_key: str, restore_digest: str, *, account_mapping=None):
+        self.account_mapping = account_mapping or {}
         self.archive = archive.archive
         self.heartbeat = archive.heartbeat
         self.source = archive
@@ -216,8 +217,6 @@ class SystemArchiveUserView:
                 context_hashes.update(value for value in (row.get("current_sha256"), row.get("index_sha256")) if value)
         self._select("context_member_objects", lambda row: row.get("sha256") in context_hashes)
 
-        # A personal archive intentionally redacts another account's support
-        # identity. Keep that boundary when viewing a system archive.
 
     def rows(self, name):
         if name not in self.table_models:
@@ -227,8 +226,6 @@ class SystemArchiveUserView:
         for row in self.source.rows(name):
             if self._row_key(name, model, row) not in selected:
                 continue
-            if name == "support_messages" and row.get("author_user_id") not in {None, self.source_key}:
-                row = {**row, "author_user_id": None}
             yield row
 
     def preview(self):

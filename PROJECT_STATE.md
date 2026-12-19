@@ -1,5 +1,7 @@
 # Project State
 
+- [核心数据差分备份](docs/system/CORE_BACKUP.md) · 本地候选（尚未发布或上线）：0074、个人/系统 .cr 合并、单对话离线包与宿主差分备份。下方为既有生产事实。
+
 **2026-12-18 生产已部署 Reader `v0.1.73` / `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`，schema `20261215_0072`。** API、worker、Web 的实际镜像标签和 revision 均匹配该签名 Release；`chat.king.2bd.net` 与别名 `foolkkk.cv` 的 `/api/health` 均为 200、根页面均重定向登录 307，匿名管理员更新端点为 401。Worker 心跳新鲜且 idle，旧额度保持默认（存储配额关闭、字节上限 0）。精确门禁仍见[Release 证据](docs/testing.md#v0173-releases-passed-production-held-2026-12-17)，部署、恢复和未完成项见[生产回执](docs/evidence/production-deploy-2026-12-17/reader-v0.1.73.json)。
 
 升级前只保留真正核心数据：PostgreSQL、附件文件和仍保留的导入原件；不备份服务镜像、日志或空的导出/离线卷。新归档在隔离 PostgreSQL 和独立解包目录中实际恢复、逐项校验 8,335 个附件文件及 378 个导入文件后，才删除旧 R2 五组件备份。`/mnt/r2` 现在仅有一个 `4,591,820,800` 字节归档，SHA-256 `944baed6bb7e85c0dea5cc2d3926a6875ee249750c5a2d545c004d24811eebf7`；`rclone check --download` 报告 0 differences / 1 matching file。它是**完整核心数据快照，不是差分备份**。真正差分备份协议及后续自动轮换仍未实现，不能据此声称未来只上传变化数据。

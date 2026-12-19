@@ -5,6 +5,7 @@ import { ArrowRight, Check, Search, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { findArchiveAccountTargets, getArchiveAccountChoices, saveArchiveAccountChoice, type ArchiveAccountChoice } from "../lib/api";
 import type { BackgroundTaskRead } from "../lib/types";
+import { labels } from "../lib/feature-policy-labels";
 import { archiveError } from "./archive-ui";
 import { usePreferences } from "./preferences-provider";
 
@@ -12,7 +13,7 @@ const button = "btn-secondary min-h-11 px-3 text-sm";
 
 export function SystemArchiveOwnership({ preview, online, busy, canRestore, onRestore, onBusyChange }: {
   preview: BackgroundTaskRead; online: boolean; busy: boolean; canRestore: boolean;
-  onRestore: (revision: string, systemConfigurationChoice: "keep_target" | "merge_non_conflicting") => Promise<void>;
+  onRestore: (revision: string, systemConfigurationChoice: "keep_target" | "merge_non_conflicting" | "adopt_features" | "adopt_features_and_skills") => Promise<void>;
   onBusyChange: (busy: boolean) => void;
 }) {
   const { resolvedLocale } = usePreferences(), zh = resolvedLocale === "zh-CN", client = useQueryClient();
@@ -20,8 +21,15 @@ export function SystemArchiveOwnership({ preview, online, busy, canRestore, onRe
   const [editing, setEditing] = useState<ArchiveAccountChoice | null>(null), [saving, setSaving] = useState(false);
   const [search, setSearch] = useState(""), [query, setQuery] = useState(""), [targetOffset, setTargetOffset] = useState(0);
   const [error, setError] = useState(""), [notice, setNotice] = useState("");
-  const [systemConfigurationChoice, setSystemConfigurationChoice] =
-    useState<"keep_target" | "merge_non_conflicting">("keep_target");
+  const [mergeSkills, setMergeSkills] = useState(false);
+  const [adoptFeatures, setAdoptFeatures] = useState(false);
+  const systemConfigurationChoice = adoptFeatures
+    ? (mergeSkills ? "adopt_features_and_skills" : "adopt_features")
+    : (mergeSkills ? "merge_non_conflicting" : "keep_target");
+  const differences = preview.result.system_configuration_conflicts?.feature_changes ?? [];
+  const grants = preview.result.system_configuration_conflicts?.account_overrides ?? 0;
+  const format = (value: boolean | number) => typeof value === "boolean"
+    ? (value ? (zh ? "开启" : "On") : (zh ? "关闭" : "Off")) : value.toLocaleString(resolvedLocale);
   const heading = useRef<HTMLHeadingElement>(null), searchInput = useRef<HTMLInputElement>(null);
   const accounts = useQuery({ queryKey: ["system-archive-accounts", preview.job_id, offset, unresolvedOnly],
     queryFn: () => getArchiveAccountChoices(preview.job_id, offset, unresolvedOnly), enabled: online, retry: false });
@@ -56,25 +64,40 @@ export function SystemArchiveOwnership({ preview, online, busy, canRestore, onRe
   const rowName = (row: ArchiveAccountChoice) => row.email || row.display_name || (row.role === "UNOWNED" ? (zh ? "尚未归属账户的资料" : "Materials without an owner") : (zh ? `旧账户 ${row.source_key.slice(0, 8)}` : `Legacy account ${row.source_key.slice(0, 8)}`));
 
   return <section className="grid min-w-0 gap-3 border-t border-ui pt-4" aria-labelledby="archive-ownership-title">
-    <div><h4 id="archive-ownership-title" ref={heading} tabIndex={-1} className="text-sm font-semibold text-primary outline-none">{zh ? "确认账户归属" : "Review account ownership"}</h4><p className="mt-1 text-xs leading-5 text-secondary">{zh ? "对话、阅读状态和个人资料按账户新增。请逐一核对来源归属；下方可选择是否添加不冲突的系统 Skill。" : "Conversations, reading state and personal materials are added per account. Review each source mapping, then choose whether to add non-conflicting system Skills."}</p></div>
+    <div><h4 id="archive-ownership-title" ref={heading} tabIndex={-1} className="text-sm font-semibold text-primary outline-none">{zh ? "确认账户归属" : "Review account ownership"}</h4><p className="mt-1 text-xs leading-5 text-secondary">{zh ? "对话、阅读状态和个人资料按账户新增。请逐一核对来源归属；再决定是否采纳系统设置。" : "Conversations, reading state and personal materials are added per account. Review each source mapping, then review system settings."}</p></div>
     {preview.result.configuration_included && !repeated ? <fieldset className="grid gap-2 rounded-lg border border-ui p-3">
-      <legend className="px-1 text-sm font-medium text-primary">{zh ? "系统 Skill（可选）" : "System Skills (optional)"}</legend>
+      <legend className="px-1 text-sm font-medium text-primary">{zh ? "系统设置" : "System settings"}</legend>
+      <p className="text-xs leading-5 text-secondary">{zh ? "默认保留当前设置。登录策略和已有账户的单独配额始终保留。" : "Current settings are kept by default. Sign-in rules and existing account quotas are preserved."}</p>
       <p className="text-xs leading-5 text-secondary">{zh
         ? `归档包含 ${archivedSystemSkills} 个系统 Skill；预检发现 ${skillConflicts} 个与目标匹配。恢复时会再次检查，目标项不会被替换。`
         : `The archive contains ${archivedSystemSkills} system Skills; preview found ${skillConflicts} matches on this instance. Matches are rechecked during restore and never replaced.`}</p>
-      <label className="flex min-h-11 items-start gap-2 text-sm text-primary">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-primary">
         <input type="radio" name={`system-configuration-${preview.job_id}`} value="keep_target"
-          checked={systemConfigurationChoice === "keep_target"} disabled={busy || saving}
-          onChange={() => setSystemConfigurationChoice("keep_target")} className="mt-1 accent-[var(--accent)]" />
-        <span>{zh ? "不导入系统 Skill，保留目标实例（默认）" : "Do not import system Skills; keep the target unchanged (default)"}</span>
+          checked={!mergeSkills} disabled={busy || saving}
+          onChange={() => setMergeSkills(false)} className="mt-1 accent-[var(--accent)]" />
+        <span>{zh ? "不导入系统 Skill（默认）" : "Do not import system Skills (default)"}</span>
       </label>
-      <label className="flex min-h-11 items-start gap-2 text-sm text-primary">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-primary">
         <input type="radio" name={`system-configuration-${preview.job_id}`} value="merge_non_conflicting"
-          checked={systemConfigurationChoice === "merge_non_conflicting"} disabled={busy || saving}
-          onChange={() => setSystemConfigurationChoice("merge_non_conflicting")} className="mt-1 accent-[var(--accent)]" />
+          checked={mergeSkills} disabled={busy || saving}
+          onChange={() => setMergeSkills(true)} className="mt-1 accent-[var(--accent)]" />
         <span>{zh ? "只添加不冲突的系统 Skill；同名或同 Bundle 项保留目标值" : "Add only non-conflicting system Skills; keep target entries with matching keys or Bundles"}</span>
       </label>
-      <p className="text-xs leading-5 text-secondary">{zh ? "可合并的全局项目仅限系统 Skill；功能／访问策略和用户额度不从归档迁入。" : "System Skills are the only global items that can be merged; feature/access policies and user quotas are never imported."}</p>
+      {differences.length > 0 ? <details className="border-t border-ui text-sm">
+        <summary className="cursor-pointer py-3 text-primary">{zh ? `查看 ${differences.length} 项差异` : `Compare ${differences.length} changed settings`}</summary>
+        <table className="w-full table-fixed text-left text-xs leading-5 text-secondary">
+          <thead><tr><th className="w-1/2 font-medium">{zh ? "功能与默认值" : "Features & defaults"}</th><th>{zh ? "当前" : "Current"}</th><th>{zh ? "归档" : "Archive"}</th></tr></thead>
+          <tbody>{differences.map(change => <tr key={change.field} className="border-t border-ui">
+            <th className="break-words py-2 pr-2 font-normal">{labels.find(([key]) => key === change.field)?.[zh ? 1 : 2] ?? change.field}</th>
+            <td className="break-all pr-2 tabular-nums">{format(change.current)}</td><td className="break-all text-primary tabular-nums">{format(change.incoming)}</td>
+          </tr>)}</tbody>
+        </table>
+      </details> : null}
+      {differences.length || grants ? <label className="flex min-h-11 items-center gap-2 text-sm text-primary">
+        <input type="checkbox" checked={adoptFeatures} disabled={busy || saving}
+          onChange={event => setAdoptFeatures(event.target.checked)} className="accent-[var(--accent)]" />
+        <span>{zh ? "采用归档中的功能与默认值，并为新账户恢复单独配额" : "Use archived features and defaults, including quotas for new accounts"}</span>
+      </label> : null}
     </fieldset> : null}
     {accounts.isPending ? <p role="status" className="text-sm text-secondary">{zh ? "正在读取账户归属…" : "Loading account ownership…"}</p> : null}
     {accounts.isError ? <div role="alert" className="grid gap-2 text-sm text-[var(--danger)]"><p>{zh ? "读取归属失败，请联网重试。" : "Unable to load ownership. Reconnect and retry."}</p><button type="button" className={button} disabled={!online} onClick={() => void accounts.refetch()}>{zh ? "重试读取归属" : "Retry ownership"}</button></div> : null}

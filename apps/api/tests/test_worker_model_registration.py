@@ -56,8 +56,8 @@ def test_default_and_nonworker_registration_keep_every_declared_table(role, tmp_
         print(json.dumps(facts()))
     """, role)
     assert result["tables"] == _declared_tables()
-    assert {"extension_devices", "extension_sources", "extension_pairings", "conversation_append_items"} <= set(result["tables"])
-    assert result["mappers"] == len(result["tables"]) == 96
+    assert {"archive_preference_adoptions", "extension_devices", "extension_sources", "extension_pairings", "conversation_append_items"} <= set(result["tables"])
+    assert result["mappers"] == len(result["tables"]) == 97
     assert len(result["modules"]) == 42
 
 
@@ -107,7 +107,7 @@ def test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables
     """)
     assert result["maintenance"] == 56
     assert result["tables"] == _declared_tables()
-    assert result["mappers"] == 96
+    assert result["mappers"] == 97
 
 
 @pytest.mark.parametrize("name", ["ContextBinding", "EmailVerificationGrant", "ContentCleanupRulePublication"])
@@ -132,7 +132,8 @@ def test_complete_exports_keep_the_original_ninety_genuine_class_objects():
     from app.models._loading import MODULE_EXPORTS, PUBLIC_NAMES
     extension_exports = {"ExtensionDevice", "ExtensionSource", "ExtensionPairing", "AppendItem"}
     assert extension_exports <= PUBLIC_NAMES
-    assert len(PUBLIC_NAMES - extension_exports) == 90
+    assert "ArchivePreferenceAdoption" in PUBLIC_NAMES
+    assert len(PUBLIC_NAMES - extension_exports - {"ArchivePreferenceAdoption"}) == 90
     assert len(models.__all__) == 75
     assert set(models.__all__) <= PUBLIC_NAMES
     for module, symbols in MODULE_EXPORTS.items():

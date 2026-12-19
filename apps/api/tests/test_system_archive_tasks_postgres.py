@@ -43,6 +43,12 @@ def system_restore_target(archive_db, isolated_schema, tmp_path, monkeypatch):
         preview = db.get(BackgroundJob, preview_id)
         assert preview.status == "committed", preview.error_message
         digest, revision = preview.result["content_digest"], ownership_revision(db, preview_id)
+        from app.services.exporting.system_archive_jobs import update_account_choice
+        source = db.query(ArchiveRestoreAccount).filter_by(preview_job_id=preview_id, decision="UNSET").one()
+        assert source.source_role == "USER"
+        revision = update_account_choice(db, owner=owner, preview_id=preview_id, source_key=source.source_key,
+                                         decision="NEW", target_user_id=None, base_revision=revision)
+        db.commit()
     return engine, owner, preview_id, digest, revision
 
 
@@ -66,6 +72,9 @@ def test_system_restore_concurrent_confirmation_and_real_worker(system_restore_t
     with Session(engine) as db:
         job = db.get(BackgroundJob, ids[0])
         assert job.status == "committed", job.error_message
+        assert job.result["counts"]["users"] == 2
+        assert job.result["counts"]["skills"] == 2
+        assert job.result["counts"]["profiles"] == 1
         assert db.query(Conversation).count() == 2
         assert db.query(ArchiveRestoreReceipt).count() == 1
         assert db.query(ArchiveRestoreAccount).count() == 2

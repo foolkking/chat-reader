@@ -1556,7 +1556,7 @@ export function saveArchiveAccountChoice(previewId: string, sourceKey: string, r
   }));
 }
 export function confirmSystemArchiveRestore(previewId: string, digest: string, revision: string,
-  systemConfigurationChoice: "keep_target" | "merge_non_conflicting"): Promise<BackgroundTaskRead> {
+  systemConfigurationChoice: "keep_target" | "merge_non_conflicting" | "adopt_features" | "adopt_features_and_skills"): Promise<BackgroundTaskRead> {
   return fetchJson("/api/system/archive/restores", { ...jsonRequest("POST", { preview_job_id: previewId,
     content_digest: digest, ownership_revision: revision, system_configuration_choice: systemConfigurationChoice }), signal: archiveRequestSignal() });
 }

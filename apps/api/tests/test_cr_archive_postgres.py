@@ -86,11 +86,13 @@ def test_cr_reference_roundtrip_uses_real_postgres_transactions(client, isolated
     try:
         roundtrip(client, "cr_restore", True)
         from test_cr_archive_description import (
-            test_cr_archive_preserves_description_through_download_and_restore,
-            test_cr_reading_position_uses_owner_and_remaps_anchor_on_restore,
+            test_single_conversation_cr_export_format_is_rejected,
+            test_single_conversation_cr_upload_is_rejected_with_backup_recovery_path,
         )
-        test_cr_archive_preserves_description_through_download_and_restore(client, tmp_path)
-        test_cr_reading_position_uses_owner_and_remaps_anchor_on_restore(client)
+        test_single_conversation_cr_export_format_is_rejected(client)
+        test_single_conversation_cr_upload_is_rejected_with_backup_recovery_path(client)
+        # The personal archive test below checks description, private entries,
+        # and the remapped reading anchor against this same PostgreSQL database.
         from test_offline_annotations_api import test_cr_v2_optional_private_entries_round_trip
         test_cr_v2_optional_private_entries_round_trip(client)
     finally:

@@ -1,0 +1,2 @@
+# Linux x86_64 CPython 3.11. Install together with the Reader runtime lock (cffi, psycopg).
+cryptography==46.0.7 --hash=sha256:420b1e4109cc95f0e5700eed79908cef9268265c773d3a66f7af1eef53d409ef

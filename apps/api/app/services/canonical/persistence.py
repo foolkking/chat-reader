@@ -58,6 +58,9 @@ if TYPE_CHECKING:
     from app.services.import_pipeline.official_json_parser import OfficialConversationResult
 
 _FORMAT_EXPORTS = {
+    # Lazy Python tooling exports only. The public API rejects retired single-chat archives.
+    "CrArchiveError": "app.services.exporting.cr_archive",
+    "import_cr_archive": "app.services.exporting.cr_archive",
     "align_exporter_sources": "app.services.import_pipeline.exporter_aligner",
     "parse_exporter_json": "app.services.import_pipeline.exporter_json_parser",
     "parse_exporter_markdown": "app.services.import_pipeline.exporter_markdown_parser",

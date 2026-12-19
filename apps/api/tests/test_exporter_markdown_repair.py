@@ -65,7 +65,12 @@ def _legacy_pair(client: TestClient) -> tuple[str, UUID]:
     preview = client.post("/api/imports/preview", files=_pair_files())
     assert preview.status_code == 200
     import_id = UUID(preview.json()["import_id"])
-    commit = client.post(f"/api/imports/{import_id}/commit")
+    # Seed an actual pre-retirement import. New commits delete the input pair, so
+    # only a historical row with both originals is eligible for this repair tool.
+    from unittest.mock import patch
+    with patch("app.services.canonical.persistence._cleanup_committed_import_sources") as cleanup:
+        commit = client.post(f"/api/imports/{import_id}/commit")
+        cleanup.assert_called_once()
     assert commit.status_code == 200
     conversation_id = commit.json()["conversation_ids"][0]
 

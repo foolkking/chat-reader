@@ -324,6 +324,8 @@ def test_real_dedicated_zip_analysis_and_commit_keep_selected_formats_and_source
             record = db.get(ImportRecord, record_id)
             assert row.status == "committed", row.error_message
             assert record.session_state == "READY"
+            sources = list(Path(settings.import_storage_dir).glob("**/*.zip"))
+            assert len(sources) == 1 and hashlib.sha256(sources[0].read_bytes()).hexdigest() == source_hash
             assert record.structure_families[0].matched_profile_key == "builtin:conversation-zip-markdown-v1"
             assert (record.draft_summary.get("format_version") or 1) == (2 if bounded else 1)
             queue_import(record, db)
@@ -349,16 +351,16 @@ def test_real_dedicated_zip_analysis_and_commit_keep_selected_formats_and_source
             assert db.query(RenderBlock).count() == 177
             assert db.query(Attachment).count() == 14 and db.query(AssetObject).count() == 14
             assert db.query(MessageVersionAttachment).count() == 13
-        sources = list(Path(settings.import_storage_dir).glob("**/*.zip"))
-        assert len(sources) == 1 and hashlib.sha256(sources[0].read_bytes()).hexdigest() == source_hash
+        assert not list(Path(settings.import_storage_dir).glob("**/*.zip"))
+        assert not (Path(settings.import_storage_dir) / str(record_id)).exists()
         assert not any(name in sys.modules for name in blocked)
         engine.dispose()
         print(json.dumps({"bounded": bounded, "canonical_messages": 4,
-                          "unselected_formats_loaded": False, "source_preserved": True}))
+                          "unselected_formats_loaded": False, "source_verified_then_retired": True}))
     """, "true" if bounded else "false", json.dumps(_UNSELECTED))
     assert result == {
         "bounded": bounded, "canonical_messages": 4,
-        "unselected_formats_loaded": False, "source_preserved": True,
+        "unselected_formats_loaded": False, "source_verified_then_retired": True,
     }
 
 

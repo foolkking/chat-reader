@@ -81,10 +81,12 @@ def test_discard_finishes_without_deleting_saved_format(client):
     current = _save_mapping(client, _create(client, [("discard.json", _json_bytes(), "application/json")]))
     assert "discard" in current["allowed_actions"]
     assert client.delete(f"/api/adaptive-import/sessions/{current['import_id']}").status_code == 204
-    result = client.get(f"/api/adaptive-import/sessions/{current['import_id']}").json()
-    assert result["state"] == "CANCELED"
-    assert result["source_cleanup"]["state"] == "completed"
-    assert "discard" not in result["allowed_actions"]
+    endpoint = f"/api/adaptive-import/sessions/{current['import_id']}"
+    assert client.get(endpoint).status_code == 404
+    assert client.delete(endpoint).status_code == 404
+    result = client.get(f"/api/tasks/{current['import_id']}").json()
+    assert result["status"] == "cancelled"
+    assert result["result"]["source_cleanup"]["state"] == "completed"
     reused = _create(client, [("retained-format.json", _json_bytes(body="different"), "application/json")])
     assert reused["state"] == "READY"
 
@@ -97,7 +99,8 @@ def test_discard_rejects_stale_version_without_removing_sources(client):
     assert client.get(endpoint).json()["source_available"] is True
     assert preview(client, current).status_code == 200
     assert client.delete(endpoint, params={"expected_updated_at": current["updated_at"]}).status_code == 204
-    assert client.get(endpoint).json()["source_cleanup"]["state"] == "completed"
+    assert client.get(endpoint).status_code == 404
+    assert client.get(f"/api/tasks/{current['import_id']}").json()["result"]["source_cleanup"]["state"] == "completed"
 
 
 def test_zip_preview_binds_archive_member_and_never_reuses_same_named_batch(client):

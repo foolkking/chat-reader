@@ -112,6 +112,9 @@ def test_system_context_restore(archive_db, configuration_target, tmp_path, monk
         return
     restore_system_archive(configuration_target, Path(artifact.storage_uri), target_root_id=root)
     configuration_target.commit()
+    state = configuration_target.query(ContinuationState).one()
+    assert state.conversation_id != source_id
+    source_id = state.conversation_id  # All subsequent checks use the additive target graph.
     rows = configuration_target.query(ContinuationRevision).filter_by(conversation_id=source_id).all()
     assert len(rows) == 2
     assert all(row.declared_trust == 'unverified' for row in rows)

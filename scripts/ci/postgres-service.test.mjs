@@ -110,7 +110,7 @@ test("ECR exhaustion falls back only to the same immutable Docker Official Image
     ...Array(3).fill(`DOCKER pull --platform linux/amd64 ${primary}`),
     `DOCKER pull --platform linux/amd64 ${fallback}`,
   ]);
-  assert.ok(result.calls.find((line) => line.startsWith("DOCKER run")).endsWith(fallback));
+  assert.ok(result.calls.find((line) => line.startsWith("DOCKER run")).endsWith(`${fallback} -c wal_level=logical -c max_slot_wal_keep_size=1024MB`));
   assert.match(result.stderr, /SLEEP 4/);
 });
 

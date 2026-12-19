@@ -110,6 +110,10 @@ def validate_system_configuration(archive):
         if archive.counts[name] > 1 or any(row["id"] != 1 for row in archive.rows(name)):
             raise SystemArchiveError("Archive contains conflicting instance policies.")
     for row in archive.rows("feature_policy"):
+        from app.services.feature_policies import POLICY_FIELDS
+        if any(key not in row or type(row[key]) is not (bool if key.startswith("allow_") or key in {
+            "storage_quota_enabled", "export_release_on_close"} else int) for key in POLICY_FIELDS):
+            raise SystemArchiveError("Archive contains an incomplete or invalid feature policy.")
         if (type(row.get("export_retention_minutes", 3)) is not int
                 or not 1 <= row.get("export_retention_minutes", 3) <= 60
                 or type(row.get("export_release_on_close", True)) is not bool):

@@ -1,6 +1,6 @@
 {
-  "schema": "20261215_0072",
-  "from_schemas": ["20261215_0072"],
+  "schema": "20261219_0074",
+  "from_schemas": ["20261219_0074"],
   "provider_abi": "local-assets-v1",
   "job_abi": "reader-jobs-v1",
   "min_updater": 1

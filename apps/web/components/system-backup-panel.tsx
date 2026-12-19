@@ -109,7 +109,7 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
       finally { uploadHandle.current = null; if (current()) setUploadProgress(null); }
     });
   }
-  async function restore(revision: string, systemConfigurationChoice: "keep_target" | "merge_non_conflicting") {
+  async function restore(revision: string, systemConfigurationChoice: "keep_target" | "merge_non_conflicting" | "adopt_features" | "adopt_features_and_skills") {
     if (!preview || !available(preview)) return;
     await perform(async () => { const task = await confirmSystemArchiveRestore(preview.job_id,
       String(preview.result.content_digest), revision, systemConfigurationChoice);

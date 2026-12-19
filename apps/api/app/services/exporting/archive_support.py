@@ -78,7 +78,9 @@ def restore_personal_support(db, archive, owner):
     db.flush()
     for source in archive.rows("support_messages"):
         payload = _decode_payload(SupportMessage, source)
-        payload.update(id=uuid.uuid4(), request_id=targets[source["request_id"]], author_user_id=None,
+        # Only a validated system view has a confirmed cross-account mapping.
+        author = getattr(archive, "account_mapping", {}).get(source.get("author_user_id"))
+        payload.update(id=uuid.uuid4(), request_id=targets[source["request_id"]], author_user_id=author,
                        notification_job_id=None, mail_state="NOT_REQUESTED", notification_attempts=0)
         db.add(SupportMessage(**payload))
     db.flush()

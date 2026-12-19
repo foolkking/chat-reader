@@ -1321,8 +1321,10 @@ def test_cancel_marks_session_and_removes_temporary_source(client: TestClient, t
 
     canceled = client.delete(f"/api/adaptive-import/sessions/{session['import_id']}")
     assert canceled.status_code == 204
-    restored = client.get(f"/api/adaptive-import/sessions/{session['import_id']}").json()
-    assert restored["state"] == "CANCELED"
+    assert client.get(f"/api/adaptive-import/sessions/{session['import_id']}").status_code == 404
+    restored = client.get(f"/api/tasks/{session['import_id']}").json()
+    assert restored["status"] == "cancelled"
+    assert restored["result"]["source_cleanup"]["state"] == "completed"
     assert not source_root.exists()
 
 
