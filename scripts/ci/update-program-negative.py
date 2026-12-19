@@ -7,9 +7,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import ssl
+import subprocess
 import threading
 import time
 import urllib.request
@@ -50,14 +52,14 @@ def prepare():
     assert n.request(n.root, "/api/admin/updates")[1]["plan"]["mode"] == "program"
 
 
-def upload(release, entered):
+def upload(release, entered, prompt):
     # Real slow multipart upload through canonical HTTPS. Send headers and all
     # but the last multipart boundary; release the same request during SIGTERM.
     boundary = "----cr-program-proof"
     payload = json.dumps(
         {
             "metadata": {"title": "Slow program upload", "powered_by": "ChatGPT Exporter"},
-            "messages": [{"role": "Prompt", "say": "upload-kept"}, {"role": "Response", "say": "intact"}],
+            "messages": [{"role": "Prompt", "say": prompt}, {"role": "Response", "say": "intact"}],
         }
     ).encode()
     start = (
@@ -100,7 +102,8 @@ def commit_upload(imp):
     status, reply = n.request(n.root, "/api/imports/" + imp + "/commit", {})
     assert status in (200, 202)
     for _ in range(200):
-        if reply.get("conversation_ids"):
+        if reply.get("status") == "committed" and reply.get("conversation_ids"):
+            assert len(reply["conversation_ids"]) == 1 and reply["message_count"] == 2
             return reply["conversation_ids"][0], None
         if reply.get("status") == "failed":
             # Never log user data, IDs or an arbitrary error string.
@@ -115,7 +118,76 @@ def commit_upload(imp):
 
 def assert_bytes(imp, digest):
     code, artifacts = n.request(n.root, "/api/imports/" + imp + "/source-artifacts")
-    assert code == 200 and any(a["sha256"] == digest and a["byte_size"] > 256 << 10 for a in artifacts)
+    assert code == 200 and len(artifacts) == 1
+    artifact = artifacts[0]
+    assert artifact["sha256"] == digest and artifact["byte_size"] > 256 << 10
+    name = artifact["safe_filename"]
+    assert name and Path(name).name == name and name not in (".", "..")
+    stored = m.run("docker", "exec", "updatefixture-api-1", "sha256sum", f"/data/imports/{imp}/{name}")
+    assert stored.split()[0].decode() == digest
+
+
+def assert_messages(cid, prompt, response):
+    code, messages = n.request(n.root, "/api/conversations/" + cid + "/messages")
+    assert code == 200
+    assert [(msg["role"], msg["current_version"]["display_text"]) for msg in messages] == [
+        ("user", prompt), ("assistant", response)
+    ]
+
+
+def assert_committed(imp, cid, prompt):
+    # The canonical commit is visible just before the cleanup transaction.
+    # Require both the source rows and the whole per-import directory to go.
+    deadline = time.monotonic() + 10
+    while True:
+        code, artifacts = n.request(n.root, "/api/imports/" + imp + "/source-artifacts")
+        assert code == 200
+        if artifacts == []:
+            break
+        assert time.monotonic() < deadline, "committed source metadata was not retired"
+        time.sleep(0.1)
+    m.run("docker", "exec", "updatefixture-api-1", "test", "!", "-e", "/data/imports/" + imp)
+    assert n.request(n.root, "/api/conversations/" + cid)[0] == 200
+    assert_messages(cid, prompt, "intact")
+
+
+def verify_recovery_independently():
+    # Exercise the real validator on a damaged copy, leaving the verified
+    # recovery point and its file identities unchanged.
+    proof = json.loads((m.ETC / "program-recovery.json").read_text())
+    original = m.LAB / "backups" / proof["backup"]
+    assert p.backups() == [str((original / "MANIFEST").relative_to(m.LAB))]
+    damaged = m.LAB / "program-scratch" / "damaged-recovery"
+    shutil.copytree(original, damaged)
+    (damaged / "imports.tar.gz").write_bytes(b"damaged fixture copy")
+    env = dict(os.environ, LC_ALL="C", UPDATER_BATCH_READER="0")
+    result = subprocess.run(
+        ["sh", m.LIB / "verify_backup.sh", damaged], env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    assert result.returncode != 0 and b"imports.tar.gz: FAILED" in result.stdout
+    m.run("sh", m.LIB / "verify_backup.sh", original, env=env)
+    print("PASS: independent recovery validation rejected a damaged copy and verified the original", flush=True)
+
+
+def refuse_changed_plan(baseline):
+    prepare()
+    stage = n.request(n.root, "/api/admin/updates")[1]["preparation"]
+    assert re.fullmatch(r"[a-f0-9]{32}", stage)
+    path = m.ROOT / "jobs" / stage / "plan.json"
+    saved = path.read_bytes()
+    plan = json.loads(saved)
+    assert plan["mode"] == "program" and plan["roles"] == ["web"]
+    before = p.ids()
+    try:
+        plan["roles"] = ["api"]
+        path.write_text(json.dumps(plan))
+        n.wait_job(submit("apply"), {"refused"}, "recovery_or_profile")
+        assert p.ids() == before
+        intact(baseline)
+    finally:
+        path.write_bytes(saved)
+    print("PASS: changed prepared roles refused before stopping any container", flush=True)
 
 
 def main():
@@ -127,16 +199,18 @@ def main():
     baseline = p.backups()
     no_delay = threading.Event()
     no_delay.set()
-    control_id, control_sha = upload(no_delay, threading.Event())
+    control_id, control_sha = upload(no_delay, threading.Event(), "control-kept")
     assert_bytes(control_id, control_sha)
     control_cid, control_error = commit_upload(control_id)
+    if control_cid:
+        assert_committed(control_id, control_cid, "control-kept")
     print("Control (no update) exporter commit: " + (control_error or "succeeded"), flush=True)
     p.cert("api")
     prepare()
     release = threading.Event()
     entered = threading.Event()
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
-        f = pool.submit(upload, release, entered)
+        f = pool.submit(upload, release, entered, "upload-kept")
         try:
             assert entered.wait(5)
             time.sleep(0.8)
@@ -150,6 +224,8 @@ def main():
     n.wait_job(job, {"succeeded"})
     assert_bytes(imp, digest)
     committed, error = commit_upload(imp)
+    if committed:
+        assert_committed(imp, committed, "upload-kept")
     code, created = n.request(
         n.root,
         "/api/conversations",
@@ -164,15 +240,17 @@ def main():
     assert code == 201
     cid = created["conversation"]["id"]
     n.wait_job(submit("rollback"), {"succeeded"})
-    assert_bytes(imp, digest)
     assert n.request(n.root, "/api/conversations/" + cid)[0] == 200
+    assert_messages(cid, "kept", "verified")
     if committed:
-        assert n.request(n.root, "/api/conversations/" + committed)[0] == 200
+        assert_committed(imp, committed, "upload-kept")
+    else:
+        assert_bytes(imp, digest)
     if control_cid:
-        assert n.request(n.root, "/api/conversations/" + control_cid)[0] == 200
+        assert_committed(control_id, control_cid, "control-kept")
     intact(baseline)
     print(
-        "PASS: active upload and exact bytes survived program rollback; no backup or fence. Exporter commit: "
+        "Active upload hash verified before commit; program rollback retained current data. Exporter commit: "
         + (error or "succeeded"),
         flush=True,
     )
@@ -225,15 +303,23 @@ def main():
     finally:
         m.run("umount", small)
     print("PASS: invalid pair signature and bounded fast staging disk refused without fencing", flush=True)
-    prepare()
-    # Program-only updates are independent of disaster-recovery data. Remove
-    # both the optional receipt and its root-only seal before applying the
-    # already-prepared same-schema pair; this must still succeed without
-    # touching the mounted data volumes.
+    verify_recovery_independently()
+    refuse_changed_plan(baseline)
+    # Exercise the entire same-schema transition without a recovery point.
     (m.ETC / "program-recovery.json").unlink()
     (m.ROOT / "program-recovery-seal.json").unlink()
+    prepare()
     n.wait_job(submit("apply"), {"succeeded"})
-    print("PASS: program-only update succeeded without a recovery receipt or seal", flush=True)
+    assert n.state()["Current"]["version"] == "v1.1.0"
+    n.wait_job(submit("rollback"), {"succeeded"})
+    intact(baseline)
+    p.verify("web")
+    assert_messages(cid, "kept", "verified")
+    if committed:
+        assert_committed(imp, committed, "upload-kept")
+    if control_cid:
+        assert_committed(control_id, control_cid, "control-kept")
+    print("PASS: program prepare, update and rollback succeeded without a recovery receipt or seal", flush=True)
     # Verify every byte of the large post-backup data after all mutations.
     seed = json.loads((m.LAB / "program-scratch/baseline.json").read_text())["mib"]
     b = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(32768))

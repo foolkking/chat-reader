@@ -151,9 +151,8 @@ def activate(mib):
         env=env,
     )
     lab.run(lab.LIB / "updater", "enroll-hardening")
-    # The signed program-only plan may be advertised only after the exact
-    # physically restored data set has been independently re-verified and
-    # sealed by the installed root-only recovery command.
+    # Independently exercise the installed recovery verifier. The final fault
+    # scenario also runs the same-schema pair without this optional proof.
     lab.run(lab.LIB / "updater", "refresh-recovery")
     control()
     # A normal upload must not acquire an artificial 64 MiB RAM-spool cap.
