@@ -20,9 +20,19 @@ identity. No protection rules or prior tags were changed.
 | Full qualification | 31m46s | 28m27s |
 
 The slowest Web shard improved by 5m02s. API shard 1 (`155806248655`)
-was the longest job in this run. The total reduction was 3m19s. These
+was the longest qualification job. Qualification took 3m19s less. These
 observations include runner variation. The baseline assignment and
 forecast are retained [below](#web-shard-rebalance-candidate-2026-12-18).
+
+The **end-to-end release** took 54m59s, up 4m29s from 50m30s in
+`49967407435`. All 12 jobs in `50495144643` passed on attempt 1.
+Program acceptance (`155814873634`) took 24m40s versus 17m12s in the
+baseline. Its 30 complete upgrade/rollback pairs ran on one isolated
+host, with five cold and five warm samples for each role combination.
+Maximum confirmation times were 10.082s for applying and 10.209s for
+rolling back. The largest sampled outage upper bounds were 7.973s and
+7.452s respectively. These are synthetic same-schema timings, not a
+production measurement or an estimate for the 0072 → 0074 migration.
 
 API aggregation `155814254563` matched native JUnit and lifecycle data
 for 8,035 unique cases. 8,032 passed and the three existing real-file
@@ -39,14 +49,16 @@ reported version `0.3.27` and matched the published SHA-256
 The plugin sources, installer template and workflow were unchanged between
 the plugin and Reader commits.
 
-Reader `v0.1.78` was published at `2026-12-19T14:44:39Z` from the same
-commit. Its seven Release assets were downloaded and checked against the
+Reader [release `v0.1.78`](https://github.com/foolkking/chat-reader/releases/tag/v0.1.78)
+was published at `2026-12-19T14:44:39Z` from `b76716753d1e95ec7d445bc63418f98207bb46d6`.
+Its seven Release assets were downloaded and checked against the
 GitHub-provided digests. The image archive SHA-256 is
 `290e170861927f1b194cf2d942ebf713e41f2a3caa7797e38a1fd571197f78a7`;
 the updater kit SHA-256 is
 `f770890b3791694b019e6de32650647cb811ca308320d4dcbd2123a8b3690eae`.
-The signed manifest, updater checksum and embedded program evidence were
-verified with the repository's pinned Ed25519 public key; its fingerprint
+The embedded program evidence matched the standalone file. Signatures
+on the update manifest and updater checksum were verified using the
+release environment's Ed25519 public key; its fingerprint
 matches the existing [deployment evidence](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.json).
 The evidence classifies this update as `unproven_changes`, so it is a full
 maintenance candidate rather than a Web program-only update.
