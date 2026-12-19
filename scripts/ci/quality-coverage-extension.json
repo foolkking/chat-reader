@@ -355,7 +355,7 @@
         "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[C:/payload]",
         "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data/../payload]",
         "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data//payload]",
-        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data\\payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data\\\\payload]",
         "tests/test_system_archive_integrity.py::test_duplicate_paths_and_symlinks_are_rejected",
         "tests/test_system_archive_integrity.py::test_jsonl_read_is_bounded_before_materializing_line",
         "tests/test_system_archive_integrity.py::test_export_keeps_empty_projects_history_and_deleted_attachment_references",
@@ -367,7 +367,7 @@
         "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[commit_failure]",
         "tests/test_system_archive_integrity.py::test_nested_archive_transaction_only_cleans_its_own_assets"
       ],
-      "reason": "Upgrade only the synthetic system archive fixture to the current v6 contract with all declared tables and a Root Admin so corruption tests exercise their named integrity checks. Asset transaction cases now restore an actually referenced asset through an owned conversation. Preserve all 27 node IDs, source count, four-shard assignment and assertions."
+      "reason": "Upgrade only the synthetic system archive fixture to the current v6 contract with all declared tables and a Root Admin so corruption tests exercise their named integrity checks. Asset transaction cases now restore an actually referenced asset through an owned conversation. Keep all 27 tested scenarios, source count, four-shard assignment and assertions while freezing exact pytest node IDs; pytest escapes the backslash parameter in its collected node ID."
     },
     "tests/test_import_responsiveness.py": {
       "previous_source_lf_sha256": "69a12e12bb1ba79336358c41b8d1590bac2215905ad3add7a3269b45f770fed5",
@@ -2058,7 +2058,7 @@
           "id": "cdb2f1564c06fb13c4f2-e9dacba394c882ed3062",
           "file": "settings-system-backup.spec.ts",
           "title": "system archive lost upload response, ownership conflict and task-center reentry",
-          "line": 335,
+          "line": 338,
           "column": 5,
           "timeout": 90000,
           "project_id": ""
@@ -2083,7 +2083,7 @@
           "id": "da5d14d00fbae15c492d-5807867f1cd8b425e4bc",
           "file": "settings-feature-recovery.spec.ts",
           "title": "375px: an acknowledged-but-lost save is checked without repeating the write",
-          "line": 82,
+          "line": 88,
           "column": 7,
           "timeout": 90000,
           "project_id": ""
@@ -2101,7 +2101,7 @@
           "id": "da5d14d00fbae15c492d-082b864e8ed989264abd",
           "file": "settings-feature-recovery.spec.ts",
           "title": "768px: an acknowledged-but-lost save is checked without repeating the write",
-          "line": 82,
+          "line": 88,
           "column": 7,
           "timeout": 90000,
           "project_id": ""
@@ -2119,7 +2119,7 @@
           "id": "da5d14d00fbae15c492d-12cc1cac43ba5d867480",
           "file": "settings-feature-recovery.spec.ts",
           "title": "1440px: an acknowledged-but-lost save is checked without repeating the write",
-          "line": 82,
+          "line": 88,
           "column": 7,
           "timeout": 90000,
           "project_id": ""
@@ -2128,7 +2128,7 @@
           "id": "da5d14d00fbae15c492d-99e552af4def22a04fa0",
           "file": "settings-feature-recovery.spec.ts",
           "title": "375px: failed latest read preserves input; same-field comparison and a second conflict remain explicit",
-          "line": 105,
+          "line": 111,
           "column": 5,
           "timeout": 90000,
           "project_id": ""
@@ -2137,7 +2137,7 @@
           "id": "da5d14d00fbae15c492d-8f1be0c6cb33064640ed",
           "file": "settings-feature-recovery.spec.ts",
           "title": "768px: a save that never reached the server retains the draft until an explicit save",
-          "line": 137,
+          "line": 143,
           "column": 5,
           "timeout": 90000,
           "project_id": ""
@@ -2146,7 +2146,7 @@
           "id": "da5d14d00fbae15c492d-30b3392b4bb830815c0b",
           "file": "settings-feature-recovery.spec.ts",
           "title": "1440px: stalled GET reaches its real deadline and can recover",
-          "line": 166,
+          "line": 172,
           "column": 7,
           "timeout": 90000,
           "project_id": ""
@@ -2155,7 +2155,7 @@
           "id": "da5d14d00fbae15c492d-7390ee92c4781dbc84f0",
           "file": "settings-feature-recovery.spec.ts",
           "title": "1440px: stalled PUT reaches its real deadline and can recover",
-          "line": 166,
+          "line": 172,
           "column": 7,
           "timeout": 90000,
           "project_id": ""
@@ -2164,7 +2164,7 @@
           "id": "da5d14d00fbae15c492d-8fdcac46fd720b4f8fbc",
           "file": "settings-feature-recovery.spec.ts",
           "title": "375px: another window already saved the same values, so reading resolves without a redundant save",
-          "line": 199,
+          "line": 205,
           "column": 5,
           "timeout": 90000,
           "project_id": ""
