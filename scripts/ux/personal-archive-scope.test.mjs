@@ -197,7 +197,7 @@ test("a retired mode-change confirmation cannot alter the panel", async () => {
     f.changeFile({ name: "synthetic.cr", size: 42 }); f.render(); f.flush();
     const confirmation = deferred(); f.setConfirm(() => confirmation.promise);
     const before = f.releases.length;
-    f.button("Back up my data").props.onClick(); f.unmount(); confirmation.resolve(true); await setImmediate();
+    f.button("Export personal archive").props.onClick(); f.unmount(); confirmation.resolve(true); await setImmediate();
     assert.equal(f.releases.length, before); assert.equal(f.writesAfterDispose(), 0);
   } finally { f.dispose(); }
 });
@@ -373,7 +373,7 @@ test("declining a mode change preserves the selected File without submitting it"
   const f = fixture(), file = { name: "synthetic.cr", size: 42 };
   try {
     f.button("Restore archive").props.onClick(); await f.settle(); f.changeFile(file); f.render();
-    f.setConfirm(async () => false); f.button("Back up my data").props.onClick(); await f.settle();
+    f.setConfirm(async () => false); f.button("Export personal archive").props.onClick(); await f.settle();
     f.setWork("upload", async () => preview()); f.button("Upload & preview").props.onClick(); await f.settle();
     assert.equal(f.writes.length, 1); assert.equal(f.writes[0].args[0], file);
   } finally { f.dispose(); }

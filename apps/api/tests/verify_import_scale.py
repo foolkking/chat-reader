@@ -10,12 +10,14 @@ import hashlib
 import io
 import json
 import os
+from pathlib import Path
 import uuid
 import zipfile
 
 import pytest
 
 from app.core import auth_middleware, memory
+from app.core.config import get_settings
 from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.message import Message
 from app.services import uploads
@@ -24,10 +26,10 @@ from app.services.adaptive_import.web_upload import CHUNK_BYTES
 from app.services.extension_transfer import CHUNK_BYTES as EXTENSION_CHUNK_BYTES
 from app.services.assets.asset_store import get_asset_store
 from test_adaptive_import_api import _complete_analysis
-from test_extension_attachment_quotas import analyze, commit, configure, members
+from test_extension_attachment_quotas import commit, configure, members
 from test_import_analysis_queue import database
 from test_import_preview_api import client  # noqa: F401
-from test_reader_extension import auth_client, paired as _paired  # noqa: F401
+from test_reader_extension import EXT, auth_client, drive_analysis, paired as _paired  # noqa: F401
 from test_web_import_chunks import part, transfer, web_client as _web_client
 
 paired = _paired
@@ -96,6 +98,9 @@ def test_large_web_zip(web_client, tmp_path, monkeypatch, wide):
             if chunks == 31:
                 assert web_client.put(url, json=spec).json() == {'offset': pos}
     assert pos == target and chunks == ((target + CHUNK_BYTES - 1) // CHUNK_BYTES if wide else 112)
+    # Only the server copy should be needed from this point on. Drop the
+    # synthetic client's 4 GiB input before starting the attachment commit.
+    path.unlink()
     state = _complete_analysis(web_client, response.json()['session'])
     assert state['state'] == 'READY' and state['message_count'] == 2 * turns
     response = web_client.post(f"/api/imports/{state['import_id']}/commit")
@@ -114,6 +119,7 @@ def test_large_web_zip(web_client, tmp_path, monkeypatch, wide):
                                              for (key,) in db.query(AssetObject.storage_key).yield_per(50)})
         asset = db.query(AssetObject).filter_by(byte_size=big).one()
         assert asset.sha256 == expected.hexdigest() == file_hash(get_asset_store().resolve_key(asset.storage_key))
+    assert not (Path(get_settings().import_storage_dir) / state['import_id']).exists()
     print('Web ZIP:', target, 'bytes, largest:', big, 'attachments:', n, 'turns:', turns, 'parts:', chunks)
 
 
@@ -173,7 +179,10 @@ def test_many_extension_assets(paired, monkeypatch, tmp_path):
     archive_path = tmp_path / 'reader-15k.zip'
     with zipfile.ZipFile(archive_path, 'w', compression=zipfile.ZIP_STORED) as archive:
         archive.writestr('manifest.json', json.dumps(manifest).encode())
-        with archive.open('conversation.md', 'w') as markdown, archive.open('reader/source.jsonl', 'w') as index:
+        # ZIP members cannot be written concurrently. Spool offsets and hashes
+        # alongside Markdown, then stream the completed index as its own member.
+        index_path = tmp_path / 'reader-source.jsonl'
+        with archive.open('conversation.md', 'w') as markdown, index_path.open('xb') as index:
             heading = f'# {title}\n\n'.encode()
             markdown.write(heading)
             md_offset = len(heading)
@@ -199,6 +208,8 @@ def test_many_extension_assets(paired, monkeypatch, tmp_path):
                     index.write(json.dumps(row).encode() + b'\n')
                     markdown.write(raw + b'\n\n')
                     md_offset += len(raw) + 2
+        archive.write(index_path, 'reader/source.jsonl')
+        index_path.unlink()
         for i in range(n):
             archive.writestr(f'assets/item-{i}.csv', f'example,{i}\n'.encode())
 
@@ -242,4 +253,20 @@ def test_many_extension_assets(paired, monkeypatch, tmp_path):
         assert db.query(MessageVersionAttachment).count() == n
         assert db.query(Attachment).filter_by(status='available').count() == n
         assert {a.sha256 for a in db.query(AssetObject)} == expected
+        # A complete set alone cannot detect swapping two attachments. Walk
+        # the real message -> occurrence -> object chain and re-read every file.
+        occurrences = (db.query(Message.turn_index, AssetObject.sha256, AssetObject.storage_key)
+                       .select_from(Message)
+                       .join(MessageVersionAttachment, MessageVersionAttachment.message_version_id == Message.current_version_id)
+                       .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+                       .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
+                       .filter(Message.role == 'assistant').order_by(Message.turn_index))
+        store = get_asset_store()
+        checked = 0
+        for turn, digest, key in occurrences.yield_per(50):
+            assert turn == checked
+            assert digest == hashlib.sha256(f'example,{turn}\n'.encode()).hexdigest() == file_hash(store.resolve_key(key))
+            checked += 1
+        assert checked == n
+    assert not (Path(get_settings().import_storage_dir) / iid).exists()
     print('Extension: verified', n, 'assets and', n, 'turns from disk-built input')

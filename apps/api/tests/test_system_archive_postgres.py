@@ -73,15 +73,20 @@ def test_system_v5_restores_new_account_ownership_and_requires_password_reset(ar
         assert result["users"] == 2 and result["conversations"] == 2
         restored_user = db.query(User).filter(User.normalized_email == users[0].normalized_email).one()
         assert restored_user.id != users[0].id
-        assert db.get(Conversation, conversations[0].id).owner_user_id == restored_user.id
-        assert db.get(Conversation, conversations[1].id).owner_user_id == root_id
+        # Additive restores allocate new IDs, including on an empty target.
+        user_copy = db.query(Conversation).filter_by(owner_user_id=restored_user.id).one()
+        root_copy = db.query(Conversation).filter_by(owner_user_id=root_id).one()
+        assert {user_copy.id, root_copy.id}.isdisjoint(c.id for c in conversations)
+        assert db.query(Conversation).count() == 2
+        assert db.query(Message).one().conversation_id == user_copy.id
         assert db.get(User, root_id).role == "ADMIN"
         assert db.get(AuthPrincipal, "owner").password_hash == root_hash
         assert all(row.owner_user_id in {root_id, restored_user.id} for row in db.query(Project))
         for model in (ConversationAnnotation, ConversationNotebook, ReadingPosition):
             assert db.query(model).one().subject_key == str(restored_user.id)
+            assert db.query(model).one().conversation_id == user_copy.id
         assert db.query(UserFeatureEntry).one().subject_key == str(restored_user.id)
-        assert db.query(UserFeatureEntry).one().value["conversation_id"] == str(conversations[0].id)
+        assert db.query(UserFeatureEntry).one().value["conversation_id"] == str(user_copy.id)
         assert db.query(AuthSession).count() == 0
         new_principal = db.query(AuthPrincipal).filter(AuthPrincipal.user_id == restored_user.id).one()
         assert not verify_password(new_principal.password_hash, original_password)
@@ -129,7 +134,9 @@ def test_personal_export_executes_scoped_subqueries_on_postgresql(isolated_schem
 
 def test_system_configuration_restores_on_postgresql_with_real_foreign_keys(archive_db, isolated_schema, tmp_path, monkeypatch):
     from test_system_archive_configuration import configuration_source, bootstrap_target, assert_restored_configuration
+    from app.models.import_profile import ImportProfileRevision
     path, users = configuration_source(archive_db)
+    held = archive_db.query(ImportProfileRevision).order_by(ImportProfileRevision.revision).first().id
     engine, migrate = isolated_schema
     migrate("head")
     monkeypatch.setenv("ASSET_STORAGE_DIR", str(tmp_path / "target-config-assets"))
@@ -137,10 +144,11 @@ def test_system_configuration_restores_on_postgresql_with_real_foreign_keys(arch
     get_settings.cache_clear()
     with Session(engine) as db:
         root, original_hash = bootstrap_target(db)
-        result = restore_system_archive(db, path, target_root_id=root)
+        result = restore_system_archive(db, path, target_root_id=root,
+                                        system_configuration_choice="merge_non_conflicting")
         db.commit()
-        assert result["system_skills"] > 0
-        assert_restored_configuration(db, users, root, original_hash)
+        assert result["system_skills_added"] == 1
+        assert_restored_configuration(db, users, root, original_hash, held)
 
 
 @pytest.mark.parametrize("outcome", ["rollback", "commit_failure"])
