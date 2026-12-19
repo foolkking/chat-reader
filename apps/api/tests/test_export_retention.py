@@ -214,6 +214,67 @@ def test_crashed_download_lease_expires_without_indefinite_retention(exports):
     assert not path.exists()
 
 
+@pytest.mark.parametrize(
+    ("scope", "preflight_type", "restore_type", "upload_format"),
+    [
+        ("personal", "personal_archive_preflight", "personal_archive_restore", "personal-archive-upload"),
+        ("system", "system_archive_preflight", "system_archive_restore", "system-archive-upload"),
+    ],
+)
+def test_archive_uploads_expire_after_24_hours_and_protect_accepted_restore(
+    exports, monkeypatch, scope, preflight_type, restore_type, upload_format,
+):
+    factory, root, make, owners = exports
+    deadline = NOW + timedelta(hours=24)
+    identity, original_path, parent_id = make(
+        scope="archive_upload", status="committed", job_type=preflight_type, expires=deadline,
+    )
+    path = original_path.with_name(f"{scope}-restore.cr")
+    original_path.rename(path)
+    with factory() as db:
+        artifact = db.get(ExportArtifact, identity)
+        artifact.format = upload_format
+        artifact.filename = path.name
+        artifact.storage_uri = str(path)
+        parent = db.get(BackgroundJob, parent_id)
+        parent.payload = {"upload_artifact_id": str(identity)}
+        restore = BackgroundJob(
+            owner_user_id=owners[0], job_type=restore_type, status="queued",
+            payload={"parent_task_id": str(parent_id)},
+        )
+        db.add(restore)
+        db.commit()
+        restore_id = restore.id
+
+    assert reclaim_exports(factory, root, now=deadline - timedelta(hours=1))["reclaimed"] == 0
+    # Even after the upload's original 24-hour deadline, an accepted restore
+    # waiting for the single worker remains usable.
+    assert reclaim_exports(factory, root, now=deadline)["deferred"] == 1
+    assert path.is_file()
+    with factory() as db:
+        db.get(BackgroundJob, restore_id).status = "failed"
+        db.commit()
+
+    real_unlink = Path.unlink
+    def fail_once_for_upload(candidate, *args, **kwargs):
+        if candidate == path:
+            raise PermissionError("synthetic busy upload")
+        return real_unlink(candidate, *args, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", fail_once_for_upload)
+        assert reclaim_exports(factory, root, now=deadline)["failed"] == 1
+    with factory() as db:
+        artifact = db.get(ExportArtifact, identity)
+        assert artifact.lifecycle_state == "retry"
+        assert utc(artifact.retry_at) == deadline + timedelta(seconds=30)
+    assert path.is_file()
+
+    assert reclaim_exports(factory, root, now=deadline + timedelta(seconds=30))["reclaimed"] == 1
+    assert not path.exists()
+    with factory() as db:
+        assert db.get(ExportArtifact, identity) is None
+
+
 def test_ineligible_old_rows_cannot_starve_expired_exports(exports):
     factory, root, make, _ = exports
     preserved = [make(status="processing", expires=NOW-timedelta(days=1))[1] for _ in range(3)]

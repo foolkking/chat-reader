@@ -111,6 +111,8 @@ def test_system_archive_preview_restore_and_duplicate_receipt(auth_client, archi
         assert db.query(Conversation).count() == 0
         assert db.query(ArchiveRestoreAccount).count() == 2
         upload_artifact = db.query(ExportArtifact).filter_by(job_id=uuid.UUID(task["job_id"])).one()
+        upload_artifact_id = upload_artifact.id
+        upload_path = Path(upload_artifact.storage_uri)
         assert auth_client.get(f"/api/exports/{upload_artifact.id}/download").status_code == 404
     payload = confirmation(auth_client, task)
     queued = auth_client.post("/api/system/archive/restores", json=payload)
@@ -128,8 +130,13 @@ def test_system_archive_preview_restore_and_duplicate_receipt(auth_client, archi
         assert db.query(SystemBackupRecord).one().status == "COMPLETED"
         restored_owner = db.query(User).filter_by(normalized_email=users[0].normalized_email).one()
         assert db.query(Conversation).filter_by(owner_user_id=restored_owner.id).count() == 1
-    again = preview(auth_client, path)
-    repeated = auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, again))
+        assert db.get(ExportArtifact, upload_artifact_id) is None
+    assert not upload_path.exists()
+    # Replaying the same archive after the source was reclaimed is resolved by
+    # its durable receipt; the source does not need to be uploaded again.
+    repeated = auth_client.post("/api/system/archive/restores", json={
+        **payload, "system_configuration_choice": "merge_non_conflicting",
+    })
     assert repeated.status_code == 202, repeated.text
     run_job(repeated.json()["job_id"], "system_archive_restore")
     result = auth_client.get(f"/api/tasks/{repeated.json()['job_id']}").json()

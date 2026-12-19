@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import time
 import uuid
@@ -21,11 +22,13 @@ from app.services.exporting.archive_transaction import track_archive_object
 from app.services.exporting.personal_archive import create_personal_archive
 from app.services.exporting.personal_restore import restore_personal_archive
 from app.services.exporting.system_archive import SystemArchiveError
-from app.services.exporting.archive_task_status import PERSONAL_JOB_TYPES
+from app.services.exporting.archive_task_status import PERSONAL_JOB_TYPES  # noqa: F401
 
 
 ACTIVE = ("queued", "processing", "cancelling")
 UPLOAD_SCOPE = "archive_upload"
+ARCHIVE_UPLOAD_FORMATS = {"personal": "personal-archive-upload", "system": "system-archive-upload"}
+logger = logging.getLogger(__name__)
 
 
 def _utc(value):
@@ -115,12 +118,62 @@ def receive_archive(db: Session, source, *, owner, key: str, scope: str):
         temporary.unlink(missing_ok=True)
 
 
+def request_archive_upload_release(db, preview_job, *, artifact=None):
+    """Durably schedule private source deletion in the caller's transaction."""
+    expected_format = _archive_upload_format(preview_job)
+    if artifact is None:
+        artifact = (db.query(ExportArtifact)
+            .filter_by(job_id=preview_job.id, scope_type=UPLOAD_SCOPE, format=expected_format)
+            .with_for_update().one_or_none())
+    if artifact is None:
+        return None
+    if artifact.scope_type != UPLOAD_SCOPE or artifact.format != expected_format:
+        raise RuntimeError("Archive upload does not match its preflight task")
+    if artifact.release_requested_at is None:
+        artifact.release_requested_at = datetime.now(timezone.utc)
+    return artifact.id
+
+
+def reclaim_archive_upload_now(artifact_id, *, factory=None):
+    """Best-effort immediate unlink; durable retention retries any failure."""
+    from app.core.observability import structured_event
+
+    if factory is None:
+        from app.core.database import SessionLocal
+        factory = SessionLocal
+    try:
+        from app.services.export_retention import reclaim_exports
+        return reclaim_exports(
+            factory, Path(get_settings().export_storage_dir),
+            artifact_id=uuid.UUID(str(artifact_id)), limit=1,
+        )
+    except Exception as exc:
+        structured_event(
+            logger, logging.WARNING,
+            "archive_upload_cleanup_deferred", error_class=type(exc).__name__,
+        )
+        return {"reclaimed": 0, "bytes": 0, "failed": 0, "deferred": 1}
+
+
+def _archive_upload_format(preview_job):
+    if preview_job.job_type == "personal_archive_preflight":
+        return ARCHIVE_UPLOAD_FORMATS["personal"]
+    if preview_job.job_type == "system_archive_preflight":
+        return ARCHIVE_UPLOAD_FORMATS["system"]
+    raise ValueError("Unsupported archive preflight task.")
+
+
 def _upload(db, preview_job, *, check_expiry=True, lock=False):
-    query = db.query(ExportArtifact).filter_by(job_id=preview_job.id, scope_type=UPLOAD_SCOPE)
+    expected_format = _archive_upload_format(preview_job)
+    query = db.query(ExportArtifact).filter_by(
+        job_id=preview_job.id, scope_type=UPLOAD_SCOPE, format=expected_format,
+    )
     if lock:
         query = query.with_for_update()
     artifact = query.one_or_none()
     if artifact is None:
+        raise SystemArchiveError("The uploaded archive is no longer available. Upload it again.", 410)
+    if artifact.lifecycle_state != "active" or artifact.release_requested_at is not None:
         raise SystemArchiveError("The uploaded archive is no longer available. Upload it again.", 410)
     if check_expiry and _utc(artifact.expires_at) <= datetime.now(timezone.utc):
         raise SystemArchiveError("The uploaded archive has expired. Upload it again.", 410)
@@ -178,10 +231,7 @@ def discard_personal_upload(db, *, owner, preview_id):
     ).first()
     if preview.status in ACTIVE or active_restore:
         raise SystemArchiveError("Cancel or finish the archive task before removing its upload.", 409)
-    path = Path(artifact.storage_uri).resolve()
-    root = Path(get_settings().export_storage_dir).resolve()
-    db.delete(artifact)
-    return path if path.is_relative_to(root) else None
+    return request_archive_upload_release(db, preview, artifact=artifact)
 
 
 def archive_task_result(db, job):
@@ -236,6 +286,17 @@ def process_personal_archive_job(db, job, report):
                 **artifact.archive_summary,
                 "expires_at": _utc(artifact.expires_at).isoformat(), "download_url": f"/api/exports/{artifact.id}/download"}
     preview_job = job if job.job_type == "personal_archive_preflight" else owned_preview(db, job.owner_user_id, uuid.UUID(payload["parent_task_id"]))
+    if job.job_type == "personal_archive_restore":
+        if preview_job.result.get("content_digest") != payload.get("content_digest"):
+            raise SystemArchiveError("Archive changed since preview. Preview it again.", 409)
+        from app.models.archive_restore import ArchiveRestoreReceipt
+        previous = db.get(
+            ArchiveRestoreReceipt, (job.owner_user_id, payload["content_digest"]),
+            populate_existing=True,
+        )
+        if previous is not None:
+            request_archive_upload_release(db, preview_job)
+            return {**previous.result, "already_restored": True, "parent_task_id": str(preview_job.id)}
     # Confirmation admits a queued restore before expiration. Its source remains
     # protected until the admitted task terminates, even across a worker restart.
     artifact, path = _upload(db, preview_job, check_expiry=job.job_type == "personal_archive_preflight", lock=True)
@@ -255,6 +316,7 @@ def process_personal_archive_job(db, job, report):
     result = restore_personal_archive(db, path, owner_user_id=job.owner_user_id,
         expected_digest=payload["content_digest"], include_preferences=bool(payload.get("include_preferences")),
         progress_callback=progress, heartbeat=heartbeat)
+    request_archive_upload_release(db, preview_job, artifact=artifact)
     return {**result, "parent_task_id": str(preview_job.id)}
 
 

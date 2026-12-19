@@ -72,8 +72,8 @@ export function SupportRequestForm({ request, admin, kind = "QUESTION", initialL
   const showLimits = !request ? draft.kind === "LIMIT" : draft.action === "APPROVE";
   const requestedNames = request ? Object.keys(request.requested_limits) : ["import_size_mb", "merge_message_count"];
   const fields = [
-    { name: "import_size_mb", value: draft.importLimit, change: (v: string) => store.change({ importLimit: v }), label: zh ? "单文件导入（MiB）" : "Import per file (MiB)", min: 1, max: request?.requested_limits.import_size_mb ?? capabilities?.limit_hard_bounds?.import_size_mb },
-    { name: "merge_message_count", value: draft.mergeLimit, change: (v: string) => store.change({ mergeLimit: v }), label: zh ? "合并消息数" : "Merged messages", min: 2, max: request?.requested_limits.merge_message_count ?? capabilities?.limit_hard_bounds?.merge_message_count },
+    { name: "import_size_mb", value: draft.importLimit, change: (v: string) => store.change({ importLimit: v }), label: zh ? "单文件导入（MiB）" : "Import per file (MiB)", min: 0, max: request?.requested_limits.import_size_mb ?? capabilities?.limit_hard_bounds?.import_size_mb },
+    { name: "merge_message_count", value: draft.mergeLimit, change: (v: string) => store.change({ mergeLimit: v }), label: zh ? "合并消息数" : "Merged messages", min: 0, max: request?.requested_limits.merge_message_count ?? capabilities?.limit_hard_bounds?.merge_message_count },
   ];
   const invalidLimits = showLimits && (!draft.importLimit && !draft.mergeLimit || fields.some(f => f.value && (!Number.isSafeInteger(Number(f.value)) || Number(f.value) < f.min || (f.max != null && Number(f.value) > f.max))) || Boolean(request && requestedNames.some(name => !fields.find(f => f.name === name)?.value)));
   return <form className="space-y-4" aria-label={request ? (zh ? "回复与处理" : "Reply and decide") : (zh ? "新请求" : "New request")} onSubmit={event => { event.preventDefault(); void submit(); }}>

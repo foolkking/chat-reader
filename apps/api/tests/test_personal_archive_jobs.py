@@ -81,6 +81,7 @@ def test_personal_archive_api_requires_preview_keeps_ownership_and_reenters_task
     assert client.post("/api/me/archive/restores", json={"preview_job_id": job_id, "content_digest": "a" * 64}).status_code == 409
     with Session(engine) as db:
         artifact = db.query(ExportArtifact).filter_by(job_id=uuid.UUID(job_id)).one()
+        artifact_id, artifact_path = artifact.id, Path(artifact.storage_uri)
         assert client.get(f"/api/exports/{artifact.id}/download").status_code == 404
         assert db.query(Conversation).filter_by(owner_user_id=owner).count() == 0
     run_job(engine, job_id, "personal_archive_preflight")
@@ -110,9 +111,12 @@ def test_personal_archive_api_requires_preview_keeps_ownership_and_reenters_task
         assert db.query(Conversation).filter_by(owner_user_id=owner).count() == 1
         assert db.get(UserPreference, str(owner)).theme_mode == "light"
         assert db.query(ArchiveRestoreReceipt).count() == 1
-        artifact_path = Path(db.query(ExportArtifact).filter_by(job_id=uuid.UUID(job_id)).one().storage_uri)
-    assert client.delete(f"/api/me/archive/previews/{job_id}").status_code == 204
+    # The successful canonical commit and upload-release intent are atomic;
+    # the worker immediately reclaims the private source after commit.
     assert not artifact_path.exists()
+    with Session(engine) as db:
+        assert db.get(ExportArtifact, artifact_id) is None
+    assert client.delete(f"/api/me/archive/previews/{job_id}").status_code == 204
     assert client.get(f"/api/tasks/{job_id}").json()["result"]["artifact_available"] is False
     assert client.delete(f"/api/me/archive/previews/{job_id}").status_code == 204
     with Session(engine) as db:

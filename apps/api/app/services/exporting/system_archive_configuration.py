@@ -123,7 +123,7 @@ def validate_system_configuration(archive):
         if type(row.get("storage_quota_enabled", False)) is not bool or type(limit) is not int or not 0 <= limit < 2**53:
             raise SystemArchiveError("Archive contains an invalid storage policy.")
         count = row["maximum_merge_message_count"]
-        if not 0 <= row["maximum_import_size_mb"] <= 2147483647 or type(count) is not int or not (count == 0 or 2 <= count <= 2147483647):
+        if not 0 <= row["maximum_import_size_mb"] <= 2147483647 or type(count) is not int or not 0 <= count <= 2147483647:
             raise SystemArchiveError("Archive contains invalid feature limits.")
     for row in archive.rows("access_policy"):
         if row["registration_mode"] not in {"CLOSED", "INVITE_ONLY", "OPEN"}:

@@ -116,6 +116,50 @@ def test_approved_limits_enforce_real_upload_and_revoke(auth_client):
     assert upload().status_code == 413
 
 
+def test_merge_limit_accepts_every_nonnegative_configured_value(auth_client):
+    from app.schemas.support_request import RequestedLimits
+
+    assert owner_login(auth_client).status_code == 200
+    for maximum in (0, 1, 2):
+        response = auth_client.put(
+            "/api/admin/features",
+            json={"maximum_merge_message_count": maximum},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["maximum_merge_message_count"] == maximum
+
+    assert RequestedLimits.model_validate({"merge_message_count": 1}).merge_message_count == 1
+
+
+def test_support_request_can_request_unlimited_import_and_merge_limits(auth_client):
+    assert owner_login(auth_client).status_code == 200
+    identity, token = user(auth_client)
+    requested = create(
+        auth_client,
+        kind="LIMIT",
+        limits={"import_size_mb": 0, "merge_message_count": 0},
+    )
+    assert requested.status_code == 201, requested.text
+    assert requested.json()["requested_limits"] == {
+        "import_size_mb": 0,
+        "merge_message_count": 0,
+    }
+    assert owner_login(auth_client).status_code == 200
+    approved = decision(
+        auth_client,
+        requested.json(),
+        limits={"import_size_mb": 0, "merge_message_count": 0},
+    )
+    assert approved.status_code == 200, approved.text
+    sign_in(auth_client, token)
+    capabilities = auth_client.get("/api/auth/capabilities").json()
+    assert capabilities["maximum_import_size_mb"] == 0
+    assert capabilities["maximum_merge_message_count"] == 0
+    with auth_middleware.SessionLocal() as db:
+        override = db.get(UserLimitOverride, identity)
+        assert override.import_size_mb == override.merge_message_count == 0
+
+
 def test_hard_bounds_feature_gate_and_mail_unavailable(auth_client, monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "")
     monkeypatch.setenv("IMPORT_GATEWAY_FILE_LIMIT_MB", "3")
@@ -319,6 +363,12 @@ def test_personal_merge_limit_is_locked_when_accepted(auth_client):
         ids.append(response.json()["conversation"]["id"])
     request_body = {"conversation_ids": ids, "title": "Synthetic accepted merge"}
     assert auth_client.post("/api/conversations/merge", json=request_body).status_code == 422
+    assert owner_login(auth_client).status_code == 200
+    assert auth_client.put("/api/admin/features", json={"maximum_merge_message_count": 1}).status_code == 200
+    sign_in(auth_client, token)
+    assert auth_client.post("/api/conversations/merge", json=request_body).status_code == 422
+    assert owner_login(auth_client).status_code == 200
+    sign_in(auth_client, token)
     row = create(auth_client, kind="LIMIT", limits={"merge_message_count": 4}).json()
     assert owner_login(auth_client).status_code == 200
     assert decision(auth_client, row, limits={"merge_message_count": 4}).status_code == 200

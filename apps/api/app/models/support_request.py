@@ -58,7 +58,7 @@ class UserLimitOverride(Base):
     __table_args__ = (
         CheckConstraint("storage_bytes IS NULL OR storage_bytes BETWEEN 0 AND 9007199254740991", name="ck_user_storage_bytes"),
         CheckConstraint("import_size_mb IS NULL OR (import_size_mb >= 0 AND import_size_mb <= 2147483647)", name="ck_user_limit_import"),
-        CheckConstraint("merge_message_count IS NULL OR merge_message_count = 0 OR merge_message_count >= 2", name="ck_user_limit_merge"),
+        CheckConstraint("merge_message_count IS NULL OR merge_message_count >= 0", name="ck_user_limit_merge"),
         CheckConstraint("revision >= 1", name="ck_user_limit_revision"),
     )
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)

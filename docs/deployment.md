@@ -14,6 +14,10 @@
 3. 以 `--no-build --no-deps --force-recreate` 切换 API、worker、Web；PostgreSQL、业务卷、`.env.production`、Nginx 和其他容器未替换。两域健康 200、根页面 307；匿名管理接口 401；容器标签 revision 均为 `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`。升级前后 canonical counts 相同：119 对话、9,595 消息、8,305 asset rows、751 source artifacts、339 imports。Storage policy 默认仍关闭且最大值 0。
 4. 应用回滚必须保持当前数据，不执行 schema downgrade。当前 `.51` 回滚镜像与 0072 的兼容性尚未独立核验，且 updater state/pointer 不一致；在完成 updater 修复和同-schema/旧应用兼容复核前，不执行回滚。
 
+### 未发布候选迁移 0073–0074（2026-12-19）
+
+生产仍停在 `20261215_0072`。本地候选 `20261218_0073` 新增系统归档偏好采纳记录；`20261219_0074` 仅将系统及账户的合并消息上限检查改为允许所有非负值。它不回写业务内容；值 `1` 的存在会阻止降级回 0073。必须等此候选的 migration CI 与 Release 通过，并按部署维护流程单独执行迁移；网页同 schema 应用快路径不负责执行 schema 变更。
+
 ### 插件同仓库分发（候选）
 
 先发布验证通过的 `reader-v*` 插件，再按正常维护流程部署匹配的 Web/API。后续兼容的插件更新独立发布，不需要重启 Reader。确认 API 可匿名访问 GitHub，既有离线持久卷可写；已指定旧发行方的实例需由运维显式切换两项配置。检查主域与别名下载的版本、各自绑定、重启后断网回退，不能把内置保底包当成新版已上线。详见[发布与缓存](system/EXTENSION_DISTRIBUTION.md)。

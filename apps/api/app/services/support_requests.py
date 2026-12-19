@@ -129,7 +129,10 @@ def create_request(db: Session, actor: User, payload: RequestCreate, key: str) -
         if pending:
             raise SupportError("LIMIT_REQUEST_ALREADY_OPEN", 409)
         current = effective_limits(db, actor.id)
-        if any(not current[name] or value <= current[name] for name, value in limits.items()):
+        if any(
+            current[name] == 0 or (value > 0 and value <= current[name])
+            for name, value in limits.items()
+        ):
             raise SupportError("REQUEST_MUST_INCREASE_LIMIT")
         if any(value > limit_bounds()[name] for name, value in limits.items()):
             raise SupportError("LIMIT_EXCEEDS_DEPLOYMENT")
@@ -210,8 +213,12 @@ def _apply_limits(db, actor, owner, limits, *, replace=False):
         row.revision += 1
     current = effective_limits(db, owner) if not replace else {}
     for name, value in limits.items():
-        if not replace and (current[name] == 0 or current[name] >= value):
-            continue
+        if not replace:
+            current_value = current[name]
+            current_is_unlimited = current_value == 0
+            requested_is_redundant_finite_limit = value > 0 and current_value >= value
+            if current_is_unlimited or requested_is_redundant_finite_limit:
+                continue
         setattr(row, name, value)
     row.updated_by_user_id = actor.id
     row.updated_at = utc_now()

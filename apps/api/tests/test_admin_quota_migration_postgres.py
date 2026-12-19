@@ -1,6 +1,6 @@
-"""Real 0067 -> 0068 upgrade, account overrides and fail-closed rollback."""
+"""Real quota upgrade, account overrides and fail-closed rollback."""
 import os
-
+import uuid
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ def test_quota_upgrade_preserves_explicit_values_and_refuses_lossy_downgrade(iso
     with pytest.raises(AssertionError, match="Restore legacy product quotas"):
         migrate("20261130_0067", "downgrade")
     with engine.begin() as db:
-        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261218_0073"
+        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261219_0074"
         assert db.scalar(sa.text("SELECT maximum_bundle_object_mb FROM instance_feature_policies")) == 512
         db.execute(sa.text("UPDATE instance_feature_policies SET maximum_bundle_object_mb=256"))
     migrate("20261130_0067", "downgrade")
@@ -116,3 +116,27 @@ def test_storage_settlement_serializes_last_byte_and_releases_after_rollback(iso
         db.commit()
         assert summary(db, owner)["used_bytes"] == 0
     assert write(False) == "ok"
+
+
+def test_merge_message_quota_one_is_supported_and_blocks_lossy_downgrade(isolated_schema):
+    engine, migrate = isolated_schema
+    migrate("20261218_0073")
+    with engine.begin() as db:
+        db.execute(sa.text("INSERT INTO instance_feature_policies (id, allow_share_links, allow_public_share, allow_share_password, allow_user_skills, allow_skill_import, allow_user_import, maximum_import_size_mb, maximum_merge_message_count, updated_at) VALUES (1,true,true,true,true,true,true,500,2,now())"))
+    migrate("head")
+    from app.models.administration import InstanceFeaturePolicy
+    from app.models.support_request import UserLimitOverride
+    from app.models.user import User
+    with Session(engine) as db:
+        user = User(normalized_email=f"merge-limit-{uuid.uuid4()}@example.test")
+        db.add(user)
+        db.flush()
+        db.add(UserLimitOverride(user_id=user.id, merge_message_count=1))
+        db.get(InstanceFeaturePolicy, 1).maximum_merge_message_count = 1
+        db.commit()
+        assert db.get(InstanceFeaturePolicy, 1).maximum_merge_message_count == 1
+        assert db.get(UserLimitOverride, user.id).merge_message_count == 1
+    with pytest.raises(AssertionError, match="Cannot downgrade"):
+        migrate("20261218_0073", "downgrade")
+    with engine.connect() as db:
+        assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == "20261219_0074"

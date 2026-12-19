@@ -7,6 +7,7 @@ Only synthetic, task-local SQLite and file storage. The ZIP check needs about
 Use only task-local temporary directories and run serially.
 """
 import hashlib
+import io
 import json
 import os
 import uuid
@@ -20,6 +21,7 @@ from app.models.message import Message
 from app.services import uploads
 from app.services.adaptive_import.bounded_io import file_hash
 from app.services.adaptive_import.web_upload import CHUNK_BYTES
+from app.services.extension_transfer import CHUNK_BYTES as EXTENSION_CHUNK_BYTES
 from app.services.assets.asset_store import get_asset_store
 from test_adaptive_import_api import _complete_analysis
 from test_extension_attachment_quotas import analyze, commit, configure, members
@@ -133,7 +135,7 @@ def test_long_exporter_json(web_client, monkeypatch):
     print('Exporter JSON:', len(data), 'bytes, turns:', turns)
 
 
-def test_many_extension_assets(paired, monkeypatch):
+def test_many_extension_assets(paired, monkeypatch, tmp_path):
     _real_memory(monkeypatch)
     c, headers, _ = paired
     n = 15000 if os.environ.get('READER_SCALE_PLUGIN') == '1' else 2100
@@ -147,32 +149,91 @@ def test_many_extension_assets(paired, monkeypatch):
             'maximum_bundle_objects': 0,
         })
         assert response.status_code == 200, response.text
-    files = members(b'placeholder')
-    manifest = json.loads(files['manifest.json'])
-    del files['assets/report.csv']
+
+    sample = members(b'placeholder')
+    manifest = json.loads(sample['manifest.json'])
+    title = manifest['title']
     manifest['assets'] = []
-    md = bytearray(f"# {manifest['title']}\n\n".encode())
-    lines = []
     expected = set()
     for i in range(n):
         name = f'assets/item-{i}.csv'
         data = f'example,{i}\n'.encode()
-        files[name] = data
-        expected.add(hashlib.sha256(data).hexdigest())
-        manifest['assets'].append({'path': name, 'kind': 'file', 'root': hashlib.sha256(bytes(32) + data).hexdigest()})
-        for role, text in [('user', f'Question {i}'), ('assistant', f'[file]({name})')]:
-            j = len(lines)
-            raw = text.encode()
-            md.extend(f'## {role.capitalize()}\n\n'.encode())
-            lines.append(json.dumps({'id': f'm-{j}', 'parent': f'm-{j - 1}' if j else None,
-                                     'source_path': [f'node-{j}'], 'role': role, 'bytes': len(raw),
-                                     'offset': len(md), 'sha256': hashlib.sha256(raw).hexdigest(),
-                                     'assets': [name] if role == 'assistant' else [], 'at': None}))
-            md.extend(raw + b'\n\n')
-    files['manifest.json'] = json.dumps(manifest).encode()
-    files['reader/source.jsonl'] = ('\n'.join(lines) + '\n').encode()
-    files['conversation.md'] = bytes(md)
-    iid, state = analyze(c, headers, files)
+        digest = hashlib.sha256(data).hexdigest()
+        expected.add(digest)
+        manifest['assets'].append({
+            'path': name,
+            'kind': 'file',
+            'root': hashlib.sha256(bytes(32) + data).hexdigest(),
+        })
+
+    # Build the synthetic source directly on disk. Keeping a second in-memory
+    # ZIP plus 30k serialized index lines in the API TestClient process makes
+    # the server's real headroom probe charge the test client as if it were the
+    # remote uploader, obscuring the bounded server-side import being measured.
+    archive_path = tmp_path / 'reader-15k.zip'
+    with zipfile.ZipFile(archive_path, 'w', compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr('manifest.json', json.dumps(manifest).encode())
+        with archive.open('conversation.md', 'w') as markdown, archive.open('reader/source.jsonl', 'w') as index:
+            heading = f'# {title}\n\n'.encode()
+            markdown.write(heading)
+            md_offset = len(heading)
+            for i in range(n):
+                name = f'assets/item-{i}.csv'
+                for role, text in [('user', f'Question {i}'), ('assistant', f'[file]({name})')]:
+                    raw = text.encode()
+                    section = f'## {role.capitalize()}\n\n'.encode()
+                    markdown.write(section)
+                    md_offset += len(section)
+                    message_index = 2 * i + (role == 'assistant')
+                    row = {
+                        'id': f'm-{message_index}',
+                        'parent': f'm-{message_index - 1}' if message_index else None,
+                        'source_path': [f'node-{message_index}'],
+                        'role': role,
+                        'bytes': len(raw),
+                        'offset': md_offset,
+                        'sha256': hashlib.sha256(raw).hexdigest(),
+                        'assets': [name] if role == 'assistant' else [],
+                        'at': None,
+                    }
+                    index.write(json.dumps(row).encode() + b'\n')
+                    markdown.write(raw + b'\n\n')
+                    md_offset += len(raw) + 2
+        for i in range(n):
+            archive.writestr(f'assets/item-{i}.csv', f'example,{i}\n'.encode())
+
+    del manifest, sample
+    import gc
+    gc.collect()
+
+    file_digest = hashlib.sha256()
+    file_size = 0
+    with archive_path.open('rb') as source:
+        while block := source.read(CHUNK_BYTES):
+            file_digest.update(block)
+            file_size += len(block)
+    key = str(uuid.uuid4())
+    route = EXT + '/transfers/' + key
+    binding = {'size': file_size, 'sha256': file_digest.hexdigest()}
+    state = c.post(route, headers=headers, json=binding)
+    assert state.status_code == 200, state.text
+    offset = 0
+    with archive_path.open('rb') as source:
+        while block := source.read(EXTENSION_CHUNK_BYTES):
+            response = c.post(
+                route + '/chunks',
+                headers=headers,
+                data={'offset': str(offset), 'sha256': hashlib.sha256(block).hexdigest()},
+                files={'chunk': ('chunk', io.BytesIO(block), 'application/octet-stream')},
+            )
+            assert response.status_code == 200, response.text
+            offset = response.json()['offset']
+    assert offset == file_size
+    accepted = c.post(route + '/finish', headers=headers)
+    assert accepted.status_code == 200, accepted.text
+    iid = accepted.json()['id']
+    drive_analysis()
+    state = c.get(f'{EXT}/imports/{iid}', headers=headers).json()
     assert state['failure'] is None, state['failure']
     assert state['review'], f"phase={state.get('phase')} wait={state.get('wait')} failure={state.get('failure')}"
     assert commit(c, headers, iid, state['review'])
@@ -181,4 +242,4 @@ def test_many_extension_assets(paired, monkeypatch):
         assert db.query(MessageVersionAttachment).count() == n
         assert db.query(Attachment).filter_by(status='available').count() == n
         assert {a.sha256 for a in db.query(AssetObject)} == expected
-    print('Extension: verified', n, 'assets and', n, 'turns')
+    print('Extension: verified', n, 'assets and', n, 'turns from disk-built input')

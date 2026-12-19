@@ -5,9 +5,6 @@ import hashlib
 import json
 import time
 import uuid
-from datetime import datetime, timezone
-from pathlib import Path
-
 from sqlalchemy import text
 
 from app.models.administration import SystemBackupRecord
@@ -15,12 +12,16 @@ from app.models.archive_restore import ArchiveRestoreAccount, ArchiveRestoreRece
 from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.models.user import User
-from app.services.exporting.archive_jobs import ACTIVE, UPLOAD_SCOPE, _existing, _lock_key, _new_job, _upload, _utc, owned_preview, receive_archive, require_account
+from app.services.exporting.archive_jobs import (
+    ACTIVE, UPLOAD_SCOPE, _existing, _lock_key, _new_job, _upload, _utc,
+    owned_preview, receive_archive, request_archive_upload_release,
+    require_account,
+)
 from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
 from app.services.exporting.system_archive_preflight import open_system_archive
 
 
-from app.services.exporting.archive_task_status import SYSTEM_JOB_TYPES, sync_system_archive_record
+from app.services.exporting.archive_task_status import SYSTEM_JOB_TYPES  # noqa: F401
 
 
 def require_archive_admin(db, owner):
@@ -130,9 +131,9 @@ def queue_system_restore(
     existing = _existing(db, owner, "system_archive_restore", key)
     if existing and existing.status != "cancelled":
         return existing
-    _upload(db, preview, lock=True)
     previous = db.get(ArchiveRestoreReceipt, (owner, expected_digest))
     if previous is None:
+        _upload(db, preview, lock=True)
         _confirmed_mapping(db, preview, owner)
     job = _new_job(db, owner, "system_archive_restore", key, {
         "parent_task_id": str(preview.id), "content_digest": expected_digest, "ownership_revision": revision,
@@ -145,7 +146,6 @@ def queue_system_restore(
 
 
 def discard_system_upload(db, *, owner, preview_id):
-    from app.core.config import get_settings
     preview = system_preview(db, owner, preview_id, ready=False)
     _review_lock(db, owner, preview_id)
     artifact = db.query(ExportArtifact).filter_by(job_id=preview.id, scope_type=UPLOAD_SCOPE).with_for_update().one_or_none()
@@ -153,9 +153,7 @@ def discard_system_upload(db, *, owner, preview_id):
         return None
     if preview.status in ACTIVE or _active_restore(db, owner, preview.id):
         raise SystemArchiveError("Cancel or finish the archive task before removing its upload.", 409)
-    root, path = Path(get_settings().export_storage_dir).resolve(), Path(artifact.storage_uri).resolve()
-    db.delete(artifact)
-    return path if path.is_relative_to(root) else None
+    return request_archive_upload_release(db, preview, artifact=artifact)
 
 
 def _save_source_accounts(db, job, archive):
@@ -218,6 +216,17 @@ def process_system_archive_job(db, job, report):
     preview = job if job.job_type == "system_archive_preflight" else system_preview(db, job.owner_user_id, uuid.UUID(payload["parent_task_id"]))
     if job.job_type == "system_archive_restore":
         _review_lock(db, job.owner_user_id, preview.id)
+        if preview.result.get("content_digest") != payload.get("content_digest"):
+            raise SystemArchiveError("Archive changed since preview. Preview it again.", 409)
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int.from_bytes(hashlib.sha256(b"system-archive-restore").digest()[:8], "big", signed=True)})
+        previous = db.get(
+            ArchiveRestoreReceipt, (job.owner_user_id, payload["content_digest"]),
+            populate_existing=True,
+        )
+        if previous:
+            request_archive_upload_release(db, preview)
+            return {**previous.result, "already_restored": True, "parent_task_id": str(preview.id)}
     artifact, path = _upload(db, preview, check_expiry=job.job_type == "system_archive_preflight", lock=True)
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -235,11 +244,6 @@ def process_system_archive_job(db, job, report):
                     "system_configuration_conflicts": _system_configuration_conflicts(db, archive),
                     "already_restored": db.get(ArchiveRestoreReceipt, (job.owner_user_id, archive.content_digest)) is not None,
                     "expires_at": _utc(artifact.expires_at).isoformat()}
-    if db.get_bind().dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int.from_bytes(hashlib.sha256(b"system-archive-restore").digest()[:8], "big", signed=True)})
-    previous = db.get(ArchiveRestoreReceipt, (job.owner_user_id, payload["content_digest"]), populate_existing=True)
-    if previous:
-        return {**previous.result, "already_restored": True, "parent_task_id": str(preview.id)}
     if ownership_revision(db, preview.id) != payload["ownership_revision"]:
         raise SystemArchiveError("Ownership choices changed. Confirm a new restore from the preview.", 409)
     mapping = _confirmed_mapping(db, preview, job.owner_user_id)
@@ -256,4 +260,5 @@ def process_system_archive_job(db, job, report):
     db.add(ArchiveRestoreReceipt(owner_user_id=job.owner_user_id, content_digest=payload["content_digest"],
         restore_id=uuid.UUID(result["restore_id"]), result=result))
     db.flush()
+    request_archive_upload_release(db, preview, artifact=artifact)
     return result

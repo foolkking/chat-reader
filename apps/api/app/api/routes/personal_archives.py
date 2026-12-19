@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.routes.tasks import background_job_read
 from app.core.database import get_db
@@ -11,7 +11,8 @@ from app.models.background_job import BackgroundJob
 from app.schemas.task import BackgroundTaskRead
 from app.services.exporting.archive_jobs import (
     PERSONAL_JOB_TYPES, archive_task_result, discard_personal_upload,
-    queue_personal_export, queue_personal_restore, receive_personal_archive, require_account,
+    queue_personal_export, queue_personal_restore, receive_personal_archive,
+    reclaim_archive_upload_now, require_account,
 )
 from app.services.exporting.system_archive import SystemArchiveError
 from app.services.ownership import OwnershipScope, ownership_scope_from_request
@@ -106,15 +107,10 @@ def discard_upload(preview_id: uuid.UUID, db: Session = Depends(get_db),
                    scope: OwnershipScope = Depends(ownership_scope_from_request)):
     try:
         require_account(db, scope.owner_user_id)
-        path = discard_personal_upload(db, owner=scope.owner_user_id, preview_id=preview_id)
+        artifact_id = discard_personal_upload(db, owner=scope.owner_user_id, preview_id=preview_id)
         db.commit()
-        if path:
-            # A failed physical unlink leaves a discoverable, unreferenced
-            # managed artifact for the existing manual cleanup service.
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        if artifact_id:
+            reclaim_archive_upload_now(artifact_id, factory=sessionmaker(bind=db.get_bind()))
     except SystemArchiveError as exc:
         db.rollback()
         raise HTTPException(exc.status_code, str(exc)) from exc

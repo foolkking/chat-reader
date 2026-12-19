@@ -2,8 +2,8 @@
 
 All lease/reclamation transitions lock the artifact row first. A crashed download
 loses its renewable lease; a crashed unlink is retried from durable reclaiming.
-Only the exact private Context-return upload joins exports in this lifecycle;
-other archive uploads and canonical/offline objects remain excluded.
+Private Context-return and personal/system archive uploads join this lifecycle;
+canonical/offline objects remain excluded.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import String, and_, cast, or_, select
 
 from app.core.observability import structured_event
 from app.models.background_job import BackgroundJob
@@ -29,20 +29,33 @@ VIEWER_SECONDS = 45
 DOWNLOAD_SECONDS = 90
 CONTEXT_UPLOAD_FORMAT = "context-return-upload"
 CONTEXT_CLEANUP_STATUSES = ("queued", "committed", "failed", "cancelled", "canceled")
+ARCHIVE_UPLOAD_FORMATS = frozenset({"personal-archive-upload", "system-archive-upload"})
+ARCHIVE_PREFLIGHT_JOB_TYPES = frozenset({"personal_archive_preflight", "system_archive_preflight"})
+ARCHIVE_PREFLIGHT_TERMINAL_STATUSES = ("committed", "failed", "cancelled", "canceled")
+ARCHIVE_RESTORE_JOB_TYPES = ("personal_archive_restore", "system_archive_restore")
+ARCHIVE_RESTORE_ACTIVE_STATUSES = ("queued", "processing", "cancelling")
 
 
 def cleanup_job_clause():
-    """Only existing temporary exports and the exact private Context upload."""
+    """Only existing temporary exports and known private upload artifacts."""
     return or_(
         and_(ExportArtifact.scope_type != "archive_upload",
              BackgroundJob.job_type.in_(EXPORT_JOB_TYPES), BackgroundJob.status == "committed"),
         and_(ExportArtifact.scope_type == "archive_upload", ExportArtifact.format == CONTEXT_UPLOAD_FORMAT,
              BackgroundJob.job_type == "context_return", BackgroundJob.status.in_(CONTEXT_CLEANUP_STATUSES)),
+        and_(ExportArtifact.scope_type == "archive_upload",
+             ExportArtifact.format.in_(ARCHIVE_UPLOAD_FORMATS),
+             BackgroundJob.job_type.in_(ARCHIVE_PREFLIGHT_JOB_TYPES),
+             BackgroundJob.status.in_(ARCHIVE_PREFLIGHT_TERMINAL_STATUSES)),
     )
 
 
 def _context_upload(artifact) -> bool:
     return artifact.scope_type == "archive_upload" and artifact.format == CONTEXT_UPLOAD_FORMAT
+
+
+def _archive_upload(artifact) -> bool:
+    return artifact.scope_type == "archive_upload" and artifact.format in ARCHIVE_UPLOAD_FORMATS
 
 
 def utc(value: datetime) -> datetime:
@@ -267,6 +280,22 @@ def _eligible(db, artifact, timestamp):
             .with_for_update(skip_locked=True).execution_options(populate_existing=True))
         if job is None or job.job_type != "context_return" or job.status not in CONTEXT_CLEANUP_STATUSES:
             return False
+    elif _archive_upload(artifact):
+        # Queueing a restore locks the same artifact before inserting its job.
+        # This lock plus the active-task check prevents expiry from racing an
+        # accepted restore, including one waiting in the single-worker queue.
+        job = db.scalar(select(BackgroundJob).where(BackgroundJob.id == artifact.job_id)
+            .with_for_update(skip_locked=True).execution_options(populate_existing=True))
+        if (job is None or job.job_type not in ARCHIVE_PREFLIGHT_JOB_TYPES
+                or job.status not in ARCHIVE_PREFLIGHT_TERMINAL_STATUSES):
+            return False
+        active_restore = select(BackgroundJob.id).where(
+            BackgroundJob.job_type.in_(ARCHIVE_RESTORE_JOB_TYPES),
+            BackgroundJob.status.in_(ARCHIVE_RESTORE_ACTIVE_STATUSES),
+            BackgroundJob.payload["parent_task_id"].as_string() == str(artifact.job_id),
+        ).limit(1)
+        if db.scalar(active_restore) is not None:
+            return False
     else:
         if artifact.scope_type == "archive_upload":
             return False
@@ -305,7 +334,7 @@ def _safe_file(db, artifact, root: Path) -> Path:
     return path
 
 
-def reclaim_exports(factory, root: Path, *, now=None, limit=20,
+def reclaim_exports(factory, root: Path, *, now=None, limit=20, artifact_id=None,
                     should_continue: Callable[[], bool] | None = None) -> dict:
     """Bounded maintenance, callable while the worker is busy with a long job."""
     timestamp = now or now_utc()
@@ -322,12 +351,24 @@ def reclaim_exports(factory, root: Path, *, now=None, limit=20,
         active_download = select(ExportArtifactLease.id).where(
             ExportArtifactLease.artifact_id == ExportArtifact.id,
             ExportArtifactLease.kind == "download", ExportArtifactLease.expires_at > timestamp).exists()
-        ids = list(db.scalars(select(ExportArtifact.id).join(BackgroundJob, BackgroundJob.id == ExportArtifact.job_id).where(
+        active_archive_restore = select(BackgroundJob.id).where(
+            ExportArtifact.scope_type == "archive_upload",
+            ExportArtifact.format.in_(ARCHIVE_UPLOAD_FORMATS),
+            BackgroundJob.job_type.in_(ARCHIVE_RESTORE_JOB_TYPES),
+            BackgroundJob.status.in_(ARCHIVE_RESTORE_ACTIVE_STATUSES),
+            BackgroundJob.payload["parent_task_id"].as_string() == cast(ExportArtifact.job_id, String),
+        ).correlate(ExportArtifact).correlate_except(BackgroundJob).exists()
+        query = select(ExportArtifact.id).join(BackgroundJob, BackgroundJob.id == ExportArtifact.job_id).where(
             cleanup_job_clause(), ExportArtifact.lifecycle_state != "reclaimed",
             or_(ExportArtifact.expires_at <= timestamp, ExportArtifact.release_requested_at.is_not(None),
                 ExportArtifact.lifecycle_state.in_(["reclaiming", "retry"])),
-            or_(ExportArtifact.retry_at.is_(None), ExportArtifact.retry_at <= timestamp), ~active_download,
-        ).order_by(ExportArtifact.expires_at, ExportArtifact.id).limit(min(max(limit, 1), 100))))
+            or_(ExportArtifact.retry_at.is_(None), ExportArtifact.retry_at <= timestamp),
+            ~active_download, ~active_archive_restore,
+        )
+        if artifact_id is not None:
+            query = query.where(ExportArtifact.id == artifact_id)
+        ids = list(db.scalars(query.order_by(ExportArtifact.expires_at, ExportArtifact.id)
+            .limit(min(max(limit, 1), 100))))
     for artifact_id in ids:
         if not permitted():
             break
@@ -372,7 +413,7 @@ def reclaim_exports(factory, root: Path, *, now=None, limit=20,
                 db.query(ExportArtifactLease).filter_by(artifact_id=artifact.id).delete(synchronize_session=False)
                 counts["reclaimed"] += 1
                 counts["bytes"] += artifact.byte_size if existed else 0
-            if _context_upload(artifact):
+            if _context_upload(artifact) or _archive_upload(artifact):
                 # Private inputs are never downloadable/regenerable exports.
                 # Keep failed cleanup receipts; remove only confirmed absence.
                 if artifact.lifecycle_state == "reclaimed":

@@ -4,7 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.services.processing_quotas import get_settings
 from app.core.database import get_db
@@ -14,7 +14,7 @@ from app.models.user import User
 from app.api.routes.tasks import background_job_read
 from app.schemas.task import BackgroundTaskRead
 from app.services.administration import require_root_admin, record_admin_audit, request_id_from
-from app.services.exporting.archive_jobs import archive_task_result
+from app.services.exporting.archive_jobs import archive_task_result, reclaim_archive_upload_now
 from app.services.exporting.system_archive import SystemArchiveError
 from app.services.exporting.system_archive_jobs import (
     SYSTEM_JOB_TYPES, account_rows, discard_system_upload, ownership_revision, queue_system_restore,
@@ -163,13 +163,10 @@ def confirm_restore(payload: RestoreConfirmation, request: Request, db: Session 
 def remove_upload(preview_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
     actor = require_root_admin(request, db)
     try:
-        path = discard_system_upload(db, owner=actor.id, preview_id=preview_id)
+        artifact_id = discard_system_upload(db, owner=actor.id, preview_id=preview_id)
         db.commit()
-        if path:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        if artifact_id:
+            reclaim_archive_upload_now(artifact_id, factory=sessionmaker(bind=db.get_bind()))
     except SystemArchiveError as exc:
         db.rollback()
         raise HTTPException(exc.status_code, str(exc)) from exc

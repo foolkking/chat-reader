@@ -193,7 +193,13 @@ Interrupted asset staging and export cancellation clean their `.part` files.
 Final export artifacts use the worker publication contract and the Root-controlled
 download lifetime (default three minutes), with explicit-close release, protected
 active transfers and regeneration. Restore uploads below retain their separate
-24-hour admission lifetime; the short export policy never reclaims restore inputs.
+24-hour admission lifetime, measured from the original upload and not extended by
+retry. An accepted restore protects the input while queued or running. Successful
+restore and explicit discard durably request immediate deletion after the database
+transaction commits; failed unlink remains tracked for bounded retry. An upload
+that remains failed or abandoned without explicit discard is reclaimed after its
+24-hour deadline. These private inputs are operational staging, not disaster-
+recovery data and are excluded from server data backups.
 
 ## Personal backup and additive restore
 

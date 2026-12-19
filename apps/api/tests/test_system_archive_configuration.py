@@ -42,7 +42,7 @@ def configuration_source(db):
     db.add(ContentCleanupRulePublication(rule_id=rule_revision.rule_id, revision_id=rule_revision.id,
         name="Synthetic withdrawn rule", published_by_user_id=users[1].id, withdrawn_at=users[1].created_at))
     db.add(InstanceFeaturePolicy(id=1, allow_share_links=False, maximum_import_size_mb=64,
-        maximum_merge_message_count=128, updated_by_user_id=users[1].id))
+        maximum_merge_message_count=1, updated_by_user_id=users[1].id))
     db.add(InstanceAccessSetting(id=1, registration_mode="INVITE_ONLY", require_admin_approval=True,
         password_reset_enabled=False, updated_by_user_id=users[1].id))
     ensure_bundled_system_skills(db)

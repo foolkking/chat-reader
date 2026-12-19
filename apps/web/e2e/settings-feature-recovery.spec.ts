@@ -76,6 +76,12 @@ for (const width of [375, 768, 1440]) {
       const final = await (await admin.get("/api/admin/features")).json();
       expect(final).toMatchObject({ allow_share_links: false, export_retention_minutes: 8, maximum_merge_message_count: 1200 });
       expect(await (await page.request.get("/api/auth/capabilities")).json()).toMatchObject({ allow_share_links: false, maximum_merge_message_count: 1200 });
+      for (const maximum of ["1", "0"]) {
+        await merge.fill(maximum);
+        await dialog.getByRole("button", { name: /^(保存功能策略|Save feature policy)$/ }).click();
+        await expect(dialog.getByRole("status")).toContainText(/功能策略已保存|Feature policy saved/);
+        expect((await (await admin.get("/api/admin/features")).json()).maximum_merge_message_count).toBe(Number(maximum));
+      }
     } finally { expect((await restore()).status()).toBe(200); await admin.dispose(); }
   });
 

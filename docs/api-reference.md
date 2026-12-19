@@ -1397,7 +1397,10 @@ updated. Legacy callers may omit the base, with no optimistic conflict guarantee
 See the [administration contract](system/ADMINISTRATION_CONTRACT.md#feature-policy-recovery-local-2026-10-07).
 
 Both feature-policy responses include
-`maximum_merge_message_count` (`2..100000`, default `1000`).
+`maximum_merge_message_count` (`0..2147483647`, default `1000`; `0` means no
+business maximum). `1` is valid and rejects a merge containing more than one
+active canonical message; the limit counts messages, not turns. This limit is
+independent of import turn/message limits.
 `POST /api/conversations/merge` counts active canonical Message rows across
 the selected conversations before queueing and returns HTTP 422 when that
 instance limit would be exceeded. The existing background-task response and

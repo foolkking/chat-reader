@@ -132,7 +132,7 @@ class InstanceFeaturePolicy(Base):
         CheckConstraint("maximum_import_size_mb >= 0", name="ck_instance_feature_policies_import_size"),
         CheckConstraint("export_retention_minutes BETWEEN 1 AND 60", name="ck_feature_export_retention"),
         CheckConstraint(
-            "maximum_merge_message_count = 0 OR maximum_merge_message_count >= 2",
+            "maximum_merge_message_count >= 0",
             name="ck_instance_feature_policies_merge_message_count",
         ),
     )

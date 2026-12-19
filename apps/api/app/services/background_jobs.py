@@ -1690,6 +1690,18 @@ def process_background_job(
             if job.job_type in SYSTEM_JOB_TYPES:
                 sync_system_archive_record(db, job, result=job_result, status="COMPLETED")
             db.commit()
+            if job.job_type in {"personal_archive_restore", "system_archive_restore"}:
+                # The successful data restore and its durable source-release
+                # intent commit together. Unlink now; bounded maintenance retries
+                # if the process or filesystem prevents immediate reclamation.
+                from app.services.exporting.archive_jobs import reclaim_archive_upload_now
+                parent_id = (job_result or {}).get("parent_task_id") or (payload or {}).get("parent_task_id")
+                if parent_id:
+                    with session_factory() as cleanup_db:
+                        parent = cleanup_db.get(BackgroundJob, uuid.UUID(str(parent_id)))
+                        artifact_id = (parent.payload or {}).get("upload_artifact_id") if parent else None
+                    if artifact_id:
+                        reclaim_archive_upload_now(artifact_id, factory=session_factory)
             if job.job_type in {"system_archive_export", "personal_archive_export", "conversation_export", "conversation_batch_export", "attachment_batch_download"}:
                 structured_event(logger, logging.INFO, "artifact_db_committed", category="export", job_id=str(job_id))
             elif job.job_type == "offline_package":

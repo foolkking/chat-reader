@@ -247,8 +247,6 @@ def read_features(request: Request, db: Session = Depends(get_db)) -> dict:
 @router.put("/features")
 def write_features(payload: FeaturePolicyUpdate, request: Request, db: Session = Depends(get_db)) -> dict:
     actor = require_root_admin(request, db)
-    if payload.maximum_merge_message_count == 1:
-        raise HTTPException(422, "Merge limit must be zero or at least two.")
     try:
         row, changes = update_feature_policy(
             db,

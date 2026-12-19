@@ -69,6 +69,30 @@ def test_user_override_above_old_ceiling_and_unlimited_are_isolated(auth_client)
     assert put(2, None).json()["effective"]["import_size_mb"] == 1
 
 
+def test_user_merge_override_accepts_one_and_zero(auth_client):
+    from app.models.support_request import UserLimitOverride
+
+    c = auth_client
+    assert owner_login(c).status_code == 200
+    identity, _ = user(c)
+    assert owner_login(c).status_code == 200
+    path = f"/api/admin/users/{identity}/limit-overrides"
+    for revision, value in ((0, 1), (1, 0)):
+        response = c.put(
+            path,
+            json={
+                "base_revision": revision,
+                "limits": {"merge_message_count": value},
+                "reason": "Synthetic merge quota verification",
+            },
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["effective"]["merge_message_count"] == value
+    with auth_middleware.SessionLocal() as db:
+        assert db.get(UserLimitOverride, identity).merge_message_count == 0
+
+
 def test_attachment_quota_has_no_second_environment_cap(auth_client, monkeypatch):
     c = auth_client
     assert owner_login(c).status_code == 200
