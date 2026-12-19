@@ -79,6 +79,7 @@ try {
         stop_requested_at: null, stop_recorded_at: null, source_disposition: null,
       };
       window.lastStop = null;
+      window.coreBackupReads = 0; window.coreBackupWrites = 0;
       const counts = { queued: 0, processing: 0, cancelling: 0, committed: 0, failed: 0, cancelled: 0 };
       const storage = { available: true, bytes: 4096, file_count: 2, complete: true };
       window.snapshot = {
@@ -93,6 +94,11 @@ try {
       };
       const realFetch = window.fetch;
       window.fetch = async (url, options) => {
+        if (String(url).endsWith("/api/admin/core-backup")) {
+          if (options?.method && options.method !== "GET") window.coreBackupWrites++;
+          else window.coreBackupReads++;
+          return new Response(JSON.stringify({ state: "disabled" }));
+        }
         if (String(url).includes("/api/admin/runtime-execution")) {
           const path = new URL(String(url), location.href).pathname;
           if (path.endsWith("/stop")) {
@@ -140,6 +146,8 @@ try {
     const refresh = panel.getByRole("button", { name: zh ? "刷新状态" : "Refresh status", exact: true });
     const queue = panel.getByRole("heading", { name: zh ? "任务队列" : "Task queues" });
     await expect(queue).toBeVisible();
+    const coreBackup = panel.getByRole("region", { name: zh ? "核心数据备份" : "Core data backup" });
+    await expect(coreBackup.getByRole("status")).toContainText(zh ? "未启用" : "Disabled");
     await expect(panel.getByRole("heading", { name: zh ? "临时文件回收" : "Temporary file cleanup" })).toHaveCount(0);
     await expect(panel.getByText(zh ? "最近系统备份" : "Latest system backup", { exact: true })).toHaveCount(0);
     const details = panel.locator("details"), summary = details.locator("summary");
@@ -170,7 +178,7 @@ try {
       window.snapshot.upload_cleanup = { available: true, pending_count: 2, failed_count: 1, protected_count: 3 };
     });
     await refresh.click();
-    await expect(panel.getByRole("status")).toContainText(zh ? "尚未确认退出" : "exit is not confirmed");
+    await expect(panel.locator('p[role="status"]')).toContainText(zh ? "尚未确认退出" : "exit is not confirmed");
     // Real on-demand control UI and client; no automatic writes or cross-account body reads.
     assert.equal(await page.evaluate(() => window.executionReads), 0);
     const recoveryTrigger = panel.getByRole("button", { name: zh ? "处理当前执行" : "Review current execution", exact: true });
@@ -242,13 +250,13 @@ try {
     await recovery.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
     await page.evaluate(() => { window.snapshot.worker.execution.state = "stopping"; });
     await refresh.click();
-    await expect(panel.getByRole("status")).toContainText(zh ? "确认退出并核对结果后继续队列" : "after exit and outcome checks");
+    await expect(panel.locator('p[role="status"]')).toContainText(zh ? "确认退出并核对结果后继续队列" : "after exit and outcome checks");
     await expect(panel).toContainText(zh ? "未完成来源受保护" : "Unfinished sources remain protected");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.screenshot({ path: join(out, `runtime-attention-${width}-${locale}-${theme}.png`) });
     await page.evaluate(() => { window.snapshot.worker.execution.state = "reconciling"; });
     await refresh.click();
-    await expect(panel.getByRole("status")).toContainText(zh ? "核对上一项执行结果" : "Checking the previous execution");
+    await expect(panel.locator('p[role="status"]')).toContainText(zh ? "核对上一项执行结果" : "Checking the previous execution");
     await page.evaluate(() => {
       window.snapshot.worker.execution = null;
       window.snapshot.worker.status = "alive_idle";
@@ -256,7 +264,7 @@ try {
       window.snapshot.upload_cleanup.pending_count = 0; window.snapshot.upload_cleanup.failed_count = 0;
     });
     await refresh.click();
-    await expect(panel.getByRole("status")).toHaveCount(0);
+    await expect(panel.locator('p[role="status"]')).toHaveCount(0);
     await expect(panel).not.toContainText(zh ? "未完成来源受保护" : "Unfinished sources remain protected");
     await page.evaluate(() => { window.runtimeMode = "denied"; });
     await refresh.click(); await expect(refresh).toBeEnabled(); await expect(panel.getByRole("alert")).toBeVisible(); await expect(queue).toHaveCount(0);
@@ -288,6 +296,8 @@ try {
     await expect(panel).not.toContainText(zh ? "已暂停 3" : "Paused 3");
     assert.equal(await page.evaluate(() => window.runtimeWrites), 0);
     await exerciseUpdatePanel({ page, panel, expect, width, locale, theme, out });
+    assert.ok(await page.evaluate(() => window.coreBackupReads > 0));
+    assert.equal(await page.evaluate(() => window.coreBackupWrites), 0);
     results.push({ width, locale, theme, inlineUpdates: true, staleSnapshot: true, accessRevocation: true, hungBody: true,
       hiddenPolling: true, authenticationFence: true, quietCleanup: true, archiveScope: true,
       executionStopRecovery: true, noMutationReplay: true, staleExecutionFence: true, stopReceiptReentry: true });
