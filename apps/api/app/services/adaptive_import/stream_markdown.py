@@ -188,7 +188,9 @@ def _normalize_path(document, spec, profile_name, *, builtin_key=None):
         if single:
             if path.stat().st_size > message_limit_bytes():
                 raise unit_too_large()
-            text = path.read_bytes().decode("utf-8-sig")
+            # Keep the required text for this single canonical message, but
+            # never keep a second whole-file bytes buffer alongside it.
+            text = "".join(text_lines(path, preserve_newlines=True))
             metadata["title"] = _markdown_title(text)
             message = _draft_message("assistant", text, 0, None, None, source_markdown_index=0)
             metadata["assistant"], metadata["empty"] = 1, int(not message.plain_text.strip())

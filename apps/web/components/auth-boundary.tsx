@@ -7,7 +7,7 @@ import { DEVICE_TRUST_KEY } from "../lib/offline-device-trust";
 import { pauseServerSession, serverSession, SERVER_SESSION_CHANGED } from "../lib/server-session";
 import { OfflineWriteBarrier } from "./offline-write-barrier";
 import { configureOfflineAccess, OFFLINE_ACCESS_LOCKED_EVENT } from "../lib/offline-access";
-import { pendingSignoutCleanups, SIGNOUT_CLEANUP_EVENT, SignoutCleanupPendingError } from "../lib/signout-cleanup";
+import { readSignoutCleanupStatus, SIGNOUT_CLEANUP_EVENT, SignoutCleanupPendingError } from "../lib/signout-cleanup";
 import { SignoutCleanupRecovery } from "./signout-cleanup-recovery";
 import {
   AUTH_UNAUTHORIZED_EVENT,
@@ -81,21 +81,10 @@ function PrivateAuthBoundary({ children, currentPath }: { children: React.ReactN
     };
     const verify = async (force = false) => {
       if (!ownsRoute() || verifying) return;
-      // A durable signout cleanup owns recovery even after a reload. Showing
-      // only the local-lock screen would hide its retry and strand retained data.
-      if (pendingSignoutCleanups().length) {
-        cleanupRequired();
-        return;
-      }
-      if (hasLockedOfflineAccount()) {
-        ready.current = false; setState("offline-locked");
-        pauseServerSession("sign-in-required");
-        return;
-      }
       verifying = true;
       controller = new AbortController();
       const signal = controller.signal;
-      let stage: "session" | "storage" = "session";
+      let stage: "session" | "storage" = "storage";
       const deadline = setTimeout(() => {
         controller?.abort();
         if (!ownsRoute()) return;
@@ -103,6 +92,25 @@ function PrivateAuthBoundary({ children, currentPath }: { children: React.ReactN
         else setState(stage === "storage" ? "storage-error" : "unavailable");
       }, 15_000);
       try {
+        // The storage scan can yield to a route change, another focus event or
+        // an explicit lock. It belongs to the same cancellable verification.
+        const cleanup = await readSignoutCleanupStatus();
+        if (!ownsRoute() || signal.aborted) return;
+        if (cleanup.status === "pending") {
+          cleanupRequired();
+          return;
+        }
+        if (cleanup.status === "unavailable") {
+          ready.current = false; setState("storage-error");
+          pauseServerSession("sign-in-required");
+          return;
+        }
+        if (hasLockedOfflineAccount()) {
+          ready.current = false; setState("offline-locked");
+          pauseServerSession("sign-in-required");
+          return;
+        }
+        stage = "session";
         const library = /^\/library(?:\/|$)/.test(window.location.pathname);
         const previousUserId = getCurrentOfflineRuntimeUserId();
         // Cold local startup must not await the network, even with a lying

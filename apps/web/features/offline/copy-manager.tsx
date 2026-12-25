@@ -6,10 +6,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { usePreferences } from "../../components/preferences-provider";
-import { measureOfflineCopies, offlineDb, type OfflineConversationRecord } from "../../lib/offline-db";
+import { measureOfflineStorage, offlineDb, type OfflineConversationRecord, type OfflineSpaceSummary as SpaceSummary } from "../../lib/offline-db";
 import type { OfflineAssetMode } from "../../lib/offline-downloads";
 import { filterInventory, inventoryBytes, inventoryRows, type CopySize, type InventoryOrder, type InventoryRow, type InventoryView } from "../../lib/offline-inventory";
 import type { OfflineCatalogResponse } from "../../lib/types";
+import { OfflineSpaceSummary } from "./offline-space-summary";
 import type { CopyAction, useCopyActions } from "./use-copy-actions";
 
 type Props = {
@@ -48,7 +49,7 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
   const [pending, setPending] = useState(new Set<string>());
   const [pendingError, setPendingError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [measurement, setMeasurement] = useState<{ source: OfflineConversationRecord[]; attempt: number; sizes: Map<string, CopySize> | null } | null>(null);
+  const [measurement, setMeasurement] = useState<{ source: OfflineConversationRecord[]; attempt: number; summary?: SpaceSummary; sizes: Map<string, CopySize> | null } | null>(null);
   const sizes = measurement?.source === copies && measurement.attempt === attempt ? measurement.sizes : null;
   const measuring = view === "storage" && (measurement?.source !== copies || measurement.attempt !== attempt);
   const available = view === "download";
@@ -70,8 +71,8 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
   useEffect(() => {
     if (view !== "storage") return;
     const controller = new AbortController();
-    void measureOfflineCopies(controller.signal).then(result => {
-      if (!controller.signal.aborted) setMeasurement({ source: copies, attempt, sizes: result });
+    void measureOfflineStorage(controller.signal).then(({ sizes, summary }) => {
+      if (!controller.signal.aborted) setMeasurement({ source: copies, attempt, summary, sizes: summary.cacheReadFailed ? null : sizes });
     }).catch(() => { if (!controller.signal.aborted) setMeasurement({ source: copies, attempt, sizes: null }); });
     return () => controller.abort();
   }, [view, copies, attempt]);
@@ -141,6 +142,7 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
           </> : t("无法统计占用，仍可阅读已有副本。", "Could not measure storage. Copies remain readable.")}
           <button className="min-h-9 text-[var(--link)]" disabled={busy || measuring} onClick={retry}>{t("重新统计", "Measure again")}</button>
         </div>}
+        {view === "storage" && !measuring && measurement?.summary && <OfflineSpaceSummary summary={measurement.summary} />}
         <div className="grid grid-cols-2 gap-2 py-3 sm:flex sm:flex-wrap">
           <input type="search" value={query} className={`${control} col-span-2 w-full grow sm:w-44`} placeholder={t("搜索对话标题或项目", "Search titles or projects")}
             aria-label={t("搜索对话标题或项目", "Search titles or projects")} onChange={e => { setQuery(e.target.value); resetList(); }} />

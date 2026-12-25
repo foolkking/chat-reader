@@ -64,12 +64,12 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8035)
-        self.assertEqual(plan["api"]["expected_passed"], 8032)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 991)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 34)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 35)
-        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 6)
+        self.assertEqual(plan["api"]["collected_count"], 8081)
+        self.assertEqual(plan["api"]["expected_passed"], 8078)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1009)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 62)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 43)
+        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 8)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
@@ -101,9 +101,30 @@ class ApiShardTests(unittest.TestCase):
             ("test_json_disk_index.py", 9, 1),
             ("test_updater_backup_config.py", 4, 1),
             ("test_web_import_chunks.py", 15, 3),
+            ("test_append_capacity_quotas.py", 5, 2),
+            ("test_background_parallel.py", 12, 2),
+            ("test_performance_benchmark_fixture.py", 11, 1),
         ):
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
             self.assertEqual(plan["api"]["assignment"]["tests/" + file], shard)
+        self.assertEqual(len(plan["api"]["assignment"]), 369)
+        for file, prior_count, added, count, shard in (
+            ("test_archive_export_limits.py", 16, 0, 16, 3),
+            ("test_attachment_bundle.py", 21, 5, 26, 2),
+            ("test_attachment_directory_api.py", 1, 1, 2, 4),
+            ("test_background_parallel.py", 10, 2, 12, 2),
+            ("test_diagnostics_safety.py", 25, 8, 33, 3),
+            ("test_export_memory_bounds.py", 23, 6, 29, 3),
+            ("test_import_unit_admission.py", 5, 1, 6, 3),
+            ("test_prepared_export_response.py", 7, 6, 13, 4),
+            ("test_worker_supervisor.py", 17, 1, 18, 3),
+        ):
+            path = "tests/" + file
+            revision = plan["api"]["collection_revisions"][path]
+            self.assertEqual(plan["api"]["assignment"][path], shard)
+            self.assertEqual(len(revision["nodeids"]), count)
+            self.assertEqual(len(revision["previous_nodeids"]), prior_count)
+            self.assertEqual(len(revision["added_nodeids"]), added)
         self.assertEqual(plan["settings"], original["settings"])
         expected_web = copy.deepcopy(original["web"])
         formula_gate = "Formula reading, focus tools and timed return regression"

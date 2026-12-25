@@ -1511,7 +1511,7 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
                 reader_archive = _source_path(record, original)
             if original is not None and (original.parsed_summary or {}).get("archive_kind") == "context_package":
                 context_manifest = archive_catalog_view(record, original.id)["context_manifest"]
-        from app.services.adaptive_import.memory_budget import streaming_budget
+        from app.services.adaptive_import.memory_budget import streaming_budget, streaming_document
         streaming = streaming_budget()
         if context_manifest is not None and not streaming:
             from app.services.uploads import require_analysis_memory_headroom
@@ -1521,10 +1521,7 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
             or streaming and (
                 context_manifest is not None
                 or artifact.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE
-                or (artifact.source_type == "adaptive_source"
-                    and (artifact.file_extension or "").casefold() in {
-                        ".json", ".jsonl", ".gz", ".md", ".markdown",
-                    })
+                or streaming_document(artifact)
             )
         )
         result.append(SourceDocument(

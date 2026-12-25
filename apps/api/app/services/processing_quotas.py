@@ -23,17 +23,19 @@ SETTING_FIELDS = {
 }
 _settings = ContextVar("reader_processing_settings", default=None)
 _quotas = ContextVar("reader_processing_quotas", default=None)
+_MAX_COUNT = 2**31 - 1
+_MAX_BYTES = _MAX_COUNT * 1024**2
 
 
 # Product controls are bypassed only after an explicit system switch. Parser
 # APIs expecting positive units get their representational ceiling, not a new
 # per-customer quota. Path, ratio, nesting and scanning checks remain active.
 CAPACITY_ZERO = frozenset("""import_files import_size_mb import_total_mb append_size_mb plugin_size_mb
+append_legacy_indexes append_ranges append_decision_kib
 attachment_size_mb attachment_queue_count attachment_batch_count attachment_batch_mb
 export_batch_count export_selected_count bundle_entries bundle_objects bundle_object_mb canonical_messages""".split())
 CAPACITY_INTERNAL = frozenset("""archive_catalog_mb archive_catalog_links spool_record_mb draft_line_mb
-markdown_message_mb canonical_line_mb bundle_expanded_mb bundle_compressed_mb
-append_legacy_indexes append_ranges append_decision_kib""".split())
+markdown_message_mb canonical_line_mb bundle_expanded_mb bundle_compressed_mb""".split())
 
 
 def capacity_limits(values):
@@ -46,8 +48,24 @@ def capacity_mode():
     return bool((_quotas.get() or {}).get("storage_quota_enabled"))
 
 
+def _parser_settings(settings, overrides):
+    """Resolve disabled quotas in native units without changing deployment settings."""
+    # SQL LIMIT(n + 1) and the streaming readers require positive integers.
+    # Work in bytes here so direct callers keep even sub-MiB limits exactly.
+    for name in ("bundle_max_entries", "bundle_max_objects", "canjson_max_messages"):
+        if overrides.get(name, getattr(settings, name)) == 0:
+            overrides[name] = _MAX_COUNT
+    for name in ("bundle_max_compressed_bytes", "bundle_max_expanded_bytes"):
+        if overrides.get(name, getattr(settings, name)) == 0:
+            overrides[name] = _MAX_BYTES
+    if overrides.get("bundle_max_object_bytes", settings.bundle_max_object_bytes) == 0:
+        overrides["bundle_max_object_bytes"] = overrides.get("bundle_max_expanded_bytes", settings.bundle_max_expanded_bytes)
+    return settings.model_copy(update=overrides) if overrides else settings
+
+
 def get_settings():
-    return _settings.get() or deployment_settings()
+    scoped = _settings.get()
+    return scoped if scoped is not None else _parser_settings(deployment_settings(), {})
 
 
 def processing_quota(name):
@@ -57,7 +75,7 @@ def processing_quota(name):
     # The public Markdown per-message limit is a maximum; zero removes the
     # product quota. The streaming reader still bounds IO and checks memory.
     if value == 0 and name == "markdown_message_mb":
-        return 2**31 - 1
+        return _MAX_COUNT
     return value
 
 
@@ -83,28 +101,11 @@ def processing_policy(db, owner):
 
 @contextmanager
 def processing_values(values):
-    # A disabled per-object quota is still bounded by the validated archive
-    # expansion budget. Count consumers include SQL LIMIT(n + 1) and Integer
-    # counters; keep that representation internal, never report it as a quota.
     from app.services.context_protocol.source import PackageLimits, package_limits
     if values.get("storage_quota_enabled"):
-        values = {**values, **dict.fromkeys(CAPACITY_INTERNAL, 2**31 - 1)}
-    effective = dict(values)
-    # Zero is the documented "no product quota" value. Parser implementations
-    # use positive byte budgets, so translate only at this request/job-local
-    # boundary. This does not bypass CRC/hash/path/depth/ratio or resource gates.
-    for name in ("bundle_compressed_mb", "bundle_expanded_mb"):
-        if effective.get(name) == 0:
-            effective[name] = 2**31 - 1
-    if effective.get("markdown_message_mb") == 0:
-        effective["markdown_message_mb"] = 2**31 - 1
-    if not values["bundle_object_mb"]:
-        effective["bundle_object_mb"] = effective["bundle_expanded_mb"]
-    for name in ("bundle_entries", "bundle_objects", "canonical_messages"):
-        if not values[name]:
-            effective[name] = 2**31 - 1
-    settings = deployment_settings().model_copy(update={
-        setting: effective[name] * unit for name, (setting, unit) in SETTING_FIELDS.items()
+        values = {**values, **dict.fromkeys(CAPACITY_INTERNAL, _MAX_COUNT)}
+    settings = _parser_settings(deployment_settings(), {
+        setting: values[name] * unit for name, (setting, unit) in SETTING_FIELDS.items()
     })
     shared = None
     if values.get("storage_quota_enabled"):

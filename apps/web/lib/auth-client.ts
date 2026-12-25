@@ -17,7 +17,7 @@ import { canUseServer, observeSessionResponse, pauseServerSession, serverSession
 import { resetOfflineSearch } from "./offline-search";
 import { freezeOfflineWrites } from "./offline-write-guard";
 import { OfflinePendingChangedError, readOfflinePending } from "./offline-pending";
-import { pendingSignoutCleanups, rememberSignoutCleanup, retrySignoutCleanup, SignoutCleanupPendingError } from "./signout-cleanup";
+import { readSignoutCleanupStatus, rememberSignoutCleanup, retrySignoutCleanup, SignoutCleanupPendingError } from "./signout-cleanup";
 
 export { AUTH_UNAUTHORIZED_EVENT } from "./offline-access";
 export const ACCOUNT_CAPABILITIES_CHANGED_EVENT = "chat-reader:account-capabilities-changed";
@@ -100,8 +100,13 @@ export async function loginWithPassword(email: string, password: string): Promis
   // The private boundary initializes local storage after navigation. A local
   // cache failure must not turn an accepted password into a failed login.
   forgetAuthSession();
+  const version = sessionVersion;
   const session = await authMutation<AuthSessionState>("/api/auth/login", { email, password });
-  if (session.authenticated) {
+  if (session.authenticated && version === sessionVersion) {
+    const cleanup = await readSignoutCleanupStatus();
+    // The scan yields to the browser. A logout or a newer login may have
+    // invalidated this response even after the password request completed.
+    if (version !== sessionVersion || cleanup.status !== "clear") return session;
     const userId = resolveSessionUserId(session);
     writeLockedOfflineUsers(lockedOfflineUsers().filter(id => id !== userId));
     // Explicit credentials can select B while A remains locally locked.
@@ -405,7 +410,10 @@ export function clearBrowserAuthenticationState(): Promise<void> {
 export async function bindAuthenticatedOfflineContext(session: AuthSessionState, signal?: AbortSignal): Promise<OfflineStorageContext> {
   if (!session.authenticated || !session.user_id && !session.principal_id) throw new AuthRequestError("Authentication required.", 401);
   const userId = resolveSessionUserId(session);
-  if (pendingSignoutCleanups().some((context) => context.userId === userId)) {
+  const cleanup = await readSignoutCleanupStatus(userId);
+  signal?.throwIfAborted();
+  if (cleanup.status === "unavailable") throw new SignoutCleanupPendingError();
+  if (cleanup.status === "pending") {
     if (!await retrySignoutCleanup(userId)) throw new SignoutCleanupPendingError();
     signal?.throwIfAborted();
   }

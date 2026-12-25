@@ -17,6 +17,33 @@ from test_import_preview_api import client  # noqa: F401
 from test_message_editing_api import commit_edit_sample
 
 
+@pytest.mark.parametrize("kind", ["text", "bytes", "bytearray", "view", "iterator"])
+def test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling(kind):
+    text = "😀汉字\n" * 40_000
+    data = text.encode()
+    sources = {"text": text, "bytes": data, "bytearray": bytearray(data), "view": memoryview(data),
+               "iterator": iter([text[:30_000], text[30_000:].encode()])}
+    chunks = list(prepared_export._iter_content_chunks(sources[kind]))
+    assert all(isinstance(chunk, bytes) and 0 < len(chunk) <= 64 * 1024 for chunk in chunks)
+    assert b"".join(chunks) == data
+
+
+def test_compatibility_content_closes_source_in_the_middle_of_a_large_chunk():
+    closed = []
+
+    def source():
+        try:
+            yield b"x" * (256 * 1024)
+            pytest.fail("An interrupted export must not fetch the next record")
+        finally:
+            closed.append(True)
+
+    chunks = prepared_export._iter_content_chunks(source())
+    assert len(next(chunks)) == 64 * 1024
+    chunks.close()
+    assert closed == [True]
+
+
 @pytest.mark.parametrize("failure", [None, "headers", "body", "disconnect"])
 def test_temporary_download_is_closed_on_every_response_exit(tmp_path, failure):
     data = b"synthetic download\n" * 9000

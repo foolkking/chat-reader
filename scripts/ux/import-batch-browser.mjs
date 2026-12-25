@@ -20,7 +20,7 @@ export const usePreferences=()=>({resolvedLocale:window.fixtureLocale});
 export const authenticationGeneration=()=>window.fixtureGeneration??1;
 export const getCurrentOfflineRuntimeUserId=()=>String(window.fixtureGeneration??1);
 export const useInteractionDialog=()=>({confirm:async()=>window.confirmDisposition!==false});
-export const useImportDialog=()=>({openImportDialog:()=>{}});
+export const useImportDialog=()=>({openImportDialog:options=>window.openedBatch=options});
 export class ApiRequestError extends Error{constructor(message,status){super(message);this.status=status}}
 async function request(path,method="GET"){
  const r=await fetch(path,{method});if(!r.ok)throw new ApiRequestError("synthetic",r.status);return r.status===204?null:r.json();
@@ -35,10 +35,11 @@ writeFileSync(join(out, "entry.tsx"), `
 import React,{useState} from "react";
 import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
-import {ImportDisposition} from ${modulePath("features/import/import-batch-manager.tsx")};
+import {ImportBatchManager,ImportDisposition} from ${modulePath("features/import/import-batch-manager.tsx")};
 const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
 function Fixture(){const[open,toggle]=useState(true);const[,refresh]=useState(0);
 window.refreshFixture=()=>refresh(v=>v+1);
+if(window.showBatches)return <main style={{padding:16,maxWidth:720,margin:"auto"}}><ImportBatchManager/></main>;
 return <main style={{padding:24,maxWidth:720,margin:"auto"}}>
 <h1>来源 B.zip</h1><button className="btn-secondary min-h-11" onClick={()=>toggle(!open)}>Toggle batch</button>
 {open&&<section className="flex flex-wrap gap-2"><ImportDisposition importId="batch-B" updatedAt="2026-11-17T00:00:00Z"
@@ -69,6 +70,7 @@ try {
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript(locale => { window.fixtureLocale = locale; }, locale);
     let state = "READY", cleanup = null, writes = [], reject = false, hold = null;
+    const items = [];
     await page.route("https://batch.synthetic/**", async route => {
       const path = new URL(route.request().url()).pathname;
       if (path.startsWith("/api/") && route.request().method() !== "GET") {
@@ -77,6 +79,7 @@ try {
         if (reject) return route.abort("failed");
         return route.fulfill({ status: 204 });
       }
+      if (path === "/api/sessions") return route.fulfill({ json: { items, total: items.length, has_more: false } });
       if (path.startsWith("/api/")) return route.fulfill({ json: {
         import_id: "batch-B", state, source_cleanup: cleanup, updated_at: "2026-11-17T00:00:00Z",
       } });
@@ -131,6 +134,46 @@ try {
     await expect(discard()).toBeEnabled();
     assert.equal(await page.evaluate(() => window.confirmedSession), null);
     results.push({ width, locale, case: "late-write-after-account-switch-rejected", pass: true });
+
+    const batch = { state: "READY", status: "queued", phase: "queued", source_available: true,
+      draft_status: "ready", updated_at: "2026-11-17T00:00:00Z", target_project_id: "synthetic-project", allowed_actions: ["resume"] };
+    items.push(
+      { ...batch, title: "A.zip", import_id: "A" },
+      { ...batch, title: "B.zip", import_id: "B", state: "ANALYZING", status: "analyzing", phase: "waiting_resources", draft_status: "missing" },
+      { ...batch, title: "C.zip", import_id: "C", state: "FAILED", status: "failed", phase: "failed", draft_status: "expired",
+        expires_at: "2025-10-01T00:00:00Z", allowed_actions: ["resume", "rebuild_preview"], error_message: "IMPORT_FAILED" },
+      { ...batch, title: "D.zip", import_id: "D", state: "FAILED", status: "failed", phase: "source_expired",
+        source_available: false, draft_status: "missing", error_message: "IMPORT_FAILED" },
+      { ...batch, title: "E.zip", import_id: "E", state: "PAUSED", status: "paused", phase: "paused", draft_status: "missing" },
+    );
+    const before = writes.length;
+    await page.evaluate(() => { window.showBatches = true; window.refreshFixture(); });
+    const row = id => page.locator(`[data-import-session-id="${id}"]`);
+    const zh = locale === "zh-CN";
+    await expect(row("A")).toContainText(zh ? "已排队" : "Queued");
+    await expect(row("B")).toContainText(zh ? "等待可用资源" : "Waiting for resources");
+    await expect(row("B")).not.toContainText(/预览需重建|Preview needs rebuilding|24 小时|24 hours/);
+    await expect(row("C")).toContainText(zh ? "预览需重建" : "Preview needs rebuilding");
+    await expect(row("C")).toContainText(zh ? "首次上传起保留 24 小时" : "24 hours from the first upload");
+    await expect(row("C")).not.toContainText("IMPORT_FAILED");
+    await expect(row("D")).toContainText(zh ? "源文件已过期" : "Source files expired");
+    await expect(row("D")).not.toContainText(/保留|retained|重试|Retry|IMPORT_FAILED/);
+    await expect(row("E")).toContainText(zh ? "来源保留" : "sources retained");
+    await expect(row("E")).not.toContainText(/预览需重建|Preview needs rebuilding/);
+    await page.screenshot({ path: join(out, `batches-${width}-${locale}.png`), fullPage: true });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    Object.assign(items[0], { status: "cancelled", phase: "cancelled" });
+    await row("A").getByRole("button", { name: /核对状态|Check status/ }).click();
+    await expect(row("A")).toContainText(zh ? "已停止导入" : "Import stopped");
+    assert.equal(await page.evaluate(() => window.openedBatch), undefined);
+    for (const id of ["A", "C", "E"]) {
+      await row(id).getByRole("button", { name: /查看并|Review/ }).click();
+      assert.deepEqual(await page.evaluate(() => window.openedBatch), { resumeImportId: id });
+    }
+    await row("D").getByRole("button", { name: /重新选择文件|Choose files again/ }).click();
+    assert.deepEqual(await page.evaluate(() => window.openedBatch), { projectId: "synthetic-project" });
+    assert.equal(writes.length, before);
+    results.push({ width, locale, case: "queue / resource wait / stopped / preview and source expiry", pass: true });
     await page.close();
   }
   assert.deepEqual(errors, []);

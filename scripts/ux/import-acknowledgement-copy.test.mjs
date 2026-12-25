@@ -44,8 +44,34 @@ test("unfinished import states explain the next step in both locales without raw
     for (const zh of [false, true]) assert.notEqual(exports.importStateLabel(state, zh), state);
   }
   assert.match(exports.importStateLabel("READY", false), /review/i);
+  assert.equal(exports.importStateLabel("READY", false, "queued", "queued"), "Queued");
+  assert.equal(exports.importStateLabel("READY", true, "queued", "waiting_resources"), "等待可用资源");
+  assert.equal(exports.importStateLabel("IMPORTING", false, "processing", "parsing"), "Importing");
+  assert.equal(exports.importStateLabel("READY", true, undefined, "queued"), "已排队");
+  assert.equal(exports.importStateLabel("READY", true, "previewed", "ready"), "等待确认导入");
+  assert.equal(exports.importStateLabel("READY", false, "cancelled", "cancelled"), "Import stopped");
+  assert.equal(exports.importStateLabel("ANALYZING", false, "analyzing", "waiting_resources"), "Waiting for resources");
+  assert.equal(exports.importStateLabel("ANALYZING", true, "analyzing", "queued"), "排队等待分析");
+  assert.equal(exports.importStateLabel("CANCELING", false, "analyzing", "waiting_resources"), "Stopping");
+  assert.equal(exports.importStateLabel("FAILED", false, "failed", "waiting_resources"), "Failed");
+  assert.equal(exports.importStateLabel("FAILED", true, "failed", "source_expired"), "源文件已过期");
   assert.match(exports.importStateLabel("PAUSED", true), /来源保留/);
   assert.equal(exports.importStateLabel("FUTURE_STATE", false), "Check status");
+});
+
+for (const zh of [true, false]) test(`${zh ? "zh" : "en"}: queued, failed and expired imports have different recovery advice`, () => {
+  const exports = {};
+  new Function("require", "exports", compiled)(() => ({}), exports);
+  const { importFailureMessage } = exports;
+  const retry = importFailureMessage(null, "UPLOAD_QUEUE_TIMEOUT", "commit", zh);
+  assert.match(retry, zh ? /导入.*重试/ : /import.*retry/i);
+  assert.doesNotMatch(retry, /analysis|分析|自动|automatically/);
+  const expired = importFailureMessage(null, "IMPORT_SOURCE_EXPIRED", "commit", zh);
+  assert.match(expired, zh ? /已过期.*重新选择/ : /expired.*choose/i);
+  assert.doesNotMatch(expired, /retained|重试|保留|retry/i);
+  const legacy = importFailureMessage(null, "IMPORT_RESOURCE_WAIT_EXPIRED", "analysis", zh);
+  assert.match(legacy, zh ? /旧版.*资源等待/ : /older version.*waiting for resources/i);
+  assert.doesNotMatch(legacy, /30 分钟|30 minutes/);
 });
 
 function formatter(locale) {

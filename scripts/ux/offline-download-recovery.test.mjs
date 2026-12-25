@@ -24,6 +24,7 @@ class OfflinePackageImportError extends Error { constructor(code) { super("Synth
 // package publication are deterministic adapters, not claims about real Dexie,
 // ZIP validation, Web Locks or authentication; the browser gate covers those.
 function fixture(count = 4, clock) {
+  const inspections = [];
   const settings = new Map(), copies = new Map(), jobs = new Map(), failures = new Map(), admissions = [], imports = [], writes = [];
   const catalog = { projects: [], conversations: Array.from({ length: count }, (_, i) =>
     ({ id: `synthetic-${i + 1}`, display_title: `Synthetic conversation ${i + 1}`, revision: 2 })) };
@@ -43,7 +44,7 @@ function fixture(count = 4, clock) {
       delete: async key => { settings.delete(key); },
       where: () => ({ startsWith: prefix => query(prefix) }),
     },
-    conversations: { toArray: async () => [...copies.values()].map(read), get: async id => read(copies.get(id)) },
+    conversations: { each: async fn => copies.forEach(value => fn(read(value))), toArray: async () => [...copies.values()].map(read), get: async id => read(copies.get(id)) },
     packages: { get: async () => undefined },
     transaction: async (_mode, _tables, work) => work(),
   };
@@ -70,7 +71,7 @@ function fixture(count = 4, clock) {
     "./offline-download-plan": plan, "./request-deadline": deadline,
     dexie: { liveQuery: () => ({ subscribe: () => ({ unsubscribe() {} }) }) },
     "./offline-db": { offlineDb: db, OfflinePackageImportError,
-      inspectOfflineCopyAssets: async () => ({ metadataKnown: true, missing: 0 }),
+      inspectOfflineCopyAssets: async id => { inspections.push(id); return { metadataKnown: true, missing: 0 }; },
       importOfflinePackage: async (packageId, _response, options) => {
         const job = jobs.get(packageId);
         assert.equal(options.expectedConversationId, job.id);
@@ -107,7 +108,7 @@ function fixture(count = 4, clock) {
     } : setTimeout,
     clock ? timer => { timers.delete(timer); } : clearTimeout,
   );
-  return { api: exports, copies, jobs, failures, admissions, imports, catalog, settings, writes,
+  return { api: exports, copies, jobs, failures, admissions, imports, catalog, settings, writes, inspections,
     row: id => read(settings.get("offline-download:" + id)),
     set: row => settings.set("offline-download:" + row.id, read(row)),
     enqueue: async (scopeId, assetMode = "all") => exports.enqueueOfflineDownload({ scope: scopeId ? "conversation" : "all", scopeId, assetMode }),
@@ -390,4 +391,26 @@ test("task-center navigation finds the containing batch after its child receipt 
   assert.equal(matches(record, { scope: "conversation", conversation_id: "synthetic-2", include_assets: "all" }), true);
   assert.equal(matches(record, { scope: "conversation", conversation_id: "synthetic-foreign", include_assets: "all" }), false);
   assert.equal(matches(record, undefined), false);
+});
+
+test("a single-conversation download only inspects that local copy", async () => {
+  const f = fixture(3);
+  for (const { id } of f.catalog.conversations) f.copies.set(id, { id, offline_revision: 1 });
+  await f.enqueue("synthetic-2");
+  assert.deepEqual(f.inspections, ["synthetic-2"]);
+});
+
+test("HTTP 410 during transfer expires one child, continues siblings and regenerates only the expired item", async () => {
+  const f = fixture(3), record = await f.enqueue();
+  f.failures.set("synthetic-2", { fetch: 410 });
+  await f.run();
+  assert.equal(f.row(record.id).error, "EXPIRED_ARTIFACT");
+  assert.equal(f.row(record.id).queuePaused, false);
+  assert.deepEqual(f.imports, ["synthetic-1", "synthetic-3"]);
+  f.failures.clear();
+  await f.api.retryOfflineDownload(record.id);
+  await f.run();
+  assert.equal(f.row(record.id).state, "completed");
+  assert.deepEqual(f.imports, ["synthetic-1", "synthetic-3", "synthetic-2"]);
+  assert.notEqual(f.admissions[1].key, f.admissions.at(-1).key);
 });

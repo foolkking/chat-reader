@@ -1,7 +1,23 @@
 import { useCallback } from "react";
 import { usePreferences } from "../../components/preferences-provider";
 
-export function importStateLabel(state: string, zh: boolean): string {
+export function importStateLabel(state: string, zh: boolean, status?: string, phase?: string, sourceAvailable?: boolean): string {
+  // READY describes the preview. It survives commit admission, resource
+  // backoff and a stopped commit, so it cannot identify the current action.
+  if (state === "FAILED" && phase === "source_expired") return zh ? "源文件已过期" : "Source files expired";
+  if (state === "PAUSED" && sourceAvailable === false) return zh ? "已暂停" : "Paused";
+  if (state === "READY" || state === "IMPORTING" || state === "ANALYZING") {
+    if (status === "cancelled" || status === "canceled") return zh ? "已停止导入" : "Import stopped";
+    if (status === "cancelling") return zh ? "正在停止" : "Stopping";
+    if (status === "failed") return zh ? "处理失败" : "Failed";
+    if (phase === "waiting_resources") return zh ? "等待可用资源" : "Waiting for resources";
+    if (state === "ANALYZING") {
+      if (phase === "queued") return zh ? "排队等待分析" : "Queued for analysis";
+    } else {
+      if (status === "queued" || (!status && phase === "queued")) return zh ? "已排队" : "Queued";
+      if (status === "processing") return zh ? "正在导入" : "Importing";
+    }
+  }
   const labels: Record<string, [string, string]> = {
     COLLECTING: ["等待文件", "Waiting for files"], ANALYZING: ["正在分析", "Analyzing"],
     CANCELING: ["正在停止", "Stopping"], PAUSED: ["已暂停 · 来源保留", "Paused · sources retained"],
@@ -74,8 +90,8 @@ const english: Record<string, string> = {
   "已导入，部分附件缺失": "Imported with missing attachments",
   "缺少 {0} 个附件；正文和缺失引用已保留。": "{0} attachments are missing; text and missing references were retained.",
   "操作结果尚未确认。请在任务中心查看原任务，不要重复提交或重新上传。": "The operation result is unconfirmed. Check the original task in Tasks; do not submit or upload it again.",
-  "累计等待资源已达 30 分钟，任务已暂停。请在任务中心继续原任务，无需重新上传。": "Resource waiting reached 30 minutes. Continue the paused original task in Tasks without uploading again.",
-  "此任务由旧版在资源等待后暂停。请在任务中心继续原任务，无需重新上传。": "This task was paused by an older version while waiting for resources. Continue the original task in Tasks without uploading again.",
+  "此任务由旧版在资源等待后暂停。请在任务中心核对源文件，再继续原任务。": "An older version paused this task while waiting for resources. Check the source files in Tasks before continuing.",
+  "源文件已过期，请重新选择文件开始导入。": "Source files expired. Choose files again to start an import.",
   "单条消息超过当前处理上限，未拆分或截断；请检查来源。": "One message exceeds the configured processing limit. It was not split or truncated; review the source.",
   "服务器存储空间不足，源文件仍保留。处理已停止，请释放空间后在任务中心继续。": "Server storage is full and sources are retained. Processing stopped; free space, then continue in Tasks.",
   "处理单元超过内存工作区上限，已停止自动重试；源文件仍保留，请检查处理链路。": "A processing unit exceeded the workspace limit. Automatic retries stopped and sources are retained; review the processing path.",
@@ -146,9 +162,9 @@ const english: Record<string, string> = {
   "本批文件合计超过当前导入总容量限制，请分批导入。": "This batch exceeds the total import limit. Import the files in smaller batches.",
   "当前导入状态已变化，请返回概览后重试。": "The import state has changed. Return to the overview and retry.",
   "服务器正在处理另一个大文件，请稍后重试。": "The server is processing another large file. Please retry shortly.",
-  "服务器当前可用内存不足以安全分析所选文件。请减小单个文件或拆分批次后重试。": "There is not enough available memory to safely analyze these files. Reduce the file size or split the batch, then retry.",
+  "服务器暂时可用内存不足，请稍后重试。": "There is not enough available memory on the server right now. Try again later.",
   "服务器的导入分析队列已满，请稍后重试。": "The import analysis queue is full. Please retry shortly.",
-  "服务器仍在分析其他大文件，本次尚未开始。请稍后重试。": "The server is still analyzing another large upload. This request has not started; please retry shortly.",
+  "排队等待超时，请稍后重试。": "The queue wait timed out. Try again later.",
   "导入结果尚未确认。请返回概览检查当前状态，再决定是否重试。": "The import result is not confirmed. Return to the overview to check the current state before deciding whether to retry.",
   "请求结果尚未确认。请检查当前导入状态，再决定是否重试。": "The request result is not confirmed. Check the current import state before deciding whether to retry.",
   "登录状态已失效，请重新登录后重试。": "Your sign-in has expired. Sign in again and retry.",
@@ -267,8 +283,8 @@ export function importFailureMessage(
   zh: boolean,
 ): string | null {
   if (legacyError === "IMPORT_RESOURCE_WAIT_EXPIRED" || (failure as { code?: unknown } | null)?.code === "IMPORT_RESOURCE_WAIT_EXPIRED") {
-    return zh ? "此任务由旧版在资源等待后暂停。源文件和已完成的处理仍保留，可在任务中心继续原任务，无需重新上传。"
-      : "This task was paused by an older version while waiting for resources. Sources and completed work are retained. Continue the original task in Tasks without uploading again.";
+    return zh ? "此任务由旧版在资源等待后暂停。请在任务中心核对源文件，再继续原任务。"
+      : "An older version paused this task while waiting for resources. Check the source files in Tasks before continuing.";
   }
   const value = failure !== null && typeof failure === "object"
     ? failure as Record<string, unknown>
@@ -276,8 +292,10 @@ export function importFailureMessage(
   const code = typeof value?.code === "string" ? value.code : (
     legacyError === "UPLOAD_MEMORY_PRESSURE" || legacyError === "There is not enough memory headroom to safely analyze this upload. Reduce the file size or split the batch, then retry."
       || legacyError === "The server cannot safely commit this import under current memory pressure. Retry when other work finishes, or split the source into smaller conversations."
-      ? "UPLOAD_MEMORY_PRESSURE" : ""
+      ? "UPLOAD_MEMORY_PRESSURE" : legacyError ?? ""
   );
+  if (code === "IMPORT_SOURCE_EXPIRED") return zh ? "源文件已过期，请重新选择文件开始导入。" : "Source files expired. Choose files again to start an import.";
+  if (code === "SOURCE_MISSING") return zh ? "源文件不可用，请检查并更换来源。" : "Source files are unavailable. Review and replace them.";
   if (Object.hasOwn(quotaReasons, code)) return quotaReasons[code][zh ? 0 : 1];
   if (code === "IMPORT_MESSAGE_TOO_LARGE") {
     return zh ? "单条消息超过当前处理上限，未拆分或截断内容。源文件仍保留，请调整该条消息后替换来源。"
@@ -308,8 +326,10 @@ export function importFailureMessage(
       : "This ZIP exceeded the safe low-memory processing budget and import did not finish. Source files are retained. Retry later or use a smaller archive.";
   }
   if (code === "UPLOAD_QUEUE_FULL" || code === "UPLOAD_QUEUE_TIMEOUT") {
-    return zh ? "服务器正在处理另一个导入任务，本次分析尚未完成。源文件仍保留，请稍后重试，无需重新上传。"
-      : "The server is processing another import. This analysis did not finish, but source files are retained. Retry later without uploading again.";
+    const reason = code === "UPLOAD_QUEUE_FULL" ? (zh ? "服务器队列已满" : "The server queue is full")
+      : (zh ? "排队等待超时" : "The queue wait timed out");
+    return zh ? `${reason}，${stage === "commit" ? "导入" : "分析"}未完成。请稍后重试原任务。`
+      : `${reason}. ${stage === "commit" ? "Import" : "Analysis"} did not finish. Retry the original task later.`;
   }
   if (["MANIFEST_ASSET_MISSING", "MARKDOWN_RESOURCE_MISSING"].includes(code)) {
     return zh ? "此前的分析因附件缺失停止，源文件仍保留。可以重试原任务；缺失附件将保留引用，不再阻止正文导入。"
@@ -362,7 +382,8 @@ const importCodeCopy: Record<string, string> = {
   IMPORT_OPERATION_UNCONFIRMED: "操作结果尚未确认。请在任务中心查看原任务，不要重复提交或重新上传。",
   IMPORT_RESULT_UNCONFIRMED: "暂时无法核对原导入的结果，原文件和预览未改变。请重新读取，没有再次提交。",
   IMPORT_PREVIEW_UNCONFIRMED: "归档检查结果尚未确认，对话恢复尚未开始。请保留原文件，连接恢复后可重新检查；不会自动重试。",
-  IMPORT_RESOURCE_WAIT_EXPIRED: "此任务由旧版在资源等待后暂停。请在任务中心继续原任务，无需重新上传。",
+  IMPORT_RESOURCE_WAIT_EXPIRED: "此任务由旧版在资源等待后暂停。请在任务中心核对源文件，再继续原任务。",
+  IMPORT_SOURCE_EXPIRED: "源文件已过期，请重新选择文件开始导入。",
   IMPORT_MESSAGE_TOO_LARGE: "单条消息超过当前处理上限，未拆分或截断；请检查来源。",
   IMPORT_STORAGE_FULL: "服务器存储空间不足，源文件仍保留。处理已停止，请释放空间后在任务中心继续。",
   IMPORT_WORKSPACE_EXCEEDED: "处理单元超过内存工作区上限，已停止自动重试；源文件仍保留，请检查处理链路。",
@@ -375,10 +396,10 @@ const importCodeCopy: Record<string, string> = {
   SESSION_ANALYSIS_FAILED: "导入分析的提交结果尚未确认。请先在任务中心核对是否已有本批分析，再决定是否重新上传。",
   SOURCE_REPLACEMENT_FAILED: "替换文件未能保存，原文件仍保留，请稍后重试。",
   UPLOAD_STAGING_BUSY: "服务器正在处理另一个大文件，请稍后重试。",
-  UPLOAD_MEMORY_PRESSURE: "服务器当前可用内存不足以安全分析所选文件。请减小单个文件或拆分批次后重试。",
+  UPLOAD_MEMORY_PRESSURE: "服务器暂时可用内存不足，请稍后重试。",
   SMALL_IMPORT_BUDGET_EXCEEDED: "这个 ZIP 超出了小内存安全处理范围。文件仍保存在服务器，尚未导入；请稍后重试，或缩小归档后重试。",
   UPLOAD_QUEUE_FULL: "服务器的导入分析队列已满，请稍后重试。",
-  UPLOAD_QUEUE_TIMEOUT: "服务器仍在分析其他大文件，本次尚未开始。请稍后重试。",
+  UPLOAD_QUEUE_TIMEOUT: "排队等待超时，请稍后重试。",
   SESSION_TOO_LARGE: "本批文件合计超过当前导入总容量限制，请分批导入。",
   SESSION_STATE_INVALID: "当前导入状态已变化，请返回概览后重试。",
   SESSION_STATE_CHANGED: "会话状态已变化，请先刷新会话状态再调整来源。其他文件和设置仍保留。",

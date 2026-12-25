@@ -7,19 +7,22 @@ from contextlib import contextmanager
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app.core.config import get_settings
+from app.models.annotation import ConversationAnnotation
+from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.search_document import SearchDocument
+from app.models.source_message_ref import SourceMessageRef
 from app.models.user import User
 from app.schemas.export import ExportOptions
 from app.services import offline_packages
 from app.services.exporting import cr_archive, export_service
-from app.services.exporting.prepared_export import prepare_direct_export
+from app.services.exporting.prepared_export import prepare_annotation_export, prepare_direct_export
 from app.services.search import search_indexer
 from test_system_archive_integrity import archive_db  # noqa: F401
 
@@ -67,6 +70,186 @@ def retained_entities(model):
 
 def retained_versions():
     return retained_entities(MessageVersion)
+
+
+def test_large_selection_streams_messages_and_attachments_in_order_without_per_asset_queries(archive_db):
+    db = archive_db
+    conversation_id, _ = seed_export(db, count=515, versions=1, text_repeats=1)
+    messages = db.execute(select(Message.id, Message.current_version_id)
+                          .where(Message.conversation_id == conversation_id).order_by(Message.order_key)).all()
+    selected = [row.id for row in messages[1:-1]]
+    expected_refs = []
+    for index, row in enumerate(messages):
+        asset_id, attachment_id = uuid.uuid4(), uuid.uuid4()
+        db.add(AssetObject(id=asset_id, sha256=f"{index:064x}", byte_size=1,
+            detected_mime_type="text/plain", storage_key=f"synthetic/{index}", status="available", scan_status="clean"))
+        db.add(Attachment(id=attachment_id, conversation_id=conversation_id, asset_object_id=asset_id,
+            original_filename=f"{index}.txt", display_name=f"{index}.txt"))
+        db.add(MessageVersionAttachment(message_version_id=row.current_version_id, attachment_id=attachment_id))
+        if 0 < index < len(messages) - 1:
+            expected_refs.append((str(row.current_version_id), str(row.id), str(attachment_id)))
+    db.commit()
+    queries = []
+
+    def observe(_conn, _cursor, statement, parameters, *_):
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append((statement, len(parameters)))
+
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        with retained_entities(Attachment) as attachments, retained_entities(AssetObject) as assets, \
+                retained_entities(MessageVersionAttachment) as links:
+            result = export_service.export_conversation_canjson_v2(db, conversation_id, ExportOptions(
+                format="canjson_v2", message_ids=selected[::-1]), record_event=False)
+            records = [json.loads(line) for line in b"".join(result.content).splitlines()]
+        assert max(count for _, count in queries) <= 64
+        assert len(queries) < 20, "A selection must not be rebound for each page or each asset"
+        assert sum("source_message_refs" in sql for sql, _ in queries) == 1
+        assert max(item["peak"] for item in (attachments, assets, links)) <= 2 * 64
+        assert result.message_count == len(selected) == 513
+        assert [r["id"] for r in records if r["record_type"] == "message"] == list(map(str, selected))
+        assert [r["seq"] for r in records if r["record_type"] == "message"] == list(range(1, 514))
+        assert [r["record_type"] for r in records] == (
+            ["manifest"] + ["message"] * 513 + ["attachment"] * 515 + ["attachment_ref"] * 513 + ["end"]
+        )
+        assert [(r["message_version_id"], r["message_id"], r["attachment_id"])
+                for r in records if r["record_type"] == "attachment_ref"] == sorted(expected_refs)
+        assert records[-1]["record_count"] == len(records)
+        assert all(row["resolution_status"] == "not_included" and "object" not in row
+                   for row in records if row["record_type"] == "attachment")
+        queries.clear()
+        result = export_service.export_conversation_canonical_json(db, conversation_id, ExportOptions(
+            format="canonical_json", message_ids=selected[::-1]), record_event=False)
+        assert [m["id"] for m in json.loads(b"".join(result.content))["messages"]] == list(map(str, selected))
+        assert max(count for _, count in queries) <= 64
+        assert sum("json_each" in sql for sql, _ in queries) <= 5
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+
+
+def test_history_and_sparse_source_rows_stay_with_their_message_across_batches(archive_db):
+    db = archive_db
+    conversation_id, _ = seed_export(db, count=20, versions=3, text_repeats=1)
+    ids = list(db.scalars(select(Message.id).order_by(Message.order_key)))
+    for index in (0, 7, 8, 9, 17, 19):
+        for number in range(2):
+            db.add(SourceMessageRef(message_id=ids[index], source_type="test", source_profile="test",
+                source_message_id=f"{index}-{number}", source_json_index=number,
+                raw_metadata={"model": "synthetic", "private": "must-never-be-exported"}))
+    db.commit()
+    selected = ids[1:-1]
+    options = ExportOptions(format="canjson_v2", message_ids=selected[::-1], include_versions=True)
+    result = export_service.export_conversation_canjson_v2(db, conversation_id, options, record_event=False)
+    body = b"".join(result.content)
+    assert b"must-never-be-exported" not in body
+    records = iter(json.loads(line) for line in body.splitlines())
+    assert next(records)["record_type"] == "manifest"
+    for index, message_id in enumerate(selected, 1):
+        assert next(records)["id"] == str(message_id)
+        for number in (1, 2):
+            history = next(records)
+            assert history["record_type"] == "message_version" and history["message_id"] == str(message_id)
+            assert history["number"] == number
+        if index in (7, 8, 9, 17):
+            sources = [next(records), next(records)]
+            assert all(r["record_type"] == "source_ref" and r["message_id"] == str(message_id) for r in sources)
+            assert {r["source_message_id"] for r in sources} == {f"{index}-0", f"{index}-1"}
+            assert all(r["source_metadata"] == {"model": "synthetic"} for r in sources)
+    assert next(records)["record_type"] == "end"
+    assert next(records, None) is None
+    markdown = export_service.export_conversation_markdown_v2(db, conversation_id, options, record_event=False)
+    text = b"".join(markdown.content).decode()
+    assert text.count("### Version History") == len(selected)
+    assert text.index("Synthetic-008-v3") < text.index("Synthetic-008-v1") < text.index("Synthetic-008-v2")
+    assert "Synthetic-000-" not in text and "Synthetic-019-" not in text
+
+
+def test_canjson_attachment_refs_match_exported_history_and_only_live_owner_anchors(archive_db):
+    db = archive_db
+    conversation_id, _ = seed_export(db, count=2, versions=4, text_repeats=1)
+    owner = str(db.get(Conversation, conversation_id).owner_user_id)
+    message, other = db.scalars(select(Message).order_by(Message.order_key)).all()
+    versions = list(db.scalars(select(MessageVersion.id).where(MessageVersion.message_id == message.id)
+                               .order_by(MessageVersion.version_number)))
+    attachment = Attachment(conversation_id=conversation_id, original_filename="copy", display_name="copy")
+    detached = Attachment(conversation_id=conversation_id, original_filename="removed", display_name="removed",
+                          status="detached")
+    db.add_all([attachment, detached])
+    db.flush()
+    for version_id in [*versions, other.current_version_id]:
+        for order in (2, 1):
+            db.add(MessageVersionAttachment(message_version_id=version_id, attachment_id=attachment.id, display_order=order))
+    db.add(MessageVersionAttachment(message_version_id=versions[-1], attachment_id=detached.id))
+    for index, subject, deleted in [(0, owner, False), (0, owner, False), (1, "someone-else", False), (2, owner, True)]:
+        db.add(ConversationAnnotation(conversation_id=conversation_id, subject_key=subject, message_id=message.id,
+                                     message_version_id=versions[index], is_deleted=deleted))
+    db.commit()
+    for history, annotations, expected in [(False, False, []), (False, True, versions[:1]), (True, True, versions[:-1])]:
+        result = export_service.export_conversation_canjson_v2(db, conversation_id, ExportOptions(
+            format="canjson_v2", message_ids=[message.id], include_versions=history, include_annotations=annotations),
+            record_event=False)
+        records = [json.loads(line) for line in b"".join(result.content).splitlines()]
+        assert [r["id"] for r in records if r["record_type"] == "message_version"] == list(map(str, expected))
+        assert [r["id"] for r in records if r["record_type"] == "attachment"] == [str(attachment.id)]
+        assert [(r["message_version_id"], r["display_order"]) for r in records if r["record_type"] == "attachment_ref"] == [
+            (str(version), order) for version in sorted([*expected, versions[-1]]) for order in (1, 2)
+        ]
+        assert records[-1]["record_count"] == len(records)
+
+
+def test_json_chunks_match_original_wire_bytes_for_large_escaped_unicode():
+    value = {"text": ('😀中文"\\\n\x00' * 50_000), "other": [None, False, True, 1, 2.5, {"key": "é"}]}
+    expected = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    chunks = list(export_service._jsonl(value))
+    assert b"".join(chunks) == expected + b"\n"
+    assert max(map(len, chunks)) <= 64 * 1024
+    assert b"".join(export_service._json_chunks(value, target_size=4093)) == expected
+
+
+def test_stale_or_cross_message_version_cannot_leak_body_or_silently_shorten_selection(archive_db):
+    db = archive_db
+    conversation_id, _ = seed_export(db, count=3, versions=1, text_repeats=1)
+    first, deleted, broken = db.scalars(select(Message).order_by(Message.order_key)).all()
+    deleted.is_deleted = True
+    broken.current_version_id = deleted.current_version_id
+    db.commit()
+    for message in (deleted, broken):
+        with pytest.raises(export_service.ExportError, match="still be available"):
+            prepare_direct_export(db, conversation_id, ExportOptions(format="canjson_v2", message_ids=[first.id, message.id]))
+    result = prepare_direct_export(db, conversation_id, ExportOptions(format="canjson_v2", message_ids=[]))
+    data = b"".join(result.content)
+    assert result.message_count == 1
+    assert b"Synthetic-000-" in data and b"Synthetic-001-" not in data and b"Synthetic-002-" not in data
+
+
+def test_large_annotation_selection_uses_one_membership_parameter_and_rejects_stale_rows(archive_db):
+    db = archive_db
+    conversation_id, _ = seed_export(db, count=1, versions=1, text_repeats=1)
+    owner = str(db.get(Conversation, conversation_id).owner_user_id)
+    message = db.scalar(select(Message))
+    ids = [uuid.uuid4() for _ in range(513)]
+    db.add_all(ConversationAnnotation(id=identity, conversation_id=conversation_id, subject_key=owner,
+               message_id=message.id, message_version_id=message.current_version_id, start_offset=index,
+               comment_markdown=f"Example-{index:03}") for index, identity in enumerate(ids))
+    db.commit()
+    counts = []
+
+    def observe(_conn, _cursor, _statement, parameters, *_):
+        counts.append(len(parameters))
+
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        result = prepare_annotation_export(db, conversation_id, annotation_ids=ids[::-1], scope="selected")
+        data = b"".join(result.content)
+        assert result.message_count == len(ids) and max(counts) < 20
+        assert data.index(b"Example-000") < data.index(b"Example-512")
+        with pytest.raises(export_service.ExportError) as error:
+            prepare_annotation_export(db, conversation_id, annotation_ids=[*ids, uuid.uuid4()], scope="selected")
+        assert error.value.status_code == 409
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
 
 
 def test_cr_export_does_not_retain_all_historical_bodies(archive_db):

@@ -211,7 +211,7 @@ def list_unfinished_sessions(
         if expiry and expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
         items.append({
-            "import_id": str(row.id), "state": row.session_state,
+            "import_id": str(row.id), "state": row.session_state, "status": row.status,
             "title": source_title(row),
             "created_at": row.created_at.isoformat(),
             "target_project_id": str(destination(row)) if destination(row) else None,

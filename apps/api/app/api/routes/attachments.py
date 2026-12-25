@@ -259,12 +259,18 @@ def list_conversation_attachments(
     db: Session = Depends(get_db),
 ) -> AttachmentListRead:
     _owned_conversation(db, conversation_id, ownership_scope_from_request(request))
-    attachments = db.query(Attachment).filter(
+    visible = (
         Attachment.conversation_id == conversation_id,
         Attachment.deleted_at.is_(None),
         Attachment.status != "detached",
+    )
+    attachments = db.query(Attachment).filter(*visible).options(
+        selectinload(Attachment.asset_object),
     ).order_by(Attachment.created_at.asc(), Attachment.id.asc()).all()
-    attachment_ids = [attachment.id for attachment in attachments]
+    if not attachments:
+        return AttachmentListRead(items=[])
+    # Bind a conversation, not an unbounded list of attachment IDs. Keep the
+    # asset lookup batched and project occurrences in deterministic source order.
     occurrence_rows = (
         db.query(
             MessageVersionAttachment,
@@ -283,19 +289,15 @@ def list_conversation_attachments(
             (RenderBlock.message_version_id == MessageVersionAttachment.message_version_id)
             & (RenderBlock.block_index == MessageVersionAttachment.block_index),
         )
-        .filter(MessageVersionAttachment.attachment_id.in_(attachment_ids), Message.is_deleted.is_(False))
-        .all()
-        if attachment_ids
-        else []
+        .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+        .filter(*visible, Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+        .order_by(Message.order_key, MessageVersion.version_number,
+                  MessageVersionAttachment.block_index, MessageVersionAttachment.occurrence_key)
+        .yield_per(256)
     )
-    rows_by_attachment: dict[uuid.UUID, list] = {attachment_id: [] for attachment_id in attachment_ids}
+    rows_by_attachment: dict[uuid.UUID, list[AttachmentOccurrenceLocationRead]] = {}
     for row in occurrence_rows:
-        rows_by_attachment.setdefault(row[0].attachment_id, []).append(row)
-    items: list[AttachmentRead] = []
-    for attachment in attachments:
-        rows = rows_by_attachment.get(attachment.id, [])
-        message_ids = {row[1] for row in rows}
-        occurrences = [
+        rows_by_attachment.setdefault(row[0].attachment_id, []).append(
             AttachmentOccurrenceLocationRead(
                 message_id=row[1],
                 message_version_id=row[0].message_version_id,
@@ -309,15 +311,18 @@ def list_conversation_attachments(
                 block_index=row[0].block_index,
                 render_block_id=row[7],
             )
-            for row in rows
-        ]
+        )
+    items: list[AttachmentRead] = []
+    for attachment in attachments:
+        occurrences = rows_by_attachment.pop(attachment.id, [])
+        current_count = sum(item.is_current_version for item in occurrences)
         items.append(
             attachment_read(attachment).model_copy(
                 update={
-                    "occurrence_count": len(rows),
-                    "current_occurrence_count": sum(1 for row in rows if row[0].message_version_id == row[2]),
-                    "message_count": len(message_ids),
-                    "is_used": any(row[0].message_version_id == row[2] for row in rows),
+                    "occurrence_count": len(occurrences),
+                    "current_occurrence_count": current_count,
+                    "message_count": len({item.message_id for item in occurrences}),
+                    "is_used": current_count > 0,
                     "occurrences": occurrences,
                 }
             )

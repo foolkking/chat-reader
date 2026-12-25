@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate. Retain all 8,035 cases from fa8d880c in order and add 46 cases across 11 updated or new API modules for capacity controls, bounded imports and exports, worker scheduling, attachment loading, memory diagnostics and benchmark fixtures.",
   "web_assignment_revisions": {
     "Formula reading, focus tools and timed return regression": {
       "previous_shard": 1,
@@ -249,7 +249,7 @@
       "source_lf_sha256": "800506331292cbf08ef2194ebb3151c48082756f0662715baa8ac9869abcc075"
     },
     "tests/test_background_parallel.py": {
-      "count": 10,
+      "count": 12,
       "shard": 2,
       "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
     },
@@ -332,6 +332,16 @@
       "count": 17,
       "shard": 1,
       "source_lf_sha256": "256d1c2185954a27ca83525cb4f7ae19a33eddfbdcbdfe97cbc617db13e4637e"
+    },
+    "tests/test_append_capacity_quotas.py": {
+      "count": 5,
+      "shard": 2,
+      "source_lf_sha256": "8e475b4e5cb02f6c337b3190265b684b0cb303f0daeaf671d1253cd1a5166cff"
+    },
+    "tests/test_performance_benchmark_fixture.py": {
+      "count": 11,
+      "shard": 1,
+      "source_lf_sha256": "17be7d5bc5396512a3780dfb56f9616ab305bc4cba2a783f19196e2b4ad1eea6"
     }
   },
   "api_fixture_revisions": {
@@ -2955,7 +2965,7 @@
     },
     "tests/test_import_unit_admission.py": {
       "previous_source_lf_sha256": "3eb40a034508bf9c69ec81ff08a7bd63a35413391de64971dd9d2258395fdd0f",
-      "source_lf_sha256": "459d390c5b62222f1687f25b62e049455c3d8d6a3682bf1142f0586492982964",
+      "source_lf_sha256": "2d8252502ddcfd6a07a71e54d265e6c97cf4b9c546f20d0445f93710bb937140",
       "previous_nodeids": [
         "tests/test_import_unit_admission.py::test_batch_uses_current_unit_estimate_not_sum_and_keeps_review",
         "tests/test_import_unit_admission.py::test_unit_headroom_is_checked_before_source_read",
@@ -2966,12 +2976,15 @@
       "nodeids": [
         "tests/test_import_unit_admission.py::test_batch_uses_current_unit_estimate_not_sum_and_keeps_review",
         "tests/test_import_unit_admission.py::test_unit_headroom_is_checked_before_source_read",
+        "tests/test_import_unit_admission.py::test_mixed_archive_and_json_keep_disk_backed_units_through_commit",
         "tests/test_import_unit_admission.py::test_source_objects_and_invalid_tracebacks_do_not_overlap_next_unit",
         "tests/test_import_unit_admission.py::test_validation_and_draft_release_previous_successful_unit",
         "tests/test_import_unit_admission.py::test_unit_progress_brackets_work_and_never_marks_an_interrupted_unit_complete"
       ],
-      "added_nodeids": [],
-      "reason": "Verify independent JSON batches use disk units without charging combined bodies as resident RAM; preserve the original node ID."
+      "added_nodeids": [
+        "tests/test_import_unit_admission.py::test_mixed_archive_and_json_keep_disk_backed_units_through_commit"
+      ],
+      "reason": "Verify independent JSON batches use disk units without charging combined bodies as resident RAM; preserve the original node ID. Cover mixed archive and JSON disk-backed units through commit."
     },
     "tests/test_import_upload_postgres.py": {
       "previous_source_lf_sha256": "ac61ccab85f434a753433a878275fd00fd4d82b7bfd1f6de9acaff2aaceb8d99",
@@ -3873,6 +3886,391 @@
       ],
       "added_nodeids": [],
       "reason": "Assert personal archive source reclamation occurs only after the successful restore transaction commits; preserve all prior task and ownership assertions."
+    },
+    "tests/test_archive_export_limits.py": {
+      "previous_source_lf_sha256": "0d4f68b91dddbbf574b03776eaf9ddf1dd9a6f9e1523f58835eef9c04dde9139",
+      "source_lf_sha256": "e7dc11a4fe0f403ccdc59d30a4b5886c0710a882cbd68f5dc2cbe59f9926b3a8",
+      "previous_nodeids": [
+        "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[personal]",
+        "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_object_bytes-10-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_object_bytes-10-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_objects-0-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_objects-0-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_entries-3-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_entries-3-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_expanded_bytes-1000-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_expanded_bytes-1000-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_compressed_bytes-1000-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_compressed_bytes-1000-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[canjson_max_line_bytes-200-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[canjson_max_line_bytes-200-system]",
+        "tests/test_archive_export_limits.py::test_stored_repack_respects_upload_limit_and_cancellation",
+        "tests/test_archive_export_limits.py::test_restore_checks_compressed_bytes_and_object_count"
+      ],
+      "nodeids": [
+        "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[personal]",
+        "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_object_bytes-10-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_object_bytes-10-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_objects-0-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_objects-0-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_entries-3-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_entries-3-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_expanded_bytes-1000-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_expanded_bytes-1000-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_compressed_bytes-1000-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_compressed_bytes-1000-system]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[canjson_max_line_bytes-200-personal]",
+        "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[canjson_max_line_bytes-200-system]",
+        "tests/test_archive_export_limits.py::test_stored_repack_respects_upload_limit_and_cancellation",
+        "tests/test_archive_export_limits.py::test_restore_checks_compressed_bytes_and_object_count"
+      ],
+      "added_nodeids": [],
+      "reason": "Check zero as unbounded and enforce a finite object limit with two distinct assets."
+    },
+    "tests/test_attachment_bundle.py": {
+      "previous_source_lf_sha256": "deb5763c653e4fdba0b710421d179897fd6d02a789ee9c3fe854bebd619a6d2b",
+      "source_lf_sha256": "40bfd5adf740e25a0fd8583767e52d56d6e5e86465dcb682c9b39b0a02561ae5",
+      "previous_nodeids": [
+        "tests/test_attachment_bundle.py::test_real_worker_bytes_checksums_and_filename[canjson_bundle]",
+        "tests/test_attachment_bundle.py::test_real_worker_bytes_checksums_and_filename[markdown_bundle]",
+        "tests/test_attachment_bundle.py::test_canjson_bundle_can_omit_readable_annotation_projection",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[same_size_corruption]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[growth]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[write]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[rename]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[after_rename]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[commit]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[mkdir]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_expanded_bytes-50]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_compressed_bytes-50]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_object_bytes-100]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_entries-2]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_objects-0]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[canjson_max_messages-1]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[canjson_max_line_bytes-10]",
+        "tests/test_attachment_bundle.py::test_missing_asset_is_honest_partial_bundle",
+        "tests/test_attachment_bundle.py::test_writer_interruption_closes_the_original_serializer",
+        "tests/test_attachment_bundle.py::test_real_retry_expiry_and_regeneration_preserve_source_objects",
+        "tests/test_attachment_bundle.py::test_copy_reads_bounded_chunks_and_rechecks_hash"
+      ],
+      "nodeids": [
+        "tests/test_attachment_bundle.py::test_real_worker_bytes_checksums_and_filename[canjson_bundle]",
+        "tests/test_attachment_bundle.py::test_real_worker_bytes_checksums_and_filename[markdown_bundle]",
+        "tests/test_attachment_bundle.py::test_canjson_bundle_can_omit_readable_annotation_projection",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[same_size_corruption]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[growth]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[write]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[rename]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[after_rename]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[commit]",
+        "tests/test_attachment_bundle.py::test_failure_has_no_partial_or_published_output[mkdir]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_expanded_bytes-50]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_compressed_bytes-50]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_object_bytes-100]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_entries-2]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[bundle_max_objects-0]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[canjson_max_messages-1]",
+        "tests/test_attachment_bundle.py::test_limits_fail_cleanly[canjson_max_line_bytes-10]",
+        "tests/test_attachment_bundle.py::test_bundle_counts_distinct_objects_and_keeps_every_reference[True-1]",
+        "tests/test_attachment_bundle.py::test_bundle_counts_distinct_objects_and_keeps_every_reference[False-2]",
+        "tests/test_attachment_bundle.py::test_bundle_counts_distinct_objects_and_keeps_every_reference[False-1]",
+        "tests/test_attachment_bundle.py::test_canjson_line_budget_counts_final_object_descriptor_and_newline",
+        "tests/test_attachment_bundle.py::test_markdown_bundle_handles_long_link_labels_duplicate_names_and_missing_assets",
+        "tests/test_attachment_bundle.py::test_missing_asset_is_honest_partial_bundle",
+        "tests/test_attachment_bundle.py::test_writer_interruption_closes_the_original_serializer",
+        "tests/test_attachment_bundle.py::test_real_retry_expiry_and_regeneration_preserve_source_objects",
+        "tests/test_attachment_bundle.py::test_copy_reads_bounded_chunks_and_rechecks_hash"
+      ],
+      "added_nodeids": [
+        "tests/test_attachment_bundle.py::test_bundle_counts_distinct_objects_and_keeps_every_reference[True-1]",
+        "tests/test_attachment_bundle.py::test_bundle_counts_distinct_objects_and_keeps_every_reference[False-2]",
+        "tests/test_attachment_bundle.py::test_bundle_counts_distinct_objects_and_keeps_every_reference[False-1]",
+        "tests/test_attachment_bundle.py::test_canjson_line_budget_counts_final_object_descriptor_and_newline",
+        "tests/test_attachment_bundle.py::test_markdown_bundle_handles_long_link_labels_duplicate_names_and_missing_assets"
+      ],
+      "reason": "Cover distinct bundle objects, line byte budgets and Markdown links with missing assets."
+    },
+    "tests/test_attachment_directory_api.py": {
+      "previous_source_lf_sha256": "40d984bc181849025f02b115e31bd47f5b1a91ba407a1ced32917a975e3a0e59",
+      "source_lf_sha256": "fc58a5dadf3c9a5540504a8263e13f065358eabc3274de6b52a882a08fdbaf8b",
+      "previous_nodeids": [
+        "tests/test_attachment_directory_api.py::test_attachment_directory_lists_owned_files_and_current_usage"
+      ],
+      "nodeids": [
+        "tests/test_attachment_directory_api.py::test_attachment_directory_lists_owned_files_and_current_usage",
+        "tests/test_attachment_directory_api.py::test_conversation_attachment_list_loads_asset_objects_in_one_batch"
+      ],
+      "added_nodeids": [
+        "tests/test_attachment_directory_api.py::test_conversation_attachment_list_loads_asset_objects_in_one_batch"
+      ],
+      "reason": "Check that conversation attachments fetch asset objects in one batch."
+    },
+    "tests/test_background_parallel.py": {
+      "previous_source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf",
+      "source_lf_sha256": "e33754474aba4ca4da65488a4e6e1cc15a5febee3fe7420453d24c547f54c449",
+      "previous_nodeids": [
+        "tests/test_background_parallel.py::test_generic_export_can_join_unrelated_incremental_index",
+        "tests/test_background_parallel.py::test_same_target_writer_stays_queued",
+        "tests/test_background_parallel.py::test_same_target_context_export_waits_for_statistics_not_search",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[memory]",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[instance]",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[account]",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[unknown]",
+        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[processing]",
+        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[cancelling]",
+        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[committed]"
+      ],
+      "nodeids": [
+        "tests/test_background_parallel.py::test_other_account_gets_next_turn_without_reordering_its_queue",
+        "tests/test_background_parallel.py::test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts",
+        "tests/test_background_parallel.py::test_generic_export_can_join_unrelated_incremental_index",
+        "tests/test_background_parallel.py::test_same_target_writer_stays_queued",
+        "tests/test_background_parallel.py::test_same_target_context_export_waits_for_statistics_not_search",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[memory]",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[instance]",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[account]",
+        "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[unknown]",
+        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[processing]",
+        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[cancelling]",
+        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[committed]"
+      ],
+      "added_nodeids": [
+        "tests/test_background_parallel.py::test_other_account_gets_next_turn_without_reordering_its_queue",
+        "tests/test_background_parallel.py::test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts"
+      ],
+      "reason": "Check account fairness and the global concurrency cap."
+    },
+    "tests/test_diagnostics_safety.py": {
+      "previous_source_lf_sha256": "73126e6da3e44cfbc89d0668c99f14746f7682e6dfbf0fd79aacaf1e4d41c1f6",
+      "source_lf_sha256": "b0953947e598daf6c7aa675a8fddb4c67fe3d026075f3479350623802dcac60d",
+      "previous_nodeids": [
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable: 1234 kB\\n-1263616]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemFree: 1234 kB\\n-None]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable: broken kB\\n-None]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable:\\n-None]",
+        "tests/test_diagnostics_safety.py::test_memory_probe_io_failure_is_unknown",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_uses_tightest_nested_cgroup_v2_limit",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_uses_cgroup_v1_memory_controller",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_uses_parent_limit_not_available_or_cpu_mount[v1]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_uses_parent_limit_not_available_or_cpu_mount[v2]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_zero_and_invalid_control_values[0-0]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_zero_and_invalid_control_values[-1-None]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_zero_and_invalid_control_values[invalid-None]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[/usr/local/bin/python\\x00/usr/local/bin/uvicorn\\x00app.main:app\\x00-True]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[python\\x00-m\\x00uvicorn\\x00-True]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[/usr/local/bin/gunicorn\\x00app.main:app\\x00-True]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[python\\x00-m\\x00scripts.internal_diagnostics\\x00-False]",
+        "tests/test_diagnostics_safety.py::test_unreadable_linux_pid1_fails_closed",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[True-1-1073741824-2]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[True--1073741824-2]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[False--1073741824-75]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[False-1-None-75]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[False-1-402653183-75]",
+        "tests/test_diagnostics_safety.py::test_isolated_cli_rolls_back_and_cancels_deadline[False]",
+        "tests/test_diagnostics_safety.py::test_isolated_cli_rolls_back_and_cancels_deadline[True]",
+        "tests/test_diagnostics_safety.py::test_cli_deadline_interrupts_report"
+      ],
+      "nodeids": [
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable: 1234 kB\\n-1263616]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemFree: 1234 kB\\n-None]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable: broken kB\\n-None]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable:\\n-None]",
+        "tests/test_diagnostics_safety.py::test_memory_probe_io_failure_is_unknown",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_uses_tightest_nested_cgroup_v2_limit",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-None]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app--1]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-bad]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-None]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg--1]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-bad]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_uses_cgroup_v1_memory_controller",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_uses_parent_limit_not_available_or_cpu_mount[v1]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_uses_parent_limit_not_available_or_cpu_mount[v2]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_zero_and_invalid_control_values[0-0]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_zero_and_invalid_control_values[-1-None]",
+        "tests/test_diagnostics_safety.py::test_effective_capacity_zero_and_invalid_control_values[invalid-None]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[/usr/local/bin/python\\x00/usr/local/bin/uvicorn\\x00app.main:app\\x00-True]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[python\\x00-m\\x00uvicorn\\x00-True]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[/usr/local/bin/gunicorn\\x00app.main:app\\x00-True]",
+        "tests/test_diagnostics_safety.py::test_serving_pid1_detection[python\\x00-m\\x00scripts.internal_diagnostics\\x00-False]",
+        "tests/test_diagnostics_safety.py::test_unreadable_linux_pid1_fails_closed",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[True-1-1073741824-2]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[True--1073741824-2]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[False--1073741824-75]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[False-1-None-75]",
+        "tests/test_diagnostics_safety.py::test_cli_refuses_before_heavy_imports[False-1-402653183-75]",
+        "tests/test_diagnostics_safety.py::test_isolated_cli_rolls_back_and_cancels_deadline[False]",
+        "tests/test_diagnostics_safety.py::test_isolated_cli_rolls_back_and_cancels_deadline[True]",
+        "tests/test_diagnostics_safety.py::test_cli_deadline_interrupts_report"
+      ],
+      "added_nodeids": [
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-None]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app--1]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-bad]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-None]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg--1]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-bad]",
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-]"
+      ],
+      "reason": "Reject host memory fallback when usage is unknown under a cgroup limit."
+    },
+    "tests/test_export_memory_bounds.py": {
+      "previous_source_lf_sha256": "bae87e2b0861ef2c5dcc41fb50a9207bddb67d4a8e5c08b30dfccd4981a9551e",
+      "source_lf_sha256": "f7a66dddbcf70622f627d2c997860b0741ce3ae365886c9dbde881a41f47b04b",
+      "previous_nodeids": [
+        "tests/test_export_memory_bounds.py::test_cr_export_does_not_retain_all_historical_bodies",
+        "tests/test_export_memory_bounds.py::test_legacy_markdown_download_spools_without_retaining_all_bodies",
+        "tests/test_export_memory_bounds.py::test_direct_export_limit_closes_spool_and_does_not_emit_success",
+        "tests/test_export_memory_bounds.py::test_direct_spool_preparation_transfer_and_early_close_measurement",
+        "tests/test_export_memory_bounds.py::test_offline_body_batches_are_released_before_the_next_batch",
+        "tests/test_export_memory_bounds.py::test_offline_search_bodies_use_the_same_small_read_bound",
+        "tests/test_export_memory_bounds.py::test_streaming_legacy_whitespace_matches_the_original_join[tail0]",
+        "tests/test_export_memory_bounds.py::test_streaming_legacy_whitespace_matches_the_original_join[tail1]",
+        "tests/test_export_memory_bounds.py::test_streaming_legacy_whitespace_matches_the_original_join[tail2]",
+        "tests/test_export_memory_bounds.py::test_cr_readers_never_request_an_unbounded_json_record[manifest.json-_read_json_entry]",
+        "tests/test_export_memory_bounds.py::test_cr_readers_never_request_an_unbounded_json_record[versions.jsonl-<lambda>]",
+        "tests/test_export_memory_bounds.py::test_cr_zip_rejects_oversized_input_before_parsing[BUNDLE_MAX_COMPRESSED_BYTES-versions.jsonl]",
+        "tests/test_export_memory_bounds.py::test_cr_zip_rejects_oversized_input_before_parsing[BUNDLE_MAX_EXPANDED_BYTES-versions.jsonl]",
+        "tests/test_export_memory_bounds.py::test_cr_zip_rejects_oversized_input_before_parsing[BUNDLE_MAX_OBJECT_BYTES-assets/objects/synthetic]",
+        "tests/test_export_memory_bounds.py::test_cr_import_rejects_duplicate_object_ids_without_restaging_them",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[versions.jsonl-_import_versions-row0]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[blocks.jsonl-_import_blocks-row1]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[headings.jsonl-_import_headings-row2]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[search_documents.jsonl-_import_search_documents-row3]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[source_refs.jsonl-_import_source_refs-row4]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[events.jsonl-_import_events-row5]",
+        "tests/test_export_memory_bounds.py::test_failed_cr_export_removes_its_private_staging_file",
+        "tests/test_export_memory_bounds.py::test_search_index_flushes_long_bodies_before_500_documents"
+      ],
+      "nodeids": [
+        "tests/test_export_memory_bounds.py::test_large_selection_streams_messages_and_attachments_in_order_without_per_asset_queries",
+        "tests/test_export_memory_bounds.py::test_history_and_sparse_source_rows_stay_with_their_message_across_batches",
+        "tests/test_export_memory_bounds.py::test_canjson_attachment_refs_match_exported_history_and_only_live_owner_anchors",
+        "tests/test_export_memory_bounds.py::test_json_chunks_match_original_wire_bytes_for_large_escaped_unicode",
+        "tests/test_export_memory_bounds.py::test_stale_or_cross_message_version_cannot_leak_body_or_silently_shorten_selection",
+        "tests/test_export_memory_bounds.py::test_large_annotation_selection_uses_one_membership_parameter_and_rejects_stale_rows",
+        "tests/test_export_memory_bounds.py::test_cr_export_does_not_retain_all_historical_bodies",
+        "tests/test_export_memory_bounds.py::test_legacy_markdown_download_spools_without_retaining_all_bodies",
+        "tests/test_export_memory_bounds.py::test_direct_export_limit_closes_spool_and_does_not_emit_success",
+        "tests/test_export_memory_bounds.py::test_direct_spool_preparation_transfer_and_early_close_measurement",
+        "tests/test_export_memory_bounds.py::test_offline_body_batches_are_released_before_the_next_batch",
+        "tests/test_export_memory_bounds.py::test_offline_search_bodies_use_the_same_small_read_bound",
+        "tests/test_export_memory_bounds.py::test_streaming_legacy_whitespace_matches_the_original_join[tail0]",
+        "tests/test_export_memory_bounds.py::test_streaming_legacy_whitespace_matches_the_original_join[tail1]",
+        "tests/test_export_memory_bounds.py::test_streaming_legacy_whitespace_matches_the_original_join[tail2]",
+        "tests/test_export_memory_bounds.py::test_cr_readers_never_request_an_unbounded_json_record[manifest.json-_read_json_entry]",
+        "tests/test_export_memory_bounds.py::test_cr_readers_never_request_an_unbounded_json_record[versions.jsonl-<lambda>]",
+        "tests/test_export_memory_bounds.py::test_cr_zip_rejects_oversized_input_before_parsing[BUNDLE_MAX_COMPRESSED_BYTES-versions.jsonl]",
+        "tests/test_export_memory_bounds.py::test_cr_zip_rejects_oversized_input_before_parsing[BUNDLE_MAX_EXPANDED_BYTES-versions.jsonl]",
+        "tests/test_export_memory_bounds.py::test_cr_zip_rejects_oversized_input_before_parsing[BUNDLE_MAX_OBJECT_BYTES-assets/objects/synthetic]",
+        "tests/test_export_memory_bounds.py::test_cr_import_rejects_duplicate_object_ids_without_restaging_them",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[versions.jsonl-_import_versions-row0]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[blocks.jsonl-_import_blocks-row1]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[headings.jsonl-_import_headings-row2]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[search_documents.jsonl-_import_search_documents-row3]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[source_refs.jsonl-_import_source_refs-row4]",
+        "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[events.jsonl-_import_events-row5]",
+        "tests/test_export_memory_bounds.py::test_failed_cr_export_removes_its_private_staging_file",
+        "tests/test_export_memory_bounds.py::test_search_index_flushes_long_bodies_before_500_documents"
+      ],
+      "added_nodeids": [
+        "tests/test_export_memory_bounds.py::test_large_selection_streams_messages_and_attachments_in_order_without_per_asset_queries",
+        "tests/test_export_memory_bounds.py::test_history_and_sparse_source_rows_stay_with_their_message_across_batches",
+        "tests/test_export_memory_bounds.py::test_canjson_attachment_refs_match_exported_history_and_only_live_owner_anchors",
+        "tests/test_export_memory_bounds.py::test_json_chunks_match_original_wire_bytes_for_large_escaped_unicode",
+        "tests/test_export_memory_bounds.py::test_stale_or_cross_message_version_cannot_leak_body_or_silently_shorten_selection",
+        "tests/test_export_memory_bounds.py::test_large_annotation_selection_uses_one_membership_parameter_and_rejects_stale_rows"
+      ],
+      "reason": "Check paged export queries, live attachment ownership, Unicode chunking and stale-row rejection."
+    },
+    "tests/test_prepared_export_response.py": {
+      "previous_source_lf_sha256": "a7ce12572b837579402ff68f540bfe4097e35a94aea3b1de9caf9e8336542e1a",
+      "source_lf_sha256": "321e74d89131512d11061ebe16747d65117f53160d18b68f6d7fe5de10d87829",
+      "previous_nodeids": [
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[None]",
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[headers]",
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[body]",
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[disconnect]",
+        "tests/test_prepared_export_response.py::test_storage_failure_returns_retryable_error_without_export_event[create]",
+        "tests/test_prepared_export_response.py::test_storage_failure_returns_retryable_error_without_export_event[write]",
+        "tests/test_prepared_export_response.py::test_failed_event_commit_closes_prepared_file_and_rolls_back"
+      ],
+      "nodeids": [
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[text]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[bytes]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[bytearray]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[view]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[iterator]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_closes_source_in_the_middle_of_a_large_chunk",
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[None]",
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[headers]",
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[body]",
+        "tests/test_prepared_export_response.py::test_temporary_download_is_closed_on_every_response_exit[disconnect]",
+        "tests/test_prepared_export_response.py::test_storage_failure_returns_retryable_error_without_export_event[create]",
+        "tests/test_prepared_export_response.py::test_storage_failure_returns_retryable_error_without_export_event[write]",
+        "tests/test_prepared_export_response.py::test_failed_event_commit_closes_prepared_file_and_rolls_back"
+      ],
+      "added_nodeids": [
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[text]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[bytes]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[bytearray]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[view]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_is_bounded_by_utf8_bytes_before_spooling[iterator]",
+        "tests/test_prepared_export_response.py::test_compatibility_content_closes_source_in_the_middle_of_a_large_chunk"
+      ],
+      "reason": "Check UTF-8 chunk limits across content types and early iterator closure."
+    },
+    "tests/test_worker_supervisor.py": {
+      "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
+      "source_lf_sha256": "450e2fd973271222a0dec045166e8d537a929248db3998de9063f136f0e58c57",
+      "previous_nodeids": [
+        "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
+        "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
+        "tests/test_worker_supervisor.py::test_completed_child_immediately_checks_empty_queue_then_backs_off",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[guard]",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[reconciliation]",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[execution]",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[database]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[guard]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[reconciliation]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[execution]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[database]",
+        "tests/test_worker_supervisor.py::test_after_child_stop_prevents_any_next_admission[shutdown]",
+        "tests/test_worker_supervisor.py::test_after_child_stop_prevents_any_next_admission[superseded]",
+        "tests/test_worker_supervisor.py::test_busy_queue_still_runs_bounded_single_lane_maintenance_and_checks_lease[False]",
+        "tests/test_worker_supervisor.py::test_busy_queue_still_runs_bounded_single_lane_maintenance_and_checks_lease[True]",
+        "tests/test_worker_supervisor.py::test_spawn_error_backs_off_instead_of_busy_retrying_claimed_work",
+        "tests/test_worker_supervisor.py::test_startup_stop_never_registers_or_queries"
+      ],
+      "nodeids": [
+        "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
+        "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
+        "tests/test_worker_supervisor.py::test_completed_child_immediately_checks_empty_queue_then_backs_off",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[guard]",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[reconciliation]",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[execution]",
+        "tests/test_worker_supervisor.py::test_unavailable_scheduling_boundary_keeps_poll_and_never_claims[database]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[guard]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[reconciliation]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[execution]",
+        "tests/test_worker_supervisor.py::test_os_exit_does_not_bypass_next_iterations_failed_boundary[database]",
+        "tests/test_worker_supervisor.py::test_after_child_stop_prevents_any_next_admission[shutdown]",
+        "tests/test_worker_supervisor.py::test_after_child_stop_prevents_any_next_admission[superseded]",
+        "tests/test_worker_supervisor.py::test_busy_queue_still_runs_bounded_single_lane_maintenance_and_checks_lease[False]",
+        "tests/test_worker_supervisor.py::test_busy_queue_still_runs_bounded_single_lane_maintenance_and_checks_lease[True]",
+        "tests/test_worker_supervisor.py::test_spawn_error_backs_off_instead_of_busy_retrying_claimed_work",
+        "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery",
+        "tests/test_worker_supervisor.py::test_startup_stop_never_registers_or_queries"
+      ],
+      "added_nodeids": [
+        "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery"
+      ],
+      "reason": "Verify bounded resource backoff and reset after recovery."
     }
   },
   "api_new_file_nodeids": {
@@ -3946,6 +4344,26 @@
       "tests/test_logical_replication.py::test_replay_builds_parameterized_insert_update_delete_and_uses_key_columns",
       "tests/test_logical_replication.py::test_replay_rejects_outside_allowlist_unknown_binary_and_unidentifiable_updates",
       "tests/test_logical_replication.py::test_replay_checkpoint_is_idempotent_and_commits_with_the_transaction"
+    ],
+    "tests/test_append_capacity_quotas.py": [
+      "tests/test_append_capacity_quotas.py::test_unscoped_parser_limits_preserve_exact_bytes_and_match_scoped_zero",
+      "tests/test_append_capacity_quotas.py::test_capacity_selection_has_no_encoding_quota_and_keeps_source_validation",
+      "tests/test_append_capacity_quotas.py::test_capacity_mode_device_review_confirm_worker_and_return_to_itemized_limits",
+      "tests/test_append_capacity_quotas.py::test_capacity_mode_plugin_transfer_admits_large_metadata_and_keeps_binding",
+      "tests/test_append_capacity_quotas.py::test_capacity_mode_selection_keeps_auth_and_memory_admission"
+    ],
+    "tests/test_performance_benchmark_fixture.py": [
+      "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_is_reproducible_and_bounds_large_member_writes[stored]",
+      "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_is_reproducible_and_bounds_large_member_writes[deflated]",
+      "tests/test_performance_benchmark_fixture.py::test_benchmark_closes_partial_fixture_after_generation_failure",
+      "tests/test_performance_benchmark_fixture.py::test_import_and_archive_limits_are_optional_and_have_no_fixed_upper_ceiling",
+      "tests/test_performance_benchmark_fixture.py::test_fifteen_thousand_rounds_and_attachments_fit_archive_catalog",
+      "tests/test_performance_benchmark_fixture.py::test_attachment_metadata_fixture_is_a_real_importable_archive",
+      "tests/test_performance_benchmark_fixture.py::test_attachment_metadata_profile_round_trips_through_api_and_canonical_rows",
+      "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[0-None-None]",
+      "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[4-3-None]",
+      "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[4-2-3]",
+      "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[4-0-1]"
     ]
   }
 }

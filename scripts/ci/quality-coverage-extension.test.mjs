@@ -17,14 +17,14 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1025);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1025);
-  assert.equal(active.api.collected_count, 8035);
-  assert.equal(active.api.expected_passed, 8032);
-  assert.equal(active.api.additional_existing_cases, 34);
-  assert.equal(Object.keys(active.api.collection_revisions).length, 35);
-  assert.equal(Object.keys(active.api.new_file_nodeids).length, 6);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 991);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1071);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1071);
+  assert.equal(active.api.collected_count, 8081);
+  assert.equal(active.api.expected_passed, 8078);
+  assert.equal(active.api.additional_existing_cases, 62);
+  assert.equal(Object.keys(active.api.collection_revisions).length, 43);
+  assert.equal(Object.keys(active.api.new_file_nodeids).length, 8);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1009);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -60,15 +60,51 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_json_disk_index.py", 9, 1],
     ["test_updater_backup_config.py", 4, 1],
     ["test_web_import_chunks.py", 15, 3],
+    ["test_append_capacity_quotas.py", 5, 2],
+    ["test_background_parallel.py", 12, 2],
+    ["test_performance_benchmark_fixture.py", 11, 1],
   ]) {
     assert.equal(active.api.added_file_counts[`tests/${file}`], count);
     assert.equal(active.api.assignment[`tests/${file}`], shard);
+  }
+  assert.equal(Object.keys(active.api.assignment).length, 369);
+  for (const [file, priorCount, added, count, shard] of [
+    ["test_archive_export_limits.py", 16, 0, 16, 3],
+    ["test_attachment_bundle.py", 21, 5, 26, 2],
+    ["test_attachment_directory_api.py", 1, 1, 2, 4],
+    ["test_background_parallel.py", 10, 2, 12, 2],
+    ["test_diagnostics_safety.py", 25, 8, 33, 3],
+    ["test_export_memory_bounds.py", 23, 6, 29, 3],
+    ["test_import_unit_admission.py", 5, 1, 6, 3],
+    ["test_prepared_export_response.py", 7, 6, 13, 4],
+    ["test_worker_supervisor.py", 17, 1, 18, 3],
+  ]) {
+    const path = `tests/${file}`, revision = active.api.collection_revisions[path];
+    assert.equal(active.api.assignment[path], shard);
+    assert.equal(revision.nodeids.length, count);
+    assert.equal(revision.previous_nodeids.length, priorCount);
+    assert.equal(revision.added_nodeids.length, added);
   }
   for (const [file, shard] of Object.entries(base.api.assignment)) assert.equal(active.api.assignment[file], shard);
   for (const [file, expected] of Object.entries(active.api.source_lf_sha256)) {
     const source = readFileSync(new URL(`../../apps/api/${file}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
     assert.equal(digest(source), expected, file);
   }
+});
+
+test("reviewed Web sources and the original Settings inventory stay pinned", () => {
+  const sources = {
+    "auth-gate.spec.ts": "c9e6cea16bef05a785e812db1da948d11c014b8f6ca0a1cd88d7f57cf0325974",
+    "auth-recovery.spec.ts": "bfd9c2afaeb6dfe3663a78f6e5e677fbf63193ff0a22b45d7203de20631a5d5d",
+    "library-offline.spec.ts": "bc24aabc53da5c98028a46e7ee2c2acdeb85aea23a85201643821e9ed41b588f",
+  };
+  for (const [file, expected] of Object.entries(sources)) {
+    const source = readFileSync(new URL(`../../apps/web/e2e/${file}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.equal(digest(source), expected, file);
+  }
+  const schedule = validateSettingsSources();
+  assert.equal(Object.keys(schedule.settings_source_lf_sha256).length, 60);
+  assert.equal(schedule.settings.collected_count, 470);
 });
 
 test("coverage extensions reject unreviewed old files, shard bounds, counts, hashes and skip policy", () => {

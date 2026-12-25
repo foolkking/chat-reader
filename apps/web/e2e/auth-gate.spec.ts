@@ -13,12 +13,18 @@ test.describe("multi-account authentication boundary", () => {
 
     await page.goto(`${baseURL}/library`);
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
+    // The URL changes before the local sign-out check can enable the form.
+    await expect(page.locator("#login-email")).toBeEditable();
     expect(await page.locator("#login-password").count()).toBe(1);
+    await expect(page.locator("#login-password")).toBeEditable();
 
     await page.locator("#login-email").fill(email!);
     await page.locator("#login-password").fill("wrong password");
     await page.getByRole("button", { name: /Sign in|登录/ }).click();
     await expect(page.locator("p[role='alert']")).toHaveText(/Email or password is incorrect\.|邮箱或密码不正确。/);
+    await expect(page.locator("#login-email")).toHaveValue(email!);
+    await expect(page.locator("#login-password")).toHaveValue("");
+    await expect(page.locator("#login-password")).toBeEditable();
 
     await page.locator("#login-email").fill(email!);
     await page.locator("#login-password").fill(password!);

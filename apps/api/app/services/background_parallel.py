@@ -104,10 +104,12 @@ def policy_allows(db, left, right):
     # the idle supervisor. A missing row uses the documented fresh default.
     owners = {getattr(left, 'owner_id', left[1] if isinstance(left, tuple) else None),
               getattr(right, 'owner_id', right[1] if isinstance(right, tuple) else None)}
-    if len(owners) > 1:
-        return True  # each owner still has just one active task
     instance = db.scalar(text('SELECT maximum_background_tasks FROM instance_feature_policies WHERE id=1'))
+    if instance == 1:
+        return False  # the host-wide cap applies even to two different owners
+    if len(owners) > 1:
+        return True
     owner = next(iter(owners))
     override = db.scalar(text('SELECT background_tasks FROM user_limit_overrides WHERE user_id=:owner'),
                          {'owner': owner.hex if db.get_bind().dialect.name == 'sqlite' else owner}) if owner else None
-    return (override if override is not None else instance) != 1
+    return override != 1

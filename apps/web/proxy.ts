@@ -46,5 +46,7 @@ function isPublicPath(pathname: string): boolean {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image).*)"],
+  // FastAPI owns /api/* authentication. Leave the single incoming stream
+  // untouched for the same-origin rewrite, including multipart uploads.
+  matcher: ["/((?!api/|_next/static|_next/image).*)"],
 };

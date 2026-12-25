@@ -60,6 +60,34 @@ def test_linux_memory_probe_uses_tightest_nested_cgroup_v2_limit(monkeypatch):
     assert memory.available_memory_bytes() == 124 * 1024**2
 
 
+@pytest.mark.parametrize("unreadable", [None, "-1", "bad", ""])
+@pytest.mark.parametrize("path", ["/cg/app", "/cg"])
+def test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown(monkeypatch, path, unreadable):
+    monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="linux"))
+    files = {
+        "/proc/meminfo": "MemTotal: 8388608 kB\nMemAvailable: 7000000 kB\n",
+        "/proc/self/cgroup": "0::/app\n",
+        "/proc/self/mountinfo": "29 23 0:26 / /cg rw - cgroup2 cgroup rw\n",
+        "/cg/app/memory.max": "512", "/cg/app/memory.current": "112",
+        "/cg/memory.max": "640", "/cg/memory.current": "320",
+    }
+
+    def read(key, **_kwargs):
+        if files.get(str(key)) is None:
+            raise FileNotFoundError(str(key))
+        return io.StringIO(files[str(key)])
+
+    monkeypatch.setattr(memory, "open", read, raising=False)
+    usage = path + "/memory.current"
+    files[usage] = unreadable
+    assert memory.available_memory_bytes() is None
+    assert memory.effective_total_memory_bytes() == 512
+    files[usage] = "410"
+    assert memory.available_memory_bytes() == (102 if path == "/cg/app" else 230)
+    del files["/cg/memory.max"]
+    assert memory.available_memory_bytes() == (102 if path == "/cg/app" else 400)
+
+
 def test_linux_memory_probe_uses_cgroup_v1_memory_controller(monkeypatch):
     monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="linux"))
     files = {

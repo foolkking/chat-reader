@@ -2,14 +2,15 @@ import json
 import re
 import uuid
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 from http import HTTPStatus
 from urllib.parse import quote
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session, aliased, defer, joinedload
 
 from app.models.conversation import Conversation
 from app.services.exporting.selection_scope import check_export_selection, uuid_members
@@ -24,6 +25,34 @@ from app.models.source_message_ref import SourceMessageRef
 from app.schemas.export import ExportOptions, ExportResult, StreamingExportResult
 
 
+_STREAM_CHUNK_BYTES = 64 * 1024
+_ATTACHMENT_BATCH_SIZE = 64
+
+
+def _iter_content_chunks(content: str | bytes | bytearray | memoryview | Iterable) -> Iterator[bytes]:
+    """Bound both UTF-8 encoding and writes, including compatibility serializers."""
+    scalar = isinstance(content, (str, bytes, bytearray, memoryview))
+    source = iter((content,)) if scalar else iter(content)
+    try:
+        for chunk in source:
+            if isinstance(chunk, str):
+                # A Unicode code point takes at most four bytes in UTF-8.
+                step = _STREAM_CHUNK_BYTES if chunk.isascii() else _STREAM_CHUNK_BYTES // 4
+                for start in range(0, len(chunk), step):
+                    yield chunk[start:start + step].encode("utf-8")
+            elif isinstance(chunk, bytes) and len(chunk) <= _STREAM_CHUNK_BYTES:
+                if chunk:
+                    yield chunk
+            else:
+                view = memoryview(chunk).cast("B")
+                for start in range(0, len(view), _STREAM_CHUNK_BYTES):
+                    yield bytes(view[start:start + _STREAM_CHUNK_BYTES])
+    finally:
+        close = getattr(source, "close", None)
+        if close is not None:
+            close()
+
+
 class ExportError(ValueError):
     def __init__(self, message: str, status_code: int = HTTPStatus.BAD_REQUEST) -> None:
         super().__init__(message)
@@ -34,23 +63,26 @@ def _subject_key_for_conversation(conversation: Conversation) -> str:
     return str(conversation.owner_user_id) if conversation.owner_user_id is not None else "local:default"
 
 
-def export_conversation_markdown_v2(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True) -> StreamingExportResult:
+def export_conversation_markdown_v2(
+    db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True,
+    object_paths: dict[uuid.UUID, str] | None = None,
+    attachment_names: dict[uuid.UUID, str] | None = None,
+) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    _validate_message_ids(db, conversation.id, options.message_ids)
-    message_count = _message_count(db, conversation.id, options.message_ids)
+    message_count = _validate_message_ids(db, conversation.id, options.message_ids)
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
-    chunks = _markdown_v2_chunks(db.get_bind(), conversation.id, options, _utc_now().isoformat())
     if not options.preserve_attachment_uris:
         attachment_names = {
             row.id: row.display_name
-            for row in db.query(Attachment).filter(
+            for row in db.query(Attachment.id, Attachment.display_name).filter(
                 Attachment.conversation_id == conversation.id,
                 Attachment.deleted_at.is_(None),
                 Attachment.status != "detached",
-            )
+            ).yield_per(_ATTACHMENT_BATCH_SIZE)
         }
-        chunks = _markdown_attachment_placeholder_chunks(chunks, attachment_names)
+    parts = _markdown_v2_parts(db.get_bind(), conversation.id, options, _utc_now().isoformat())
+    chunks = _markdown_attachment_chunks(parts, attachment_names, object_paths)
     return StreamingExportResult(
         content=chunks,
         media_type="text/markdown; charset=utf-8",
@@ -59,13 +91,15 @@ def export_conversation_markdown_v2(db: Session, conversation_id: uuid.UUID, opt
     )
 
 
-def export_conversation_canjson_v2(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True) -> StreamingExportResult:
+def export_conversation_canjson_v2(
+    db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True,
+    object_paths: dict[uuid.UUID, str] | None = None,
+) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    _validate_message_ids(db, conversation.id, options.message_ids)
-    message_count = _message_count(db, conversation.id, options.message_ids)
+    message_count = _validate_message_ids(db, conversation.id, options.message_ids)
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
-    chunks: Iterator[bytes] = _canjson_v2_chunks(db.get_bind(), conversation.id, options, _utc_now().isoformat())
+    chunks = _canjson_v2_chunks(db.get_bind(), conversation.id, options, _utc_now().isoformat(), object_paths)
     compressed = options.compression == "gzip"
     if compressed:
         chunks = _gzip_chunks(chunks)
@@ -78,13 +112,13 @@ def export_conversation_canjson_v2(db: Session, conversation_id: uuid.UUID, opti
     )
 
 
-def _markdown_v2_chunks(
+def _markdown_v2_parts(
     bind: Engine | Connection,
     conversation_id: uuid.UUID,
     options: ExportOptions,
     exported_at: str,
-) -> Iterator[bytes]:
-    with Session(bind=bind) as stream_db:
+) -> Iterator[str]:
+    with Session(bind=bind) as stream_db, ExitStack() as cursors:
         conversation = _get_conversation(stream_db, conversation_id)
         subject_key = _subject_key_for_conversation(conversation)
         count = _message_count(stream_db, conversation_id, options.message_ids)
@@ -98,32 +132,32 @@ def _markdown_v2_chunks(
         }
         if options.include_metadata:
             front_matter.update({"source_profile": conversation.source_profile, "exported_at": exported_at})
-        yield b"---\n"
+        yield "---\n"
         for key, value in front_matter.items():
-            yield f"{key}: {json.dumps(value, ensure_ascii=False)}\n".encode("utf-8")
-        yield f"---\n\n# {conversation.display_title}\n\n".encode("utf-8")
+            yield f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
+        yield f"---\n\n# {conversation.display_title}\n\n"
 
         if options.include_description and conversation.description_markdown:
-            yield b"## Description\n\n"
-            yield conversation.description_markdown.strip().encode("utf-8")
-            yield b"\n\n"
+            yield "## Description\n\n"
+            yield conversation.description_markdown.strip()
+            yield "\n\n"
 
         if options.toc_mode == "message_index":
-            yield b"## Message Index\n\n"
+            yield "## Message Index\n\n"
             for row in _iter_current_message_rows(stream_db, conversation_id, options.message_ids):
-                yield f"- {row['role'].title()} {row['order_key']}\n".encode("utf-8")
-            yield b"\n"
+                yield f"- {row['role'].title()} {row['order_key']}\n"
+            yield "\n"
         elif options.toc_mode == "bounded_headings":
-            yield b"## Contents\n\n"
+            yield "## Contents\n\n"
             for heading in _iter_toc_payloads(stream_db, conversation_id, options.message_ids):
                 if heading["heading_index"] >= 500:
                     break
                 indent = "  " * max(0, int(heading["level"]) - 1)
-                yield f"{indent}- {heading['text']}\n".encode("utf-8")
-            yield b"\n"
+                yield f"{indent}- {heading['text']}\n"
+            yield "\n"
 
+        history_for = _history_rows(cursors, stream_db, conversation_id, options) if options.include_versions else None
         for rows in _current_message_batches(stream_db, conversation_id, options.message_ids):
-            histories = _history_versions_by_message(stream_db, [row["message_id"] for row in rows]) if options.include_versions else {}
             for row in rows:
                 marker = {
                     "id": str(row["message_id"]),
@@ -131,50 +165,45 @@ def _markdown_v2_chunks(
                     "order_key": row["order_key"],
                     "created_at": _dt(row["message_created_at"]),
                 }
-                yield b"<!-- chat-reader-message\n"
+                yield "<!-- chat-reader-message\n"
                 for key, value in marker.items():
-                    yield f"{key}: {json.dumps(value, ensure_ascii=False)}\n".encode("utf-8")
-                yield b"-->\n\n"
-                yield f"## {str(row['role']).title()} · {row['order_key']}\n\n".encode("utf-8")
-                yield str(row["display_text"]).encode("utf-8")
-                if options.include_versions:
-                    older_versions = [
-                        version
-                        for version in histories.get(row["message_id"], [])
-                        if version["id"] != row["version_id"]
-                    ]
-                    if older_versions:
-                        yield b"\n\n### Version History\n\n"
-                        for version in older_versions:
-                            yield (
-                                f"<!-- chat-reader-message-version id={json.dumps(str(version['id']))} "
-                                f"number={int(version['version_number'])} -->\n\n"
-                            ).encode("utf-8")
-                            yield f"#### Version {int(version['version_number'])}\n\n".encode("utf-8")
-                            yield str(version["display_text"]).encode("utf-8")
-                            yield b"\n\n<!-- /chat-reader-message-version -->\n"
-                yield b"\n\n<!-- /chat-reader-message -->\n\n"
+                    yield f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
+                yield "-->\n\n"
+                yield f"## {str(row['role']).title()} · {row['order_key']}\n\n"
+                yield str(row["display_text"])
+                if history_for is not None:
+                    for index, version in enumerate(history_for(row["message_id"])):
+                        if index == 0:
+                            yield "\n\n### Version History\n\n"
+                        yield (
+                            f"<!-- chat-reader-message-version id={json.dumps(str(version.id))} "
+                            f"number={int(version.version_number)} -->\n\n"
+                        )
+                        yield f"#### Version {int(version.version_number)}\n\n"
+                        yield str(version.display_text)
+                        yield "\n\n<!-- /chat-reader-message-version -->\n"
+                yield "\n\n<!-- /chat-reader-message -->\n\n"
 
         if options.include_annotations:
-            yield b"## Annotations\n\n"
-            yield b"This section is a readable projection; use a .cr archive for exact anchor restoration.\n\n"
+            yield "## Annotations\n\n"
+            yield "This section is a readable projection; use a .cr archive for exact anchor restoration.\n\n"
             for annotation in _iter_annotation_payloads(
                 stream_db, conversation_id, options.message_ids, subject_key=subject_key
             ):
-                yield f"### {str(annotation['annotation_type']).replace('_', ' ').title()} · {annotation['id']}\n\n".encode("utf-8")
+                yield f"### {str(annotation['annotation_type']).replace('_', ' ').title()} · {annotation['id']}\n\n"
                 if annotation.get("message_id"):
-                    yield f"- Message: `{annotation['message_id']}`\n".encode("utf-8")
+                    yield f"- Message: `{annotation['message_id']}`\n"
                 if annotation.get("message_version_id"):
-                    yield f"- Version: `{annotation['message_version_id']}`\n".encode("utf-8")
+                    yield f"- Version: `{annotation['message_version_id']}`\n"
                 if annotation.get("start_offset") is not None or annotation.get("end_offset") is not None:
-                    yield f"- Range: {annotation.get('start_offset')}–{annotation.get('end_offset')}\n".encode("utf-8")
-                yield b"\n"
+                    yield f"- Range: {annotation.get('start_offset')}–{annotation.get('end_offset')}\n"
+                yield "\n"
                 if annotation.get("quote"):
                     yield _markdown_quote(str(annotation["quote"]))
-                    yield b"\n\n"
+                    yield "\n\n"
                 if annotation.get("comment_markdown"):
-                    yield str(annotation["comment_markdown"]).encode("utf-8")
-                    yield b"\n\n"
+                    yield str(annotation["comment_markdown"])
+                    yield "\n\n"
 
         if options.include_notebook:
             notebook = _notebook_row(stream_db, conversation)
@@ -189,29 +218,29 @@ def _markdown_v2_chunks(
                         continue
                 annotation_quotes = {
                     str(row.id): row.quote
-                    for row in stream_db.query(ConversationAnnotation).filter(
+                    for row in stream_db.query(ConversationAnnotation.id, ConversationAnnotation.quote).filter(
                         ConversationAnnotation.conversation_id == conversation_id,
-                        ConversationAnnotation.id.in_(annotation_ids),
+                        uuid_members(stream_db, ConversationAnnotation.id, annotation_ids),
                         ConversationAnnotation.subject_key == subject_key,
                         ConversationAnnotation.is_deleted.is_(False),
-                    )
+                    ).yield_per(64)
                 } if annotation_ids else {}
-                yield b"## Curated Notes\n\n"
+                yield "## Curated Notes\n\n"
                 if notebook.title:
-                    yield f"### {notebook.title}\n\n".encode("utf-8")
+                    yield f"### {notebook.title}\n\n"
                 for block in notebook.blocks:
                     if not isinstance(block, dict):
                         continue
                     if block.get("type") == "markdown":
                         markdown = str(block.get("markdown") or "")
                         if markdown:
-                            yield markdown.encode("utf-8")
-                            yield b"\n\n"
+                            yield markdown
+                            yield "\n\n"
                     elif block.get("type") == "annotation_reference" and block.get("annotation_id"):
                         quote_text = annotation_quotes.get(str(block["annotation_id"]))
                         if quote_text:
                             yield _markdown_quote(quote_text)
-                            yield b"\n\n"
+                            yield "\n\n"
 
 
 def _canjson_v2_chunks(
@@ -219,8 +248,9 @@ def _canjson_v2_chunks(
     conversation_id: uuid.UUID,
     options: ExportOptions,
     exported_at: str,
+    object_paths: dict[uuid.UUID, str] | None = None,
 ) -> Iterator[bytes]:
-    with Session(bind=bind) as stream_db:
+    with Session(bind=bind) as stream_db, ExitStack() as cursors:
         conversation = _get_conversation(stream_db, conversation_id)
         subject_key = _subject_key_for_conversation(conversation)
         message_count = _message_count(stream_db, conversation_id, options.message_ids)
@@ -257,23 +287,19 @@ def _canjson_v2_chunks(
                 "attachments": "metadata_only",
             },
         }
-        yield _jsonl(manifest)
+        yield from _jsonl(manifest)
         record_count = 1
-        exported_versions: dict[uuid.UUID, uuid.UUID] = {}
+        has_messages = False
+        history_for = None
+        if options.include_versions or options.include_annotations:
+            anchor = None if options.include_versions else _annotation_anchor(conversation_id, subject_key)
+            history_for = _history_rows(cursors, stream_db, conversation_id, options, anchor=anchor)
+        sources_for = _source_rows(cursors, stream_db, conversation_id, options) if options.include_source_refs else None
         for rows in _current_message_batches(stream_db, conversation_id, options.message_ids):
-            message_ids = [row["message_id"] for row in rows]
-            histories = (
-                _history_versions_by_message(stream_db, message_ids)
-                if options.include_versions
-                else _annotation_versions_by_message(stream_db, message_ids)
-                if options.include_annotations
-                else {}
-            )
-            source_refs = _source_refs_by_message(stream_db, message_ids) if options.include_source_refs else {}
+            has_messages = True
             for row in rows:
                 current_version = _canjson_version(row, include_based_on=options.include_versions)
-                exported_versions[row["version_id"]] = row["message_id"]
-                yield _jsonl({
+                yield from _jsonl({
                     "record_type": "message",
                     "id": str(row["message_id"]),
                     "seq": int(row["ordinal"]),
@@ -284,18 +310,15 @@ def _canjson_v2_chunks(
                     "current_version": current_version,
                 })
                 record_count += 1
-                for version in histories.get(row["message_id"], []):
-                    if version["id"] == row["version_id"]:
-                        continue
-                    yield _jsonl({
+                for version in history_for(row["message_id"]) if history_for is not None else ():
+                    yield from _jsonl({
                         "record_type": "message_version",
                         "message_id": str(row["message_id"]),
-                        **_canjson_version(version, include_based_on=options.include_versions),
+                        **_canjson_version(version._mapping, include_based_on=options.include_versions),
                     })
-                    exported_versions[version["id"]] = row["message_id"]
                     record_count += 1
-                for ref in source_refs.get(row["message_id"], []):
-                    yield _jsonl(ref)
+                for ref in sources_for(row["message_id"]) if sources_for is not None else ():
+                    yield from _jsonl(_source_ref_record(ref))
                     record_count += 1
 
         if options.include_annotations:
@@ -303,7 +326,7 @@ def _canjson_v2_chunks(
             query = annotation_query(stream_db, conversation_id, _subject_key_for_conversation(conversation),
                 options.message_ids or None)
             for row in query.yield_per(1):
-                yield _jsonl(annotation_record(*row))
+                yield from _jsonl(annotation_record(*row))
                 record_count += 1
         if options.include_notebook:
             notebook = _notebook_row(stream_db, conversation)
@@ -320,7 +343,7 @@ def _canjson_v2_chunks(
                     for block in notebook_blocks
                     if isinstance(block, dict) and block.get("type") == "markdown"
                 )
-                yield _jsonl({
+                yield from _jsonl({
                     "record_type": "notebook",
                     "id": str(notebook.id),
                     "title": notebook.title,
@@ -328,29 +351,23 @@ def _canjson_v2_chunks(
                     "blocks": notebook_blocks,
                 })
                 record_count += 1
-        if exported_versions:
-            attachment_links = (
-                stream_db.query(MessageVersionAttachment)
-                .filter(MessageVersionAttachment.message_version_id.in_(list(exported_versions)))
-                .order_by(MessageVersionAttachment.message_version_id, MessageVersionAttachment.display_order)
-                .all()
-            )
-            attachments = {
-                item.id: item
-                for item in stream_db.query(Attachment).filter(
+        if has_messages:
+            # Keep metadata before occurrences, including unlinked attachments.
+            attachments = (
+                stream_db.query(Attachment).options(joinedload(Attachment.asset_object)).filter(
                     Attachment.conversation_id == conversation_id,
                     Attachment.deleted_at.is_(None),
                     Attachment.status != "detached",
-                ).all()
-            }
-            for attachment in attachments.values():
+                ).yield_per(_ATTACHMENT_BATCH_SIZE)
+            )
+            for attachment in attachments:
                 asset = attachment.asset_object
                 resolution_status = (
                     "not_included"
                     if attachment.resolution_status == "resolved" and asset is not None
                     else attachment.resolution_status
                 )
-                yield _jsonl({
+                record = {
                     "record_type": "attachment",
                     "id": str(attachment.id),
                     "conversation_id": str(attachment.conversation_id),
@@ -370,15 +387,21 @@ def _canjson_v2_chunks(
                         "detected_mime_type": asset.detected_mime_type,
                         "detected_extension": asset.detected_extension,
                     } if asset is not None else None),
-                })
+                }
+                if object_paths is not None:
+                    path = object_paths.get(attachment.id)
+                    record["resolution_status"] = "available" if path else "missing"
+                    record["object"] = (
+                        {"path": path, "sha256": asset.sha256, "byte_size": asset.byte_size}
+                        if path and asset is not None else None
+                    )
+                yield from _jsonl(record)
                 record_count += 1
-            for link in attachment_links:
-                if link.attachment_id not in attachments:
-                    continue
-                yield _jsonl({
+            for link, message_id in _attachment_links(stream_db, conversation_id, options, subject_key):
+                yield from _jsonl({
                     "record_type": "attachment_ref",
                     "attachment_id": str(link.attachment_id),
-                    "message_id": str(exported_versions[link.message_version_id]),
+                    "message_id": str(message_id),
                     "message_version_id": str(link.message_version_id),
                     "occurrence_key": link.occurrence_key,
                     "placement": link.placement,
@@ -390,47 +413,129 @@ def _canjson_v2_chunks(
                     "caption": link.caption,
                 })
                 record_count += 1
-        yield _jsonl({"record_type": "end", "record_count": record_count + 1, "message_count": message_count})
+        yield from _jsonl({"record_type": "end", "record_count": record_count + 1, "message_count": message_count})
 
 
-def _markdown_attachment_placeholder_chunks(
-    chunks: Iterator[bytes],
-    attachment_names: dict[uuid.UUID, str],
-) -> Iterator[bytes]:
-    try:
-        names = {str(attachment_id): name for attachment_id, name in attachment_names.items()}
-        pending = b""
-        for chunk in chunks:
-            pending += chunk
-            while b"\n" in pending:
-                line, pending = pending.split(b"\n", 1)
-                yield (_replace_markdown_attachment_line(line.decode("utf-8"), names) + "\n").encode("utf-8")
-        if pending:
-            yield _replace_markdown_attachment_line(pending.decode("utf-8"), names).encode("utf-8")
-    finally:
-        close = getattr(chunks, "close", None)
-        if close is not None:
-            close()
+def _annotation_anchor(conversation_id: uuid.UUID, subject_key: str):
+    # A shared predicate keeps history rows and their attachment occurrences in sync.
+    return select(ConversationAnnotation.id).where(
+        ConversationAnnotation.conversation_id == conversation_id,
+        ConversationAnnotation.subject_key == subject_key,
+        ConversationAnnotation.is_deleted.is_(False),
+        ConversationAnnotation.message_id == MessageVersion.message_id,
+        ConversationAnnotation.message_version_id == MessageVersion.id,
+    ).correlate(MessageVersion).exists()
 
 
-_MARKDOWN_ATTACHMENT_LINK_RE = re.compile(
-    r"(?P<image>!)?\[(?P<label>[^\]]*)\]\(cr-asset://(?P<id>[0-9a-fA-F-]{36})(?:\s+[^)]*)?\)"
-)
-_RAW_ATTACHMENT_URI_RE = re.compile(r"cr-asset://(?P<id>[0-9a-fA-F-]{36})")
+def _current_version_match(version=MessageVersion):
+    # current_version_id is nullable and is not a foreign key. A broken pointer
+    # must never expose another message's content or its historical links.
+    return and_(version.id == Message.current_version_id, version.message_id == Message.id)
 
 
-def _replace_markdown_attachment_line(line: str, names: dict[str, str]) -> str:
-    def replace_link(match: re.Match[str]) -> str:
-        attachment_id = match.group("id")
-        name = names.get(attachment_id, match.group("label") or "unknown attachment")
-        kind = "Image" if match.group("image") else "Attachment"
-        return f"{kind}: {name} (file not included in this export)"
-
-    rendered = _MARKDOWN_ATTACHMENT_LINK_RE.sub(replace_link, line)
-    return _RAW_ATTACHMENT_URI_RE.sub(
-        lambda match: f"Attachment: {names.get(match.group('id'), 'unknown attachment')} (file not included in this export)",
-        rendered,
+def _attachment_link_statement(db: Session, conversation_id: uuid.UUID, options: ExportOptions, subject_key: str):
+    # Resolve exported versions in the same snapshot, without building a Python
+    # version -> message map or binding every version as an SQL parameter.
+    statement = (
+        select(MessageVersionAttachment, Message.id).select_from(MessageVersionAttachment)
+        .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
+        .join(Message, Message.id == MessageVersion.message_id)
+        .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+        .where(
+            Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+            Message.current_version_id.is_not(None), Attachment.conversation_id == conversation_id,
+            Attachment.deleted_at.is_(None), Attachment.status != "detached",
+        )
+        .order_by(MessageVersionAttachment.message_version_id, MessageVersionAttachment.display_order)
     )
+    if options.message_ids:
+        # Filter the version side of the equality above so PostgreSQL can merge
+        # ordered links without rescanning all selected versions for each link.
+        statement = statement.where(uuid_members(db, MessageVersion.message_id, options.message_ids))
+    if options.include_versions or options.include_annotations:
+        current = aliased(MessageVersion)
+        statement = statement.join(current, _current_version_match(current))
+    if not options.include_versions:
+        visible = Message.current_version_id == MessageVersion.id
+        if options.include_annotations:
+            visible = or_(visible, _annotation_anchor(conversation_id, subject_key))
+        statement = statement.where(visible)
+    return statement
+
+
+def _attachment_links(db: Session, conversation_id: uuid.UUID, options: ExportOptions, subject_key: str):
+    statement = _attachment_link_statement(db, conversation_id, options, subject_key)
+    with closing(db.execute(statement.execution_options(yield_per=_ATTACHMENT_BATCH_SIZE))) as rows:
+        yield from rows
+
+
+_MARKDOWN_ATTACHMENT_RE = re.compile(
+    r"(?P<image>!)?\[(?P<label>[^\]\n]*)\]\(cr-asset://(?P<id>[0-9a-fA-F-]{36})(?:[^\S\n]+[^)\n]*)?\)"
+    r"|cr-asset://(?P<raw>[0-9a-fA-F-]{36})"
+)
+
+
+def _markdown_attachment_chunks(
+    parts: Iterator[str], names: dict[uuid.UUID, str] | None, paths: dict[uuid.UUID, str] | None,
+) -> Iterator[bytes]:
+    # Match on the original field before UTF-8 chunking. Fields are separated by
+    # newlines, so a link cannot cross fields. Never accumulate a whole pending
+    # line or scan the body once for every attachment in the conversation.
+    def rewrite():
+        with closing(parts):
+            for text in parts:
+                if names is None or "cr-asset://" not in text:
+                    yield text
+                    continue
+                start = 0
+                for match in _MARKDOWN_ATTACHMENT_RE.finditer(text):
+                    identifier = _as_uuid(match["id"] or match["raw"])
+                    name = names.get(identifier)
+                    path = paths.get(identifier) if paths is not None else None
+                    if match["raw"] and paths is not None and name is None:
+                        continue
+                    yield from _text_range(text, start, match.start())
+                    start = match.end()
+                    if path:
+                        if match["raw"]:
+                            yield quote(path, safe="/")
+                        else:
+                            yield "![" if match["image"] else "["
+                            if match.start("label") != match.end("label"):
+                                yield from _text_range(text, *match.span("label"))
+                            else:
+                                yield name or "Attachment"
+                            yield f"]({quote(path, safe='/')})"
+                    else:
+                        yield "Image: " if match["image"] else "Attachment: "
+                        if name is not None:
+                            yield name
+                        elif match["id"] and match.start("label") != match.end("label"):
+                            yield from _text_range(text, *match.span("label"))
+                        else:
+                            yield "unknown attachment" if paths is None else "Attachment"
+                        yield " (file not included in this export)" if paths is None else " (file unavailable in this export)"
+                yield from _text_range(text, start, len(text))
+    yield from _iter_content_chunks(rewrite())
+
+
+def _text_range(value: str, start: int, end: int) -> Iterator[str]:
+    step = _STREAM_CHUNK_BYTES // 4
+    for offset in range(start, end, step):
+        yield value[offset:min(offset + step, end)]
+
+
+def _message_batches(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID], statement, batch_size: int):
+    # Bind a selection once, even when the caller consumes thousands of batches.
+    statement = (
+        statement.join(MessageVersion, _current_version_match())
+        .where(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+        .order_by(Message.order_key.asc())
+    )
+    if message_ids:
+        statement = statement.where(uuid_members(db, Message.id, message_ids))
+    with closing(db.execute(statement.execution_options(yield_per=batch_size))) as result:
+        yield from result.mappings().partitions(batch_size)
 
 
 def _current_message_batches(
@@ -439,37 +544,22 @@ def _current_message_batches(
     message_ids: list[uuid.UUID],
     batch_size: int = 8,
 ) -> Iterator[list[dict]]:
-    last_order_key: str | None = None
+    statement = select(
+        Message.id.label("message_id"), Message.role, Message.order_key, Message.turn_index,
+        Message.created_at.label("message_created_at"), MessageVersion.id.label("version_id"),
+        MessageVersion.version_number, MessageVersion.display_text, MessageVersion.content_hash,
+        MessageVersion.edit_type, MessageVersion.edit_reason, MessageVersion.created_at.label("version_created_at"),
+        MessageVersion.based_on_version_id, MessageVersion.normalizer_version,
+        MessageVersion.markdown_parser_version, MessageVersion.block_builder_version,
+        MessageVersion.search_document_version,
+    )
     ordinal = 0
-    selected_ids = set(message_ids)
-    while True:
-        statement = (
-            select(
-                Message.id.label("message_id"), Message.role, Message.order_key, Message.turn_index,
-                Message.created_at.label("message_created_at"), MessageVersion.id.label("version_id"),
-                MessageVersion.version_number, MessageVersion.display_text, MessageVersion.content_hash,
-                MessageVersion.edit_type, MessageVersion.edit_reason, MessageVersion.created_at.label("version_created_at"),
-                MessageVersion.based_on_version_id, MessageVersion.normalizer_version,
-                MessageVersion.markdown_parser_version, MessageVersion.block_builder_version,
-                MessageVersion.search_document_version,
-            )
-            .join(MessageVersion, MessageVersion.id == Message.current_version_id)
-            .where(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
-            .order_by(Message.order_key.asc()).limit(batch_size)
-        )
-        if selected_ids:
-            statement = statement.where(Message.id.in_(selected_ids))
-        if last_order_key is not None:
-            statement = statement.where(Message.order_key > last_order_key)
-        rows = [dict(row) for row in db.execute(statement).mappings().all()]
-        if not rows:
-            return
+    for rows in _message_batches(db, conversation_id, message_ids, statement, batch_size):
+        batch = []
         for row in rows:
             ordinal += 1
-            row["ordinal"] = ordinal
-        yield rows
-        last_order_key = rows[-1]["order_key"]
-        db.expunge_all()
+            batch.append(dict(row, ordinal=ordinal))
+        yield batch
 
 
 def _iter_current_message_rows(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> Iterator[dict]:
@@ -477,57 +567,54 @@ def _iter_current_message_rows(db: Session, conversation_id: uuid.UUID, message_
         yield from rows
 
 
-def _history_versions_by_message(db: Session, message_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict]]:
-    statement = select(
-        MessageVersion.id, MessageVersion.message_id, MessageVersion.version_number, MessageVersion.display_text,
-        MessageVersion.content_hash, MessageVersion.edit_type, MessageVersion.edit_reason, MessageVersion.created_at,
-        MessageVersion.based_on_version_id, MessageVersion.normalizer_version, MessageVersion.markdown_parser_version,
-        MessageVersion.block_builder_version, MessageVersion.search_document_version,
-    ).where(uuid_members(db, MessageVersion.message_id, message_ids)).order_by(MessageVersion.message_id, MessageVersion.version_number)
-    grouped: dict[uuid.UUID, list[dict]] = {}
-    for row in db.execute(statement).mappings():
-        grouped.setdefault(row["message_id"], []).append(dict(row))
-    return grouped
+def _ordered_details(cursors: ExitStack, db: Session, conversation_id: uuid.UUID, options: ExportOptions, statement):
+    # All cursors use the same unique conversation order and live-version scope.
+    # Hold one lookahead row, even for a single message with many edits or refs.
+    current = aliased(MessageVersion)
+    statement = statement.join(current, _current_version_match(current)).where(
+        Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+    )
+    if options.message_ids:
+        statement = statement.where(uuid_members(db, Message.id, options.message_ids))
+    result = cursors.enter_context(closing(db.execute(statement.execution_options(yield_per=8))))
+    rows = iter(result)
+    pending = next(rows, None)
+
+    def take(message_id):
+        nonlocal pending
+        while pending is not None and pending.message_id == message_id:
+            yield pending
+            pending = next(rows, None)
+
+    return take
 
 
-def _annotation_versions_by_message(db: Session, message_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict]]:
-    subject_keys = {
-        _subject_key_for_conversation(conversation)
-        for conversation in db.query(Conversation)
-        .join(Message, Message.conversation_id == Conversation.id)
-        .filter(uuid_members(db, Message.id, message_ids))
-        .all()
-    }
+def _history_rows(cursors: ExitStack, db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, anchor=None):
     statement = (
         select(
-            MessageVersion.id,
-            MessageVersion.message_id,
-            MessageVersion.version_number,
-            MessageVersion.display_text,
-            MessageVersion.content_hash,
-            MessageVersion.edit_type,
-            MessageVersion.edit_reason,
-            MessageVersion.created_at,
-            MessageVersion.based_on_version_id,
-            MessageVersion.normalizer_version,
-            MessageVersion.markdown_parser_version,
-            MessageVersion.block_builder_version,
-            MessageVersion.search_document_version,
+            MessageVersion.id, MessageVersion.message_id, MessageVersion.version_number, MessageVersion.display_text,
+            MessageVersion.content_hash, MessageVersion.edit_type, MessageVersion.edit_reason, MessageVersion.created_at,
+            MessageVersion.based_on_version_id, MessageVersion.normalizer_version, MessageVersion.markdown_parser_version,
+            MessageVersion.block_builder_version, MessageVersion.search_document_version,
         )
-        .join(ConversationAnnotation, ConversationAnnotation.message_version_id == MessageVersion.id)
-        .where(
-            uuid_members(db, ConversationAnnotation.message_id, message_ids),
-            MessageVersion.message_id == ConversationAnnotation.message_id,
-            ConversationAnnotation.subject_key.in_(subject_keys or {"local:default"}),
-            ConversationAnnotation.is_deleted.is_(False),
-        )
-        .distinct()
-        .order_by(MessageVersion.message_id, MessageVersion.version_number)
+        .join(Message, Message.id == MessageVersion.message_id)
+        .where(MessageVersion.id != Message.current_version_id)
+        .order_by(Message.order_key, MessageVersion.version_number)
     )
-    grouped: dict[uuid.UUID, list[dict]] = {}
-    for row in db.execute(statement).mappings():
-        grouped.setdefault(row["message_id"], []).append(dict(row))
-    return grouped
+    if anchor is not None:
+        statement = statement.where(anchor)
+    return _ordered_details(cursors, db, conversation_id, options, statement)
+
+
+def _source_rows(cursors: ExitStack, db: Session, conversation_id: uuid.UUID, options: ExportOptions):
+    statement = (
+        select(SourceMessageRef.message_id, SourceMessageRef.source_type, SourceMessageRef.source_profile,
+               SourceMessageRef.source_conversation_id, SourceMessageRef.source_message_id,
+               SourceMessageRef.source_json_index, SourceMessageRef.source_markdown_index, SourceMessageRef.raw_metadata)
+        .join(Message, Message.id == SourceMessageRef.message_id)
+        .order_by(Message.order_key, SourceMessageRef.created_at, SourceMessageRef.id)
+    )
+    return _ordered_details(cursors, db, conversation_id, options, statement)
 
 
 def _exportable_notebook_blocks(
@@ -553,7 +640,7 @@ def _exportable_notebook_blocks(
         MessageVersion,
         MessageVersion.id == ConversationAnnotation.message_version_id,
     ).filter(
-        ConversationAnnotation.id.in_(referenced_ids),
+        uuid_members(db, ConversationAnnotation.id, referenced_ids),
         ConversationAnnotation.conversation_id == conversation_id,
         ConversationAnnotation.message_id.is_not(None),
         or_(
@@ -565,7 +652,7 @@ def _exportable_notebook_blocks(
     )
     if message_ids:
         query = query.filter(uuid_members(db, ConversationAnnotation.message_id, message_ids))
-    exported_annotation_ids = {row[0] for row in query.all()} if referenced_ids else set()
+    exported_annotation_ids = {row[0] for row in query.yield_per(64)} if referenced_ids else set()
     return [
         dict(block)
         for block in raw_blocks
@@ -583,17 +670,21 @@ def _exportable_notebook_blocks(
 def _source_refs_by_message(db: Session, message_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict]]:
     grouped: dict[uuid.UUID, list[dict]] = {}
     for ref in db.query(SourceMessageRef).filter(uuid_members(db, SourceMessageRef.message_id, message_ids)).yield_per(100):
-        grouped.setdefault(ref.message_id, []).append({
-            "record_type": "source_ref",
-            "message_id": str(ref.message_id),
-            "source_type": ref.source_type,
-            "source_profile": ref.source_profile,
-            "source_conversation_id": ref.source_conversation_id,
-            "source_message_id": ref.source_message_id,
-            "source_index": ref.source_json_index if ref.source_json_index is not None else ref.source_markdown_index,
-            "source_metadata": _exportable_source_metadata(ref.raw_metadata),
-        })
+        grouped.setdefault(ref.message_id, []).append(_source_ref_record(ref))
     return grouped
+
+
+def _source_ref_record(ref) -> dict:
+    return {
+        "record_type": "source_ref",
+        "message_id": str(ref.message_id),
+        "source_type": ref.source_type,
+        "source_profile": ref.source_profile,
+        "source_conversation_id": ref.source_conversation_id,
+        "source_message_id": ref.source_message_id,
+        "source_index": ref.source_json_index if ref.source_json_index is not None else ref.source_markdown_index,
+        "source_metadata": _exportable_source_metadata(ref.raw_metadata),
+    }
 
 
 def _exportable_source_metadata(raw: dict | None) -> dict:
@@ -629,13 +720,13 @@ def _canjson_version(row: dict, *, include_based_on: bool) -> dict:
     }
 
 
-def _jsonl(value: dict) -> bytes:
-    return (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+def _jsonl(value: dict) -> Iterator[bytes]:
+    yield from _json_chunks(value, newline=True)
 
 
-def _markdown_quote(value: str) -> bytes:
+def _markdown_quote(value: str) -> str:
     lines = value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    return "\n".join(f"> {line}" if line else ">" for line in lines).encode("utf-8")
+    return "\n".join(f"> {line}" if line else ">" for line in lines)
 
 
 def _as_uuid(value: object) -> uuid.UUID | None:
@@ -656,10 +747,10 @@ def _gzip_chunks(chunks: Iterator[bytes]) -> Iterator[bytes]:
         for chunk in chunks:
             compressed = compressor.compress(chunk)
             if compressed:
-                yield compressed
+                yield from _iter_content_chunks(compressed)
         tail = compressor.flush()
         if tail:
-            yield tail
+            yield from _iter_content_chunks(tail)
     finally:
         close = getattr(chunks, "close", None)
         if close is not None:
@@ -685,8 +776,7 @@ def export_conversation_markdown_streaming(
     record_event: bool = True,
 ) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    _validate_message_ids(db, conversation.id, options.message_ids)
-    count = _legacy_message_query(db, conversation.id, options.message_ids).count()
+    count = _validate_message_ids(db, conversation.id, options.message_ids)
     if record_event:
         _write_export_event(db, conversation.id, options, count)
     return StreamingExportResult(
@@ -717,9 +807,9 @@ def _legacy_markdown_chunks(
             content = line.rstrip()
             if content:
                 for whitespace in pending_whitespace:
-                    yield whitespace.encode("utf-8")
+                    yield from _iter_content_chunks(whitespace)
                 pending_whitespace.clear()
-                yield content.encode("utf-8")
+                yield from _iter_content_chunks(content)
             pending_whitespace.append(line[len(content):])
         yield b"\n"
 
@@ -799,8 +889,7 @@ def _legacy_markdown_lines(
 
 def export_conversation_canonical_json(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    _validate_message_ids(db, conversation.id, options.message_ids)
-    message_count = _message_count(db, conversation.id, options.message_ids)
+    message_count = _validate_message_ids(db, conversation.id, options.message_ids)
     conversation_payload = {
         "id": str(conversation.id),
         "title": conversation.title,
@@ -908,40 +997,24 @@ def _iter_message_payloads(
     *,
     batch_size: int = 8,
 ) -> Iterator[dict]:
-    last_order_key: str | None = None
-    selected_ids = set(message_ids)
-    while True:
-        statement = (
-            select(
-                Message.id.label("message_id"),
-                Message.role,
-                Message.order_key,
-                Message.turn_index,
-                Message.created_at.label("message_created_at"),
-                MessageVersion.id.label("version_id"),
-                MessageVersion.version_number,
-                MessageVersion.plain_text,
-                MessageVersion.display_text,
-                MessageVersion.edit_type,
-                MessageVersion.edit_reason,
-                MessageVersion.created_at.label("version_created_at"),
-                MessageVersion.created_by,
-                MessageVersion.based_on_version_id,
-                MessageVersion.content_hash,
-            )
-            .join(MessageVersion, MessageVersion.id == Message.current_version_id)
-            .where(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
-            .order_by(Message.order_key.asc())
-            .limit(batch_size)
-        )
-        if selected_ids:
-            statement = statement.where(Message.id.in_(selected_ids))
-        if last_order_key is not None:
-            statement = statement.where(Message.order_key > last_order_key)
-        rows = db.execute(statement).mappings().all()
-        if not rows:
-            return
-
+    statement = select(
+        Message.id.label("message_id"),
+        Message.role,
+        Message.order_key,
+        Message.turn_index,
+        Message.created_at.label("message_created_at"),
+        MessageVersion.id.label("version_id"),
+        MessageVersion.version_number,
+        MessageVersion.plain_text,
+        MessageVersion.display_text,
+        MessageVersion.edit_type,
+        MessageVersion.edit_reason,
+        MessageVersion.created_at.label("version_created_at"),
+        MessageVersion.created_by,
+        MessageVersion.based_on_version_id,
+        MessageVersion.content_hash,
+    )
+    for rows in _message_batches(db, conversation_id, message_ids, statement, batch_size):
         message_id_batch = [row["message_id"] for row in rows]
         version_rows = _version_rows_for_batch(db, rows, message_id_batch, include_versions)
         version_ids = [row["id"] for row in version_rows]
@@ -968,8 +1041,6 @@ def _iter_message_payloads(
             if include_versions:
                 payload["versions"] = versions
             yield payload
-        last_order_key = rows[-1]["order_key"]
-        db.expunge_all()
 
 
 def _version_rows_for_batch(db: Session, current_rows: list, message_ids: list[uuid.UUID], include_versions: bool) -> list[dict]:
@@ -1024,7 +1095,7 @@ def _blocks_for_versions(db: Session, version_ids: list[uuid.UUID]) -> dict[uuid
             RenderBlock.collapsed_by_default,
             RenderBlock.render_priority,
         )
-        .where(RenderBlock.message_version_id.in_(version_ids))
+        .where(uuid_members(db, RenderBlock.message_version_id, version_ids))
         .order_by(RenderBlock.message_version_id.asc(), RenderBlock.block_index.asc())
     )
     grouped: dict[uuid.UUID, list[dict]] = {}
@@ -1119,33 +1190,78 @@ def _json_field(name: str, value: object, *, first: bool = False) -> Iterator[by
     yield from _json_chunks(value)
 
 
-def _json_chunks(value: object, *, target_size: int = 64 * 1024) -> Iterator[bytes]:
-    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
-    buffer = bytearray()
-    for chunk in encoder.iterencode(value):
-        encoded = chunk.encode("utf-8")
-        if buffer and len(buffer) + len(encoded) >= target_size:
-            yield bytes(buffer)
-            buffer.clear()
-        if len(encoded) >= target_size:
-            yield encoded
+def _compact_json_parts(value: object) -> Iterator[str]:
+    # JSONEncoder.iterencode can still return an entire escaped message as one
+    # token. Escape large strings piecewise *before* creating a UTF-8 copy.
+    if isinstance(value, str):
+        if len(value) <= _STREAM_CHUNK_BYTES // 8:
+            yield json.encoder.encode_basestring(value)
         else:
+            yield '"'
+            for start in range(0, len(value), _STREAM_CHUNK_BYTES // 8):
+                yield json.encoder.encode_basestring(value[start:start + _STREAM_CHUNK_BYTES // 8])[1:-1]
+            yield '"'
+    elif isinstance(value, dict):
+        yield "{"
+        for index, (key, item) in enumerate(value.items()):
+            if index:
+                yield ","
+            # JSON columns and export records use string keys.
+            yield from _compact_json_parts(key if isinstance(key, str) else json.dumps(key))
+            yield ":"
+            yield from _compact_json_parts(item)
+        yield "}"
+    elif isinstance(value, (list, tuple)):
+        yield "["
+        for index, item in enumerate(value):
+            if index:
+                yield ","
+            yield from _compact_json_parts(item)
+        yield "]"
+    else:
+        yield json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _json_chunks(
+    value: object, *, target_size: int = _STREAM_CHUNK_BYTES, newline: bool = False, indent: int | None = None,
+) -> Iterator[bytes]:
+    if target_size < 1:
+        raise ValueError("JSON chunk size must be positive.")
+    parts = (_compact_json_parts(value) if indent is None else
+             json.JSONEncoder(ensure_ascii=False, indent=indent).iterencode(value))
+    buffer = bytearray()
+    for part in parts:
+        encoded = part.encode("utf-8")
+        if len(buffer) + len(encoded) < target_size:
             buffer.extend(encoded)
+            continue
+        start = 0
+        while start < len(encoded):
+            stop = min(start + target_size - len(buffer), len(encoded))
+            buffer.extend(encoded[start:stop])
+            start = stop
+            if len(buffer) == target_size:
+                yield bytes(buffer)
+                buffer.clear()
+    if newline:
+        buffer.append(10)
     if buffer:
         yield bytes(buffer)
 
 
-def _validate_message_ids(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> None:
-    if not message_ids:
-        return
-    check_export_selection(db, _get_conversation(db, conversation_id).owner_user_id, message_ids)
-    valid_ids = set(db.scalars(select(Message.id).where(Message.conversation_id == conversation_id, uuid_members(db, Message.id, message_ids))))
-    if valid_ids != set(message_ids):
-        raise ExportError("message_ids must belong to the conversation.")
+def _validate_message_ids(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> int:
+    if message_ids:
+        check_export_selection(db, _get_conversation(db, conversation_id).owner_user_id, message_ids)
+    valid_count = _message_count(db, conversation_id, message_ids)
+    if message_ids and valid_count != len(set(message_ids)):
+        raise ExportError("Selected messages must still be available in the conversation.")
+    return valid_count
 
 
 def _message_count(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> int:
-    statement = select(func.count(Message.id)).where(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+    statement = select(func.count(Message.id)).join(MessageVersion, _current_version_match()).where(
+        Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+    )
     if message_ids:
         statement = statement.where(uuid_members(db, Message.id, message_ids))
     return int(db.scalar(statement) or 0)
@@ -1166,7 +1282,7 @@ def _legacy_message_query(
     query = (
         db.query(Message, MessageVersion)
         .options(defer(MessageVersion.blocks))
-        .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+        .join(MessageVersion, _current_version_match())
         .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
     )
     if message_ids:
@@ -1219,10 +1335,10 @@ def _notebook_payload(notebook: ConversationNotebook) -> dict:
 
 def _markdown_blocks(db: Session, version: MessageVersion) -> str:
     blocks = (
-        db.query(RenderBlock)
+        db.query(RenderBlock.block_type, RenderBlock.plain_text, RenderBlock.data)
         .filter(RenderBlock.message_version_id == version.id)
         .order_by(RenderBlock.block_index.asc())
-        .all()
+        .yield_per(16)
     )
     parts: list[str] = []
     for block in blocks:

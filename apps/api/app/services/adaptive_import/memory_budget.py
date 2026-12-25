@@ -1,8 +1,7 @@
 """Bounded parser policies, never a general materialization-memory bypass.
 
-Source JSON/mixed parsers keep their existing admission. ZIPs, standalone
-Markdown and separately qualified canonical draft units use effective capacity,
-live headroom and a checked 64 MiB workspace delta. A whole v1 JSONL reader
+Each ordinary source and ZIP must have an indexed or streaming reader before
+the batch can share a live-headroom budget. A whole v1 JSONL draft reader
 never inherits this budget merely because its source was small.
 """
 from __future__ import annotations
@@ -187,27 +186,41 @@ def bounded_markdown_session(record) -> bool:
     )
 
 
-def streaming_source_session(record) -> bool:
-    """Ordinary files and paired source groups have indexed, message-wise parsers."""
-    originals = [
-        item for item in record.artifacts
-        if item.source_type != "adaptive_archive_document"
-    ]
-    streamable_source_types = {
+def streaming_document(item) -> bool:
+    return item.source_type in {
         "adaptive_source",
         "chatgpt_exporter_json",
         "chatgpt_exporter_markdown",
         "chat_reader_canjson_v1",
         "chat_reader_canjson_v2",
+    } and (getattr(item, "file_extension", None) or "").casefold() in {
+        ".json", ".jsonl", ".gz", ".md", ".markdown",
     }
-    if not originals or not all(
-        item.source_type in streamable_source_types
-        and (getattr(item, "file_extension", None) or "").casefold()
-        in {".json", ".jsonl", ".gz", ".md", ".markdown"}
-        for item in originals
+
+
+def streaming_source_session(record) -> bool:
+    """Ordinary files and paired source groups have indexed, message-wise parsers."""
+    originals = [a for a in record.artifacts if a.source_type != "adaptive_archive_document"]
+    return bool(originals) and all(map(streaming_document, originals))
+
+
+def _mixed_streaming_session(record) -> bool:
+    """A ZIP alongside ordinary files must not force every parser to read bytes."""
+    if not get_settings().import_bounded_zip_enabled:
+        return False
+    originals = [a for a in record.artifacts if a.source_type != "adaptive_archive_document"]
+    archives = [a for a in originals if a.source_type == "adaptive_archive"]
+    if not archives or len(originals) < 2 or not all(
+        a.source_type == "adaptive_archive" or streaming_document(a) for a in originals
     ):
         return False
-    return True
+    from app.services.adaptive_import.context_archive import materialized_size
+    # A zero probe is a rejected directory. Do not grant it streaming
+    # admission or hide a deterministic format error behind a resource wait.
+    kinds = {materialized_size(record, a) for a in archives}
+    return 0 not in kinds and (
+        len(archives) != len(originals) or (None in kinds and len(kinds) > 1)
+    )
 
 
 def prefer_bounded_markdown(record) -> bool:
@@ -254,15 +267,14 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False):
 def sequential_analysis_admission(db, record, *, archive_changes=None):
     """Hold one parser lane; admit only bytes of the unit actually being read.
 
-    Bounded ZIPs retain their session-wide live workspace budget. Materializing
-    JSON/mixed imports retain the normal reserve and factor, but do not charge
-    independent, unopened sources as though they were all resident together.
+    Bounded ZIPs retain their session-wide live workspace budget. Unknown
+    sources retain conservative admission for each independently opened unit.
     """
     if prefer_bounded_markdown(record):
         with bounded_unit_admission(db, record, stage="analysis"):
             yield
         return
-    if streaming_source_session(record):
+    if streaming_source_session(record) or _mixed_streaming_session(record):
         with bounded_unit_admission(db, record, stage="analysis"):
             yield
         return
@@ -581,7 +593,7 @@ def import_analysis_admission(
         with bounded_unit_admission(db, record, stage=stage):
             yield
         return
-    if (replacement is None and streaming_source_session(record)
+    if (replacement is None and (streaming_source_session(record) or _mixed_streaming_session(record))
             and (stage != "commit" or (record.draft_summary or {}).get("format_version") == 2)):
         with bounded_unit_admission(db, record, stage=stage):
             yield

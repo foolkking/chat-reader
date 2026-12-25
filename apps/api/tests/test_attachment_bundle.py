@@ -193,6 +193,103 @@ def test_limits_fail_cleanly(bundle_state, monkeypatch, setting, value):
         assert db.get(BackgroundJob, identity).error_message == "ATTACHMENT_EXPORT_LIMIT"
 
 
+@pytest.mark.parametrize("share_object,limit", [(True, 1), (False, 2), (False, 1)])
+def test_bundle_counts_distinct_objects_and_keeps_every_reference(bundle_state, monkeypatch, share_object, limit):
+    from export_budget_fixture import bind_export_budget
+    bind_export_budget(monkeypatch)
+    info = bundle_state
+    with info["factory"]() as db:
+        attachment = Attachment(conversation_id=info["sources"][0], asset_object_id=info["assets"][0 if share_object else 1],
+                                original_filename="second.txt", display_name="second.txt", scan_status="clean")
+        db.add(attachment)
+        db.flush()
+        message = db.get(Message, info["messages"][1])
+        db.add(MessageVersionAttachment(message_version_id=message.current_version_id, attachment_id=attachment.id))
+        db.commit()
+    identity = queue(info)
+    monkeypatch.setattr(get_settings(), "bundle_max_objects", limit)
+    run(info["factory"], identity)
+    if not share_object and limit == 1:
+        assert_failed(info, identity)
+        with info["factory"]() as db:
+            assert db.get(BackgroundJob, identity).error_message == "ATTACHMENT_EXPORT_LIMIT"
+        return
+    with info["factory"]() as db:
+        job = db.get(BackgroundJob, identity)
+        assert job.status == "committed", job.error_message
+        with zipfile.ZipFile(db.scalar(select(ExportArtifact)).storage_uri) as archive:
+            counts = json.loads(archive.read("manifest.json"))["attachments"]
+            assert counts["record_count"] == counts["reference_count"] == counts["resolved_attachment_count"] == 2
+            names = [name for name in archive.namelist() if name.startswith("assets/objects/")]
+            expected = [b"A" * 128] if share_object else [b"A" * 128, b"B" * 128]
+            assert counts["physical_object_count"] == counts["available_object_count"] == len(expected)
+            assert sorted(archive.read(name) for name in names) == expected
+            records = [json.loads(line) for line in archive.read("conversation.canjsonl").splitlines()]
+            paths = {r["id"]: r["object"]["path"] for r in records if r["record_type"] == "attachment"}
+            refs = [r["attachment_id"] for r in records if r["record_type"] == "attachment_ref"]
+            assert len(paths) == len(refs) == 2 and set(refs) == set(paths)
+            assert set(paths.values()) == set(names)
+
+
+def test_canjson_line_budget_counts_final_object_descriptor_and_newline(bundle_state):
+    info = bundle_state
+    with info["factory"]() as db:
+        attachment = db.get(Attachment, info["attachment"])
+        attachment.display_name = "报告😀" * 25_000
+        db.commit()
+        path = "assets/objects/aa/" + "a" * 64
+        options = bundle.ExportOptions(format="canjson_v2", message_ids=[])
+        result = bundle.export_conversation_canjson_v2(db, info["sources"][0], options, record_event=False,
+                                                       object_paths={attachment.id: path})
+        chunks = list(result.content)
+        assert max(map(len, chunks)) <= 64 * 1024
+        lines = b"".join(chunks).splitlines(keepends=True)
+        longest = max(lines, key=len)
+        assert json.loads(longest)["object"]["path"] == path
+        assert b"".join(bundle._checked_canjson_lines(chunks, len(longest))) == b"".join(lines)
+        with pytest.raises(bundle.ExportError, match="ATTACHMENT_EXPORT_LIMIT") as error:
+            list(bundle._checked_canjson_lines(chunks, len(longest) - 1))
+        assert error.value.status_code == 413
+
+
+def test_markdown_bundle_handles_long_link_labels_duplicate_names_and_missing_assets(bundle_state):
+    info = bundle_state
+    label = "合成😀" * 30_000
+    with info["factory"]() as db:
+        first = db.get(Attachment, info["attachment"])
+        copies = [Attachment(conversation_id=info["sources"][0], asset_object_id=info["assets"][0],
+                             original_filename=first.original_filename, display_name=first.display_name)
+                  for _ in range(3)]
+        missing = Attachment(conversation_id=info["sources"][0], original_filename="missing", display_name="缺件")
+        db.add_all([*copies, missing])
+        db.flush()
+        message = db.get(Message, info["messages"][0])
+        version = db.get(MessageVersion, message.current_version_id)
+        # Bulk inserts can share a timestamp. The stable tiebreaker is the UUID,
+        # independent of the order in which links occur in the Markdown.
+        ordered = sorted(copies, key=lambda row: (row.created_at, row.id))
+        ranks = [ordered.index(row) + 1 for row in copies]
+        version.display_text = (f'![{label}](cr-asset://{first.id} "title") '
+                                + " ".join(f"[](cr-asset://{row.id})" for row in copies)
+                                + f" ![](cr-asset://{missing.id}) raw=cr-asset://{first.id}")
+        db.commit()
+    identity = queue(info, "markdown_bundle")
+    run(info["factory"], identity)
+    with info["factory"]() as db:
+        job = db.get(BackgroundJob, identity)
+        assert job.status == "committed", job.error_message
+        with zipfile.ZipFile(db.scalar(select(ExportArtifact)).storage_uri) as archive:
+            paths = [name for name in archive.namelist() if name.startswith("attachments/")]
+            assert len(paths) == len(set(paths)) == 4
+            assert paths[2].endswith("-2.txt") and paths[3].endswith("-3.txt")
+            body = archive.read("conversation.md").decode()
+            assert f"![{label}]({quote(paths[0], safe='/')})" in body
+            assert " ".join(f"[Report (100x) #1.txt]({quote(paths[rank], safe='/')})" for rank in ranks) in body
+            assert "Image: 缺件 (file unavailable in this export)" in body
+            assert f"raw={quote(paths[0], safe='/')}" in body
+            assert "cr-asset://" not in body
+
+
 def test_missing_asset_is_honest_partial_bundle(bundle_state):
     info = bundle_state
     info["paths"][0].unlink()
@@ -282,7 +379,7 @@ def test_copy_reads_bounded_chunks_and_rechecks_hash(bundle_state, monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *args): self.handle.close()
         def read(self, size):
-            assert 0 < size <= 1024 * 1024
+            assert 0 < size <= 64 * 1024
             read_sizes.append(size)
             return self.handle.read(size)
     def tracked(path, *args, **kwargs):

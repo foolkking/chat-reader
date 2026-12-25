@@ -119,6 +119,18 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   const quotaInput = (name: QuotaName) => {
     const [, key, cn, en, lo, hi] = quotaFields.find(([id]) => name === id)!;
     if (policy?.[key] == null) return null;
+    if (name === "background_tasks") return (
+      <label key={key} className="flex min-w-0 flex-col gap-2 text-sm text-secondary">
+        {zh ? "全站同时运行的后台任务" : "Concurrent background tasks across the site"}
+        <select className="input-base min-h-11 w-full px-3 text-base" value={policy[key]}
+          onChange={event => { setNotice(""); setPolicy({ ...policy, [key]: Number(event.target.value) }); }}>
+          <option value={0}>{zh ? "自动（最多 2 个）" : "Automatic (up to 2)"}</option>
+          <option value={1}>{zh ? "1 个，依次处理" : "1 at a time"}</option>
+          <option value={2}>{zh ? "最多 2 个" : "Up to 2"}</option>
+        </select>
+        <span className="text-xs leading-5">{zh ? "内存不足或任务互相影响时自动排队，空闲后继续。" : "Tasks queue automatically when memory is low or operations conflict."}</span>
+      </label>
+    );
     const hint = lo > 0 ? (zh ? `最小 ${lo}` : `Min ${lo}`) : lo < 0
       ? (zh ? "−1 跟随单文件；0 为不限" : "−1 inherits per-file; 0 = unlimited")
       : (zh ? "0 为不限" : "0 = unlimited");

@@ -17,7 +17,7 @@ from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 from app.services.assets.asset_store import LocalAssetStore
 from app.services.exporting.archive_transaction import archive_read_snapshot, track_archive_object
 from app.services.exporting.export_service import (
-    ExportError, _write_export_event, _gzip_chunks, export_conversation_canjson_v2,
+    ExportError, _write_export_event, _gzip_chunks, _iter_content_chunks, export_conversation_canjson_v2,
     export_conversation_markdown_v2,
 )
 
@@ -59,7 +59,7 @@ def create_plain_export(db, *, job, ownership_scope, progress_callback):
             if Path(name).name != name or "/" in name or "\\" in name:
                 raise ExportError("PLAIN_EXPORT_STORAGE_UNAVAILABLE", 503)
             destination = directory / f"{name}.zip"
-            source = iter(result.content)
+            source = _iter_content_chunks(result.content)
             expanded, last_report = 0, 0.0
             def bounded():
                 nonlocal expanded, last_report

@@ -1,5 +1,6 @@
 """Prepare direct downloads from one snapshot, without holding it for the client."""
 from collections.abc import Iterator
+from contextlib import closing
 from tempfile import SpooledTemporaryFile
 from typing import BinaryIO
 from uuid import UUID
@@ -9,8 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.schemas.export import ExportOptions, StreamingExportResult
 from app.services.exporting.archive_transaction import archive_read_snapshot
+from app.services.exporting.selection_scope import uuid_members
 from app.services.exporting.export_service import (
     ExportError,
+    _iter_content_chunks,
+    _STREAM_CHUNK_BYTES,
     _write_export_event,
     export_conversation_canjson_v2,
     export_conversation_canonical_json,
@@ -28,7 +32,7 @@ class PreparedExportContent(Iterator[bytes]):
     def __next__(self) -> bytes:
         if self.stream.closed:
             raise StopIteration
-        chunk = self.stream.read(64 * 1024)
+        chunk = self.stream.read(_STREAM_CHUNK_BYTES)
         if not chunk:
             self.close()
             raise StopIteration
@@ -48,8 +52,10 @@ def prepare_annotation_export(db: Session, conversation_id: UUID, *, annotation_
             conversation = _get_conversation(snapshot, conversation_id)
             query = annotation_query(snapshot, conversation_id, _subject_key_for_conversation(conversation))
             if annotation_ids is not None:
-                query = query.filter(ConversationAnnotation.id.in_(annotation_ids))
+                query = query.filter(uuid_members(snapshot, ConversationAnnotation.id, annotation_ids))
             count = query.order_by(None).count()
+            if annotation_ids is not None and count != len(set(annotation_ids)):
+                raise ExportError("Some selected annotations are no longer available. Refresh the selection.", 409)
             filename = f"{_safe_filename(conversation.display_title or conversation.title)}--annotations.md"
             def chunks():
                 if not readable:
@@ -61,10 +67,11 @@ def prepare_annotation_export(db: Session, conversation_id: UUID, *, annotation_
                 for ordinal, row in enumerate(query.yield_per(1), 1):
                     yield readable_entry(annotation_record(*row), ordinal, zh=locale == "zh-CN",
                                          source_base=get_settings().public_web_base_url)
-            for chunk in chunks():
-                if stream.tell() + len(chunk) > get_settings().bundle_max_expanded_bytes:
-                    raise ExportError("Annotation export exceeds the download size limit.", 413)
-                stream.write(chunk)
+            with closing(_iter_content_chunks(chunks())) as source:
+                for chunk in source:
+                    if stream.tell() + len(chunk) > get_settings().bundle_max_expanded_bytes:
+                        raise ExportError("Annotation export exceeds the download size limit.", 413)
+                    stream.write(chunk)
         size = stream.tell()
         stream.seek(0)
         return StreamingExportResult(content=PreparedExportContent(stream, size),
@@ -94,16 +101,11 @@ def prepare_direct_export(db: Session, conversation_id: UUID, options: ExportOpt
         stream = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
         with archive_read_snapshot(db) as snapshot:
             result = exporter(snapshot, conversation_id, options, record_event=False)
-            chunks = iter([result.content.encode("utf-8")]) if isinstance(result.content, str) else iter(result.content)
-            try:
+            with closing(_iter_content_chunks(result.content)) as chunks:
                 for chunk in chunks:
                     if stream.tell() + len(chunk) > get_settings().bundle_max_expanded_bytes:
                         raise ExportError("Export exceeds the download size limit. Use a smaller selection.", 413)
                     stream.write(chunk)
-            finally:
-                close = getattr(chunks, "close", None)
-                if close is not None:
-                    close()
         size = stream.tell()
         stream.seek(0)
         _write_export_event(db, conversation_id, options, result.message_count)

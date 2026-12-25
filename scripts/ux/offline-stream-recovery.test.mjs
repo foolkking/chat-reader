@@ -43,7 +43,9 @@ test("each progressing chunk renews the inactivity deadline; no total time budge
     source.enqueue(Uint8Array.of(value)); await drain();
   }
   source.close();
-  assert.deepEqual(await pending, Uint8Array.of(1, 2, 3));
+  const result = await pending;
+  assert.equal(result.length, 3);
+  assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()), Uint8Array.of(1, 2, 3));
   assert.equal(f.timers.size, 0); assert.equal(body.locked, false);
 });
 test("user cancellation interrupts a stalled body immediately without waiting for its next chunk", async () => {

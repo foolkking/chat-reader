@@ -26,6 +26,54 @@ def make_job(db, cid, kind, **payload):
     return row
 
 
+def test_other_account_gets_next_turn_without_reordering_its_queue(client):
+    from app.models.task_execution_control import TaskExecutionControl
+    from app.models.user import User
+    from app.services.execution_control import SLOT
+    from datetime import datetime, timezone
+
+    with session() as db:
+        first, second = User(), User()
+        db.add_all([first, second])
+        db.flush()
+        jobs = []
+        for owner in (first, first, first, second, second):
+            job = BackgroundJob(owner_user_id=owner.id, job_type="conversation_export")
+            db.add(job)
+            db.flush()
+            jobs.append(job)
+        db.commit()
+        for index in (0, 3, 1, 4, 2):
+            selected = supervisor.claim(db)
+            assert selected and selected[1] == jobs[index].id
+            jobs[index].status = "completed"
+            db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+            db.commit()
+        assert supervisor.claim(db) is None
+
+
+def test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts(client):
+    from app.models.user import User
+    from app.models.support_request import UserLimitOverride
+    from app.services.feature_policies import get_feature_policy
+    from app.services.background_parallel import policy_allows
+    with session() as db:
+        first, second = User(), User()
+        db.add_all([first, second])
+        db.flush()
+        db.add(UserLimitOverride(user_id=first.id, background_tasks=2))
+        policy = get_feature_policy(db)
+        policy.maximum_background_tasks = 1
+        db.flush()
+        left, right = (uuid.uuid4(), first.id), (uuid.uuid4(), second.id)
+        assert not policy_allows(db, left, right)
+        assert not policy_allows(db, left, left)
+        policy.maximum_background_tasks = 2
+        db.flush()
+        assert policy_allows(db, left, right)
+        assert policy_allows(db, left, left)
+
+
 def test_generic_export_can_join_unrelated_incremental_index(client, monkeypatch):
     first, second = sample(client, 2), sample(client, 2)
     monkeypatch.setattr(supervisor, 'parallel_backend_available', lambda db: True, raising=False)

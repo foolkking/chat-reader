@@ -63,13 +63,14 @@ const nextConfig = {
   ...(standaloneBuild
     ? {
         output: "standalone",
+        outputFileTracingRoot: workspaceRoot,
       }
     : {}),
   // A bounded build is also useful on local machines. Previously this option
   // only affected standalone images; ordinary builds could still spawn 15 workers.
   ...(standaloneBuild || process.env.NEXT_BUILD_CPUS
     ? { experimental: {
-        ...(standaloneBuild ? { outputFileTracingRoot: workspaceRoot } : {}),
+        ...(standaloneBuild ? { webpackMemoryOptimizations: true, webpackBuildWorker: true } : {}),
         cpus: standaloneBuildCpus,
       } }
     : {}),

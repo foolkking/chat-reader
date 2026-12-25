@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from "fflate";
+import { OfflineZipWriter, pushText, type ByteSink } from "./offline-export-stream";
 import { getActiveOfflineStorageContext, offlineDb } from "./offline-db";
 import { assertOfflineAccess, captureOfflineAccess } from "./offline-access";
 import type { NotebookDraft } from "./notebook-drafts";
@@ -42,29 +42,82 @@ export async function readOfflinePending(conversationIds?: string[]) {
 }
 export type OfflinePendingSnapshot = Awaited<ReturnType<typeof readOfflinePending>>;
 
+async function writePendingJson(sink: ByteSink, snapshot: OfflinePendingSnapshot) {
+  const data = {
+    format: "chat-reader-unsynced-changes", version: 1, exported_at: new Date().toISOString(),
+    operations: snapshot.operations, conflicts: snapshot.conflicts, drafts: snapshot.drafts,
+    comment_drafts: snapshot.commentDrafts, continuation_drafts: snapshot.continuationDrafts,
+    support_drafts: snapshot.supportDrafts, source_drafts: snapshot.sourceDrafts,
+    resolution_drafts: snapshot.resolutionDrafts, annotations: snapshot.annotations, notebooks: snapshot.notebooks,
+    preferences: snapshot.preferences, reading_positions: snapshot.readingPositions,
+  };
+  await pushText(sink, "{");
+  for (const [index, [key, value]] of Object.entries(data).entries()) {
+    await pushText(sink, `${index ? "," : ""}\n  ${JSON.stringify(key)}: `);
+    if (!Array.isArray(value)) {
+      await pushText(sink, JSON.stringify(value));
+      continue;
+    }
+    await pushText(sink, "[");
+    for (const [i, row] of value.entries()) {
+      await pushText(sink, `${i ? "," : ""}\n    ${JSON.stringify(row) ?? "null"}`);
+    }
+    await pushText(sink, value.length ? "\n  ]" : "]");
+  }
+  await pushText(sink, "\n}");
+}
+
+function* recoveryNotes(snapshot: OfflinePendingSnapshot) {
+  const blocks = (items: Array<{ type: string; markdown?: string | null; annotation_id?: string | null }>) => items.map((item) => item.type === "markdown" ? item.markdown ?? "" : `[Annotation reference: ${item.annotation_id}]`).join("\n\n");
+  yield "# Unsynced changes / 未同步修改";
+  yield "This is a readable recovery copy, not a .cr archive. Copy text back into a notebook or annotation when needed. / 这是可读恢复副本，不是 .cr 归档；可将正文复制回笔记或批注。";
+  yield "## Notebooks / 笔记";
+  for (const note of snapshot.notebooks) yield `### ${note.title ?? "Untitled"}\n\n${blocks(note.blocks)}`;
+  yield "## Local drafts / 本机草稿";
+  for (const row of snapshot.drafts) {
+    const draft = row.value as NotebookDraft;
+    yield `### ${draft.title || "Untitled"}\n\n${blocks(draft.blocks)}`;
+  }
+  yield "## Annotations / 批注";
+  for (const row of snapshot.resolutionDrafts) {
+    const draft = row.value as { title?: string; blocks?: Parameters<typeof blocks>[0]; comment_markdown?: string };
+    yield `### Merge draft / 合并草稿\n\n${draft.title ?? ""}\n\n${draft.blocks ? blocks(draft.blocks) : draft.comment_markdown ?? ""}`;
+  }
+  for (const item of snapshot.annotations) yield `### ${item.is_deleted ? "Deletion / 删除" : "Annotation / 批注"}\n\n${item.quote ?? ""}\n\n${item.comment_markdown}`;
+  yield "## Comment drafts / 评论草稿";
+  for (const row of snapshot.commentDrafts) yield `### Unsaved comment / 未保存评论\n\n${row.value.text}`;
+  yield "## Support drafts / 求助草稿";
+  for (const row of snapshot.supportDrafts) yield `### ${row.value.title || "Request / 请求"}\n\n${row.value.body}`;
+  yield "## Source drafts / 正文编辑草稿";
+  for (const row of snapshot.sourceDrafts) yield `### Version ${row.value.base_version}\n\n${row.value.text}`;
+  yield "## Preferences / 偏好";
+  for (const [key, change] of Object.entries(snapshot.preferences?.changes ?? {})) yield `- ${key}: ${JSON.stringify(change?.value)}`;
+  yield "Conflict intentions, pending deletions and exact anchors are also retained in changes.json. / 冲突意图、待同步删除及精确锚点同时保存在 changes.json。";
+}
+
 export async function exportOfflinePending(snapshot: OfflinePendingSnapshot): Promise<Blob> {
   const access = captureOfflineAccess();
   if (snapshot.userId !== getActiveOfflineStorageContext().userId) throw new OfflinePendingChangedError();
-  // A portable, readable copy of the actual unsynced data. It contains no
-  // credentials, session tokens or attachment bytes and does not mark edits synced.
-  const json = JSON.stringify({ format: "chat-reader-unsynced-changes", version: 1, exported_at: new Date().toISOString(),
-    operations: snapshot.operations, conflicts: snapshot.conflicts, drafts: snapshot.drafts, comment_drafts: snapshot.commentDrafts, continuation_drafts: snapshot.continuationDrafts, support_drafts: snapshot.supportDrafts, source_drafts: snapshot.sourceDrafts, resolution_drafts: snapshot.resolutionDrafts, annotations: snapshot.annotations, notebooks: snapshot.notebooks, preferences: snapshot.preferences, reading_positions: snapshot.readingPositions }, null, 2);
-  const blocks = (items: Array<{ type: string; markdown?: string | null; annotation_id?: string | null }>) => items.map((item) => item.type === "markdown" ? item.markdown ?? "" : `[Annotation reference: ${item.annotation_id}]`).join("\n\n");
-  const readable = ["# Unsynced changes / 未同步修改", "This is a readable recovery copy, not a .cr archive. Copy text back into a notebook or annotation when needed. / 这是可读恢复副本，不是 .cr 归档；可将正文复制回笔记或批注。", "## Notebooks / 笔记",
-    ...snapshot.notebooks.map((note) => `### ${note.title ?? "Untitled"}\n\n${blocks(note.blocks)}`), "## Local drafts / 本机草稿",
-    ...snapshot.drafts.map((row) => { const draft = row.value as NotebookDraft; return `### ${draft.title || "Untitled"}\n\n${blocks(draft.blocks)}`; }), "## Annotations / 批注",
-    ...snapshot.resolutionDrafts.map((row) => { const draft = row.value as { title?: string; blocks?: Parameters<typeof blocks>[0]; comment_markdown?: string }; return `### Merge draft / 合并草稿\n\n${draft.title ?? ""}\n\n${draft.blocks ? blocks(draft.blocks) : draft.comment_markdown ?? ""}`; }),
-    ...snapshot.annotations.map((item) => `### ${item.is_deleted ? "Deletion / 删除" : "Annotation / 批注"}\n\n${item.quote ?? ""}\n\n${item.comment_markdown}`),
-    "## Comment drafts / 评论草稿", ...snapshot.commentDrafts.map(row => `### Unsaved comment / 未保存评论\n\n${row.value.text}`),
-    "## Support drafts / 求助草稿", ...snapshot.supportDrafts.map(row => `### ${row.value.title || "Request / 请求"}\n\n${row.value.body}`),
-    "## Source drafts / 正文编辑草稿", ...snapshot.sourceDrafts.map(row => `### Version ${row.value.base_version}\n\n${row.value.text}`),
-    "## Preferences / 偏好", ...Object.entries(snapshot.preferences?.changes ?? {}).map(([key, change]) => `- ${key}: ${JSON.stringify(change?.value)}`),
-    "Conflict intentions, pending deletions and exact anchors are also retained in changes.json. / 冲突意图、待同步删除及精确锚点同时保存在 changes.json。"].join("\n\n");
-  const jsonBytes = strToU8(json), textBytes = strToU8(readable);
-  if (jsonBytes.byteLength + textBytes.byteLength > 256 * 1024 * 1024) throw new Error("Pending export exceeds the browser's 256 MiB export limit.");
-  const contextFiles = Object.fromEntries(snapshot.continuationDrafts.map((row, index) => [`continuation-drafts/${index + 1}/${row.value.member === "current" ? "current.md" : "index.json"}`, strToU8(row.value.text)]));
-  if (jsonBytes.byteLength + textBytes.byteLength + Object.values(contextFiles).reduce((sum, bytes) => sum + bytes.byteLength, 0) > 256 * 1024 * 1024) throw new Error("Pending export exceeds the browser's 256 MiB export limit.");
-  const archive = zipSync({ "changes.json": jsonBytes, "notes.md": textBytes, ...contextFiles });
-  assertOfflineAccess(access);
-  return new Blob([archive as Uint8Array<ArrayBuffer>], { type: "application/zip" });
+  // Export only the reviewed snapshot. No credentials, attachment payloads or
+  // state changes, even if writing a later member fails.
+  const zip = new OfflineZipWriter(() => assertOfflineAccess(access));
+  try {
+    await zip.add("changes.json", sink => writePendingJson(sink, snapshot));
+    await zip.add("notes.md", async sink => {
+      let first = true;
+      for (const part of recoveryNotes(snapshot)) {
+        if (!first) await pushText(sink, "\n\n");
+        await pushText(sink, part);
+        first = false;
+      }
+    });
+    for (const [index, row] of snapshot.continuationDrafts.entries()) {
+      const member = row.value.member === "current" ? "current.md" : "index.json";
+      await zip.text(`continuation-drafts/${index + 1}/${member}`, row.value.text, true);
+    }
+    return await zip.finish();
+  } catch (error) {
+    zip.fail(error);
+    throw error;
+  }
 }

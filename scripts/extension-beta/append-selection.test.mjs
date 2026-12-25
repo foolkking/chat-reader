@@ -43,3 +43,16 @@ test("the sparse encoding budget is not a total-message cap; no automatic multi-
   assert.throws(()=>s.mergeAppendRanges([[0,0]]));
   assert.throws(()=>s.mergeAppendRanges([[0,Number.MAX_SAFE_INTEGER+1]]));
 });
+
+test("capacity mode accepts sparse selections while itemized budgets and legacy capability stay enforced",()=>{
+  const sparse=Array.from({length:15000},(_,i)=>[i*2,i*2+1]);
+  const payload=s.appendSelectionPayload(sparse,true,{max_ranges:0,legacy_max_indexes:0});
+  assert.deepEqual(payload,{ranges:sparse,selected_count:15000});
+  assert.throws(()=>s.appendSelectionPayload(sparse,true,{max_ranges:14999,legacy_max_indexes:0}));
+  assert.throws(()=>s.appendSelectionPayload([[0,15000]],false,{max_ranges:0,legacy_max_indexes:0}));
+  const high=Number.MAX_SAFE_INTEGER;
+  assert.equal(s.appendSelectedCount([[0,2],[high-1,high]]),3);
+  const contiguous=[[100000,100250]];
+  assert.deepEqual(s.appendSelectionPayload(contiguous,true),{ranges:contiguous,selected_count:250});
+  assert.equal(s.appendSelectionPayload(contiguous,false).indexes.length,250);
+});

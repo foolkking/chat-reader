@@ -173,6 +173,7 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
     queryClient.setQueryData<BackgroundTaskRead[]>(["active-tasks"], (current = []) => [
       task, ...current.filter(item => item.job_id !== task.job_id),
     ]);
+    if (isImportTask(task)) void queryClient.invalidateQueries({ queryKey: ["unfinished-imports", generation] });
   };
   const runControl = async (task: BackgroundTaskRead, action: TaskControl["action"]) => {
     if (generation !== authenticationGeneration()
@@ -347,21 +348,22 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
     return <div className={placement === "mobile" ? "fixed bottom-[max(.75rem,env(safe-area-inset-bottom))] right-3 z-40 max-w-[calc(100vw-1.5rem)] md:hidden" : "mb-3"}>
       <button type="button" onClick={() => window.dispatchEvent(new Event("chat-reader:open-task-center"))} data-testid="task-summary-button" className="flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-ui bg-raised px-3 py-2 text-left text-xs text-primary shadow-sm">
         <RefreshCw className={`h-4 w-4 shrink-0 text-accent ${!loadUnavailable && !checkingTerminal && (processingTasks.length || scanningScans.some(scan => scan.background_job_status === "processing")) ? "animate-spin" : ""}`} aria-hidden="true" />
-        <span className="min-w-0 truncate">{loadUnavailable ? (zh ? "任务状态暂不可用" : "Task status unavailable") : checkingTerminal ? (zh ? "正在确认任务结果" : "Checking task results") : visibleTask ? `${taskTypeLabel(visibleTask, zh)} · ${isTerminalTask(visibleTask) ? phaseLabel(visibleTask, zh) : `${visibleTask.progress}%`}` : scanningScans.length ? cleanupScanLabel(scanningScans[0], zh) : (zh ? `${count} 项任务待查看` : `${count} tasks to review`)}</span>
+        <span className="min-w-0 truncate">{loadUnavailable ? (zh ? "任务状态暂不可用" : "Task status unavailable") : checkingTerminal ? (zh ? "正在确认任务结果" : "Checking task results") : visibleTask ? `${taskTypeLabel(visibleTask, zh)} · ${showTaskProgress(visibleTask) ? `${visibleTask.progress}%` : phaseLabel(visibleTask, zh)}` : scanningScans.length ? cleanupScanLabel(scanningScans[0], zh) : (zh ? `${count} 项任务待查看` : `${count} tasks to review`)}</span>
       </button>
     </div>;
   }
 
   if (placement === "center") {
-    const taskRow = (task: BackgroundTaskRead) => (
+    const renderTask = (task: BackgroundTaskRead, batch?: UnfinishedImport) => (
       <div key={task.job_id} id={`task-row-${task.job_id}`} tabIndex={-1} data-task-row={task.job_type} className="px-4 py-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]">
-        <TaskContent task={task} busy={Boolean(controls[task.job_id])} control={controls[task.job_id]}
+        <TaskContent task={task} batch={batch} busy={Boolean(controls[task.job_id])} control={controls[task.job_id]}
           onCheck={() => { void checkControl(task); }}
           onRetry={() => { void runControl(task, "retry"); }}
           onCancel={() => { void runControl(task, "stop"); }}
           onDismiss={isTerminalTask(task) && !needsFileCleanup(task) && !controls[task.job_id] ? () => dismissTask(task.job_id) : undefined} />
       </div>
     );
+    const taskRow = (task: BackgroundTaskRead) => renderTask(task);
     return (
       <div ref={monitorRef} className="space-y-4" aria-label={t("tasks")} onFocusCapture={event => {
         const taskRow = event.target.closest<HTMLElement>("[data-task-row]");
@@ -381,7 +383,7 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
         </div>
         <ImportBatchManager onSessions={updateBatches} renderStages={item => {
           const stages = allTasks.filter(task => task.job_id === item.import_id || task.job_id === item.analysis_task_id);
-          return stages.length ? stages.map(taskRow) : null;
+          return stages.length ? stages.map(task => renderTask(task, item)) : null;
         }} />
       {loading ? <p role="status" className="text-sm text-secondary">{checkingTerminal ? (zh ? "正在确认任务结果…" : "Checking task results…") : (zh ? "正在加载任务…" : "Loading tasks…")}</p> : null}
         {loadUnavailable ? <div role={loadFailed ? "alert" : "status"} className={loadFailed ? "border-l-2 border-[var(--danger)] pl-3 text-sm text-[var(--danger)]" : "text-sm text-secondary"}>
@@ -475,7 +477,31 @@ function mergeAttachmentRecovery(task: BackgroundTaskRead) {
   return { missing, repaired, unlocated, needsReview: missing > 0 || unlocated > 0 };
 }
 
-function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCheck, control, busy = false }: { busy?: boolean; task: BackgroundTaskRead; compact?: boolean; onRetry?: () => void; onCancel?: () => void; onDismiss?: () => void; onCheck?: () => void; control?: TaskControl }) {
+function isImportTask(task: BackgroundTaskRead) {
+  return task.job_type === "import" || task.job_type === "adaptive_import_analysis";
+}
+
+function waitingForResources(task: BackgroundTaskRead) {
+  return task.phase === "waiting_resources" && ["queued", "processing"].includes(task.status) && task.execution_state !== "stopping";
+}
+
+function showTaskProgress(task: BackgroundTaskRead) {
+  if (waitingForResources(task) || task.execution_state === "stopping") return false;
+  return isImportTask(task) ? task.status === "processing" : !isTerminalTask(task);
+}
+
+function resourceWaitMessage(task: BackgroundTaskRead, zh: boolean) {
+  const wait = task.resource_wait;
+  const reason = wait?.reason === "UPLOAD_MEMORY_PRESSURE" ? (zh ? "服务器可用内存不足。" : "Not enough server memory is available. ")
+    : wait?.reason === "UPLOAD_QUEUE_FULL" || wait?.reason === "UPLOAD_QUEUE_TIMEOUT" ? (zh ? "处理队列繁忙。" : "The queue is busy. ") : "";
+  const next = wait?.next_retry_at;
+  const time = next && Number.isFinite(Date.parse(next)) ? new Date(next).toLocaleTimeString(zh ? "zh-CN" : "en-US") : null;
+  const retry = time ? (zh ? `计划于 ${time} 自动重试。` : `Automatic retry scheduled for ${time}.`)
+    : (zh ? "系统会自动重试。" : "The server will retry automatically.");
+  return reason + retry + (isImportTask(task) ? (zh ? "无需重新上传。" : " No need to upload again.") : "");
+}
+
+function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismiss, onCheck, control, busy = false }: { busy?: boolean; task: BackgroundTaskRead; batch?: UnfinishedImport; compact?: boolean; onRetry?: () => void; onCancel?: () => void; onDismiss?: () => void; onCheck?: () => void; control?: TaskControl }) {
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
   const { openImportDialog } = useImportDialog();
@@ -500,7 +526,13 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
   const sourceCleanupPending = needsSourceCleanup(task);
   const failed = task.status === "failed";
   const exportAdjustment = failed && exportNeedsAdjustment(task.error_message);
-  const analysisAdjustment = task.job_type === "adaptive_import_analysis" && task.failure?.retryable === false;
+  const importTask = isImportTask(task);
+  const sourceExpired = importTask && (task.phase === "source_expired" || task.error_message === "IMPORT_SOURCE_EXPIRED"
+    || task.failure?.code === "IMPORT_SOURCE_EXPIRED" || batch?.phase === "source_expired");
+  const sourceMissing = importTask && (sourceExpired || task.failure?.code === "SOURCE_MISSING" || batch?.source_available === false
+    || batch?.source_status === "missing");
+  const importAdjustment = importTask && (sourceMissing || task.failure?.retryable === false
+    || (task.job_type === "import" && task.phase === "analysis_failed"));
   const contextRecovery = contextReturnRecovery(task);
   const contextAdjustment = contextRecovery && contextRecovery.action !== "retry";
   const archiveTask = /^(personal|system)_archive_/.test(task.job_type);
@@ -511,6 +543,9 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
   const partial = committed && itemFailures > 0;
   const attachmentRecovery = mergeAttachmentRecovery(task);
   const active = ["queued", "processing", "cancelling"].includes(task.status);
+  const showProgress = showTaskProgress(task);
+  const keepOnStop = task.job_type === "adaptive_import_analysis" || task.job_type === "import"
+    && (waitingForResources(task) || task.status === "processing" && task.execution_state === "running");
   const progress = Math.max(0, Math.min(100, task.progress));
   const indexed = task.job_type === "conversation_merge" && task.phase === "search" && active
     && typeof task.result.indexed_documents === "number" && Number.isSafeInteger(task.result.indexed_documents)
@@ -527,7 +562,7 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
           {format ? <span className="rounded border border-ui px-1.5 py-0.5 text-xs">{format}</span> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {active && task.phase !== "waiting_resources" ? <span className="tabular-nums">{progress}%</span> : null}
+          {showProgress ? <span className="tabular-nums">{progress}%</span> : null}
           {onDismiss ? <button type="button" data-testid={`task-dismiss-${task.job_id}`} onClick={onDismiss} className="-my-2 inline-flex h-11 w-11 items-center justify-center rounded-md hover:bg-subtle" aria-label={zh ? "关闭任务提示" : "Dismiss task"} title={zh ? "关闭任务提示" : "Dismiss task"}><X className="h-4 w-4" /></button> : null}
         </div>
       </div>
@@ -538,19 +573,23 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
         {indexed !== null ? <span className="tabular-nums">{zh ? `已索引 ${indexed} 项` : `${indexed} documents indexed`}</span>
           : task.total_items > 0 && (active || task.total_items > 1) ? <span className="tabular-nums">{task.processed_items} / {task.total_items}</span> : null}
       </div>
-      {active ? <div role="progressbar" aria-label={taskTypeLabel(task, zh)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${phaseLabel(task, zh)} · ${progress}%`} className="mt-2 h-1 overflow-hidden rounded-full bg-subtle">
+      {showProgress ? <div role="progressbar" aria-label={taskTypeLabel(task, zh)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${phaseLabel(task, zh)} · ${progress}%`} className="mt-2 h-1 overflow-hidden rounded-full bg-subtle">
         <div
           className="h-full rounded-full bg-accent transition-[width]"
           style={{ width: `${progress}%` }}
         />
       </div> : null}
-      {task.phase === "waiting_resources" ? <p role="status" className="mt-2 leading-5">{zh
-        ? "自动间隔重试，直到资源可用；原文件和已完成处理保留，无需重新上传。"
-        : "Automatically retrying until resources are available. Sources and completed work are retained; no re-upload is needed."}</p> : null}
+      {waitingForResources(task) && control?.action !== "stop" ? <p role="status" className="mt-2 leading-5">{resourceWaitMessage(task, zh)}</p> : null}
       {failed ? (
         <div className="mt-2">
-          <p className="break-words whitespace-pre-wrap text-[var(--danger)]">{taskFailureMessage(task, zh)}</p>
-          {onRetry && !exportAdjustment && !analysisAdjustment && !contextAdjustment && task.job_type !== "context_validation" && task.job_type !== "offline_package" && !archiveUploadRecovery(task) ? (
+          <p className="break-words whitespace-pre-wrap text-[var(--danger)]">{sourceMissing
+            ? importFailureMessage(null, sourceExpired ? "IMPORT_SOURCE_EXPIRED" : "SOURCE_MISSING", "commit", zh)
+            : taskFailureMessage(task, zh)}</p>
+          {sourceExpired && !batch ? <button type="button" className="min-h-11 font-medium text-accent underline" onClick={() => {
+            window.dispatchEvent(new Event("chat-reader:close-task-center"));
+            openImportDialog();
+          }}>{zh ? "重新选择文件" : "Choose files again"}</button> : null}
+          {onRetry && !exportAdjustment && !importAdjustment && !contextAdjustment && task.job_type !== "context_validation" && task.job_type !== "offline_package" && !archiveUploadRecovery(task) ? (
             <button type="button" disabled={busy} onClick={onRetry} className="mt-1 inline-flex min-h-11 min-w-11 items-center gap-1 font-medium text-[var(--danger)] underline">
               <RefreshCw className="h-3.5 w-3.5" /> {zh ? "重试" : "Retry"}
             </button>
@@ -579,7 +618,7 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
         <p>{task.result.source_cleanup?.state === "blocked"
           ? (zh ? "导入已取消。来源存储位置需管理员检查，确认后可重试清理。" : "Import cancelled. Ask an administrator to check the source storage location before retrying cleanup.")
           : (zh ? "导入已取消，临时来源仍待清理。不影响继续导入其他文件。" : "Import cancelled; temporary sources still need cleanup. You can import other files.")}</p>
-        {onRetry ? <button type="button" disabled={busy} onClick={onRetry} className="min-h-11 font-medium underline">{zh ? "重试文件清理" : "Retry file cleanup"}</button> : null}
+        {onRetry && !batch && task.result.source_cleanup?.retryable && task.result.source_cleanup.state !== "pending" ? <button type="button" disabled={busy} onClick={onRetry} className="min-h-11 font-medium underline">{zh ? "重试文件清理" : "Retry file cleanup"}</button> : null}
       </div> : null}
       {partial ? <p className="mt-2 text-[var(--warning)]" role="status">{zh ? `${completedItems} \u9879\u5b8c\u6210 \u00b7 ${itemFailures} \u9879\u5931\u8d25` : `${completedItems} completed \u00b7 ${itemFailures} failed`}</p> : null}
       {attachmentRecovery && (attachmentRecovery.needsReview || attachmentRecovery.repaired > 0) ? (
@@ -609,10 +648,10 @@ function TaskContent({ task, compact = false, onRetry, onCancel, onDismiss, onCh
       </div> : null}
       {task.cancellable && task.status !== "cancelling" && task.execution_state !== "stopping" && onCancel ? (
         <button type="button" disabled={busy} onClick={onCancel} className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]">
-          <Ban className="h-3.5 w-3.5" />{task.job_type === "adaptive_import_analysis" ? (zh ? "停止并保留" : "Stop and retain") : (task.job_type.startsWith("personal_archive_") || task.job_type.startsWith("system_archive_")) ? (zh ? "取消归档任务" : "Cancel archive task") : task.job_type === "conversation_batch_delete" ? (zh ? "停止后续删除" : "Stop remaining deletions") : task.job_type === "conversation_merge" ? (zh ? "取消合并" : "Cancel merge") : task.job_type === "offline_package" ? (zh ? "取消服务器生成" : "Cancel server generation") : (zh ? "取消任务" : "Cancel task")}
+          <Ban className="h-3.5 w-3.5" />{keepOnStop ? (zh ? "停止并保留" : "Stop and retain") : (task.job_type.startsWith("personal_archive_") || task.job_type.startsWith("system_archive_")) ? (zh ? "取消归档任务" : "Cancel archive task") : task.job_type === "conversation_batch_delete" ? (zh ? "停止后续删除" : "Stop remaining deletions") : task.job_type === "conversation_merge" ? (zh ? "取消合并" : "Cancel merge") : task.job_type === "offline_package" ? (zh ? "取消服务器生成" : "Cancel server generation") : (zh ? "取消任务" : "Cancel task")}
         </button>
       ) : null}
-      {task.job_type === "adaptive_import_analysis" && typeof task.result.import_id === "string" && (task.status !== "cancelled" || task.result.source_retained === true) ? <button type="button" className="mt-2 min-h-11 font-medium text-accent underline underline-offset-2" onClick={() => {
+      {!batch && !sourceExpired && task.job_type === "adaptive_import_analysis" && typeof task.result.import_id === "string" && (task.status !== "cancelled" || task.result.source_retained === true) ? <button type="button" className="mt-2 min-h-11 font-medium text-accent underline underline-offset-2" onClick={() => {
         window.dispatchEvent(new Event("chat-reader:close-task-center"));
         openImportDialog({ resumeImportId: String(task.result.import_id) });
       }}>{task.result.source_retained === true ? (zh ? "查看保留来源并继续" : "Review retained sources & continue") : zh ? (committed ? "查看分析结果并继续导入" : "查看导入分析") : (committed ? "Review analysis & continue importing" : "View import analysis")}</button> : null}
@@ -677,7 +716,7 @@ function taskFailureMessage(task: BackgroundTaskRead, zh: boolean): string {
   }
   if (task.job_type === "content_noise_scan") return zh ? "噪声扫描未完成，未应用清理。请重新扫描。" : "The noise scan did not finish; no cleanup was applied. Scan again.";
   if (task.job_type === "adaptive_import_analysis") {
-    return zh ? "文件分析未完成，尚未导入对话。源文件仍保留，可重试或打开导入分析。" : "File analysis did not finish; conversations have not been imported. Source files are retained. Retry or open the import analysis.";
+    return zh ? "文件分析未完成，尚未导入对话。请在首次上传后 24 小时内查看并处理本批。" : "Analysis did not finish. No conversations were imported. Review the batch within 24 hours of the first upload.";
   }
   if (task.job_type === "conversation_auto_clean") return zh ? "对话清理未完成，请重新打开对话核对后重试。" : "Conversation cleanup did not finish. Reopen the conversation, review it, and retry.";
   if (task.job_type === "import") return zh ? "导入未完成，请检查源文件和任务状态后重试。" : "The import did not finish. Check the source files and task status, then retry.";
@@ -720,9 +759,11 @@ function taskCompletedItems(task: BackgroundTaskRead): number {
 
 function phaseLabel(task: BackgroundTaskRead, zh: boolean): string {
   if (mergeAttachmentRecovery(task)?.needsReview) return zh ? "已合并，附件待核对" : "Merged; attachments need review";
+  if (task.execution_state === "stopping") return zh ? "正在停止并核对结果" : "Stopping and checking outcome";
   if (task.status === "cancelled" && task.result.source_retained === true) return zh ? "已停止 · 来源保留" : "Stopped · sources retained";
-  if (task.phase === "waiting_resources") return zh ? "等待可用资源" : "Waiting for resources";
-  if (task.phase === "resource_paused") return zh ? "资源等待已暂停" : "Resource wait paused";
+  if (task.job_type === "import" && task.status === "cancelled" && task.phase === "cancelled" && !task.result.source_cleanup) return zh ? "已停止导入" : "Import stopped";
+  if (waitingForResources(task)) return zh ? "等待可用资源" : "Waiting for resources";
+  if (task.phase === "resource_paused" && task.status === "failed") return zh ? "资源等待已暂停" : "Resource wait paused";
   if (task.job_type === "conversation_batch_export" && task.status === "processing") {
     return task.phase === "publishing" ? (zh ? "准备下载文件" : "Preparing download") : (zh ? "打包所选对话" : "Packaging selected conversations");
   }

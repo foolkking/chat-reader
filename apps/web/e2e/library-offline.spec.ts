@@ -68,6 +68,7 @@ for (const width of [375, 1440]) test(`${width}px: offline resource inspection c
   await page.locator("label:visible").filter({ hasText: /离线附件|Offline attachments/ }).locator("select").selectOption("none");
   const retry = page.getByRole("button", { name: /^(重新检查离线资源|Retry resource check)$/ });
   await expect(retry).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /无法检查离线资源|Could not check offline resources/ })).toBeVisible();
   await expect(page.locator("p:visible").filter({ hasText: /^离线测试对话$/ })).toBeVisible();
   await expect(update).toHaveCount(0);
   const failuresBeforeRetry = await page.evaluate(() => (window as ResourceCheckWindow).resourceCheck!.failures);
@@ -1107,6 +1108,14 @@ for (const width of [375, 1440]) test(`${width}px: manage offline copies, select
   await manager.getByRole("searchbox").clear();
   await manager.getByRole("button", { name: /空间管理|Storage/ }).click();
   await expect(manager.getByText(/附件 1\/2|Files 1\/2/)).toBeVisible();
+  const details = manager.locator("summary").filter({ hasText: /查看离线空间明细|View offline space details/ });
+  const breakdown = manager.getByRole("list", { name: /离线空间组成|Offline space breakdown/ });
+  await expect(breakdown).toBeHidden();
+  await details.click();
+  await expect(breakdown.getByRole("listitem")).toHaveCount(6);
+  await expect(breakdown.getByText(/待同步修改与草稿|Pending edits and drafts/)).toBeVisible();
+  await checkWidth();
+  await details.click();
   await checkWidth();
   await page.screenshot({ path: testInfo.outputPath(`copy-manager-${width}.png`) });
   await context.setOffline(true);

@@ -39,6 +39,7 @@ const request=(url,init={})=>withRequestDeadline(async signal=>{
   return response.json();
 },init.signal);
 export const getActiveTasks=signal=>request("/api/tasks/active",{signal});
+export const getUnfinishedImports=(_offset,signal)=>request("/api/adaptive-import/sessions",{signal});
 export const getPendingCleanupScans=async()=>[];
 export const getTask=(id,signal)=>request("/api/tasks/"+id,{signal});
 export const getCleanupScan=(id,signal)=>request("/api/content-cleanup/scans/"+id,{signal});
@@ -154,7 +155,10 @@ try {
     const conflict = contextRow("context-conflict", "update_files", "CONTEXT_BASE_CHANGED");
     const unavailable = contextRow("context-missing", "open_list", "CONTEXT_NOT_FOUND", null);
     const transient = contextRow("context-transient", "retry", "CONTEXT_RETURN_FAILED");
-    const rows = [analysis, other, limited, invalid, sourceCleanup, expired, conflict, unavailable, transient], writes = [];
+    const waiting = { ...row("resource-wait", "import", "queued"), phase: "waiting_resources", cancellable: true,
+      resource_wait: { reason: "UPLOAD_MEMORY_PRESSURE", next_retry_at: new Date(Date.parse(now) + 60000).toISOString(), waited_seconds: 75 } };
+    const sourceExpired = { ...row("expired-import", "import", "failed"), phase: "source_expired", error_message: "IMPORT_FAILED" };
+    const rows = [analysis, other, limited, invalid, sourceCleanup, expired, conflict, unavailable, transient, waiting, sourceExpired], writes = [];
     const supervised = { ...row("supervised", "conversation_export", "processing"),
       result: { conversation_id: "synthetic-export-source" }, execution_state: "stopping",
       stop_requested_at: now };
@@ -188,6 +192,7 @@ try {
     await page.route("https://import-recovery.synthetic/**", async route => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/tasks/active") return route.fulfill({ json: rows });
+      if (path === "/api/adaptive-import/sessions") return route.fulfill({ json: { items: [], total: 0, has_more: false } });
       if (path === "/api/content-cleanup/scans/synthetic-scan") return route.fulfill(scanReadFailed
         ? { status: 503, json: {} } : { json: scan });
       if (path === "/api/content-cleanup/scans/pending") return route.fulfill({ json: [scan] });
@@ -285,6 +290,18 @@ try {
         .toHaveAttribute("href", "/conversations/synthetic-export-source");
       await expect(invalidRow.getByRole("button", { name: /^重试$|^Retry$/ })).toHaveCount(0);
       await expect(invalidRow.getByRole("button", { name: /查看导入分析|View import analysis/ })).toBeVisible();
+      const waitRow = page.locator("#task-row-resource-wait");
+      await expect(waitRow).toContainText(locale === "zh-CN" ? "等待可用资源" : "Waiting for resources");
+      await expect(waitRow).toContainText(locale === "zh-CN" ? "服务器可用内存不足" : "Not enough server memory");
+      await expect(waitRow).toContainText(await page.evaluate(({ at, locale }) => new Date(at).toLocaleTimeString(locale),
+        { at: waiting.resource_wait.next_retry_at, locale }));
+      await expect(waitRow).not.toContainText(/24%|30 分钟|30 minutes|处理失败|Failed/);
+      await expect(waitRow.getByRole("progressbar")).toHaveCount(0);
+      await expect(waitRow.getByRole("button", { name: /停止并保留|Stop and retain/ })).toBeEnabled();
+      const expiredImport = page.locator("#task-row-expired-import");
+      await expect(expiredImport.getByRole("button", { name: /重新选择文件|Choose files again/ })).toBeEnabled();
+      await expect(expiredImport.getByRole("button", { name: /^重试$|^Retry$/ })).toHaveCount(0);
+      await expect(expiredImport).not.toContainText(/保留|retained|IMPORT_FAILED/);
       for (const id of [expired.job_id, conflict.job_id, unavailable.job_id]) {
         await expect(page.locator("#task-row-" + id).getByRole("button", { name: /^重试$|^Retry$/ })).toHaveCount(0);
       }

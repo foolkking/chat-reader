@@ -1,6 +1,7 @@
 """The actual scheduling loop with controlled leases/children, never a service."""
 from collections import deque
 from contextlib import contextmanager
+import errno
 from types import SimpleNamespace
 import uuid
 
@@ -34,6 +35,7 @@ class Loop:
         self.after_child = lambda: None
         self.maintenance_timeout = False
         self.spawn_error = False
+        self.spawn_error_once = False
         loop = self
 
         class Session:
@@ -107,8 +109,9 @@ class Loop:
     def spawn(self, kind, ident, token):
         assert self.held == {"guard"} and self.active_child is None
         self.events.append(("spawn", kind, ident))
-        if self.spawn_error and kind == "job":
-            raise OSError("synthetic spawn failure")
+        if (self.spawn_error or self.spawn_error_once) and kind == "job":
+            self.spawn_error_once = False
+            raise OSError(errno.ENOMEM, "Cannot allocate memory")
         loop = self
 
         class Child:
@@ -266,12 +269,48 @@ def test_busy_queue_still_runs_bounded_single_lane_maintenance_and_checks_lease(
 
 
 def test_spawn_error_backs_off_instead_of_busy_retrying_claimed_work(monkeypatch):
-    loop = Loop(monkeypatch, jobs=1, stop_after_waits=1)
+    loop = Loop(monkeypatch, jobs=1, stop_after_waits=3)
     loop.spawn_error = True
+    loop.reconciliations.extend(
+        [True, OSError(errno.ENOMEM, "Cannot allocate memory"), OSError(errno.ENOMEM, "Cannot allocate memory")]
+    )
     loop.run()
-    assert loop.completed == 0 and loop.wait_count == 1
+    assert loop.completed == 0 and loop.wait_count == 3
     assert len([event for event in loop.events if event[0] == "claim"]) == 1
     assert not any(event[0] == "supervise" for event in loop.events)
+    assert [event for event in loop.events if event[0] == "poll_wait"] == [
+        ("poll_wait", 1.0),
+        ("poll_wait", 2.0),
+        ("poll_wait", 4.0),
+    ]
+
+
+def test_resource_backoff_is_bounded_and_resets_after_recovery(monkeypatch):
+    loop = Loop(monkeypatch, jobs=2, stop_after_waits=6)
+    loop.spawn_error = True
+    loop.reconciliations.extend([True] + [OSError(errno.ENOMEM, "Cannot allocate memory")] * 5)
+    loop.run()
+    assert [event for event in loop.events if event[0] == "poll_wait"] == [
+        ("poll_wait", 1.0),
+        ("poll_wait", 2.0),
+        ("poll_wait", 4.0),
+        ("poll_wait", 8.0),
+        ("poll_wait", 16.0),
+        ("poll_wait", 30.0),
+    ]
+
+    loop = Loop(monkeypatch, jobs=2, stop_after_waits=3)
+    loop.spawn_error_once = True
+    loop.reconciliations.extend([True, OSError(errno.ENOMEM, "Cannot allocate memory"), True])
+    loop.run()
+    claims = [event[1][1] for event in loop.events if event[0] == "claim" and event[1]]
+    assert claims == [uuid.UUID(int=1), uuid.UUID(int=2)]
+    assert loop.completed == 1
+    assert [event for event in loop.events if event[0] == "poll_wait"] == [
+        ("poll_wait", 1.0),
+        ("poll_wait", 2.0),
+        ("poll_wait", 1.0),
+    ]
 
 
 def test_startup_stop_never_registers_or_queries(monkeypatch):

@@ -1,5 +1,5 @@
 """Dependency-free memory probe, shared by admission and operator commands."""
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import PurePosixPath
 import sys
 
@@ -65,7 +65,12 @@ def process_resident_memory_bytes() -> int | None:
 def available_memory_bytes() -> int | None:
     if sys.platform.startswith("linux"):
         host_available = _linux_host_available_bytes()
-        cgroup_available = _linux_cgroup_available_bytes()
+        try:
+            cgroup_available = _linux_cgroup_available_bytes()
+        except (OSError, ValueError):
+            # A finite controller with unreadable usage provides no safe
+            # headroom estimate. A later check may read the counters again.
+            return None
         if host_available is None:
             return cgroup_available
         if cgroup_available is None:
@@ -128,26 +133,10 @@ def _linux_host_available_bytes() -> int | None:
     return None
 
 
-def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
-    """Return the tightest visible cgroup memory headroom, when limited.
-
-    `/proc/meminfo` reports host memory inside many containers. Prefer the
-    smaller cgroup headroom so an import cannot be admitted based on memory
-    the process is not allowed to use. Walk ancestors as a parent slice may
-    impose a tighter limit than the process leaf.
-    """
-    try:
-        with open("/proc/self/cgroup", encoding="ascii") as handle:
-            cgroup_rows = handle.read().splitlines()
-        with open("/proc/self/mountinfo", encoding="ascii") as handle:
-            mount_rows = handle.read().splitlines()
-    except OSError:
-        if capacity:
-            raise
-        return None
-
+def _memory_mounts(cgroups: str, mountinfo: str):
+    """Resolve the process leaf on each matching v1/v2 mount, without reading counters."""
     process_groups: list[tuple[str, str]] = []
-    for row in cgroup_rows:
+    for row in cgroups.splitlines():
         parts = row.split(":", 2)
         if len(parts) != 3:
             continue
@@ -157,9 +146,8 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
         elif "memory" in controllers.split(","):
             process_groups.append(("cgroup", group_path))
 
-    tightest: int | None = None
-    matched_memory_mount = False
-    for row in mount_rows:
+    mounts = []
+    for row in mountinfo.splitlines():
         try:
             left, right = row.split(" - ", 1)
             mount_fields = left.split()
@@ -181,62 +169,74 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
         except (IndexError, StopIteration, ValueError):
             continue
 
-        matched_memory_mount = True
-        current_dir = mount_point / relative
-        while True:
+        mounts.append((filesystem, mount_root, mount_point, mount_point / relative))
+    return bool(process_groups), tuple(mounts)
+
+
+_cached_memory_mounts = lru_cache(maxsize=1)(_memory_mounts)
+
+
+@lru_cache(maxsize=32)
+def _memory_control_paths(filesystem, mount_point, current_dir):
+    """Cache path arithmetic only, including the same ancestor boundary as the probe."""
+    parent = current_dir.parent
+    if current_dir == mount_point or (parent != mount_point and mount_point not in parent.parents):
+        parent = None
+    if filesystem == "cgroup2":
+        return current_dir / "memory.max", current_dir / "memory.current", parent
+    return current_dir / "memory.limit_in_bytes", current_dir / "memory.usage_in_bytes", parent
+
+
+def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
+    """Return the tightest visible cgroup memory headroom, when limited.
+
+    `/proc/meminfo` reports host memory inside many containers. Prefer the
+    smaller cgroup headroom so an import cannot be admitted based on memory
+    the process is not allowed to use. Walk ancestors as a parent slice may
+    impose a tighter limit than the process leaf.
+    """
+    with open("/proc/self/cgroup", encoding="ascii") as handle:
+        cgroups = handle.read()
+    with open("/proc/self/mountinfo", encoding="ascii") as handle:
+        mountinfo = handle.read()
+
+    # Re-read both documents every time. Only identical, small snapshots can
+    # reuse the path resolution. All limits and usages below are always live.
+    resolve = _cached_memory_mounts if len(cgroups) + len(mountinfo) <= 64 * 1024 else _memory_mounts
+    has_controller, mounts = resolve(cgroups, mountinfo)
+    tightest: int | None = None
+    for filesystem, mount_root, mount_point, current_dir in mounts:
+        while current_dir is not None:
+            limit_path, usage_path, parent = _memory_control_paths(filesystem, mount_point, current_dir)
             try:
-                if filesystem == "cgroup2":
-                    with open(current_dir / "memory.max", encoding="ascii") as handle:
-                        limit_text = handle.read().strip()
-                    usage_text = "0"
-                    if not capacity:
-                        with open(current_dir / "memory.current", encoding="ascii") as handle:
-                            usage_text = handle.read().strip()
-                    if limit_text != "max":
-                        limit = int(limit_text)
-                        usage = int(usage_text)
-                        # A very large value is the conventional cgroup-v1
-                        # unlimited sentinel and can also occur in emulation.
-                        if limit < 0 or usage < 0:
-                            raise ValueError("Invalid cgroup memory counter.")
-                        if limit < (1 << 60):
-                            available = limit if capacity else max(0, limit - usage)
-                            tightest = available if tightest is None else min(tightest, available)
-                else:
-                    with open(current_dir / "memory.limit_in_bytes", encoding="ascii") as handle:
-                        limit_text = handle.read().strip()
-                    usage_text = "0"
-                    if not capacity:
-                        with open(current_dir / "memory.usage_in_bytes", encoding="ascii") as handle:
-                            usage_text = handle.read().strip()
-                    limit = int(limit_text)
-                    usage = int(usage_text)
-                    if limit < 0 or usage < 0:
-                        raise ValueError("Invalid cgroup memory counter.")
-                    if limit < (1 << 60):
-                        available = limit if capacity else max(0, limit - usage)
-                        tightest = available if tightest is None else min(tightest, available)
+                with open(limit_path, encoding="ascii") as handle:
+                    limit_text = handle.read().strip()
             except FileNotFoundError:
                 # The real v2 hierarchy root has no memory.max. It is only
                 # unlimited when /proc actually exposes that root; a missing
                 # container/descendant control file is still an unknown probe.
                 if filesystem == "cgroup2" and mount_root == PurePosixPath("/") and current_dir == mount_point:
                     break
-                if capacity:
-                    raise
-                break
-            except (OSError, ValueError):
-                if capacity:
-                    raise
-                break
+                raise
+            if filesystem != "cgroup2" or limit_text != "max":
+                limit = int(limit_text)
+                if limit < 0:
+                    raise ValueError("Invalid cgroup memory limit.")
+                # The v1 unlimited sentinel can also occur in emulation.
+                if limit < (1 << 60):
+                    usage = 0
+                    if not capacity:
+                        # Missing usage for a finite root is distinct from
+                        # the real hierarchy root having no limit file.
+                        with open(usage_path, encoding="ascii") as handle:
+                            usage = int(handle.read().strip())
+                        if usage < 0:
+                            raise ValueError("Invalid cgroup memory usage.")
+                    available = max(0, limit - usage)
+                    tightest = available if tightest is None else min(tightest, available)
 
-            if current_dir == mount_point:
-                break
-            parent = current_dir.parent
-            if mount_point not in parent.parents and parent != mount_point:
-                break
             current_dir = parent
-    if capacity and process_groups and not matched_memory_mount:
+    if has_controller and not mounts:
         # An advertised controller with no readable matching mount is unknown,
         # not proof that the process may use all host memory.
         raise OSError("The cgroup memory mount could not be resolved.")

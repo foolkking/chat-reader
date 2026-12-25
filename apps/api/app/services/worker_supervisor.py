@@ -1,5 +1,6 @@
 """One elected supervisor, two independently fenced slots when proven safe."""
 from datetime import datetime, timezone
+import errno
 import logging
 import os
 from pathlib import Path
@@ -25,6 +26,8 @@ from app.workers.shutdown import WorkerShutdown
 logger = logging.getLogger(__name__)
 STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
+RESOURCE_RETRY_MAX_SECONDS = 30.0
+RESOURCE_ERRORS = {errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ENOSPC}
 
 
 def parallel_backend_available(db):
@@ -43,6 +46,7 @@ def claim(db, *, partner=None):
     # simply because this new supervisor has a free control slot.
     from app.services.background_parallel import signature, independent, has_headroom, policy_allows
     primary_signature = None
+    previous_owner = None
     if partner:
         if not parallel_backend_available(db):
             return None
@@ -55,6 +59,15 @@ def claim(db, *, partner=None):
         primary_signature = signature(db, primary.task_kind, row)
         if not primary_signature:
             return None
+        previous_owner = row.owner_user_id
+    elif current is not None:
+        # The completed slot survives supervisor restarts. Only read the
+        # previous owner, never its potentially large task payload. If the
+        # task has already expired, ordinary FIFO is the safe fallback.
+        previous_model = ImportRecord if current.task_kind == "import" else BackgroundJob
+        previous_owner = db.query(previous_model.owner_user_id).filter(
+            previous_model.id == current.task_id
+        ).scalar()
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
         active = db.query(model.id).filter(model.status.in_(("processing", "cancelling")))
         if partner and primary.task_kind == kind:
@@ -66,6 +79,10 @@ def claim(db, *, partner=None):
         query = db.query(model).filter(model.status == "queued", eligible(model))
         if kind == "job":
             query = query.order_by((model.job_type == "content_noise_scan").asc())
+        if previous_owner is not None:
+            # Rotate at task boundaries. Keep FIFO among the other owners,
+            # and never leave a slot idle if only this owner's work remains.
+            query = query.order_by(model.owner_user_id.is_not_distinct_from(previous_owner).asc())
         query = query.order_by(model.queued_at, model.created_at, model.id)
         if partner:
             # Unsupported jobs must not hide compatible work further down the
@@ -97,6 +114,7 @@ def claim(db, *, partner=None):
         return None
     kind, task = min(candidates, key=lambda value: (
         getattr(value[1], "job_type", "") == "content_noise_scan",
+        previous_owner is not None and value[1].owner_user_id == previous_owner,
         value[1].queued_at or value[1].created_at,
     ))
     from app.services.extension_parallel import signature as plugin_signature
@@ -377,6 +395,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
     maintenance_pass = 0
     prepared = None
     reporter_started = False
+    resource_retry_seconds = 0.0
 
     def retire_idle():
         nonlocal prepared
@@ -390,6 +409,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
             reporter_started = True
         while not shutdown.requested and not reporter.superseded:
             idle_poll_seconds = settings.import_worker_poll_seconds
+            resource_failure = False
             try:
                 with session_lease(engine, SUPERVISION_LOCK) as guard:
                     if guard is None:
@@ -500,12 +520,28 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                             # five seconds, without shortening outage/lease/
                             # unknown-state backoff or renewing it on empty reads.
                             idle_poll_seconds = min(idle_poll_seconds, 0.25)
-            except (SQLAlchemyError, OSError, subprocess.TimeoutExpired):
+            except (SQLAlchemyError, OSError, subprocess.TimeoutExpired) as exc:
                 # An unknown database/lease boundary must not retain an idle
                 # interpreter prepared under the previous healthy guard.
                 retire_idle()
                 idle_poll_seconds = settings.import_worker_poll_seconds
-                logger.warning("worker_scheduling_paused")
+                # After a failed fork, reconciliation still owns the claimed
+                # execution. Back off only on resource exhaustion. In
+                # particular a lease outage keeps its ordinary poll interval.
+                resource_failure = isinstance(exc, OSError) and exc.errno in RESOURCE_ERRORS
+                if resource_failure:
+                    resource_retry_seconds = min(
+                        RESOURCE_RETRY_MAX_SECONDS,
+                        max(1.0, idle_poll_seconds, resource_retry_seconds * 2),
+                    )
+                    idle_poll_seconds = max(idle_poll_seconds, resource_retry_seconds)
+                logger.warning(
+                    "worker_scheduling_paused",
+                    extra={"retry_after_seconds": idle_poll_seconds, "os_error": getattr(exc, "errno", None)},
+                )
+            finally:
+                if not resource_failure:
+                    resource_retry_seconds = 0.0
             shutdown.wait(idle_poll_seconds)
     finally:
         retire_idle()

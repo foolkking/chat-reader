@@ -484,6 +484,21 @@ class QualitySchedulingTests(unittest.TestCase):
         self.assertNotRegex(read(".github/workflows/settings-browser-shard.yml"),
                             r"--(?:grep|grep-invert|workers|retries|max-failures)")
 
+    def test_reviewed_web_sources_and_fixed_settings_inventory(self):
+        sources = {
+            "auth-gate.spec.ts": "c9e6cea16bef05a785e812db1da948d11c014b8f6ca0a1cd88d7f57cf0325974",
+            "auth-recovery.spec.ts": "bfd9c2afaeb6dfe3663a78f6e5e677fbf63193ff0a22b45d7203de20631a5d5d",
+            "library-offline.spec.ts": "bc24aabc53da5c98028a46e7ee2c2acdeb85aea23a85201643821e9ed41b588f",
+        }
+        for file, expected in sources.items():
+            with self.subTest(source=file):
+                raw = (REPO / "apps/web/e2e" / file).read_bytes().replace(b"\r\n", b"\n")
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
+        e2e = REPO / "apps/web/e2e"
+        selected = {path.name for path in e2e.glob("settings-*.spec.ts")} | {"context-admin-bundles.spec.ts"}
+        self.assertEqual(selected, set(self.schedule["settings"]["assignment"]))
+        self.assertEqual(self.schedule["settings"]["collected_count"], 470)
+
     def test_original_settings_source_hashes_bind_body_level_timeouts_without_changing_case_budgets(self):
         sources = self.contract["settings_test_source_lf_sha256"]
         self.assertEqual(len(sources), 60)

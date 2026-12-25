@@ -28,10 +28,15 @@ const db={transaction:async(_mode,_tables,read)=>read(),conversations:{get:async
   messages:query(messages),annotations:query([]),notebooks:query([]),attachments:query([attachment])};
 const annotation={exports:{}};
 new Function("module","exports",compile("annotation-document.ts"))(annotation,annotation.exports);
+const sha256Module={},streamModule={};
+new Function("exports",compile("offline-sha256.ts"))(sha256Module);
+new Function("require","exports",compile("offline-export-stream.ts"))(name=>name==="./offline-sha256"?sha256Module:require(name),streamModule);
 const output={exports:{}};
 new Function("require","module","exports","Date",compile("offline-export.ts"))(name=>{
   if(name==="./offline-access")return{captureOfflineAccess:()=>({}),assertOfflineAccess:()=>{}};
-  if(name==="./offline-db")return{offlineDb:db,getOfflineAttachmentBytes:async()=>missing?null:bytes};
+  if(name==="./offline-db")return{offlineDb:db,getOfflineAttachmentResponse:async()=>missing?null:new Response(bytes)};
+  if(name==="./offline-sha256")return sha256Module;
+  if(name==="./offline-export-stream")return streamModule;
   if(name==="./offline-continuation")return{readOfflineContinuation:async()=>null};
   if(name==="./annotation-document")return annotation.exports;
   return require(name);

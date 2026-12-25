@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import get_settings
+from app.models.attachment import AssetObject, Attachment
 from app.models.export_artifact import ExportArtifact
 from app.models.message import Message
 from app.models.message_version import MessageVersion
@@ -16,6 +17,7 @@ from app.services.exporting.archive_preflight import inspect_personal_archive
 from app.services.exporting.personal_archive import create_personal_archive
 from app.services.exporting.personal_restore import restore_personal_archive
 from app.services.exporting.system_archive import SystemArchiveError, _validate_members, create_system_archive
+from app.services.processing_quotas import get_settings as parser_settings
 from test_system_archive_integrity import archive_db, seed_archive_source  # noqa: F401
 
 
@@ -71,8 +73,24 @@ def test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes(archive_
     ("bundle_max_compressed_bytes", 1000), ("canjson_max_line_bytes", 200),
 ])
 def test_export_limit_failure_never_publishes_a_backup(archive_db, tmp_path, monkeypatch, kind, setting, value):
-    users, _, job, _ = seed_archive_source(archive_db)
+    users, conversations, job, _ = seed_archive_source(archive_db)
     monkeypatch.setattr(get_settings(), setting, value)
+    if setting == "bundle_max_objects":
+        # Zero disables the deployment quota. Exercise an actual overflow by
+        # tightening it to one with two distinct, referenced objects.
+        assert value == 0 and parser_settings().bundle_max_objects >= 2
+        store = get_asset_store()
+        staged = store.stage(io.BytesIO(b"second synthetic asset"), max_bytes=1024, quarantine=False)
+        key = store.object_key()
+        store.promote(staged.path, key)
+        asset = AssetObject(sha256=staged.sha256, byte_size=staged.byte_size, detected_mime_type="text/plain",
+                            storage_key=key, status="available")
+        archive_db.add(asset)
+        archive_db.flush()
+        archive_db.add(Attachment(conversation_id=conversations[0].id, asset_object_id=asset.id,
+                                  original_filename="second.txt", display_name="Second"))
+        archive_db.flush()
+        monkeypatch.setattr(get_settings(), setting, 1)
     with pytest.raises(SystemArchiveError, match="limit"):
         export(archive_db, job, users[0].id, kind)
     archive_db.rollback()
@@ -101,10 +119,14 @@ def test_restore_checks_compressed_bytes_and_object_count(monkeypatch):
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
         archive.writestr("assets/objects/aa/synthetic", b"synthetic")
+        archive.writestr("assets/objects/bb/second", b"second")
     monkeypatch.setattr(get_settings(), "bundle_max_compressed_bytes", len(data.getvalue()) - 1)
     with zipfile.ZipFile(data) as archive, pytest.raises(SystemArchiveError, match="upload size limit"):
         _validate_members(archive)
     monkeypatch.setattr(get_settings(), "bundle_max_compressed_bytes", len(data.getvalue()))
     monkeypatch.setattr(get_settings(), "bundle_max_objects", 0)
+    with zipfile.ZipFile(data) as archive:
+        _validate_members(archive)
+    monkeypatch.setattr(get_settings(), "bundle_max_objects", 1)
     with zipfile.ZipFile(data) as archive, pytest.raises(SystemArchiveError, match="object count limit"):
         _validate_members(archive)

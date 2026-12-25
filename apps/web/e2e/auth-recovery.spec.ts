@@ -150,6 +150,272 @@ test("durable signout cleanup takes precedence over a retained local lock on col
   expect(checks).toBe(0);
 });
 
+test("login cleanup offers a native reload without scripts and still checks the marker on reload", async ({ page }) => {
+  let blocked = true, checks = 0;
+  await page.route("**/*", route => {
+    if (blocked && route.request().resourceType() === "script") return route.abort();
+    if (new URL(route.request().url()).pathname.startsWith("/api/auth/")) checks++;
+    return route.fallback();
+  });
+  await page.addInitScript(id => {
+    localStorage.setItem(`chat-reader:pending-signout-cleanup:${id}`, JSON.stringify({ legacy: false, cleanupId: "one" }));
+  }, userId);
+  await page.goto("/login?reauth=1&return_to=%2Frecent");
+  const reload = page.locator("a").filter({ hasText: "Reload sign-in page" });
+  await expect(reload).toBeAttached();
+  await expect(reload).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator("#login-password")).toHaveCount(0);
+  const original = page.url();
+  blocked = false;
+  await reload.click();
+  await expect(page.getByRole("region", { name: "Signout cleanup" })).toBeVisible();
+  await expect(page).toHaveURL(original);
+  expect(checks).toBe(0);
+});
+
+test("login cleanup yields while migrating a slow legacy storage scan", async ({ page }) => {
+  await page.addInitScript(() => {
+    for (let index = 0; index < 1_200; index += 1) {
+      localStorage.setItem(`synthetic-unrelated-storage-${index}`, "fixture");
+    }
+    const originalKey = Storage.prototype.key;
+    Storage.prototype.key = function (index: number): string | null {
+      const deadline = performance.now() + 5;
+      while (performance.now() < deadline) { /* Simulate a slow browser storage enumeration. */ }
+      return originalKey.call(this, index);
+    };
+  });
+  await page.goto("/login?reauth=1");
+  await expect(page.getByText("The local cleanup check is taking longer than expected.")).toBeVisible({ timeout: 7_000 });
+  await expect(page.getByRole("button", { name: "Retry check", exact: true })).toBeVisible();
+  await expect(page.locator("#login-password")).toBeVisible({ timeout: 15_000 });
+});
+
+test("login cleanup follows other tabs and waits for the last matching completion", async ({ page, context, baseURL }) => {
+  const other = await context.newPage();
+  await other.route("**/__cleanup_holder__", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  await other.goto(`${baseURL}/__cleanup_holder__`);
+  await page.goto("/login?reauth=1");
+  const password = page.locator("#login-password");
+  await password.fill("synthetic-only");
+  await other.evaluate(id => {
+    for (const account of [id, "other"]) {
+      localStorage.setItem(`chat-reader:pending-signout-cleanup:${account}`, JSON.stringify({ legacy: false, cleanupId: account }));
+    }
+  }, userId);
+  const recovery = page.getByRole("region", { name: "Signout cleanup" });
+  await expect(recovery).toBeVisible();
+  await expect(page.locator("#signout-cleanup-title")).toBeFocused();
+  await expect(password).toHaveCount(0);
+  await other.evaluate(id => {
+    localStorage.setItem(`chat-reader:completed-signout-cleanup:${id}`, id);
+    localStorage.removeItem(`chat-reader:pending-signout-cleanup:${id}`);
+    localStorage.setItem("chat-reader:completed-signout-cleanup:other", "earlier");
+  }, userId);
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await expect(recovery).toBeVisible();
+  await other.evaluate(() => {
+    localStorage.setItem("chat-reader:completed-signout-cleanup:other", "other");
+    localStorage.removeItem("chat-reader:pending-signout-cleanup:other");
+  });
+  await expect(password).toBeVisible();
+  await expect(password).toHaveValue("");
+  await expect(recovery).toHaveCount(0);
+
+  // The old tab can still verify its receipt after a fresh download. This
+  // action has no authority to clear data belonging to the new session.
+  await other.evaluate(async () => {
+    const cache = await caches.open("chat-reader-offline-assets-v1--user-6f74686572");
+    await cache.put("/fresh", new Response("new copy"));
+    localStorage.setItem("chat-reader:authenticated-offline-user", "other");
+  });
+  const review = page.getByRole("button", { name: "Retry local cleanup", exact: true });
+  await review.click();
+  await expect(review).toHaveCount(0);
+  await expect(password).toBeVisible();
+  expect(await other.evaluate(async () => {
+    const cache = await caches.open("chat-reader-offline-assets-v1--user-6f74686572");
+    return [await (await cache.match("/fresh"))?.text(), localStorage.getItem("chat-reader:authenticated-offline-user")];
+  })).toEqual(["new copy", "other"]);
+});
+
+for (const missed of [false, true]) test(`login cleanup keeps the new copy after two signouts (missed first receipt: ${missed})`, async ({ page, context, baseURL }) => {
+  const holder = await context.newPage();
+  await holder.route("**/__cleanup_holder__", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  await holder.goto(`${baseURL}/__cleanup_holder__`);
+  const key = "chat-reader:pending-signout-cleanup:A";
+  const done = "chat-reader:completed-signout-cleanup:A";
+  await page.addInitScript(({ key, missed }) => {
+    sessionStorage.setItem(key, JSON.stringify({ legacy: false, cleanupId: "first" }));
+    if (missed) window.addEventListener("storage", e => e.stopImmediatePropagation(), true);
+  }, { key, missed });
+  await page.goto("/login?reauth=1");
+  const recovery = page.getByRole("region", { name: "Signout cleanup" });
+  await expect(recovery).toBeVisible();
+  await holder.evaluate(done => localStorage.setItem(done, "first"), done);
+  if (!missed) {
+    await expect(page.locator("#login-password")).toBeVisible();
+    await holder.evaluate(key => localStorage.setItem(key, JSON.stringify({ legacy: false, cleanupId: "second" })), key);
+    await expect(recovery).toBeVisible();
+  }
+  await holder.evaluate(async ({ key, done }) => {
+    localStorage.setItem(done, "second");
+    localStorage.removeItem(key);
+    localStorage.setItem("chat-reader:authenticated-offline-user", "A");
+    const cache = await caches.open("chat-reader-offline-assets-v1--user-41");
+    await cache.put("/fresh", new Response("latest"));
+  }, { key, done });
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await expect(page.locator("#login-password")).toBeVisible();
+  await expect(recovery).toHaveCount(0);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBeNull();
+  expect(await holder.evaluate(async done => [
+    localStorage.getItem(done), localStorage.getItem("chat-reader:authenticated-offline-user"),
+    await (await caches.match("/fresh"))?.text(),
+  ], done)).toEqual(["second", "A", "latest"]);
+});
+
+test("login cleanup does not discard a new fallback that followed an older receipt", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("chat-reader:completed-signout-cleanup:A", "older");
+    sessionStorage.setItem("chat-reader:pending-signout-cleanup:A",
+      JSON.stringify({ legacy: false, cleanupId: "latest", previousCompletion: "older" }));
+  });
+  await page.goto("/login?reauth=1");
+  await expect(page.getByRole("region", { name: "Signout cleanup" })).toBeVisible();
+  await expect(page.locator("#login-password")).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry local cleanup" }).click();
+  await expect(page.locator("#login-password")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBe("latest");
+});
+
+test("login cleanup keeps an older-format fallback when the only receipt predates it", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("chat-reader:completed-signout-cleanup:A", "previous");
+    sessionStorage.setItem("chat-reader:pending-signout-cleanup:A", JSON.stringify({ legacy: false, cleanupId: "new" }));
+  });
+  await page.goto("/login?reauth=1");
+  await page.getByRole("button", { name: "Retry local cleanup" }).click();
+  await expect(page.locator("#login-password")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBe("new");
+});
+
+test("login cleanup rechecks a tab fallback after the shared storage getter recovers", async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("chat-reader:pending-signout-cleanup:A", JSON.stringify({ legacy: false, cleanupId: "pending" }));
+    const original = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("Denied", "SecurityError"); } });
+    window.addEventListener("restore-storage", () => Object.defineProperty(window, "localStorage", original));
+  });
+  await page.goto("/login?reauth=1");
+  const check = page.getByRole("button", { name: "Retry check" });
+  await expect(check).toBeVisible();
+  await expect(page.locator("#login-cleanup-blocked-title")).toBeFocused();
+  await expect(page.locator("#login-password")).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-storage")));
+  await check.click();
+  await expect(page.getByRole("region", { name: "Signout cleanup" })).toBeVisible();
+});
+
+test("login cleanup retries an unreadable marker without treating a read failure as permission to delete", async ({ page }) => {
+  const key = `chat-reader:pending-signout-cleanup:${userId}`;
+  await page.addInitScript(key => {
+    localStorage.setItem(key, JSON.stringify({ legacy: false, cleanupId: "pending" }));
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (name) {
+      if (name === key) throw new DOMException("Synthetic storage failure", "SecurityError");
+      return read.call(this, name);
+    };
+    window.addEventListener("restore-storage", () => { Storage.prototype.getItem = read; });
+  }, key);
+  await page.goto("/login?reauth=1");
+  const retry = page.getByRole("button", { name: "Retry check" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator("#login-password")).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-storage")));
+  await retry.click();
+  await expect(page.getByRole("button", { name: "Retry local cleanup" })).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toContain("pending");
+});
+
+test("login cleanup catches a missed event before sending credentials", async ({ page }) => {
+  let posts = 0;
+  await page.route("**/api/auth/login", route => { posts++; return route.fulfill({ status: 401, json: {} }); });
+  await page.goto("/login?reauth=1");
+  await page.locator("#login-email").fill("synthetic@example.test");
+  await page.locator("#login-password").fill("synthetic-only");
+  await page.locator("#login-password").evaluate((input, id) => {
+    localStorage.setItem(`chat-reader:pending-signout-cleanup:${id}`, JSON.stringify({ legacy: false, cleanupId: "pending" }));
+    (input as HTMLInputElement).form!.requestSubmit();
+  }, userId);
+  await expect(page.getByRole("region", { name: "Signout cleanup" })).toBeVisible();
+  expect(posts).toBe(0);
+});
+
+test("login cleanup rejects an old authenticated response when the marker arrives during the probe", async ({ page }) => {
+  let release: (() => Promise<void>) | undefined;
+  await page.route("**/api/auth/session", route => { release = () => route.fulfill({ json: session }); });
+  await page.goto("/login?return_to=%2Frecent");
+  await expect(page.locator("#login-password")).toBeVisible();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.evaluate(id => {
+    localStorage.setItem(`chat-reader:pending-signout-cleanup:${id}`, JSON.stringify({ legacy: false, cleanupId: "late" }));
+  }, userId);
+  await release!();
+  await expect(page.getByRole("region", { name: "Signout cleanup" })).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?return_to=%2Frecent$/);
+});
+
+test("login cleanup prevents a late submit from granting a new offline lease", async ({ page }) => {
+  let release: (() => Promise<void>) | undefined;
+  await page.route("**/api/auth/login", route => { release = () => route.fulfill({ json: session }); });
+  await page.goto("/login?reauth=1");
+  await page.locator("#login-email").fill("synthetic@example.test");
+  await page.locator("#login-password").fill("synthetic-only");
+  await page.locator("#login-password").press("Enter");
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.evaluate(id => {
+    localStorage.setItem("chat-reader:offline-locked-users-v1", JSON.stringify([id]));
+    localStorage.setItem(`chat-reader:pending-signout-cleanup:${id}`, JSON.stringify({ legacy: false, cleanupId: "pending" }));
+  }, userId);
+  await release!();
+  await expect(page.getByRole("region", { name: "Signout cleanup" })).toBeVisible();
+  expect(await page.evaluate(() => [
+    localStorage.getItem("chat-reader:authenticated-offline-user"),
+    localStorage.getItem("chat-reader:offline-locked-users-v1"),
+  ])).toEqual([null, JSON.stringify([userId])]);
+});
+
+test("login cleanup notices a blocked IndexedDB deletion finishing after the retry deadline", async ({ page, context, baseURL }) => {
+  const holder = await context.newPage();
+  await holder.route("**/__cleanup_holder__", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  await holder.goto(`${baseURL}/__cleanup_holder__`);
+  await holder.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("chat-reader-offline-library--user-41");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        db.onversionchange = event => { if (event.newVersion === null) document.title = "blocked"; };
+        window.addEventListener("release-database", () => db.close(), { once: true });
+        resolve();
+      };
+    });
+    localStorage.setItem("chat-reader:pending-signout-cleanup:A", JSON.stringify({ legacy: false, cleanupId: "blocked" }));
+  });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Retry local cleanup" }).click();
+  await expect(holder).toHaveTitle("blocked");
+  await expect(page.getByText(/Cleanup is still incomplete/)).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator("#signout-cleanup-failure")).toBeFocused();
+  await expect(page.locator("#login-password")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBeNull();
+  await holder.evaluate(() => window.dispatchEvent(new Event("release-database")));
+  await expect(page.locator("#login-password")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBe("blocked");
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name))).not.toContain("chat-reader-offline-library--user-41");
+});
+
 test("a late successful probe cannot undo an explicit local lock", async ({ page }) => {
   await page.goto("/library");
   await expect(page.getByRole("button", { name: /Enable long-term|启用长期/ })).toBeVisible();

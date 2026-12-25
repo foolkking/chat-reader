@@ -1890,7 +1890,7 @@ export async function findShareCreation(conversationId: string, key: string): Pr
 }
 
 export type UnfinishedImport = {
-  import_id: string; state: string; title: string; updated_at: string;
+  import_id: string; state: string; status?: string; title: string; updated_at: string;
   created_at?: string; target_project_id?: string | null; target_project_name?: string | null; analysis_task_id?: string | null;
   phase?: string; error_message?: string | null;
   source_cleanup?: AdaptiveImportSession["source_cleanup"];

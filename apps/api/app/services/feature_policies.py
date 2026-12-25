@@ -49,6 +49,18 @@ def _lock_policy(db: Session) -> None:
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
 
+def _initial_limits() -> dict[str, int]:
+    """Seed read-only previews and persisted policies identically, including 0."""
+    from app.services.processing_quotas import SETTING_FIELDS
+    settings = get_settings()
+    limits = {"maximum_import_size_mb": settings.max_import_file_size_mb}
+    for key, (name, unit) in SETTING_FIELDS.items():
+        field, minimum, _, _ = EXTRA[key]
+        configured = int(getattr(settings, name))
+        limits[field] = max(minimum, (configured + unit - 1) // unit)
+    return limits
+
+
 def get_feature_policy(db: Session) -> InstanceFeaturePolicy:
     row = db.get(InstanceFeaturePolicy, 1)
     if row is None:
@@ -56,13 +68,7 @@ def get_feature_policy(db: Session) -> InstanceFeaturePolicy:
         _lock_policy(db)
         row = db.get(InstanceFeaturePolicy, 1, populate_existing=True)
     if row is None:
-        from app.services.processing_quotas import SETTING_FIELDS
-        settings = get_settings()
-        row = InstanceFeaturePolicy(
-            id=1,
-            maximum_import_size_mb=settings.max_import_file_size_mb,
-            **{EXTRA[key][0]: max(1, (int(getattr(settings, name)) + unit - 1) // unit) for key, (name, unit) in SETTING_FIELDS.items()},
-        )
+        row = InstanceFeaturePolicy(id=1, **_initial_limits())
         db.add(row)
         db.flush()
     return row
@@ -133,13 +139,9 @@ def scoped_policy(db, user_id=None, *, initialize=True):
     row = get_feature_policy(db) if initialize else db.get(InstanceFeaturePolicy, 1)
     if row is None:
         from types import SimpleNamespace
-        from app.services.processing_quotas import SETTING_FIELDS
-        settings = get_settings()
         row = SimpleNamespace(**{field: getattr(InstanceFeaturePolicy, field).property.columns[0].default.arg
                                   for field in POLICY_FIELDS})
-        row.maximum_import_size_mb = settings.max_import_file_size_mb
-        for key, (name, unit) in SETTING_FIELDS.items():
-            setattr(row, EXTRA[key][0], max(1, (int(getattr(settings, name)) + unit - 1) // unit))
+        vars(row).update(_initial_limits())
     override = db.get(UserLimitOverride, user_id) if user_id else None
     def value(field, global_field):
         v = getattr(override, field, None)

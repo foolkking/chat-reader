@@ -1,5 +1,5 @@
 import Dexie, { type DBCoreTransaction, type EntityTable } from "dexie";
-import { unzipSync, strFromU8 } from "fflate";
+import { OfflinePackageImportError, openOfflineArchive } from "./offline-archive";
 import { assertOfflineAccess, captureOfflineAccess, lockOfflineAccess } from "./offline-access";
 import { assertOfflineWritable } from "./offline-write-guard";
 import { offlineDownloadBlocksCleanup } from "./offline-download-progress";
@@ -403,18 +403,7 @@ type OfflinePackagePayload = {
   conversations: PackageConversation[];
 };
 
-export type OfflinePackageImportErrorCode = "DOWNLOAD" | "QUOTA" | "CAPACITY" | "MALFORMED" | "STORAGE_WRITE";
-
-export class OfflinePackageImportError extends Error {
-  constructor(
-    public readonly code: OfflinePackageImportErrorCode,
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = "OfflinePackageImportError";
-  }
-}
+export { OfflinePackageImportError, type OfflinePackageImportErrorCode } from "./offline-archive";
 
 function validateOfflinePackageMessageCounts(payload: OfflinePackagePayload): void {
   for (const conversation of payload.conversations) {
@@ -483,50 +472,38 @@ function offlineArchiveBudget(response: Response) {
   return [MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES, MAX_OFFLINE_ARCHIVE_ENTRY_BYTES, MAX_OFFLINE_ARCHIVE_EXPANDED_BYTES];
 }
 
-async function readOfflineArchiveBounded(response: Response, signal?: AbortSignal, maximum = MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES): Promise<Uint8Array> {
-  const declaredBytes = Number(response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredBytes) && declaredBytes > maximum) {
-    throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
-  }
-  if (!response.body) {
-    const bytes = new Uint8Array(await withRequestDeadline(() => response.arrayBuffer(), signal, 30_000));
-    if (bytes.byteLength > maximum) {
-      throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
-    }
-    return bytes;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
+async function readOfflineArchiveBounded(response: Response, signal?: AbortSignal, maximum = MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES) {
+  const declared = response.headers.get("content-length");
+  const length = declared === null ? null : Number(declared);
+  const capacity = () => new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
+  if (length !== null && length > maximum) throw capacity();
+  const reader = response.body?.getReader();
+  if (!reader) throw new OfflinePackageImportError("MALFORMED", "Offline package response is empty.");
+  let received = 0;
   try {
-    while (true) {
-      signal?.throwIfAborted();
-      // Inactivity, not total transfer time: slow but progressing copies remain
-      // valid. A stalled body or cancellation cannot hold the queue forever.
-      const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maximum) {
-        throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
-      }
-      chunks.push(value);
-    }
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        signal?.throwIfAborted();
+        // Inactivity only. A slow, progressing transfer has no overall timeout.
+        const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
+        if (done) {
+          if (length !== null && received !== length) throw new OfflinePackageImportError("MALFORMED", "Offline package download was truncated.");
+          controller.close();
+          return;
+        }
+        received += value.byteLength;
+        if (received > maximum) throw capacity();
+        controller.enqueue(value);
+      },
+    });
+    const blob = await new Response(stream).blob();
+    return { blob, length: blob.size };
   } catch (error) {
     void reader.cancel().catch(() => undefined);
     throw error;
   } finally {
     reader.releaseLock();
   }
-  if (declaredBytes > 0 && totalBytes !== declaredBytes) {
-    throw new OfflinePackageImportError("MALFORMED", "Offline package download was truncated.");
-  }
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
 
 function isBrowserCapacityError(cause: unknown): boolean {
@@ -555,13 +532,9 @@ async function inspectOfflineBulkPutChunking(itemCount: number): Promise<number[
 
 function estimateOfflineStorageBytes(
   payload: OfflinePackagePayload,
-  entries: ReturnType<typeof unzipSync>,
+  packageJsonBytes: number,
+  assetBytes: number,
 ): number {
-  const packageJsonBytes = entries["package.json"]?.byteLength ?? 0;
-  const assetBytes = Object.entries(entries).reduce(
-    (sum, [name, value]) => sum + (name === "package.json" ? 0 : value.byteLength),
-    0,
-  );
   let recordCount = 1; // package metadata
   for (const conversation of payload.conversations) {
     const messages = conversation.messages ?? [];
@@ -600,42 +573,25 @@ export async function importOfflinePackage(packageId: string, response: Response
   }
   const compressed = await readOfflineArchiveBounded(response, options.signal, compressedLimit);
   options.signal?.throwIfAborted();
-  let entries: ReturnType<typeof unzipSync>;
-  let expandedBytes = 0;
-  const entryNames = new Set<string>();
-  try {
-    entries = unzipSync(compressed, { filter: (entry) => {
-      if (!Number.isSafeInteger(entry.originalSize) || entry.originalSize < 0
-          || entry.originalSize > entryLimit
-          || expandedBytes + entry.originalSize > expandedLimit) {
-        throw new OfflinePackageImportError("CAPACITY", "Offline package expands beyond the safe browser import limit.");
-      }
-      if (entryNames.has(entry.name)) {
-        throw new OfflinePackageImportError("MALFORMED", "Offline package contains duplicate archive entries.");
-      }
-      entryNames.add(entry.name);
-      expandedBytes += entry.originalSize;
-      return true;
-    } });
-  } catch (cause) {
-    if (cause instanceof OfflinePackageImportError) throw cause;
-    if (isBrowserCapacityError(cause)) {
-      throw new OfflinePackageImportError("CAPACITY", "The browser cannot safely expand this offline package.", { cause });
-    }
-    throw new OfflinePackageImportError("MALFORMED", "Offline package archive could not be read.", { cause });
-  }
-  const packageEntry = entries["package.json"];
-  if (!packageEntry) throw new OfflinePackageImportError("MALFORMED", "Offline package is missing package.json.");
+  const check = () => { options.signal?.throwIfAborted(); assertOfflineAccess(access); };
+  let archive: Awaited<ReturnType<typeof openOfflineArchive>>;
+  let packageJsonBytes: number;
   let payload: OfflinePackagePayload;
   try {
-    payload = JSON.parse(strFromU8(packageEntry)) as OfflinePackagePayload;
+    archive = await openOfflineArchive(compressed.blob, entryLimit, expandedLimit, check);
+    const entry = archive.entries.get("package.json");
+    if (!entry) throw new OfflinePackageImportError("MALFORMED", "Offline package is missing package.json.");
+    packageJsonBytes = entry.size;
+    payload = await new Response(await archive.body(entry)).json() as OfflinePackagePayload;
   } catch (cause) {
+    check();
+    if (cause instanceof OfflinePackageImportError) throw cause;
     if (isBrowserCapacityError(cause)) {
       throw new OfflinePackageImportError("CAPACITY", "The browser cannot safely read this offline package.", { cause });
     }
     throw new OfflinePackageImportError("MALFORMED", "Offline package metadata could not be read.", { cause });
   }
-  if (payload.format !== "chat-reader-offline-package" || ![1, 2, 3].includes(payload.version)) {
+  if (!payload || payload.format !== "chat-reader-offline-package" || ![1, 2, 3].includes(payload.version)) {
     throw new OfflinePackageImportError("MALFORMED", "Unsupported offline package version.");
   }
   if (!Array.isArray(payload.conversations)) throw new OfflinePackageImportError("MALFORMED", "Offline package does not contain a valid conversation list.");
@@ -657,7 +613,7 @@ export async function importOfflinePackage(packageId: string, response: Response
   // the expanded JSON/assets before opening a write transaction so a quota
   // failure is reported immediately instead of aborting halfway through a
   // thousands-of-documents bulk write.
-  const requiredStorageBytes = estimateOfflineStorageBytes(payload, entries);
+  const requiredStorageBytes = estimateOfflineStorageBytes(payload, packageJsonBytes, archive.expanded - packageJsonBytes);
   const currentEstimate = await navigator.storage?.estimate?.().catch(() => estimate);
   if (currentEstimate?.quota !== undefined && currentEstimate.usage !== undefined && requiredStorageBytes > currentEstimate.quota - currentEstimate.usage) {
     throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.");
@@ -668,7 +624,7 @@ export async function importOfflinePackage(packageId: string, response: Response
     scope_id: payload.scope_id,
     catalog_revision: payload.catalog_revision,
     conversation_ids: conversationIds,
-    byte_size: compressed.byteLength,
+    byte_size: compressed.length,
     downloaded_at: now,
   };
 
@@ -683,20 +639,39 @@ export async function importOfflinePackage(packageId: string, response: Response
   try {
     await options.onWriting?.();
     if (payload.version === 3) {
+      // Multiple attachment records can refer to the same physical object.
+      const byPath = new Map<string, OfflineAttachmentRecord[]>();
       for (const conversation of payload.conversations) {
         for (const attachment of conversation.attachments ?? []) {
           if (!attachment.content_path) continue;
-          const binary = entries[attachment.content_path];
-          if (!binary) throw new OfflinePackageImportError("MALFORMED", `Offline package is missing ${attachment.content_path}.`);
-          if (binary.byteLength !== attachment.byte_size) throw new OfflinePackageImportError("MALFORMED", "Offline attachment size validation failed.");
-          const url = offlineAttachmentCacheUrl(attachment.id, attachment.sha256);
-          if (!previousCacheEntries.has(url)) {
-            const previous = await cache.match(url);
-            previousCacheEntries.set(url, previous ? previous.clone() : null);
+          const entry = archive.entries.get(attachment.content_path);
+          if (!entry || entry.name === "package.json" || entry.size !== attachment.byte_size || !/^[a-f0-9]{64}$/i.test(attachment.sha256)) {
+            throw new OfflinePackageImportError("MALFORMED", "Offline attachment metadata does not match its archive entry.");
           }
-          assertOfflineAccess(access);
-          options.signal?.throwIfAborted();
-          await cache.put(url, new Response(binary, { headers: { "Content-Type": attachment.detected_mime_type, "Content-Length": String(binary.byteLength) } }));
+          const records = byPath.get(entry.name) ?? [];
+          if (records.length && records[0].sha256 !== attachment.sha256) {
+            throw new OfflinePackageImportError("MALFORMED", "Offline attachment references disagree.");
+          }
+          records.push(attachment);
+          byPath.set(entry.name, records);
+        }
+      }
+      if (byPath.size + 1 !== archive.entries.size) throw new OfflinePackageImportError("MALFORMED", "Unexpected offline archive entry.");
+      for (const [path, records] of byPath) {
+        let binary: Blob;
+        try {
+          binary = await new Response(await archive.body(archive.entries.get(path)!, records[0].sha256)).blob();
+        } catch (cause) {
+          check();
+          if (cause instanceof OfflinePackageImportError) throw cause;
+          throw new OfflinePackageImportError(isBrowserCapacityError(cause) ? "CAPACITY" : "MALFORMED", "Offline attachment could not be read.", { cause });
+        }
+        for (const attachment of records) {
+          check();
+          const url = offlineAttachmentCacheUrl(attachment.id, attachment.sha256);
+          if (!previousCacheEntries.has(url)) previousCacheEntries.set(url, await cache.match(url) ?? null);
+          check();
+          await cache.put(url, new Response(binary, { headers: { "Content-Type": attachment.detected_mime_type, "Content-Length": String(binary.size) } }));
           cachedUrls.add(url);
         }
       }
@@ -843,10 +818,10 @@ export async function importOfflinePackage(packageId: string, response: Response
     // Dexie transaction committed. Attachment URLs are business-identity
     // keyed, so deleting a failed update's URL could otherwise destroy the
     // previous package's readable original.
-    await Promise.all(Array.from(previousCacheEntries, async ([url, previous]) => {
-      if (previous) await cache.put(url, previous.clone()).catch(() => undefined);
+    for (const [url, previous] of previousCacheEntries) {
+      if (previous) await cache.put(url, previous).catch(() => undefined);
       else await cache.delete(url).catch(() => false);
-    }));
+    }
     const errorName = error instanceof Error ? error.name : "";
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (errorName === "QuotaExceededError") {
@@ -893,57 +868,137 @@ export async function removeOfflineConversations(conversationIds: string[], revi
   return withOfflineDataWrite(() => removeOfflineConversationsUnlocked(conversationIds, reviewedFingerprint, copies));
 }
 
-/** Read-only, on demand. Serialized record sizes are an estimate, not the
- * browser's physical database size. Never count the transfer ZIP as stored. */
-export async function measureOfflineCopies(signal: AbortSignal): Promise<Map<string, CopySize>> {
+export type OfflineSpaceBucket = {
+  bytes: number;
+  records: number;
+};
+
+export type OfflineSpaceSummary = {
+  content: OfflineSpaceBucket;
+  attachments: OfflineSpaceBucket;
+  searchIndex: OfflineSpaceBucket;
+  notes: OfflineSpaceBucket;
+  pending: OfflineSpaceBucket;
+  metadata: OfflineSpaceBucket;
+  calculatedAt: string;
+  browserUsage: number | null;
+  browserQuota: number | null;
+  cacheReadFailed: boolean;
+};
+
+const emptyOfflineSpaceBucket = (): OfflineSpaceBucket => ({ bytes: 0, records: 0 });
+const offlineSpaceEncoder = new TextEncoder();
+
+function serializedRecordBytes(value: unknown): number {
+  return offlineSpaceEncoder.encode(JSON.stringify(value)).byteLength;
+}
+
+function spaceBucketForSetting(row: OfflineSetting): "pending" | "metadata" {
+  if (/^(?:sync-conflict:|sync-resolution-draft:|(?:notebook|source-editor|annotation-comment|continuation|support)-draft:)/.test(row.key)) return "pending";
+  if (row.key === "account-preferences:v1" && Object.keys((row.value as { changes?: object } | null)?.changes ?? {}).length) return "pending";
+  return "metadata";
+}
+
+async function responseBodyBytes(response: Response, check: () => void): Promise<number> {
+  if (!response.body) return 0;
+  const reader = response.body.getReader();
+  let total = 0;
+  try {
+    while (true) {
+      check();
+      const { done, value } = await reader.read();
+      if (done) return total;
+      total += value.byteLength;
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** One read-only pass feeds both the sortable copies and the library breakdown.
+ * Record sizes are UTF-8 estimates. A package row counts only its metadata. */
+export async function measureOfflineStorage(signal: AbortSignal) {
   const db = offlineDb, access = captureOfflineAccess(), context = getActiveOfflineStorageContext();
   const sizes = new Map<string, CopySize>();
-  const encoder = new TextEncoder();
+  const summary: OfflineSpaceSummary = {
+    content: emptyOfflineSpaceBucket(), attachments: emptyOfflineSpaceBucket(), searchIndex: emptyOfflineSpaceBucket(),
+    notes: emptyOfflineSpaceBucket(), pending: emptyOfflineSpaceBucket(), metadata: emptyOfflineSpaceBucket(),
+    calculatedAt: "", cacheReadFailed: false, browserUsage: null, browserQuota: null,
+  };
   const check = () => { signal.throwIfAborted(); assertOfflineAccess(access); };
-  const bytes = (record: unknown) => encoder.encode(JSON.stringify(record)).byteLength;
-  const attachments: OfflineAttachmentRecord[] = [];
-  const tables = [db.messages, db.blocks, db.headings, db.searchDocuments, db.annotations, db.notebooks, db.readingPositions];
-  await db.transaction("r", [db.conversations, db.attachments, ...tables], async () => {
+  const add = (bucket: OfflineSpaceBucket, row: unknown, size?: CopySize) => {
+    check();
+    const bytes = serializedRecordBytes(row);
+    bucket.bytes += bytes;
+    bucket.records++;
+    if (size) size.records += bytes;
+  };
+  const attachments: Pick<OfflineAttachmentRecord, "conversation_id" | "id" | "sha256" | "byte_size">[] = [];
+  const tables = [
+    [db.messages, summary.content], [db.blocks, summary.content], [db.headings, summary.content],
+    [db.searchDocuments, summary.searchIndex], [db.annotations, summary.notes], [db.notebooks, summary.notes],
+    [db.readingPositions, summary.notes],
+  ] as const;
+  await db.transaction("r", [db.conversations, db.attachments, db.outbox, db.packages, db.settings, ...tables.map(([table]) => table)], async () => {
     await db.conversations.each(item => {
-      check();
-      sizes.set(item.id, { records: bytes(item), files: 0, available: 0, total: 0, missing: 0 });
+      const size = { records: 0, files: 0, available: 0, total: 0, missing: 0 };
+      add(summary.content, item, size);
+      sizes.set(item.id, size);
     });
-    // Walk cursors instead of materializing whole conversations for a size column.
-    for (const table of tables) await table.each(item => {
-      check();
-      const size = sizes.get(item.conversation_id);
-      if (size) size.records += bytes(item);
-    });
+    for (const [table, bucket] of tables) await table.each(item => add(bucket, item, sizes.get(item.conversation_id)));
+    await db.outbox.each(row => add(summary.pending, row));
+    await db.packages.each(row => add(summary.metadata, row));
+    await db.settings.each(row => add(summary[spaceBucketForSetting(row)], row));
     await db.attachments.each(item => {
-      check();
       const size = sizes.get(item.conversation_id);
-      if (!size) return;
-      size.records += bytes(item);
-      size.total++;
-      if (item.sha256 && item.resolution_status !== "missing" && item.downloadable !== false) attachments.push(item);
+      add(summary.attachments, item, size);
+      if (size) size.total++;
+      if (item.sha256 && item.resolution_status !== "missing" && item.downloadable !== false) {
+        const { id, conversation_id, sha256, byte_size } = item;
+        attachments.push({ id, conversation_id, sha256, byte_size });
+      }
     });
   });
   check();
-  if (!attachments.length) return sizes;
-  const cache = await caches.open(context.assetCacheName);
-  for (const item of attachments) {
-    check();
-    const size = sizes.get(item.conversation_id)!;
-    let available = false;
-    for (const url of offlineAttachmentCacheUrls(item)) {
-      const response = await cache.match(url);
-      if (!response) continue;
-      const length = (await response.blob()).size;
+  if (attachments.length) {
+    try {
+      const cache = await caches.open(context.assetCacheName);
+      for (const item of attachments) {
+        check();
+        const size = sizes.get(item.conversation_id);
+        let available = false;
+        // A legacy cache key can coexist with its hashed replacement.
+        for (const url of offlineAttachmentCacheUrls(item)) {
+          const response = await cache.match(url);
+          if (!response) continue;
+          const length = await responseBodyBytes(response, check);
+          if (item.byte_size >= 0 && length !== item.byte_size) continue;
+          summary.attachments.bytes += length;
+          if (size) { size.files += length; size.available++; }
+          available = true;
+          break;
+        }
+        if (size && !available) size.missing++;
+      }
+    } catch {
       check();
-      if (item.byte_size >= 0 && length !== item.byte_size) continue;
-      size.files += length;
-      size.available++;
-      available = true;
-      break;
+      summary.cacheReadFailed = true;
     }
-    if (!available) size.missing++;
   }
+  const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
   check();
+  summary.browserUsage = estimate?.usage ?? null;
+  summary.browserQuota = estimate?.quota ?? null;
+  summary.calculatedAt = new Date().toISOString();
+  return { sizes, summary };
+}
+
+export async function measureOfflineCopies(signal: AbortSignal): Promise<Map<string, CopySize>> {
+  const { sizes, summary } = await measureOfflineStorage(signal);
+  if (summary.cacheReadFailed) throw new Error("Could not measure offline attachment cache.");
   return sizes;
 }
 
@@ -1083,6 +1138,20 @@ export async function getOfflineAttachment(attachmentId: string): Promise<Attach
   return offlineAttachmentRead(record, url, Boolean(cached));
 }
 
+/** Open the snapshot's cache key without cloning or preloading its body. The
+ * exporter verifies the actual stream against the snapshot before publishing. */
+export async function getOfflineAttachmentResponse(record: OfflineAttachmentRecord): Promise<Response | null> {
+  const access = captureOfflineAccess();
+  if (!record.sha256 || record.resolution_status === "missing" || record.downloadable === false) return null;
+  const cache = await caches.open(getActiveOfflineStorageContext().assetCacheName);
+  for (const url of offlineAttachmentCacheUrls(record)) {
+    const response = await cache.match(url);
+    assertOfflineAccess(access);
+    if (response) return response;
+  }
+  return null;
+}
+
 export async function getOfflineAttachmentBytes(attachmentId: string): Promise<Uint8Array | null> {
   const access = captureOfflineAccess();
   const record = await offlineDb.attachments.get(attachmentId);
@@ -1111,13 +1180,13 @@ async function readVerifiedCachedAttachment(record: OfflineAttachmentRecord): Pr
     for (const url of offlineAttachmentCacheUrls(record)) {
       const response = await cache.match(url);
       if (!response) continue;
-      const blob = await response.clone().blob();
+      const blob = await response.blob();
       assertOfflineAccess(access);
       if (record.byte_size >= 0 && blob.size !== record.byte_size) {
         await cache.delete(url);
         continue;
       }
-      return response;
+      return new Response(blob, { headers: response.headers });
     }
     return null;
   } catch {

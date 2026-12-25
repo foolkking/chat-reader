@@ -1,0 +1,9 @@
+/* Keep the native link usable even when scripts or animations never run. */
+.reload {
+  animation: showReload 1ms step-end 2.5s backwards;
+}
+
+@keyframes showReload {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}

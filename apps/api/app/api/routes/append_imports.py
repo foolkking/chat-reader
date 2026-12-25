@@ -33,15 +33,18 @@ class SelectionRoute(APIRoute):
             # Upload staging retains its existing independent upload admission.
             from app.services.feature_policies import scoped_policy
             from app.services.uploads import UploadLimitError, require_analysis_memory_headroom
-            def policy():
-                with short_request_db(request) as db:
-                    return scoped_policy(db, owner(request), initialize=False)
-            limits = await run_in_threadpool(policy)
+            user = owner(request)
+            limits = getattr(request.state, "content_quotas", None)
+            if limits is None:
+                def policy():
+                    with short_request_db(request) as db:
+                        return scoped_policy(db, user, initialize=False)
+                limits = await run_in_threadpool(policy)
             maximum = limits["append_decision_kib"] * 1024
             parts, size = [], 0
             async for part in request.stream():
                 size += len(part)
-                if size > maximum:
+                if maximum > 0 and size > maximum:
                     raise HTTPException(413, {"code": "APPEND_SELECTION_TOO_LARGE"})
                 if size >= 4 * 1024**2:
                     try:
@@ -50,6 +53,7 @@ class SelectionRoute(APIRoute):
                         raise HTTPException(exc.status_code, {"code": exc.code}) from exc
                 parts.append(part)
             request._body = b"".join(parts)
+            parts.clear()
             with processing_values(limits):
                 return await handler(request)
         return bounded
@@ -120,6 +124,11 @@ def metadata(r):
     decision = service.submitted_decision(s)
     mode = s.get("append_only") or {}
     result = s.get("append_result")
+    sources = [{k: b[k] for k in ("ordinal", "title", "count")}
+               for b in (r.draft_summary or {}).get("append_choices", [])]
+    # Existing pickers compare lengths directly with the advertised values.
+    # No valid selection can have more indexes or intervals than source rows.
+    source_bound = max((b["count"] for b in sources), default=0)
     # Only the authenticated owner reads this projection. A reopened tab needs
     # the exact staged coordinates, not yesterday's consent to modify the tail.
     submitted = {k: decision[k] for k in ("edition", "target", "new_project_id", "volume", "indexes", "ranges", "selected_count") if k in decision} if (
@@ -130,9 +139,9 @@ def metadata(r):
             "progress": r.progress, "error": failure["code"] if failure else None, "failure": failure,
             "result": result, "pending_receipt": decision.get("receipt"), "submitted_selection": submitted,
             "can_create": service.can_create(mode),
-            "selection_capabilities": {"ranges": True, "max_ranges": processing_quota("append_ranges"), "legacy_max_indexes": processing_quota("append_legacy_indexes")},
-            "sources": [{k: b[k] for k in ("ordinal", "title", "count")}
-                        for b in (r.draft_summary or {}).get("append_choices", [])]}
+            "selection_capabilities": {"ranges": True, "max_ranges": processing_quota("append_ranges") or source_bound,
+                                       "legacy_max_indexes": processing_quota("append_legacy_indexes") or source_bound},
+            "sources": sources}
 
 
 class ExistingSource(BaseModel):
@@ -256,7 +265,7 @@ def status(iid: UUID, request: Request, response: Response, db: Session = DB):
 
 @router.get("/api/append-imports/{iid}/targets")
 def targets(iid: UUID, request: Request, response: Response, q: str = Query(default="", max_length=200),
-            page: int = Query(default=0, ge=0, le=10000), db: Session = DB):
+            page: int = Query(default=0, ge=0, le=choices.MAX_ORDINAL // 20), db: Session = DB):
     """Only a device excerpt needs a destination. Fixed imports never offer a target switch."""
     from app.models.project import Project
     from app.models.project_conversation import ProjectConversation
@@ -306,7 +315,7 @@ class Selection(BaseModel):
     target: UUID | None = Field(default=None, validate_default=True)
     edition: str = Field(pattern=r"^[a-f0-9]{64}$")
     volume: int = Field(ge=0)
-    indexes: Annotated[list[int] | None, AfterValidator(quota_length("append_legacy_indexes"))] = Field(default=None, min_length=1)
+    indexes: Annotated[list[RangeIndex] | None, AfterValidator(quota_length("append_legacy_indexes"))] = Field(default=None, min_length=1)
     ranges: Annotated[list[tuple[RangeIndex, RangeIndex]] | None, AfterValidator(quota_length("append_ranges"))] = Field(default=None, min_length=1)
     selected_count: RangeIndex | None = None
 

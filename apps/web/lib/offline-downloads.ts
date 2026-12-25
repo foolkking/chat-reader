@@ -42,12 +42,24 @@ export async function listOfflineDownloads(db = offlineDb): Promise<OfflineDownl
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (b.enqueueOrder ?? 0) - (a.enqueueOrder ?? 0));
 }
 
-export async function usableOfflineRevisions(mode: OfflineAssetMode): Promise<Record<string, number>> {
+export async function usableOfflineRevisions(mode: OfflineAssetMode, ids?: readonly string[]): Promise<Record<string, number>> {
   const access = captureOfflineAccess(), db = offlineDb;
   const revisions: Record<string, number> = {};
-  for (const local of await db.conversations.toArray()) {
-    const assets = await inspectOfflineCopyAssets(local.id, mode);
-    if (assets.metadataKnown && !assets.missing) revisions[local.id] = local.offline_revision;
+  // Only keep IDs and revisions across cache reads. Conversation rows can
+  // contain large continuation files that are irrelevant to download planning.
+  const selected = ids && new Set(ids);
+  if (ids?.length === 1) {
+    const local = await db.conversations.get(ids[0]);
+    if (local) revisions[local.id] = local.offline_revision;
+  } else if (!selected || selected.size) {
+    await db.conversations.each(local => {
+      if (!selected || selected.has(local.id)) revisions[local.id] = local.offline_revision;
+    });
+  }
+  for (const id of Object.keys(revisions)) {
+    assertOfflineAccess(access);
+    const assets = await inspectOfflineCopyAssets(id, mode);
+    if (!assets.metadataKnown || assets.missing) delete revisions[id];
   }
   assertOfflineAccess(access);
   return revisions;
@@ -129,7 +141,8 @@ export async function enqueueCopySelection(review: Awaited<ReturnType<typeof rev
 export async function enqueueOfflineDownload(input: { scope: OfflineDownload["scope"]; scopeId?: string; assetMode: OfflineAssetMode }, expectedTargetIds?: readonly string[]): Promise<OfflineDownload> {
   const access = captureOfflineAccess(), db = offlineDb;
   const catalog = await withRequestDeadline(() => getOfflineCatalog());
-  const knownRevisions = await usableOfflineRevisions(input.assetMode);
+  assertOfflineAccess(access);
+  const knownRevisions = await usableOfflineRevisions(input.assetMode, catalogScopeConversationIds(catalog, input.scope, input.scopeId));
   assertOfflineAccess(access);
   const targetConversationIds = planOfflineConversationDownloads(catalog, input.scope, input.scopeId, knownRevisions);
   if (expectedTargetIds && !sameOfflineDownloadTargets(expectedTargetIds, targetConversationIds)) {
@@ -176,9 +189,10 @@ export async function inspectOfflineDownloadRetryScope(id: string): Promise<{
     throw new Error("OFFLINE_RETRY_REVIEW_UNAVAILABLE");
   }
   const catalog = await withRequestDeadline(() => getOfflineCatalog());
-  const knownRevisions = await usableOfflineRevisions(record.assetMode);
   assertOfflineAccess(access);
   const currentScopeIds = catalogScopeConversationIds(catalog, record.scope, record.scopeId);
+  const knownRevisions = await usableOfflineRevisions(record.assetMode, currentScopeIds);
+  assertOfflineAccess(access);
   const originalIds = new Set(record.targetConversationIds);
   const targetConversationIds = planOfflineConversationDownloads(catalog, record.scope, record.scopeId, knownRevisions);
   return {
@@ -254,7 +268,9 @@ export async function retryOfflineDownload(
   const catalog = legacy || needsTargetReview ? await withRequestDeadline(() => getOfflineCatalog()) : undefined;
   const rebuild = legacy || needsTargetReview || record.state === "cancelled" || offlineFailureNeedsRebuild(record.error) || reducedAssets;
   const assetMode = options.assetMode ?? record.assetMode;
-  const knownRevisions = rebuild ? await usableOfflineRevisions(assetMode) : record.knownRevisions;
+  assertOfflineAccess(access);
+  const members = catalog ? catalogScopeConversationIds(catalog, record.scope, record.scopeId) : record.targetConversationIds;
+  const knownRevisions = rebuild ? await usableOfflineRevisions(assetMode, members) : record.knownRevisions;
   assertOfflineAccess(access);
   const targetConversationIds = needsTargetReview && catalog
     ? planOfflineConversationDownloads(catalog, record.scope, record.scopeId, knownRevisions)
@@ -370,7 +386,8 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
         return;
       }
       const catalog = await withRequestDeadline(() => getOfflineCatalog(), signal);
-      const knownRevisions = await usableOfflineRevisions(record.assetMode);
+      assertOfflineAccess(access);
+      const knownRevisions = await usableOfflineRevisions(record.assetMode, catalogScopeConversationIds(catalog, record.scope, record.scopeId));
       await check();
       record = await db.transaction("rw", db.settings, async () => {
         const current = (await db.settings.get(PREFIX + record.id))?.value as OfflineDownload;
@@ -475,7 +492,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                   notifyAuthenticationFailure(generation);
                   throw new DownloadFailure("AUTH");
                 }
-                if ([403, 404].includes(response.status)) throw new DownloadFailure("EXPIRED_ARTIFACT");
+                if ([403, 404, 410].includes(response.status)) throw new DownloadFailure("EXPIRED_ARTIFACT");
                 if (!response.ok) throw new DownloadFailure("NETWORK");
                 await check();
                 await importOfflinePackage(packageId, response, {
