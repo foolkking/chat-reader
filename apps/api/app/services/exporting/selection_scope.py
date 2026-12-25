@@ -6,27 +6,11 @@ from sqlalchemy import Uuid, any_, bindparam, func, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.sql.selectable import SelectBase
 
-from app.models.administration import InstanceFeaturePolicy
-from app.models.support_request import UserLimitOverride
-from app.services.quota_fields import EXTRA
+from app.services.feature_policies import scoped_policy
 
 
 def product_quota(db, owner, key):
-    name, _, _, default = EXTRA[key]
-    if owner is not None:
-        personal = db.scalar(
-            select(getattr(UserLimitOverride, key)).where(
-                UserLimitOverride.user_id == owner
-            )
-        )
-        if personal is not None:
-            return personal
-    global_limit = db.scalar(
-        select(getattr(InstanceFeaturePolicy, name)).where(
-            InstanceFeaturePolicy.id == 1
-        )
-    )
-    return default if global_limit is None else global_limit
+    return scoped_policy(db, owner, initialize=False)[key]
 
 
 def check_export_selection(db, owner, ids):

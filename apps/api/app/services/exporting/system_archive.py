@@ -28,6 +28,7 @@ from app.models.project_conversation import ProjectConversation
 from app.models.reading_position import ReadingPosition
 from app.models.source_message_ref import SourceMessageRef
 from app.models.user import User
+from app.services.account_storage import watch_restore_accounts
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
 from app.services.derived_rebuild import rebuild_conversation_derived_data
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path, discard_owned_temporary
@@ -392,16 +393,19 @@ def restore_system_archive(
             if expected_digest is not None and checked.content_digest != expected_digest:
                 raise SystemArchiveError("Archive changed since preview. Preview it again.", 409)
             adopt_features = system_configuration_choice in FEATURE_CHOICES
+            # Ordinary writers take storage locks before modifying content tables.
+            # Include the implicit root and any explicit unowned destination.
+            targets = {uuid.UUID(value) for value in (owner_mapping or {}).values() if value}
+            if target_root_id:
+                targets.add(target_root_id)
+            watch_restore_accounts(db, targets, adopt_features=adopt_features)
             if adopt_features:
                 from app.services.feature_policies import _lock_policy
                 _lock_policy(db)
             if db.get_bind().dialect.name == "postgresql":
                 from app.services.preferences import _lock as lock_preferences
-                subjects = {str(value) for value in (owner_mapping or {}).values() if value}
-                if target_root_id:
-                    subjects.add(str(target_root_id))
-                for subject in sorted(subjects):
-                    lock_preferences(db, subject)
+                for target in sorted(targets):
+                    lock_preferences(db, str(target))
                 tables = {model.__tablename__ for model in checked.table_models.values()}
                 tables.update(model.__tablename__ for model in CONFIGURATION_MODELS.values())
                 # Serialize additive graph writes against concurrent imports and
@@ -422,6 +426,11 @@ def restore_system_archive(
             ]
             if len(mapped_user_targets) != len(set(mapped_user_targets)):
                 raise ArchiveOwnershipError("Map each source account to a distinct target account.")
+            # New IDs are private to this transaction until commit. Lock them as
+            # a second sorted group before entering the per-source savepoints.
+            new_targets = {target for target in mapping.values()
+                           if target is not None and str(target) not in existing_user_ids}
+            watch_restore_accounts(db, new_targets, new=True)
             merged_counts: dict[str, int] = {"users": len(mapped_user_targets)}
             shared_sources = {name: set() for name in ("profiles", "profile_revisions", "rules", "rule_revisions")}
             # Restore owners of shared learned configuration before accounts

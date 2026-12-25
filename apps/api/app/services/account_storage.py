@@ -30,15 +30,22 @@ class StorageExceeded(Exception):
         super().__init__(self.code)
 
 
-def policy(db, owner, *, final=False):
+def _instance_policy(db, *, final=False):
     q = select(InstanceFeaturePolicy.storage_quota_enabled, InstanceFeaturePolicy.maximum_storage_bytes).where(
         InstanceFeaturePolicy.id == 1)
     if final:
         q = q.with_for_update(read=True)
-    enabled, default = db.execute(q).first() or (False, 0)
+    return db.execute(q).first() or (False, 0)
+
+
+def _owner_policy(db, owner, enabled, default):
     override = db.scalar(select(UserLimitOverride.storage_bytes).where(UserLimitOverride.user_id == owner))
     return {"enabled": enabled, "default_bytes": default, "override_bytes": override,
             "limit_bytes": (default if override is None else override) if enabled else None}
+
+
+def policy(db, owner, *, final=False):
+    return _owner_policy(db, owner, *_instance_policy(db, final=final))
 
 
 def asset_refs(owners):
@@ -174,19 +181,39 @@ def lock_account_storage(db, owner):
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
 
+def watch_restore_accounts(db, owners, *, new=False, adopt_features=False):
+    """Register each destination once, before restoring any account's content."""
+    pending = sorted(set(owners).difference(db.info.get(_BEFORE, {})))
+    if not pending:
+        return
+    with db.no_autoflush:
+        for owner in pending:
+            lock_account_storage(db, owner)
+        before = db.info.setdefault(_BEFORE, {})
+        # New users have no prior content, even when they inherit a finite cap.
+        if new:
+            before.update(dict.fromkeys(pending, 0))
+            return
+        # An explicit settings adoption can enable capacity in this transaction.
+        measure = adopt_features or _instance_policy(db)[0]
+        for owner in pending:
+            before[owner] = sum(usage(db, owner).values()) if measure else None
+
+
 def _start(db):
     owner = db.info[_OWNER]
     with db.no_autoflush:
-        if not policy(db, owner)["enabled"]:
-            db.info[_BEFORE] = None
+        before = db.info.setdefault(_BEFORE, {})
+        if not _instance_policy(db)[0]:
+            before[owner] = None
             return
         lock_account_storage(db, owner)
-        db.info[_BEFORE] = sum(usage(db, owner).values())
+        before[owner] = sum(usage(db, owner).values())
 
 
 @event.listens_for(Session, "before_flush")
 def _before_flush(db, context, instances):
-    if _OWNER not in db.info or _BEFORE in db.info:
+    if _OWNER not in db.info or db.info[_OWNER] in db.info.get(_BEFORE, {}):
         return
     if any(isinstance(item, _CONTENT) for rows in (db.new, db.dirty, db.deleted) for item in rows):
         _start(db)
@@ -194,8 +221,10 @@ def _before_flush(db, context, instances):
 
 @event.listens_for(Session, "do_orm_execute")
 def _bulk(state):
+    if not (state.is_insert or state.is_update or state.is_delete):
+        return
     db = state.session
-    if _OWNER not in db.info or _BEFORE in db.info or not (state.is_insert or state.is_update or state.is_delete):
+    if _OWNER not in db.info or db.info[_OWNER] in db.info.get(_BEFORE, {}):
         return
     if getattr(getattr(state.statement, "table", None), "name", None) in _TABLES:
         _start(db)
@@ -203,23 +232,25 @@ def _bulk(state):
 
 @event.listens_for(Session, "before_commit")
 def _settle(db):
-    if _OWNER not in db.info or db.in_nested_transaction():
+    if db.in_nested_transaction() or (_OWNER not in db.info and _BEFORE not in db.info):
         return
     db.flush()
-    if _BEFORE not in db.info:
+    baselines = db.info.get(_BEFORE)
+    if not baselines:
         return
-    owner = db.info[_OWNER]
-    limit = policy(db, owner, final=True)["limit_bytes"]
-    if not limit:
+    enabled, default = _instance_policy(db, final=True)
+    if not enabled:
         return
-    before = db.info[_BEFORE]
-    if before is None:
-        # An administrator enabled a finite policy mid-write. Re-evaluate on
-        # retry rather than publishing an unknown delta across the switch.
-        raise StoragePolicyChanged()
-    after = sum(usage(db, owner).values())
-    if after > limit and after > before:
-        raise StorageExceeded(before, after - before, limit)
+    for owner, before in baselines.items():
+        limit = _owner_policy(db, owner, enabled, default)["limit_bytes"]
+        if not limit:
+            continue
+        if before is None:
+            # A finite policy was enabled mid-write without a measured baseline.
+            raise StoragePolicyChanged()
+        after = sum(usage(db, owner).values())
+        if after > limit and after > before:
+            raise StorageExceeded(before, after - before, limit)
 
 
 class StoragePolicyChanged(Exception):
