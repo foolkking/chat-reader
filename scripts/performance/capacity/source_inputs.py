@@ -13,6 +13,7 @@ WEB_FILES = (
     "archive-navigation.config.ts",
     "next.config.mjs",
     "package.json",
+    "playwright.config.ts",
     "postcss.config.js",
     "proxy.ts",
     "tailwind.config.ts",
