@@ -230,6 +230,10 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
         from app.services.adaptive_import.stream_markdown import normalize_path
         return normalize_path(markdown_doc, {}, key, builtin_key=key)
     if key == "builtin:single-assistant-markdown-v1" and markdown_doc:
+        from app.services.adaptive_import.bounded_io import message_limit_bytes, unit_too_large
+
+        if len(markdown_doc.content) > message_limit_bytes():
+            raise unit_too_large()
         try:
             text = markdown_doc.content.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
@@ -329,7 +333,8 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
             return cached_normalization(
                 json_doc, {"markdown": file_hash(companion) if companion else None}, name, key,
                 lambda: [normalize_exporter_json_path(json_doc.path, name, markdown_path=companion)],
-                parser_key="exporter-indexed-v2",
+                # Older projections could drop private records before spooling.
+                parser_key="exporter-indexed-v3",
             )
         from app.services.import_pipeline.exporter_json_parser import parse_exporter_json
         from app.services.import_pipeline.exporter_markdown_parser import parse_exporter_markdown

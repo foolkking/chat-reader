@@ -6,6 +6,19 @@ from typing import Any
 from app.services.import_pipeline.canonical_draft import content_hash, normalize_text
 
 
+# Only the canonical formats can carry this data. Empty lists are emitted
+# by compatible exporters even when the conversation has no private records.
+EXPORTER_PRIVATE_FIELDS = ("annotations", "notebook", "notebooks", "source_refs", "attachments")
+EXPORTER_PRIVATE_ERROR = (
+    "Exporter JSON cannot preserve annotations, notebooks, source references or attachments. "
+    "Use CanJSON to import the complete conversation."
+)
+
+
+def has_exporter_private_fields(payload: dict) -> bool:
+    return any(key in payload and payload[key] != [] for key in EXPORTER_PRIVATE_FIELDS)
+
+
 class ExporterJsonParseError(ValueError):
     pass
 
@@ -49,6 +62,8 @@ def parse_exporter_json(content: bytes | str) -> ExporterJsonParseResult:
 
     if not isinstance(payload, dict):
         raise ExporterJsonParseError("ChatGPT Exporter JSON must be a JSON object.")
+    if has_exporter_private_fields(payload):
+        raise ExporterJsonParseError(EXPORTER_PRIVATE_ERROR)
 
     metadata = payload.get("metadata")
     if not isinstance(metadata, dict):

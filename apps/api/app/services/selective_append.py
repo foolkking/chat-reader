@@ -336,6 +336,17 @@ def next_key(previous):
     return previous + ("" if dot else ".") + "000001"
 
 
+def _appended_message_ids(conversation_id, after, through):
+    # Review holds the destination lock. Only this append can extend that
+    # tail, including when a project excerpt starts an empty conversation.
+    return select(Message.id).where(
+        Message.conversation_id == conversation_id,
+        Message.is_deleted.is_(False),
+        Message.order_key > after,
+        Message.order_key <= through,
+    )
+
+
 def _persist_native_selected(
     db, record, target, source, rows, info, progress,
     *, previous, turns, preceding_standalone, last_question, here,
@@ -693,7 +704,7 @@ def _persist(db, record, progress):
     last_question = db.scalar(select(Message.id).where(Message.conversation_id == cid, Message.is_deleted.is_(False),
                    Message.role == "user").order_by(Message.order_key.desc()).limit(1))
     here = {}
-    added_message_ids = []
+    append_after = previous
     if last_question and info["add"]:
         for key in db.scalars(select(AppendItem.item_key).where(AppendItem.conversation_id == cid,
                     AppendItem.source_key == source["source"], AppendItem.message_id == last_question)):
@@ -750,7 +761,6 @@ def _persist(db, record, progress):
                     converted = cp._rewrite_persistable_attachment_ids(child.messages, {a: assets[a] for a in chosen_assets})[0]
                     identity = _persist_one(db, target, converted)
                     mid = identity[key][0]
-                    added_message_ids.append(mid)
                     if msg.role == "user":
                         last_question = mid
                         here = {row["item"]: mid}
@@ -787,7 +797,7 @@ def _persist(db, record, progress):
                 SourceMessageRef.raw_metadata["native_append_import_id"].as_string() == str(record.id),
             )
         else:
-            indexed_message_ids = added_message_ids
+            indexed_message_ids = _appended_message_ids(cid, append_after, previous)
         rebuild_search_and_toc_for_conversation(db, cid, message_ids=indexed_message_ids)
     result = {"target": str(cid), "added": info["add"], "skipped": info["skip"], "partial": info["partial"] and bool(info["add"])}
     if project_id is not None:

@@ -11,6 +11,22 @@ from app.services.import_pipeline.canonical_draft import (
     content_hash,
     normalize_text,
 )
+from app.services.import_pipeline.exporter_json_parser import (
+    EXPORTER_PRIVATE_ERROR,
+    EXPORTER_PRIVATE_FIELDS,
+    ExporterJsonParseError,
+)
+
+
+def has_indexed_private_fields(index, root: int) -> bool:
+    """Inspect only the field type and presence of a first item, never its body."""
+    for key in EXPORTER_PRIVATE_FIELDS:
+        node = index.child(root, key)
+        if node is not None and (
+            index.node_kind(node) != "array" or next(index.iter_children(node), None) is not None
+        ):
+            return True
+    return False
 
 
 def normalize_exporter_json_path(
@@ -20,7 +36,6 @@ def normalize_exporter_json_path(
     from app.services.adaptive_import.json_disk_index import JsonDiskIndex, JsonIndexError
     from app.services.adaptive_import.stream_markdown import decode_message
     from app.services.import_pipeline.exporter_json_parser import (
-        ExporterJsonParseError,
         ExporterJsonParseResult,
         _is_supported_powered_by,
         _map_role,
@@ -37,6 +52,8 @@ def normalize_exporter_json_path(
             root = index.root_id
             if root is None or index.node_kind(root) != "object":
                 raise ExporterJsonParseError("ChatGPT Exporter JSON must be a JSON object.")
+            if has_indexed_private_fields(index, root):
+                raise ExporterJsonParseError(EXPORTER_PRIVATE_ERROR)
 
             metadata_node = index.child(root, "metadata")
             metadata_is_object = (

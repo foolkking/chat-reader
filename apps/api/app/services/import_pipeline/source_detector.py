@@ -7,7 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from app.schemas.import_schema import SourceDetectionResult, SourceProfile
-from app.services.import_pipeline.exporter_json_parser import ExporterJsonMessage
+from app.services.import_pipeline.exporter_json_parser import (
+    EXPORTER_PRIVATE_ERROR,
+    ExporterJsonMessage,
+    has_exporter_private_fields,
+)
 from app.services.import_pipeline.exporter_markdown_parser import has_exporter_markdown_structure
 from app.services.import_pipeline.canjson_parser import CanJsonParseError, _iter_jsonl_lines
 
@@ -56,6 +60,11 @@ def detect_source_profile(
                 warnings,
             )
         if _looks_like_exporter_json(parsed):
+            if has_exporter_private_fields(parsed):
+                return _result(
+                    SourceProfile.unknown, 0.0, EXPORTER_PRIVATE_ERROR,
+                    extension, mime_guess, size_bytes, sha256, warnings,
+                )
             return _result(
                 SourceProfile.chatgpt_exporter_json,
                 0.98,

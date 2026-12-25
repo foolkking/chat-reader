@@ -490,23 +490,25 @@ class JsonDiskIndex:
         return current
 
     def iter_select(self, starts: list[int], selector: str | None) -> Iterable[int]:
-        """Yield final matches so a large message array is never copied to a list."""
+        """Stream every level, including repeated parents of a message array."""
         if not selector or selector == "$":
             yield from starts
             return
         if not selector.startswith("$.") and selector != "$[*]":
             raise JsonIndexError(f"Unsupported selector: {selector}")
         segments = ["[*]"] if selector == "$[*]" else selector[2:].split(".")
-        current = list(starts)
-        for segment in segments[:-1]:
-            current = self._select_segment(current, segment, selector)
-        last = segments[-1]
-        if last == "[*]":
+        current: Iterable[int] = starts
+        for segment in segments:
+            current = self._iter_segment(current, segment, selector)
+        yield from current
+
+    def _iter_segment(self, current: Iterable[int], segment: str, selector: str) -> Iterable[int]:
+        if segment == "[*]":
             for node in current:
                 if self.node_kind(node) == "array":
                     yield from self.iter_children(node)
             return
-        match = _SEGMENT.fullmatch(last)
+        match = _SEGMENT.fullmatch(segment)
         if match is None:
             raise JsonIndexError(f"Unsupported selector: {selector}")
         for node in current:
@@ -520,29 +522,6 @@ class JsonDiskIndex:
                     yield from self.iter_children(child)
             else:
                 yield child
-
-    def _select_segment(self, current: list[int], segment: str, selector: str) -> list[int]:
-        if segment == "[*]":
-            return [
-                item for node in current if self.node_kind(node) == "array"
-                for item in self.iter_children(node)
-            ]
-        match = _SEGMENT.fullmatch(segment)
-        if match is None:
-            raise JsonIndexError(f"Unsupported selector: {selector}")
-        selected: list[int] = []
-        for node in current:
-            if self.node_kind(node) != "object":
-                continue
-            child = self.child(node, match.group("name"))
-            if child is None:
-                continue
-            if match.group("array"):
-                if self.node_kind(child) == "array":
-                    selected.extend(self.iter_children(child))
-            else:
-                selected.append(child)
-        return selected
 
     def array_size(self, node_id: int) -> int:
         assert self.db is not None
@@ -577,19 +556,26 @@ class JsonDiskIndex:
         arrays: list[tuple[str, int, list[str], list[int]]] = []
         self._describe(self.root_id, "$", paths, arrays, 0)
         candidates = []
-        for array_path, _, item_paths, sample_ids in arrays:
+        for array_path, array_id, item_paths, sample_ids in arrays:
             if not sample_ids:
                 continue
             role = _best_relative_path(item_paths, _ROLE_KEYS)
             content = _best_relative_path(item_paths, _CONTENT_KEYS)
             if not role or not content:
                 continue
+            # Shape sampling must not hide late roles from the mapping editor.
+            # Walk only role nodes, keeping the distinct labels, not all IDs.
             role_values: set[str] = set()
-            for node_id in sample_ids:
-                for selected in self.select([node_id], role):
+            items = self.iter_children(array_id)
+            if array_path.startswith("$.") and "[*]" in array_path.removesuffix("[*]"):
+                items = self.iter_select([self.root_id], array_path)
+            for position, node_id in enumerate(items, 1):
+                for selected in self.iter_select([node_id], role):
                     value = self.read(selected)
                     if value is not None:
                         role_values.add(str(value))
+                if position % 256 == 0:
+                    checkpoint()
             candidate = {
                 "locator": array_path, "role": role, "content": content,
                 "field_paths": item_paths,

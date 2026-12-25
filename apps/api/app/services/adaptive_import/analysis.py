@@ -111,28 +111,44 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
             text = markdown_docs[0].content.decode("utf-8-sig")
             if not text.strip():
                 raise
-            signature = {
-                "version": ANALYZER_VERSION,
-                "mode": "MARKDOWN",
-                "builtin": "single-assistant-markdown-v1",
-            }
-            return AnalysisResult(
-                mode="MARKDOWN",
-                signature=signature,
-                signature_digest=signature_digest(signature),
-                mapping_candidates={
-                    "boundaries": [],
-                    "suggested": {
-                        "native": True,
-                        "single_message": True,
-                        "role": "assistant",
-                        "title": "FIRST_H1_OR_FILENAME",
-                    },
-                },
-                semantic={"single_message": True, "default_role": "assistant"},
-                handling_class="SUPPORTED",
-            )
+            return single_markdown_analysis(len(markdown_docs[0].content))
     raise AdaptiveImportError("SOURCE_UNSUPPORTED", "Only JSON and Markdown files can be analyzed.", layer="file")
+
+
+def single_markdown_analysis(size_bytes: int) -> AnalysisResult:
+    from app.services.adaptive_import.bounded_io import message_limit_bytes, unit_too_large
+
+    if size_bytes > message_limit_bytes():
+        raise unit_too_large()
+    signature = {
+        "version": ANALYZER_VERSION,
+        "mode": "MARKDOWN",
+        "builtin": "single-assistant-markdown-v1",
+    }
+    return AnalysisResult(
+        mode="MARKDOWN",
+        signature=signature,
+        signature_digest=signature_digest(signature),
+        mapping_candidates={
+            "boundaries": [],
+            "suggested": {
+                "native": True,
+                "single_message": True,
+                "role": "assistant",
+                "title": "FIRST_H1_OR_FILENAME",
+            },
+        },
+        semantic={"single_message": True, "default_role": "assistant"},
+        handling_class="SUPPORTED",
+    )
+
+
+def _private_exporter_error() -> AdaptiveImportError:
+    from app.services.import_pipeline.exporter_json_parser import EXPORTER_PRIVATE_ERROR
+
+    return AdaptiveImportError(
+        "EXPORTER_PRIVATE_FIELDS", EXPORTER_PRIVATE_ERROR, layer="analysis", action="replace_source",
+    )
 
 
 def analyze_json_path(document: SourceDocument) -> AnalysisResult:
@@ -200,6 +216,10 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
                         exporter = False
                         break
                 if exporter:
+                    from app.services.import_pipeline.exporter_json_stream import has_indexed_private_fields
+
+                    if has_indexed_private_fields(index, root):
+                        raise _private_exporter_error()
                     # Retain the indexed structure in the family signature.
                     # Otherwise one-message shape drift (such as newly added
                     # fields) is silently collapsed into the same family.
@@ -320,11 +340,17 @@ def replace_analysis_signature(analysis: AnalysisResult, signature: dict[str, An
 
 
 def analyze_json(content: bytes) -> AnalysisResult:
+    from app.services.import_pipeline.exporter_json_parser import has_exporter_private_fields
+    from app.services.import_pipeline.source_detector import _looks_like_canjson_v1, _looks_like_exporter_json
+
     try:
         payload = json.loads(content.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         pointer = f"line:{getattr(exc, 'lineno', 1)}"
         raise AdaptiveImportError("JSON_INVALID", "The JSON file is not valid UTF-8 JSON.", layer="file", pointer=pointer) from exc
+    if isinstance(payload, dict) and has_exporter_private_fields(payload) and not _looks_like_canjson_v1(payload):
+        if _looks_like_exporter_json(payload):
+            raise _private_exporter_error()
     paths: dict[str, str] = {}
     arrays: list[dict[str, Any]] = []
     _describe_json(payload, "$", paths, arrays, 0)
@@ -586,7 +612,7 @@ def _describe_json(value: Any, path: str, paths: dict[str, str], arrays: list[di
         items = value[:1000]
         object_items = [item for item in items if isinstance(item, dict)]
         item_paths = sorted({key for item in object_items for key in _relative_leaf_paths(item)})
-        arrays.append({"path": f"{path}[*]", "item_paths": item_paths, "sample": object_items[:1000]})
+        arrays.append({"path": f"{path}[*]", "item_paths": item_paths, "sample": object_items, "items": value})
         merged = object_items[0] if object_items else (items[0] if items else None)
         if merged is not None:
             _describe_json(merged, f"{path}[*]", paths, arrays, depth + 1)
@@ -618,7 +644,14 @@ def _json_mapping_candidates(payload: Any, arrays: list[dict[str, Any]]) -> dict
         content = _best_relative_path(paths, _CONTENT_KEYS)
         if not role or not content:
             continue
-        role_values = sorted({str(value) for sample in samples for value in _select_relative(sample, role) if value is not None})
+        # Samples rank candidate shapes. Every role must be available to map.
+        items = array["items"]
+        parent = array["path"].removesuffix("[*]")
+        if parent.startswith("$.") and "[*]" in parent:
+            items = (item for group in _select_relative(payload, parent) if isinstance(group, list) for item in group)
+        role_values = sorted({
+            str(value) for item in items for value in _select_relative(item, role) if value is not None
+        })
         candidate = {
             "locator": array["path"], "role": role, "content": content,
             "field_paths": paths,

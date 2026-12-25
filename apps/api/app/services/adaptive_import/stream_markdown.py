@@ -20,6 +20,7 @@ def decode_message(raw):
 def analyze_path(document, *, paired=False):
     from app.services.adaptive_import.analysis import (
         ANALYZER_VERSION, _ROLE_ALIASES, _heading_metadata, analyze_documents, signature_digest,
+        single_markdown_analysis,
     )
     from app.services.adaptive_import.contracts import SourceDocument
     path = document.path
@@ -39,8 +40,8 @@ def analyze_path(document, *, paired=False):
     native_markers = 0
     for number, source in enumerate(text_lines(path), 1):
         line = source.rstrip("\r\n")
-        if number <= 8:
-            header.append(line)
+        if number <= 3:
+            header.append(line[:len("**User:** ")])
         if number <= 64 and sum(len(value) for value in native_header) < 65536:
             native_header.append(line)
         native_markers += int(bool(re.match(r"^<!--\s*chat-reader-message\b", line)))
@@ -104,7 +105,7 @@ def analyze_path(document, *, paired=False):
         if not viable:
             raise AdaptiveImportError("NO_MESSAGE_STRUCTURE", "No role boundary was found in the companion.", layer="analysis")
     if not viable:
-        raise unit_too_large()  # A boundary-free document is one real message.
+        return single_markdown_analysis(path.stat().st_size)
     selected = viable[0]
     roles = sorted(selected["roles"])
     suggestions = {role: _ROLE_ALIASES[role.casefold()] for role in roles}
@@ -156,7 +157,8 @@ def sections(path: Path, boundary: dict, labels: set[str]):
 def normalize_path(document, spec, profile_name, *, builtin_key=None):
     from app.services.adaptive_import.normalization_cache import cached_normalization
     return cached_normalization(document, spec, profile_name, builtin_key,
-                                lambda: _normalize_path(document, spec, profile_name, builtin_key=builtin_key))
+                                lambda: _normalize_path(document, spec, profile_name, builtin_key=builtin_key),
+                                parser_key=f"bounded-markdown-v2:{message_limit_bytes()}")
 
 
 def _normalize_path(document, spec, profile_name, *, builtin_key=None):
@@ -176,11 +178,12 @@ def _normalize_path(document, spec, profile_name, *, builtin_key=None):
     roles = {str(key).casefold(): value for key, value in (spec.get("role_mapping") or {}).items()}
     single = builtin_key == "builtin:single-assistant-markdown-v1" or (spec.get("messages") or {}).get("single_message")
     metadata = {"title": None, "first": None, "user": 0, "assistant": 0, "empty": 0}
-    for line in text_lines(path):
-        title = _markdown_title(line)
-        if title:
-            metadata["title"] = title
-            break
+    if not single:
+        for line in text_lines(path):
+            title = _markdown_title(line)
+            if title:
+                metadata["title"] = title
+                break
     message_spec = spec.get("messages") or {}
     keep = any(rule.get("region") == "PREAMBLE" and rule.get("action") == "KEEP" for rule in spec.get("noise_rules", []))
 
