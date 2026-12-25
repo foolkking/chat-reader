@@ -9,7 +9,7 @@ import { SupportLimitEditor } from "./support-limit-editor";
 import { readAccountCapabilities, type AccountCapabilities } from "../lib/auth-client";
 import { readCachedHelpInfo } from "../lib/help-status";
 import { assertOfflineAccess, authenticationGeneration, captureOfflineAccess } from "../lib/offline-access";
-import { SupportError, supportErrorText, supportFetch, supportInbox, supportKindText, supportStatusText, type SupportDetail, type SupportKind, type SupportLimits, type SupportPage } from "../lib/support-client";
+import { effectiveSupportLimit, supportLimitLabel, supportLimitNames, supportLimitValue, SupportError, supportErrorText, supportFetch, supportInbox, supportKindText, supportStatusText, type SupportDetail, type SupportKind, type SupportLimits, type SupportPage } from "../lib/support-client";
 import { offlineDb } from "../lib/offline-db";
 import { readSupportDraft, supportDraftKey, type SavedSupportDraft } from "../lib/support-drafts";
 
@@ -179,7 +179,17 @@ function SupportRequestDetail({ id, admin, caps, onBack, onDirtyChange, buildDia
     {resource.loading ? <p role="status" className="text-sm text-secondary">{zh ? "刷新请求…" : "Refreshing request…"}</p> : null}
     {request ? <>
       <header className="space-y-2"><h4 className="break-words text-base font-semibold">{request.title}</h4><p className="text-xs text-secondary">{supportKindText(request.kind, zh)} · {supportStatusText(request.status, zh)}</p>{request.owner ? onOpenUser ? <button type="button" className="min-h-11 break-all text-left text-sm text-accent" disabled={editing} onClick={() => void navigate(() => onOpenUser(request.owner!.id))}>{[request.owner.name, request.owner.email].filter(Boolean).join(" · ")}</button> : <p className="break-all text-sm text-secondary">{[request.owner.name, request.owner.email].filter(Boolean).join(" · ")}</p> : null}</header>
-      {request.kind === "LIMIT" ? <dl className="space-y-2 border-y border-ui py-3 text-sm">{(["import_size_mb", "merge_message_count"] as const).filter(name => request.requested_limits[name] != null).map(name => <div key={name} className="flex flex-wrap justify-between gap-2"><dt className="text-secondary">{name === "import_size_mb" ? (zh ? "单文件导入（MiB）" : "Import per file (MiB)") : (zh ? "合并消息数" : "Merged messages")}</dt><dd>{zh ? "申请 " : "Requested "}{request.requested_limits[name]} · {zh ? "当前生效 " : "Effective "}{request.limits.effective[name]}</dd></div>)}</dl> : null}
+      {request.kind === "LIMIT" ? <dl className="space-y-2 border-y border-ui py-3 text-sm">
+        {supportLimitNames.filter(name => request.requested_limits[name] != null).map(name =>
+          <div key={name} className="flex flex-wrap justify-between gap-2">
+            <dt className="text-secondary">{supportLimitLabel(name, zh)}</dt>
+            <dd className="flex min-w-0 flex-wrap gap-x-3 break-words tabular-nums">
+              <span>{zh ? "申请 " : "Requested "}{supportLimitValue(name, request.requested_limits[name], zh)}</span>
+              {request.approved_limits[name] != null && <span>{zh ? "已批准 " : "Approved "}{supportLimitValue(name, request.approved_limits[name], zh)}</span>}
+              <span>{zh ? "当前生效 " : "Effective "}{supportLimitValue(name, effectiveSupportLimit(request.limits, name), zh)}</span>
+            </dd>
+          </div>)}
+      </dl> : null}
       <ol className="divide-y divide-[var(--border)] border-y border-ui">{request.messages.map(message => <li key={message.id} className="space-y-3 py-4"><div className="flex flex-wrap justify-between gap-2 text-xs text-secondary"><span>{message.author_role === "ADMIN" ? (zh ? "管理员" : "Administrator") : (zh ? "用户" : "User")}</span><time>{new Date(message.created_at).toLocaleString(resolvedLocale)}</time></div><SupportMessageContent text={message.body} /><SupportMailStatus message={message} admin={admin} id={id} onChanged={resource.reload} /></li>)}</ol>
       {resource.error && request.message_offset !== offset ? <p role="status" className="text-xs text-secondary">{zh ? "新一页尚未载入，当前仍显示上一页回复。" : "The new page did not load. The previous reply page remains visible."}</p> : null}
       <SupportPagination offset={request.message_offset} total={request.message_total} size={20} onChange={next => { if (next === offset) resource.reload(); else setOffset(next); }} loading={resource.loading} zh={zh} />

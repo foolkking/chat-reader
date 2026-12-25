@@ -10,11 +10,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.models.administration import InstanceFeaturePolicy
 from app.models.import_record import utc_now
 from app.models.support_request import SupportMessage, SupportRequest, UserLimitOverride
 from app.models.user import User
 from app.schemas.support_request import LimitOverrideUpdate, RequestCreate, RequestDecision, RequestReply
-from app.services.feature_policies import effective_limits, limit_bounds, scoped_policy
+from app.services.feature_policies import _lock_policy, effective_limits, limit_bounds, scoped_policy
 from app.services.quota_fields import EXTRA
 from app.services.subject_account import lock_subject_account
 
@@ -31,6 +32,35 @@ class SupportError(ValueError):
 
 def _digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def _receipt_payload(payload):
+    # Keep existing creation/decision receipts replayable. Explicit 0 is a grant.
+    data = payload.model_dump()
+    if "limits" in data and data["limits"].get("storage_bytes") is None:
+        data["limits"].pop("storage_bytes", None)
+    return data
+
+
+def _higher_limit(value: int, current: int | None) -> bool:
+    """Only finite, active limits can increase. Zero means unlimited."""
+    return current is not None and current > 0 and (value == 0 or value > current)
+
+
+def _all_increase(db, owner, limits):
+    # The owner lock serializes override changes. Refresh any earlier reads and
+    # hold the instance policy stable until the entire decision is committed.
+    for model, key in ((InstanceFeaturePolicy, 1), (UserLimitOverride, owner)):
+        cached = db.identity_map.get(db.identity_key(model, key))
+        if cached is not None and cached not in db.dirty:
+            db.expire(cached)
+    if db.get(InstanceFeaturePolicy, 1, with_for_update={"read": True}, populate_existing=True) is None:
+        _lock_policy(db)
+    current = effective_limits(db, owner)
+    if "storage_bytes" in limits:
+        from app.services.account_storage import policy
+        current["storage_bytes"] = policy(db, owner)["limit_bytes"]
+    return all(_higher_limit(value, current[name]) for name, value in limits.items())
 
 
 def _lock(db: Session, owner: uuid.UUID, *, allow_inactive=False):
@@ -114,7 +144,7 @@ def create_request(db: Session, actor: User, payload: RequestCreate, key: str) -
     if actor.role != "USER":
         raise SupportError("ADMIN_USES_REQUEST_INBOX", 403)
     _lock(db, actor.id)
-    digest = _digest(payload.model_dump())
+    digest = _digest(_receipt_payload(payload))
     previous = db.scalar(select(SupportRequest).where(SupportRequest.owner_user_id == actor.id, SupportRequest.creation_key == key))
     if previous:
         if previous.creation_digest != digest:
@@ -128,13 +158,10 @@ def create_request(db: Session, actor: User, payload: RequestCreate, key: str) -
         pending = db.scalar(select(SupportRequest.id).where(SupportRequest.owner_user_id == actor.id, SupportRequest.kind == "LIMIT", SupportRequest.status.in_(ACTIVE)))
         if pending:
             raise SupportError("LIMIT_REQUEST_ALREADY_OPEN", 409)
-        current = effective_limits(db, actor.id)
-        if any(
-            current[name] == 0 or (value > 0 and value <= current[name])
-            for name, value in limits.items()
-        ):
+        if not _all_increase(db, actor.id, limits):
             raise SupportError("REQUEST_MUST_INCREASE_LIMIT")
-        if any(value > limit_bounds()[name] for name, value in limits.items()):
+        bounds = {**limit_bounds(), "storage_bytes": 2**53 - 1}
+        if any(value > bounds[name] for name, value in limits.items()):
             raise SupportError("LIMIT_EXCEEDS_DEPLOYMENT")
     row = SupportRequest(id=uuid.uuid4(), owner_user_id=actor.id, kind=payload.kind, title=payload.title,
         requested_limits=limits, notify_replies=payload.notify_replies, creation_key=key, creation_digest=digest)
@@ -162,7 +189,7 @@ def get_request(db: Session, actor: User, request_id: uuid.UUID, *, admin: bool 
 
 
 def _prior_operation(db, row, actor, key, payload, operation):
-    digest = _digest({"actor": str(actor.id), "operation": operation, "payload": payload.model_dump()})
+    digest = _digest({"actor": str(actor.id), "operation": operation, "payload": _receipt_payload(payload)})
     previous = db.scalar(select(SupportMessage).where(SupportMessage.request_id == row.id, SupportMessage.operation_key == key))
     if previous:
         if previous.operation_digest != digest:
@@ -200,25 +227,24 @@ def override_read(db, user_id):
 
 
 def _apply_limits(db, actor, owner, limits, *, replace=False):
-    bounds = limit_bounds()
+    bounds = {**limit_bounds(), "storage_bytes": 2**53 - 1}
     if replace:
-        bounds = {**bounds, "storage_bytes": 2**53 - 1, "merge_message_count": 2147483647, **{k: spec[2] for k,spec in EXTRA.items()}}
+        bounds.update({key: spec[2] for key, spec in EXTRA.items()})
     if any(value is not None and value > bounds[name] for name, value in limits.items()):
         raise SupportError("LIMIT_EXCEEDS_DEPLOYMENT")
+    if not replace:
+        if "storage_bytes" in limits:
+            from app.services.account_storage import lock_account_storage
+            lock_account_storage(db, owner)
+        if not _all_increase(db, owner, limits):
+            raise SupportError("LIMIT_CHANGED", 409)
     row = db.get(UserLimitOverride, owner, populate_existing=True)
     if row is None:
         row = UserLimitOverride(user_id=owner, revision=1)
         db.add(row)
     else:
         row.revision += 1
-    current = effective_limits(db, owner) if not replace else {}
     for name, value in limits.items():
-        if not replace:
-            current_value = current[name]
-            current_is_unlimited = current_value == 0
-            requested_is_redundant_finite_limit = value > 0 and current_value >= value
-            if current_is_unlimited or requested_is_redundant_finite_limit:
-                continue
         setattr(row, name, value)
     row.updated_by_user_id = actor.id
     row.updated_at = utc_now()
@@ -238,9 +264,10 @@ def decide_request(db: Session, actor: User, request_id: uuid.UUID, payload: Req
         return row
     limits = payload.limits.model_dump(exclude_none=True)
     if action == "APPROVE":
-        if row.kind != "LIMIT" or not limits or set(limits) != set(row.requested_limits):
+        requested = {key: value for key, value in row.requested_limits.items() if value is not None}
+        if row.kind != "LIMIT" or not limits or limits.keys() != requested.keys():
             raise SupportError("APPROVAL_LIMITS_REQUIRED")
-        if any(value > row.requested_limits[name] for name, value in limits.items()):
+        if any(_higher_limit(value, requested[name]) for name, value in limits.items()):
             raise SupportError("APPROVAL_EXCEEDS_REQUEST")
         applied = _apply_limits(db, actor, row.owner_user_id, limits)
         applied.change_reason = payload.body

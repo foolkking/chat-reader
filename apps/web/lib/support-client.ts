@@ -2,14 +2,42 @@ import { assertOfflineAccess, captureOfflineAccess, notifyAuthenticationFailure 
 
 export type SupportKind = "LIMIT" | "QUESTION" | "ISSUE";
 export type SupportStatus = "OPEN" | "WAITING" | "APPROVED" | "REJECTED" | "RESOLVED" | "WITHDRAWN" | "IMPORTED";
-export type SupportLimits = { import_size_mb?: number | null; merge_message_count?: number | null };
-export type SupportLimitState = { storage?:import("../components/account-storage").StorageSummary; extra_approved?:Partial<Record<import("./quota-fields").QuotaName,number|null>>; extra_effective?:Partial<Record<import("./quota-fields").QuotaName,number>>; revision: number; approved: SupportLimits; effective: Required<SupportLimits>; hard_bounds: Required<SupportLimits> };
+export const supportLimitNames = ["import_size_mb", "storage_bytes", "merge_message_count"] as const;
+export type SupportLimitName = typeof supportLimitNames[number];
+export type SupportLimits = Partial<Record<SupportLimitName, number | null>>;
+type TransferLimits = Record<"import_size_mb" | "merge_message_count", number>;
+export type SupportLimitState = { storage?:import("../components/account-storage").StorageSummary; extra_approved?:Partial<Record<import("./quota-fields").QuotaName,number|null>>; extra_effective?:Partial<Record<import("./quota-fields").QuotaName,number>>; revision: number; approved: Omit<SupportLimits, "storage_bytes">; effective: TransferLimits; hard_bounds: TransferLimits };
 export type SupportRequest = { id: string; kind: SupportKind; title: string; status: SupportStatus; revision: number; requested_limits: SupportLimits; approved_limits: SupportLimits; notify_replies: boolean; created_at: string; updated_at: string };
 export type SupportMessage = { id: string; author_role: "ADMIN" | "USER"; operation: string; body: string; mail_state: string; notification_attempts: number; created_at: string; can_retry_mail?: boolean };
 export type SupportDetail = SupportRequest & { limits: SupportLimitState; mail_available: boolean; messages: SupportMessage[]; message_total: number; message_offset: number; owner?: { id: string; name: string; email: string } };
 export type SupportPage = { items: SupportRequest[]; total: number; offset: number; limit: number };
 export type SupportAction = "REPLY" | "APPROVE" | "REJECT" | "RESOLVE" | "REQUEST_INFO" | "WITHDRAW";
 export type SupportFlight = { key: string; path: string; method: "POST" | "PUT"; payload: Record<string, unknown> };
+
+export function supportLimitLabel(name: SupportLimitName, zh: boolean) {
+  if (name === "storage_bytes") return zh ? "账户存储上限" : "Account storage limit";
+  if (name === "import_size_mb") return zh ? "单文件导入（MiB）" : "Import per file (MiB)";
+  return zh ? "合并消息数" : "Merged messages";
+}
+
+export function effectiveSupportLimit(limits: SupportLimitState, name: SupportLimitName) {
+  if (name === "storage_bytes") return limits.storage?.enabled ? limits.storage.limit_bytes : null;
+  if (name === "import_size_mb" && limits.storage?.enabled) return null;
+  return limits.effective[name];
+}
+
+export const storageUnits = ["B", "KiB", "MiB", "GiB", "TiB"];
+export function exactStorageUnit(bytes: number) {
+  return storageUnits.findLastIndex((_, i) => bytes % 1024 ** i === 0);
+}
+
+export function supportLimitValue(name: SupportLimitName, value: number | null | undefined, zh: boolean) {
+  if (value == null) return zh ? "当前模式停用" : "Inactive in this mode";
+  if (value === 0) return zh ? "不限" : "Unlimited";
+  if (name !== "storage_bytes") return String(value);
+  const unit = exactStorageUnit(value);
+  return `${(value / 1024 ** unit).toLocaleString(zh ? "zh-CN" : "en-US")} ${storageUnits[unit]}`;
+}
 
 export class SupportError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
@@ -35,6 +63,8 @@ export function supportErrorText(error: unknown, zh: boolean): string {
   const texts: Record<string, [string, string]> = {
     REQUEST_CHANGED: ["请求有新回复。刷新并查看后，再提交保留的输入。", "This request has changed. Refresh and review it before resubmitting your retained input."],
     LIMIT_CHANGED: ["限额已被修改。请重新读取后再决定。", "Limits changed. Reload them before deciding."],
+    APPROVAL_EXCEEDS_REQUEST: ["批准值不能超过申请值。0 表示不限。", "Approval cannot exceed the requested limit. 0 means unlimited."],
+    APPROVAL_LIMITS_REQUIRED: ["请逐项审核申请中的全部额度。", "Review every requested limit."],
     REQUEST_CLOSED: ["此请求已结束，不能继续回复。输入已保留。", "This request is closed. Your input is retained."],
     REQUEST_NOT_FOUND: ["请求不存在，或当前账户无权查看。", "This request is unavailable to this account."],
     LIMIT_REQUEST_ALREADY_OPEN: ["已有待处理的限额申请，请在“我的请求”中补充说明。", "A limit request is already open. Add details in My requests."],

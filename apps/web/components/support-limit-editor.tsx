@@ -16,6 +16,8 @@ export function SupportLimitEditor({ userId, onChanged, onDirtyChange }: { userI
   const [extra,setExtra]=useState<Partial<Record<QuotaName,string>>>({});
   const flight = useRef<SupportFlight | null>(null);
   const path = `/api/admin/users/${encodeURIComponent(userId)}/limit-overrides`;
+  const capacity = Boolean(state?.storage?.enabled);
+  const visible = new Set<QuotaName>(visibleQuotaGroups(capacity).flatMap(group => group.keys));
   const dirty = Boolean(state && (storage !== (state.storage?.override_bytes ?? null) || Object.entries(extra).some(([k,v])=>v!==String(state.extra_approved?.[k as QuotaName]??"")) || reason || importLimit !== String(state.approved.import_size_mb ?? "") || mergeLimit !== String(state.approved.merge_message_count ?? ""))) || uncertain;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const load = async () => {
@@ -27,13 +29,27 @@ export function SupportLimitEditor({ userId, onChanged, onDirtyChange }: { userI
     if (!state || busy || (!flight.current && invalid)) return;
     if (!flight.current && !(await confirm({ title: zh ? "更新此账户限制？" : "Update this account's limits?", description: zh ? "留空的项目会恢复系统默认值。保存后立即生效，历史申请记录不变。" : "Blank fields use the system default. Changes take effect immediately; request history stays intact.", confirmLabel: zh ? "保存限制" : "Save limits" }))) return;
     setBusy(true); setError(null);
-    flight.current ??= { path, method: "PUT", key: crypto.randomUUID(), payload: { base_revision: state.revision, limits: { ...(state.storage?.enabled ? { storage_bytes: storage } : {}), ...Object.fromEntries(Object.entries(extra).map(([k,v])=>[k,v===""?null:Number(v)])), import_size_mb: importLimit ? Number(importLimit) : null, merge_message_count: mergeLimit ? Number(mergeLimit) : null }, reason } };
+    flight.current ??= { path, method: "PUT", key: crypto.randomUUID(), payload: {
+      base_revision: state.revision, reason,
+      limits: {
+        ...(capacity ? { storage_bytes: storage } : { import_size_mb: importLimit ? Number(importLimit) : null }),
+        ...Object.fromEntries(Object.entries(extra).filter(([key]) => visible.has(key as QuotaName))
+          .map(([key, value]) => [key, value === "" ? null : Number(value)])),
+        merge_message_count: mergeLimit ? Number(mergeLimit) : null,
+      },
+    } };
     setUncertain(true);
     try { const result = await supportFetch<SupportLimitState>(path, flight.current); setState(result); setStorage(result.storage?.override_bytes ?? null); setExtra({}); setImportLimit(String(result.approved.import_size_mb ?? "")); setMergeLimit(String(result.approved.merge_message_count ?? "")); setReason(""); flight.current = null; setUncertain(false); onChanged(); }
     catch (e) { setError(e); if (e instanceof SupportError && e.status >= 400 && e.status < 500 && e.status !== 401) { flight.current = null; setUncertain(false); } }
     finally { setBusy(false); }
   };
-  const invalid = (storage !== null && (!Number.isSafeInteger(storage) || storage < 0)) || quotaFields.some(([k,,,,lo,hi])=>{const v=extra[k];return v!==undefined&&v!==""&&(!Number.isSafeInteger(+v)||+v<Math.max(0,lo)||+v>hi);}) || [importLimit, mergeLimit].some(v => v && !Number.isSafeInteger(Number(v))) || Boolean(importLimit && (Number(importLimit) < 0 || Number(importLimit) > (state?.hard_bounds.import_size_mb ?? 0))) || Boolean(mergeLimit && ((Number(mergeLimit) !== 0 && Number(mergeLimit) < 2) || Number(mergeLimit) > 2147483647));
+  const invalidNumber = (value: string, max: number, min = 0) => value !== ""
+    && (!Number.isSafeInteger(Number(value)) || Number(value) < min || Number(value) > max);
+  const invalid = (capacity
+    ? storage !== null && (!Number.isSafeInteger(storage) || storage < 0)
+    : invalidNumber(importLimit, state?.hard_bounds.import_size_mb ?? 2147483647))
+    || invalidNumber(mergeLimit, 2147483647)
+    || quotaFields.some(([key,,,,lo,hi]) => visible.has(key) && invalidNumber(extra[key] ?? "", hi, Math.max(0, lo)));
   return <details className="border-t border-ui" open={open} onToggle={e => { const next = e.currentTarget.open; setOpen(next); if (next && !state && !busy) void load(); }}><summary className="min-h-11 cursor-pointer py-3 text-sm text-secondary">{zh ? "账户限额调整" : "Account limit adjustment"}</summary><div className="space-y-3 pb-3">
     {state ? <form className="space-y-3" onSubmit={e => { e.preventDefault(); void save(); }}>
     {state.storage?.enabled ? <>

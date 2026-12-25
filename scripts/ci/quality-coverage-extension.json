@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate. Retain all 8,035 cases from fa8d880c in order and add 46 cases across 11 updated or new API modules for capacity controls, bounded imports and exports, worker scheduling, attachment loading, memory diagnostics and benchmark fixtures.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate. Retain all 8,035 cases from fa8d880c in order and add 110 cases across 17 updated or new API modules for capacity controls, bounded imports and exports, worker scheduling, attachment loading, memory diagnostics and benchmark fixtures.",
   "web_assignment_revisions": {
     "Formula reading, focus tools and timed return regression": {
       "previous_shard": 1,
@@ -338,10 +338,40 @@
       "shard": 2,
       "source_lf_sha256": "8e475b4e5cb02f6c337b3190265b684b0cb303f0daeaf671d1253cd1a5166cff"
     },
+    "tests/test_archive_capacity_recovery.py": {
+      "count": 12,
+      "shard": 3,
+      "source_lf_sha256": "53f8661b19bae6b647a6d8f697b997cc5b3511bbec86d81d03db75d6232ce393"
+    },
+    "tests/test_core_input_regressions.py": {
+      "count": 19,
+      "shard": 4,
+      "source_lf_sha256": "1fad1bd01360c3a61a771e2943f60e478e3b43a5b1c8652a5df5fe25d88c1496"
+    },
     "tests/test_performance_benchmark_fixture.py": {
       "count": 11,
       "shard": 1,
       "source_lf_sha256": "17be7d5bc5396512a3780dfb56f9616ab305bc4cba2a783f19196e2b4ad1eea6"
+    },
+    "tests/test_rehydrated_attachments.py": {
+      "count": 12,
+      "shard": 1,
+      "source_lf_sha256": "46ab6b81c2a742e9771fff034d5519e8e4a42cc4d0ad4f84c01c4d6c6993e314"
+    },
+    "tests/test_source_lifecycle_regressions.py": {
+      "count": 7,
+      "shard": 2,
+      "source_lf_sha256": "19e3e1449a3a884a75f4aae1461c8c0310bcd25b4a53fdf93b8f3eee4741eeaa"
+    },
+    "tests/test_storage_merge_regressions.py": {
+      "count": 7,
+      "shard": 4,
+      "source_lf_sha256": "72d09282e639810de59ae36c14d9b93404b64444ce41a8296b43fe4e3b939f5d"
+    },
+    "tests/test_support_limit_regressions.py": {
+      "count": 7,
+      "shard": 3,
+      "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     }
   },
   "api_fixture_revisions": {
@@ -4352,6 +4382,41 @@
       "tests/test_append_capacity_quotas.py::test_capacity_mode_plugin_transfer_admits_large_metadata_and_keeps_binding",
       "tests/test_append_capacity_quotas.py::test_capacity_mode_selection_keeps_auth_and_memory_admission"
     ],
+    "tests/test_archive_capacity_recovery.py": [
+      "tests/test_archive_capacity_recovery.py::test_skill_round_trip_above_all_three_old_defaults[personal]",
+      "tests/test_archive_capacity_recovery.py::test_skill_round_trip_above_all_three_old_defaults[system]",
+      "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[../escape]",
+      "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[scripts/../escape]",
+      "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[SKILL.MD]",
+      "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[references]",
+      "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[dir\\\\file]",
+      "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[a\\x00b]",
+      "tests/test_archive_capacity_recovery.py::test_new_account_capacity_failure_is_terminal_rollback_and_retry[worker]",
+      "tests/test_archive_capacity_recovery.py::test_new_account_capacity_failure_is_terminal_rollback_and_retry[legacy]",
+      "tests/test_archive_capacity_recovery.py::test_personal_worker_preserves_capacity_code_and_source",
+      "tests/test_archive_capacity_recovery.py::test_archive_failure_only_exposes_exact_capacity_codes"
+    ],
+    "tests/test_core_input_regressions.py": [
+      "tests/test_core_input_regressions.py::test_exporter_rejects_private_data_before_projection_without_reading_it[annotations]",
+      "tests/test_core_input_regressions.py::test_exporter_rejects_private_data_before_projection_without_reading_it[notebooks]",
+      "tests/test_core_input_regressions.py::test_exporter_rejects_private_data_before_projection_without_reading_it[notebook]",
+      "tests/test_core_input_regressions.py::test_exporter_rejects_private_data_before_projection_without_reading_it[source_refs]",
+      "tests/test_core_input_regressions.py::test_exporter_rejects_private_data_before_projection_without_reading_it[attachments]",
+      "tests/test_core_input_regressions.py::test_preview_refuses_lossy_exporter_but_keeps_empty_lists_and_canonical_priority",
+      "tests/test_core_input_regressions.py::test_old_lossy_exporter_checkpoint_cannot_bypass_validation",
+      "tests/test_core_input_regressions.py::test_role_after_sample_window_can_be_mapped_and_normalized[messages]",
+      "tests/test_core_input_regressions.py::test_role_after_sample_window_can_be_mapped_and_normalized[root]",
+      "tests/test_core_input_regressions.py::test_role_after_sample_window_can_be_mapped_and_normalized[batches]",
+      "tests/test_core_input_regressions.py::test_large_single_markdown_round_trip_and_lowered_quota[2-False]",
+      "tests/test_core_input_regressions.py::test_large_single_markdown_round_trip_and_lowered_quota[0-False]",
+      "tests/test_core_input_regressions.py::test_large_single_markdown_round_trip_and_lowered_quota[1-True]",
+      "tests/test_core_input_regressions.py::test_single_line_markdown_limit_is_inclusive_and_counts_utf8_bytes",
+      "tests/test_core_input_regressions.py::test_single_markdown_fallback_keeps_structural_rejections[```\\n-False-MARKDOWN_FENCE_UNCLOSED]",
+      "tests/test_core_input_regressions.py::test_single_markdown_fallback_keeps_structural_rejections[name: chat-reader-conversation-rescue\\n-False-DOCUMENT_NOT_TRANSCRIPT]",
+      "tests/test_core_input_regressions.py::test_single_markdown_fallback_keeps_structural_rejections[-True-NO_MESSAGE_STRUCTURE]",
+      "tests/test_core_input_regressions.py::test_append_scope_handles_65536_rows_with_constant_postgres_bind_count",
+      "tests/test_core_input_regressions.py::test_excerpt_worker_indexes_only_new_messages_and_preserves_old_entries"
+    ],
     "tests/test_performance_benchmark_fixture.py": [
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_is_reproducible_and_bounds_large_member_writes[stored]",
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_is_reproducible_and_bounds_large_member_writes[deflated]",
@@ -4364,6 +4429,47 @@
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[4-3-None]",
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[4-2-3]",
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[4-0-1]"
+    ],
+    "tests/test_rehydrated_attachments.py": [
+      "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[reclaimed]",
+      "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[lease]",
+      "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[pending]",
+      "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[quarantine]",
+      "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[infected]",
+      "tests/test_rehydrated_attachments.py::test_cr_restore_does_not_reactivate_protected_or_unverified_objects[lease]",
+      "tests/test_rehydrated_attachments.py::test_cr_restore_does_not_reactivate_protected_or_unverified_objects[pending]",
+      "tests/test_rehydrated_attachments.py::test_cr_restore_does_not_reactivate_protected_or_unverified_objects[quarantine]",
+      "tests/test_rehydrated_attachments.py::test_cr_restore_does_not_reactivate_protected_or_unverified_objects[infected]",
+      "tests/test_rehydrated_attachments.py::test_cr_restore_does_not_reactivate_protected_or_unverified_objects[bad_hash]",
+      "tests/test_rehydrated_attachments.py::test_cr_restore_does_not_reactivate_protected_or_unverified_objects[scanner]",
+      "tests/test_rehydrated_attachments.py::test_cr_restore_rehydrates_rolls_back_and_reuses_verified_local_bytes"
+    ],
+    "tests/test_source_lifecycle_regressions.py": [
+      "tests/test_source_lifecycle_regressions.py::test_postgres_first_upload_milliseconds_expire_at_exact_deadline",
+      "tests/test_source_lifecycle_regressions.py::test_expired_append_preview_preserves_bindings_and_first_upload_through_rebuild[True]",
+      "tests/test_source_lifecycle_regressions.py::test_expired_append_preview_preserves_bindings_and_first_upload_through_rebuild[False]",
+      "tests/test_source_lifecycle_regressions.py::test_extension_partial_expiry_releases_slot_and_retries_unlink_without_losing_receipt",
+      "tests/test_source_lifecycle_regressions.py::test_postgres_sweeper_skips_locked_chunks_and_accepted_transfers",
+      "tests/test_source_lifecycle_regressions.py::test_sweeper_honors_budget_batch_limit_and_inconsistent_acceptance_markers",
+      "tests/test_source_lifecycle_regressions.py::test_active_web_batch_with_old_first_artifact_survives_both_sweepers"
+    ],
+    "tests/test_storage_merge_regressions.py": [
+      "tests/test_storage_merge_regressions.py::test_existing_recipient_combines_unowned_and_mapped_bytes_before_outer_commit",
+      "tests/test_storage_merge_regressions.py::test_new_recipient_failure_rolls_back_receipt_and_worker_retry_is_idempotent",
+      "tests/test_storage_merge_regressions.py::test_adoption_settles_final_policy_and_only_imports_new_account_overrides[2]",
+      "tests/test_storage_merge_regressions.py::test_adoption_settles_final_policy_and_only_imports_new_account_overrides[0]",
+      "tests/test_storage_merge_regressions.py::test_legacy_restore_and_ordinary_mid_write_switch_keep_distinct_baselines",
+      "tests/test_storage_merge_regressions.py::test_export_counts_follow_capacity_switch_and_restore_inherited_and_personal_limits",
+      "tests/test_storage_merge_regressions.py::test_export_snapshot_uses_defaults_without_creating_policy"
+    ],
+    "tests/test_support_limit_regressions.py": [
+      "tests/test_support_limit_regressions.py::test_zero_outranks_finite_limits_and_finite_partial_approval_remains_possible",
+      "tests/test_support_limit_regressions.py::test_stale_mixed_approval_changes_no_limits_history_or_revision[mode]",
+      "tests/test_support_limit_regressions.py::test_stale_mixed_approval_changes_no_limits_history_or_revision[override]",
+      "tests/test_support_limit_regressions.py::test_stale_mixed_approval_changes_no_limits_history_or_revision[policy]",
+      "tests/test_support_limit_regressions.py::test_storage_request_is_explicit_scoped_locked_and_idempotent",
+      "tests/test_support_limit_regressions.py::test_storage_request_stales_on_mode_change_and_can_be_explicitly_unlimited",
+      "tests/test_support_limit_regressions.py::test_approval_reloads_stale_policy_and_preserves_legacy_receipts"
     ]
   }
 }

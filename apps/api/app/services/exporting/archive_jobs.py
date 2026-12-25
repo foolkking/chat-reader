@@ -16,6 +16,7 @@ from app.services.processing_quotas import get_settings
 from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.models.user import User
+from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.services.assets.asset_store import LocalAssetStore
 from app.services.exporting.archive_preflight import inspect_personal_archive
 from app.services.exporting.archive_transaction import track_archive_object
@@ -323,6 +324,8 @@ def process_personal_archive_job(db, job, report):
 def archive_job_error(exc):
     # Validation errors contain only server-authored static messages. SQLAlchemy,
     # scanner and OS errors may carry user content, parameters or storage paths.
+    if isinstance(exc, (StorageExceeded, StoragePolicyChanged)):
+        return exc.code
     if isinstance(exc, SystemArchiveError):
         return str(exc)[:500]
     return "Archive operation failed. Your current data was preserved; retry the task or upload the archive again."

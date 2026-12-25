@@ -8,6 +8,7 @@ class RequestedLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
     import_size_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     merge_message_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    storage_bytes: int | None = Field(default=None, ge=0, le=2**53 - 1, strict=True)
 
 
 class RequestCreate(BaseModel):
@@ -40,9 +41,6 @@ class RequestDecision(RequestReply):
 
 
 class AdministrativeLimits(RequestedLimits):
-    storage_bytes: int | None = Field(default=None, ge=0, le=2**53 - 1, strict=True)
-    import_size_mb: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
-    merge_message_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     message_edit_chars: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     saved_search_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     export_preset_count: int | None = Field(default=None, ge=0, le=2147483647, strict=True)

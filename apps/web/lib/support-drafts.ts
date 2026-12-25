@@ -4,6 +4,7 @@ import type { SupportAction, SupportFlight, SupportKind } from "./support-client
 
 export type SupportDraft = {
   version: number; kind: SupportKind; title: string; body: string; importLimit: string; mergeLimit: string;
+  storageLimit?: string; storageUnit?: number;
   action: SupportAction; notify: boolean; notifyReplies: boolean; diagnostics: string;
   baseRevision: number; flight: SupportFlight | null; updatedAt: string;
 };

@@ -20,6 +20,7 @@ from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.schemas.task import BackgroundTaskRead
 from app.schemas.admin_runtime import AdminExecutionIdentity
+from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.services.administration import record_admin_audit, request_id_from, require_root_admin
 from app.services.background_jobs import queue_system_archive_export
 from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
@@ -557,53 +558,63 @@ def restore_backup(backup_id: uuid.UUID, request: Request, db: Session = Depends
     artifact = db.query(ExportArtifact).filter(ExportArtifact.job_id == backup.background_job_id).one_or_none()
     if backup.status != "COMPLETED" or artifact is None:
         raise HTTPException(status_code=409, detail="Backup is not ready for restore.")
+    actor_id = actor.id
+    archive_path = Path(artifact.storage_uri)
     record = SystemBackupRecord(
         operation="RESTORE",
         status="RUNNING",
-        requested_by_user_id=actor.id,
-        source_backup_id=backup.id,
+        requested_by_user_id=actor_id,
+        source_backup_id=backup_id,
         artifact_name=artifact.filename,
         started_at=datetime.now(timezone.utc),
         summary={},
     )
     db.add(record)
+    db.flush()
+    record_id = record.id
     db.commit()
     try:
-        restored = restore_system_archive(db, Path(artifact.storage_uri), target_root_id=actor.id)
-        record = db.get(SystemBackupRecord, record.id)
+        restored = restore_system_archive(db, archive_path, target_root_id=actor_id)
+        record = db.get(SystemBackupRecord, record_id)
         assert record is not None
         record.status = "COMPLETED"
         record.summary = {"restored_counts": restored}
         record.completed_at = datetime.now(timezone.utc)
         record_admin_audit(
             db,
-            actor_user_id=actor.id,
+            actor_user_id=actor_id,
             action="SYSTEM_RESTORE",
             resource_type="system_backup_restore",
             resource_id=record.id,
-            metadata={"source_backup_id": backup.id},
+            metadata={"source_backup_id": backup_id},
             request_id=request_id_from(request),
         )
         db.commit()
         return _backup_payload(record)
-    except SystemArchiveError as exc:
+    except (SystemArchiveError, StorageExceeded, StoragePolicyChanged) as exc:
+        # Capacity is settled at outer commit, after the success audit and all
+        # recipient savepoints. Roll those back before recording the failure.
         db.rollback()
-        record = db.get(SystemBackupRecord, record.id)
+        record = db.get(SystemBackupRecord, record_id)
         assert record is not None
         record.status = "FAILED"
-        record.summary = {"error_code": "RESTORE_REJECTED"}
+        record.summary = ({"error_code": "RESTORE_REJECTED"} if isinstance(exc, SystemArchiveError)
+                          else {"error_code": exc.code, **getattr(exc, "details", {})})
         record.completed_at = datetime.now(timezone.utc)
         record_admin_audit(
             db,
-            actor_user_id=actor.id,
+            actor_user_id=actor_id,
             action="SYSTEM_RESTORE",
             resource_type="system_backup_restore",
             resource_id=record.id,
             result="FAILURE",
-            metadata={"source_backup_id": backup.id},
+            metadata={"source_backup_id": backup_id},
             request_id=request_id_from(request),
         )
         db.commit()
+        if isinstance(exc, (StorageExceeded, StoragePolicyChanged)):
+            # Keep the application's structured 409 response and no-store header.
+            raise
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
@@ -740,6 +751,15 @@ def _sync_backup_record(db: Session, row: SystemBackupRecord) -> bool:
     row.status = mapped
     row.started_at = job.started_at
     row.completed_at = job.completed_at
+    if job.job_type == "system_archive_restore":
+        codes = {StorageExceeded.code, StoragePolicyChanged.code}
+        if mapped == "FAILED" and job.error_message in codes:
+            if row.summary.get("error_code") != job.error_message:
+                row.summary = {**row.summary, "error_code": job.error_message}
+                changed = True
+        elif row.summary.get("error_code") in codes:
+            row.summary = {key: value for key, value in row.summary.items() if key != "error_code"}
+            changed = True
     if job.result:
         row.artifact_name = job.result.get("filename") or row.artifact_name
         row.byte_size = job.result.get("byte_size") or row.byte_size

@@ -14,9 +14,31 @@ import { AccountQuotaSettings } from "./admin-account-quotas";
 
 import { fields, labels } from "../lib/feature-policy-labels";
 
+const capacityQuotas = new Set<QuotaName>(visibleQuotaGroups(true).flatMap(group => group.keys));
+const hiddenInCapacity = new Set<string>([
+  "maximum_import_size_mb",
+  ...quotaFields.filter(([name]) => !capacityQuotas.has(name)).map(([, key]) => key),
+]);
+
 function changedPolicy(value: FeaturePolicy | null, base: FeaturePolicy | null): FeaturePolicyPatch {
   if (!value || !base) return {};
-  return Object.fromEntries(labels.filter(([key]) => value[key] !== base[key]).map(([key]) => [key, value[key]]));
+  return Object.fromEntries(labels.filter(([key]) =>
+    (value.storage_quota_enabled ? !hiddenInCapacity.has(key) : key !== "maximum_storage_bytes")
+    && value[key] !== base[key],
+  ).map(([key]) => [key, value[key]]));
+}
+
+function validPolicy(policy: FeaturePolicy) {
+  const inRange = (value: number, min: number, max: number) =>
+    Number.isSafeInteger(value) && value >= min && value <= max;
+  return (policy.storage_quota_enabled
+    ? inRange(policy.maximum_storage_bytes ?? NaN, 0, Number.MAX_SAFE_INTEGER)
+    : inRange(policy.maximum_import_size_mb, 0, 2147483647))
+    && inRange(policy.maximum_merge_message_count, 0, 2147483647)
+    && inRange(policy.export_retention_minutes, 1, 60)
+    && quotaFields.every(([, key,,, lo, hi]) =>
+      (policy.storage_quota_enabled && hiddenInCapacity.has(key))
+      || policy[key] == null || inRange(policy[key], lo, hi));
 }
 
 export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
@@ -68,7 +90,10 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       const value = await adminApi.features(controller.signal);
       if (!active() || controller.signal.aborted) return;
       const matches = Object.entries(patch).every(([key, val]) => value[key as keyof FeaturePolicyPatch] === val);
-      setComparison(matches ? [] : labels.filter(([key]) => key in patch || saved[key] !== value[key]).map(([key]) => key));
+      setComparison(matches ? [] : labels.filter(([key]) =>
+        (value.storage_quota_enabled ? !hiddenInCapacity.has(key) : key !== "maximum_storage_bytes")
+        && (key in patch || saved[key] !== value[key]),
+      ).map(([key]) => key));
       setSaved(value); setPolicy(matches ? value : { ...value, ...patch });
       setRecovery(null); setNotice(matches ? "matches" : "");
       announcePolicy();
@@ -80,7 +105,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     } finally { if (active() && request.current === controller) { setBusy(null); request.current = null; } }
   };
   const save = async () => {
-    if (!policy || !saved || !dirty || recovery || request.current || accountDirty) return;
+    if (!policy || !saved || !dirty || !validPolicy(policy) || recovery || request.current || accountDirty) return;
     const overrides = saved.transfer_override_accounts ?? 0;
     const impact = overrides > 0 ? (zh ? `其中 ${overrides} 个账户有单独设置。` : ` ${overrides} accounts have individual transfer limits.`) : "";
     if (policy.storage_quota_enabled !== saved.storage_quota_enabled && !(await confirm({
@@ -115,7 +140,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     access: zh ? "当前账户无法管理功能策略。" : "This account cannot manage feature policy.",
   };
   const display = (value: boolean | number | undefined) => typeof value === "boolean" ? (value ? (zh ? "允许" : "On") : (zh ? "关闭" : "Off")) : String(value);
-  const valid = policy && (!policy.storage_quota_enabled || (Number.isSafeInteger(policy.maximum_storage_bytes) && policy.maximum_storage_bytes! >= 0)) && Number.isInteger(policy.maximum_import_size_mb) && policy.maximum_import_size_mb >= 0 && policy.maximum_import_size_mb <= 2147483647 && Number.isInteger(policy.maximum_merge_message_count) && policy.maximum_merge_message_count >= 0 && policy.maximum_merge_message_count <= 2147483647 && quotaFields.every(([,k,,,lo,hi]) => policy[k] == null || (Number.isInteger(policy[k]) && policy[k]! >= lo && policy[k]! <= hi)) && Number.isInteger(policy.export_retention_minutes) && policy.export_retention_minutes >= 1 && policy.export_retention_minutes <= 60;
+  const valid = policy && validPolicy(policy);
   const quotaInput = (name: QuotaName) => {
     const [, key, cn, en, lo, hi] = quotaFields.find(([id]) => name === id)!;
     if (policy?.[key] == null) return null;
@@ -158,7 +183,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
         <label className="flex min-h-11 flex-wrap items-center justify-between gap-2 text-sm font-medium">
           {zh ? "容量管理" : "Storage policy"}
           <select className="input-base min-h-11 max-w-full px-3" disabled={accountDirty} value={policy.storage_quota_enabled ? "storage" : "legacy"}
-            onChange={e => { setNotice(""); setPolicy({ ...policy, storage_quota_enabled: e.target.value === "storage", maximum_storage_bytes: saved?.maximum_storage_bytes ?? 0 }); }}>
+            onChange={e => { setNotice(""); setPolicy({ ...policy, storage_quota_enabled: e.target.value === "storage" }); }}>
             <option value="legacy">{zh ? "沿用分项限制" : "Individual limits"}</option>
             <option value="storage">{zh ? "按账户存储" : "Account storage"}</option>
           </select>
