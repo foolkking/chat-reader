@@ -41,4 +41,6 @@ ARG BUILD_REVISION
 ARG TREE_SHA256
 LABEL reader.matrix.source="${TREE_SHA256}" reader.matrix.revision="${BUILD_REVISION}"
 WORKDIR /app
+RUN test -s /front/apps/web/server.js && gosu chatreader python -B -c \
+    'from app.main import app; import app.services.storage.disk_admission, app.workers.import_worker, app.workers.execution_child'
 ENTRYPOINT ["/bin/bash", "/lab/boot.sh"]

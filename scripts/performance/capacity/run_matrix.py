@@ -116,6 +116,31 @@ def error_info(error):
     return result
 
 
+def log_diagnostics(text):
+    """Return only allowlisted classifications. Never persist log lines or exception messages."""
+    errors = (
+        "ModuleNotFoundError", "ImportError", "SyntaxError", "PermissionError", "FileNotFoundError",
+        "OperationalError", "ProgrammingError", "IntegrityError", "ValidationError", "RuntimeError",
+        "MemoryError", "OSError", "TypeError", "ValueError", "AttributeError", "KeyError", "AssertionError",
+    )
+    observed = set(re.findall(r"(?m)^(?:[\w.]+\.)?(\w+Error):", text))
+    signatures = {
+        "storage_module_missing": "No module named 'app.services.storage",
+        "web_module_missing": "Cannot find module",
+        "address_in_use": "Address already in use",
+        "out_of_space": "No space left on device",
+        "permission_denied": "Permission denied",
+        "postgres_fatal": "FATAL:",
+        "nginx_emergency": "[emerg]",
+        "node_heap": "JavaScript heap out of memory",
+        "asgi_load_failed": "Error loading ASGI app",
+    }
+    return {
+        "exceptions": [name for name in errors if name in observed],
+        "signals": [key for key, pattern in signatures.items() if pattern in text],
+    }
+
+
 class Owned:
     def __init__(self, token, result):
         self.token = token
@@ -149,8 +174,9 @@ class Owned:
             meta = self.inspect()
             state = meta[2]
             self.result["before_cleanup"] = {
-                k: state.get(k) for k in ("Running", "ExitCode", "OOMKilled", "Error")
+                k: state.get(k) for k in ("Running", "ExitCode", "OOMKilled")
             }
+            self.result["before_cleanup"]["has_runtime_error"] = bool(state.get("Error"))
             check(meta[3] == "none", "network")
             check(
                 all(
@@ -160,6 +186,14 @@ class Owned:
                 ),
                 "unexpected_mount",
             )
+            if self.result["status"] != "passed":
+                try:
+                    tail = command(
+                        ["logs", "--tail=128", self.cid], stderr=subprocess.STDOUT, timeout=8, errors="replace"
+                    )
+                    self.result["process_errors"] = log_diagnostics(tail)
+                except Exception as error:
+                    self.result["diagnostics_error"] = error_info(error)
             command(["rm", "--force", "--volumes", self.cid], timeout=60)
             self.removed = True
             self.result["removed_own_container"] = True

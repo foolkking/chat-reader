@@ -9,8 +9,9 @@ export DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5432/chat_reader
 export IMPORT_STORAGE_DIR=/data/imports EXPORT_STORAGE_DIR=/data/exports OFFLINE_STORAGE_DIR=/data/offline ASSET_STORAGE_DIR=/data/assets
 export WEB_CONCURRENCY=1 UPLOAD_MAX_ACTIVE_ANALYSIS=1
 stage() { printf '%s\n' "$1" > /probe/step; }
+trap 'printf "%d\n" "$LINENO" > /probe/error-line' ERR
 finish() {
-    trap - EXIT
+    trap - EXIT ERR
     cat /sys/fs/cgroup/memory.events > /probe/last-events || true
     cat /sys/fs/cgroup/memory.peak > /probe/last-peak || true
     printf '%s\n' "$1" > /probe/stopped
@@ -79,7 +80,17 @@ gosu chatreader node /front/apps/web/server.js & web=$!
 nginx -g 'daemon off;' & gateway=$!
 stage services
 set +e
-wait -n "$pg" "$api" "$worker" "$web" "$gateway"
+trap - ERR
+wait -n -p exited "$pg" "$api" "$worker" "$web" "$gateway"
 rc=$?
+case "${exited:-}" in
+    "$pg") service=postgres ;;
+    "$api") service=api ;;
+    "$worker") service=worker ;;
+    "$web") service=web ;;
+    "$gateway") service=nginx ;;
+    *) service=unknown ;;
+esac
+printf '%s %d\n' "$service" "$rc" > /probe/service-exit
 stage service_exit
 exit "$((rc == 0 ? 3 : rc))"

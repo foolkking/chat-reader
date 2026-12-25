@@ -11,6 +11,7 @@ from pathlib import Path
 from truth import Reject, check
 
 ROLES = {"postgres", "nginx", "api", "worker", "web"}
+BOOT_STEPS = {"check", "initdb", "migration", "account", "quota", "start", "services", "service_exit"}
 MIB = 1024**2
 FLOOR = 1536 * MIB
 
@@ -25,6 +26,32 @@ def read(path):
 
 def pairs(raw):
     return {k: int(v) for k, v in (s.split() for s in raw.splitlines() if s)}
+
+
+def marker(wire, name):
+    try:
+        with (wire / name).open("rb") as f:
+            return f.read(64).decode("ascii", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def boot_step(wire):
+    step = marker(wire, "step")
+    return step if step in BOOT_STEPS else "docker"
+
+
+def boot_diagnostics(wire):
+    data = {"step": boot_step(wire)}
+    for name, key in (("error-line", "script_line"), ("stopped", "script_exit")):
+        value = marker(wire, name)
+        if value.isdecimal() and len(value) <= 6:
+            data[key] = int(value)
+    parts = marker(wire, "service-exit").split()
+    if (len(parts) == 2 and parts[0] in ROLES | {"unknown"}
+            and parts[1].isdecimal() and 0 <= int(parts[1]) <= 255):
+        data.update(service=parts[0], exit_code=int(parts[1]))
+    return data
 
 
 def group_for(pid, cid, tier):
@@ -59,6 +86,8 @@ def role(comm, cmd):
         return "api"
     if "app.workers.import_worker" in cmd:
         return "worker"
+    if "app.workers.execution_child" in cmd:
+        return "worker_executor"
     if comm.startswith(("node", "next-server")) or "apps/web/server.js" in cmd:
         return "web"
     return "setup_and_other"
@@ -199,9 +228,7 @@ class Run:
                 self.rss[k] = max(self.rss.get(k, 0), v["rss"])
             for k, v in m["free"].items():
                 self.minimum[k] = min(self.minimum[k], v)
-            where = self.work / "wire" / "step"
-            step = read(where) if where.exists() else "docker"
-            self.log("sample", boot_step=step, **m)
+            self.log("sample", boot_step=boot_step(self.work / "wire"), **m)
             reason = stop_reason(m, time.monotonic() - self.start, (self.work / "wire" / "stopped").exists())
             if reason:
                 self.reason = reason
@@ -263,6 +290,7 @@ class Run:
         if self.thread:
             self.thread.join(timeout=40)
         return dict(
+            boot=boot_diagnostics(self.work / "wire"),
             ready_s=self.ready_at,
             stage=self.phase,
             elapsed_s=round(time.monotonic() - self.start, 4),

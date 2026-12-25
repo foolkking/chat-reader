@@ -16,7 +16,7 @@ import monitor
 import probe
 import run_matrix
 from samples import Sample, ident, js, jsonl, zipped, info
-from source_inputs import BASELINE, check_identity, walk
+from source_inputs import BASELINE, FILES, DIRS, check_identity, fingerprint, walk
 from truth import Reject
 
 
@@ -71,6 +71,57 @@ class Contracts(unittest.TestCase):
                 (base / name).touch()
             self.assertEqual(list(walk(base, base)), [base / "keep.ts"])
 
+    def test_storage_source_closure_without_runtime_data(self):
+        modules = {f"apps/api/app/services/storage/{name}.py"
+                   for name in ("__init__", "disk_admission", "local_storage")}
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            for directory in DIRS:
+                (base / directory).mkdir(parents=True, exist_ok=True)
+            for path in set(FILES) | modules | {
+                "apps/api/storage/imports/raw.zip", "apps/api/app/services/storage/secret.db",
+                "apps/api/app/services/storage/imports/raw.zip", "apps/api/app/storage/data.json",
+            }:
+                (base / path).parent.mkdir(parents=True, exist_ok=True)
+                (base / path).touch()
+            manifest = fingerprint(base)["manifest"]
+            self.assertEqual({p for p in manifest if "/storage/" in p}, modules)
+            self.assertIn("apps/web/playwright.config.ts", manifest)
+            (base / "apps/api/app/services/storage/local_storage.py").unlink()
+            with self.assertRaisesRegex(ValueError, "missing input"):
+                fingerprint(base)
+
+    def test_exit_evidence_is_sanitized(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wire = Path(folder)
+            (wire / "step").write_text("service_exit\n")
+            (wire / "service-exit").write_text("api 1\n")
+            (wire / "stopped").write_text("1\n")
+            self.assertEqual(monitor.boot_diagnostics(wire),
+                             dict(step="service_exit", service="api", exit_code=1, script_exit=1))
+            (wire / "step").write_text("unsafe-value")
+            (wire / "service-exit").write_text("unsafe-value 2")
+            (wire / "error-line").write_text("37\n")
+            self.assertEqual(monitor.boot_diagnostics(wire), dict(step="docker", script_exit=1, script_line=37))
+        tail = ("Cookie: unsafe-value\nModuleNotFoundError: No module named 'app.services.storage'\n"
+                "ValueError: unsafe-value\nunknown.PrivateError: unsafe-value")
+        self.assertEqual(run_matrix.log_diagnostics(tail),
+                         dict(exceptions=["ModuleNotFoundError", "ValueError"], signals=["storage_module_missing"]))
+
+    def test_log_failure_preserves_cleanup_and_original_failure(self):
+        result = {"status": "failed", "reason": "service_exited"}
+        owner = run_matrix.Owned("b" * 24, result)
+        owner.cid = "d" * 64
+        inspected = json.dumps([owner.cid, {"reader.matrix.owner": owner.token},
+                                {"Error": "unsafe-value"}, "none", []])
+        with patch("run_matrix.command", side_effect=[inspected, TimeoutError(), ""]) as cmd:
+            owner.remove()
+        self.assertEqual([call.args[0][0] for call in cmd.call_args_list], ["inspect", "logs", "rm"])
+        self.assertEqual(result["reason"], "service_exited")
+        self.assertEqual(result["diagnostics_error"]["reason"], "TimeoutError")
+        self.assertNotIn("unsafe-value", json.dumps(result))
+        self.assertTrue(owner.removed)
+
     def test_kernel_events(self):
         m = dict(memory_events={}, swap=0, free={"runner": monitor.FLOOR + 1})
         self.assertIsNone(monitor.stop_reason(m, 900, False))
@@ -96,6 +147,7 @@ class Contracts(unittest.TestCase):
             ]
         }
         self.assertEqual(names, monitor.ROLES)
+        self.assertEqual(monitor.role("python", "python -B -m app.workers.execution_child"), "worker_executor")
 
     def test_pair(self):
         first = {

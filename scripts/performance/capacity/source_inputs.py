@@ -30,6 +30,11 @@ DIRS = (
 FILES = (
     *ROOT_FILES,
     "packages/shared/package.json",
+    # The recursive filter excludes runtime "storage" trees. These three
+    # modules are importable application code, not apps/api/storage data.
+    "apps/api/app/services/storage/__init__.py",
+    "apps/api/app/services/storage/disk_admission.py",
+    "apps/api/app/services/storage/local_storage.py",
     *("apps/web/" + p for p in WEB_FILES),
     *(
         "apps/api/" + p
