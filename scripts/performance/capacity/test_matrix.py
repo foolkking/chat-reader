@@ -1,7 +1,7 @@
 """Isolated tests: no network, Docker, live app or PostgreSQL. Keep all temporary data under TEMP."""
 
 import ast
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import gzip
 import io
 import json
@@ -134,6 +134,38 @@ class Contracts(unittest.TestCase):
         )
         self.assertNotEqual(monitor.classify("service_exited"), "oom")
         self.assertNotEqual(monitor.classify("IMPORT_RESOURCE_WAIT_EXPIRED"), "observation_stopped")
+
+    def test_stage_log_and_failure_receipts(self):
+        def sample(cpu, kills=0):
+            return dict(cpu={"usage_usec": cpu}, current=100, peak=120, roles={}, swap=0,
+                        free={"runner": monitor.FLOOR + 1}, memory_events={"oom_kill": kills})
+
+        for failure in (None, "login_failed", "cgroup_oom_kill"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                with patch("monitor.os.sysconf", create=True, return_value=100), \
+                        patch("monitor.time.monotonic", return_value=100) as clock, \
+                        patch("monitor.snapshot", side_effect=[sample(20), sample(45, int(failure == "cgroup_oom_kill"))]):
+                    run = monitor.Run(root, root, 512, {"runner": root}, Mock())
+                    run.group = root
+                    clock.return_value = 110
+                    with (self.assertRaises(Reject) if failure else nullcontext()) as caught:
+                        with run.stage("login"):
+                            clock.return_value = 112.5
+                            if failure == "login_failed":
+                                raise Reject(failure)
+                    if failure:
+                        self.assertEqual(caught.exception.code, failure)
+                    stats = run.finish()["stage_stats"]["login"]
+                events = [json.loads(line) for line in (root / "events.jsonl").read_text().splitlines()]
+                self.assertEqual([r["event"] for r in events],
+                                 ["start", "sample", "stage_started", "sample", "stage_finished"])
+                self.assertEqual(events[-1]["seconds"], 12.5)
+                self.assertEqual(events[-1]["stage_seconds"], 2.5)
+                self.assertEqual(stats["seconds"], 2.5)
+                for row in (stats, events[-1]):
+                    self.assertIs(row["completed"], failure is None)
+                    self.assertEqual(row["cpu_usec"], 25)
 
     def test_roles(self):
         names = {

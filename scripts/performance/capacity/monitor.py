@@ -267,22 +267,25 @@ class Run:
             success = True
         finally:
             elapsed = round(time.monotonic() - begin, 4)
+            sample_error = None
             if not self.reason:
                 try:
                     self.sample()
-                except Exception:
-                    if success:
-                        raise
-            row = dict(
-                completed=success and self.reason is None,
-                seconds=elapsed,
+                except Exception as error:
+                    sample_error = error
+            metrics = dict(
+                completed=success and sample_error is None and self.reason is None,
                 cpu_usec=self.last["cpu"]["usage_usec"] - start["cpu"]["usage_usec"],
                 sampled_current_peak=self.high.get(name),
                 kernel_peak_so_far=self.peak,
             )
-            self.steps[name] = row
-            self.log("stage_finished", **row)
+            # The JSONL envelope owns `seconds` (time since run start).
+            # Pair comparisons consume the phase duration in stage_stats[name].seconds.
+            self.steps[name] = dict(seconds=elapsed, **metrics)
+            self.log("stage_finished", stage_seconds=elapsed, **metrics)
             if success:
+                if sample_error is not None:
+                    raise sample_error
                 self.guard()
 
     def finish(self):
