@@ -144,6 +144,11 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
   const rebuildPreview = useAdaptiveSessionAction(
     () => rebuildAdaptiveImportPreview(session.import_id, session.updated_at!), sessionActions);
   const refreshSession = useAdaptiveSessionAction(() => getAdaptiveImportSession(session.import_id), sessionActions);
+  const sourceExpired = session.phase === "source_expired" || session.error_message === "IMPORT_SOURCE_EXPIRED";
+  const sourceUnavailable = sourceExpired || session.source_status === "missing";
+  const canRebuildPreview = !sourceUnavailable && !!session.updated_at && session.allowed_actions?.includes("rebuild_preview");
+  const needsPreview = (session.draft_status === "expired" || session.draft_status === "missing")
+    && (session.state === "READY" || (session.state === "FAILED" && canRebuildPreview));
   const activeFamily = session.families.find((family) => family.id === activeFamilyId) ?? null;
   const supportedFamilies = session.families.filter((family) => family.handling_class === "SUPPORTED");
   const mappableFamilies = session.families.filter((family) => family.handling_class === "MAPPABLE");
@@ -182,9 +187,11 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
   }
   return (
     <section className="space-y-5" aria-labelledby="adaptive-import-title">
-      {session.source_status === "missing" || (session.state === "READY" && session.draft_status !== undefined && session.draft_status !== "ready") ? <div role="status" className="space-y-2 border-b border-ui pb-3 text-sm text-secondary">
-        <p>{tr(session.source_status === "missing" ? "源文件不可用，已保存的配置仍可查看。请选择原文件后继续处理。" : "原文件仍保留，导入预览已过期或缺失。重新生成预览会保留分组和映射，不会提交导入。")}</p>
-        {session.allowed_actions?.includes("rebuild_preview") && session.updated_at ? <button type="button" disabled={overviewActionBusy} className="btn-secondary min-h-11 px-3" onClick={() => rebuildPreview.run(undefined)}>{tr("重新生成预览")}</button> : null}
+      {sourceUnavailable || needsPreview ? <div role="status" className="space-y-2 border-b border-ui pb-3 text-sm text-secondary">
+        <p>{sourceExpired ? tr("源文件已过期，请重新选择文件开始导入。")
+          : sourceUnavailable ? tr("源文件不可用，已保存的配置仍可查看。请选择原文件后继续处理。")
+          : tr("原文件仍保留，导入预览已过期或缺失。重新生成预览会保留分组和映射，不会提交导入。")}</p>
+        {canRebuildPreview ? <button type="button" disabled={overviewActionBusy} className="btn-secondary min-h-11 px-3" onClick={() => rebuildPreview.run(undefined)}>{tr("重新生成预览")}</button> : null}
         <button type="button" disabled={overviewActionBusy} className="btn-secondary min-h-11 px-3" onClick={() => refreshSession.run(undefined)}>{tr("刷新会话状态")}</button>
         {rebuildPreview.error ? <ErrorLine message={rebuildPreview.error} action="mutation" /> : null}
         {refreshSession.error ? <ErrorLine message={refreshSession.error} /> : null}
@@ -227,7 +234,7 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
       {session.state === "BLOCKED" ? <LegacyBlockedRecovery session={session} sessionAction={sessionActions} sessionActionBusy={overviewActionBusy} onRegroup={() => setGroupingOpen(true)} /> : null}
       {error ? <ErrorLine message={error} action="commit" onRetry={onRetryImport} retrying={retryingImport} /> : null}
       {statusError ? <ErrorLine message={statusError} onRetry={onRetryStatus} retrying={statusRetrying} /> : null}
-      {session.draft_status === "ready" && session.allowed_actions?.includes("rebuild_preview") && session.updated_at ? <details className="text-xs text-secondary">
+      {session.draft_status === "ready" && canRebuildPreview ? <details className="text-xs text-secondary">
         <summary className="min-h-11 cursor-pointer content-center">{tr("预览工具")}</summary>
         <button type="button" disabled={overviewActionBusy} className="min-h-11 text-accent underline" onClick={() => rebuildPreview.run(undefined)}>{tr("重新生成预览")}</button>
         {rebuildPreview.error ? <ErrorLine message={rebuildPreview.error} action="mutation" /> : null}
@@ -235,10 +242,12 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
       {onImport && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ui pt-4">
         <div>
           <p className="text-sm text-secondary">
-            {session.state === "READY"
-              ? session.can_import ? tr("准备导入 {0} 个对话、{1} 条消息。", session.conversation_count, session.message_count) : tr("请先重新生成预览，再确认导入。")
+            {session.state === "READY" && session.can_import
+              ? tr("准备导入 {0} 个对话、{1} 条消息。", session.conversation_count, session.message_count)
+              : needsPreview && canRebuildPreview ? tr("请先重新生成预览，再确认导入。")
               : pendingCount
                 ? tr("还有 {0} 个对话需要设置或修复。已完成的处理会保留。", pendingCount)
+                : session.state === "FAILED" || session.state === "READY" ? tr("这个导入会话需要恢复")
                 : tr("正在整理导入计划。")}
           </p>
           {session.state === "READY" && session.can_import && session.storage_preview && (
@@ -877,7 +886,7 @@ function validateGrouping(files: AdaptiveImportGroup["files"], assignments: Reco
 function StateBadge({ state, pendingCount }: { state: AdaptiveImportSession["state"]; pendingCount: number }) {
   const tr = useImportCopy();
   const ready = state === "READY";
-  const blocked = state === "BLOCKED";
+  const blocked = state === "BLOCKED" || state === "FAILED";
   return (
     <span className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${ready ? "bg-[var(--accent-soft)] text-accent" : blocked ? "bg-[var(--danger-soft)] text-[var(--danger)]" : "bg-[var(--warning-soft)] text-[var(--warning)]"}`}>
       {ready ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Settings2 className="h-3.5 w-3.5" />}

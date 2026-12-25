@@ -47,7 +47,7 @@ export const deleteUserFeatureEntry=async()=>{throw Error("Unexpected saved-sear
 export const useInteractionDialog=()=>({confirm:async()=>true});
 export const useImportDialog=()=>({openImportDialog:args=>{window.openedImport=args}});
 export class ApiRequestError extends Error {}
-export const getUnfinishedImports=async()=>window.batches;
+export const getUnfinishedImports=async()=>structuredClone(window.batches);
 export const getImportSourcePreview=async()=>{window.previewReads=(window.previewReads??0)+1;return window.preview};
 export const getAdaptiveImportSession=async()=>window.session;
 export const cancelAdaptiveImportSession=async()=>{};
@@ -72,8 +72,14 @@ export const searchConversations=async(options={})=>{
   ...(new URLSearchParams(location.search).get("continuation")==="legacy"?{}:{has_more:offset<1})};
 };
 const forbidden=()=>{throw Error("Unexpected import mutation")};
+export const rebuildAdaptiveImportPreview=async(id,updatedAt)=>{
+ if(!window.rebuildCalls)return forbidden();
+ window.rebuildCalls.push([id,updatedAt]);
+ await new Promise(resolve=>{window.releaseRebuild=resolve});
+ return {...window.session,state:"ANALYZING",status:"analyzing",phase:"queued",allowed_actions:["stop_retain"]};
+};
 export const excludeAdaptiveImportGroup=forbidden,getAdaptiveImportArchive=forbidden,reanalyzeAdaptiveImportSession=forbidden,
-rebuildAdaptiveImportPreview=forbidden,replaceAdaptiveImportArtifact=forbidden,resolveAdaptiveImportGroups=forbidden,
+replaceAdaptiveImportArtifact=forbidden,resolveAdaptiveImportGroups=forbidden,
 selectAdaptiveFamilyProfile=forbidden,updateAdaptiveImportArchive=forbidden,checkAdaptiveFamilyHealth=forbidden;
 export const MappingWorkspace=()=>{throw Error("Unexpected mapping workspace")};
 export const FormatConversionDialog=()=>null;
@@ -102,7 +108,7 @@ if(section==="search-page")return <main className="flex h-screen min-h-0 flex-co
 return <main className="mx-auto max-w-3xl space-y-5 bg-page p-4 text-primary sm:p-6">
 <header className="border-b border-ui pb-4"><h1 className="text-lg font-semibold">{zh?"对话资料库":"Conversation library"}</h1></header>
 {section==="project-press"?<ProjectPress/>:section==="sorting"?<div data-sidebar-settings-scroll className="max-h-[32rem] max-w-72 overflow-y-auto"><NavigationSortSettings/></div>:section==="imports"?<ImportBatchManager/>:section==="overview"||section.startsWith("invalid")?
-<AdaptiveImportWorkspace session={window.session} onSession={()=>{}} onBack={()=>{}} onImport={()=>{window.importClicked=true}} importing={false} error={null}/>:
+<AdaptiveImportWorkspace session={window.session} onSession={next=>{window.appliedSession=next}} onBack={()=>{}} onImport={()=>{window.importClicked=true}} importing={false} error={null}/>:
 section==="preview"?
 <section><h2 className="break-words text-sm font-semibold">{window.group.files[0].filename}</h2><ImportSourcePreview session={window.session} group={window.group} showSourceName={false}/></section>:
 <SearchResults items={window.searchItems} query="排序" selectedConversationIds={new Set()} onConversationSelectionChange={id=>{window.selectedId=id}}/>}
@@ -153,7 +159,19 @@ try {
           allowed_actions: ["discard"] },
         { import_id: "batch-old", title: "上周研讨记录及补充资料.zip", state: "FAILED", source_available: true, draft_status: "expired",
           updated_at: "2026-11-16T00:00:00Z", created_at: "2026-11-15T00:00:00Z", target_project_name: null,
-          error_message: "来源已保留，请重建预览后继续。", allowed_actions: ["discard"] }] };
+          error_message: "来源已保留，请重建预览后继续。", allowed_actions: ["rebuild_preview", "discard"] }] };
+      const recovery = new URLSearchParams(location.search).get("failed");
+      if (recovery) {
+        window.rebuildCalls = [];
+        Object.assign(window.session, window.batches.items[1], {
+          status: "failed", phase: "failed", can_import: false, source_status: "available",
+        });
+        if (recovery === "missing") window.session.draft_status = "missing";
+        if (recovery === "denied") window.session.allowed_actions = ["discard"];
+        if (recovery === "unversioned") delete window.session.updated_at;
+        if (recovery === "no-source") window.session.source_status = "missing";
+        if (recovery === "source-expired") window.session.phase = "source_expired";
+      }
       const first = { document_id: "document-B", document_type: "message", conversation_id: "conversation-B",
         conversation_title: "项目排序与阅读笔记", project_name: "课程归档", conversation_status: "active",
         snippet: "目录按导入时间排序，最近阅读不会改变手动整理的位置。", message_id: "message-B", role: "assistant",
@@ -306,9 +324,38 @@ try {
       if (section === "imports") {
         await page.getByRole("button", { name: /查看详情|View details/ }).first().focus();
         await page.evaluate(async () => { window.batches.items = window.batches.items.slice(1); window.batches.total = 1; await window.refreshBatches(); });
-        await expect(page.getByRole("button", { name: /查看详情|View details/ }).first()).toBeFocused();
+        await expect(page.getByRole("heading", { name: "本次课程资料.zip" })).toHaveCount(0);
+        const review = page.getByRole("button", { name: /^(查看并处理|Review issue)$/ });
+        await expect(review).toBeFocused();
+        await review.click();
+        assert.equal(await page.evaluate(() => window.openedImport.resumeImportId), "batch-old");
         results.push({ width, locale, section: "removed-batch-focus-recovery", pass: true });
       }
+    }
+    for (const recovery of ["expired", "missing", "denied", "unversioned", "no-source", "source-expired"]) {
+      await page.goto(`https://layout.synthetic/overview?failed=${recovery}`);
+      await expect(page.getByTestId("commit-import-button")).toBeDisabled();
+      const rebuild = page.getByRole("button", { name: locale === "zh-CN" ? "重新生成预览" : "Rebuild preview", exact: true });
+      assert.deepEqual(await page.evaluate(() => window.rebuildCalls), []);
+      if (recovery === "expired" || recovery === "missing") {
+        await expect(rebuild).toBeEnabled();
+        await expect(page.getByText(/正在整理导入计划|Preparing the import plan/)).toHaveCount(0);
+        await expect(page.getByText(/不会提交导入|does not commit the import/)).toBeVisible();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.screenshot({ path: join(out, `failed-${recovery}-${width}-${locale}.png`), fullPage: true });
+        await rebuild.press("Enter");
+        await expect(rebuild).toBeDisabled();
+        await page.evaluate(() => window.releaseRebuild());
+        await page.waitForFunction(() => window.appliedSession?.state === "ANALYZING");
+        assert.deepEqual(await page.evaluate(() => window.rebuildCalls), [["batch-old", "2026-11-16T00:00:00Z"]]);
+      } else {
+        await expect(rebuild).toHaveCount(0);
+        await expect(page.getByText(/请先重新生成预览|Rebuild the preview before confirming/)).toHaveCount(0);
+        if (recovery === "source-expired") await expect(page.getByText(/源文件已过期|Source files expired/)).toBeVisible();
+        if (recovery === "no-source") await expect(page.getByText(/源文件不可用|Source files are unavailable/)).toBeVisible();
+      }
+      assert.equal(await page.evaluate(() => Boolean(window.importClicked || window.previewReads)), false);
+      results.push({ width, locale, section: `failed-preview-${recovery}`, pass: true });
     }
     // A foreign sidecar is rejected before displaying any of its body.
     await page.goto("https://layout.synthetic/preview");
