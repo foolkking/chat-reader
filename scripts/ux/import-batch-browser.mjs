@@ -143,8 +143,10 @@ try {
       { ...batch, title: "C.zip", import_id: "C", state: "FAILED", status: "failed", phase: "failed", draft_status: "expired",
         expires_at: "2025-10-01T00:00:00Z", allowed_actions: ["resume", "rebuild_preview"], error_message: "IMPORT_FAILED" },
       { ...batch, title: "D.zip", import_id: "D", state: "FAILED", status: "failed", phase: "source_expired",
-        source_available: false, draft_status: "missing", error_message: "IMPORT_FAILED" },
+        source_available: false, draft_status: "missing", error_message: "IMPORT_FAILED", allowed_actions: ["resume", "discard"] },
       { ...batch, title: "E.zip", import_id: "E", state: "PAUSED", status: "paused", phase: "paused", draft_status: "missing" },
+      { ...batch, title: "F.zip", import_id: "F", status: "previewed", phase: "ready",
+        draft_status: "expired", allowed_actions: ["resume", "rebuild_preview"] },
     );
     const before = writes.length;
     await page.evaluate(() => { window.showBatches = true; window.refreshFixture(); });
@@ -158,8 +160,11 @@ try {
     await expect(row("C")).not.toContainText("IMPORT_FAILED");
     await expect(row("D")).toContainText(zh ? "源文件已过期" : "Source files expired");
     await expect(row("D")).not.toContainText(/保留|retained|重试|Retry|IMPORT_FAILED/);
+    await expect(row("D").getByRole("button", { name: /放弃本次导入|Discard import/ })).toHaveCount(0);
     await expect(row("E")).toContainText(zh ? "来源保留" : "sources retained");
     await expect(row("E")).not.toContainText(/预览需重建|Preview needs rebuilding/);
+    await expect(row("F")).toContainText(zh ? "预览需重建" : "Preview needs rebuilding");
+    await expect(row("F")).not.toContainText(/等待确认导入|Ready for review|源文件已过期|Source files expired/);
     await page.screenshot({ path: join(out, `batches-${width}-${locale}.png`), fullPage: true });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     Object.assign(items[0], { status: "cancelled", phase: "cancelled" });

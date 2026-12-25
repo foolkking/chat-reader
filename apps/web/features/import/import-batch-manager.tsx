@@ -78,7 +78,9 @@ function BatchRow({ item, stages, checking, onCheck }: {
   return <article className="space-y-2 py-4" data-import-session-id={item.import_id}>
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <h4 className="min-w-0 break-words text-sm font-semibold [overflow-wrap:anywhere]">{item.title}</h4>
-      <span className="shrink-0 text-xs text-secondary">{importStateLabel(item.state, zh, item.status, item.phase, available)}</span>
+      <span className="shrink-0 text-xs text-secondary">{item.state === "READY" && !active && !stopped && (!available || rebuild)
+        ? (zh ? "需要处理" : "Needs attention")
+        : importStateLabel(item.state, zh, item.status, item.phase, available)}</span>
     </div>
     <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-secondary">
       <span>{item.target_project_name || (zh ? "未归类" : "Unclassified")}</span>
@@ -98,7 +100,7 @@ function BatchRow({ item, stages, checking, onCheck }: {
       }}>{action}</button> : null}
       <ImportDisposition importId={item.import_id} updatedAt={item.updated_at} cleanup={discarded ? item.source_cleanup : null} title={item.title} taskId={item.analysis_task_id}
         canStop={!stages && !!item.analysis_task_id && item.allowed_actions?.includes("stop_retain")}
-        canDiscard={!checkOnly && item.allowed_actions?.includes("discard")} />
+        canDiscard={!checkOnly && !expired && item.allowed_actions?.includes("discard")} />
     </div>
     {item.created_at ? <details className="text-xs text-secondary">
       <summary className="min-h-11 cursor-pointer content-center">{zh ? "批次信息" : "Batch info"}</summary>
