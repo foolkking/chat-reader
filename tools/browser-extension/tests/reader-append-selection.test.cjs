@@ -2,11 +2,14 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 require("../reader/append-picker.js");
 const rows=n=>Array.from({length:n},(_,i)=>({id:"synthetic-"+i,role:i%2?"assistant":"user",title:"Synthetic "+i}));
 test("append defaults select every message without submitting or truncating at 250",()=>{
-  for(const n of [249,250,251,1001]){
+  for(const n of [249,250,251,1001,15000]){
     const input=rows(n),m=ReaderExcerpt.model(input);
     assert.equal(m.picks.size,n);
     assert.equal(ReaderExcerpt.selected(input,m.picks,true,{extended:true}).length,n);
-    if(n>250)assert.throws(()=>ReaderExcerpt.selected(input,m.picks,true));
+    if(n>250){
+      assert.throws(()=>ReaderExcerpt.selected(input,m.picks,true));
+      assert.throws(()=>ReaderExcerpt.selected(input,m.picks,true,{extended:"true"}));
+    }
   }
 });
 test("turn, role, inversion and cross-page intervals keep source order and only chosen question relationships",()=>{

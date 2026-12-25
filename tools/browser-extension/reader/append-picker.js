@@ -1,7 +1,9 @@
 // Isolated content world. Operates on already normalized messages only. No network, extension
 // credentials, history or disk access. A sparse selection is not continuous source lineage.
 globalThis.ReaderExcerpt=(()=>{
-  const LIMIT=250, PAGE=24;
+  const LEGACY_MAX_INDEXES=250, PAGE=24;
+  // Only a Reader without the range contract needs the legacy encoding cap.
+  const exceedsLegacy=(picks,extended)=>extended!==true&&picks.size>LEGACY_MAX_INDEXES;
   // A bounded label, never the body sent to Reader. Keep link names and code text,
   // not storage references, fence delimiters or long signed download URLs.
   function snippet(body){
@@ -12,7 +14,8 @@ globalThis.ReaderExcerpt=(()=>{
       .replace(/^\s*(?:#{1,6}\s+|>\s*)/gm,"").replace(/\s+/g," ").trim().slice(0,220);
   }
   function selected(messages,picks,tree,{extended=false}={}){
-    if(!picks.size||!extended&&picks.size>LIMIT||[...picks].some(i=>!Number.isInteger(i)||i<0||i>=messages.length))throw Error("Invalid selection");
+    if(!picks.size||exceedsLegacy(picks,extended))throw Error("Invalid selection");
+    for(const i of picks)if(!Number.isInteger(i)||i<0||i>=messages.length)throw Error("Invalid selection");
     const items=[];let question;
     for(const [i,row] of messages.entries()){
       if(row.role==="user")question=picks.has(i)?row.id:null;
@@ -78,8 +81,8 @@ globalThis.ReaderExcerpt=(()=>{
       const finish=ok=>{if(settled)return;settled=true;clearTimeout(searchTimer);searchCtl?.abort();signal.removeEventListener("abort",abort);dialog.close();host.remove();if(owner?.isConnected)owner.focus?.({preventScroll:true});ok?resolve(picks):reject(new DOMException("Selection cancelled","AbortError"));};
       const abort=()=>finish(false);
       const update=()=>{let turnCount=0;for(const t of selection.turns)for(let i=t.start;i<t.end;i++)if(picks.has(i)){turnCount++;break;}
-        count.textContent=L(`已选择 ${picks.size} / ${messages.length} 条消息 · ${turnCount} 轮`,`${picks.size} / ${messages.length} messages selected · ${turnCount} turns`);confirm.disabled=!picks.size||!extended&&picks.size>LIMIT;
-        if(!extended&&picks.size>LIMIT)notice.textContent=L("此 Reader 仍使用旧版追加合同。更新 Reader 后可一次追加全部；当前勾选未截断，也未发送。","This Reader uses the legacy append contract. Update Reader to append this selection together. Nothing was truncated or sent.");
+        count.textContent=L(`已选择 ${picks.size} / ${messages.length} 条消息 · ${turnCount} 轮`,`${picks.size} / ${messages.length} messages selected · ${turnCount} turns`);confirm.disabled=!picks.size||exceedsLegacy(picks,extended);
+        if(exceedsLegacy(picks,extended))notice.textContent=L("此 Reader 仍使用旧版追加合同。更新 Reader 后可一次追加全部；当前勾选未截断，也未发送。","This Reader uses the legacy append contract. Update Reader to append this selection together. Nothing was truncated or sent.");
         else if(!searchCtl)notice.textContent=query?L(`匹配 ${indices.length} 条；筛选不会改变勾选。`,`${indices.length} matches; filtering does not change selection.`):"";
         list.querySelectorAll("input[data-index]").forEach(i=>{i.checked=picks.has(Number(i.dataset.index));});
         list.querySelectorAll("input[data-turn]").forEach(i=>{const state=selection.turnState(Number(i.dataset.turn));i.checked=state.checked;i.indeterminate=state.partial;});
@@ -152,7 +155,7 @@ globalThis.ReaderExcerpt=(()=>{
         if(!indices.length)list.append(el("p",L("没有匹配的消息。","No matching messages.")));
         list.scrollTop=0;update();
       }
-      prev.onclick=()=>{page--;paint();};next.onclick=()=>{page++;paint();};cancel.onclick=abort;confirm.onclick=e=>{if(e.isTrusted&&picks.size&&(extended||picks.size<=LIMIT))finish(true);};
+      prev.onclick=()=>{page--;paint();};next.onclick=()=>{page++;paint();};cancel.onclick=abort;confirm.onclick=e=>{if(e.isTrusted&&picks.size&&!exceedsLegacy(picks,extended))finish(true);};
       dialog.addEventListener("cancel",e=>{e.preventDefault();abort();});signal.addEventListener("abort",abort,{once:true});
       nav.append(count,prev,next);foot.append(cancel,confirm);dialog.append(head,search,options,notice,nav,list,foot);root.append(style,dialog);d.body.append(host);paint();dialog.showModal();list.querySelector("input")?.focus();
     });
