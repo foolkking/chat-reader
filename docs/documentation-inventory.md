@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-26 同步[核心数据验收](testing.md#core-integration-20261226)、[全站并发与账户调度](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)、[容量管理](system/ADMINISTRATIVE_QUOTAS.md)、当前状态及导航。保留旧版发布和失败记录。
+
 2026-12-19 发布核验：[Reader v0.1.78 与插件 reader-v0.3.27](testing.md#reader-0074-qualification) 分别记录提交、制品校验、资格与完整发布耗时。同步项目状态、导航、[0074 迁移](deployment.md#storage-0074)、额度、归档和应用回滚边界。发布不等于生产迁移或启用差分备份。
 
 - [核心数据差分备份](system/CORE_BACKUP.md) · 0074 宿主配置、复制槽、隔离恢复与清理边界；另见 DATA_ARCHIVE_CONTRACT 的配置冲突选择。

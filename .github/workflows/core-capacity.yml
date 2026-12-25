@@ -1,0 +1,51 @@
+name: Core data capacity measurements
+
+on:
+  push:
+    branches: ['codex/core-capacity-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        mib: [256, 512, 1024]
+    env:
+      BASELINE_SHA: fa8d880c0aad144168f5f7d0f9838f8783d70f4a
+      TIER: ${{ matrix.mib }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Measure both revisions on the same isolated runner
+        env:
+          MATRIX_HOST_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$MATRIX_HOST_CLASS" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$BASELINE_SHA" "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/reader-base"
+          git archive "$BASELINE_SHA" | tar -x -C "$RUNNER_TEMP/reader-base"
+          export RUNNER_ENVIRONMENT="$MATRIX_HOST_CLASS"
+          export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
+          cd scripts/performance/capacity
+          python3 -B -m unittest -v test_formats test_matrix
+          python3 -B -u run_matrix.py \
+            --baseline "$RUNNER_TEMP/reader-base" --baseline-sha "$BASELINE_SHA" \
+            --candidate "$GITHUB_WORKSPACE" --candidate-sha "$GITHUB_SHA" \
+            --mib "$TIER"
+      - name: Preserve all results including incomplete runs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-capacity-${{ matrix.mib }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reader-matrix-${{ matrix.mib }}/
+          if-no-files-found: error

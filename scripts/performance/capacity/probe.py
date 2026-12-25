@@ -1,0 +1,445 @@
+"""Group-external client. No URLs, database hosts or credentials accepted from the caller."""
+
+from contextlib import contextmanager
+from datetime import datetime
+import http.client
+import json
+import os
+import re
+import socket
+import subprocess
+import time
+from urllib.parse import urlencode
+from uuid import uuid4
+from fixture import EACH, LENGTH, N, SHA, replay
+from formats import canonical, directory, markdown, reopen
+from truth import COUNTS, HEADER, ROWS, PROFILE, Spec, Truth, Reject, check, fields, one, uid, loads, phrase
+from wire import Count, blocks, consume, gzip_data
+
+
+class Local(http.client.HTTPConnection):
+    def __init__(self, path, timeout):
+        super().__init__("matrix.invalid", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(self.path))
+
+
+def tag(s):
+    return s if isinstance(s, str) and re.fullmatch("[A-Za-z0-9_-]{1,72}", s) else None
+
+
+def error_code(data):
+    if isinstance(data, dict):
+        for item in ("code", "error_code", "failure_code"):
+            if tag(data.get(item)):
+                return data[item]
+        for item in ("detail", "failure", "error", "task", "result"):
+            found = error_code(data.get(item))
+            if found:
+                return found
+    return None
+
+
+def delta(a, b):
+    if a and b:
+        return (
+            datetime.fromisoformat(b.replace("Z", "+00:00"))
+            - datetime.fromisoformat(a.replace("Z", "+00:00"))
+        ).total_seconds()
+
+
+def multipart(receipt, hashes, guard):
+    boundary = "7acb6691ad5645e595983e7b2b674c80"
+    first = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="large.zip"\r\n'
+        "Content-Type: application/zip\r\n\r\n"
+    ).encode()
+    last = f"\r\n--{boundary}--\r\n".encode()
+
+    def chunks():
+        yield first
+        for data in replay(receipt, hashes):
+            guard()
+            yield data
+        yield last
+
+    return {
+        "Content-Type": "multipart/form-data; boundary=" + boundary,
+        "Content-Length": str(len(first) + LENGTH + len(last)),
+    }, chunks()
+
+
+class Probe:
+    def __init__(self, run, password):
+        self.run = run
+        self.password = password
+        self.session = None
+        self.path = run.work / "wire" / "gateway.sock"
+
+    @contextmanager
+    def request(self, route, method="GET", status=200, data=None, stream=None, headers=None, timeout=7200):
+        self.run.guard()
+        check(route.startswith(("/api/", "/login")) and ".." not in route and "://" not in route, "route")
+        client = Local(self.path, timeout)
+        h = {
+            "Origin": "http://matrix.invalid",
+            "Accept-Encoding": "identity",
+            "Connection": "close",
+            **(headers or {}),
+        }
+        if self.session:
+            h["Cookie"] = self.session
+        if data is not None:
+            stream = [json.dumps(data).encode()]
+            h.update({"Content-Length": str(len(stream[0])), "Content-Type": "application/json"})
+        if method == "POST" and stream is None:
+            h["Content-Length"] = "0"
+        sent = 0
+        start = time.monotonic()
+        try:
+            client.putrequest(method, route, skip_accept_encoding=True)
+            for k, v in h.items():
+                client.putheader(k, v)
+            client.endheaders()
+            if stream is not None:
+                try:
+                    for buf in stream:
+                        client.send(buf)
+                        sent += len(buf)
+                except BrokenPipeError:
+                    # A proxy may have already returned a precise HTTP 413.
+                    pass
+            with client.getresponse() as resp:
+                self.run.log(
+                    "http", status=resp.status, headers_s=round(time.monotonic() - start, 4), sent=sent
+                )
+                if resp.status != status:
+                    raw = resp.read(65536)
+                    try:
+                        code = error_code(json.loads(raw))
+                    except (ValueError, UnicodeError):
+                        code = None
+                    raise Reject("http_" + str(resp.status) + "_" + (code or "unclassified"))
+                check(sent == int(h.get("Content-Length", "0")), "http.truncated_request")
+                for key, value in resp.getheaders():
+                    if key.lower() == "set-cookie" and value.startswith("chat_reader_session="):
+                        self.session = value.partition(";")[0]
+                yield resp
+                check(resp.length in (None, 0), "http.truncated_body")
+        finally:
+            if self.run.phase == "upload":
+                self.run.log("bytes_sent", multipart_bytes=sent, expected=int(h["Content-Length"]))
+            client.close()
+
+    def get(self, route, method="GET", **kw):
+        with self.request(route, method, **kw) as resp:
+            return loads(resp.read())
+
+    def consume(self, route, validate=consume, expected=None):
+        with self.request(route) as r:
+            counter = Count()
+            result = validate(counter.wrap(blocks(r)))
+            wire = counter.finish(expected)
+            check(wire["byte_size"] > 0, "empty.response")
+            self.run.log("readback", **wire, counts=result)
+            return wire
+
+    def startup(self):
+        until = time.monotonic() + 180
+        while time.monotonic() < until:
+            self.run.guard()
+            if self.path.exists():
+                try:
+                    health = self.get("/api/health", timeout=5)
+                    check(health.get("status") == "ok", "health")
+                    with self.request("/login", timeout=15) as response:
+                        check(bool(response.read()), "web.empty")
+                    self.run.ready()
+                    return
+                except Reject as e:
+                    if not e.code.startswith(("http_502_", "http_503_", "http_504_")):
+                        raise
+                except (OSError, http.client.HTTPException):
+                    pass
+            time.sleep(0.5)
+        raise TimeoutError("startup")
+
+    def poll(self, sid, mode):
+        until = time.monotonic() + 7200
+        deadlines = set()
+        last_phase = None
+        last = None
+        wait = 0.0
+        while True:
+            self.run.guard()
+            if mode == "analysis":
+                row = self.get("/api/adaptive-import/sessions/" + sid)
+                jid = row.get("analysis_task_id")
+            elif mode == "commit":
+                row = self.get(f"/api/imports/{sid}/status")
+                jid = sid
+            else:
+                row = self.get("/api/tasks/" + sid)
+                jid = None
+            task = self.get("/api/tasks/" + str(uid(jid))) if jid else row
+            now = time.monotonic()
+            if last_phase == "waiting_resources":
+                wait += now - last
+            phase = tag(row.get("phase") or task.get("phase"))
+            state = tag(row.get("state") if mode == "analysis" else row.get("status"))
+            check(state is not None, "job.unknown_state")
+            need = row.get("resource_wait") or task.get("resource_wait") or {}
+            if phase == "waiting_resources" and need.get("next_retry_at"):
+                deadlines.add(need["next_retry_at"])
+            self.run.log(
+                "poll",
+                state=state,
+                phase_name=phase,
+                wait_reason=tag(need.get("reason")),
+                progress=row.get("progress", task.get("progress")),
+                processed=row.get("processed_messages", task.get("processed_items")),
+                queued_s=delta(task.get("queued_at"), task.get("started_at")),
+                execution_s=delta(task.get("started_at"), task.get("completed_at")),
+                wait_observed_s=round(wait, 3),
+                retry_deadlines=len(deadlines),
+                attempt=task.get("attempt_count"),
+                remaining_s=need.get("remaining_seconds"),
+                reported_wait_s=need.get("waited_seconds"),
+            )
+            last_phase, last = phase, now
+            if state == ("READY" if mode == "analysis" else "committed"):
+                return row
+            if (
+                state.lower()
+                in (
+                    "failed",
+                    "cancelled",
+                    "canceled",
+                    "expired",
+                    "aborted",
+                    "paused",
+                    "needs_grouping",
+                    "resolving",
+                )
+                or phase == "resource_paused"
+            ):
+                raise Reject(error_code(row) or error_code(task) or state)
+            if now >= until:
+                raise TimeoutError(mode)
+            time.sleep(3)
+
+    def execute(self):
+        stage = self.run.stage
+        with stage("login"):
+            check(self.get("/api/auth/session")["authenticated"] is False, "initial session")
+            principal = self.get(
+                "/api/auth/login", "POST", data={"email": "matrix@matrix.invalid", "password": self.password}
+            )
+            check(principal["authenticated"] and self.session, "login")
+            fields(
+                self.get("/api/auth/session"),
+                dict(user_id=principal["user_id"], authenticated=True),
+                "session",
+            )
+        with stage("upload"):
+            result, hashes = {}, []
+            headers, body = multipart(result, hashes, self.run.guard)
+            sessions = "/api/adaptive-import/sessions"
+            data = self.get(sessions, "POST", status=201, headers=headers, stream=body)
+            check(result.get("sha256") == SHA, "upload.hash")
+            self.run.log("fixture", **result)
+            spec = Spec("large", tuple(hashes), EACH, LENGTH, SHA)
+            sid = str(uid(data["import_id"]))
+            source = one(data["sources"], "source")
+            fields(source, dict(byte_size=LENGTH), "source")
+            aid = str(uid(source["artifact_id"]))
+        with stage("analysis"):
+            ready = self.poll(sid, "analysis")
+            fields(
+                ready,
+                dict(group_count=1, conversation_count=1, message_count=N * 2, total_bytes=LENGTH),
+                "scope",
+            )
+        with stage("preview"):
+            group = str(uid(one(ready["groups"], "group")["id"]))
+            q = urlencode({"expected_updated_at": ready["updated_at"]})
+            row = self.get(f"{sessions}/{sid}/groups/{group}/source-preview?{q}")
+            fields(row, dict(import_id=sid, group_id=group, conversation_count=1), "preview")
+            archive = one(row["sources"], "preview.source")["archive"]
+            fields(archive, dict(artifact_id=aid, sha256=SHA, path="conversation.md"), "preview.meta")
+            fields(row["preview"], dict(message_count=2 * N), "preview.data")
+            check(len(row["preview"]["messages"]) == 12, "preview.sample")
+            title = row["preview"]["title"]
+        with stage("confirm"):
+            accepted = self.get(f"/api/imports/{sid}/commit", "POST", status=202, data={"project_id": None})
+            fields(accepted, dict(import_id=sid), "confirm")
+        with stage("commit"):
+            done = self.poll(sid, "commit")
+            fields(done, dict(conversation_count=1, message_count=N * 2), "commit")
+            cid = str(uid(one(done["conversation_ids"], "committed.conversation")))
+        path = "/api/conversations/" + cid
+        with stage("canonical"):
+            summary = self.get(path)
+            truth = Truth(spec, aid, cid, title, revision=summary["offline_revision"])
+            fields(summary, truth.summary(), "conversation")
+            self.database(truth)
+        with stage("reader_first"):
+            self.turn(truth, path, 0, False)
+        with stage("reader_locate"):
+            for i in (N // 2, N - 1):
+                self.turn(truth, path, i, True)
+        with stage("search"):
+            for i in (0, N // 2, N - 1):
+                query = urlencode(
+                    dict(q=phrase(2 * i), conversation_id=cid, document_type="message", reader_find="true")
+                )
+                hits = self.get("/api/search?" + query)
+                fields(
+                    one(hits["items"], "search.hit"),
+                    dict(message_id=truth.mid[2 * i], conversation_id=cid),
+                    "search",
+                )
+        with stage("position"):
+            pos = dict(message_id=truth.mid[N], block_index=0, scroll_offset=17, anchor_data={})
+            saved = self.get(path + "/reading-position", "PUT", data=pos)
+            position = dict(**pos, conversation_id=cid, revision=saved["revision"])
+            fields(self.get(path + "/reading-position")["position"], position, "position")
+        with stage("attachments"):
+            self.consume(path + "/attachments", lambda it: directory(truth, it))
+        with stage("attachment_content_sample"):
+            for i in (0, N // 2, N - 1):
+                self.consume("/api/attachments/" + truth.aid[i] + "/content", expected=truth.object(i))
+        with stage("markdown"):
+            self.consume(path + "/exports/markdown", lambda it: markdown(truth, it))
+        with stage("canjson"):
+            self.consume(
+                path + "/exports/canjson?compression=gzip", lambda it: canonical(truth, gzip_data(it))
+            )
+        self.offline(truth, position, None)
+        self.offline(truth, position, truth.rev)
+
+    def database(self, t):
+        # One read-only consistent snapshot. The installed psql client runs OUTSIDE the measured cgroup.
+        socket_dir = self.run.work / "wire" / "db"
+        check((socket_dir / ".s.PGSQL.5432").is_socket(), "isolated_db_socket")
+        sql = [
+            "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+            "SET LOCAL statement_timeout='600s'",
+            *("SELECT row_to_json(q) FROM (" + q + ") q" for q in (COUNTS, HEADER, ROWS)),
+            "COMMIT",
+        ]
+        command = [
+            "psql",
+            "-X",
+            "-w",
+            "-qAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-h",
+            str(socket_dir),
+            "-p",
+            "5432",
+            "-U",
+            "postgres",
+            "-d",
+            "chat_reader",
+            "-v",
+            "FETCH_COUNT=128",
+            *(word for stmt in sql for word in ("-c", stmt)),
+        ]
+        env = {
+            "PATH": os.environ["PATH"],
+            "PGCONNECT_TIMEOUT": "5",
+            "PGCLIENTENCODING": "UTF8",
+            "LC_ALL": "C.UTF-8",
+        }
+        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            try:
+                records = (loads(line) for line in proc.stdout)
+                counts = next(records, None)
+                header = next(records, None)
+                fields(
+                    header,
+                    dict(
+                        **t.summary(),
+                        source_profile=PROFILE,
+                        status="active",
+                        default_project=True,
+                        project_archived=False,
+                    ),
+                    "pg.scope",
+                )
+                digest = t.bind(records, counts, emit=lambda **info: self.run.log("pg_check", **info))
+                check(proc.wait(timeout=15) == 0, "psql")
+                self.run.log("truth", business_sha256=digest, counts=counts)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+
+    def turn(self, t, path, i, locate):
+        query = "?anchor_message_id=" + t.mid[i * 2 + 1] if locate else ""
+        row = self.get(path + "/reader-turn" + query)
+        fields(row, dict(start_offset=2 * i, end_offset=2 * i + 2, total_messages=N * 2), "turn")
+        check(len(row["items"]) == 2, "turn.count")
+        for k, m in enumerate(row["items"], 2 * i):
+            t.message(m, k)
+
+    def offline(self, t, position, known):
+        label = "offline_initial" if known is None else "offline_unchanged"
+        with self.run.stage(label + "_generate"):
+            catalog = self.get("/api/offline/catalog")
+            item = one(catalog["conversations"], "catalog")
+            fields(item, dict(id=t.cid, revision=t.rev), "catalog")
+            data = dict(
+                scope="conversation",
+                conversation_id=t.cid,
+                include_assets="all",
+                known_revisions={t.cid: known} if known else {},
+            )
+            ticket = self.get(
+                "/api/offline/packages",
+                "POST",
+                status=202,
+                data=data,
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            jid = str(uid(ticket["job_id"]))
+            route = "/api/offline/packages/" + str(uid(ticket["package_id"]))
+            self.poll(jid, "task")
+            meta = self.get(route)
+            fields(
+                meta,
+                dict(
+                    scope="conversation",
+                    scope_id=t.cid,
+                    job_id=jid,
+                    catalog_revision=catalog["revision"],
+                    conversation_count=int(known is None),
+                ),
+                "package",
+            )
+            expected = {k: meta[k] for k in ("byte_size", "sha256")}
+        # Hold the original descriptor, stream the response, re-read it against the wire digest, then verify ZIP members.
+        folder = self.run.work / "data" / "offline"
+        path = folder / f"offline-conversation-{jid}.crpkg"
+        check(not path.is_symlink() and path.resolve().parent == folder.resolve(), "offline.path")
+        with path.open("rb") as handle:
+            with self.run.stage(label + "_download"):
+                wire = self.consume(route + "/download", expected=expected)
+            with self.run.stage(label + "_readback"):
+                counts = reopen(
+                    t,
+                    handle,
+                    wire,
+                    "offline",
+                    catalog=catalog["revision"],
+                    known=known,
+                    position=position,
+                    guard=self.run.guard,
+                    emit=lambda **info: self.run.log("object_check", **info),
+                )
+                self.run.log("verified_offline", counts=counts)

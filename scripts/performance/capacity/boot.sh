@@ -1,0 +1,85 @@
+#!/bin/bash
+set -euo pipefail
+# All paths below exist only inside a fresh container with --network none.
+export HOSTNAME=127.0.0.1 MALLOC_ARENA_MAX=2 TEMP=/tmp TMP=/tmp PGDATA=/var/lib/postgresql/data/synth
+export APP_ENV=test AUTH_ENABLED=true AUTH_COOKIE_SECURE=false PUBLIC_WEB_BASE_URL=http://matrix.invalid
+export ADMIN_EMAIL=matrix@matrix.invalid AUTH_SESSION_SECRET="$(cat /proc/sys/kernel/random/uuid)$(cat /proc/sys/kernel/random/uuid)"
+export ATTACHMENT_CURSOR_SECRET="$(cat /proc/sys/kernel/random/uuid)$(cat /proc/sys/kernel/random/uuid)"
+export DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5432/chat_reader
+export IMPORT_STORAGE_DIR=/data/imports EXPORT_STORAGE_DIR=/data/exports OFFLINE_STORAGE_DIR=/data/offline ASSET_STORAGE_DIR=/data/assets
+export WEB_CONCURRENCY=1 UPLOAD_MAX_ACTIVE_ANALYSIS=1
+stage() { printf '%s\n' "$1" > /probe/step; }
+finish() {
+    trap - EXIT
+    cat /sys/fs/cgroup/memory.events > /probe/last-events || true
+    cat /sys/fs/cgroup/memory.peak > /probe/last-peak || true
+    printf '%s\n' "$1" > /probe/stopped
+    sleep 45
+    exit "$1"
+}
+trap 'finish "$?"' EXIT
+stage check
+[[ "$(cat /proc/self/cgroup)" == '0::/' && "$(cat /sys/fs/cgroup/cpu.max)" == '100000 100000' ]]
+[[ "$(cat /sys/fs/cgroup/memory.max)" == "$GROUP_BYTES" && "$(cat /sys/fs/cgroup/memory.swap.max)" == 0 ]]
+[[ -n "$ADMIN_PASSWORD" && ! -e "$PGDATA" && ! -e /app/.env ]]
+mkdir -p /data/{imports,assets,offline,exports} /probe/db
+chown chatreader:chatreader /data/{imports,assets,offline,exports}
+chown postgres:postgres /var/lib/postgresql/data
+chown chatreader:postgres /probe/db
+chmod 0770 /probe/db
+stage initdb
+gosu postgres initdb -A trust -E UTF8 --locale=C.UTF-8 -D "$PGDATA" >/dev/null
+gosu postgres postgres -h 127.0.0.1 -k /probe/db -c max_connections=24 -c shared_buffers=12MB -c work_mem=1MB -c maintenance_work_mem=8MB -c jit=off -c max_parallel_workers_per_gather=0 -c wal_buffers=512kB -c log_min_messages=warning & pg=$!
+until pg_isready -h 127.0.0.1 -U postgres -q; do kill -0 "$pg"; sleep .2; done
+gosu postgres createdb -h 127.0.0.1 chat_reader
+stage migration
+gosu chatreader python -B -m alembic upgrade head
+stage account
+gosu chatreader python -B -m scripts.owner_auth ensure-configured
+unset ADMIN_PASSWORD
+stage quota
+gosu chatreader python -B - <<'PY'
+import json, os
+from sqlalchemy import text
+from app.core.database import SessionLocal
+from app.core.memory import effective_total_memory_bytes
+from app.services.feature_policies import get_feature_policy, scoped_policy
+from app.services.processing_quotas import processing_values, get_settings
+from app.services.account_storage import policy
+from app.models.auth import AuthPrincipal
+with SessionLocal() as db:
+    schema = db.scalar(text('SELECT version_num FROM alembic_version'))
+    if schema != '20261219_0074': raise SystemExit('unexpected schema')
+    if db.scalar(text('SELECT count(*) FROM conversations')): raise SystemExit('database not empty')
+    owner = db.get(AuthPrincipal, 'owner').user_id
+    row = get_feature_policy(db)
+    defaults = scoped_policy(db, owner)
+    row.storage_quota_enabled = True
+    row.maximum_storage_bytes = 8 * 1024 ** 3
+    db.commit()
+    cfg = scoped_policy(db, owner)
+    account = policy(db, owner)
+    keys = ('import_size_mb','import_total_mb','bundle_entries','bundle_objects','bundle_compressed_mb','bundle_expanded_mb')
+    if any(cfg[k] != 0 for k in keys) or not cfg['storage_quota_enabled'] or account['limit_bytes']!=8*1024**3:
+        raise SystemExit('effective storage policy mismatch')
+    actual = effective_total_memory_bytes()
+    if actual != int(os.environ['GROUP_BYTES']): raise SystemExit('effective memory mismatch')
+    with processing_values(cfg):
+        p = get_settings()
+        doc = dict(schema=schema, effective_memory_bytes=actual, account_capacity_bytes=account['limit_bytes'],
+                   defaults={k:defaults[k] for k in keys}, effective={k:cfg[k] for k in keys},
+                   parser={k:getattr(p,'bundle_max_'+k) for k in ('entries','objects','compressed_bytes','expanded_bytes','compression_ratio','path_depth')})
+    with open('/data/imports/matrix-proof.tmp','x') as f: json.dump(doc,f)
+PY
+mv /data/imports/matrix-proof.tmp /probe/proof.json
+stage start
+gosu chatreader python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log & api=$!
+gosu chatreader python -B -m app.workers.import_worker & worker=$!
+gosu chatreader node /front/apps/web/server.js & web=$!
+nginx -g 'daemon off;' & gateway=$!
+stage services
+set +e
+wait -n "$pg" "$api" "$worker" "$web" "$gateway"
+rc=$?
+stage service_exit
+exit "$((rc == 0 ? 3 : rc))"

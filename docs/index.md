@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-26 核心数据验收、导出对照和单核容量实测](testing.md#core-integration-20261226)
+
 - [核心数据差分备份](system/CORE_BACKUP.md) · [个人与系统 `.cr` 迁移](system/DATA_ARCHIVE_CONTRACT.md#current-cr) · [网页程序更新与回滚](system/ONLINE_UPDATES.md#管理员日常使用)
 
 - [2026-12-19 Reader `v0.1.78` 已发布](testing.md#reader-0074-qualification) · schema `20261219_0074`；生产仍需独立维护升级

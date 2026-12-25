@@ -1,0 +1,407 @@
+"""One pair per fresh GitHub-hosted Linux runner. No Git, no deploy, no existing container reuse."""
+
+import argparse
+import json
+import hashlib
+import os
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import traceback
+from pathlib import Path
+
+from fixture import SHA, LENGTH, verify
+from monitor import Run, classify, now, MIB, FLOOR, ROLES
+from probe import Probe
+from source_inputs import BASELINE, fingerprint, check_identity
+from truth import check, Reject
+
+HERE = Path(__file__).resolve().parent
+DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
+PRIOR_UPLOAD_PEAK = 8_422_572_032
+
+
+def write(path, data):
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def command(args, **options):
+    return subprocess.run(
+        DOCKER + args, check=True, text=True, stdout=subprocess.PIPE, **options
+    ).stdout.strip()
+
+
+def docker_config():
+    doc = json.loads(command(["info", "--format", "{{json .}}"], timeout=25))
+    check(doc["OSType"] == "linux" and str(doc["CgroupVersion"]) == "2", "preflight")
+    check(int(doc["MemTotal"]) >= 2 * 1024**3, "host_memory")
+    return {
+        k: doc[k]
+        for k in ("ServerVersion", "CgroupVersion", "CgroupDriver", "MemTotal", "NCPU", "DockerRootDir")
+    }
+
+
+def check_host():
+    check(
+        sys.platform == "linux"
+        and os.environ.get("GITHUB_ACTIONS") == "true"
+        and os.environ.get("RUNNER_OS") == "Linux"
+        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+        "requires_disposable_actions_linux",
+    )
+    check(
+        os.getuid() >= 1000 and not os.environ.get("DOCKER_HOST") and not os.environ.get("DOCKER_CONTEXT"),
+        "requires_local_docker",
+    )
+    check(
+        Path("/var/run/docker.sock").is_socket() and shutil.which("docker") and shutil.which("psql"),
+        "preflight",
+    )
+    check(Path("/sys/fs/cgroup/cgroup.controllers").exists(), "preflight")
+    where = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    check(where.is_dir() and where != Path("/") and "," not in str(where), "preflight")
+    return where
+
+
+def guard_space(storage):
+    free = {k: shutil.disk_usage(v).free for k, v in storage.items()}
+    check(min(free.values()) > PRIOR_UPLOAD_PEAK + FLOOR, "insufficient_disk")
+    return free
+
+
+def create_args(image, work, token, tier):
+    check(tier in (256, 512, 1024) and re.fullmatch("[0-9a-f]{24}", token), "inputs")
+    check(re.fullmatch("sha256:[0-9a-f]{64}", image), "image")
+    return [
+        "create",
+        "--network=none",
+        "--cgroupns=private",
+        "--cpu-period=100000",
+        "--cpu-quota=100000",
+        f"--memory={tier}m",
+        f"--memory-swap={tier}m",
+        "--shm-size=64m",
+        "--restart=no",
+        "--label",
+        f"reader.matrix.owner={token}",
+        "--name",
+        f"reader-matrix-{token}",
+        "--mount",
+        f"type=bind,src={work}/wire,dst=/probe",
+        "--mount",
+        f"type=bind,src={work}/data,dst=/data",
+        "--mount",
+        "type=volume,dst=/var/lib/postgresql/data",
+        "--env",
+        f"GROUP_BYTES={tier * MIB}",
+        "--env",
+        "ADMIN_PASSWORD",
+        image,
+    ]
+
+
+def error_info(error):
+    code = error.code if isinstance(error, Reject) else type(error).__name__
+    trace = traceback.extract_tb(error.__traceback__)
+    result = dict(reason=code, at=[f"{Path(f.filename).name}:{f.lineno}" for f in trace[-5:]])
+    if isinstance(error, subprocess.CalledProcessError):
+        result["exit"] = error.returncode
+    if isinstance(error, Reject) and isinstance(error.index, int):
+        result["index"] = error.index
+    return result
+
+
+class Owned:
+    def __init__(self, token, result):
+        self.token = token
+        self.cid = None
+        self.result = result
+        self.removed = False
+        self.lock = threading.Lock()
+
+    def inspect(self):
+        check(self.cid and re.fullmatch("[0-9a-f]{64}", self.cid), "container_id")
+        # Only ask Docker about this run's newly created container. Never log Config.Env.
+        meta = json.loads(
+            command(
+                [
+                    "inspect",
+                    "--type=container",
+                    "--format",
+                    "[{{json .Id}},{{json .Config.Labels}},{{json .State}},{{json .HostConfig.NetworkMode}},{{json .Mounts}}]",
+                    self.cid,
+                ],
+                timeout=15,
+            )
+        )
+        check(meta[0] == self.cid and meta[1].get("reader.matrix.owner") == self.token, "container_owner")
+        return meta
+
+    def remove(self):
+        with self.lock:
+            if not self.cid or self.removed:
+                return
+            meta = self.inspect()
+            state = meta[2]
+            self.result["before_cleanup"] = {
+                k: state.get(k) for k in ("Running", "ExitCode", "OOMKilled", "Error")
+            }
+            check(meta[3] == "none", "network")
+            check(
+                all(
+                    m["Type"] == "bind"
+                    or (m["Type"] == "volume" and m["Destination"] == "/var/lib/postgresql/data")
+                    for m in meta[4]
+                ),
+                "unexpected_mount",
+            )
+            command(["rm", "--force", "--volumes", self.cid], timeout=60)
+            self.removed = True
+            self.result["removed_own_container"] = True
+
+
+def build(source, work, out, variant, revision, expected, token, result):
+    stage = work / "stage"
+    f = fingerprint(source, stage)
+    write(out / "inputs.json", f)
+    digest = f["tree_sha256"]
+    result.update(tree_sha256=digest, source_files=f["files"])
+    check_identity(variant, revision, digest, expected)
+    for filename in ("Matrix.Dockerfile", "boot.sh", "matrix.nginx.conf"):
+        (stage / filename).write_bytes((HERE / filename).read_text(encoding="utf-8-sig").encode("utf-8"))
+    actual_rev = revision if variant == "baseline" or revision not in (BASELINE, "workspace") else ""
+    cmd = [
+        "build",
+        "--file",
+        str(stage / "Matrix.Dockerfile"),
+        "--iidfile",
+        str(work / "image.id"),
+        "--label",
+        "reader.matrix.build=" + token,
+        "--build-arg",
+        "RUNNER_UID=" + str(os.getuid()),
+        "--build-arg",
+        "BUILD_REVISION=" + actual_rev,
+        "--build-arg",
+        "TREE_SHA256=" + digest,
+        str(stage),
+    ]
+    subprocess.run(DOCKER + cmd, check=True, timeout=1800)
+    image = (work / "image.id").read_text().strip()
+    check(re.fullmatch("sha256:[a-f0-9]{64}", image), "image_id")
+    labels = json.loads(
+        command(["image", "inspect", "--format", "{{json .Config.Labels}}", image], timeout=20)
+    )
+    check(
+        labels.get("reader.matrix.source") == digest
+        and labels.get("reader.matrix.build") == token
+        and labels.get("reader.matrix.revision") == actual_rev,
+        "image_identity",
+    )
+    return image
+
+
+def remove_workspace(work, root, token):
+    check(
+        shutil.rmtree.avoids_symlink_attacks
+        and not work.is_symlink()
+        and work.resolve() == root / ("m-" + token)
+        and (work / ".matrix-owner").read_text() == token
+        and not (work / ".matrix-owner").is_symlink(),
+        "cleanup_scope",
+    )
+    shutil.rmtree(work)
+
+
+def case(root, output, storage, variant, src, revision, tier, expected):
+    out = output / variant
+    out.mkdir()
+    token = secrets.token_hex(12)
+    work = root / ("m-" + token)
+    work.mkdir(mode=0o700)
+    (work / ".matrix-owner").write_text(token)
+    result = dict(
+        start=now(),
+        variant=variant,
+        revision=revision,
+        tier_mib=tier,
+        vcpu=1,
+        swap=0,
+        status="not_run",
+        stage="preflight",
+        input_sha256=SHA,
+        input_bytes=LENGTH,
+    )
+    owned = Owned(token, result)
+    run = None
+    try:
+        result["initial_free"] = guard_space(storage)
+        for name in ("wire", "data"):
+            (work / name).mkdir()
+        check(len(os.fsencode(work / "wire" / "db" / ".s.PGSQL.5432")) < 104, "socket_length")
+        result["stage"] = "build"
+        image = build(src, work, out, variant, revision, expected, token, result)
+        result.update(image=image, build_end=now(), stage="create")
+        result["free_after_build"] = guard_space(storage)
+        pw = secrets.token_urlsafe(32)
+        owned.cid = command(
+            create_args(image, work, token, tier), env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60
+        )
+        check(owned.inspect()[3] == "none", "network")
+        run = Run(work, out, tier, storage, owned.remove)
+        command(["start", owned.cid], timeout=30)
+        state = owned.inspect()[2]
+        check(state["Running"], "container_start")
+        run.attach(state["Pid"], owned.cid)
+        client = Probe(run, pw)
+        client.startup()
+        client.execute()
+        run.guard()
+        check(ROLES <= set(run.sample()["roles"]), "service_exit")
+        result["status"] = "passed"
+    except Exception as error:
+        result.update(error_info(error))
+        result["status"] = classify(result["reason"])
+    finally:
+        if run:
+            result.update(run.finish())
+            if run.reason:
+                result.update(status=classify(run.reason), reason=run.reason)
+        try:
+            owned.remove()
+            if result.get("before_cleanup", {}).get("OOMKilled"):
+                result.update(status="oom", reason="docker_oom_kill")
+            remove_workspace(work, root, token)
+            result["removed_workspace"] = True
+        except Exception as error:
+            result["cleanup_error"] = error_info(error)
+            if result["status"] == "passed":
+                result.update(status="failed", reason="cleanup_failed")
+        result["end"] = now()
+        result["free_after_cleanup"] = {k: shutil.disk_usage(v).free for k, v in storage.items()}
+        write(out / "result.json", result)
+        print(variant, result["status"], result.get("reason", ""), result["stage"], flush=True)
+    return result
+
+
+def compare(first, second):
+    if first.get("tree_sha256") and first.get("tree_sha256") == second.get("tree_sha256"):
+        return {"comparable": False, "reason": "identical_build_inputs"}
+    if any(x["status"] != "passed" for x in (first, second)):
+        return {"comparable": False, "reason": "incomplete_pair"}
+    check(
+        first["tier_mib"] == second["tier_mib"] and first["input_sha256"] == second["input_sha256"] == SHA,
+        "mismatch",
+    )
+
+    def difference(x, y):
+        return dict(
+            baseline=x, candidate=y, delta=round(y - x, 5), percent=round((y - x) / x * 100, 3) if x else None
+        )
+
+    stats = {
+        k: difference(v["seconds"], second["stage_stats"][k]["seconds"])
+        for k, v in first["stage_stats"].items()
+    }
+    return dict(
+        comparable=True,
+        stage_seconds=stats,
+        elapsed=difference(first["elapsed_s"], second["elapsed_s"]),
+        memory_peak=difference(first["group_memory_peak"], second["group_memory_peak"]),
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("baseline", "candidate"):
+        parser.add_argument("--" + name, type=Path, required=True)
+        parser.add_argument("--" + name + "-sha", required=True)
+        parser.add_argument("--" + name + "-tree")
+    parser.add_argument("--mib", type=int, choices=[256, 512, 1024], required=True)
+    a = parser.parse_args()
+    root = check_host()
+    output = root / ("reader-matrix-" + str(a.mib))
+    output.mkdir(mode=0o700, exist_ok=False)
+    receipt = dict(
+        started=now(),
+        tier=a.mib,
+        platform=platform.platform(),
+        python=platform.python_version(),
+        tools={
+            n: hashlib.sha256((HERE / n).read_bytes()).hexdigest()
+            for n in [
+                "run_matrix.py",
+                "monitor.py",
+                "probe.py",
+                "source_inputs.py",
+                "fixture.py",
+                "wire.py",
+                "truth.py",
+                "formats.py",
+                "boot.sh",
+                "matrix.nginx.conf",
+                "Matrix.Dockerfile",
+            ]
+        },
+        actions={
+            k: os.environ.get(k)
+            for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB", "ImageVersion", "ImageOS")
+        },
+    )
+    try:
+        check(a.baseline_sha == BASELINE and a.baseline.resolve() != a.candidate.resolve(), "source_inputs")
+        receipt["docker"] = docker_config()
+        receipt["replay"] = verify()
+        receipt["machine"] = dict(
+            cpu=next(
+                (
+                    s.split(":")[-1].strip()
+                    for s in Path("/proc/cpuinfo").read_text().splitlines()
+                    if s.startswith("model name")
+                ),
+                None,
+            ),
+            kernel=platform.release(),
+        )
+        storage = {"runner": root, "docker": Path(receipt["docker"]["DockerRootDir"])}
+        records = []
+        for variant in ("baseline", "candidate"):
+            try:
+                records.append(
+                    case(
+                        root,
+                        output,
+                        storage,
+                        variant,
+                        getattr(a, variant),
+                        getattr(a, variant + "_sha"),
+                        a.mib,
+                        getattr(a, variant + "_tree"),
+                    )
+                )
+            except Exception as error:
+                err = {"variant": variant, "status": "failed", **error_info(error)}
+                records.append(err)
+                write(output / (variant + "-harness-error.json"), err)
+        receipt["results"] = [
+            {k: r.get(k) for k in ("variant", "status", "reason", "tree_sha256", "revision", "stage")}
+            for r in records
+        ]
+        receipt["comparison"] = compare(*records)
+        return 0 if receipt["comparison"]["comparable"] else 1
+    except Exception as error:
+        receipt["preflight_error"] = error_info(error)
+        print(receipt["preflight_error"], flush=True)
+        return 2
+    finally:
+        receipt["finished"] = now()
+        write(output / "pair.json", receipt)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
