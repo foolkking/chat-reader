@@ -34,6 +34,7 @@ _SPOOL_FILE = re.compile(
 _DRAFT_FILE = re.compile(
     r"^canonical-draft(?:-v2-[0-9a-f]{32}|-[0-9a-f]{32})?\.(?:json|jsonl)$"
 )
+_APPEND_CHOICES = re.compile(r"^choices-[0-9a-f]{32}-[0-9]+\.json$")
 _DRAFT_TEMP = re.compile(
     r"^\.canonical-draft(?:-v2-[0-9a-f]{32}|-[0-9a-f]{32})?"
     r"\.(?:json|jsonl)\.[0-9a-f]{32}\.tmp$"
@@ -286,6 +287,19 @@ def preserve_first_upload_timestamp(record: ImportRecord) -> dict | None:
     return retention
 
 
+def _cleanup_summary(record: ImportRecord, receipt: dict) -> dict:
+    if receipt.get("reason") == "draft_expired":
+        # The source session is still live. Keep its bindings through the
+        # running and failed writes too, but never carry consent to a new draft.
+        return {key: value for key, value in (record.analysis_summary or {}).items() if key in {
+            SOURCE_RETENTION_KEY, "source_order", "target_project_id", "commit_options", "append_only",
+            "analysis_task_id", "repair_profile_id", "admitted_format_revisions", "pause", "failure",
+            "extension_device", "extension_transfer", "extension_target", "bounded_plugin_source",
+        }}
+    operation = receipt.get("terminal_operation") or receipt.get("committed_operation")
+    return dict(operation) if isinstance(operation, dict) else {}
+
+
 def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove_files) -> None:
     """Delete a terminal import's owned files, then retire derived DB metadata.
 
@@ -320,9 +334,8 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 artifact.safe_filename for artifact in record.artifacts
                 if isinstance(artifact.safe_filename, str)
             }
-            operation = receipt.get("terminal_operation") or receipt.get("committed_operation")
             record.analysis_summary = {
-                **(operation if isinstance(operation, dict) else {}),
+                **_cleanup_summary(record, receipt),
                 KEY: {**receipt, "state": "running", "checked_at": datetime.now(timezone.utc).isoformat()},
             }
             db.commit()
@@ -376,9 +389,8 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 current = dict((record.analysis_summary or {}).get(KEY) or {}) if record else {}
                 if record and current.get("version") == 1 and current.get("revision") == revision:
                     state = "blocked" if isinstance(exc, SourceCleanupBlocked) else "failed"
-                    operation = current.get("terminal_operation") or current.get("committed_operation")
                     record.analysis_summary = {
-                        **(operation if isinstance(operation, dict) else {}),
+                        **_cleanup_summary(record, current),
                         KEY: {**current, "state": state, "checked_at": datetime.now(timezone.utc).isoformat()}
                     }
                     db.commit()
@@ -432,13 +444,12 @@ def _retire_import_metadata(db: Session, record: ImportRecord, receipt: dict) ->
 
 def _retire_expired_draft_metadata(record: ImportRecord, receipt: dict) -> None:
     """Retire an expired preview while preserving uploads for explicit rebuild."""
-    operation = receipt.get("terminal_operation") or receipt.get("committed_operation")
     record.draft_storage_uri = None
     record.draft_sha256 = None
     record.draft_summary = {}
     # Keep the deadline so the API continues to report an expired preview and
     # offers an explicit rebuild instead of misreporting it as a new session.
-    record.analysis_summary = dict(operation) if isinstance(operation, dict) else {}
+    record.analysis_summary = _cleanup_summary(record, receipt)
     record.warnings = []
 
 
@@ -481,7 +492,7 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
     reclaimed, and ``SKIP LOCKED`` keeps concurrent workers from sharing a
     cleanup obligation.
     """
-    from sqlalchemy import case, func, or_, select
+    from sqlalchemy import BigInteger, case, func, or_, select
     from app.models.import_profile import ImportInputGroup, ImportStructureFamily  # noqa: F401
     from app.models.source_artifact import SourceArtifact
 
@@ -491,9 +502,10 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
     first_upload_at = select(func.min(SourceArtifact.created_at)).where(
         SourceArtifact.import_id == ImportRecord.id,
     ).scalar_subquery()
+    # PostgreSQL JSON.as_integer() overflows before any outer BIGINT cast.
     stored_first_upload_ms = ImportRecord.analysis_summary[SOURCE_RETENTION_KEY][
         "first_uploaded_at_ms"
-    ].as_integer()
+    ].as_string().cast(BigInteger)
     retention_cutoff = timestamp - SOURCE_RETENTION
     retention_cutoff_ms = _epoch_millis(retention_cutoff)
     has_upload_timestamp = or_(stored_first_upload_ms.is_not(None), first_upload_at.is_not(None))
@@ -506,6 +518,9 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
         due_receipt = ImportRecord.analysis_summary[KEY]["state"].as_string().in_(UNFINISHED)
         due_expired_source = (
             ImportRecord.status.notin_(("queued", "processing", "committed", "canceled", "cancelled"))
+            # Staging can already contain a completed first file. Its upload
+            # lease is based on the last acknowledged chunk, not that file.
+            & (ImportRecord.phase != "receiving")
             & has_upload_timestamp
             & upload_deadline_reached
         )
@@ -651,6 +666,7 @@ def remove_derived_session_files(
 def _is_expired_derived_name(name: str) -> bool:
     if (
         _DRAFT_FILE.fullmatch(name)
+        or _APPEND_CHOICES.fullmatch(name)
         or _DRAFT_TEMP.fullmatch(name)
         or _ARCHIVE_CATALOG_TEMP.fullmatch(name)
         or _NORMALIZATION_CACHE.fullmatch(name)

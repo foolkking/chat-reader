@@ -3,10 +3,10 @@ import errno
 import hashlib
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, select
 
 from app.core.config import get_settings
 from app.models.import_record import ImportRecord
@@ -16,7 +16,8 @@ from app.models.source_artifact import SourceArtifact
 from app.services.adaptive_import.bounded_io import file_hash
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.adaptive_import.ordering import remember_source
-from app.services.adaptive_import.service import _session_root, begin_session, queue_session_analysis
+from app.services.adaptive_import.service import _session_root, begin_session, cancel_session, queue_session_analysis
+from app.services.adaptive_import.source_cleanup import SOURCE_RETENTION, db_job_active_subquery
 from app.services.adaptive_import.upload_receipts import find_upload_request, lock_upload_request, request_key, staged_binding
 from app.services.feature_policies import scoped_policy, get_feature_policy
 from app.services.ownership import get_owned
@@ -53,7 +54,8 @@ def _lock_request(db, scope, key):
 
 def _record(db, scope, device, key):
     record = db.scalar(select(ImportRecord).where(ImportRecord.id == _identity(device, key),
-                       ImportRecord.owner_user_id == scope.owner_user_id).with_for_update())
+                       ImportRecord.owner_user_id == scope.owner_user_id).with_for_update()
+                       .execution_options(populate_existing=True))
     if record and record.analysis_summary.get("extension_device") == str(device):
         return record
     raise HTTPException(404)
@@ -93,6 +95,21 @@ def _state(record):
     return {"id": None, "offset": record.total_bytes, "size": receipt["size"], "chunk_bytes": CHUNK_BYTES}
 
 
+def unfinished_transfer_clause():
+    """Only an unpublished reader.zip can still occupy the device's upload slot."""
+    transfer = ImportRecord.analysis_summary["extension_transfer"]
+    return and_(
+        ImportRecord.source_profile == "adaptive_json_markdown",
+        ImportRecord.phase == "receiving",
+        ImportRecord.session_state == "COLLECTING",
+        ImportRecord.status == "analyzing",
+        ImportRecord.analysis_summary["extension_device"].as_string().is_not(None),
+        transfer["size"].as_string().is_not(None),
+        transfer["accepted"].as_boolean().is_not(True),
+        ~ImportRecord.artifacts.any(),
+    )
+
+
 def begin(db, scope, device, key, size, digest, target, excerpt):
     _lock_request(db, scope, key)
     maximum = _policy(db, scope)
@@ -116,14 +133,19 @@ def begin(db, scope, device, key, size, digest, target, excerpt):
     if find_upload_request(db, scope, key):
         raise HTTPException(409, "The request already belongs to a received import.")
     project = _target(db, scope, target)
-    earlier = db.scalars(select(ImportRecord).where(ImportRecord.owner_user_id == scope.owner_user_id,
-            ImportRecord.phase == "receiving", ImportRecord.session_state == "COLLECTING",
-            ImportRecord.analysis_summary["extension_device"].as_string() == str(device)).with_for_update())
+    earlier = db.scalars(select(ImportRecord).where(
+        ImportRecord.owner_user_id == scope.owner_user_id,
+        ImportRecord.analysis_summary["extension_device"].as_string() == str(device),
+        unfinished_transfer_clause(),
+        ImportRecord.committed_at.is_(None), ImportRecord.conversation_id.is_(None),
+        ~db_job_active_subquery(),
+    ).with_for_update().execution_options(populate_existing=True))
     for previous in earlier:
         stamp = previous.updated_at.replace(tzinfo=timezone.utc) if not previous.updated_at.tzinfo else previous.updated_at
-        if stamp + timedelta(days=1) > datetime.now(timezone.utc):
+        if stamp + SOURCE_RETENTION > datetime.now(timezone.utc):
             raise HTTPException(409, {"code": "READER_TRANSFER_PENDING"})
-        discard(previous)
+        # A failed replacement transaction must leave the old upload resumable.
+        cancel_session(previous)
     record = begin_session(db, 1, target_project_id=project, owner_user_id=scope.owner_user_id, record_id=identity)
     record.phase = "receiving"
     record.analysis_summary = {**record.analysis_summary, "extension_device": str(device), "extension_transfer": expected,

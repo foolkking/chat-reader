@@ -213,6 +213,8 @@ def register_stored_source(db, record, filename, stored, digest):
 
 def queue_session_analysis(db: Session, record: ImportRecord, *, rebuild_preview: bool = False) -> BackgroundJob:
     """Queue first-pass structure analysis after source files are safely staged."""
+    from app.services.adaptive_import.source_cleanup import KEY as cleanup_key
+
     transfer = (record.analysis_summary or {}).get("extension_transfer")
     if transfer and not transfer.get("accepted"):
         raise AdaptiveImportError("IMPORT_UPLOAD_INCOMPLETE", "Finish the staged upload before analysis.", layer="file")
@@ -227,8 +229,13 @@ def queue_session_analysis(db: Session, record: ImportRecord, *, rebuild_preview
     record.heartbeat_at = None
     record.completed_at = None
     record.error_message = None
-    record.analysis_summary = {key: value for key, value in (record.analysis_summary or {}).items()
-                               if key not in {"failure", "resource_wait"}}
+    summary = dict(record.analysis_summary or {})
+    summary.pop("failure", None)
+    summary.pop("resource_wait", None)
+    # A pending retry for the old preview must not retire the rebuilt draft.
+    if (summary.get(cleanup_key) or {}).get("reason") == "draft_expired":
+        summary.pop(cleanup_key)
+    record.analysis_summary = summary
     job = BackgroundJob(
         id=uuid.uuid4(),
         owner_user_id=record.owner_user_id,
@@ -1547,9 +1554,14 @@ def _mode_for_artifacts(artifacts: list[SourceArtifact]) -> str | None:
 
 
 def _summary(record: ImportRecord) -> dict[str, Any]:
+    from app.services.adaptive_import.source_cleanup import SOURCE_RETENTION_KEY
+
     statuses = _count_statuses(family.resolution_status for family in record.structure_families)
     return {
-        **{k: (record.analysis_summary or {})[k] for k in ("extension_device","extension_decision","extension_transfer","bounded_plugin_source","append_only")
+        **{k: (record.analysis_summary or {})[k] for k in (
+            "extension_device", "extension_decision", "extension_transfer", "bounded_plugin_source",
+            "append_only", SOURCE_RETENTION_KEY,
+        )
            if k in (record.analysis_summary or {})},
         **({"repair_profile_id": record.analysis_summary["repair_profile_id"]} if (record.analysis_summary or {}).get("repair_profile_id") else {}),
         **({"analysis_task_id": record.analysis_summary["analysis_task_id"]} if (record.analysis_summary or {}).get("analysis_task_id") else {}),
