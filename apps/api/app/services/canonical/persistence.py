@@ -961,14 +961,12 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
                 scan_status = scan.status
                 if not scan.allowed_by_policy:
                     raise CommitImportError("A ZIP attachment was rejected by the configured scanner.")
-                asset = (
-                    db.query(AssetObject)
-                    .filter(
-                        AssetObject.sha256 == staged.sha256,
-                        AssetObject.byte_size == staged.byte_size,
-                    )
-                    .one_or_none()
-                )
+                # Serialize reuse with the physical deletion worker. A concurrent
+                # INSERT can also win the hash/size conflict below.
+                match = (db.query(AssetObject)
+                         .filter_by(sha256=staged.sha256, byte_size=staged.byte_size)
+                         .populate_existing().with_for_update())
+                asset = match.one_or_none()
                 if asset is None:
                     storage_key = store.object_key()
                     fields = dict(id=uuid.uuid4(), sha256=staged.sha256, byte_size=staged.byte_size,
@@ -979,7 +977,7 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
                         from sqlalchemy.dialects.postgresql import insert
                         inserted = db.scalar(insert(AssetObject).values(**fields).on_conflict_do_nothing(
                             index_elements=[AssetObject.sha256, AssetObject.byte_size]).returning(AssetObject.id))
-                        asset = db.query(AssetObject).filter_by(sha256=staged.sha256, byte_size=staged.byte_size).one()
+                        asset = match.one()
                     else:
                         asset = AssetObject(**fields)
                         db.add(asset)
@@ -989,11 +987,35 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
                         store.promote(staged.path, storage_key)
                         track_archive_object(db, store, storage_key)
                         staged = None
+                if staged is not None and asset.status == "deleted":
+                    from app.services.assets.lifecycle import can_rehydrate_deleted_asset
+                    if not can_rehydrate_deleted_asset(db, asset):
+                        raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                    storage_key = store.object_key()
+                    store.promote(staged.path, storage_key)
+                    track_archive_object(db, store, storage_key)
+                    staged = None
+                    asset.storage_backend, asset.storage_key = store.backend, storage_key
+                    asset.detected_mime_type, asset.detected_extension = detected_mime, detected_extension
+                    asset.scan_status, asset.status = scan_status, "available"
+                    asset.deleted_at = asset.storage_deleted_at = None
+                    db.flush()
                 if staged is not None:
                     staged.path.unlink(missing_ok=True)
                     staged = None
-                    if asset.status != "available" or not scan_status_allows_use(asset.scan_status):
+                    if (asset.status != "available" or asset.deleted_at is not None
+                            or not scan_status_allows_use(asset.scan_status)):
                         raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                    if asset.storage_deleted_at is not None:
+                        # Older restores could leave a stale deletion receipt. A
+                        # remote cache cannot prove the original still exists.
+                        if asset.storage_backend != "local" or store.backend != "local":
+                            raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                        with store.resolve_key(asset.storage_key).open("rb") as existing:
+                            if hashlib.file_digest(existing, "sha256").hexdigest() != asset.sha256:
+                                raise CommitImportError("The stored ZIP attachment failed verification.")
+                        asset.storage_deleted_at = None
+                        db.flush()
                     detected_mime = asset.detected_mime_type
                     scan_status = asset.scan_status
             except CommitImportError:

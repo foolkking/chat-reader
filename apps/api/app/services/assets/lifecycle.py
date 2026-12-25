@@ -8,6 +8,7 @@ from sqlalchemy import exists
 from sqlalchemy.orm import Session
 
 from app.models.attachment import Attachment, AssetDerivative, AssetObject, AssetObjectLease, MessageVersionAttachment
+from app.models.attachment_public_link import AttachmentPublicLink
 from app.services.assets.asset_store import get_asset_store
 from app.services.worker_maintenance import bound_worker_transaction
 
@@ -24,6 +25,7 @@ def asset_object_has_live_references(db: Session, asset_object_id: uuid.UUID) ->
     now = datetime.now(timezone.utc)
     checks = (
         db.query(Attachment.id).filter(Attachment.asset_object_id == asset_object_id),
+        db.query(AttachmentPublicLink.id).filter(AttachmentPublicLink.source_asset_object_id == asset_object_id),
         db.query(AssetObjectLease.id).filter(
             AssetObjectLease.asset_object_id == asset_object_id,
             AssetObjectLease.expires_at > now,
@@ -34,6 +36,16 @@ def asset_object_has_live_references(db: Session, asset_object_id: uuid.UUID) ->
         ),
     )
     return any(query.first() is not None for query in checks)
+
+
+def can_rehydrate_deleted_asset(db: Session, asset: AssetObject) -> bool:
+    """Caller holds the object row lock and must supply newly verified, scanned bytes."""
+    return (
+        asset.status == "deleted"
+        and asset.storage_deleted_at is not None
+        and asset.scan_status not in {"infected", "quarantined"}
+        and not asset_object_has_live_references(db, asset.id)
+    )
 
 
 def release_import_assets(db: Session, import_id: uuid.UUID) -> list[str]:

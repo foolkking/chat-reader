@@ -250,13 +250,14 @@ def finalize_upload_items(
             asset = (
                 db.query(AssetObject)
                 .filter(AssetObject.sha256 == item.sha256, AssetObject.byte_size == item.byte_size)
+                .populate_existing()
                 .with_for_update()
                 .one_or_none()
             )
             reusable_deleted = asset is not None and asset.status == "deleted" and asset.storage_deleted_at is not None
             if reusable_deleted:
-                from app.services.assets.lifecycle import asset_object_has_live_references
-                if asset_object_has_live_references(db, asset.id):
+                from app.services.assets.lifecycle import can_rehydrate_deleted_asset
+                if not can_rehydrate_deleted_asset(db, asset):
                     raise AttachmentUploadError("Matching asset is protected by existing references.", 423)
             if asset is None or reusable_deleted:
                 storage_key = store.object_key()
@@ -293,7 +294,8 @@ def finalize_upload_items(
                 asset.deleted_at = asset.storage_deleted_at = None
                 db.flush()
             else:
-                if asset.status != "available" or not scan_status_allows_use(asset.scan_status):
+                if (asset.status != "available" or asset.deleted_at is not None
+                        or asset.storage_deleted_at is not None or not scan_status_allows_use(asset.scan_status)):
                     raise AttachmentUploadError("Matching asset object is unavailable.", 423)
                 # Never accept a deduplicated metadata row whose bytes vanished.
                 store.resolve_key(asset.storage_key)

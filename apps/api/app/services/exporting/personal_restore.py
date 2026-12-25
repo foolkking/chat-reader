@@ -187,14 +187,25 @@ def _restore_assets(db, archive, callback):
         if db.get_bind().dialect.name == "postgresql":
             key = int.from_bytes(hashlib.sha256(f"archive-object:{row['sha256']}:{row['byte_size']}".encode()).digest()[:8], "big", signed=True)
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
-        existing = db.query(AssetObject).filter_by(sha256=row["sha256"], byte_size=row["byte_size"]).with_for_update().first()
+        existing = (db.query(AssetObject).filter_by(sha256=row["sha256"], byte_size=row["byte_size"])
+                    .populate_existing().with_for_update().one_or_none())
+        if existing is not None:
+            from app.services.assets.lifecycle import can_rehydrate_deleted_asset
+            if existing.status == "deleted":
+                if not can_rehydrate_deleted_asset(db, existing):
+                    raise SystemArchiveError("A matching archive object is protected or awaiting deletion.")
+            elif (existing.status != "available" or existing.deleted_at is not None
+                  or existing.scan_status in {"infected", "quarantined"}):
+                raise SystemArchiveError("A matching archive object is unavailable.")
         reusable = False
-        if existing and existing.status == "available" and scan_status_allows_use(existing.scan_status):
+        if (existing and existing.status == "available" and scan_status_allows_use(existing.scan_status)
+                and (existing.storage_deleted_at is None or existing.storage_backend == store.backend == "local")):
             try:
                 with store.resolve_key(existing.storage_key).open("rb") as source:
                     reusable = hashlib.file_digest(source, "sha256").hexdigest() == row["sha256"]
             except (ValueError, FileNotFoundError): pass
         if reusable:
+            existing.storage_deleted_at = None
             mapped[row["id"]] = existing.id
             continue
         with archive.archive.open(entry) as source:
@@ -217,7 +228,8 @@ def _restore_assets(db, archive, callback):
             else:
                 existing.storage_backend, existing.storage_key = store.backend, key
                 existing.detected_mime_type, existing.detected_extension = mime, extension
-                existing.scan_status, existing.status, existing.deleted_at = scan.status, "available", None
+                existing.scan_status, existing.status = scan.status, "available"
+                existing.deleted_at = existing.storage_deleted_at = None
             db.flush(); mapped[row["id"]] = existing.id
         finally:
             staged.path.unlink(missing_ok=True)
