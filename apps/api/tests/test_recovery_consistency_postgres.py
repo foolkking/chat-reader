@@ -1,23 +1,34 @@
+import hashlib
+import io
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.attachment import Attachment
+from app.models.attachment import AssetObject, Attachment
 from app.models.background_job import BackgroundJob
+from app.models.export_artifact import ExportArtifact
 from app.models.user_feature_entry import UserFeatureEntry
 from app.models.user_preference import UserPreference
+from app.services import background_jobs, worker_supervisor
 from app.services.background_jobs import queue_attachment_download
 from app.services.editing.message_edit_service import MessageEditError
+from app.services.exporting import attachment_download as downloads
 from app.services.exporting.archive_user_features import personal_collection_capacity, require_collection_capacity
 from app.services.exporting.system_archive import SystemArchiveError
 from app.services.ownership import OwnershipScope
 from app.services.user_feature_entries import write_entry
+from test_attachment_renderer_contract import _promote
 from test_import_profile_postgres import isolated_schema  # noqa: F401
+from test_selective_append_postgres import pg_client, target  # noqa: F401
 from test_system_archive_integrity import seed_archive_source
 
 pytestmark = pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1", reason="requires disposable PostgreSQL")
@@ -85,3 +96,137 @@ def test_postgres_capacity_rechecks_against_concurrent_collection_write(isolated
     assert results.count("saved") == 1 and results.count(409) == 1
     with Session(engine) as db:
         assert db.query(UserFeatureEntry).filter_by(subject_key=str(identity), collection="saved-search").count() == 20
+
+
+SHARED_BYTES = b"synthetic shared content"
+
+
+def test_zip_names_reserve_literal_suffixes_and_keep_input_case():
+    asset = SimpleNamespace(sha256="abcdef" + "0" * 58)
+    names = ["Pic.txt", "pic.txt", "Pic--abcdef-2.txt", "PIC.TXT", "pic.txt", "pic--abcdef-4.txt"]
+    rows = [(SimpleNamespace(display_name=name), asset, None) for name in names]
+    assert downloads._entry_names(rows) == [
+        "Pic.txt", "pic--abcdef.txt", "Pic--abcdef-2.txt", "PIC--abcdef-3.TXT",
+        "pic--abcdef-4.txt", "pic--abcdef-4--abcdef.txt",
+    ]
+
+
+def _seed_download(client, factory, count):
+    cid = target(client)
+    first = _promote(client, cid, "shared.txt", SHARED_BYTES)
+    ids = [first["id"]]
+    with factory() as db:
+        oid = db.get(Attachment, uuid.UUID(ids[0])).asset_object_id
+        for _ in range(count - 1):
+            identity = uuid.uuid4()
+            ids.append(str(identity))
+            db.add(Attachment(
+                id=identity, conversation_id=uuid.UUID(cid), asset_object_id=oid,
+                original_filename="shared.txt", display_name="shared.txt",
+                status="available", scan_status="clean", source_type="upload",
+                source_attachment_id=identity.hex, resolution_status="resolved",
+            ))
+        db.commit()
+    return f"/api/conversations/{cid}/attachment-downloads", ids, oid
+
+
+def _enqueue_download(client, factory, url, ids):
+    key = {"Idempotency-Key": uuid.uuid4().hex}
+    response = client.post(url, json={"attachment_ids": ids}, headers=key)
+    assert response.status_code == 202
+    job_id = uuid.UUID(response.json()["job_id"])
+    with factory() as db:
+        assert worker_supervisor.claim(db)[:2] == ("job", job_id)
+        execution = db.info["supervised_execution"]
+    return job_id, execution, key
+
+
+def test_supervised_batch_checks_every_file_and_bounds_progress_writes(pg_client, monkeypatch):
+    client, factory = pg_client
+    url, ids, _ = _seed_download(client, factory, 501)
+    assert client.put("/api/admin/features", json={"maximum_attachment_batch_count": 500}).status_code == 200
+    assert client.post(url, json={"attachment_ids": ids}).status_code == 422
+    assert client.put("/api/admin/features", json={
+        "storage_quota_enabled": True, "maximum_storage_bytes": 0,
+    }).status_code == 200
+    job_id, execution, key = _enqueue_download(client, factory, url, ids)
+    clock = SimpleNamespace(value=10.0)
+    monkeypatch.setattr(background_jobs, "time", SimpleNamespace(monotonic=lambda: clock.value))
+    checkpoints, publications, reads = [], [], []
+    original_progress = background_jobs.business_progress
+
+    def progress(signature):
+        checkpoints.append(signature)
+        if signature[2] == 250:
+            clock.value += 1
+        original_progress(signature)
+
+    def observe(_conn, _cursor, statement, params, _context, _many):
+        sql = " ".join(statement.lower().split())
+        if sql.startswith("update background_jobs set") and params.get("phase") == "assets":
+            publications.append(params["processed_items"])
+        if sql.startswith("select ") and ("from attachments " in sql or "from asset_objects " in sql):
+            reads.append(sql)
+
+    monkeypatch.setattr(background_jobs, "business_progress", progress)
+    engine = factory.kw["bind"]
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        background_jobs.process_background_job(job_id, factory, expected_execution=execution)
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+    with factory() as db:
+        job = db.get(BackgroundJob, job_id)
+        assert (job.status, job.progress, job.processed_items, job.total_items) == ("committed", 100, 501, 501)
+        download = job.result["download_url"]
+    assert [s[2] for s in checkpoints if s[0] == "assets"] == list(range(1, 502))
+    assert publications == [250]
+    # One current attachment/object read per member, plus bounded admission
+    # and pre-publication queries across the 500-bind boundary.
+    assert 501 <= len(reads) <= 510
+    retry = client.post(url, json={"attachment_ids": ids}, headers=key)
+    assert retry.status_code == 202 and retry.json()["job_id"] == str(job_id)
+    response = client.get(download)
+    assert response.status_code == 200
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        prefix = "shared--" + hashlib.sha256(SHARED_BYTES).hexdigest()[:6]
+        assert archive.namelist() == ["shared.txt", prefix + ".txt"] + [
+            f"{prefix}-{i}.txt" for i in range(2, 501)
+        ]
+        assert len(set(archive.namelist())) == 501
+        assert all(archive.read(entry) == SHARED_BYTES for entry in archive.infolist())
+
+
+@pytest.mark.parametrize("change", ["scan", "detach", "cancel"])
+def test_change_during_replay_cannot_publish(pg_client, monkeypatch, change):
+    client, factory = pg_client
+    url, ids, oid = _seed_download(client, factory, 3)
+    job_id, execution, _ = _enqueue_download(client, factory, url, ids)
+    original = downloads._write_entry
+    written = []
+
+    def write(*args):
+        original(*args)
+        written.append(args[1])
+        if len(written) == 1:
+            with factory() as db:
+                if change == "scan":
+                    db.get(AssetObject, oid).scan_status = "infected"
+                elif change == "detach":
+                    db.get(Attachment, uuid.UUID(sorted(ids)[1])).status = "detached"
+                else:
+                    db.get(BackgroundJob, job_id).status = "cancelling"
+                db.commit()
+
+    monkeypatch.setattr(downloads, "_write_entry", write)
+    background_jobs.process_background_job(job_id, factory, expected_execution=execution)
+    assert written
+    if change != "cancel":
+        assert len(written) == 1
+    with factory() as db:
+        job = db.get(BackgroundJob, job_id)
+        assert job.status == ("cancelled" if change == "cancel" else "failed")
+        assert "download_url" not in job.result
+        assert not db.query(ExportArtifact).filter_by(job_id=job_id).count()
+    directory = Path(get_settings().export_storage_dir) / str(job_id)
+    assert not any(p.is_file() for p in directory.rglob("*"))

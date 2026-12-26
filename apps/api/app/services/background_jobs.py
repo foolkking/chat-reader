@@ -986,12 +986,12 @@ def process_background_job(
                 include_legacy_unowned=job.owner_user_id is None,
             )
             is_sqlite = db.get_bind().dialect.name == "sqlite"
-            coalesce_offline_progress = (
+            coalesce_package_progress = (
                 db.get_bind().dialect.name == "postgresql"
-                and job.job_type == "offline_package"
+                and job.job_type in {"offline_package", "attachment_batch_download"}
                 and expected_execution is not None
             )
-            offline_progress_published_at: float | None = None
+            package_progress_published_at: float | None = None
             merge_progress_published_at: float | None = None
             offline_phase_started_at: float | None = None
             offline_phase_name: str | None = None
@@ -1025,7 +1025,7 @@ def process_background_job(
                 total: int,
                 result: dict[str, object] | None = None,
             ) -> None:
-                nonlocal offline_progress_published_at, merge_progress_published_at
+                nonlocal package_progress_published_at, merge_progress_published_at
                 track_offline_phase(phase)
                 signature = (phase, progress, processed, total)
                 indexing = phase == "search" and result is not None and "indexed_documents" in result
@@ -1036,19 +1036,26 @@ def process_background_job(
                         if merge_progress_published_at is not None and now - merge_progress_published_at < 1:
                             return
                         merge_progress_published_at = now
-                    if coalesce_offline_progress:
+                    if coalesce_package_progress:
                         now = time.monotonic()
                         if (
                             result is None
-                            and offline_progress_published_at is not None
-                            and now - offline_progress_published_at < 1.0
+                            and package_progress_published_at is not None
+                            and now - package_progress_published_at < 1.0
                         ):
+                            # A short ZIP can finish before the next sampled
+                            # progress write. Check the claim before the writer
+                            # publishes its staged file even in that window.
+                            if job.job_type == "attachment_batch_download" and phase == "assets" and processed == total:
+                                db.refresh(job)
+                                if job.status != "processing" or not owns_execution(job):
+                                    raise BackgroundJobCancelled("Attachment download claim changed.")
                             return
                         # Only the optional UI snapshot is sampled. Every
                         # checkpoint/stop check above and the final commit fence
                         # remain. Failed/skipped attempts also bound SQL load;
                         # phase changes do not extend the sampling window.
-                        offline_progress_published_at = now
+                        package_progress_published_at = now
                     try:
                         persist_report(phase, progress, processed, total, result)
                     except SQLAlchemyError:

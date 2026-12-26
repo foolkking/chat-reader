@@ -9,7 +9,8 @@ from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
 from app.models.attachment import AssetObject, Attachment
@@ -125,13 +126,20 @@ def create_attachment_download(
             allowZip64=True,
             compresslevel=6,
         ) as archive:
-            for index, ((attachment, asset, _), entry_name, identity) in enumerate(
+            for index, ((source, _, _), entry_name, identity) in enumerate(
                 zip(rows, names, identities, strict=True), start=1
             ):
                 # Recheck after admission and at each read. A blocked object
                 # must never leak through a ZIP even when policy changed.
-                db.refresh(asset)
-                db.refresh(attachment)
+                attachment = db.scalar(
+                    select(Attachment)
+                    .options(joinedload(Attachment.asset_object))
+                    .where(Attachment.id == source.id)
+                    .execution_options(populate_existing=True)
+                )
+                if attachment is None or attachment.asset_object is None:
+                    raise AttachmentDownloadError("Attachment changed during export.", 409)
+                asset = attachment.asset_object
                 if (attachment.conversation_id != conversation_id or attachment.asset_object_id != asset.id
                         or (asset.id, asset.sha256, asset.byte_size) != identity
                         or attachment.status != "available" or not scan_status_allows_use(attachment.scan_status)
@@ -213,18 +221,23 @@ def _write_entry(archive, name, path, asset, copies, offsets):
 
 def _entry_names(rows: list[tuple[Attachment, AssetObject, Path]]) -> list[str]:
     used: set[str] = set()
+    next_suffix: dict[tuple[str, str], int] = {}
     output: list[str] = []
     for attachment, asset, _path in rows:
         name = _safe_name(attachment.display_name)
         candidate = name
         if candidate.casefold() in used:
-            stem, suffix = Path(name).stem, Path(name).suffix
-            candidate = f"{stem}--{asset.sha256[:6]}{suffix}"
-        counter = 2
-        while candidate.casefold() in used:
-            stem, suffix = Path(name).stem, Path(name).suffix
-            candidate = f"{stem}--{asset.sha256[:6]}-{counter}{suffix}"
-            counter += 1
+            path = Path(name)
+            prefix, suffix = f"{path.stem}--{asset.sha256[:6]}", path.suffix
+            candidate = f"{prefix}{suffix}"
+            key = (prefix.casefold(), suffix.casefold())
+            # Entries are only added. Earlier suffixes stay occupied, including
+            # those taken by real filenames before a duplicate appeared.
+            counter = next_suffix.get(key, 2)
+            while candidate.casefold() in used:
+                candidate = f"{prefix}-{counter}{suffix}"
+                counter += 1
+            next_suffix[key] = counter
         used.add(candidate.casefold())
         output.append(candidate)
     return output
