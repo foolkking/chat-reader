@@ -1,5 +1,7 @@
 # API 参考
 
+- `GET /api/tasks/active` 在导入成功后显示仍归当前账户所有且未删除的对话，主对话优先。原件清理回执与 `result.conversation_ids` 可以同时存在。列表不再显示已完成导入对应的分析操作，`GET /api/tasks/{job_id}` 仍可查询原分析回执。见[任务保留合同](system/RETENTION_CONTRACT.md#re-entry-contract)。
+
 - [核心数据差分备份](system/CORE_BACKUP.md) · 仅根管理员 GET /api/admin/core-backup 读取状态，POST 同路径请求备份（202；未启用 409，心跳过期 503）。不接收路径、密钥或命令。
 
 ## 当前对话末尾追加（2026-12-03 候选）

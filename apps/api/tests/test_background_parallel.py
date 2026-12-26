@@ -27,10 +27,11 @@ def make_job(db, cid, kind, **payload):
 
 
 def test_other_account_gets_next_turn_without_reordering_its_queue(client):
+    from app.models.import_record import ImportRecord
     from app.models.task_execution_control import TaskExecutionControl
     from app.models.user import User
     from app.services.execution_control import SLOT
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
 
     with session() as db:
         first, second = User(), User()
@@ -49,6 +50,44 @@ def test_other_account_gets_next_turn_without_reordering_its_queue(client):
             jobs[index].status = "completed"
             db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
             db.commit()
+        assert supervisor.claim(db) is None
+
+        # Start with two old backlogs, one newer account and a system job.
+        # The last completed turn was first. Rotate across both tables and
+        # keep the cursor even when the next claim uses a new session.
+        third = User()
+        db.add(third)
+        db.flush()
+        owners = sorted([first.id, second.id, third.id])
+        pos = owners.index(first.id)
+        a, b, c = owners[pos:] + owners[:pos]
+        start = datetime.now(timezone.utc) - timedelta(minutes=1)
+        queued = {owner: [] for owner in [*owners, None]}
+        for i, owner in enumerate((b, b, b, c, c, c, a, a, None, None)):
+            at = start + timedelta(seconds=i)
+            if i in (1, 3, 5, 6):
+                item = ImportRecord(owner_user_id=owner, status="queued", queued_at=at,
+                                    source_profile="synthetic", source_fingerprint=str(uuid.uuid4()))
+            else:
+                item = BackgroundJob(owner_user_id=owner, job_type="conversation_merge", queued_at=at)
+            db.add(item)
+            db.flush()
+            queued[owner].append(item.id)
+        db.commit()
+
+    turns = owners[pos + 1:] + [None] + owners[:pos + 1]
+    for turn in range(max(map(len, queued.values()))):
+        for owner in turns:
+            if turn >= len(queued[owner]):
+                continue
+            with session() as db:
+                selected = supervisor.claim(db)
+                assert selected and selected[1] == queued[owner][turn]
+                model = ImportRecord if selected[0] == "import" else BackgroundJob
+                db.get(model, selected[1]).status = "committed"
+                db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+                db.commit()
+    with session() as db:
         assert supervisor.claim(db) is None
 
 

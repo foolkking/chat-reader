@@ -2,7 +2,7 @@
 
 - [核心数据差分备份](CORE_BACKUP.md) · 导入原件、索引、草稿和临时离线包不进灾备。对话级离线包 180 秒到期；下载租约有效时保留。
 
-Last reviewed: **2026-12-18** (local candidate, not a deployment receipt).
+Last reviewed: **2026-12-27** (code contract).
 Task visibility, draft admission expiry and physical source retention are
 separate policies; none implies a general scheduled purge.
 
@@ -62,6 +62,13 @@ retires its database draft without treating a missing imports directory as a
 missing storage mount.
 
 ## Re-entry contract
+
+- After an import commits, the task result links to the surviving conversations
+  owned by the requesting account. The primary result comes first when available.
+  Cleaning the original upload preserves these links and the cleanup receipt.
+  The active list omits the consumed analysis action. Clients already following
+  the analysis can still fetch its individual receipt. Opening a result in the
+  current tab dismisses the Task Center. Opening a new tab leaves the list open.
 
 - Supervised task/scan recovery (local 2026-11-13) recognizes independent
   `execution_state=stopping` even while canonical status remains processing.

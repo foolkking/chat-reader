@@ -66,6 +66,27 @@ def parallel_backend_available(db):
     return db.get_bind().dialect.name == "postgresql"
 
 
+def _turn_order(model, previous, primary_owner):
+    """Use the same ordering within each queue and between their two heads."""
+    from sqlalchemy import case, func
+
+    owner = model.owner_user_id
+    order = []
+    if primary_owner is not None:
+        order.append(owner.is_not_distinct_from(primary_owner))
+    if previous is not None:
+        # Visit every eligible owner before wrapping. Merely preferring a
+        # different owner lets two deep queues monopolize consecutive turns.
+        # An unowned task has its own turn after the highest account UUID.
+        cursor = previous[0]
+        if cursor is None:
+            order.append(owner.is_(None))
+        else:
+            order.append(case((owner > cursor, 0), (owner.is_(None), 1), else_=2))
+        order.append(owner)
+    return [*order, func.coalesce(model.queued_at, model.created_at), model.created_at, model.id]
+
+
 def claim(db, *, partner=None):
     db.info["legacy_recovery_needed"] = True
     bound_worker_transaction(db)
@@ -78,7 +99,7 @@ def claim(db, *, partner=None):
     # simply because this new supervisor has a free control slot.
     from app.services.background_parallel import signature, independent, has_headroom, policy_allows
     primary_signature = None
-    previous_owner = None
+    primary_owner = previous = None
     if partner:
         if not parallel_backend_available(db):
             return None
@@ -91,15 +112,15 @@ def claim(db, *, partner=None):
         primary_signature = signature(db, primary.task_kind, row)
         if not primary_signature:
             return None
-        previous_owner = row.owner_user_id
-    elif current is not None:
+        primary_owner = row.owner_user_id
+    if current is not None:
         # The completed slot survives supervisor restarts. Only read the
         # previous owner, never its potentially large task payload. If the
         # task has already expired, ordinary FIFO is the safe fallback.
         previous_model = ImportRecord if current.task_kind == "import" else BackgroundJob
-        previous_owner = db.query(previous_model.owner_user_id).filter(
+        previous = db.query(previous_model.owner_user_id).filter(
             previous_model.id == current.task_id
-        ).scalar()
+        ).first()
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
         active = db.query(model.id).filter(model.status.in_(("processing", "cancelling")))
         if partner and primary.task_kind == kind:
@@ -108,14 +129,11 @@ def claim(db, *, partner=None):
             return None
     candidates = []
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
-        query = db.query(model).filter(model.status == "queued", eligible(model))
+        order = _turn_order(model, previous, primary_owner)
+        query = db.query(model, *order).filter(model.status == "queued", eligible(model))
         if kind == "job":
             query = query.order_by((model.job_type == "content_noise_scan").asc())
-        if previous_owner is not None:
-            # Rotate at task boundaries. Keep FIFO among the other owners,
-            # and never leave a slot idle if only this owner's work remains.
-            query = query.order_by(model.owner_user_id.is_not_distinct_from(previous_owner).asc())
-        query = query.order_by(model.queued_at, model.created_at, model.id)
+        query = query.order_by(*order)
         if partner:
             # Unsupported jobs must not hide compatible work further down the
             # queue. Do not lock every skipped row: cancellation and other
@@ -123,14 +141,14 @@ def claim(db, *, partner=None):
             if kind == "job":
                 query = query.filter(BackgroundJob.job_type.in_(("adaptive_import_analysis",
                     "conversation_export", "conversation_derived_rebuild", "toc_refresh")))
-            for row in query.yield_per(8):
+            for row, *_ in query.yield_per(8):
                 candidate = signature(db, kind, row)
                 if independent(primary_signature, candidate) and has_headroom(primary_signature, candidate) and policy_allows(db, primary_signature, candidate):
-                    locked = (db.query(model).filter(model.id == row.id,
+                    locked = (db.query(model, *order).filter(model.id == row.id,
                               model.status == 'queued', eligible(model))
                               .populate_existing().with_for_update(skip_locked=True).first())
                     if locked is not None:
-                        candidate = signature(db, kind, locked)
+                        candidate = signature(db, kind, locked[0])
                         if independent(primary_signature, candidate) and has_headroom(primary_signature, candidate) and policy_allows(db, primary_signature, candidate):
                             candidates.append((kind, locked))
                             break
@@ -144,11 +162,12 @@ def claim(db, *, partner=None):
         # unknown/control-blocked/failed reads remain conservative.
         db.info["legacy_recovery_needed"] = False
         return None
-    kind, task = min(candidates, key=lambda value: (
-        getattr(value[1], "job_type", "") == "content_noise_scan",
-        previous_owner is not None and value[1].owner_user_id == previous_owner,
-        value[1].queued_at or value[1].created_at,
-    ))
+    def priority(candidate):
+        kind, (row, *order) = candidate
+        return kind == "job" and row.job_type == "content_noise_scan", order
+
+    kind, selected = min(candidates, key=priority)
+    task = selected[0]
     from app.services.extension_parallel import signature as plugin_signature
     db.info["bounded_plugin"] = parallel_backend_available(db) and plugin_signature(db, kind, task) is not None
     db.info["parallel_candidate"] = parallel_backend_available(db) and signature(db, kind, task) is not None

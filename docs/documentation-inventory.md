@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 更新[任务结果与原件清理](system/RETENTION_CONTRACT.md#re-entry-contract)、[任务接口](api-reference.md)、[跨账户轮转](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)和[测试记录](testing.md#task-recovery-20261227)。
+
 2026-12-26 补充[大批追加验收](testing.md#append-review-20261226)、[末尾增量索引](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#编辑后的索引)与[直接上传暂存](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)，同步项目状态和索引。
 
 2026-12-26 补充[核心数据复核与系统归档实测](testing.md#core-review-20261226)，同步[流式处理](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#streaming-workspace)、项目状态和索引，区分 `.79` 迁移与 `.80` 生产部署。

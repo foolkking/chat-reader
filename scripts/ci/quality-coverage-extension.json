@@ -4175,7 +4175,7 @@
     },
     "tests/test_background_parallel.py": {
       "previous_source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf",
-      "source_lf_sha256": "e33754474aba4ca4da65488a4e6e1cc15a5febee3fe7420453d24c547f54c449",
+      "source_lf_sha256": "88f975914091a468975d953b2cc8c787e376499e700fa58a50541e22bab1c6b7",
       "previous_nodeids": [
         "tests/test_background_parallel.py::test_generic_export_can_join_unrelated_incremental_index",
         "tests/test_background_parallel.py::test_same_target_writer_stays_queued",
@@ -4206,7 +4206,7 @@
         "tests/test_background_parallel.py::test_other_account_gets_next_turn_without_reordering_its_queue",
         "tests/test_background_parallel.py::test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts"
       ],
-      "reason": "Check account fairness and the global concurrency cap."
+      "reason": "Check the global concurrency cap and account rotation across imports, background jobs, unowned work and fresh scheduler sessions. Retain the original two-owner FIFO assertions."
     },
     "tests/test_diagnostics_safety.py": {
       "previous_source_lf_sha256": "73126e6da3e44cfbc89d0668c99f14746f7682e6dfbf0fd79aacaf1e4d41c1f6",
