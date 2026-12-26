@@ -2,7 +2,7 @@ import re
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import update
+from sqlalchemy import Select, func, update
 from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
@@ -24,12 +24,20 @@ def delete_headings_for_conversation(db: Session, conversation_id: uuid.UUID) ->
     db.flush()
 
 
+def appended_suffix(message_ids):
+    """Only a locked append can promise that no earlier ordinal changed."""
+    if isinstance(message_ids, Select) and "reader_append_after" in message_ids.get_execution_options():
+        return message_ids
+    return None
+
+
 def rebuild_headings_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> TocBuildResult:
-    if message_ids is not None:
+    suffix = appended_suffix(message_ids)
+    if message_ids is not None and suffix is None:
         return _update_message_headings(db, conversation_id, message_ids)
     from app.services.adaptive_import.disk_counter import heading_counts
     with heading_counts() as counts:
-        return _rebuild_headings(db, conversation_id, counts)
+        return _rebuild_headings(db, conversation_id, counts, suffix=suffix)
 
 
 def _update_message_headings(db, conversation_id, message_ids):
@@ -94,14 +102,23 @@ def _update_message_headings(db, conversation_id, message_ids):
     return TocBuildResult(1, len(rows))
 
 
-def _rebuild_headings(db: Session, conversation_id: uuid.UUID, slug_counts) -> TocBuildResult:
+def _rebuild_headings(db: Session, conversation_id: uuid.UUID, slug_counts, *, suffix=None) -> TocBuildResult:
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.deleted_at is not None:
         return TocBuildResult(conversation_count=0, heading_count=0)
 
-    delete_headings_for_conversation(db, conversation_id)
     rows = _heading_source_rows(db, conversation_id)
     heading_count = 0
+    prefix_blocks = 0
+    if suffix is None:
+        delete_headings_for_conversation(db, conversation_id)
+    else:
+        # No prefix heading, document or message needs renumbering. Only
+        # consult the old slug counts if the new messages contain headings.
+        rows = rows.filter(suffix.whereclause)
+        prefix = db.query(Heading).filter(Heading.conversation_id == conversation_id)
+        heading_count = prefix.count()
+        prefix_blocks = None
 
     heading_rows: list[dict] = []
     row_bytes = 0
@@ -109,8 +126,18 @@ def _rebuild_headings(db: Session, conversation_id: uuid.UUID, slug_counts) -> T
         text = _heading_text(row.data, row.plain_text)
         if not text:
             continue
+        if prefix_blocks is None:
+            after = suffix.get_execution_options()["reader_append_after"]
+            # Empty heading blocks still count towards legacy fallback slugs.
+            prefix_blocks = db.query(func.count(RenderBlock.id)).select_from(Message).join(
+                RenderBlock, RenderBlock.message_version_id == Message.current_version_id
+            ).filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+                     Message.order_key <= after, RenderBlock.block_type == "heading").scalar()
+            for title, slug in prefix.with_entities(Heading.text, Heading.slug).yield_per(64):
+                base = _slugify(title) or "-".join(slug.split("-")[:2])
+                slug_counts[base] = slug_counts.get(base, 0) + 1
         level = _heading_level(row.data)
-        slug = _unique_slug(text, heading_index, slug_counts)
+        slug = _unique_slug(text, prefix_blocks + heading_index, slug_counts)
         heading_rows.append(
             {
                 "id": uuid.uuid4(),

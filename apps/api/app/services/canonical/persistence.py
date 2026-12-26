@@ -719,6 +719,7 @@ def _persist_messages(
     db: Session,
     *,
     preserved_source_message_ids: set[str] | None = None,
+    reserved_ids: dict[str, tuple[uuid.UUID, dict[str, uuid.UUID]]] | None = None,
     progress_callback: ProgressCallback | None = None,
     processed_before: int = 0,
     total_messages: int = 0,
@@ -733,7 +734,8 @@ def _persist_messages(
         source_ref_rows: list[dict] = []
 
         for draft in batch:
-            message_id = uuid.uuid4()
+            reserved = reserved_ids[draft.source_message_id] if reserved_ids is not None else None
+            message_id = reserved[0] if reserved else uuid.uuid4()
             version_drafts = draft.versions or [
                 PersistableVersion(
                     source_id=draft.source_current_version_id,
@@ -747,7 +749,9 @@ def _persist_messages(
                     based_on_source_version_id=None,
                 )
             ]
-            version_ids = {version.source_id or f"version-{index}": uuid.uuid4() for index, version in enumerate(version_drafts)}
+            version_ids = reserved[1] if reserved else {
+                version.source_id or f"version-{index}": uuid.uuid4() for index, version in enumerate(version_drafts)
+            }
             current_source_id = draft.source_current_version_id
             current_index = next(
                 (index for index, version in enumerate(version_drafts) if current_source_id and version.source_id == current_source_id),

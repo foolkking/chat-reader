@@ -15,7 +15,7 @@ from app.models.attachment import Attachment, AssetDerivative, AssetObject, Mess
 from app.services.database.bulk_insert import insert_rows
 from app.services.execution_control import business_progress
 from app.services.assets.asset_store import get_asset_store
-from app.services.toc.toc_builder import rebuild_headings_for_all, rebuild_headings_for_conversation
+from app.services.toc.toc_builder import appended_suffix, rebuild_headings_for_all, rebuild_headings_for_conversation
 from app.services.search.annotation_indexer import sync_annotations_for_conversation
 from app.services.search.personal_content_indexer import sync_personal_content
 from app.services.adaptive_import.memory_budget import streaming_budget
@@ -105,9 +105,16 @@ def rebuild_search_documents_for_conversation(
         document_text_chars += 2 * len(conversation_text)
         indexed_count += 1
 
-    message_rows = _message_version_rows(db, conversation.id)
+    # An append holds the target lock and knows both ends of its new suffix.
+    # Avoid joining messages back to itself before PostgreSQL has statistics
+    # for the newly inserted rows. Tables without order keys still use IDs.
+    suffix = appended_suffix(message_ids)
+    message_filter = None
     if message_ids is not None:
-        message_rows = message_rows.filter(Message.id.in_(message_ids))
+        message_filter = suffix.whereclause if suffix is not None else Message.id.in_(message_ids)
+    message_rows = _message_version_rows(db, conversation.id)
+    if message_filter is not None:
+        message_rows = message_rows.filter(message_filter)
     for row in message_rows:
         # Search snippets use the rendered plain-text representation. Keep
         # Markdown source as the canonical authority, but do not leak its
@@ -192,8 +199,8 @@ def rebuild_search_documents_for_conversation(
         .order_by(Message.order_key.asc(), RenderBlock.block_index.asc())
         .yield_per(_read_batch())
     )
-    if message_ids is not None:
-        code_rows = code_rows.filter(Message.id.in_(message_ids))
+    if message_filter is not None:
+        code_rows = code_rows.filter(message_filter)
     for row in code_rows:
         block_data = row.data if isinstance(row.data, dict) else {}
         code_text = (row.plain_text or str(block_data.get("text") or "")).strip()
@@ -224,8 +231,8 @@ def rebuild_search_documents_for_conversation(
         publish_batch()
 
     attachment_rows = _attachment_rows(db, conversation.id)
-    if message_ids is not None:
-        attachment_rows = attachment_rows.filter(Message.id.in_(message_ids))
+    if message_filter is not None:
+        attachment_rows = attachment_rows.filter(message_filter)
     for row in attachment_rows:
         extracted = ""
         if row.extract_status == "available":
@@ -272,7 +279,7 @@ def rebuild_search_documents_for_conversation(
     sync_annotations_for_conversation(db, conversation.id, message_ids=message_ids)
     if message_ids is None:
         sync_personal_content(db, conversation)
-    else:
+    elif suffix is None:
         _sync_navigation_metadata(db, conversation.id)
     return SearchIndexResult(conversation_count=1, indexed_count=indexed_count, heading_count=0)
 

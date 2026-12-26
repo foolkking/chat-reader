@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-26 追加 15,000 轮的回滚、重试、索引对照和上传落盘边界](testing.md#append-review-20261226)
+
 - [2026-12-26 核心数据复核、1 GiB 同机对照、低内存失败与系统归档 v6 恢复实测](testing.md#core-review-20261226)
 
 - [2026-12-26 生产已部署 Reader `v0.1.80/0074`，主域与别名验证通过](evidence/production-deploy-2026-12-26/reader-v0.1.80.json) · [`.79` 数据迁移与恢复点](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)

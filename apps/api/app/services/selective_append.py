@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from itertools import islice
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 
 from app.core.config import get_settings
 from app.models.append_item import AppendItem
@@ -339,14 +339,74 @@ def next_key(previous):
 
 
 def _appended_message_ids(conversation_id, after, through):
-    # Review holds the destination lock. Only this append can extend that
-    # tail, including when a project excerpt starts an empty conversation.
+    # Only the holder of the destination lock can extend this tail. Keep
+    # the SQL selection usable by consumers that only have message IDs.
     return select(Message.id).where(
         Message.conversation_id == conversation_id,
         Message.is_deleted.is_(False),
         Message.order_key > after,
         Message.order_key <= through,
-    )
+    ).execution_options(reader_append_after=after)
+
+
+class _AppendWriter:
+    """Group short current versions with their receipts inside the caller's transaction."""
+    def __init__(self, db, target, progress, total):
+        self.db, self.target, self.progress, self.total = db, target, progress, total
+        self.messages, self.ids, self.children = [], {}, []
+        self.size = self.completed = self.reported = 0
+
+    def write(self, message, *, linked):
+        from app.services.canonical.stream_persistence import _persist_one, _short_record_size
+        from app.services.adaptive_import.bounded_io import checkpoint
+
+        checkpoint()
+        # Attachments can flush existing ORM work or issue their own queries.
+        # Large bodies retain the streaming writer and never join a batch.
+        short = not linked and message.source_message_id and message.source_current_version_id
+        cost = _short_record_size(message, vars(message)) if short else None
+        if (cost is None or self.size + cost > 256 * 1024
+                or message.source_message_id in self.ids):
+            self.flush()
+        if cost is None:
+            return _persist_one(self.db, self.target, message)
+        self.size += cost
+        return _persist_one(self.db, self.target, message, batch=self)
+
+    def stage(self, message, message_id, version_ids):
+        self.messages.append(message)
+        self.ids[message.source_message_id] = message_id, version_ids
+
+    def add(self, child):
+        # An intervening autoflush must never see a child before its parent.
+        self.children.append(child)
+
+    def finish_message(self):
+        self.completed += 1
+        if not self.messages or len(self.messages) >= 25:
+            self.flush()
+
+    def flush(self):
+        if self.completed == self.reported:
+            return
+        from app.services.canonical.persistence import _persist_messages, _report
+        from app.services.adaptive_import.bounded_io import checkpoint
+
+        if self.messages:
+            # Selection imports keep their own provenance, never a synthesized
+            # default source ref for each uploaded message.
+            _persist_messages(self.target, self.messages, self.db,
+                              preserved_source_message_ids=set(self.ids), reserved_ids=self.ids)
+        self.db.add_all(self.children)
+        self.db.flush()
+        self.messages.clear()
+        self.ids.clear()
+        self.children.clear()
+        self.size = 0
+        checkpoint()
+        self.reported = self.completed
+        _report(self.progress, "persisting", 10 + round(65 * self.completed / self.total),
+                self.completed, self.total)
 
 
 def _persist_native_selected(
@@ -356,7 +416,6 @@ def _persist_native_selected(
     """Copy selected current rows, reusing same-account asset objects in place."""
     from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
     from app.services.canonical import persistence as cp
-    from app.services.canonical.stream_persistence import _persist_one
     from app.services.import_pipeline.canonical_draft import content_hash, normalize_text
     from app.services.adaptive_import.native_append_source import (
         attachment_descriptor,
@@ -368,6 +427,7 @@ def _persist_native_selected(
     source_id = uuid.UUID(source["native_conversation"])
     source_attachment_type = "native_conversation_append"
     completed = 0
+    writer = _AppendWriter(db, target, progress, info["add"])
 
     while batch := list(islice(rows, choices.PAGE)):
         attachment_cache = {}
@@ -383,7 +443,14 @@ def _persist_native_selected(
                 Message.created_at,
                 Message.current_version_id,
                 Message.content_hash,
+                MessageVersion.edit_type,
+                # One page of selected short bodies only. Oversized versions
+                # are fetched individually without hydrating blocks or history.
+                case((func.length(MessageVersion.display_text) <= 4096,
+                      MessageVersion.display_text)).label("short_body"),
             )
+            .join(MessageVersion, (MessageVersion.id == Message.current_version_id)
+                  & (MessageVersion.message_id == Message.id))
             .where(
                 Message.conversation_id == source_id,
                 Message.id.in_(message_ids),
@@ -451,14 +518,17 @@ def _persist_native_selected(
                 raise AdaptiveImportError(
                     "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
                 )
-            version = db.get(MessageVersion, current.current_version_id, populate_existing=True)
-            if version is None:
+            version_id = current.current_version_id
+            body = current.short_body
+            if body is None:
+                body = db.scalar(select(MessageVersion.display_text).where(
+                    MessageVersion.id == version_id, MessageVersion.message_id == message_id))
+            if body is None:
                 raise AdaptiveImportError(
                     "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
                 )
-            transient_objects.append(version)
 
-            source_links = links_by_version.get(version.id, [])
+            source_links = links_by_version.get(version_id, [])
             if not hmac.compare_digest(
                 message_signature(
                     message_id,
@@ -536,7 +606,7 @@ def _persist_native_selected(
                 attachment_map[str(source_attachment.id)] = target_attachment_id
                 copied_links.append((link, target_attachment_id))
 
-            display_text = cp._rewrite_asset_markdown(version.display_text, {
+            display_text = cp._rewrite_asset_markdown(body, {
                 source_id: str(target_id) for source_id, target_id in attachment_map.items()
             })
             plain_text = normalize_text(display_text)
@@ -555,16 +625,16 @@ def _persist_native_selected(
                 turn_index=max(0, turns - 1),
                 created_at=current.created_at,
                 content_hash=content_hash(display_text, current.role),
-                edit_type=version.edit_type or "native_append",
+                edit_type=current.edit_type or "native_append",
                 warnings=[],
                 source_conversation_id=str(source_id),
                 source_message_id=str(message_id),
-                source_current_version_id=str(version.id),
-                author_label=current.author_label,
+                source_current_version_id=str(version_id),
+                author_label=STANDALONE_ANSWER if orphan else current.author_label,
             )
-            identity = _persist_one(db, target, persistable)
+            identity = writer.write(persistable, linked=bool(copied_links))
             new_message_id, version_map = identity[str(message_id)]
-            current_target_version_id = version_map[str(version.id)]
+            current_target_version_id = version_map[str(version_id)]
             for link, target_attachment_id in copied_links:
                 db.add(MessageVersionAttachment(
                     id=uuid.uuid4(),
@@ -579,7 +649,7 @@ def _persist_native_selected(
                     alt_text=link.alt_text,
                     caption=link.caption,
                 ))
-            db.add(SourceMessageRef(
+            writer.add(SourceMessageRef(
                 id=uuid.uuid4(),
                 message_id=new_message_id,
                 source_type="chat_reader",
@@ -596,11 +666,7 @@ def _persist_native_selected(
                 here = {row["item"]: new_message_id}
                 if not target.first_user_message:
                     target.first_user_message = plain_text[:2000]
-            elif orphan:
-                db.query(Message).filter(Message.id == new_message_id).update(
-                    {"author_label": STANDALONE_ANSWER}, synchronize_session=False,
-                )
-            db.add(AppendItem(
+            writer.add(AppendItem(
                 conversation_id=target.id,
                 source_key=source["source"],
                 item_key=row["item"],
@@ -608,17 +674,15 @@ def _persist_native_selected(
                 message_id=new_message_id,
             ))
             previous = order_key
-            db.flush()
-            checkpoint()
+            writer.finish_message()
             completed += 1
-            cp._report(progress, "persisting", 10 + round(65 * completed / max(info["add"], 1)),
-                       completed, info["add"])
+        writer.flush()
         for obj in transient_objects:
             if obj in db:
                 db.expunge(obj)
     if completed != info["add"]:
         raise cp.CommitImportError("The selected source changed; review it again.")
-    return completed, turns
+    return completed, turns, previous
 
 
 def persist(db, record, progress):
@@ -641,7 +705,7 @@ def persist(db, record, progress):
 
 def _persist(db, record, progress):
     from app.services.canonical import persistence as cp
-    from app.services.canonical.stream_persistence import _persist_one, conversation_hash
+    from app.services.canonical.stream_persistence import conversation_hash
     from app.services.conversation_revision import bump_offline_revision
     from app.services.search.search_indexer import rebuild_search_and_toc_for_conversation
     decision = submitted_decision(record.analysis_summary)
@@ -716,7 +780,7 @@ def _persist(db, record, progress):
                     SourceMessageRef.source_profile == PROFILE, SourceMessageRef.source_conversation_id == source["chat"])):
                 here[choices.digest(["id", source_message_id])] = last_question
     if info["add"] and native:
-        _, turns = _persist_native_selected(
+        _, turns, previous = _persist_native_selected(
             db,
             record,
             target,
@@ -742,6 +806,7 @@ def _persist(db, record, progress):
                     continue
                 units = choices.Units(draft)
                 done = 0
+                writer = _AppendWriter(db, target, progress, info["add"])
                 for done, row in enumerate(fresh, 1):
                     msg, _, links = units.get(row["index"])
                     key = msg.source_message_id or f"selected-{row['index']}"
@@ -759,23 +824,26 @@ def _persist(db, record, progress):
                     new_assets = [units.assets[a] for a in chosen_assets if a not in assets]
                     child = cp._from_exporter_draft(replace(draft, messages=[msg], stream_records=None, attachments=new_assets,
                                                 source_refs=[], annotations=[], notebooks=[]))
-                    assets.update(cp._persist_canjson_attachments(db, record, target, child, verified_archives=verified))
-                    converted = cp._rewrite_persistable_attachment_ids(child.messages, {a: assets[a] for a in chosen_assets})[0]
-                    identity = _persist_one(db, target, converted)
+                    if new_assets:
+                        writer.flush()
+                        assets.update(cp._persist_canjson_attachments(db, record, target, child, verified_archives=verified))
+                    mapped = {a: assets[a] for a in chosen_assets}
+                    converted = cp._rewrite_persistable_attachment_ids(child.messages, mapped)[0]
+                    if orphan:
+                        converted = replace(converted, author_label=STANDALONE_ANSWER)
+                    identity = writer.write(converted, linked=bool(links))
                     mid = identity[key][0]
                     if msg.role == "user":
                         last_question = mid
                         here = {row["item"]: mid}
                         if not target.first_user_message:
                             target.first_user_message = msg.plain_text[:2000]
-                    elif orphan:
-                        db.query(Message).filter(Message.id == mid).update({"author_label": STANDALONE_ANSWER}, synchronize_session=False)
-                    cp._persist_canjson_attachment_refs(db, replace(child, attachments=links), identity,
-                                                        {a: assets[a] for a in chosen_assets})
-                    db.add(AppendItem(conversation_id=cid, source_key=source["source"], item_key=row["item"],
-                                      signature=row["signature"], message_id=mid))
-                    db.flush()
-                    cp._report(progress, "persisting", 10 + round(65*done/info["add"]), done, info["add"])
+                    if links:
+                        cp._persist_canjson_attachment_refs(db, replace(child, attachments=links), identity, mapped)
+                    writer.add(AppendItem(conversation_id=cid, source_key=source["source"], item_key=row["item"],
+                                          signature=row["signature"], message_id=mid))
+                    writer.finish_message()
+                writer.flush()
                 if done != info["add"]:
                     raise cp.CommitImportError("The selected source changed; review it again.")
                 break
@@ -791,16 +859,8 @@ def _persist(db, record, progress):
             .order_by(Message.order_key).execution_options(yield_per=8)))
         bump_offline_revision(target)
         db.flush()
-        if native:
-            indexed_message_ids = select(SourceMessageRef.message_id).where(
-                SourceMessageRef.source_type == "chat_reader",
-                SourceMessageRef.source_profile == "native_conversation_append_v1",
-                SourceMessageRef.source_conversation_id == source["native_conversation"],
-                SourceMessageRef.raw_metadata["native_append_import_id"].as_string() == str(record.id),
-            )
-        else:
-            indexed_message_ids = _appended_message_ids(cid, append_after, previous)
-        rebuild_search_and_toc_for_conversation(db, cid, message_ids=indexed_message_ids)
+        rebuild_search_and_toc_for_conversation(
+            db, cid, message_ids=_appended_message_ids(cid, append_after, previous))
     result = {"target": str(cid), "added": info["add"], "skipped": info["skip"], "partial": info["partial"] and bool(info["add"])}
     if project_id is not None:
         result["created"] = True

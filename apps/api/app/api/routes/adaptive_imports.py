@@ -78,7 +78,7 @@ class ImportUploadRoute(APIRoute):
         if self.endpoint.__name__ == "receive_upload_chunk":
             async def receive_part(request):
                 from app.services.fixed_append_upload import upload_form
-                async with upload_form(request, 1, file_limit=web_upload.CHUNK_BYTES) as form:
+                async with upload_form(request, 1, file_limit=web_upload.CHUNK_BYTES, stage_sources=False) as form:
                     request._form = form
                     return await handler(request)
             return receive_part

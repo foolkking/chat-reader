@@ -17,14 +17,14 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1215);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1215);
-  assert.equal(active.api.collected_count, 8225);
-  assert.equal(active.api.expected_passed, 8222);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1225);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1225);
+  assert.equal(active.api.collected_count, 8235);
+  assert.equal(active.api.expected_passed, 8232);
   assert.equal(active.api.additional_existing_cases, 89);
   assert.equal(Object.keys(active.api.collection_revisions).length, 51);
-  assert.equal(Object.keys(active.api.new_file_nodeids).length, 19);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1126);
+  assert.equal(Object.keys(active.api.new_file_nodeids).length, 21);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1136);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -54,6 +54,8 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_attachment_detach_offline.py", 4, 4],
     ["test_import_reentry.py", 16, 1],
     ["test_small_stack_processing.py", 12, 1],
+    ["test_append_write_batches.py", 2, 1],
+    ["test_import_source_spool.py", 8, 4],
     ["test_extension_attachment_quotas.py", 20, 4],
     ["test_append_create.py", 5, 2],
     ["test_auth_web_origins.py", 27, 1],
@@ -78,7 +80,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     assert.equal(active.api.added_file_counts[`tests/${file}`], count);
     assert.equal(active.api.assignment[`tests/${file}`], shard);
   }
-  assert.equal(Object.keys(active.api.assignment).length, 380);
+  assert.equal(Object.keys(active.api.assignment).length, 382);
   for (const [file, priorCount, added, count, shard] of [
     ["test_bounded_zip_streaming.py", 51, 9, 60, 3],
     ["test_import_analysis_postgres.py", 23, 1, 24, 2],

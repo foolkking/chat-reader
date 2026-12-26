@@ -179,7 +179,7 @@ def persist_stream_messages(db, conversation, draft, attachment_map, report, pro
         db.flush()
 
 
-def _persist_one(db, conversation, message):
+def _persist_one(db, conversation, message, *, batch=None):
     from app.services.canonical.persistence import PersistableVersion
     message_id = uuid.uuid4()
     versions = message.versions or [PersistableVersion(
@@ -188,6 +188,11 @@ def _persist_one(db, conversation, message):
         content_hash=message.content_hash, edit_type=message.edit_type, edit_reason=None,
         created_at=None, based_on_source_version_id=None)]
     version_ids = {item.source_id or f"version-{index}": uuid.uuid4() for index, item in enumerate(versions)}
+    if batch is not None:
+        # The next selected answer needs its question's identity before the
+        # bounded INSERT. The bulk writer must use these same identities.
+        batch.stage(message, message_id, version_ids)
+        return {message.source_message_id: (message_id, version_ids)}
     current_index = next((index for index, item in enumerate(versions)
                           if message.source_current_version_id and item.source_id == message.source_current_version_id), len(versions) - 1)
     current = versions[current_index]
