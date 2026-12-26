@@ -107,6 +107,15 @@ class Contracts(unittest.TestCase):
                 "ValueError: unsafe-value\nunknown.PrivateError: unsafe-value")
         self.assertEqual(run_matrix.log_diagnostics(tail),
                          dict(exceptions=["ModuleNotFoundError", "ValueError"], signals=["storage_module_missing"]))
+        sample = "bounded_import_pressure phase=commit point=final available=99 admitted=54 anon=None pending=8"
+        data = run_matrix.log_diagnostics("\n".join((
+            tail, "WARNING: " + sample, sample + " unsafe-value", sample.replace("final", "unsafe-value"),
+            sample.replace("99", "99999999999999999"), sample.replace("None", "-1"),
+        )))
+        self.assertEqual(data["pressure_bytes"], [
+            dict(phase="commit", point="final", available=99, admitted=54, anon=None, pending=8),
+        ])
+        self.assertNotIn("unsafe-value", json.dumps(data))
 
     def test_log_failure_preserves_cleanup_and_original_failure(self):
         result = {"status": "failed", "reason": "service_exited"}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import struct
 import threading
 import time
@@ -65,7 +66,37 @@ class SmallImportBudget:
         current = process_anonymous_memory_bytes()
         return current is not None and current - self.admitted_anon >= self.reserve_bytes - available
 
-    def checkpoint(self) -> None:
+    def _wait_for_final_writeback(self, available: int | None) -> int | None:
+        """Allow a nearly finished transaction one bounded disk drain."""
+        from app.core.memory import available_memory_bytes, pending_file_write_bytes
+        from app.services.execution_control import execution_checkpoint
+
+        # No more input is being decoded. A restart here would repeat the
+        # entire transaction, including all attachment and search writes.
+        for _ in range(32):
+            if available is None or available < self.reserve_bytes - WORKSPACE_BYTES:
+                break
+            current = process_anonymous_memory_bytes()
+            if current is None or self.admitted_anon is None:
+                break
+            deficit = self.reserve_bytes - available - max(0, current - self.admitted_anon)
+            if deficit <= 0:
+                return available_memory_bytes(streaming=True)
+            if pending_file_write_bytes() < deficit:
+                break
+            time.sleep(1)
+            execution_checkpoint()
+            control = _control_checkpoint.get()
+            if control is not None:
+                control()
+            # Never count a pending write as free. Re-read all limits and
+            # the actual process footprint before allowing publication.
+            available = available_memory_bytes(streaming=True)
+            if self.has_room(available):
+                break
+        return available
+
+    def checkpoint(self, *, finishing: bool = False) -> None:
         available = uploads.available_memory_bytes()
         room = self.has_room(available)
         serial = self.streaming and self.admitted_anon is not None
@@ -89,10 +120,22 @@ class SmallImportBudget:
                     room = self.has_room(available)
                     if available is None or room:
                         break
+                if not room and finishing and self.stage == "commit":
+                    available = self._wait_for_final_writeback(available)
+                    room = self.has_room(available)
             else:
                 room = self.has_room(uploads.available_memory_bytes())
         resident = None if self.streaming else process_resident_memory_bytes()
         if not room or (not self.streaming and resident is None):
+            if serial and self.stage in ("analysis", "commit"):
+                from app.core.memory import pending_file_write_bytes
+                # Only numeric counters and fixed phase names. No request,
+                # user, path, record or exception text enters diagnostics.
+                logging.getLogger(__name__).warning(
+                    "bounded_import_pressure phase=%s point=%s available=%s admitted=%s anon=%s pending=%s",
+                    self.stage, "final" if finishing else "unit", available,
+                    self.admitted_anon, process_anonymous_memory_bytes(), pending_file_write_bytes(),
+                )
             error = uploads._memory_pressure_error()
             error.stage = self.stage
             raise error
@@ -152,7 +195,7 @@ def control_checkpoints(callback):
         _control_checkpoint.reset(token)
 
 
-def checkpoint() -> None:
+def checkpoint(*, finishing: bool = False) -> None:
     from app.services.execution_control import execution_checkpoint
     execution_checkpoint()
     control = _control_checkpoint.get()
@@ -160,7 +203,7 @@ def checkpoint() -> None:
         control()
     budget = current_budget()
     if budget is not None:
-        budget.checkpoint()
+        budget.checkpoint(finishing=finishing)
 
 
 def limit_error() -> uploads.UploadLimitError:
@@ -302,7 +345,7 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False):
         try:
             checkpoint()
             yield
-            checkpoint()
+            checkpoint(finishing=True)
         finally:
             _active.reset(token)
 
@@ -666,7 +709,7 @@ def import_analysis_admission(
                         with _artifact_path(record, artifact).open("rb") as source:
                             preflight_directory(source)
                 yield
-                checkpoint()
+                checkpoint(finishing=True)
             finally:
                 _active.reset(token)
         return
@@ -693,7 +736,7 @@ def import_analysis_admission(
                         with _artifact_path(record, artifact).open("rb") as source:
                             preflight_directory(source)
                 yield
-                checkpoint()
+                checkpoint(finishing=True)
             finally:
                 _active.reset(token)
         return

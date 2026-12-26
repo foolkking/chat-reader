@@ -88,13 +88,44 @@ def test_serial_streaming_rechecks_pressure_without_restarting_the_job(monkeypat
     with pytest.raises(uploads.UploadLimitError, match="memory"):
         active.checkpoint()
     assert sum(sleeps) < 2.5
+
+    # Search and the canonical writes can finish while pages are still dirty.
+    # A pending write may justify waiting, but never supplies admission credit.
+    monkeypatch.setattr(memory, "pending_file_write_bytes", lambda: 10 * mib)
+    sleeps.clear()
+    with pytest.raises(uploads.UploadLimitError, match="memory"):
+        active.checkpoint(finishing=True)  # deficit is 15 MiB
+    assert sum(sleeps) < 2.5
+    sleeps.clear()
+    monkeypatch.setattr(memory, "available_memory_bytes",
+                        lambda *, streaming: (104 if sum(sleeps) >= 5 else 100) * mib)
+    active.checkpoint(finishing=True)
+    assert 5 <= sum(sleeps) < 6
+    sleeps.clear()
+    monkeypatch.setattr(memory, "available_memory_bytes", lambda *, streaming: 100 * mib)
+    with pytest.raises(uploads.UploadLimitError, match="memory"):
+        active.checkpoint(finishing=True)
+    assert 32 <= sum(sleeps) < 35
+
+    def stop():
+        if sum(sleeps) >= 3:
+            raise execution_control.ExecutionStopped()
+
+    sleeps.clear()
+    monkeypatch.setattr(execution_control, "execution_checkpoint", stop)
+    with pytest.raises(execution_control.ExecutionStopped):
+        active.checkpoint(finishing=True)
+    assert sum(sleeps) < 4
     monkeypatch.setattr(execution_control, "execution_checkpoint", lambda: pytest.fail("Unexpected retry"))
     monkeypatch.setattr(uploads, "available_memory_bytes", lambda: None)
     with pytest.raises(uploads.UploadLimitError):
         active.checkpoint()
+    with pytest.raises(uploads.UploadLimitError):
+        active.checkpoint(finishing=True)
 
 
-def test_only_serial_stream_counts_unmapped_clean_active_file_cache(tmp_path):
+def test_only_serial_stream_counts_unmapped_clean_active_file_cache(tmp_path, monkeypatch):
+    from app.core import memory
     from app.core.memory import _linux_cgroup_reclaimable_file_bytes as reclaimable
 
     stat = tmp_path / "memory.stat"
@@ -105,6 +136,15 @@ def test_only_serial_stream_counts_unmapped_clean_active_file_cache(tmp_path):
     stat.write_text(values + "unevictable 3\n", encoding="ascii")
     assert reclaimable(tmp_path) == 5
     assert reclaimable(tmp_path, streaming=True) == 66
+    monkeypatch.setattr(memory.sys, "platform", "linux")
+    monkeypatch.setattr(memory, "_current_memory_mounts",
+                        lambda: (True, [("cgroup2", None, None, tmp_path)]))
+    assert memory.pending_file_write_bytes() == 5
+    for raw in ("file_dirty 4\n", "file_dirty -1\nfile_writeback 7\n", "bad\n"):
+        stat.write_text(raw, encoding="ascii")
+        assert memory.pending_file_write_bytes() == 0
+    stat.unlink()
+    assert memory.pending_file_write_bytes() == 0
 
 
 def test_linux_anonymous_pages_exclude_file_shared_and_unreadable(monkeypatch):

@@ -135,10 +135,25 @@ def log_diagnostics(text):
         "node_heap": "JavaScript heap out of memory",
         "asgi_load_failed": "Error loading ASGI app",
     }
-    return {
+    result = {
         "exceptions": [name for name in errors if name in observed],
         "signals": [key for key, pattern in signatures.items() if pattern in text],
     }
+    # Keep only complete fixed-format measurements, never raw log lines.
+    counter = r"(None|[0-9]{1,16})"
+    matches = re.findall(
+        r"bounded_import_pressure phase=(analysis|commit) point=(unit|final)"
+        + "".join(f" {key}={counter}" for key in ("available", "admitted", "anon", "pending"))
+        + r"$", text, re.MULTILINE,
+    )
+    if matches:
+        result["pressure_bytes"] = [
+            dict(phase=phase, point=point, **{
+                key: None if raw == "None" else int(raw)
+                for key, raw in zip(("available", "admitted", "anon", "pending"), values)
+            }) for phase, point, *values in matches
+        ]
+    return result
 
 
 class Owned:

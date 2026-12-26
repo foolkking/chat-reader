@@ -150,7 +150,8 @@ def snapshot(group, storage):
         swap=int(read(group / "memory.swap.current")),
         memory_events=pairs(read(group / "memory.events")),
         memory={key: m.get(key) for key in (
-            "anon", "file", "kernel", "shmem", "inactive_file", "file_dirty",
+            "anon", "file", "kernel", "shmem", "inactive_file", "active_file",
+            "file_mapped", "unevictable", "file_dirty",
             "file_writeback", "slab_reclaimable", "slab_unreclaimable",
         )},
         cpu=pairs(read(group / "cpu.stat")),

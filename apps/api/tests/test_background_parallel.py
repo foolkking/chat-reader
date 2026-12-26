@@ -38,8 +38,10 @@ def test_other_account_gets_next_turn_without_reordering_its_queue(client):
         db.add_all([first, second])
         db.flush()
         jobs = []
-        for owner in (first, first, first, second, second):
-            job = BackgroundJob(owner_user_id=owner.id, job_type="conversation_export")
+        start = datetime.now(timezone.utc) - timedelta(minutes=2)
+        for i, owner in enumerate((first, first, first, second, second)):
+            job = BackgroundJob(owner_user_id=owner.id, job_type="conversation_export",
+                                queued_at=start + timedelta(seconds=i))
             db.add(job)
             db.flush()
             jobs.append(job)
@@ -61,20 +63,24 @@ def test_other_account_gets_next_turn_without_reordering_its_queue(client):
         owners = sorted([first.id, second.id, third.id])
         pos = owners.index(first.id)
         a, b, c = owners[pos:] + owners[:pos]
-        start = datetime.now(timezone.utc) - timedelta(minutes=1)
+        start += timedelta(minutes=1)
         queued = {owner: [] for owner in [*owners, None]}
         for i, owner in enumerate((b, b, b, c, c, c, a, a, None, None)):
-            at = start + timedelta(seconds=i)
+            # The two system jobs deliberately share both timestamps. A
+            # low-resolution clock must still give stable ordering by ID.
+            at = start + timedelta(seconds=min(i, 8))
             if i in (1, 3, 5, 6):
                 item = ImportRecord(owner_user_id=owner, status="queued", queued_at=at,
                                     source_profile="synthetic", source_fingerprint=str(uuid.uuid4()))
             else:
-                item = BackgroundJob(owner_user_id=owner, job_type="conversation_merge", queued_at=at)
+                item = BackgroundJob(owner_user_id=owner, job_type="conversation_merge",
+                                     queued_at=at, created_at=at)
             db.add(item)
             db.flush()
             queued[owner].append(item.id)
         db.commit()
 
+    queued[None].sort()
     turns = owners[pos + 1:] + [None] + owners[:pos + 1]
     for turn in range(max(map(len, queued.values()))):
         for owner in turns:

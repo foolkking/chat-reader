@@ -238,14 +238,7 @@ def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False):
     return clean
 
 
-def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = False) -> int | None:
-    """Return the tightest visible cgroup memory headroom, when limited.
-
-    `/proc/meminfo` reports host memory inside many containers. Prefer the
-    smaller cgroup headroom so an import cannot be admitted based on memory
-    the process is not allowed to use. Walk ancestors as a parent slice may
-    impose a tighter limit than the process leaf.
-    """
+def _current_memory_mounts():
     with open("/proc/self/cgroup", encoding="ascii") as handle:
         cgroups = handle.read()
     with open("/proc/self/mountinfo", encoding="ascii") as handle:
@@ -254,7 +247,36 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = F
     # Re-read both documents every time. Only identical, small snapshots can
     # reuse the path resolution. All limits and usages below are always live.
     resolve = _cached_memory_mounts if len(cgroups) + len(mountinfo) <= 64 * 1024 else _memory_mounts
-    has_controller, mounts = resolve(cgroups, mountinfo)
+    return resolve(cgroups, mountinfo)
+
+
+def pending_file_write_bytes() -> int:
+    """A hint for choosing whether to wait. These pages are still charged."""
+    if not sys.platform.startswith("linux"):
+        return 0
+    try:
+        _, mounts = _current_memory_mounts()
+        for filesystem, _, _, leaf in mounts:
+            if filesystem != "cgroup2":
+                continue
+            with open(leaf / "memory.stat", encoding="ascii") as handle:
+                fields = dict(line.split() for line in handle)
+            dirty, writing = int(fields["file_dirty"]), int(fields["file_writeback"])
+            return dirty + writing if min(dirty, writing) >= 0 else 0
+    except (OSError, KeyError, ValueError):
+        return 0
+    return 0
+
+
+def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = False) -> int | None:
+    """Return the tightest visible cgroup memory headroom, when limited.
+
+    `/proc/meminfo` reports host memory inside many containers. Prefer the
+    smaller cgroup headroom so an import cannot be admitted based on memory
+    the process is not allowed to use. Walk ancestors as a parent slice may
+    impose a tighter limit than the process leaf.
+    """
+    has_controller, mounts = _current_memory_mounts()
     tightest: int | None = None
     for filesystem, mount_root, mount_point, current_dir in mounts:
         while current_dir is not None:
