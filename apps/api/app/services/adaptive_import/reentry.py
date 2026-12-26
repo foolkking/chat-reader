@@ -5,19 +5,11 @@ import json
 from pathlib import Path
 import uuid
 
-from fastapi import HTTPException
-from sqlalchemy import select, tuple_
-
-from app.models.conversation import Conversation
-from app.models.project import Project
-from app.services.adaptive_import.contracts import AdaptiveImportError
-from app.services.feature_policies import get_feature_policy, scoped_policy
-from app.services.ownership import OwnershipScope, get_owned
+from app.services.adaptive_import.contracts import APPEND_RECEIPT, AdaptiveImportError
 
 
 RETAINED = "_retained_commit"
 REVIEW_EPOCH = "_review_epoch"
-APPEND_RECEIPT = "_selective_append_receipt"
 NATIVE = "native_conversation_append_v1"
 
 
@@ -35,6 +27,8 @@ def recovery_mode(record):
 def require_standard(record):
     mode = recovery_mode(record)
     if mode != "standard":
+        from fastapi import HTTPException
+
         code = "APPEND_REVIEW_REQUIRED" if mode == "selective_append" else "EXTENSION_REVIEW_REQUIRED"
         raise HTTPException(409, detail={"code": code, "recovery_mode": mode})
 
@@ -50,6 +44,9 @@ def native_sources(db, records):
                 continue
     if not ids or db is None:
         return {}
+    from sqlalchemy import select, tuple_
+    from app.models.conversation import Conversation
+
     rows = db.execute(select(
         Conversation.id, Conversation.owner_user_id, Conversation.offline_revision,
         Conversation.updated_at, Conversation.content_hash, Conversation.message_count, Conversation.turn_count,
@@ -135,9 +132,13 @@ def retained_review_available(record):
 
 def verify_retained_commit(db, record):
     """Validate a stopped commit before reuse. The worker still validates and settles actual writes."""
+    from fastapi import HTTPException
+    from app.models.project import Project
     from app.services.adaptive_import.bounded_io import file_hash
     from app.services.adaptive_import.service import _session_root, source_byte_limits
     from app.services.adaptive_import.source_preview import verify_preview_bindings
+    from app.services.feature_policies import get_feature_policy, scoped_policy
+    from app.services.ownership import OwnershipScope, get_owned
 
     if not retained_wait(record) or record.alignment_status in {"conflict_detected", "failed"}:
         raise HTTPException(409, detail={"code": "SESSION_STATE_INVALID"})

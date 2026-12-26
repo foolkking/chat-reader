@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.observability import structured_event
 from app.models.import_record import ImportRecord
+from app.services.adaptive_import.contracts import APPEND_RECEIPT
 from app.services.worker_maintenance import bound_worker_transaction
 
 KEY = "_source_cleanup"
@@ -169,7 +170,6 @@ def committed_operation_receipt(record: ImportRecord) -> dict | None:
 
     mode = summary.get("append_only")
     append_result = summary.get("append_result")
-    from app.services.adaptive_import.reentry import APPEND_RECEIPT
     if (mode or summary.get(APPEND_RECEIPT) is True) and not append_result:
         # Keep the route for terminal task/device receipts without retaining
         # a target or any authority to reopen a discarded selection.

@@ -39,7 +39,7 @@ from app.services.adaptive_import.archive_sources import (
 from app.services.adaptive_import.memory_budget import analysis_unit, processing_unit, small_zip_receipt
 from app.services.feature_policies import scoped_policy
 from app.services.adaptive_import.bounded_io import reraise_storage_failure
-from app.services.adaptive_import.contracts import AdaptiveImportError, AnalysisResult, SourceDocument
+from app.services.adaptive_import.contracts import APPEND_RECEIPT, AdaptiveImportError, AnalysisResult, SourceDocument
 from app.services.task_errors import public_import_failure, public_task_error
 from app.services.adaptive_import.normalization import normalize_group, validate_drafts
 from app.services.adaptive_import.profiles import (
@@ -949,7 +949,7 @@ def select_profile_revision(db: Session, record: ImportRecord, family: ImportStr
 
 
 def session_payload(record: ImportRecord) -> dict[str, Any]:
-    from app.services.adaptive_import.reentry import APPEND_RECEIPT, RETAINED, REVIEW_EPOCH
+    from app.services.adaptive_import.reentry import RETAINED, REVIEW_EPOCH
     from app.services.adaptive_import.resource_wait import public_wait
     from app.services.adaptive_import.source_cleanup import (
         APPEND_DECISION_DIGEST_KEY,

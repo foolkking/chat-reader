@@ -8,6 +8,9 @@ SourceMode = Literal["JSON", "MARKDOWN", "JSON_MARKDOWN", "UNKNOWN"]
 ResolutionStatus = Literal["EXACT_MATCH", "COMPATIBLE", "DRIFTED", "AMBIGUOUS", "UNKNOWN", "INVALID"]
 HandlingClass = Literal["SUPPORTED", "MAPPABLE", "NOT_MAPPABLE"]
 CANONICAL_ROLES = frozenset({"user", "assistant", "system", "developer", "tool"})
+# Terminal cleanup and request recovery share this marker even after the
+# original selection has been discarded. Cleanup runs in a parser process.
+APPEND_RECEIPT = "_selective_append_receipt"
 
 
 @dataclass(frozen=True)
