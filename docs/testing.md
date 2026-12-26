@@ -1,5 +1,24 @@
 # Testing
 
+<a id="production-deploy-v0179-20261226"></a>
+## Reader `v0.1.79` 生产发布与部署 — 2026-12-26
+
+精确提交为 `f0725bc9cc51818b544195dda5505ab95141cd37`。分支资格
+`51855499162` 的 7 个 job、发布资格 `51858606061` 的 19 个 job 和签名发布
+`51858578152` 的 12 个 job 全部成功。Release 七个资产、两份签名和镜像
+config/rootfs 清单已逐项核对。生产部署从 `20261215_0072` 迁移到
+`20261219_0074`，未回滚业务数据。
+
+`king` 上 API、worker、Web 的实际镜像 revision 均为该提交。主域
+`chat.king.2bd.net` 与别名 `foolkkk.cv` 均实测 `/api/health` 200、根页 307、
+登录页 200，匿名 `/api/admin/updates` 401，worker 心跳保持新鲜。详细的
+签名、镜像、备份和部署读回见
+[生产回执](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)。
+
+本地提交前受影响 API 专项为 112 passed、2 条 Windows 符号链接权限跳过，
+Web lint、typecheck 和生产 build 均通过。生成的 CI 清单同步收集 8,145 项，
+保留原有 3 项允许跳过不变。容量测量是独立表征，不作为发布资格替代。
+
 <a id="core-integration-20261226"></a>
 ## 2026-12-26 核心数据与资源验收
 

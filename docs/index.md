@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-26 生产已部署 Reader `v0.1.79/0074`，主域与别名验证通过](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)
+
 - [2026-12-26 核心数据验收、导出对照和单核容量实测](testing.md#core-integration-20261226)
 
 - [核心数据差分备份](system/CORE_BACKUP.md) · [个人与系统 `.cr` 迁移](system/DATA_ARCHIVE_CONTRACT.md#current-cr) · [网页程序更新与回滚](system/ONLINE_UPDATES.md#管理员日常使用)
@@ -8,7 +10,7 @@
 
 - [按账户存储与分项额度](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [从 0072 迁移到 0074](deployment.md#storage-0074) · [合并消息上限 0/1](system/ADMINISTRATIVE_QUOTAS.md#升级与发布)
 
-- [2026-12-18 生产回执，Reader `v0.1.73/0072` 主域和别名健康，R2 保留一份完整快照](evidence/production-deploy-2026-12-17/reader-v0.1.73.json) · [更新器登记仍待修复，生产差分备份未启用](../PROJECT_STATE.md)
+- [历史：2026-12-18 生产回执，Reader `v0.1.73/0072` 主域和别名健康，R2 保留一份完整快照](evidence/production-deploy-2026-12-17/reader-v0.1.73.json) · [当前更新器与差分备份边界](../PROJECT_STATE.md)
 - [2026-12-17 Reader `v0.1.73` 与插件 `reader-v0.3.26` 精确发布资格及签名发布通过](testing.md#v0173-releases-passed-production-held-2026-12-17) · [`.72` 原始失败与修复](testing.md#v0172-exact-release-rehearsal-2026-12-17)
 - [账户存储与旧额度切换](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [数据库维护 0072](deployment.md#storage-0072) · [ZIP64、分页目录和中断恢复](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#zip64)
 
@@ -32,7 +34,7 @@
 
 - [2026-12-09 批注整体复审：统一窗口、草稿/焦点、附件行动；候选验证与截图](evidence/annotation-reading-2026-12-09/README.md)
 
-**当前生产交付（2026-12-18）：Reader `v0.1.73 / 0072`**；主域与 `foolkkk.cv` 健康均 200。R2 中仅留一份经过隔离恢复验证的核心数据归档。宿主网页更新器 state 与实际版本不一致，不能使用更新或回滚；真正差分备份流程也未实现。详见[生产回执和恢复边界](evidence/production-deploy-2026-12-17/reader-v0.1.73.json)。
+**当前生产交付（2026-12-26）：Reader `v0.1.79 / 0074`**；主域与 `foolkkk.cv` 均已验证健康、根页、登录页和匿名管理员更新权限。R2 中仅留一份经过隔离恢复验证的核心数据归档。宿主网页更新器 state 没有在本次部署中重写，差分备份仍按独立宿主流程管理。详见[生产回执和恢复边界](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)。
 
 - [2026-12-08 双端候选：插件浮窗、原位项目管理及权限审查](evidence/plugin-popup-projects-2026-12-08/README.md)
 

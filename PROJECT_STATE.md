@@ -1,12 +1,14 @@
 # Project State
 
-**2026-12-26 整合候选。** 在 0074 发布线上恢复账户容量、混合导入、附件与导出、任务调度、登录恢复和离线管理改动。[验收与负载说明](docs/testing.md#core-integration-20261226)区分本地实测和发布结果。插件 `reader-v0.3.28` 已由同一仓库发布。生产版本以部署回执为准。
+**2026-12-26 生产已部署 Reader `v0.1.79`。** 精确提交为 `f0725bc9cc51818b544195dda5505ab95141cd37`，数据库迁移到 `20261219_0074`。发布资格 `51858606061` 的 19 个 job、发布流程 `51858578152` 的 12 个 job 和分支资格 `51855499162` 均成功。主域 `chat.king.2bd.net` 与别名 `foolkkk.cv` 的健康、根页、登录页和匿名管理员更新接口均已实测通过。完整部署回执见 [Reader v0.1.79 生产回执](docs/evidence/production-deploy-2026-12-26/reader-v0.1.79.json)。
+
+**2026-12-26 整合候选已完成生产切换。** 在 0074 发布线上恢复账户容量、混合导入、附件与导出、任务调度、登录恢复和离线管理改动。[验收与负载说明](docs/testing.md#core-integration-20261226)区分本地实测和发布结果。插件 `reader-v0.3.28` 已由同一仓库发布。生产数据没有回滚，`/mnt/r2` 保留经过隔离恢复验证的单份核心数据恢复点。
 
 **代码与部署分开核对。** 当前代码的单一迁移头为 `20261219_0074`。从 0072 升级需要[单独维护](docs/deployment.md#storage-0074)。[个人与系统 `.cr`](docs/system/DATA_ARCHIVE_CONTRACT.md#current-cr) 用于迁移，[核心数据差分备份](docs/system/CORE_BACKUP.md) 由宿主独立调度，默认关闭。网页仅切换已证明兼容的程序版本，回滚保留最新数据。
 
 **2026-12-19 `v0.1.78` 已发布**，精确提交 `b76716753d1e95ec7d445bc63418f98207bb46d6`，schema `20261219_0074`。资格 run `50495170308/1` 为 19/19 成功，签名发布 run `50495144643/1` 为 12/12 成功；发布资产已逐项下载、校验签名和镜像清单。该版本的程序转换证明标记为 `unproven_changes`，因此不能走网页仅换程序快路径，必须按 0072→0074 独立维护流程部署。
 
-**2026-12-18 生产已部署 Reader `v0.1.73` / `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`，schema `20261215_0072`。** API、worker、Web 的实际镜像标签和 revision 均匹配该签名 Release；`chat.king.2bd.net` 与别名 `foolkkk.cv` 的 `/api/health` 均为 200、根页面均重定向登录 307，匿名管理员更新端点为 401。Worker 心跳新鲜且 idle，旧额度保持默认（存储配额关闭、字节上限 0）。精确门禁仍见[Release 证据](docs/testing.md#v0173-releases-passed-production-held-2026-12-17)，部署、恢复和未完成项见[生产回执](docs/evidence/production-deploy-2026-12-17/reader-v0.1.73.json)。
+**历史检查点 2026-12-18：Reader `v0.1.73` / `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`，schema `20261215_0072`。** API、worker、Web 的实际镜像标签和 revision 均匹配该签名 Release；`chat.king.2bd.net` 与别名 `foolkkk.cv` 的 `/api/health` 均为 200、根页面均重定向登录 307，匿名管理员更新端点为 401。该版本已被 `v0.1.79` 取代，精确门禁仍见[Release 证据](docs/testing.md#v0173-releases-passed-production-held-2026-12-17)，历史部署、恢复和未完成项见[生产回执](docs/evidence/production-deploy-2026-12-17/reader-v0.1.73.json)。
 
 该次升级前在隔离 PostgreSQL 和独立目录实际恢复并校验了 8,335 个附件文件和 378 个导入文件，随后才删除旧 R2 五组件备份。回执中 `/mnt/r2` 仅有一个 `4,591,820,800` 字节的完整核心快照，SHA-256 `944baed6bb7e85c0dea5cc2d3926a6875ee249750c5a2d545c004d24811eebf7`。0074 的差分备份排除导入卷。生产尚未切换，须保留原恢复点直至新基线完成独立恢复验证。
 

@@ -1,0 +1,69 @@
+{
+  "recorded_at": "2026-12-26T08:01:44+08:00",
+  "environment": "production",
+  "release": {
+    "tag": "v0.1.79",
+    "revision": "f0725bc9cc51818b544195dda5505ab95141cd37",
+    "schema": "20261219_0074",
+    "branch_qualification_run": 51855499162,
+    "publish_run": 51858578152,
+    "release_qualification_run": 51858606061,
+    "qualification_jobs": 19,
+    "publish_jobs": 12,
+    "qualification_conclusion": "success",
+    "publish_conclusion": "success",
+    "image_archive_sha256": "55dec80f318d8371fa8419b70b2ee2729c93efd190705200f8712392ac648566",
+    "update_manifest_signature_verified": true,
+    "updater_checksum_signature_verified": true
+  },
+  "deployment": {
+    "deployed_at": "2026-12-26T07:58:58+08:00",
+    "previous_release": "v0.1.73",
+    "previous_revision": "f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc",
+    "database_migration": "20261215_0072 -> 20261219_0074",
+    "compose_version": "v2.27.0",
+    "maintenance_gate_removed": true,
+    "worker_heartbeat_age_seconds": 22,
+    "api_image_id": "sha256:fcae9ff576e7b4010faf129a79e33c49e0027ea2b24c8931baed6fa05072807a",
+    "web_image_id": "sha256:7038245049a7f1c0eff40a997acb198e75cc204f3f3b2dcaf8ee004d1cf2706c"
+  },
+  "domains": {
+    "chat.king.2bd.net": {
+      "health": 200,
+      "root": 307,
+      "login": 200,
+      "anonymous_admin_updates": 401,
+      "health_build_header_verified": true
+    },
+    "foolkkk.cv": {
+      "health": 200,
+      "root": 307,
+      "login": 200,
+      "anonymous_admin_updates": 401,
+      "health_build_header_verified": true
+    }
+  },
+  "data_recovery": {
+    "r2_path": "/mnt/r2/chat-reader-0072-20261225T203815Z-encrypted-data.tar",
+    "bytes": 4847134720,
+    "sha256": "3391dbdb31d5b97473e183e962bfbd5bdab9ed7179f7100904ad60ad9dc48347",
+    "scope": "core data only",
+    "mounted_readback_verified": true,
+    "isolated_restore_drill_verified": true,
+    "data_rollback_performed": false,
+    "retained_as_current_recovery_point": true
+  },
+  "program_rollback": {
+    "same_schema_fallback_tag": "v0.1.78",
+    "same_schema_fallback_revision": "b76716753d1e95ec7d445bc63418f98207bb46d6",
+    "fallback_images_staged": true,
+    "fallback_data_rollback_required": false
+  },
+  "notes": [
+    "The updater release and image signatures were verified before image loading.",
+    "The host uses Python cryptography for Ed25519 verification because its OpenSSL 1.1.1k pkeyutl cannot verify this key type.",
+    "The host Compose v2.27.0 does not accept run --pull never, so deployment used local images with --no-deps and --no-build after digest and label checks.",
+    "The web updater state was not rewritten. This deployment was a controlled signed Release cutover.",
+    "The capacity matrix remains a separate measurement. 256 MiB and 512 MiB recorded cgroup OOM. It does not certify production availability."
+  ]
+}
