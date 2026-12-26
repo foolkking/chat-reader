@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import uuid
 import zipfile
+import zlib
 
 import pytest
 from fastapi import FastAPI
@@ -210,3 +211,49 @@ def test_http_direct_compatibility_lookup_owner_scope_and_native_zip_delivery(st
         owner[0] = owners[1]
         assert client.get(url + "/by-request/synthetic").status_code == 404
         assert client.get(result["download_url"]).status_code == 404
+
+
+@pytest.mark.parametrize("ratio", [1, 8, 200])
+def test_repetitive_gzip_roundtrips_direct_and_background_with_the_same_limit(state, ratio):
+    from app.models.message_version import MessageVersion
+    from app.schemas.export import ExportOptions
+    from app.services.exporting.prepared_export import prepare_direct_export
+    from app.services.feature_policies import get_feature_policy
+    from app.services.import_pipeline.canjson_parser import CanJsonParseError, parse_canjson_v2
+    from app.services.processing_quotas import processing_policy
+
+    factory, _, owners, sources = state
+    body = ("中文🌊\n" * 100_000) + "end"
+    with factory() as db:
+        message = db.scalar(select(Message).where(Message.conversation_id == sources[0]).order_by(Message.order_key))
+        version = db.get(MessageVersion, message.current_version_id)
+        version.display_text = version.plain_text = body
+        get_feature_policy(db).maximum_canonical_ratio = ratio
+        db.commit()
+        with processing_policy(db, owners[0]):
+            direct = prepare_direct_export(db, sources[0], ExportOptions(
+                format="canjson_v2", compression="gzip", message_ids=None))
+            assert direct.filename.endswith(".canonical.jsonl.gz")
+            payloads = [b"".join(direct.content)]
+        db.commit()
+
+    identity = queue(state, options={"format": "canjson_v2", "compression": "gzip"})
+    run(factory, identity)
+    with factory() as db:
+        job = db.get(BackgroundJob, identity)
+        assert job.status == "committed", job.error_message
+        artifact = db.scalar(select(ExportArtifact).where(ExportArtifact.job_id == identity))
+        with zipfile.ZipFile(artifact.storage_uri) as archive:
+            [name] = archive.namelist()
+            assert name.endswith(".canonical.jsonl.gz")
+            payloads.append(archive.read(name))
+        with processing_policy(db, owners[0]):
+            for payload in payloads:
+                decoder = zlib.decompressobj(wbits=31)
+                data = decoder.decompress(payload) + decoder.flush()
+                assert decoder.eof and not decoder.unused_data
+                assert len(data) <= len(payload) * ratio
+                assert parse_canjson_v2(payload, compressed=True).conversation.messages[0].display_text == body
+                # The import guard must still reject an overly compressed external file.
+                with pytest.raises(CanJsonParseError, match="ratio"):
+                    parse_canjson_v2(gzip.compress(data), compressed=True)

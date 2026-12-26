@@ -1259,7 +1259,7 @@ Web 只提交用户实际更改的字段。冲突保留草稿，读取最新设�
 | Method | Path | 说明 |
 | --- | --- | --- |
 | GET | `/api/conversations/{id}/exports/markdown` | 流式 Markdown v2；支持 metadata、versions、annotations、notebook、message ids 和 TOC 模式 |
-| GET | `/api/conversations/{id}/exports/canjson` | 流式 CanJSON v2 JSONL；支持 metadata、versions、annotations、notebook、source refs、message ids 和 gzip |
+| GET | `/api/conversations/{id}/exports/canjson` | CanJSON v2 的 `.canonical.jsonl` 下载，支持 metadata、versions、annotations、notebook、source refs、message ids。`compression=gzip` 生成[按当前解压倍率写出的 `.canonical.jsonl.gz`](system/ADAPTIVE_IMPORT_CONTRACT.md#canjson-gzip-round-trips) |
 | POST | `/api/conversations/{id}/exports` | API 兼容多种内部 format；产品 UI 只调用附件 Markdown/CanJSON package |
 | GET | `/api/conversations/{id}/export` | 一个兼容周期的旧接口；`canonical_json` 仍映射 CanJSON v1 |
 | POST | `/api/system/archive/exports` | 生成系统 `.cr v6` 与当前配置扩展；包含无凭据账户身份、历史附件、个人数据与配置；可选择 archived |

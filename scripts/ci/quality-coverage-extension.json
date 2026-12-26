@@ -776,30 +776,6 @@
       ],
       "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
     },
-    "tests/test_plain_export_recovery.py": {
-      "previous_source_lf_sha256": "21332575adb5b7f1a79d528c7c5d64e6e0e14c3cef8954b5df7b9aae589a55aa",
-      "source_lf_sha256": "fb285ec00f77d23c9f4880915316a604a7c1823ae41782f989db0dbf01efc71b",
-      "nodeids": [
-        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[markdown_v2-none]",
-        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-none]",
-        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-gzip]",
-        "tests/test_plain_export_recovery.py::test_gzip_does_not_bypass_expanded_byte_budget",
-        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[queued]",
-        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[processing]",
-        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[failed]",
-        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[cancelled]",
-        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[committed]",
-        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[limit]",
-        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[compressed]",
-        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[write]",
-        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[commit]",
-        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[after_rename]",
-        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[revoked]",
-        "tests/test_plain_export_recovery.py::test_source_rechecked_after_serialization",
-        "tests/test_plain_export_recovery.py::test_http_direct_compatibility_lookup_owner_scope_and_native_zip_delivery"
-      ],
-      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
-    },
     "tests/test_conversation_batch_export.py": {
       "previous_source_lf_sha256": "ba9094f7fb5ad69190c05b8ebfc048afd6b6ab1b63f562892aa797f848b6d22e",
       "source_lf_sha256": "9155b5ff2354471d1d6611ea8079547307df9344bc0da8efaef2f365c915b5ee",
@@ -4799,6 +4775,57 @@
         "tests/test_reader_locator_api.py::test_repeated_quote_respects_unicode_position_context_and_version"
       ],
       "reason": "Resolve repeated quotes by Unicode offsets and context without trusting old versions."
+    },
+    "tests/test_plain_export_recovery.py": {
+      "previous_source_lf_sha256": "21332575adb5b7f1a79d528c7c5d64e6e0e14c3cef8954b5df7b9aae589a55aa",
+      "source_lf_sha256": "2999901d2a27196d833350ac9215c396eff4cedc210ad523f65eae336a5c4f2d",
+      "nodeids": [
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[markdown_v2-none]",
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-none]",
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-gzip]",
+        "tests/test_plain_export_recovery.py::test_gzip_does_not_bypass_expanded_byte_budget",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[queued]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[processing]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[failed]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[cancelled]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[committed]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[limit]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[compressed]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[write]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[commit]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[after_rename]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[revoked]",
+        "tests/test_plain_export_recovery.py::test_source_rechecked_after_serialization",
+        "tests/test_plain_export_recovery.py::test_http_direct_compatibility_lookup_owner_scope_and_native_zip_delivery",
+        "tests/test_plain_export_recovery.py::test_repetitive_gzip_roundtrips_direct_and_background_with_the_same_limit[1]",
+        "tests/test_plain_export_recovery.py::test_repetitive_gzip_roundtrips_direct_and_background_with_the_same_limit[8]",
+        "tests/test_plain_export_recovery.py::test_repetitive_gzip_roundtrips_direct_and_background_with_the_same_limit[200]"
+      ],
+      "reason": "Retain all 17 delivery and recovery cases and their prior policy fixtures. Exercise direct and background Gzip re-import of repetitive Unicode for 1x, 8x and 200x policies, including rejection of external over-ratio files.",
+      "previous_nodeids": [
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[markdown_v2-none]",
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-none]",
+        "tests/test_plain_export_recovery.py::test_original_options_selected_messages_and_regeneration[canjson_v2-gzip]",
+        "tests/test_plain_export_recovery.py::test_gzip_does_not_bypass_expanded_byte_budget",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[queued]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[processing]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[failed]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[cancelled]",
+        "tests/test_plain_export_recovery.py::test_request_identity_survives_all_terminal_results_and_conflicts[committed]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[limit]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[compressed]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[write]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[commit]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[after_rename]",
+        "tests/test_plain_export_recovery.py::test_failed_publication_never_leaves_partial_artifact[revoked]",
+        "tests/test_plain_export_recovery.py::test_source_rechecked_after_serialization",
+        "tests/test_plain_export_recovery.py::test_http_direct_compatibility_lookup_owner_scope_and_native_zip_delivery"
+      ],
+      "added_nodeids": [
+        "tests/test_plain_export_recovery.py::test_repetitive_gzip_roundtrips_direct_and_background_with_the_same_limit[1]",
+        "tests/test_plain_export_recovery.py::test_repetitive_gzip_roundtrips_direct_and_background_with_the_same_limit[8]",
+        "tests/test_plain_export_recovery.py::test_repetitive_gzip_roundtrips_direct_and_background_with_the_same_limit[200]"
+      ]
     }
   },
   "api_new_file_nodeids": {

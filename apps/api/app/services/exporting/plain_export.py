@@ -77,8 +77,10 @@ def create_plain_export(db, *, job, ownership_scope, progress_callback):
             try:
                 temporary = staging_path(destination)
                 progress_callback("exporting", 5, 0, result.message_count)
-                with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED,
-                                     allowZip64=True, compresslevel=6) as archive:
+                # The inner gzip already applies the reader's expansion policy.
+                # Do not re-compress its stored sections in the delivery ZIP.
+                method = zipfile.ZIP_STORED if options.compression == "gzip" else zipfile.ZIP_DEFLATED
+                with zipfile.ZipFile(temporary, "w", compression=method, allowZip64=True) as archive:
                     with archive.open(name, "w", force_zip64=True) as entry:
                         for chunk in chunks:
                             entry.write(chunk)

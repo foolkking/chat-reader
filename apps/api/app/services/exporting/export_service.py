@@ -1,5 +1,6 @@
 import json
 import re
+import struct
 import uuid
 import zlib
 from collections.abc import Iterable, Iterator
@@ -766,20 +767,50 @@ def content_disposition(filename: str) -> str:
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
+def _deflate_part(data: memoryview, level: int) -> bytes:
+    # Finish on a byte boundary without marking the end of the DEFLATE stream.
+    # Each subsequent part can start with an empty dictionary.
+    encoder = zlib.compressobj(level, wbits=-zlib.MAX_WBITS)
+    return encoder.compress(data) + encoder.flush(zlib.Z_FULL_FLUSH)
+
+
+def _gzip_block(data: memoryview, ratio: int) -> bytes:
+    minimum = (len(data) + ratio - 1) // ratio
+    if minimum < len(data):
+        compressed = _deflate_part(data, 6)
+        if len(compressed) >= minimum:
+            return compressed
+        # Very repetitive text would fail Reader's expansion check. Store a
+        # real prefix verbatim and compress the rest. No padding or second
+        # database read, even with a single multi-megabyte JSONL record.
+        return _deflate_part(data[:minimum], 0) + _deflate_part(data[minimum:], 6)
+    return _deflate_part(data, 0)
+
+
 def _gzip_chunks(chunks: Iterator[bytes]) -> Iterator[bytes]:
-    try:
-        compressor = zlib.compressobj(level=6, wbits=31)
-        for chunk in chunks:
-            compressed = compressor.compress(chunk)
-            if compressed:
-                yield from _iter_content_chunks(compressed)
-        tail = compressor.flush()
-        if tail:
-            yield from _iter_content_chunks(tail)
-    finally:
-        close = getattr(chunks, "close", None)
-        if close is not None:
-            close()
+    from app.services.processing_quotas import get_settings
+
+    settings = get_settings()
+    ratio = settings.canjson_max_compression_ratio
+    size = checksum = 0
+    block = bytearray()
+    with closing(_iter_content_chunks(chunks)) as source:
+        # One RFC 1952 member, including for readers that stop at the first
+        # trailer. The CRC and modulo-2**32 size cover the original bytes.
+        yield b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"
+        for chunk in source:
+            size += len(chunk)
+            if size > settings.bundle_max_expanded_bytes:
+                raise ExportError("Export exceeds the expanded size limit.", 413)
+            checksum = zlib.crc32(chunk, checksum)
+            block.extend(chunk)
+            if len(block) >= 4 * _STREAM_CHUNK_BYTES:
+                yield from _iter_content_chunks(_gzip_block(memoryview(block), ratio))
+                block.clear()
+        if block:
+            yield from _iter_content_chunks(_gzip_block(memoryview(block), ratio))
+        final = zlib.compressobj(wbits=-zlib.MAX_WBITS).flush(zlib.Z_FINISH)
+        yield final + struct.pack("<II", checksum, size & 0xffffffff)
 
 
 def export_conversation_markdown(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True) -> ExportResult:

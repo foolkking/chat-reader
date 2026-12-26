@@ -93,7 +93,7 @@ export function ExportPanel({
     messageIds,
   });
   const output = format === "context" ? ".context.zip" : format === "canjson"
-    ? includeAttachments ? ".context.zip" : ".canjsonl"
+    ? includeAttachments ? ".context.zip" : ".canonical.jsonl"
     : includeAttachments ? "-markdown.zip" : ".md";
 
   const request: ConversationExportRequest = format === "context" ? {

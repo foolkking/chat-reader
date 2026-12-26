@@ -612,6 +612,21 @@ pending index rows after 500 records or roughly 2 Mi text characters, whichever
 comes first; one oversized row can exceed that soft batch target.
 See [local evidence and remaining limits](../execution/OOM_IMPORT_EXPORT_FOLLOWUP_2026-10-19.md).
 
+### CanJSON gzip round trips
+
+Direct downloads and background jobs write one `.canonical.jsonl.gz` member.
+The writer checks the active CanJSON expansion ratio on bounded blocks of
+original JSONL. When a block compresses too well, it stores a prefix of the
+original bytes without compression and compresses the remainder. This
+preserves the input and the expansion check without buffering the entire
+conversation. The delivery ZIP stores an already compressed gzip file as-is.
+The direct `.canonical.jsonl` filename is distinct from the
+`conversation.canjsonl` member inside a Context package.
+
+The receiver still enforces its own current limits. A tighter policy on a
+different instance or after export can reject a previously generated file.
+See [round-trip tests](../testing.md#gzip-replay-20261227).
+
 ### Compressed-input expansion admission — released 2026-10-19
 
 CanJSON JSONL reads are bounded to 64 KiB per read, preserving the existing
