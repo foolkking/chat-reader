@@ -32,6 +32,8 @@ async function main(){
     if(u.origin===origin&&r.request().method()==="GET"&&u.pathname.startsWith("/api/extension/v1/")){
       const key=u.pathname.slice("/api/extension/v1/".length);
       if(key==="capabilities")return json(cap);
+      if(key==="distribution"&&!u.search&&["open-fresh-settings","opt-out"].includes(step))
+        return json({version:report.build.version,stale:false});
       if(key==="projects")return json([]);
       if(key==="conversations")return json({items:[],has_more:false,next_cursor:null});
     }
@@ -70,12 +72,22 @@ async function main(){
   }
   const lookups=()=>worker.evaluate(()=>[...fixtureLookups]);
   step="private-by-default";await button(save);assert.deepEqual(await lookups(),[]);report.steps.push(step);
-  step="manual";await button(/其他操作|Other actions/,true);await button(/查找已存版本|Find saved version/,true);
-  await button(old);assert.deepEqual(await lookups(),["fixture-a"]);report.steps.push(step);
+  step="manual";await button(/其他操作|Other actions/,true);
+  await button(/查找已存版本|Find saved version/);
+  await chat.screenshot({path:path.join(dir,"manual-lookup-375.png")});
+  await button(/查找已存版本|Find saved version/,true);
+  await button(old);assert.deepEqual(await lookups(),["fixture-a"]);
+  const focused=await ax.send("Accessibility.getFullAXTree");
+  assert.ok(focused.nodes.some(n=>n.role?.value==="button"&&old.test(n.name?.value||"")&&
+    n.properties?.some(p=>p.name==="focused"&&p.value.value===true)));
+  await chat.screenshot({path:path.join(dir,"manual-result-375.png")});
+  report.steps.push(step);
   step="same-document-new-account";
   // Do not reload, navigate or blur the source tab. The server would not bind this source in B.
   await worker.evaluate(()=>fixtureBind("fixture-b"));
   await button(save);assert.deepEqual(await lookups(),["fixture-a"]);report.steps.push(step);
+  assert.equal((await ax.send("Accessibility.getFullAXTree")).nodes.some(x=>
+    x.role?.value==="button"&&old.test(x.name?.value||"")),false);
   step="explicit-negative";await button(/其他操作|Other actions/,true);await button(/查找已存版本|Find saved version/,true);
   // "Save" itself was already present before this click; require the acknowledged not-found text as well.
   await button(/^(?:保存到 Reader|Save to Reader) · (?:没有可打开的已存版本。|No accessible saved version\.)$/);
@@ -86,13 +98,19 @@ async function main(){
   assert.equal(await check.isChecked(),false);
   assert.equal(await panel.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await panel.screenshot({path:path.join(dir,"lookup-settings-375.png")});
-  step="set-device-preference";await check.check();await panel.waitForFunction(async()=>{const o=await chrome.storage.local.get(["device","sourceLookupDevice"]);return o.sourceLookupDevice===o.device.id;});
+  step="set-device-preference";await check.check();
+  assert.equal(await panel.evaluate(async()=>!!(await chrome.storage.local.get("sourceLookupDevice")).sourceLookupDevice),false);
+  await panel.locator("#choose").click();
+  await panel.waitForFunction(async()=>{const o=await chrome.storage.local.get(["device","sourceLookupDevice"]);return o.sourceLookupDevice===o.device.id;});
   step="opt-in-control";
-  await panel.locator("#settings .dismiss").click();await chat.bringToFront();await chat.reload();await button(old);
+  await panel.locator("#settings .dismiss").click();await chat.bringToFront();await chat.reload();
+  await button(/^(检查并更新|Check for updates)$/);await button(/其他操作|Other actions/,true);await button(old);
   assert.ok((await lookups()).slice(2).includes("fixture-a"));report.steps.push(step);
   step="open-target";const opened=ctx.waitForEvent("page");await button(old,true);const result=await opened;
   await result.waitForURL(origin+"/conversations/"+cid);await result.close();report.steps.push(step);
   step="opt-out";await panel.bringToFront();await panel.locator("#settings-label").click();await check.uncheck();
+  assert.equal(await panel.evaluate(async()=>!!(await chrome.storage.local.get("sourceLookupDevice")).sourceLookupDevice),true);
+  await panel.locator("#choose").click();
   await panel.waitForFunction(async()=>!(await chrome.storage.local.get("sourceLookupDevice")).sourceLookupDevice);
   await panel.locator("#settings .dismiss").click();const before=(await lookups()).length;
   await chat.bringToFront();await chat.reload();await button(save);assert.equal((await lookups()).length,before);

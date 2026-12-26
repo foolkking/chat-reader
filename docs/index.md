@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-27 插件单次查找和流式提交复测](testing.md#source-lookup-20261227) · [设备隐私与打开旧版本](system/BROWSER_EXTENSION.md#one-time-lookup)
+
 - [2026-12-27 任务中心直达导入结果、账户轮转和存储对账](testing.md#task-recovery-20261227)
 
 - [2026-12-26 追加 15,000 轮的回滚、重试、索引对照和上传落盘边界](testing.md#append-review-20261226)

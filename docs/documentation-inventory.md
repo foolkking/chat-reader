@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 同步[设备单次查找](system/BROWSER_EXTENSION.md#one-time-lookup)、[串行导入最终检查](system/ADAPTIVE_IMPORT_CONTRACT.md)和[跨浏览器、低内存复测](testing.md#source-lookup-20261227)。区分历史脚本失败、隔离联测和正式发布。
+
 2026-12-27 更新[任务结果与原件清理](system/RETENTION_CONTRACT.md#re-entry-contract)、[任务接口](api-reference.md)、[跨账户轮转](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)和[测试记录](testing.md#task-recovery-20261227)。
 
 2026-12-26 补充[大批追加验收](testing.md#append-review-20261226)、[末尾增量索引](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#编辑后的索引)与[直接上传暂存](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)，同步项目状态和索引。

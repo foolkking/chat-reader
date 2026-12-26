@@ -81,7 +81,7 @@ async function act(m,s,path,host,completedExcerpt=false){
     return result?.ok?{ok:true}:{error:"unavailable"};
   }
   if(m.kind==="source-state"){
-    let probe=null;
+    let probe=null,manualLookup=false;
     if(j?.mode==="append"&&saveUuid(j.iid)){
       // Returning from Web confirmation must reflect the real receipt, not
       // forever retain the inactive "append-ready" upload record. This is
@@ -132,12 +132,17 @@ async function act(m,s,path,host,completedExcerpt=false){
     }else if(!j&&knownHere){
       if(!await stillHere(s,path,device.id))return {error:"changed"};
       state="previous";
+    }else if(!j){
+      // No receipt and no automatic lookup. The user may check just this
+      // source without changing the device preference or initiating a save.
+      manualLookup=true;
     }
     // A display-only fingerprint separates tasks/accounts without disclosing
     // receipt IDs, device IDs or an actionable transfer key to the source page.
     const progressKey=j?await sourceKey("display\0"+device.id+"\0"+j.key):null;
     if(!await stillHere(s,path,device.id))return {error:"changed"};
     return {state,progressKey,...(probe?{probe}:{}),name:dest?.showName?ReaderRoutes.projectName(dest.name,dest.project).slice(0,120):"",canSave:!!dest,
+      ...(manualLookup?{manualLookup:true}:{}),
       ...(j?.mode==="append"&&j.phase==="append-complete"&&j.appendResult?.created===true?{created:true}:{}),
       ...(["restart","cancelled"].includes(state)&&(!j?.intent||!dest||j.intent.project!==(dest.project||null)||j.intent.textOnly!==!!dest.textOnly)?{chooseTarget:true}:{}),
       ...(j&&!j.batch&&ReaderProgress.canRecapture(j)?{autoAvailable:true}:{}),...(j?.mode==="append"&&state==="cancelled"?{appendCancelled:true}:{}),
@@ -156,6 +161,8 @@ async function act(m,s,path,host,completedExcerpt=false){
       // Never substitute the original for a separate copy which has been deleted.
       cid=receipt.status==="committed"?receipt.conversation_id:null;
     }else{
+      if(m.kind==="open-saved"&&!j&&!knownHere&&sourceLookupDevice!==device.id&&
+          !await ReaderClient.rememberedSource(device,id))return {error:"changed"};
       if((await api("capabilities")).source_lookup!==true)return {error:"unavailable"};
       if(!await stillHere(s,path,device.id))return {error:"changed"};
       cid=(await api("sources/status",ReaderClient.json("POST",{source_id:id}))).conversation_id;

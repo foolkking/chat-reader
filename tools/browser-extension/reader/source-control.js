@@ -85,7 +85,7 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     reconnect:L("请重新连接 Reader。","Reconnect to Reader."),panel:L("请从工具栏打开 Chat Reader。","Open Chat Reader from the toolbar."),
     "not-found":L("没有可打开的已存版本。","No accessible saved version.")};
   let route="",attempt="",attemptSample=null,state="checking",name="",busy=false,revision=0,readSequence=0,watch=null,hint="",redraw="";
-  let created=false;
+  let created=false,manualLookup=false;
   function displayName(){
     if(created&&state==="append-complete")return [L("已新建对话","Conversation created"),"ok"];
     if(created&&state==="append-partial")return [L("已新建对话，部分内容缺失","Created with missing content"),"warning"];
@@ -105,7 +105,7 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
   }
   surface?.subscribe(()=>{place();});
   function paint(){
-    const key=JSON.stringify([state,name,busy,hint,created]);if(key===redraw)return;redraw=key;
+    const key=JSON.stringify([state,name,busy,hint,created,manualLookup]);if(key===redraw)return;redraw=key;
     const [word,ico]=displayName(),a=g(ico);
     if(ico==="spin")a.classList.add("spin");const t=make("span","");t.textContent=word;main.replaceChildren(a,t);
     if(state==="save"&&name){const sm=make("small","");sm.textContent="· "+name;main.append(sm);}
@@ -137,6 +137,14 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     }
     if(!r){state="uncertain";hint=messages.offline;showProgress(null);paint();return;}
     if(r.error==="changed")return;
+    if(["previous","current","update","partial","changed-source","saved","copy"].includes(state)&&
+        ["save","destination","connect","reconnect"].includes(r.state)){
+      // A receipt menu belongs to the old binding. Do not replace its focused
+      // action in place with a command targeting a different account.
+      if(!menu.hidden)closeMenu(menu.contains(shadow.activeElement));
+      note.hidden=true;
+    }
+    manualLookup=r.manualLookup===true;
     name=r.name||"";hint=r.error?messages[r.error]||"":"";state=r.state||(["denied","reconnect"].includes(r.error)?"reconnect":r.error==="unavailable"?"unavailable":r.error==="offline"?"uncertain":"failed");
     chooseTarget=!!r.chooseTarget;automaticPending=!!r.autoAvailable;appendCancelled=!!r.appendCancelled;created=r.created===true;
     if(Object.hasOwn(r,"progressKey")){
@@ -175,13 +183,25 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     }finally{if(path===route){busy=false;paint();}}
   }
   async function saved(kind){
-    const current=route;const r=await send(kind).catch(()=>null);if(current!==route)return;
+    const current=route,find=kind==="find-saved",prior=state,n=++readSequence;
+    if(find){state="checking";hint="";paint();}
+    const r=await send(kind).catch(()=>null);
+    if(current!==route||n!==readSequence||busy)return;
+    if(find)state=prior;
     if(r?.state==="previous"){
       // Opening an old result is not a new save or freshness check.
       hint="";
+      if(find){
+        manualLookup=false;state="previous";paint();
+        if(shadow.activeElement===toggle&&document.visibilityState==="visible"){
+          fillMenu();menu.hidden=false;toggle.setAttribute("aria-expanded","true");
+          menu.querySelector("[data-open-saved]")?.focus({preventScroll:true});
+        }
+        return;
+      }
     }else{
-      if(r?.error==="changed")return;
-      if(r?.state==="not-found"){attempt="";state="save";}
+      if(r?.error==="changed"){if(find){paint();void refresh();}return;}
+      if(r?.state==="not-found"&&!find){attempt="";state="save";}
       else if(r?.error==="reconnect")state="reconnect";
       hint=messages[r?.error||r?.state]||messages.offline;
     }
@@ -236,8 +256,12 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     if(!busy&&["append-ready","append-complete","append-partial","append-review","append-processed"].includes(state))
       menuAction("保存或更新当前对话","Save or update this conversation",doSave);
     if(!busy&&!["connect","reconnect","checking","unavailable"].includes(state))menuAction("选择消息追加到…","Select messages and append to…",append);
-    if(!busy&&["previous","saved","copy","partial","update","changed-source"].includes(state))
+    if(!busy&&manualLookup&&["save","destination"].includes(state))
+      menuAction("查找已存版本","Find saved version",()=>saved("find-saved"));
+    if(!busy&&["previous","saved","copy","partial","update","changed-source"].includes(state)){
       menuAction("打开已存版本","Open saved version",()=>saved("open-saved"));
+      menu.lastElementChild.dataset.openSaved="";
+    }
     // The host owns delivery after the archive is sealed. Closing this source page
     // must not pretend to cancel a request already acknowledged by Reader.
     if(busy&&!handedOff())menuAction("取消未发送的读取","Cancel capture before delivery",cancel);
@@ -255,7 +279,7 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
   document.addEventListener("pointerdown",e=>{if(e.target!==host){note.hidden=true;closeMenu();}},{passive:true});
   function mount(){
     const path=pathId()?location.pathname:"",changed=path!==route;
-    if(changed){reveal();cancel();revision++;route=path;attempt="";attemptSample=null;busy=false;hint=name="";state="checking";closeMenu();note.hidden=true;
+    if(changed){reveal();cancel();revision++;route=path;attempt="";attemptSample=null;busy=false;manualLookup=false;hint=name="";state="checking";closeMenu();note.hidden=true;
       if(watch){watch.disconnect();watch=null;}resetProgress();progressKey=null;redraw="";}
     if(!route){if(host.isConnected)host.remove();surface?.update({hasControl:false});return;}
     if(changed||!host.isConnected){place();paint();connectWatch();void refresh(true);}

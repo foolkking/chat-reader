@@ -182,6 +182,7 @@ test("without a retained local receipt, source status looks up only the open Cha
   for(const consent of [null,"another-device"]){
     const privateByDefault=await run({consent});
     assert.equal(privateByDefault.result.state,"save");assert.deepEqual(privateByDefault.requests,[]);
+    assert.equal(privateByDefault.result.manualLookup,true);
   }
   const optedOut=await run({revokeDuring:"capabilities"});
   assert.deepEqual(optedOut.requests.map(r=>r.path),["capabilities"]);assert.equal(optedOut.result.state,"save");
@@ -189,7 +190,9 @@ test("without a retained local receipt, source status looks up only the open Cha
   const manual=await run({consent:null,kind:"find-saved",destination:false});
   assert.deepEqual(manual.result,{state:"previous"});
   assert.deepEqual(manual.requests.map(r=>r.path),["capabilities","sources/status"]);
-  assert.equal((await manual.invoke("source-state")).state,"previous"); // same visible document, no further source request
+  const known=await manual.invoke("source-state");
+  assert.equal(known.state,"previous"); // same visible document, no further source request
+  assert.equal(known.manualLookup,undefined);
   assert.equal((await manual.invoke("source-state","document-1",sourceId,7)).state,"destination");
   assert.equal((await manual.invoke("source-state","document-2")).state,"destination");
   await manual.invoke("find-saved");
@@ -197,6 +200,7 @@ test("without a retained local receipt, source status looks up only the open Cha
   await manual.invoke("find-saved");
   manual.local.device={...manual.local.device,id:"device-2"};
   assert.equal((await manual.invoke("source-state")).state,"destination");
+  assert.deepEqual(await manual.invoke("open-saved"),{error:"changed"});
   assert.ok(manual.requests.every(r=>r.deviceId==="device-1"));
   assert.deepEqual(manual.requests.map(r=>r.path),Array.from({length:3},()=>["capabilities","sources/status"]).flat());
 });
