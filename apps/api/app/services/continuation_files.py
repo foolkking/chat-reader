@@ -22,11 +22,14 @@ def update_files(db, conversation_id, scope, *, members, base_generation):
     provided = {name: hashlib.sha256(data).hexdigest() for name, data in members.items()}
     # Exact retries are harmless even when the response to the first write was lost.
     if previous and all(getattr(previous, name + "_sha256") == digest for name, digest in provided.items()):
-        # Matching database hashes do not prove the referenced files still exist.
-        # Do not acknowledge an exact retry while its adopted pair is unreadable.
+        # A blind replay of an older generation is read-only. A user who has
+        # seen the current generation may repair the exact bytes they supply,
+        # without creating a new revision or replacing the other member.
         for name in ("current", "index"):
             digest = getattr(previous, name + "_sha256")
-            if digest is not None:
+            if digest is not None and name in members and base_generation == state.generation:
+                _store_member(db, members[name])
+            elif digest is not None:
                 read_object(db.get(ContextMemberObject, digest))
         return previous, state
     if base_generation != state.generation:

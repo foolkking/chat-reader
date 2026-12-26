@@ -116,7 +116,7 @@ export function ConversationDeletionProvider({ children }: { children: ReactNode
     }
     if (flight.current) return;
     const orderedIds = [...new Set(ids)];
-    if (!orderedIds.length || orderedIds.length > 5000) return;
+    if (!orderedIds.length) return;
     const request: Request = {
       key: "", ids: orderedIds,
       owner: getCurrentOfflineRuntimeUserId(), epoch: authenticationGeneration(),

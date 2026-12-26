@@ -162,6 +162,7 @@ function SearchWorkspace({ filtersOpen, setFiltersOpen }: { filtersOpen: boolean
   const clearFilters = () => update({ status_scope: "active", document_type: "all", role: "all", project_id: "all", date_from: "", date_to: "", tag_id: "" });
   const selectIndex = (index: number) => setSelection({ scope, documentId: orderedItems[index]?.document_id ?? null });
   const toggleConversationSelection = (conversationId: string, checked: boolean) => {
+    if (batchBusy) return;
     setConversationSelection((current) => {
       const ids = new Set(current.scope === scope ? current.ids : []);
       if (checked) ids.add(conversationId);
@@ -170,8 +171,6 @@ function SearchWorkspace({ filtersOpen, setFiltersOpen }: { filtersOpen: boolean
     });
   };
   const applyBatchResult = (batch: BatchSelectionResult) => {
-    const remaining = [...batch.failedIds, ...batch.unconfirmedIds, ...batch.notStartedIds];
-    setConversationSelection({ scope, ids: remaining });
     setBatchNotice(zh
       ? `已确认归档 ${batch.succeededIds.length} 项，明确失败 ${batch.failedIds.length} 项，结果未确认 ${batch.unconfirmedIds.length} 项，未开始 ${batch.notStartedIds.length} 项。这里只处理你明确勾选且当前已加载的对话。`
       : `${batch.succeededIds.length} archived, ${batch.failedIds.length} definite failures, ${batch.unconfirmedIds.length} unconfirmed, ${batch.notStartedIds.length} not started. Only explicitly selected conversations from the loaded results were processed.`);
@@ -282,7 +281,7 @@ function SearchWorkspace({ filtersOpen, setFiltersOpen }: { filtersOpen: boolean
           {query && !invalidDates && !result.isError && !result.isFetching && items.length === 0 ? <State text={zh ? "没有找到结果。请清除筛选或修改关键词。" : "No results. Clear filters or try another query."} /> : null}
           <p id="search-selection-status" role="status" className="sr-only">{activeIndex >= 0 && orderedItems[activeIndex] ? `${activeIndex + 1} / ${items.length}: ${orderedItems[activeIndex].conversation_title}` : ""}</p>
           {projectId !== "all" && !result.isFetching && items.length === 0 ? <button type="button" className="btn-secondary min-h-11 px-3" onClick={() => update({ project_id: "all" })}>{zh ? "扩大到全部对话" : "Search all conversations"}</button> : null}
-          <div ref={resultsRef}>{items.length ? <SearchResults items={orderedItems} query={query} activeIndex={activeIndex} onActiveIndexChange={selectIndex} selectedConversationIds={selectedConversationIds} onConversationSelectionChange={toggleConversationSelection} disclosures={disclosures} onDisclosureChange={(key, value) => setDisclosureState(current => ({ scope, values: { ...(current.scope === scope ? current.values : {}), [key]: value } }))} /> : null}</div>
+          <div ref={resultsRef}>{items.length ? <SearchResults items={orderedItems} query={query} activeIndex={activeIndex} onActiveIndexChange={selectIndex} selectedConversationIds={selectedConversationIds} selectionDisabled={batchBusy} onConversationSelectionChange={toggleConversationSelection} disclosures={disclosures} onDisclosureChange={(key, value) => setDisclosureState(current => ({ scope, values: { ...(current.scope === scope ? current.values : {}), [key]: value } }))} /> : null}</div>
           {/* Eligibility can arrive with a later page. Keep this action after
               the results, so it cannot displace an already readable/clickable hit. */}
           {readingQueueCandidate ? <button type="button" onClick={startContinuousReading} className="min-h-11 rounded-md border border-ui bg-surface px-3 text-sm font-medium text-primary hover:bg-subtle">

@@ -390,9 +390,8 @@ def update_archive_classification(
                 "message": f"Markdown references {count} missing relative resources.",
             })
         members = {member["member_id"]: member for member in catalog["members"]}
-    from app.services.adaptive_import.memory_budget import streaming_budget
-    if streaming_budget() and sum(len(member.get("owner_document_ids") or []) for member in members.values()) > processing_quota("archive_catalog_links"):
-        raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP ownership index exceeds its bounded limit.", layer="archive")
+    link_count = 0
+    link_limit = processing_quota("archive_catalog_links")
     for member in members.values():
         if member.get("use") != "attachment":
             continue
@@ -404,6 +403,9 @@ def update_archive_classification(
                 layer="archive",
                 pointer=str(member.get("member_id") or ""),
             )
+        link_count += len(owners)
+        if link_limit and link_count > link_limit:
+            raise AdaptiveImportError("ZIP_METADATA_LIMIT", "The ZIP ownership index exceeds its bounded limit.", layer="archive")
         member["owner_document_ids"] = owners
 
     catalog["classification_version"] = expected_version + 1

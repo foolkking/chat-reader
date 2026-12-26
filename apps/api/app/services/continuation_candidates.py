@@ -57,6 +57,10 @@ def checked_members(members: dict[str, bytes]) -> dict[str, bytes]:
     return members
 
 
+class _MemberMismatch(ValueError):
+    """An existing member failed a complete read and digest check."""
+
+
 def read_object(obj: ContextMemberObject | None) -> bytes:
     if obj is None:
         raise ContinuationError("CONTEXT_MEMBER_UNAVAILABLE", 409)
@@ -64,38 +68,61 @@ def read_object(obj: ContextMemberObject | None) -> bytes:
         with get_asset_store().resolve_key(obj.storage_key).open("rb") as handle:
             data = handle.read(max(MEMBER_LIMITS.values()) + 1)
         if len(data) != obj.byte_size or hashlib.sha256(data).hexdigest() != obj.sha256:
-            raise ValueError()
+            raise _MemberMismatch()
     except (OSError, ValueError) as exc:
         raise ContinuationError("CONTEXT_MEMBER_UNAVAILABLE", 409) from exc
     return data
 
 
+def _write_member(db: Session, obj: ContextMemberObject, data: bytes) -> None:
+    store = get_asset_store()
+    staged = store.stage(io.BytesIO(data), max_bytes=max(MEMBER_LIMITS.values()))
+    try:
+        if staged.sha256 != obj.sha256 or staged.byte_size != obj.byte_size:
+            raise ContinuationError("CONTEXT_MEMBER_UNAVAILABLE", 409)
+        store.promote(staged.path, obj.storage_key)
+        track_archive_object(db, store, obj.storage_key)
+    finally:
+        staged.path.unlink(missing_ok=True)
+
+
+def _reuse_member(db: Session, obj: ContextMemberObject, data: bytes) -> str:
+    try:
+        read_object(obj)
+    except ContinuationError as error:
+        # Only missing bytes or a verified size/digest mismatch justify repair.
+        # Permission/transport errors and invalid storage paths must stay errors.
+        if not isinstance(error.__cause__, (FileNotFoundError, _MemberMismatch)):
+            raise
+        if len(data) != obj.byte_size:
+            raise
+        # Never overwrite the existing file. Every revision points to the same
+        # digest. Readers see the new key only if the surrounding write commits.
+        obj.storage_key = "context/" + get_asset_store().object_key()
+        _write_member(db, obj, data)
+        db.flush()
+    return obj.sha256
+
+
 def _store_member(db: Session, data: bytes) -> str:
     digest = hashlib.sha256(data).hexdigest()
-    query = db.query(ContextMemberObject).filter_by(sha256=digest)
-    obj = query.with_for_update(read=True, key_share=True).one_or_none()
+    query = db.query(ContextMemberObject).filter_by(sha256=digest).populate_existing().with_for_update()
+    obj = query.one_or_none()
     if obj is not None:
-        read_object(obj)
-        return digest
-    store = get_asset_store()
-    key = "context/" + store.object_key()
+        return _reuse_member(db, obj, data)
+    key = "context/" + get_asset_store().object_key()
     if db.get_bind().dialect.name == "sqlite" and not db.connection().connection.driver_connection.in_transaction:
         # sqlite3 legacy mode can release an outermost SAVEPOINT as a commit.
         # The object row must roll back together with its tracked physical file.
         db.connection().exec_driver_sql("BEGIN")
     try:
         with db.begin_nested():
-            db.add(ContextMemberObject(sha256=digest, storage_key=key, byte_size=len(data)))
+            obj = ContextMemberObject(sha256=digest, storage_key=key, byte_size=len(data))
+            db.add(obj)
             db.flush()
     except IntegrityError:
-        read_object(query.with_for_update(read=True, key_share=True).one())
-        return digest
-    staged = store.stage(io.BytesIO(data), max_bytes=max(MEMBER_LIMITS.values()))
-    try:
-        store.promote(staged.path, key)
-    finally:
-        staged.path.unlink(missing_ok=True)
-    track_archive_object(db, store, key)
+        return _reuse_member(db, query.one(), data)
+    _write_member(db, obj, data)
     return digest
 
 

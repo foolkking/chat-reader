@@ -319,6 +319,7 @@ def split_message(
         db=db,
         conversation_id=message.conversation_id,
         role=message.role,
+        author_label=message.author_label,
         text=second_text,
         order_key=f"{message.order_key}.split-{uuid.uuid4().hex[:8]}",
         turn_index=message.turn_index,
@@ -393,6 +394,15 @@ def merge_messages(
     return result
 
 
+def _attachment_order_error() -> MessageEditError:
+    return MessageEditError(
+        "Combining these messages would change attachment references or their order. "
+        "Check for unclosed code fences or conflicting link definitions.",
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        code="attachment_integrity_invalid",
+    )
+
+
 def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=False):
     survivor = ordered_messages[0]
     versions = [_get_current_version(db, message) for message in ordered_messages]
@@ -408,12 +418,25 @@ def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=Fa
             HTTPStatus.UNPROCESSABLE_ENTITY,
             code="attachment_integrity_invalid",
         ) from exc
-    merged_text = separator.join(version.display_text for version in versions if organize or version.display_text.strip())
+    parts = [version.display_text for version in versions if organize or version.display_text.strip()]
+    merged_text = separator.join(parts)
+    # A fence or reference definition can cross a message boundary. Even two
+    # uses of the same file must still bind at the original source positions.
+    expected = []
+    offset = 0
+    for part in parts:
+        expected.extend((offset + ref.start, offset + ref.end, ref.identifier)
+                        for ref in attachment_source_references(part))
+        offset += len(part) + len(separator)
+    if [(ref.start, ref.end, ref.identifier) for ref in attachment_source_references(merged_text)] != expected:
+        raise _attachment_order_error()
+
     # ORM iteration by message/version used to issue one round trip per member.
     links_by_version = {}
     for link in db.query(MessageVersionAttachment).filter(
         MessageVersionAttachment.message_version_id.in_([version.id for version in versions])
-    ).order_by(MessageVersionAttachment.display_order, MessageVersionAttachment.occurrence_key):
+    ).order_by(MessageVersionAttachment.block_index, MessageVersionAttachment.display_order,
+               MessageVersionAttachment.occurrence_key):
         links_by_version.setdefault(link.message_version_id, []).append(link)
     attachment_declarations = [link for version in versions for link in links_by_version.get(version.id, ())]
     merged_version = _create_version(
@@ -424,7 +447,7 @@ def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=Fa
         edit_reason=reason,
         created_by="user",
         based_on_version_id=versions[0].id,
-        attachment_occurrences=attachment_declarations or None,
+        merged_occurrences=attachment_declarations,
         retained_missing_counts=Counter(link.attachment_id for link in attachment_declarations),
         relocate_existing=not organize,
     )
@@ -1006,6 +1029,7 @@ def _create_version(
     attachment_occurrences=None,
     retained_missing_counts: dict[uuid.UUID, int] | None = None,
     relocate_existing: bool = True,
+    merged_occurrences: list[MessageVersionAttachment] | None = None,
 ) -> MessageVersion:
     import time
     _lock_unchanged_message(db, message)
@@ -1062,6 +1086,7 @@ def _create_version(
         timings=timings,
         occurrence_declarations=attachment_occurrences,
         retained_missing_counts=retained_missing_counts,
+        merged_occurrences=merged_occurrences,
     )
     if timings is not None:
         timings["occurrence_insert_ms"] = round((time.perf_counter() - occurrence_started) * 1000, 3)
@@ -1108,6 +1133,7 @@ def _sync_version_attachment_links(
     timings: dict[str, float] | None = None,
     occurrence_declarations=None,
     retained_missing_counts: dict[uuid.UUID, int] | None = None,
+    merged_occurrences: list[MessageVersionAttachment] | None = None,
 ) -> None:
     import time
     version = db.get(MessageVersion, version_id)
@@ -1146,6 +1172,12 @@ def _sync_version_attachment_links(
                        if ASSET_REFERENCE_RE.fullmatch(f"cr-asset://{ref.identifier}"))
         for attachment_id in ids:
             references.append((index, attachment_id, block))
+    # Compare the actual render projection, including duplicates and the
+    # empty case, before accepting a merge or granting attachment access.
+    if merged_occurrences is not None and (
+        [link.attachment_id for link in merged_occurrences] != [aid for _, aid, _ in references]
+    ):
+        raise _attachment_order_error()
     # Every attachment URL in canonical source must be represented by a
     # rendered attachment block/occurrence.  Previously inline or malformed
     # references could be silently dropped during merge, leaving the files in
@@ -1223,6 +1255,23 @@ def _sync_version_attachment_links(
     if timings is not None:
         timings["attachment_validation_ms"] = round((time.perf_counter() - validation_started) * 1000, 3)
     rows: list[dict] = []
+    if merged_occurrences is not None:
+        # Keys are scoped to a version. Retain the first use of each key and
+        # give later collisions a fresh identity without editing the originals.
+        used_keys = set()
+        for ordinal, (link, (block_index, _, _)) in enumerate(zip(merged_occurrences, references, strict=True)):
+            key = link.occurrence_key
+            if key in used_keys:
+                key = uuid.uuid4().hex
+            used_keys.add(key)
+            rows.append({
+                "id": uuid.uuid4(), "message_version_id": version_id, "attachment_id": link.attachment_id,
+                "occurrence_key": key, "display_order": ordinal, "block_index": block_index,
+                "placement": link.placement, "relation_type": link.relation_type,
+                "display_mode": link.display_mode, "alt_text": link.alt_text, "caption": link.caption,
+            })
+        insert_rows(db, MessageVersionAttachment, rows)
+        return
     declaration_queues: dict[uuid.UUID, list] = {}
     previous_keys: dict[uuid.UUID, list[str]] = {}
     for link in previous_links:
@@ -1302,6 +1351,7 @@ def _create_message_with_version(
     source_type: str,
     based_on_version_id: uuid.UUID | None,
     retained_missing_counts: dict[uuid.UUID, int] | None = None,
+    author_label: str | None = None,
 ) -> tuple[Message, MessageVersion]:
     clean_text = _validate_message_text(db, conversation_id, text)
     new_hash = content_hash(clean_text, role)
@@ -1309,6 +1359,7 @@ def _create_message_with_version(
         id=uuid.uuid4(),
         conversation_id=conversation_id,
         role=role,
+        author_label=author_label,
         order_key=order_key,
         turn_index=turn_index,
         created_at=created_at,
@@ -1618,6 +1669,23 @@ def insert_manual_messages(
     return MessageInsertResult(conversation=conversation, messages=created)
 
 
+def _message_for_delete_or_restore(
+    db: Session, message_id: uuid.UUID, expected_offline_revision: int | None,
+) -> Message:
+    # Serialize order changes with insertion and append. Ownership checks may
+    # have cached both rows before a competing writer acquired the lock.
+    conversation_id = db.query(Message.conversation_id).filter(Message.id == message_id).scalar()
+    if conversation_id is None:
+        raise MessageEditError("Message not found.", HTTPStatus.NOT_FOUND)
+    conversation = _get_active_conversation(db, conversation_id, lock=True)
+    if expected_offline_revision is not None and conversation.offline_revision != expected_offline_revision:
+        raise MessageEditError("Conversation changed since it was loaded.", HTTPStatus.CONFLICT)
+    message = db.get(Message, message_id, populate_existing=True)
+    if message is None or message.conversation_id != conversation_id:
+        raise MessageEditError("Message not found.", HTTPStatus.NOT_FOUND)
+    return message
+
+
 def soft_delete_message(
     db: Session,
     message_id: uuid.UUID,
@@ -1625,18 +1693,16 @@ def soft_delete_message(
     reason: str | None = None,
     expected_offline_revision: int | None = None,
 ) -> MessageDeleteResult:
-    message = db.get(Message, message_id)
-    if message is None or message.is_deleted:
+    message = _message_for_delete_or_restore(db, message_id, expected_offline_revision)
+    if message.is_deleted:
         raise MessageEditError("Message not found.", HTTPStatus.NOT_FOUND)
-    conversation = _get_active_conversation(db, message.conversation_id)
-    if expected_offline_revision is not None and conversation.offline_revision != expected_offline_revision:
-        raise MessageEditError("Conversation changed since it was loaded.", HTTPStatus.CONFLICT)
     original_order = message.order_key
     message.order_key = f"deleted-{original_order}-{message.id.hex[:8]}"
     message.is_deleted = True
     message.deleted_at = utc_now()
     message.deleted_by = "user"
     message.delete_reason = reason or "user deleted message"
+    db.flush()
     _refresh_turn_indexes(db, message.conversation_id)
     _refresh_conversation_stats(db, message.conversation_id)
     return MessageDeleteResult(message=message, was_deleted=True)
@@ -1648,28 +1714,32 @@ def restore_soft_deleted_message(
     *,
     expected_offline_revision: int | None = None,
 ) -> MessageDeleteResult:
-    message = db.get(Message, message_id)
-    if message is None:
-        raise MessageEditError("Message not found.", HTTPStatus.NOT_FOUND)
-    conversation = _get_active_conversation(db, message.conversation_id)
-    if expected_offline_revision is not None and conversation.offline_revision != expected_offline_revision:
-        raise MessageEditError("Conversation changed since it was loaded.", HTTPStatus.CONFLICT)
+    message = _message_for_delete_or_restore(db, message_id, expected_offline_revision)
     # Restore is intentionally idempotent so a double click or retry cannot
     # create a second message or reorder the conversation again.
     if not message.is_deleted:
         return MessageDeleteResult(message=message, was_deleted=False)
-    original = message.order_key.removeprefix("deleted-").rsplit("-", 1)[0]
-    active = _active_messages(db, message.conversation_id)
-    try:
-        desired = _order_value(original)
-    except InvalidOperation:
-        desired = None
-    if desired is None or any(item.order_key == original for item in active):
-        desired = (_order_value(active[-1].order_key) + MESSAGE_ORDER_SCALE) if active else MESSAGE_ORDER_SCALE
-    message.order_key = _format_message_order_key(desired)
+    # Reader sorts text. Split, import and manual keys have different widths,
+    # and legacy tombstones may still hold the original key verbatim.
+    original = message.order_key
+    suffix = f"-{message.id.hex[:8]}"
+    if original.startswith("deleted-") and original.endswith(suffix):
+        original = original.removeprefix("deleted-").removesuffix(suffix)
+    if db.query(Message.id).filter(
+        Message.conversation_id == message.conversation_id,
+        Message.order_key == original,
+        Message.id != message.id,
+    ).first() is not None:
+        raise MessageEditError(
+            "The original message position is occupied. Reload the conversation before restoring.",
+            HTTPStatus.CONFLICT,
+            code="message_order_conflict",
+        )
+    message.order_key = original
     message.is_deleted = False
     message.deleted_at = None
     message.deleted_by = None
+    db.flush()
     _refresh_turn_indexes(db, message.conversation_id)
     _refresh_conversation_stats(db, message.conversation_id)
     return MessageDeleteResult(message=message, was_deleted=False)
@@ -1759,6 +1829,7 @@ def _copy_messages_to_conversation(
             db=db,
             conversation_id=target.id,
             role=source_message.role,
+            author_label=source_message.author_label,
             text=rewrite_attachment_markdown(version.display_text, attachment_id_map),
             order_key=f"{index:06d}",
             turn_index=source_message.turn_index,

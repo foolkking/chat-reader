@@ -157,6 +157,7 @@ export function ConversationSearchPanel({
       if (preparation?.scope === searchScope) {
         retryPreparation.current = null;
         await preparation.prepare();
+        signal?.throwIfAborted();
       }
       if (access !== null) assertOfflineAccess(access);
       const response = await dataSource.searchConversation(conversationId, {
@@ -189,6 +190,12 @@ export function ConversationSearchPanel({
     ...(bodyOnly ? { staleTime: 0, gcTime: 0, retry: false } : {}),
   });
   const currentResults = !composing && query.trim() === debounced;
+  const retrySearch = () => {
+    if (results.isFetching || !currentResults) return;
+    if (compact) setDetailsOpen(true);
+    if (onPrepareRetry) retryPreparation.current = { scope: searchScope, prepare: onPrepareRetry };
+    void (results.isFetchNextPageError ? results.fetchNextPage() : results.refetch());
+  };
   const occurrences = useMemo(
     () => (currentResults && !(bodyOnly && results.isError) ? results.data?.pages.flatMap((page) => page.items) ?? [] : []).flatMap((item) => toOccurrences(item)),
     [bodyOnly, currentResults, results.isError, results.data?.pages],
@@ -338,9 +345,9 @@ export function ConversationSearchPanel({
           <label className="text-xs text-secondary">{zh ? "内容" : "Content"}<select value={documentType} onChange={event => { retireNavigation(); setDocumentType(event.target.value); setActiveIndex(0); setActiveOccurrenceKey(null); }} className="ml-1 min-h-11 rounded-md border border-ui bg-surface px-2 text-sm text-primary">{!bodyOnly ? <option value="all">{zh ? "全部" : "All"}</option> : null}<option value="message">{zh ? "正文" : "Messages"}</option><option value="heading">{zh ? "章节" : "Sections"}</option><option value="code">{zh ? "代码" : "Code"}</option>{!bodyOnly ? <><option value="annotation">{zh ? "批注" : "Annotations"}</option><option value="attachment">{zh ? "附件" : "Attachments"}</option></> : null}</select></label>
         </div> : null}
         {compact && currentNavigation?.failed ? <p role="alert" className="py-2 text-xs text-[var(--danger)]">{zh ? "未能定位，阅读位置已保留。请重试或展开结果。" : "Could not locate this match. Your place is retained; retry or open results."}</p> : null}
-        {compact && currentResults && results.isError ? <button type="button" className="min-h-11 text-sm text-[var(--danger)] underline" onClick={() => { setDetailsOpen(true); void results.refetch(); }}>{zh ? "查找失败，重试" : "Find failed. Retry"}</button> : null}
+        {compact && currentResults && results.isError ? <button type="button" disabled={results.isFetching} className="min-h-11 text-sm text-[var(--danger)] underline" onClick={retrySearch}>{zh ? "查找失败，重试" : "Find failed. Retry"}</button> : null}
       </div>
-      {showDetails && currentResults && !(bodyOnly && results.isError) && results.data ? <p className="px-4 py-2 text-xs text-secondary">{zh ? `已加载 ${new Set(results.data.pages.flatMap(page => page.items.map(item => item.document_id))).size} 条正文结果${hasMoreResults ? "，还有更多" : ""}` : `${new Set(results.data.pages.flatMap(page => page.items.map(item => item.document_id))).size} results loaded${hasMoreResults ? "; more available" : ""}`}{results.data.pages.some(page => page.items.some(item => item.matches_truncated)) ? (zh ? "；长消息每批前 100 处，可继续加载" : "; first 100 matches per batch in long messages; continue to load the rest") : ""}</p> : null}
+      {showDetails && currentResults && !(bodyOnly && results.isError) && results.data ? <p className="px-4 py-2 text-xs text-secondary">{zh ? `已加载 ${new Set(results.data.pages.flatMap(page => page.items.map(item => item.document_id))).size} 条${documentType === "all" ? "匹配" : documentTypeLabel(documentType, true)}结果${hasMoreResults ? "，还有更多" : ""}` : `${new Set(results.data.pages.flatMap(page => page.items.map(item => item.document_id))).size} results loaded${hasMoreResults ? "; more available" : ""}`}{results.data.pages.some(page => page.items.some(item => item.matches_truncated)) ? (zh ? "；长消息每批前 100 处，可继续加载" : "; first 100 matches per batch in long messages; continue to load the rest") : ""}</p> : null}
       <div ref={listRef} hidden={!showDetails} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" onPointerMove={event => {
         if (event.pointerType !== "mouse" || allowHover.current || (!event.movementX && !event.movementY)) return;
         allowHover.current = true;
@@ -352,11 +359,7 @@ export function ConversationSearchPanel({
         {!query.trim() ? <p className="p-4 text-sm text-secondary">{zh ? "输入关键词以搜索当前对话。" : "Enter a keyword to search this conversation."}</p> : null}
         {query.trim() && (!currentResults || results.isFetching) ? <p role="status" className="p-4 text-sm text-secondary">{zh ? "正在搜索..." : "Searching..."}</p> : null}
         {currentResults && !results.isError && !results.isFetching && debounced && occurrences.length === 0 ? <div className="p-4 text-sm text-secondary"><p className="font-medium text-primary">{zh ? `没有找到“${debounced}”` : `No results for “${debounced}”`}</p><p className="mt-2">{zh ? "尝试使用更短的关键词或更改角色筛选。" : "Try a shorter keyword or a different role filter."}</p></div> : null}
-        {currentResults && results.isError ? <div role="alert" className="p-4 text-sm text-[var(--danger)]"><p>{zh ? "搜索暂不可用" : "Search unavailable"}</p><button type="button" disabled={results.isFetching} className="min-h-10 underline" onClick={() => {
-          if (results.isFetching) return;
-          if (onPrepareRetry) retryPreparation.current = { scope: searchScope, prepare: onPrepareRetry };
-          void (results.isFetchNextPageError ? results.fetchNextPage() : results.refetch());
-        }}>{zh ? "重试" : "Retry"}</button></div> : null}
+        {currentResults && results.isError ? <div role="alert" className="p-4 text-sm text-[var(--danger)]"><p>{zh ? "搜索暂不可用" : "Search unavailable"}</p><button type="button" disabled={results.isFetching} className="min-h-10 underline" onClick={retrySearch}>{zh ? "重试" : "Retry"}</button></div> : null}
         {currentResults && results.data && !results.isError && !results.isFetching && activeOccurrenceKey !== null && selectedIndex < 0 ? <p role="status" className="p-4 text-sm text-secondary">{zh ? "此前选中的匹配已不在当前结果中，请重新选择或修改搜索。" : "The selected match is no longer in these results. Choose a match or change the search."}</p> : null}
         {visibleStart > 0 ? <button type="button" className="btn-secondary m-2 min-h-11" onClick={() => {
           inputRef.current?.focus({ preventScroll: true }); allowHover.current = false; revealSelection.current = true; selectIndex(visibleStart - 1);

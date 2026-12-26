@@ -2,7 +2,7 @@
 
 import { liveQuery } from "dexie";
 import { X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { usePreferences } from "../../components/preferences-provider";
@@ -39,6 +39,8 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
   const t = (cn: string, en: string) => zh ? cn : en;
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const statusFilter = useRef<HTMLSelectElement>(null);
+  const actionOpener = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState(initial);
   const [query, setQuery] = useState("");
   const [project, setProject] = useState("");
@@ -56,6 +58,14 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
   const canDownload = online && !!catalog && !catalogError;
   const { busy, notice, clearNotice } = actions;
   useDialogFocus({ open: true, rootRef: root, onClose: () => { if (!busy) onClose(); } });
+
+  // Pending-edit checks can disable the opener before the confirmation mounts.
+  useLayoutEffect(() => {
+    if (busy) return;
+    const button = actionOpener.current;
+    actionOpener.current = null;
+    if (button?.isConnected && document.activeElement === document.body) button.focus();
+  }, [busy]);
 
   useEffect(() => {
     const db = offlineDb;
@@ -80,17 +90,23 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
   const rows = useMemo(() => inventoryRows(copies, canDownload ? catalog : undefined, available), [copies, catalog, available, canDownload]);
   const projects = new Map(rows.map(row => [row.project ?? "-", row.projectName ?? t("未归类", "Unclassified")]));
   const activeProject = projects.has(project) ? project : "";
-  const needsSizes = filter === "cached" || filter === "missing";
-  const waiting = (needsSizes && !sizes) || (filter === "pending" && pendingError) || (filter === "updates" && !canDownload);
+  const attachmentFilterUnavailable = (filter === "cached" || filter === "missing") && !sizes;
+  const waiting = attachmentFilterUnavailable || (filter === "pending" && pendingError) || (filter === "updates" && !canDownload);
   const filtered = useMemo(() => waiting ? [] : filterInventory(rows, query, activeProject, order, filter, sizes, pending),
     [rows, query, activeProject, order, filter, sizes, pending, waiting]);
   const chosen = rows.filter(row => selected.has(row.id));
+  // A failed measurement says nothing about which copies are still selected.
+  // Keep their local titles available without presenting them as filter matches.
+  const listed = attachmentFilterUnavailable ? chosen : filtered;
   const all = filtered.length > 0 && filtered.every(row => selected.has(row.id));
-  const visibleSelected = filtered.filter(row => selected.has(row.id)).length;
+  const visibleSelected = listed.filter(row => selected.has(row.id)).length;
+  const hiddenCount = chosen.length - visibleSelected;
+  const cleanupBlocked = busy || pendingError || (view === "storage" && (!sizes || hiddenCount > 0));
   const total = (items: InventoryRow[], field: "files" | "records") => items.reduce((n, row) => n + (sizes?.get(row.id)?.[field] ?? 0), 0);
   const cached = chosen.filter(row => sizes?.get(row.id)?.available);
   const noNetwork = !canDownload || busy;
   const resetList = () => { setLimit(pageSize); list.current?.scrollTo(0, 0); };
+  const clearFilters = () => { setProject(""); setQuery(""); setFilter(""); resetList(); statusFilter.current?.focus(); };
   function changeView(next: InventoryView) {
     if (next === view) return;
     if (available !== (next === "download")) { setSelected(new Set()); setProject(""); setQuery(""); }
@@ -114,6 +130,8 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
     refresh();
   }
   async function act(kind: CopyAction, items: InventoryRow[], policy = mode) {
+    const trigger = document.activeElement;
+    actionOpener.current = trigger instanceof HTMLButtonElement && root.current?.contains(trigger) ? trigger : null;
     if (await actions.run(kind, items, policy, sizes ? total(items, "files") : undefined)) {
       setSelected(new Set());
       if (kind === "remove" || kind === "clear") setAttempt(value => value + 1);
@@ -139,8 +157,8 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
             <strong>{t("本机副本约", "Local copies ≈")} {inventoryBytes(total(rows, "records") + total(rows, "files"))}</strong>
             <span>{t("正文与索引约", "Records ≈")} {inventoryBytes(total(rows, "records"))}</span>
             <span>{t("已缓存附件", "Cached files")} {inventoryBytes(total(rows, "files"))}</span>
-          </> : t("无法统计占用，仍可阅读已有副本。", "Could not measure storage. Copies remain readable.")}
-          <button className="min-h-9 text-[var(--link)]" disabled={busy || measuring} onClick={retry}>{t("重新统计", "Measure again")}</button>
+          </> : t("无法统计占用。可继续阅读，重新统计后再清理。", "Could not measure storage. You can still read copies. Measure again before cleanup.")}
+          <button className="min-h-9 text-[var(--link)]" disabled={busy} aria-disabled={measuring || busy} onClick={() => { if (!measuring) retry(); }}>{t("重新统计", "Measure again")}</button>
         </div>}
         {view === "storage" && !measuring && measurement?.summary && <OfflineSpaceSummary summary={measurement.summary} />}
         <div className="grid grid-cols-2 gap-2 py-3 sm:flex sm:flex-wrap">
@@ -150,7 +168,7 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
             <option value="">{t("全部项目", "All projects")}</option>
             {[...projects].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
           </select>
-          {!available && <select className={control} aria-label={t("筛选状态", "Filter status")} value={filter} onChange={e => { setFilter(e.target.value); resetList(); }}>
+          {!available && <select ref={statusFilter} className={control} aria-label={t("筛选状态", "Filter status")} value={filter} onChange={e => { setFilter(e.target.value); resetList(); }}>
             <option value="">{t("全部状态", "All states")}</option>
             <option disabled={!canDownload} value="updates">{t("有更新", "Updates")}</option>
             <option disabled={pendingError} value="pending">{t("待同步", "Pending edits")}</option>
@@ -172,24 +190,37 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
             <option value="all">{t("含全部附件", "With all files")}</option>
           </select>
         </label>}
-        {!canDownload && <p role="status" className="py-2 text-secondary">{!online ? t("离线中，可阅读和清理本机副本。", "Offline. Local reading and cleanup are available.")
+        {!canDownload && <p role="status" className="py-2 text-secondary">{!online ? view === "storage" && !sizes ? t("离线中，可阅读本机副本。", "Offline. Local copies remain readable.")
+          : t("离线中，可阅读和清理本机副本。", "Offline. Local reading and cleanup are available.")
           : catalogError ? t("在线目录暂不可用。", "Online catalog unavailable.") : t("正在读取在线目录…", "Checking online catalog…")}
           {online && catalogError && <button onClick={retry} className="ml-2 min-h-10 text-[var(--link)]">{t("重试", "Retry")}</button>}</p>}
         {pendingError && <p role="alert">{t("无法核对待同步修改。", "Unable to check pending changes.")} <button className={secondary} onClick={retry}>{t("重试", "Retry")}</button></p>}
+        {attachmentFilterUnavailable && <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-ui text-sm text-secondary">
+          <span role="status">{chosen.length ? t("附件筛选暂不可用，仅显示已选副本。", "File filter unavailable. Showing selected copies only.")
+            : t("附件筛选暂不可用。", "File filter unavailable.")}</span>
+          <button className="min-h-10 text-[var(--link)]" disabled={busy} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button>
+        </div>}
         {!!filtered.length && <label className="flex min-h-11 items-center gap-3 border-b border-ui text-xs text-secondary">
           <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={all} disabled={busy}
             ref={box => { if (box) box.indeterminate = !all && visibleSelected > 0; }} onChange={event => toggle(filtered, event.target.checked)} />
           {t(`全选筛选结果（${filtered.length}）`, `Select all results (${filtered.length})`)}
         </label>}
         <ul className="divide-y divide-[var(--border)]">
-          {filtered.slice(0, limit).map(row => {
+          {listed.slice(0, limit).map(row => {
             const size = sizes?.get(row.id);
             const checked = selected.has(row.id);
             const name = row.title || t("无标题", "Untitled");
             return <li key={row.id} className={`grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2 sm:gap-x-3 ${view === "storage" ? "sm:grid-cols-[1.25rem_minmax(0,1fr)_auto_6rem]" : "sm:grid-cols-[1.25rem_minmax(0,1fr)_auto_auto]"} ${checked ? "bg-[var(--accent-soft)]" : ""}`}>
               <label className="row-start-1 flex min-h-11 w-5 items-center">
                 <input type="checkbox" aria-label={t(`选择 ${name}`, `Select ${name}`)} className="h-4 w-4 accent-[var(--accent)]"
-                  checked={checked} disabled={busy} onChange={e => toggle([row], e.target.checked)} />
+                  checked={checked} disabled={busy} onChange={e => {
+                    if (attachmentFilterUnavailable && !e.target.checked) {
+                      const item = e.currentTarget.closest("li");
+                      const sibling = item?.nextElementSibling ?? item?.previousElementSibling;
+                      (sibling?.querySelector("input") ?? statusFilter.current)?.focus();
+                    }
+                    toggle([row], e.target.checked);
+                  }} />
               </label>
               <div className="col-start-2 row-start-1 min-w-0">
                 {available ? <p className="break-words font-medium [overflow-wrap:anywhere]">{name}</p> :
@@ -213,9 +244,9 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
             </li>;
           })}
         </ul>
-        {limit < filtered.length && <button className={`${secondary} mt-2 w-full`} onClick={() => setLimit(n => n + pageSize)}>{t(`继续显示（剩余 ${filtered.length - limit}）`, `Show more (${filtered.length - limit} left)`)}</button>}
+        {limit < listed.length && <button className={`${secondary} mt-2 w-full`} onClick={() => setLimit(n => n + pageSize)}>{t(`继续显示（剩余 ${listed.length - limit}）`, `Show more (${listed.length - limit} left)`)}</button>}
         {!filtered.length && !waiting && (!available || canDownload) && <div className="space-y-3 py-8 text-center text-secondary">
-          {query || activeProject || filter ? <><p>{t("没有匹配的对话", "No matching conversations")}</p><button className={secondary} onClick={() => { setProject(""); setQuery(""); setFilter(""); }}>{t("清除筛选", "Clear filters")}</button></>
+          {query || activeProject || filter ? <><p>{t("没有匹配的对话", "No matching conversations")}</p><button className={secondary} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button></>
             : available ? t("没有尚未下载的对话", "No more conversations to download")
             : <><p>{t("本机还没有对话", "No local conversations yet")}</p><button disabled={!online} className={primary} onClick={() => changeView("download")}>{t("选择要下载的对话", "Choose conversations")}</button></>}
         </div>}
@@ -227,17 +258,19 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
         {downloadLabel && !notice?.jobs && <p role="status" className="truncate text-xs text-secondary">{downloadLabel}</p>}
         {!!chosen.length && <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{t(`已选 ${chosen.length}`, `${chosen.length} selected`)}
-            {chosen.length > visibleSelected && t(`（含筛选外 ${chosen.length - visibleSelected}）`, ` (${chosen.length - visibleSelected} hidden)`)}
+            {hiddenCount > 0 && t(`（含筛选外 ${hiddenCount}）`, ` (${hiddenCount} hidden)`)}
             {view === "storage" && sizes && t(` · 附件 ${inventoryBytes(total(chosen, "files"))}`, ` · Files ${inventoryBytes(total(chosen, "files"))}`)}</span>
-          <button disabled={busy} onClick={() => setSelected(new Set())} className="mr-auto min-h-10 px-1 text-secondary">{t("取消选择", "Deselect")}</button>
+          {view === "storage" && hiddenCount > 0 && (filtered.length > 0 || waiting) &&
+            <button className="min-h-10 text-[var(--link)]" disabled={busy} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button>}
+          <button disabled={busy} onClick={() => { setSelected(new Set()); if (view === "storage") statusFilter.current?.focus(); }} className="mr-auto min-h-10 px-1 text-secondary">{t("取消选择", "Deselect")}</button>
           {view !== "storage" && <button disabled={noNetwork} className={primary} onClick={() => void act(available ? "download" : "update", chosen)}>
             {available ? t("下载所选", "Download selected") : t("更新所选", "Update selected")}</button>}
           {view === "storage" && <>
             <button disabled={noNetwork || !sizes || !chosen.some(row => sizes.get(row.id)?.missing)} className={secondary}
               onClick={() => void act("update", chosen.filter(row => sizes?.get(row.id)?.missing), "all")}>{t("补齐附件", "Get missing files")}</button>
-            <button disabled={busy || pendingError || !cached.length} className={secondary} onClick={() => void act("clear", cached)}>{t("仅清附件", "Clear files only")}</button>
+            <button disabled={cleanupBlocked || !cached.length} className={secondary} onClick={() => void act("clear", cached)}>{t("仅清附件", "Clear files only")}</button>
           </>}
-          {!available && <button className="min-h-10 px-2 text-[var(--danger)]" disabled={busy || pendingError} onClick={() => void act("remove", chosen)}>{t("移除本机副本", "Remove copies")}</button>}
+          {!available && <button className="min-h-10 px-2 text-[var(--danger)]" disabled={cleanupBlocked} onClick={() => void act("remove", chosen)}>{t("移除本机副本", "Remove copies")}</button>}
         </div>}
       </footer>}
     </div>

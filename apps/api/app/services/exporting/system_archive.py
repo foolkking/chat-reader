@@ -251,7 +251,7 @@ def _create_data_archive(
                 digest = hashlib.sha256()
                 size = 0
                 count = 0
-                with archive.open(entry, "w") as output:
+                with archive.open(entry, "w", force_zip64=True) as output:
                     for row in query.yield_per(250):
                         payload = _model_payload(row)
                         if name == "message_versions":

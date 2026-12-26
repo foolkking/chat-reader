@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiRequestError, cancelAdaptiveImportSession, cancelTask, getAdaptiveImportSession, getUnfinishedImports, retryTask, type UnfinishedImport } from "../../lib/api";
 import { authenticationGeneration } from "../../lib/offline-access";
@@ -26,7 +27,11 @@ export function ImportBatchManager({ onSessions, renderStages }: {
     queryFn: ({ signal }) => getUnfinishedImports(offset, signal),
     refetchInterval: 5000, retry: false,
   });
-  useEffect(() => { onSessions?.(query.data?.items ?? [], query.data?.total ?? 0); }, [onSessions, query.data]);
+  // Keep the batch and its independently refreshed task controls together on
+  // transient errors. Never display the old account's rows after access is lost.
+  const denied = query.error instanceof ApiRequestError && [401, 403].includes(query.error.status);
+  const batches = denied ? undefined : query.data;
+  useEffect(() => { onSessions?.(batches?.items ?? [], batches?.total ?? 0); }, [onSessions, batches]);
   useEffect(() => {
     // A confirmed discard can remove its focused row. Recover only lost focus,
     // never take it from another control the person has already chosen.
@@ -36,19 +41,38 @@ export function ImportBatchManager({ onSessions, renderStages }: {
   }, [query.data]);
   return <section ref={root} tabIndex={-1} onFocusCapture={event => { focusOrigin.current = event.target; }}
     aria-label={zh ? "导入批次" : "Import batches"} className="mb-5 space-y-2 outline-none">
-    <h3 className="text-sm font-semibold">{zh ? "导入批次" : "Import batches"}{query.data ? ` (${query.data.total ?? query.data.items.length})` : ""}</h3>
-    {query.isError ? <button type="button" className="btn-secondary min-h-11 px-3" onClick={() => void query.refetch()}>{zh ? "批次读取失败，重新核对" : "Cannot read batches. Check again"}</button>
-      : query.isPending ? <p role="status" className="text-sm text-secondary">{zh ? "正在读取…" : "Loading…"}</p>
-        : query.data.items.length ? <div className="divide-y divide-ui">{query.data.items.map(item => <BatchRow key={item.import_id} item={item}
-          stages={renderStages?.(item)} checking={query.isFetching} onCheck={() => void query.refetch({ cancelRefetch: false })} />)}</div>
-          : <p className="text-sm text-secondary">{zh ? "没有待处理导入。" : "No pending imports."}</p>}
+    <h3 className="text-sm font-semibold">{zh ? "导入批次" : "Import batches"}{batches ? ` (${batches.total ?? batches.items.length})` : ""}</h3>
+    {query.isError ? <div className="flex flex-wrap items-center gap-x-3 border-l-2 border-[var(--warning)] pl-3 text-sm text-secondary">
+      <span role="status">{batches?.items.length
+        ? (zh ? "批次刷新失败，显示上次读取的批次。" : "Refresh failed. Showing the last known batches.")
+        : (zh ? "暂时无法读取导入批次。" : "Cannot load import batches.")}</span>
+      <button type="button" className="min-h-11 font-medium text-accent" disabled={query.isFetching}
+        onClick={() => void query.refetch({ cancelRefetch: false })}>{zh ? "重新核对" : "Check again"}</button>
+    </div> : null}
+    {query.isPending ? <p role="status" className="text-sm text-secondary">{zh ? "正在读取…" : "Loading…"}</p>
+      : batches?.items.length ? <div className="divide-y divide-ui">{batches.items.map(item => <BatchRow key={item.import_id} item={item}
+        stages={renderStages?.(item)} stale={query.isError} checking={query.isFetching} onCheck={() => void query.refetch({ cancelRefetch: false })} />)}</div>
+        : !query.isError ? <p className="text-sm text-secondary">{zh ? "没有待处理导入。" : "No pending imports."}</p> : null}
     <div className="flex gap-3">{offset > 0 ? <button className="min-h-11 text-sm text-accent" onClick={() => setOffset(value => Math.max(0, value - 20))}>{zh ? "上一页" : "Previous"}</button> : null}
-      {query.data?.has_more ? <button className="min-h-11 text-sm text-accent" onClick={() => setOffset(value => value + 20)}>{zh ? "下一页" : "Next"}</button> : null}</div>
+      {batches?.has_more ? <button className="min-h-11 text-sm text-accent" onClick={() => setOffset(value => value + 20)}>{zh ? "下一页" : "Next"}</button> : null}</div>
   </section>;
 }
 
-function BatchRow({ item, stages, checking, onCheck }: {
-  item: UnfinishedImport; stages?: ReactNode; checking: boolean; onCheck: () => void;
+export function ImportRecoveryAction({ mode, importId, zh, onNavigate }: {
+  mode: "extension" | "selective_append"; importId: string; zh: boolean; onNavigate?: () => void;
+}) {
+  if (mode === "extension") return <p className="text-sm leading-6 text-secondary">
+    {zh ? "请在发起导入的浏览器中打开 Reader 插件，进入「最近任务」继续。"
+      : "Continue in Recent tasks in the Reader extension on the browser that started this import."}
+  </p>;
+  return <Link className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-2"
+    href={`/append-imports/${encodeURIComponent(importId)}`} onNavigate={onNavigate}>
+    {zh ? "查看并继续追加" : "Review and continue append"}
+  </Link>;
+}
+
+function BatchRow({ item, stages, stale, checking, onCheck }: {
+  item: UnfinishedImport; stages?: ReactNode; stale: boolean; checking: boolean; onCheck: () => void;
 }) {
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
@@ -93,14 +117,17 @@ function BatchRow({ item, stages, checking, onCheck }: {
       {zh ? "源文件从首次上传起保留 24 小时，请在到期前继续。" : "Source files are kept for 24 hours from the first upload. Continue before they expire."}
     </p> : null}
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {!discarded ? <button type="button" disabled={checkOnly && checking} className="btn-secondary min-h-11 px-3 text-sm" onClick={() => {
+      {!discarded && !checkOnly && !expired && (item.recovery_mode === "extension" || item.recovery_mode === "selective_append")
+        ? <ImportRecoveryAction mode={item.recovery_mode} importId={item.import_id} zh={zh}
+          onNavigate={() => window.dispatchEvent(new Event("chat-reader:close-task-center"))} />
+        : !discarded ? <button type="button" disabled={checkOnly && checking} className="btn-secondary min-h-11 px-3 text-sm" onClick={() => {
         if (checkOnly) return onCheck();
         window.dispatchEvent(new Event("chat-reader:close-task-center"));
         openImportDialog(expired ? { projectId: item.target_project_id ?? null } : { resumeImportId: item.import_id });
       }}>{action}</button> : null}
       <ImportDisposition importId={item.import_id} updatedAt={item.updated_at} cleanup={discarded ? item.source_cleanup : null} title={item.title} taskId={item.analysis_task_id}
-        canStop={!stages && !!item.analysis_task_id && item.allowed_actions?.includes("stop_retain")}
-        canDiscard={!checkOnly && !expired && item.allowed_actions?.includes("discard")} />
+        canStop={!stale && !stages && !!item.analysis_task_id && item.allowed_actions?.includes("stop_retain")}
+        canDiscard={!stale && !checkOnly && !expired && item.allowed_actions?.includes("discard")} />
     </div>
     {item.created_at ? <details className="text-xs text-secondary">
       <summary className="min-h-11 cursor-pointer content-center">{zh ? "批次信息" : "Batch info"}</summary>

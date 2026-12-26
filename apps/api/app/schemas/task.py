@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_serializer
 
+from app.schemas.import_schema import ImportRecoveryMode
+
 
 class OfflineDownloadTarget(BaseModel):
     scope: Literal["conversation", "project", "all"]
@@ -41,6 +43,7 @@ class TaskCancellationRequest(BaseModel):
 
 
 class BackgroundTaskRead(BaseModel):
+    recovery_mode: ImportRecoveryMode | None = None
     execution_state: Literal["running", "stopping"] | None = None
     business_progress_at: datetime | None = None
     stop_requested_at: datetime | None = None

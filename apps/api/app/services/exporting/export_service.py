@@ -3,7 +3,7 @@ import re
 import uuid
 import zlib
 from collections.abc import Iterable, Iterator
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timezone
 from http import HTTPStatus
 from urllib.parse import quote
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, aliased, defer, joinedload
 
 from app.models.conversation import Conversation
 from app.services.exporting.selection_scope import check_export_selection, uuid_members
-from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
+from app.models.attachment import Attachment, MessageVersionAttachment
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.conversation_event import ConversationEvent
 from app.models.heading import Heading
@@ -463,9 +463,34 @@ def _attachment_link_statement(db: Session, conversation_id: uuid.UUID, options:
     return statement
 
 
+@contextmanager
+def _plan_full_attachment_cursor(db: Session, options: ExportOptions):
+    if (options.message_ids or options.include_versions or options.include_annotations
+            or db.get_bind().dialect.name != "postgresql"):
+        yield
+        return
+
+    # The export consumes every occurrence. With fresh or partial statistics
+    # a low startup cost can hide a repeated scan of all messages per link.
+    connection = db.connection()
+    previous = connection.exec_driver_sql("SHOW cursor_tuple_fraction").scalar_one()
+    if previous == "1":
+        yield
+        return
+    # Only DECLARE needs the hint. On failure the savepoint unwinds SET LOCAL
+    # without attempting a second statement in an aborted transaction.
+    with connection.begin_nested():
+        connection.exec_driver_sql("SET LOCAL cursor_tuple_fraction = 1")
+        yield
+        connection.scalar(select(func.set_config("cursor_tuple_fraction", previous, True)))
+
+
 def _attachment_links(db: Session, conversation_id: uuid.UUID, options: ExportOptions, subject_key: str):
     statement = _attachment_link_statement(db, conversation_id, options, subject_key)
-    with closing(db.execute(statement.execution_options(yield_per=_ATTACHMENT_BATCH_SIZE))) as rows:
+    statement = statement.execution_options(yield_per=_ATTACHMENT_BATCH_SIZE)
+    with ExitStack() as cursors:
+        with _plan_full_attachment_cursor(db, options):
+            rows = cursors.enter_context(closing(db.execute(statement)))
         yield from rows
 
 

@@ -949,6 +949,7 @@ def select_profile_revision(db: Session, record: ImportRecord, family: ImportStr
 
 
 def session_payload(record: ImportRecord) -> dict[str, Any]:
+    from app.services.adaptive_import.reentry import APPEND_RECEIPT, RETAINED, REVIEW_EPOCH
     from app.services.adaptive_import.resource_wait import public_wait
     from app.services.adaptive_import.source_cleanup import (
         APPEND_DECISION_DIGEST_KEY,
@@ -1051,7 +1052,8 @@ def session_payload(record: ImportRecord) -> dict[str, Any]:
         "warnings": record.warnings or [],
         "analysis_summary": {
             key: value for key, value in (record.analysis_summary or {}).items()
-            if key not in {KEY, SOURCE_RETENTION_KEY, APPEND_DECISION_DIGEST_KEY}
+            if key not in {KEY, SOURCE_RETENTION_KEY, APPEND_DECISION_DIGEST_KEY, APPEND_RECEIPT, RETAINED, REVIEW_EPOCH}
+            and not key.startswith(("extension_", "append_"))
         },
     }
 
@@ -1836,7 +1838,23 @@ def session_sources_available(record: ImportRecord, artifacts: list[SourceArtifa
         return False
 
 
-def session_recovery_status(record: ImportRecord, artifacts=None) -> dict[str, Any]:
+def session_recovery_status(record: ImportRecord, artifacts=None, *, native=None) -> dict[str, Any]:
+    from app.services.adaptive_import.reentry import (
+        NATIVE, native_sources, native_status, recovery_mode, retained_expired, retained_wait,
+    )
+
+    mode = recovery_mode(record)
+    if record.source_profile == NATIVE:
+        if native is None:
+            native = native_sources(object_session(record), [record])
+        available, draft = native_status(record, native)
+        return {
+            "recovery_mode": mode, "source_available": available,
+            "source_status": "available" if available else "missing",
+            "draft_status": draft, "can_import": False,
+            "allowed_actions": (["resume"] if draft == "ready" else [])
+            + (["discard"] if record.status in {"previewed", "failed"} else []),
+        }
     sources = session_sources_available(record, record.artifacts if artifacts is None else artifacts)
     expiry = record.draft_expires_at
     if expiry is not None and expiry.tzinfo is None:
@@ -1854,15 +1872,21 @@ def session_recovery_status(record: ImportRecord, artifacts=None) -> dict[str, A
         except (OSError, ValueError):
             pass
     unfinished = record.session_state in {"READY", "RESOLVING", "NEEDS_GROUPING", "FAILED", "COLLECTING", "ANALYZING", "PAUSED"}
+    if record.status == "cancelled" and record.session_state == "READY":
+        if retained_expired(record):
+            draft_status = "expired"
+        elif not retained_wait(record):
+            draft_status = "missing"
     # An explicit repair must also be available for a corrupt/missing sidecar.
     # Listing a batch never reads or rebuilds the sidecar/ZIP.
     can_rebuild = sources and record.session_state in {"READY", "FAILED"} and bool(record.structure_families) and all(
         family.resolution_status in {"EXACT_MATCH", "COMPATIBLE"} for family in record.structure_families
     )
     return {
+        "recovery_mode": mode,
         "source_available": sources, "source_status": "available" if sources else "missing",
         "draft_status": draft_status,
-        "can_import": sources and record.session_state == "READY" and draft_status == "ready",
+        "can_import": mode == "standard" and sources and record.session_state == "READY" and draft_status == "ready",
         "allowed_actions": (["resume", "view_sources"] if unfinished else []) + (["rebuild_preview"] if can_rebuild else [])
         + (["stop_retain"] if record.session_state in {"COLLECTING", "ANALYZING"} else [])
         + (["discard"] if unfinished and record.status not in {"queued", "processing", "committed"} and record.committed_at is None and record.conversation_id is None else []),

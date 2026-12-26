@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, object_session
 
 from app.core.config import Settings, get_settings
@@ -25,6 +26,9 @@ from app.services.task_retention import TERMINAL_IMPORT_STATUSES, TERMINAL_JOB_S
 from app.services.task_errors import ARCHIVE_FAILURE_MESSAGE, public_import_failure, public_task_error
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 from app.services.adaptive_import.source_cleanup import KEY as SOURCE_CLEANUP_KEY, UNFINISHED, public_receipt
+from app.services.adaptive_import.reentry import (
+    recovery_mode, require_standard, retain_waiting_commit, verify_retained_commit,
+)
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 SUPERVISED_CANCELLABLE_JOB_TYPES = {
@@ -127,8 +131,11 @@ def list_active_tasks(
         .limit(max(0, 20 - len(active_jobs)))
         .all()
     )
-    active_tasks = [_import_task(record, db) for record in active_imports] + [_job_task(job) for job in active_jobs]
-    terminal_tasks = [_import_task(record, db) for record in [*recent_imports, *pending_source_cleanup]] + [_job_task(job) for job in [*pending_cleanup_jobs, *recent_jobs]]
+    modes = _analysis_modes(db, [*active_jobs, *recent_jobs])
+    active_tasks = [_import_task(record, db) for record in active_imports] + [
+        _job_task(job, modes=modes) for job in active_jobs]
+    terminal_tasks = [_import_task(record, db) for record in [*recent_imports, *pending_source_cleanup]] + [
+        _job_task(job, modes=modes) for job in [*pending_cleanup_jobs, *recent_jobs]]
     ordered = sorted(active_tasks, key=_active_task_sort_key) + sorted(terminal_tasks, key=_terminal_task_sort_key, reverse=True)
     # A worker can finish between these bounded READ COMMITTED queries. A row
     # seen as active can then also enter the terminal window; expose one task,
@@ -193,11 +200,27 @@ def retry_task(
     if record is not None:
         db.refresh(record, with_for_update=True)
         receipt = public_receipt(record)
-        if receipt and receipt["retryable"]:
+        reason = record.analysis_summary[SOURCE_CLEANUP_KEY].get("reason", "abandoned") if receipt else None
+        if reason in {"draft_expired", "expired"}:
+            # Only explicit abandonment may retry deletion of the originals.
+            # A draft-only cleanup must leave them available for a rebuild.
+            raise HTTPException(409, detail={"code": "IMPORT_SOURCE_EXPIRED"})
+        if receipt and receipt["retryable"] and reason == "abandoned":
             from app.services.adaptive_import.service import cancel_session
             cancel_session(record)
             db.commit()
             db.refresh(record)
+            return _import_task(record, db)
+        if record.status in {"cancelled", "canceled", "failed"}:
+            require_standard(record)
+            if record.committed_at or record.conversation_id or record.source_profile == "discarded-cleanup":
+                raise HTTPException(409, detail={"code": "SESSION_STATE_INVALID"})
+        if record.status in {"cancelled", "canceled"}:
+            from app.services.import_queue import queue_import
+            verify_retained_commit(db, record)
+            record.attempt_count = 0
+            queue_import(record, db)
+            db.commit()
             return _import_task(record, db)
         if record.status != "failed":
             return _import_task(record, db)
@@ -251,8 +274,7 @@ def cancel_task(
                 record.session_state = "READY"
                 record.next_run_at = None
                 record.completed_at = datetime.now(timezone.utc)
-                record.analysis_summary = {key: value for key, value in (record.analysis_summary or {}).items()
-                                           if key != "resource_wait"}
+                retain_waiting_commit(record)
                 db.commit()
                 return _import_task(record, db)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Import tasks cannot be cancelled here.")
@@ -290,7 +312,26 @@ def _execution_fields(row):
     return execution_fields(object_session(row), row)
 
 
-def _job_task(job: BackgroundJob) -> BackgroundTaskRead:
+def _analysis_modes(db, jobs):
+    # Resolve the current, owned imports for the whole page in one read.
+    keys = {}
+    for job in jobs:
+        if job.job_type == "adaptive_import_analysis":
+            try:
+                keys[job.id] = (job.owner_user_id, uuid.UUID(str((job.payload or {}).get("import_id"))))
+            except ValueError:
+                continue
+    if not keys or db is None:
+        return {}
+    owned = or_(*((ImportRecord.id == iid) & (ImportRecord.owner_user_id == owner)
+                  for owner, iid in set(keys.values())))
+    rows = db.query(ImportRecord.id, ImportRecord.owner_user_id, ImportRecord.source_profile,
+                    ImportRecord.analysis_summary).filter(owned)
+    modes = {(row.owner_user_id, row.id): recovery_mode(row) for row in rows}
+    return {job_id: modes.get(key) for job_id, key in keys.items()}
+
+
+def _job_task(job: BackgroundJob, *, modes=None) -> BackgroundTaskRead:
     execution = _execution_fields(job)
     from app.services.adaptive_import.resource_wait import public_wait
     payload = job.payload or {}
@@ -301,11 +342,13 @@ def _job_task(job: BackgroundJob) -> BackgroundTaskRead:
              or "CONVERSATION_DELETE_FAILED"}
             for item in result["failed"] if isinstance(item, dict)
         ]
-    if job.job_type == "adaptive_import_analysis" and payload.get("import_id") and not result.get("import_id"):
+    if job.job_type == "adaptive_import_analysis" and payload.get("import_id"):
         result["import_id"] = payload["import_id"]
     if job.job_type == "content_noise_scan" and isinstance(result.get("cleanup_apply"), dict):
         result["cleanup_apply"] = {key: value for key, value in result["cleanup_apply"].items() if key != "response"}
     from sqlalchemy.orm import object_session
+    if modes is None and job.job_type == "adaptive_import_analysis":
+        modes = _analysis_modes(object_session(job), [job])
     if job.job_type == "context_return":
         # A hint belongs to the current private source/target, not a stored
         # earlier response. Never expose payload paths or foreign target IDs.
@@ -351,6 +394,7 @@ def _job_task(job: BackgroundJob) -> BackgroundTaskRead:
         result["parent_task_id"] = payload["parent_task_id"]
     return BackgroundTaskRead(
         job_id=job.id,
+        recovery_mode=(modes or {}).get(job.id),
         job_type=job.job_type,
         status=job.status,
         phase=job.phase,
@@ -447,6 +491,7 @@ def _import_task(record: ImportRecord, db: Session) -> BackgroundTaskRead:
     conversation_ids = [] if receipt else conversation_ids_for_import(db, record)
     return BackgroundTaskRead(
         job_id=record.id,
+        recovery_mode=recovery_mode(record),
         job_type="import",
         status="cancelled" if record.status == "canceled" else record.status,
         phase=record.phase,

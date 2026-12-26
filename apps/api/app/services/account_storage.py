@@ -48,10 +48,19 @@ def policy(db, owner, *, final=False):
     return _owner_policy(db, owner, *_instance_policy(db, final=final))
 
 
+def retained_attachment():
+    """An unplaced file belongs to the conversation until explicitly detached.
+
+    Any surviving version link still protects the detached file, including
+    history and messages that can be restored. Object leases govern physical GC.
+    """
+    return Attachment.deleted_at.is_(None) & ((Attachment.status != "detached") | Attachment.version_links.any())
+
+
 def asset_refs(owners):
     return (select(Conversation.owner_user_id.label("owner"), Attachment.asset_object_id.label("asset"))
             .join(Attachment, Attachment.conversation_id == Conversation.id)
-            .where(Conversation.owner_user_id.in_(owners), Attachment.deleted_at.is_(None),
+            .where(Conversation.owner_user_id.in_(owners), retained_attachment(),
                    Attachment.asset_object_id.is_not(None)).distinct().subquery())
 
 
@@ -150,7 +159,7 @@ def largest(db, owner, offset, limit):
         query = (select(Attachment.asset_object_id, Attachment.display_name, Conversation.id,
                         Conversation.display_title, Conversation.deleted_at)
                  .join(Conversation, Conversation.id == Attachment.conversation_id)
-                 .where(Conversation.owner_user_id == owner, Attachment.deleted_at.is_(None),
+                 .where(Conversation.owner_user_id == owner, retained_attachment(),
                         Attachment.asset_object_id.in_(list(items))).order_by(Conversation.id, Attachment.id))
         for key, name, cid, title, deleted in db.execute(query.execution_options(yield_per=100)):
             item = items[key]
@@ -162,8 +171,9 @@ def largest(db, owner, offset, limit):
     return {"items": list(items.values()), "has_more": len(objects) > limit}
 
 
-_CONTENT = (Conversation, Message, MessageVersion, Attachment, ConversationAnnotation, ConversationNotebook,
-            ContinuationRevision, UserSkill, SkillBundleRevision, SkillBundleMember)
+_CONTENT = (Conversation, Message, MessageVersion, Attachment, ConversationAnnotation,
+            ConversationNotebook, ContinuationRevision, UserSkill, SkillBundleRevision,
+            SkillBundleMember)
 _TABLES = {model.__tablename__ for model in _CONTENT}
 _OWNER = "storage.owner"
 _BEFORE = "storage.before"

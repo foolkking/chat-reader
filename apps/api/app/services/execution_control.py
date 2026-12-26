@@ -159,11 +159,21 @@ def exclusive_parser_execution():
     return _monitor is not None and not shared_parser_allowed()
 
 
+def executor_initial_anon():
+    return getattr(_monitor, "initial_anon", None) if exclusive_parser_execution() else None
+
+
 @contextmanager
 def monitor_execution(token, factory, lease, *, bounded_plugin=False):
     global _monitor
     monitor = ExecutionMonitor(token, factory, lease)
     monitor.bounded_plugin = bounded_plugin
+    if not bounded_plugin:
+        # Measure before importing the job's parser modules. The actual parser
+        # admission still has to pass independently after loading those modules.
+        from app.core.memory import available_memory_bytes, process_anonymous_memory_bytes
+        if (available_memory_bytes() or 0) >= 128 * 1024**2:
+            monitor.initial_anon = process_anonymous_memory_bytes()
     _monitor = monitor
     event.listen(Session, "before_commit", monitor.before_commit)
     try:

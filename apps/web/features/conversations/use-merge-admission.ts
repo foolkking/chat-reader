@@ -14,14 +14,30 @@ const pendingRequests = new Map<string, MergeAdmissionRequest>();
 
 export function decodeMergeRequest(raw: string | null): MergeAdmissionRequest | null {
   if (raw === null) return null;
-  const value: unknown = JSON.parse(raw);
-  if (!value || typeof value !== "object" || !("idempotencyKey" in value) || typeof value.idempotencyKey !== "string" || !uuid.test(value.idempotencyKey)
-    || !("title" in value) || typeof value.title !== "string" || !("conversationIds" in value) || !Array.isArray(value.conversationIds)
-    || value.conversationIds.length < 2 || value.conversationIds.length > 5000
-    || !value.conversationIds.every(id => typeof id === "string" && uuid.test(id)) || new Set(value.conversationIds).size !== value.conversationIds.length) {
+  let value: unknown;
+  try { value = JSON.parse(raw); }
+  catch { throw new Error("Invalid saved merge request"); }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Invalid saved merge request");
   }
-  return { idempotencyKey: value.idempotencyKey, conversationIds: [...value.conversationIds], title: value.title };
+  const record = value as Record<string, unknown>;
+  const idempotencyKey = record.idempotencyKey;
+  const title = record.title;
+  const conversationIds = record.conversationIds;
+  if (typeof idempotencyKey !== "string" || !uuid.test(idempotencyKey)
+    || typeof title !== "string" || !Array.isArray(conversationIds) || conversationIds.length < 2) {
+    throw new Error("Invalid saved merge request");
+  }
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const id of conversationIds as unknown[]) {
+    if (typeof id !== "string" || !uuid.test(id) || seen.has(id)) {
+      throw new Error("Invalid saved merge request");
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+  return { idempotencyKey, conversationIds: ids, title };
 }
 
 export function useMergeAdmission({ open, projectId, onSubmit, onAccepted }: {

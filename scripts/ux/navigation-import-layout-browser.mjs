@@ -41,7 +41,11 @@ export const getUserFeatureEntries=async(collection)=>{
   await new Promise((resolve,reject)=>{window.releaseSavedSearches=resolve;window.failSavedSearches=()=>reject(Error("Synthetic saved-search read failed"))});
  return [];
 };
-export const archiveConversation=async()=>{throw Error("Unexpected archive")};
+export const archiveConversation=async id=>{
+ if(!window.allowArchive)throw Error("Unexpected archive");
+ window.archivedIds.push(id);
+ return new Promise(resolve=>{window.releaseArchive=resolve;});
+};
 export const saveUserFeatureEntry=async()=>{throw Error("Unexpected saved-search write")};
 export const deleteUserFeatureEntry=async()=>{throw Error("Unexpected saved-search delete")};
 export const useInteractionDialog=()=>({confirm:async()=>true});
@@ -265,6 +269,18 @@ try {
       await input.focus();await input.press("Enter");
       assert.equal(await page.evaluate(()=>window.fixtureDestination),destination);
       results.push({width,locale,section:"search-page-paging-stable",continuation,drift,pass:true});
+      await page.evaluate(()=>{window.allowArchive=true;window.archivedIds=[];});
+      const choose=page.getByRole("button",{name:/选择对话：项目排序与阅读笔记|Select conversation: 项目排序与阅读笔记/});
+      const other=page.getByRole("button",{name:/选择对话：相同正文也应可发现|Select conversation: 相同正文也应可发现/});
+      await choose.click();
+      await page.getByRole("button",{name:/归档已选对话|Archive selected/}).click();
+      await page.waitForFunction(()=>typeof window.releaseArchive==="function");
+      await expect(other).toBeDisabled();
+      await other.evaluate(node=>node.click());
+      await expect(other).toHaveAttribute("aria-pressed","false");
+      await page.evaluate(()=>window.releaseArchive());
+      await expect(choose).toBeEnabled();
+      assert.deepEqual(await page.evaluate(()=>window.archivedIds),["conversation-B"]);
     }
     for (const section of ["imports", "overview", "preview", "sorting", "search", "invalid-single", "invalid-multiple"]) {
       await page.goto(`https://layout.synthetic/${section}`);

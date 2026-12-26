@@ -34,8 +34,17 @@ export const readConversationExportRequest=(source,key)=>call("exportReceipt",{s
 export const submitConversationExport=(source,options,key)=>call("export",{source,options,key});
 export const appendImportApi={
 stage:(target,files,key)=>call("stage",{target,files:files.map(f=>f.name),key}),
-fromConversation:(target,source,artifact,key)=>call("from",{target,source,artifact,key}),
-status:id=>call("status",{id}), choices:(id,edition,volume,page)=>call("choices",{id,edition,volume,page}),
+fromConversation:(target,source,key)=>call("from",{target,source,key}),
+status:id=>call("status",{id}),
+choices:async(id,edition,volume,page)=>{
+ const result=await call("choices",{id,edition,volume,page});
+ if(window.scenario==="fail-first-page"){
+  window.scenario="normal";
+  await new Promise(resolve=>{window.releaseChoices=resolve;});
+  throw new ApiRequestError();
+ }
+ return result;
+},
 targets:()=>{throw Error("Fixed subject offered target selection")},
 review:(id,body)=>call("review",{id,body}),
 confirm:(id,body,receipt,checks)=>call("confirm",{id,body,receipt,checks}),
@@ -93,28 +102,30 @@ try{
   writeFileSync(join(out,"diagram-result.json"),JSON.stringify(results,null,2));
   for(const r of results)assert.ok(Math.abs(r.delta)<=2,`${r.width}px ${r.density} density failed diagram shifted ${r.delta}px`);
  }else{
- for(const width of [375,768,1440])for(const zh of [true,false])for(const theme of ["light","dark"]){
-  const page=await browser.newPage({viewport:{width,height:900}});
+ async function openAppendPage(width,zh,theme,height=900){
+  const page=await browser.newPage({viewport:{width,height}});
   page.on("pageerror",e=>errors.push(e.message));
   await page.addInitScript(({zh,theme})=>{
    window.locale=zh?"zh-CN":"en-US";window.theme=theme;window.calls=[];window.scenario="normal";
    const target="11111111-1111-4111-8111-111111111111",source="22222222-2222-4222-8222-222222222222",iid="33333333-3333-4333-8333-333333333333",jid="44444444-4444-4444-8444-444444444444";
+   const otherId="66666666-6666-4666-8666-666666666666";
    let staged=false,committed=false;
-   const status=()=>({id:iid,target,edition:"a".repeat(64),state:"READY",status:committed?"committed":"previewed",excerpt:false,sources:[{ordinal:0,title:"Synthetic source · 合成来源",count:80}],pending_receipt:null,
-     selection_capabilities:{ranges:true,max_ranges:4096,legacy_max_indexes:250},result:committed?{target,added:80,skipped:0,partial:window.scenario==="partial"}:null});
+   const status=id=>({id,target,edition:(id===otherId?"c":"a").repeat(64),state:"READY",status:committed?"committed":"previewed",excerpt:false,sources:[{ordinal:0,title:id===otherId?"Synthetic archive 1":"Synthetic source · 合成来源",count:80}],pending_receipt:null,
+     selection_capabilities:{ranges:true,max_ranges:window.scenario==="sparse"?1:4096,legacy_max_indexes:250},result:committed?{target,added:80,skipped:0,partial:window.scenario==="partial"}:null});
    const task=()=>({job_id:jid,status:"committed",processed_items:80,total_items:80,result:{artifact_id:"55555555-5555-4555-8555-555555555555"}});
    window.mockApi=async(op,args)=>{
     window.calls.push({op,args});
-    if(op==="list")return Array.from({length:12},(_,i)=>({id:i===0?source:`00000000-0000-4000-8000-${String(i+10).padStart(12,"0")}`,title:`Research notes ${i+1}`,display_title:i===0?"来源对话 · Long experimental discussion with equations and attachments":"Synthetic archive "+i,message_count:80}));
+    if(op==="list")return Array.from({length:12},(_,i)=>({id:i===0?source:`00000000-0000-4000-8000-${String(i+10).padStart(12,"0")}`,title:`Research notes ${i+1}`,display_title:i===0?"来源对话 · Long experimental discussion with equations and attachments":"Synthetic archive "+i,message_count:80}))
+      .filter(row=>!args.q||row.display_title.includes(args.q));
     if(op==="target")return{id:target,status:"active",display_title:"Subject conversation"};
     if(op==="receipt")return{receipt:staged?{import_id:iid}:null};
     if(op==="exportReceipt")return{task:null};
     if(op==="export"||op==="task")return task();
-    if(op==="from"||op==="stage"){staged=true;return{id:iid};}
-    if(op==="status")return status();
+    if(op==="from"||op==="stage"){staged=true;return{id:op==="from"&&args.source!==source?otherId:iid};}
+    if(op==="status")return status(args.id);
     if(op==="choices")return{page_size:40,items:Array.from({length:40},(_,i)=>({index:i+args.page*40,role:i%2?"assistant":"user",text:("Synthetic message 内容 "+i+" · ").repeat(3),assets:i===1?1:0}))};
     if(op==="review")return{title:"Subject conversation",tail:{role:"assistant",text:"Existing tail remains unchanged."},receipt:"b".repeat(64),add:80,skip:0,changed:0,partial:window.scenario==="partial",missing:window.scenario==="partial"?2:0,live_share:window.scenario==="share"};
-    if(op==="confirm"){committed=true;return status();}
+    if(op==="confirm"){committed=true;return status(args.id);}
     throw Error("Unexpected API "+op);
    };
    document.addEventListener("DOMContentLoaded",()=>{document.documentElement.dataset.theme=theme;});
@@ -125,6 +136,10 @@ try{
     body:p==="/bundle.js"?readFileSync(join(out,"bundle.js")):p==="/style.css"?styles.css:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root"></div><script src="/bundle.js"></script>'});
   });
   await page.goto("https://append.synthetic");await page.locator("#opener").click();
+  return page;
+ }
+ for(const width of [375,768,1440])for(const zh of [true,false])for(const theme of ["light","dark"]){
+  const page=await openAppendPage(width,zh,theme);
   const dialog=page.getByRole("dialog");await expect(dialog).toBeVisible();
   await expect(page.getByRole("radio").first()).toBeVisible();
   assert.equal(await page.getByRole("combobox").count(),0,"The current subject cannot be changed.");
@@ -157,6 +172,146 @@ try{
   await expect(page.getByRole("button",{name:zh?"完成，返回阅读":"Done · return to reading"})).toBeVisible();
   await page.close();
  }
+
+ // Separate sessions keep the original twelve layout records and their one-confirm counts intact.
+ async function recoveryPage(){
+  const page=await openAppendPage(375,true,"light",667);
+  const dialog=page.getByRole("dialog"),radios=dialog.getByRole("radio");
+  const button=name=>dialog.getByRole("button",{name,exact:true});
+  const calls=()=>page.evaluate(()=>window.calls.filter(c=>["from","stage","review","confirm"].includes(c.op)));
+  const focusInside=async()=>assert.ok(await dialog.evaluate(el=>el.contains(document.activeElement)
+    &&!document.activeElement.closest("[data-dialog-backdrop]")),"Focus escaped the append controls");
+  await expect(radios.first()).toBeVisible();
+  return {page,dialog,radios,button,calls,focusInside,preview:button("预览追加内容"),append:button("追加 80 条消息")};
+ }
+
+ // A temporary storage error must not permanently disable preview or replay a write.
+ {
+  const {page,dialog,radios,button,calls,preview}=await recoveryPage();
+  await page.keyboard.press("Escape");
+  await page.evaluate(()=>{
+   const read=Storage.prototype.getItem;
+   Storage.prototype.getItem=function(key){
+    if(key.startsWith("chat-reader:append-dialog:"))throw new DOMException("Synthetic blocked storage","SecurityError");
+    return read.call(this,key);
+   };
+   window.restoreRead=()=>{Storage.prototype.getItem=read;};
+  });
+  await page.locator("#opener").click();
+  const retry=button("重试读取本机进度");
+  await expect(retry).toBeVisible();
+  await radios.first().check();
+  await expect(preview).toBeEnabled();
+  await page.evaluate(()=>{window.restoreRead();window.scenario="sparse";});
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  assert.deepEqual(await calls(),[]);
+  await preview.click();
+  await button("清空").click();
+  const checks=dialog.getByRole("checkbox");
+  await checks.nth(0).check();await checks.nth(2).check();
+  await button("追加 2 条消息").click();
+  await expect.poll(async()=> (await calls()).filter(c=>c.op==="confirm").length).toBe(1);
+  const writes=(await calls()).filter(c=>["review","confirm"].includes(c.op));
+  assert.deepEqual(writes.map(c=>c.args.body.indexes),[[0,2],[0,2]]);
+  await page.close();
+ }
+
+ // FLOW-01. Hold the first read until the loading guard has actually been exercised.
+ {
+  const {page,dialog,radios,button,calls,focusInside,preview,append}=await recoveryPage();
+  await page.evaluate(()=>{window.scenario="fail-first-page";});
+  await radios.first().check();
+  await preview.click();
+  const assertBlocked=async()=>{
+   await expect(append).toBeDisabled();
+   await append.evaluate(el=>el.click());
+   assert.deepEqual((await calls()).map(c=>c.op),["from"]);
+   await focusInside();
+  };
+  await expect(dialog.getByText("读取消息…")).toBeVisible();
+  await assertBlocked();
+  await page.evaluate(()=>window.releaseChoices());
+  const retry=button("重试读取消息");
+  await expect(retry).toBeEnabled();
+  await assertBlocked();
+  await page.screenshot({path:join(out,"recovery-first-page-503.png")});
+  await retry.click();
+  await expect(dialog.getByRole("checkbox").first()).toBeChecked();
+  await expect(append).toBeEnabled();
+  await focusInside();
+  const reads=await page.evaluate(()=>window.calls.filter(c=>c.op==="choices").map(c=>c.args));
+  assert.equal(reads.length,2);
+  assert.equal(reads[0].page,0);
+  assert.deepEqual(reads[1],reads[0]);
+  assert.deepEqual((await calls()).map(c=>c.op),["from"]);
+  await append.click();
+  await expect(button("完成，返回阅读")).toBeVisible();
+  assert.deepEqual((await calls()).map(c=>c.op),["from","review","confirm"]);
+  await page.close();
+ }
+
+ // KEY-01 and FLOW-02. A filtered-out choice must never become a staged request.
+ {
+  const {page,dialog,radios,button,calls,focusInside,preview,append}=await recoveryPage();
+  const opener=page.locator("#opener"),search=dialog.getByRole("searchbox");
+  await expect(button("关闭追加弹窗")).toBeFocused();
+  for(const direction of ["Shift+Tab","Tab"]){
+   for(let i=0;i<15;i++){
+    await page.keyboard.press(direction);
+    await focusInside();
+   }
+  }
+  await radios.first().check();
+  await expect(preview).toBeEnabled();
+  await search.fill("Synthetic archive 9");
+  await expect(radios).toHaveCount(1);
+  await expect(radios.first()).not.toBeChecked();
+  await expect(preview).toBeDisabled();
+  await preview.evaluate(el=>el.click());
+  assert.deepEqual(await calls(),[]);
+  await search.fill("无此来源");
+  await expect(dialog.getByText(/没有可追加的其他对话/)).toBeVisible();
+  await expect(radios).toHaveCount(0);
+  await expect(preview).toBeDisabled();
+  await preview.evaluate(el=>el.click());
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await search.clear();
+  await expect(radios.first()).not.toBeChecked();
+  await expect(preview).toBeDisabled();
+  assert.deepEqual(await calls(),[]);
+
+  await radios.first().check();
+  await preview.click();
+  await expect(append).toBeEnabled();
+  await button("重新选择来源").click();
+  await expect(button("已有对话")).toBeFocused();
+  await expect(radios.first()).not.toBeChecked();
+  await expect(preview).toBeDisabled();
+  await radios.nth(1).check();
+  await preview.click();
+  await expect(dialog.getByRole("heading",{name:"Synthetic archive 1",exact:true})).toBeVisible();
+  await expect(append).toBeEnabled();
+  const [first,next]=await calls();
+  assert.deepEqual((await calls()).map(c=>c.op),["from","from"]);
+  assert.notEqual(first.args.source,next.args.source);
+  assert.ok(first.args.key&&next.args.key&&first.args.key!==next.args.key);
+  await append.click();
+  await expect(button("完成，返回阅读")).toBeVisible();
+  await expect(button("重新选择来源")).toHaveCount(0);
+  const requests=await calls();
+  assert.deepEqual(requests.map(c=>c.op),["from","from","review","confirm"]);
+  for(const {args} of requests.slice(2)){
+   assert.equal(args.id,"66666666-6666-4666-8666-666666666666");
+   assert.equal(args.body.edition,"c".repeat(64));
+   assert.equal(args.body.target,"11111111-1111-4111-8111-111111111111");
+  }
+  await page.close();
+ }
+ console.log("Append recovery passed: first-page 503/retry, hidden selection, source switch and keyboard focus.");
  }
  assert.deepEqual(errors,[]);writeFileSync(join(out,"result.json"),JSON.stringify({browser:browser.version(),results,errors},null,2));
 }finally{await browser.close();}

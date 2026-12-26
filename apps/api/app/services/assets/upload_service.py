@@ -242,11 +242,18 @@ def finalize_upload_items(
     store = get_asset_store()
     promoted: list[str] = []
     created: list[Attachment] = []
+    verified: set[str] = set()
+    from app.services.assets.object_integrity import repair_locked_object, stored_bytes_match
+    from app.services.uploads import UploadLimitError
+
     try:
         for item in items:
             if not item.temporary_storage_key or not item.sha256 or not item.detected_mime_type:
                 raise AttachmentUploadError("Upload item staging data is incomplete.", 422)
-            staged_path = store.resolve_temporary_key(item.temporary_storage_key)
+            try:
+                staged_path = store.resolve_temporary_key(item.temporary_storage_key)
+            except (OSError, ValueError) as exc:
+                raise AttachmentUploadError("Uploaded file is unavailable. Replace the source file.", 409) from exc
             asset = (
                 db.query(AssetObject)
                 .filter(AssetObject.sha256 == item.sha256, AssetObject.byte_size == item.byte_size)
@@ -255,50 +262,61 @@ def finalize_upload_items(
                 .one_or_none()
             )
             reusable_deleted = asset is not None and asset.status == "deleted" and asset.storage_deleted_at is not None
+            repair = False
             if reusable_deleted:
                 from app.services.assets.lifecycle import can_rehydrate_deleted_asset
                 if not can_rehydrate_deleted_asset(db, asset):
                     raise AttachmentUploadError("Matching asset is protected by existing references.", 423)
-            if asset is None or reusable_deleted:
-                storage_key = store.object_key()
+            elif asset is not None:
+                if (asset.status != "available" or asset.deleted_at is not None
+                        or asset.storage_deleted_at is not None or not scan_status_allows_use(asset.scan_status)):
+                    raise AttachmentUploadError("Matching asset object is unavailable.", 423)
+                try:
+                    repair = asset.storage_key not in verified and not stored_bytes_match(store, asset)
+                except (OSError, ValueError) as exc:
+                    raise AttachmentUploadError("Stored attachment could not be verified. Retry later.", 503) from exc
+            if asset is None or reusable_deleted or repair:
                 # The original staged input belongs to the upload receipt,
                 # not this attempt. A rollback must leave it retryable.
                 if shutil.disk_usage(staged_path.parent).free < item.byte_size + 16 * 1024 * 1024:
                     raise AttachmentUploadError("Insufficient staging space; the uploaded file is retained.", 507)
-                with staged_path.open("rb") as source:
-                    prepared = store.stage(source, max_bytes=item.byte_size, quarantine=False)
-                if prepared.sha256 != item.sha256 or prepared.byte_size != item.byte_size:
-                    try:
-                        prepared.path.unlink(missing_ok=True)
-                    except OSError:
-                        logging.getLogger(__name__).warning("prepared_upload_cleanup_deferred")
-                    raise AttachmentUploadError("Uploaded file changed; replace the source file.", 409)
                 try:
-                    store.promote(prepared.path, storage_key)
+                    with staged_path.open("rb") as source:
+                        prepared = store.stage(source, max_bytes=item.byte_size, quarantine=False)
+                except UploadLimitError as exc:
+                    raise AttachmentUploadError(str(exc), exc.status_code) from exc
+                except (OSError, ValueError) as exc:
+                    raise AttachmentUploadError("Uploaded file could not be verified. Check the source file.", 409) from exc
+                try:
+                    if prepared.sha256 != item.sha256 or prepared.byte_size != item.byte_size:
+                        raise AttachmentUploadError("Uploaded file changed; replace the source file.", 409)
+                    if repair:
+                        try:
+                            repair_locked_object(db, store, asset, prepared)
+                        except (OSError, ValueError) as exc:
+                            raise AttachmentUploadError("Attachment repair failed. The upload is retained.", 503) from exc
+                    else:
+                        from app.services.exporting.archive_transaction import track_archive_object
+                        storage_key = store.object_key()
+                        store.promote(prepared.path, storage_key)
+                        track_archive_object(db, store, storage_key)
+                        _, detected_extension = detect_mime_type(store.resolve_key(storage_key), item.client_filename)
+                        if asset is None:
+                            asset = AssetObject(id=uuid.uuid4(), sha256=item.sha256, byte_size=item.byte_size)
+                            db.add(asset)
+                        asset.detected_mime_type = item.detected_mime_type
+                        asset.detected_extension = detected_extension
+                        asset.storage_backend, asset.storage_key = store.backend, storage_key
+                        asset.scan_status, asset.status = item.scan_status, "available"
+                        asset.deleted_at = asset.storage_deleted_at = None
+                    promoted.append(asset.storage_key)
+                    db.flush()
                 finally:
                     try:
                         prepared.path.unlink(missing_ok=True)
                     except OSError:
                         logging.getLogger(__name__).warning("prepared_upload_cleanup_deferred")
-                promoted.append(storage_key)
-                from app.services.exporting.archive_transaction import track_archive_object
-                track_archive_object(db, store, storage_key)
-                _, detected_extension = detect_mime_type(store.resolve_key(storage_key), item.client_filename)
-                if asset is None:
-                    asset = AssetObject(id=uuid.uuid4(), sha256=item.sha256, byte_size=item.byte_size)
-                    db.add(asset)
-                asset.detected_mime_type = item.detected_mime_type
-                asset.detected_extension = detected_extension
-                asset.storage_backend, asset.storage_key = store.backend, storage_key
-                asset.scan_status, asset.status = item.scan_status, "available"
-                asset.deleted_at = asset.storage_deleted_at = None
-                db.flush()
-            else:
-                if (asset.status != "available" or asset.deleted_at is not None
-                        or asset.storage_deleted_at is not None or not scan_status_allows_use(asset.scan_status)):
-                    raise AttachmentUploadError("Matching asset object is unavailable.", 423)
-                # Never accept a deduplicated metadata row whose bytes vanished.
-                store.resolve_key(asset.storage_key)
+            verified.add(asset.storage_key)
             from app.services.assets.image_geometry import ingested_geometry
             attachment = Attachment(
                 id=uuid.uuid4(),
@@ -325,12 +343,22 @@ def finalize_upload_items(
             if all(item.validation_status in {"committed", "abandoned"} for item in session.items):
                 session.status = "committed"
         db.flush()
+        conversation = db.get(Conversation, conversation_id)
+        if conversation is None or conversation.deleted_at is not None:
+            raise AttachmentUploadError("Conversation not found.", 404)
+        revision = conversation.offline_revision
         if image_lane_width is not None and ownership_scope is not None:
             from app.services.assets.image_display import initialize_import_display
             for attachment in created:
                 warning = initialize_import_display(db, attachment, image_lane_width, ownership_scope, origin="upload_fit")
                 if warning:
                     attachment.metadata_ = {**(attachment.metadata_ or {}), "image_fit_warning": warning}
+            db.flush()
+        # A successful image fit already advanced this transaction's revision.
+        # Ordinary uploads and skipped fits still change the offline file list.
+        if conversation.offline_revision == revision:
+            from app.services.conversation_revision import bump_offline_revision
+            bump_offline_revision(conversation)
             db.flush()
         return FinalizeResult(attachments=created, promoted_storage_keys=promoted)
     except Exception:
@@ -379,10 +407,18 @@ def cleanup_finished_uploads(session_factory, *, limit=20, should_continue=lambd
             db.commit()
 
 
-def remove_unreferenced_attachment(db: Session, attachment: Attachment) -> str | None:
-    _bound_upload_write(db)
-    db.query(Attachment).filter_by(id=attachment.id).with_for_update(key_share=True).populate_existing().one()
+def remove_unreferenced_attachment(db: Session, attachment: Attachment) -> None:
     from app.models.attachment_public_link import AttachmentPublicLink
+    from app.services.conversation_revision import bump_offline_revision
+
+    _bound_upload_write(db)
+    attachment = db.query(Attachment).filter_by(
+        id=attachment.id, conversation_id=attachment.conversation_id, deleted_at=None,
+    ).with_for_update(key_share=True).populate_existing().one_or_none()
+    if attachment is None:
+        raise AttachmentUploadError("Attachment not found.", 404)
+    if attachment.status == "detached":
+        return
     current_reference = (
         db.query(Message.id, MessageVersionAttachment.occurrence_key, MessageVersionAttachment.message_version_id)
         .select_from(MessageVersionAttachment)
@@ -400,7 +436,9 @@ def remove_unreferenced_attachment(db: Session, attachment: Attachment) -> str |
             code="attachment_in_use", details={"recovery_action": "locate_references",
                 "references": [{"message_id": str(message_id), "occurrence_key": key, "message_version_id": str(version_id)}
                                for message_id, key, version_id in current_reference]})
+    # Detachment changes the logical file list only. Keep historical links,
+    # upload receipts and shared or leased objects intact.
     attachment.status = "detached"
     db.query(AttachmentPublicLink).filter_by(attachment_id=attachment.id).delete(synchronize_session=False)
+    bump_offline_revision(db.get(Conversation, attachment.conversation_id))
     db.flush()
-    return None

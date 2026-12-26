@@ -49,3 +49,19 @@ def test_resolve_locator_reports_missing_attachment_without_guessing(client: Tes
     assert payload["status"] == "NOT_FOUND"
     assert payload["reason"] == "attachment-not-found"
     assert payload["fallback_kind"] == "message"
+
+
+def test_repeated_quote_respects_unicode_position_context_and_version():
+    import uuid
+    from app.schemas.message import LocatorTargetRequest
+    from app.services.reader_locator import _resolve_offsets
+
+    text = "😀a词😀b词"
+    target = LocatorTargetRequest(message_id=uuid.uuid4(), quote="词", canonical_start=5, canonical_end=6)
+    assert _resolve_offsets(text, target) == (5, 6)
+    assert _resolve_offsets(text, target, remapped=True) == "ambiguous"
+    target.prefix = "a"
+    assert _resolve_offsets(text, target) == (2, 3)
+    assert _resolve_offsets(text, target, remapped=True) == (2, 3)
+    target = LocatorTargetRequest(message_id=uuid.uuid4(), quote="aa", canonical_start=1, canonical_end=3)
+    assert _resolve_offsets("aaa", target) == (1, 3)

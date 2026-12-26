@@ -189,6 +189,9 @@ def _inspect(db, record, *, lock=False):
         (archives[0].parsed_summary or {}).get("classification_version"), destination]).encode()).hexdigest()
     review_inputs = [str(record.id), source_proof, state, str(cid),
                      binding.source_digest if binding else None, shares, head["partial"]]
+    from app.services.adaptive_import.reentry import REVIEW_EPOCH
+    if summary.get(REVIEW_EPOCH):
+        review_inputs.append(summary[REVIEW_EPOCH])
     if recovery:
         review_inputs.append(summary["extension_target"])
     prior_decision = summary.get("extension_decision") or {}

@@ -499,6 +499,7 @@ def upload_receipt(key: UUID, request: Request, db: Session = DB):
 
 @api.get("/imports/{iid}")
 def import_state(iid: UUID, request: Request, db: Session = DB, source_details: bool = False):
+    from app.services.adaptive_import.reentry import recovery_mode, retained_review_available
     from app.services.extension_import import inspect
     from app.services.adaptive_import.resource_wait import public_wait
     from app.services.extension_results import measured_units, public_append_status, public_failure, public_result
@@ -507,10 +508,11 @@ def import_state(iid: UUID, request: Request, db: Session = DB, source_details: 
     pause = summary.get("pause")
     retained = bool(record.status == "paused" and record.session_state == "PAUSED" and isinstance(pause, dict) and pause.get("task_id") and pause["task_id"] == summary.get("analysis_task_id"))
     flags = {"user_paused": True} if retained else {}
-    if summary.get("append_only"):
+    if recovery_mode(record) == "selective_append":
         return {**flags, "id": iid, "state": record.session_state, "status": record.status, "mode": "selective_append",
                 "failure": public_failure(record), **public_append_status(record)}
-    info = inspect(db, record)[0] if record.status == "previewed" and record.session_state == "READY" else None
+    info = inspect(db, record)[0] if record.session_state == "READY" and (
+        record.status == "previewed" or retained_review_available(record)) else None
     from app.models.conversation import Conversation
     saved = get_owned(db, Conversation, record.conversation_id, ownership_scope_from_request(request)) if record.status == "committed" and record.conversation_id else None
     units = measured_units(db, record)
@@ -546,9 +548,12 @@ class UpdateTarget(Strict):
 @api.post("/imports/{iid}/target")
 def choose_update_target(iid: UUID, body: UpdateTarget, request: Request, db: Session = DB):
     from app.services.extension_import import inspect
+    from app.services.adaptive_import.reentry import recovery_mode, verify_retained_commit
     record = _record(db, request, iid, lock=True)
-    if record.status != "previewed" or record.session_state != "READY" or (record.analysis_summary or {}).get("append_only"):
+    if record.session_state != "READY" or recovery_mode(record) != "extension":
         raise HTTPException(409, "This import is not ready for target selection.")
+    if record.status != "previewed":
+        verify_retained_commit(db, record)
     record.analysis_summary = {**record.analysis_summary, "extension_target": body.model_dump(mode="json")}
     info = inspect(db, record, lock=True)[0]
     if not info.get("recovered_target"):
@@ -560,14 +565,17 @@ def choose_update_target(iid: UUID, body: UpdateTarget, request: Request, db: Se
 @api.post("/imports/{iid}/commit", status_code=202)
 def confirm(iid: UUID, body: Decision, request: Request, response: Response, db: Session = DB):
     from app.services.extension_import import cleared_binding_proof, inspect, replacement_incarnation
-    from app.api.routes.imports import commit_import
+    from app.api.routes.imports import _commit_import
+    from app.services.adaptive_import.reentry import recovery_mode, verify_retained_commit
     from app.schemas.import_schema import ImportCommitOptions
     record = _record(db, request, iid, lock=True)
-    if (record.analysis_summary or {}).get("append_only"):
+    if recovery_mode(record) != "extension":
         raise HTTPException(409, "Review the selected messages in Reader.")
     if record.status not in ("queued","committed","processing"):
         if record.session_state != "READY":
             raise HTTPException(409, "Analysis is not ready.")
+        if record.status in {"cancelled", "canceled"}:
+            verify_retained_commit(db, record)
         info, _, _, binding, _ = inspect(db, record)
         if body.rebind and (body.separate or info.get("reason") != "cleared_target" or
                             body.rebind != cleared_binding_proof(binding, request.state.auth.session_id)):
@@ -581,5 +589,6 @@ def confirm(iid: UUID, body: Decision, request: Request, response: Response, db:
             **({"successor": str(replacement_incarnation(binding, info))} if body.rebind else {}),
             "approved_target": str(info["conversation_id"] or "")}}
         db.flush()
-    result = commit_import(iid, response, ImportCommitOptions(), db, ownership_scope_from_request(request))
+    result = _commit_import(record, response, ImportCommitOptions(), db, ownership_scope_from_request(request),
+                            device_id=request.state.auth.session_id)
     return {"id": iid, "status": result.status}

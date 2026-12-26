@@ -25,7 +25,7 @@ for (const [width, zh] of [[375, true], [1440, false]] as const) {
         if (checks === 1) await route.fulfill({ status: 503, json: { detail: "Synthetic raw upstream error" } });
         else await route.fulfill({ json: { found: false, task: null } });
       });
-      await page.goto("/");
+      await openBatchActions(page, zh);
       const first = selection(page, sources[0]!, zh);
       await first.check();
       await page.getByRole("button", { name: zh ? "删除所选" : "Delete selected", exact: true }).click();
@@ -69,7 +69,7 @@ for (const [width, zh] of [[375, true], [1440, false]] as const) {
           checks += 1;
           await route.fulfill({ json: { found: true, task: task(status) } });
         });
-        await page.goto("/");
+        await openBatchActions(page, zh);
         await selection(page, sources[0]!, zh).check();
         await page.getByRole("button", { name: zh ? "删除所选" : "Delete selected", exact: true }).click();
         await confirm(page, zh);
@@ -82,6 +82,24 @@ for (const [width, zh] of [[375, true], [1440, false]] as const) {
       } finally { await cleanup(page, sources); }
     });
   }
+
+  test(`${width}px: a server quota rejection stays visible in the existing recovery region`, async ({ page }) => {
+    const sources = await prepare(page, width, zh);
+    try {
+      await page.route(url => url.pathname === endpoint, async route => {
+        if (route.request().method() !== "POST") return route.continue();
+        await route.fulfill({ status: 422, json: { detail: "Synthetic batch quota rejection" } });
+      });
+      await openBatchActions(page, zh);
+      await selection(page, sources[0]!, zh).check();
+      await page.getByRole("button", { name: zh ? "删除所选" : "Delete selected", exact: true }).click();
+      await confirm(page, zh);
+      const recovery = page.getByRole("region", { name: zh ? "删除请求恢复" : "Deletion request recovery", exact: true });
+      await expect(recovery).toBeVisible();
+      await expect(recovery).toContainText(zh ? "删除范围未被接受" : "deletion targets were not accepted");
+      await expect(recovery).not.toContainText("Synthetic batch quota rejection");
+    } finally { await cleanup(page, sources); }
+  });
 
   test(`${width}px: closing a row menu and changing private routes retains one minimized deletion request`, async ({ page }) => {
     const sources = await prepare(page, width, zh);
@@ -134,6 +152,10 @@ async function prepare(page: Page, width: number, zh: boolean) {
   return sources;
 }
 
+async function openBatchActions(page: Page, zh: boolean) {
+  await page.goto("/");
+  await page.getByRole("button", { name: zh ? "批量操作" : "Manage conversations", exact: true }).click();
+}
 function selection(page: Page, source: ConversationCreateResponse, zh: boolean) {
   return page.getByRole("checkbox", { name: `${zh ? "选择" : "Select"} ${source.conversation.title}`, exact: true });
 }

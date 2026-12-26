@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiRequestError, createShare, findShareCreation, getConversationShares, previewShare, revokeShare, updateShare } from "../../lib/api";
-import type { SharePreviewResponse, ShareRead } from "../../lib/types";
+import type { ShareCreateInput, SharePreviewResponse, ShareRead } from "../../lib/types";
 import { authenticationGeneration } from "../../lib/offline-access";
 import { usePreferences, useTranslations } from "../../components/preferences-provider";
 import { useClipboardCopy } from "../../components/use-clipboard-copy";
@@ -11,11 +11,13 @@ import { beginShareIntent, currentShareIntent, updateShareIntent, useShareCreati
 
 export function SharePanel({
   conversationId,
+  messageCount,
   selectedMessageIds,
   compact = false,
   sourceRevision,
 }: {
   conversationId: string;
+  messageCount: number;
   selectedMessageIds: string[];
   compact?: boolean;
   sourceRevision?: number;
@@ -31,7 +33,13 @@ export function SharePanel({
   const [expiryError, setExpiryError] = useState<string | null>(null);
   const expiryInputRef = useRef<HTMLInputElement>(null);
   const expiryErrorId = useId();
-  const [useSelection, setUseSelection] = useState(false);
+  const selectionKey = JSON.stringify([conversationId, selectedMessageIds]);
+  const [scope, setScope] = useState({ selectionKey, useSelection: selectedMessageIds.length > 0 });
+  const scopeChanged = scope.selectionKey !== selectionKey;
+  const useSelection = scope.useSelection;
+  const invalidScope = scopeChanged || (useSelection && !selectedMessageIds.length);
+  const scopeName = useId();
+  const entireLabel = zh ? `整个对话（当前 ${messageCount} 条消息）` : `Entire conversation (currently ${messageCount} messages)`;
   const [includeToc, setIncludeToc] = useState(true);
   const [includeMetadata, setIncludeMetadata] = useState(true);
   const [includeDescription, setIncludeDescription] = useState(false);
@@ -54,8 +62,11 @@ export function SharePanel({
   const submitLock = useRef(false), mounted = useRef(true);
   const unknownCreation = intent?.phase === "unknown" || intent?.phase === "writing" || intent?.phase === "checking";
   const retryOriginal = intent?.phase === "absent";
+  const originalCount = intent?.payload.selected_message_ids?.length ?? 0;
+  const originalScope = intent?.payload.scope === "selected_messages"
+    ? (zh ? `选中 ${originalCount} 条消息` : `${originalCount} selected messages`) : entireLabel;
   const fingerprint = JSON.stringify([authenticationGeneration(), conversationId, sourceRevision, title, description, expiryMode, expiresAt,
-    useSelection, useSelection ? selectedMessageIds : [], includeToc, includeMetadata, includeDescription,
+    scopeChanged, useSelection, useSelection ? selectedMessageIds : [], includeToc, includeMetadata, includeDescription,
     includeAnnotations, includeNotebook, allowExport, contentMode, passwordProtected, sharePassword, sharePasswordConfirm, shareTheme, shareLocale]);
   const currentPreview = useRef({ fingerprint, sequence: 0 });
   currentPreview.current.fingerprint = fingerprint;
@@ -74,10 +85,31 @@ export function SharePanel({
     }
   }
 
+  function shareInput(): ShareCreateInput {
+    return {
+      title: title.trim() || null,
+      description: description.trim() || null,
+      scope: useSelection ? "selected_messages" : "conversation",
+      selected_message_ids: useSelection ? [...selectedMessageIds] : [],
+      include_toc: includeToc,
+      include_metadata: includeMetadata,
+      include_description: includeDescription,
+      include_annotations: includeAnnotations,
+      include_notebook: includeNotebook,
+      allow_export: allowExport,
+      content_mode: contentMode,
+      expires_at: expiryValue(expiryMode, expiresAt),
+      theme: shareTheme,
+      locale: shareLocale,
+      share_password: passwordProtected ? sharePassword : null,
+    };
+  }
+
   async function submit() {
     if (renderGeneration !== authenticationGeneration()) return;
     const retained = currentShareIntent(conversationId);
     if (submitLock.current || (retained && !["absent", "confirmed"].includes(retained.phase))) return;
+    if (retryOriginal !== (retained?.phase === "absent") || (!retryOriginal && invalidScope)) return;
     setError(null);
     setExpiryError(null);
     if (!retryOriginal && expiryMode === "custom") {
@@ -101,23 +133,7 @@ export function SharePanel({
     const generation = authenticationGeneration();
     let owned = retained?.phase === "absent" ? retained : null;
     try {
-      owned ??= beginShareIntent(conversationId, {
-        title: title.trim() || null,
-        description: description.trim() || null,
-        scope: useSelection ? "selected_messages" : "conversation",
-        selected_message_ids: useSelection ? selectedMessageIds : [],
-        include_toc: includeToc,
-        include_metadata: includeMetadata,
-        include_description: includeDescription,
-        include_annotations: includeAnnotations,
-        include_notebook: includeNotebook,
-        allow_export: allowExport,
-        content_mode: contentMode,
-        expires_at: expiryValue(expiryMode, expiresAt),
-        theme: shareTheme,
-        locale: shareLocale,
-        share_password: passwordProtected ? sharePassword : null,
-      });
+      owned ??= beginShareIntent(conversationId, shareInput());
       updateShareIntent(conversationId, owned, { phase: "writing" });
       const response = await createShare(conversationId, owned.payload, owned.key);
       updateShareIntent(conversationId, owned, { phase: "confirmed", url: response.share_url, payload: { ...owned.payload, share_password: null } });
@@ -161,7 +177,7 @@ export function SharePanel({
   }
 
   async function previewCurrentShare(anchorMessageId?: string) {
-    if (unresolved || renderGeneration !== authenticationGeneration()) return;
+    if (unresolved || invalidScope || renderGeneration !== authenticationGeneration()) return;
     const generation = authenticationGeneration();
     const sequence = ++currentPreview.current.sequence;
     const owns = () => mounted.current && generation === authenticationGeneration()
@@ -186,23 +202,7 @@ export function SharePanel({
     }
     setIsPreviewing(true);
     try {
-      const result = await previewShare(conversationId, {
-        title: title.trim() || null,
-        description: description.trim() || null,
-        scope: useSelection ? "selected_messages" : "conversation",
-        selected_message_ids: useSelection ? selectedMessageIds : [],
-        include_toc: includeToc,
-        include_metadata: includeMetadata,
-        include_description: includeDescription,
-        include_annotations: includeAnnotations,
-        include_notebook: includeNotebook,
-        allow_export: allowExport,
-        content_mode: contentMode,
-        expires_at: expiryValue(expiryMode, expiresAt),
-        theme: shareTheme,
-        locale: shareLocale,
-        share_password: passwordProtected ? sharePassword : null,
-      }, anchorMessageId);
+      const result = await previewShare(conversationId, shareInput(), anchorMessageId);
       if (owns()) setPreview({ fingerprint, value: result });
     } catch (failure) {
       if (owns()) setError(shareWriteError(failure, zh, "preview"));
@@ -252,15 +252,20 @@ export function SharePanel({
           />
           {expiryError ? <span id={expiryErrorId} role="alert" className="mt-1 block text-xs text-red-700">{expiryError}</span> : null}
         </label> : null}
-        {!compact ? <label className="flex items-center gap-2 text-sm text-[#374151]">
-          <input
-            type="checkbox"
-            checked={useSelection}
-            disabled={selectedMessageIds.length === 0}
-            onChange={(event) => setUseSelection(event.target.checked)}
-          />
-          {zh ? `仅分享所选消息（${selectedMessageIds.length}）` : `Share selected messages only (${selectedMessageIds.length})`}
-        </label> : null}
+        <fieldset className="grid min-w-0 border-t border-ui pt-1 text-sm text-primary">
+          <legend className="px-1 text-xs font-semibold text-secondary">{zh ? "分享范围" : "Share scope"}</legend>
+          {scopeChanged ? <p role="alert" className="text-[var(--danger)]">{zh ? "所选消息已变化，请重新确认分享范围。" : "Your selection changed. Choose the share scope again."}</p> : null}
+          {selectedMessageIds.length > 0 ? <label className="flex min-h-11 items-center gap-2">
+            <input type="radio" name={scopeName} checked={!scopeChanged && useSelection}
+              onChange={() => setScope({ selectionKey, useSelection: true })} />
+            {zh ? `仅分享所选消息（${selectedMessageIds.length} 条）` : `Share selected messages only (${selectedMessageIds.length})`}
+          </label> : null}
+          {selectedMessageIds.length || scopeChanged ? <label className="flex min-h-11 items-center gap-2">
+            <input type="radio" name={scopeName} checked={!scopeChanged && !useSelection}
+              onChange={() => setScope({ selectionKey, useSelection: false })} />
+            {entireLabel}
+          </label> : <p>{entireLabel}</p>}
+        </fieldset>
         {!compact ? <label className="flex items-center gap-2 text-sm text-primary"><input type="checkbox" checked={includeToc} onChange={(event) => setIncludeToc(event.target.checked)} />{zh ? "包含章节目录" : "Include section contents"}</label> : null}
         {!compact ? <label className="flex items-center gap-2 text-sm text-primary"><input type="checkbox" checked={includeMetadata} onChange={(event) => setIncludeMetadata(event.target.checked)} />{zh ? "包含元数据" : "Include metadata"}</label> : null}
         {!compact ? <label className="flex items-center gap-2 text-sm text-primary"><input type="checkbox" checked={allowExport} disabled={contentMode === "frozen"} onChange={(event) => setAllowExport(event.target.checked)} />{zh ? "允许导出" : "Allow export"}</label> : null}
@@ -294,9 +299,9 @@ export function SharePanel({
         </fieldset>
         {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
         {unresolved ? <p role="status" className="text-sm text-secondary">{zh ? "本标签页保留了上一笔创建请求；先核对结果，再按原选项重试。关闭此面板不会另建链接，刷新页面会丢失暂存请求。" : "This tab retained the previous creation request. Check its result before retrying the original options. Closing this panel will not create another link; reloading the page loses the temporary request."}</p> : null}
-        {unresolved ? <details className="text-xs text-secondary"><summary className="min-h-11 cursor-pointer py-3">{zh ? "查看原请求范围" : "Review original request scope"}</summary>
+        {unresolved ? <p className="text-sm font-medium text-primary">{zh ? "原请求范围" : "Original scope"} · {originalScope}</p> : null}
+        {unresolved ? <details className="text-xs text-secondary"><summary className="min-h-11 cursor-pointer py-3">{zh ? "查看原请求选项" : "Review original request options"}</summary>
           <p>{intent.payload.title || (zh ? "未自定义标题" : "No custom title")}</p>
-          <p>{intent.payload.scope === "selected_messages" ? (zh ? `选中 ${intent.payload.selected_message_ids?.length ?? 0} 条消息` : `${intent.payload.selected_message_ids?.length ?? 0} selected messages`) : (zh ? "整个对话" : "Entire conversation")}</p>
           <ul className="my-2 grid gap-1">{[
             [zh ? "目录" : "Contents", intent.payload.include_toc],
             [zh ? "元信息" : "Metadata", intent.payload.include_metadata],
@@ -311,14 +316,14 @@ export function SharePanel({
         </details> : null}
         {unknownCreation ? <button type="button" disabled={isCreating || intent?.phase === "writing" || intent?.phase === "checking"} className="btn-secondary min-h-11 px-3 text-sm" onClick={() => void checkCreation()}>{intent?.phase === "writing" ? (zh ? "正在等待创建结果…" : "Waiting for the creation result…") : intent?.phase === "checking" ? (zh ? "正在核对…" : "Checking…") : zh ? "核对本次创建结果（不重试）" : "Check creation result (read only)"}</button> : null}
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void previewCurrentShare()} disabled={Boolean(unresolved) || isPreviewing || isCreating || (useSelection && selectedMessageIds.length === 0)} className="min-h-11 rounded-lg border border-ui px-3 py-2 text-sm font-medium text-primary disabled:opacity-45">
+          <button type="button" onClick={() => void previewCurrentShare()} disabled={Boolean(unresolved) || isPreviewing || isCreating || invalidScope} className="min-h-11 rounded-lg border border-ui px-3 py-2 text-sm font-medium text-primary disabled:opacity-45">
             {isPreviewing ? (zh ? "正在预览…" : "Previewing…") : (zh ? "预览访客视角" : "Preview visitor view")}
           </button>
           <button
             type="button"
             data-testid="create-share-button"
             onClick={submit}
-            disabled={isCreating || isPreviewing || unknownCreation || (!retryOriginal && useSelection && selectedMessageIds.length === 0)}
+            disabled={isCreating || isPreviewing || unknownCreation || (!retryOriginal && invalidScope)}
             className="rounded-lg bg-[var(--text)] px-3 py-2 text-sm font-medium text-[var(--surface)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             {isCreating ? t("creating") : retryOriginal ? (zh ? "按原选项重试" : "Retry original options") : t("createShare")}
@@ -326,8 +331,9 @@ export function SharePanel({
         </div>
         {preview && preview.fingerprint !== fingerprint ? <p role="status" className="text-sm text-secondary">{zh ? "选项或来源已变化，旧预览已失效，请重新预览。" : "Options or source changed. Preview again to review the current scope."}</p> : null}
         {preview?.fingerprint === fingerprint ? <SharePreviewCard preview={preview.value} zh={zh} onNavigate={(messageId) => void previewCurrentShare(messageId)} busy={isPreviewing} /> : null}
-        {createdUrl || intent?.url ? (
+        {!unresolved && (createdUrl || intent?.url) ? (
           <div className="rounded-lg border border-ui bg-subtle p-3">
+            {intent?.url && (!createdUrl || createdUrl === intent.url) ? <p className="mb-1 text-xs text-secondary">{zh ? "已创建链接的范围" : "Created link scope"} · {originalScope}</p> : null}
             <a
               data-testid="created-share-url"
               href={createdUrl ?? intent?.url}

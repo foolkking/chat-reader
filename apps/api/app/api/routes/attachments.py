@@ -205,10 +205,12 @@ def create_conversation_attachments(
         ownership_scope = ownership_scope_from_request(request)
         _owned_conversation(db, conversation_id, ownership_scope)
         for item_id in payload.upload_item_ids:
-            item = db.get(AttachmentUploadItem, item_id)
-            if item is None:
+            # Load item state only under the finalizer's lock, including a
+            # concurrent retry that waited for the first request to commit.
+            session_id = db.scalar(select(AttachmentUploadItem.session_id).where(AttachmentUploadItem.id == item_id))
+            if session_id is None:
                 raise AttachmentUploadError("Upload item not found.", 404)
-            _owned_upload_session(db, item.session_id, ownership_scope)
+            _owned_upload_session(db, session_id, ownership_scope)
         result = finalize_upload_items(
             db,
             conversation_id=conversation_id,
@@ -570,19 +572,20 @@ def delete_conversation_attachment(
     request: Request,
     db: Session = Depends(get_db),
 ) -> Response:
-    _owned_conversation(db, conversation_id, ownership_scope_from_request(request))
-    attachment = db.get(Attachment, attachment_id)
-    if attachment is None or attachment.conversation_id != conversation_id or attachment.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Attachment not found.")
     try:
-        storage_key = remove_unreferenced_attachment(db, attachment)
+        _owned_conversation(db, conversation_id, ownership_scope_from_request(request))
+        attachment = db.get(Attachment, attachment_id)
+        if attachment is None or attachment.conversation_id != conversation_id or attachment.deleted_at is not None:
+            raise AttachmentUploadError("Attachment not found.", 404)
+        remove_unreferenced_attachment(db, attachment)
         db.commit()
-        if storage_key:
-            get_asset_store().delete_key(storage_key)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     except AttachmentUploadError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.post("/api/attachments/{attachment_id}/derivatives/{derivative_type}", response_model=BackgroundTaskRead, status_code=status.HTTP_202_ACCEPTED)

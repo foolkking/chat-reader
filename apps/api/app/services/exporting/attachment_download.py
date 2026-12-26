@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import re
+import tempfile
 import uuid
 import zipfile
+from collections import Counter
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -16,7 +19,10 @@ from app.services.assets.attachment_service import (
     attachment_content,
     AttachmentAccessError,
 )
-from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
+from app.services.assets.object_integrity import AssetIntegrityError, stream_verified
+from app.services.assets.scanner import scan_status_allows_use
+from app.services.artifact_lifecycle import discard_owned_temporary, publish_zip_artifact, staging_path
+from app.services.execution_control import business_progress
 
 from app.services.feature_policies import scoped_policy
 
@@ -70,6 +76,8 @@ def validate_attachment_download(
     result = []
     for attachment_id in attachment_ids:
         attachment, asset = by_id[attachment_id]
+        if asset.storage_deleted_at is not None or not scan_status_allows_use(attachment.scan_status):
+            raise AttachmentDownloadError("Attachment content is not available.", 423)
         try:
             path = attachment_content(attachment).path
         except AttachmentAccessError as exc:
@@ -102,32 +110,47 @@ def create_attachment_download(
     temporary = staging_path(destination)
     names = _entry_names(rows)
     artifact_id = uuid.uuid4()
+    owner = conversation.owner_user_id
+    identities = [(asset.id, asset.sha256, asset.byte_size) for _, asset, _ in rows]
+    counts = Counter(identities)
+    # Only duplicate business attachments need replay. Never reopen an untrusted
+    # source after verifying it, or retain its bytes in the worker heap.
+    offsets = {}
     try:
-        with zipfile.ZipFile(
+        replay = tempfile.TemporaryFile(dir=export_dir) if len(counts) < len(rows) else nullcontext()
+        with replay as copies, zipfile.ZipFile(
             temporary,
             "w",
             compression=zipfile.ZIP_DEFLATED,
             allowZip64=True,
             compresslevel=6,
         ) as archive:
-            for index, ((attachment, _asset, path), entry_name) in enumerate(
-                zip(rows, names, strict=True), start=1
+            for index, ((attachment, asset, _), entry_name, identity) in enumerate(
+                zip(rows, names, identities, strict=True), start=1
             ):
                 # Recheck after admission and at each read. A blocked object
                 # must never leak through a ZIP even when policy changed.
-                db.refresh(_asset)
+                db.refresh(asset)
                 db.refresh(attachment)
+                if (attachment.conversation_id != conversation_id or attachment.asset_object_id != asset.id
+                        or (asset.id, asset.sha256, asset.byte_size) != identity
+                        or attachment.status != "available" or not scan_status_allows_use(attachment.scan_status)
+                        or asset.storage_deleted_at is not None):
+                    raise AttachmentDownloadError("Attachment changed during export.", 409)
                 path = attachment_content(attachment).path
-                archive.write(path, entry_name)
+                _write_entry(archive, entry_name, path, asset, copies if counts[identity] > 1 else None, offsets)
                 if progress_callback:
                     progress_callback(
                         "assets", min(98, int(index * 98 / len(rows))), index, len(rows)
                     )
         # A policy/deletion change during compression also prevents publishing.
         db.expire_all()
-        validate_attachment_download(
+        current = validate_attachment_download(
             db, conversation_id=conversation_id, attachment_ids=attachment_ids
         )
+        if (conversation.owner_user_id != owner
+                or [(asset.id, asset.sha256, asset.byte_size) for _, asset, _ in current] != identities):
+            raise AttachmentDownloadError("Attachment changed during export.", 409)
         published = publish_zip_artifact(
             temporary,
             destination,
@@ -135,8 +158,14 @@ def create_attachment_download(
             artifact_id=artifact_id,
             required_entries=(names[0],),
         )
+    except AssetIntegrityError as exc:
+        raise AttachmentDownloadError("Attachment failed integrity verification. Upload the original file again.", 409) from exc
+    except AttachmentAccessError as exc:
+        raise AttachmentDownloadError(str(exc), exc.status_code) from exc
+    except OSError as exc:
+        raise AttachmentDownloadError("Attachment export could not be completed. Check storage and retry.", 503) from exc
     finally:
-        temporary.unlink(missing_ok=True)
+        discard_owned_temporary(temporary, category="attachment_download")
     artifact = ExportArtifact(
         id=artifact_id,
         job_id=job_id,
@@ -152,6 +181,34 @@ def create_attachment_download(
     db.add(artifact)
     db.flush()
     return artifact
+
+
+def _write_entry(archive, name, path, asset, copies, offsets):
+    entry = zipfile.ZipInfo.from_file(path, name)
+    entry.compress_type = archive.compression
+    if asset.id not in offsets:
+        with path.open("rb") as source, archive.open(entry, "w") as output:
+            if copies is None:
+                stream_verified(source, asset, output)
+                return
+            offset = copies.seek(0, 2)
+            stream_verified(source, asset, output, copies)
+        offsets[asset.id] = offset, entry.CRC
+        return
+
+    offset, crc = offsets[asset.id]
+    copies.seek(offset)
+    remaining = asset.byte_size
+    with archive.open(entry, "w") as output:
+        while remaining:
+            chunk = copies.read(min(256 * 1024, remaining))
+            if not chunk:
+                raise AssetIntegrityError("Incomplete attachment replay.")
+            output.write(chunk)
+            remaining -= len(chunk)
+            business_progress(byte_count=len(chunk))
+    if entry.CRC != crc or entry.file_size != asset.byte_size:
+        raise AssetIntegrityError("Attachment replay changed.")
 
 
 def _entry_names(rows: list[tuple[Attachment, AssetObject, Path]]) -> list[str]:

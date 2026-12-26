@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, event, or_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
@@ -144,7 +144,7 @@ class ImportDestinationRequest(BaseModel):
 class ArchiveMemberChange(BaseModel):
     member_id: uuid.UUID
     use: str
-    owner_document_ids: Annotated[list[uuid.UUID], AfterValidator(quota_length("import_files"))] = Field(default_factory=list)
+    owner_document_ids: Annotated[list[uuid.UUID], AfterValidator(quota_length("archive_catalog_links"))] = Field(default_factory=list)
 
 
 class ArchiveReferenceChange(BaseModel):
@@ -194,6 +194,7 @@ def list_unfinished_sessions(
     items = []
     total = query.count()
     from app.services.adaptive_import.source_preview import source_title
+    from app.services.adaptive_import.reentry import native_sources
     from app.services.task_errors import public_task_error
     from app.services.adaptive_import.source_cleanup import public_receipt
     def destination(row):
@@ -206,6 +207,7 @@ def list_unfinished_sessions(
     targets = {destination(row) for row in rows[:limit]} - {None}
     project_names = {project.id: project.name for project in db.query(Project).filter(
         ownership_scope.predicate(Project), Project.id.in_(targets), Project.is_default.is_(False)).all()} if targets else {}
+    native = native_sources(db, rows[:limit])
     for row in rows[:limit]:
         expiry = row.draft_expires_at
         if expiry and expiry.tzinfo is None:
@@ -222,7 +224,7 @@ def list_unfinished_sessions(
             "error_message": public_task_error(row.error_message, fallback="IMPORT_FAILED") if row.error_message else None,
             "updated_at": row.updated_at.isoformat(),
             "expires_at": expiry.isoformat() if expiry else None,
-            **session_recovery_status(row),
+            **session_recovery_status(row, native=native),
         })
     return {"items": items, "total": total, "has_more": len(rows) > limit, "offset": offset, "limit": limit}
 
@@ -452,7 +454,7 @@ def get_adaptive_import_session(
     db: Session = Depends(get_db),
     ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
 ) -> dict[str, Any]:
-    record = _record(import_id, db, ownership_scope, lock=False)
+    record = _record(import_id, db, ownership_scope, lock=False, allow_native=True)
     result = session_payload(record)
     task_id = result.get("analysis_task_id")
     if task_id and record.session_state in {"ANALYZING", "COLLECTING"}:
@@ -519,7 +521,7 @@ def cancel_adaptive_import_session(
     bound_worker_transaction(db)
     # Keep analysis cancellation job-first; the worker owns the record lock
     # while parsing and must still be able to observe this cancellation.
-    record = _record(import_id, db, ownership_scope, lock=False)
+    record = _record(import_id, db, ownership_scope, lock=False, allow_native=True)
     def require_version():
         if expected_updated_at is None:
             return  # Compatibility for existing clients; new UI always binds a version.
@@ -669,6 +671,31 @@ def update_adaptive_import_destination(
     return session_payload(record)
 
 
+def _commit_source_files(db: Session) -> Exception | None:
+    """Return uncertain errors so file recovery exits normally before we report them.
+
+    A rejected flush/before_commit still needs the old catalog and draft. Once
+    the connection sends COMMIT, even a broken reply can mean durable new rows.
+    """
+    connection = db.connection()
+    dispatched = False
+
+    def committing(_connection):
+        nonlocal dispatched
+        dispatched = True
+
+    event.listen(connection, "commit", committing)
+    try:
+        db.commit()
+    except Exception as exc:
+        if not dispatched:
+            raise
+        return exc
+    finally:
+        event.remove(connection, "commit", committing)
+    return None
+
+
 @router.put("/api/adaptive-import/sessions/{import_id}/artifacts/{artifact_id}")
 def replace_adaptive_import_artifact(
     import_id: uuid.UUID,
@@ -699,7 +726,7 @@ def replace_adaptive_import_artifact(
         if actual != expected:
             raise HTTPException(status_code=409, detail={"code": "SESSION_STATE_CHANGED", "message": "Refresh this session before replacing a source. Other files and settings are retained."})
     new_path = None
-    mutation_committed = False
+    preserve_publication = False
     # Keep the route testable with the minimal source artifact shape used by
     # the responsiveness harness; the real ownership lookup always returns a
     # full SourceArtifact.
@@ -765,8 +792,12 @@ def replace_adaptive_import_artifact(
                     filename=file.filename or "replacement",
                     stored_source=(stored, digest),
                 )
-            db.commit()
-            mutation_committed = True
+            commit_error = _commit_source_files(db)
+            preserve_publication = True
+        if commit_error is not None:
+            # An exception in after_commit leaves the Session unable to roll back.
+            db.close()
+            raise SQLAlchemyError("Commit result unconfirmed") from commit_error
         db.refresh(record)
         remove_source_paths(old_paths)
         if was_archive and not replacement_is_archive:
@@ -774,12 +805,12 @@ def replace_adaptive_import_artifact(
         return session_payload(record)
     except AdaptiveImportError as exc:
         db.rollback()
-        if new_path is not None and not mutation_committed:
+        if new_path is not None and not preserve_publication:
             remove_source_paths([new_path])
         raise _http_error(exc) from exc
     except UploadLimitError as exc:
         db.rollback()
-        if new_path is not None and not mutation_committed:
+        if new_path is not None and not preserve_publication:
             remove_source_paths([new_path])
         raise HTTPException(
             status_code=exc.status_code,
@@ -788,19 +819,19 @@ def replace_adaptive_import_artifact(
         ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
-        if new_path is not None and not mutation_committed:
+        if new_path is not None and not preserve_publication:
             remove_source_paths([new_path])
         raise HTTPException(
             status_code=500,
             detail={
-                "code": "SOURCE_REPLACEMENT_RESPONSE_UNCONFIRMED" if mutation_committed else "SOURCE_REPLACEMENT_FAILED",
-                "message": "The replacement was saved, but the response could not be read. Refresh the session before retrying."
-                if mutation_committed else "The replacement could not be saved.",
+                "code": "SOURCE_REPLACEMENT_RESPONSE_UNCONFIRMED" if preserve_publication else "SOURCE_REPLACEMENT_FAILED",
+                "message": "The replacement result is unconfirmed. Refresh the session before retrying."
+                if preserve_publication else "The replacement could not be saved.",
             },
         ) from exc
     except Exception:
         db.rollback()
-        if new_path is not None and not mutation_committed:
+        if new_path is not None and not preserve_publication:
             remove_source_paths([new_path])
         raise
 
@@ -907,7 +938,7 @@ def update_adaptive_import_archive(
         return queue_operation(db, record, "classification", {
             "artifact_id": str(artifact.id), **payload.model_dump(mode="json"),
         })
-    mutation_committed = False
+    preserve_publication = False
     try:
         with archive_file_recovery(record):
             with sequential_analysis_admission(db, record, archive_changes={
@@ -921,8 +952,12 @@ def update_adaptive_import_archive(
                     changes=[item.model_dump(mode="json") for item in payload.changes],
                     reference_changes=[item.model_dump(mode="json") for item in payload.reference_changes],
                 )
-            db.commit()
-            mutation_committed = True
+            commit_error = _commit_source_files(db)
+            preserve_publication = True
+        if commit_error is not None:
+            # An exception in after_commit leaves the Session unable to roll back.
+            db.close()
+            raise SQLAlchemyError("Commit result unconfirmed") from commit_error
         db.refresh(record)
         remove_source_paths(removed_paths)
         return session_payload(record)
@@ -937,9 +972,9 @@ def update_adaptive_import_archive(
         raise HTTPException(
             status_code=500,
             detail={
-                "code": "ARCHIVE_CLASSIFICATION_RESPONSE_UNCONFIRMED" if mutation_committed else "ARCHIVE_CLASSIFICATION_FAILED",
-                "message": "The selection was saved, but the response could not be read. Refresh the ZIP preview before retrying."
-                if mutation_committed else "The ZIP contents selection could not be saved.",
+                "code": "ARCHIVE_CLASSIFICATION_RESPONSE_UNCONFIRMED" if preserve_publication else "ARCHIVE_CLASSIFICATION_FAILED",
+                "message": "The selection result is unconfirmed. Refresh the ZIP preview before retrying."
+                if preserve_publication else "The ZIP contents selection could not be saved.",
             },
         ) from exc
 
@@ -1210,9 +1245,12 @@ def _record(
     ownership_scope: OwnershipScope,
     *,
     lock: bool = True,
+    allow_native: bool = False,
 ) -> ImportRecord:
+    from app.services.adaptive_import.reentry import NATIVE
     record = get_owned(db, ImportRecord, import_id, ownership_scope)
-    if record is None or record.source_profile != "adaptive_json_markdown":
+    if record is None or (record.source_profile != "adaptive_json_markdown"
+                          and not (allow_native and record.source_profile == NATIVE)):
         raise HTTPException(status_code=404, detail="Adaptive import session not found.")
     # Serialize editable-session operations and catalog reads, not progress or
     # active worker cancellation. In-flight sessions remain ineligible for

@@ -1038,11 +1038,12 @@ export type ExportArtifactStatus = {
   retention_seconds: number | null; release_on_close: boolean; download_url: string | null;
 };
 export const exportArtifactApi = {
-  status: (id: string) => fetchJson<ExportArtifactStatus>(`/api/exports/${id}`, { cache: "no-store" }),
-  usage: (id: string, sessionId: string) => fetchJson<ExportArtifactStatus>(`/api/exports/${id}/usage`, jsonRequest("POST", { session_id: sessionId })),
-  release: (id: string, sessionId: string) => fetchJson<ExportArtifactStatus>(`/api/exports/${id}/release`, { ...jsonRequest("POST", { session_id: sessionId }), keepalive: true }),
-  claim: (id: string, sessionId: string) => fetchJson<{ download_url: string }>(`/api/exports/${id}/download-claims`, jsonRequest("POST", { session_id: sessionId })),
-  regenerate: (id: string, key: string) => fetchJson<BackgroundTaskRead>(`/api/exports/${id}/regenerate`, { method: "POST", headers: { "Idempotency-Key": key }, body: "{}" }),
+  status: (id: string) => withRequestDeadline(signal => fetchJson<ExportArtifactStatus>(`/api/exports/${id}`, { cache: "no-store", signal })),
+  usage: (id: string, sessionId: string) => withRequestDeadline(signal => fetchJson<ExportArtifactStatus>(`/api/exports/${id}/usage`, { ...jsonRequest("POST", { session_id: sessionId }), signal })),
+  release: (id: string, sessionId: string) => withRequestDeadline(signal => fetchJson<ExportArtifactStatus>(`/api/exports/${id}/release`, { ...jsonRequest("POST", { session_id: sessionId }), keepalive: true, signal })),
+  // Claims expire in 15 seconds. Only bound the receipt, never the file transfer.
+  claim: (id: string, sessionId: string) => withRequestDeadline(signal => fetchJson<{ download_url: string }>(`/api/exports/${id}/download-claims`, { ...jsonRequest("POST", { session_id: sessionId }), signal }), undefined, 12_000),
+  regenerate: (id: string, key: string) => withRequestDeadline(signal => fetchJson<BackgroundTaskRead>(`/api/exports/${id}/regenerate`, { method: "POST", headers: { "Idempotency-Key": key }, body: "{}", signal })),
 };
 
 export async function retryTask(jobId: string, signal?: AbortSignal): Promise<BackgroundTaskRead> {
@@ -1891,6 +1892,7 @@ export async function findShareCreation(conversationId: string, key: string): Pr
 
 export type UnfinishedImport = {
   import_id: string; state: string; status?: string; title: string; updated_at: string;
+  recovery_mode?: AdaptiveImportSession["recovery_mode"];
   created_at?: string; target_project_id?: string | null; target_project_name?: string | null; analysis_task_id?: string | null;
   phase?: string; error_message?: string | null;
   source_cleanup?: AdaptiveImportSession["source_cleanup"];

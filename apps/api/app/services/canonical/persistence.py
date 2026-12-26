@@ -956,6 +956,7 @@ _ATTACHMENT_BATCH_BYTES = 4 * 1024**2
 @dataclass
 class _PendingAttachment:
     attachment: Attachment
+    verified_keys: set[str]
     staged: StagedAsset | None = None
     extension: str | None = None
 
@@ -980,6 +981,9 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
     detector = MimeDetector()
     pending = []
     pending_ids = {}
+    # The row locks cover all flushes. Remember immutable keys only, never
+    # ORM rows, file handles, or a scanner decision for another ZIP member.
+    verified_keys: set[str] = set()
     pending_bytes = completed = 0
 
     # Only identities and scanned quarantine paths are buffered. A large member
@@ -1026,7 +1030,7 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
                 source_attachment_id=source_id, metadata_=metadata,
                 resolution_status="missing" if missing else "unresolved",
             )
-            item = _PendingAttachment(attachment)
+            item = _PendingAttachment(attachment, verified_keys)
             if archive_attachment and not missing:
                 if store is None:
                     store = get_asset_store()
@@ -1116,6 +1120,7 @@ def _publish_attachments(db, import_record, store, pending):
     from app.services.adaptive_import.memory_budget import checkpoint
     from app.services.assets.image_geometry import ingested_geometry
     from app.services.assets.lifecycle import can_rehydrate_deleted_asset
+    from app.services.assets.object_integrity import repair_locked_object, stored_bytes_match
 
     assets, inserted = _claim_zip_assets(db, store, pending)
     lane = ((import_record.analysis_summary or {}).get("commit_options") or {}).get("image_lane_width")
@@ -1143,19 +1148,19 @@ def _publish_attachments(db, import_record, store, pending):
                 track_archive_object(db, store, asset.storage_key)
                 item.staged = None
             else:
-                item.discard()
                 if (asset.status != "available" or asset.deleted_at is not None
                         or not scan_status_allows_use(asset.scan_status)):
                     raise CommitImportError("A matching ZIP attachment object is unavailable.")
-                if asset.storage_deleted_at is not None:
-                    # Older restores could leave a stale deletion receipt. A
-                    # remote cache cannot prove the original still exists.
-                    if asset.storage_backend != "local" or store.backend != "local":
-                        raise CommitImportError("A matching ZIP attachment object is unavailable.")
-                    with store.resolve_key(asset.storage_key).open("rb") as existing:
-                        if hashlib.file_digest(existing, "sha256").hexdigest() != asset.sha256:
-                            raise CommitImportError("The stored ZIP attachment failed verification.")
+                if asset.storage_deleted_at is not None and (asset.storage_backend != "local" or store.backend != "local"):
+                    raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                if asset.storage_key not in item.verified_keys and not stored_bytes_match(store, asset):
+                    repair_locked_object(db, store, asset, staged)
+                    item.staged = None
+                else:
+                    # Only verified local bytes can clear a stale deletion receipt.
                     asset.storage_deleted_at = None
+                    item.discard()
+            item.verified_keys.add(asset.storage_key)
         except (CommitImportError, UploadLimitError):
             raise
         except (OSError, ValueError, KeyError, RuntimeError) as exc:

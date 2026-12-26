@@ -5,10 +5,14 @@ const PREFIX = "chat-reader:pending-signout-cleanup:";
 const COMPLETED_PREFIX = "chat-reader:completed-signout-cleanup:";
 export const SIGNOUT_CLEANUP_EVENT = "chat-reader:signout-cleanup";
 const CLEANUP_COMPLETED_EVENT = "chat-reader:signout-cleanup-completed";
+const CLEANUP_FAILED_EVENT = "chat-reader:signout-cleanup-failed";
 const INSPECTION_YIELD_EVERY = 32;
 type CleanupContext = OfflineStorageContext & { cleanupId: string; previousCompletion?: string | null };
 const memory = new Map<string, CleanupContext>();
-const flights = new Map<string, Promise<void>>();
+type CleanupAttempt =
+  | { state: "waiting"; flight: Promise<void> }
+  | { state: "denied" | "failed"; cleanupId: string };
+const attempts = new Map<string, CleanupAttempt>();
 
 type CleanupStorage = { storage: Storage; shared: boolean };
 type CleanupInspection = { pending: CleanupContext[]; unreadable: boolean };
@@ -187,13 +191,22 @@ export async function readPendingSignoutCleanups(): Promise<CleanupContext[]> {
 
 function statusFromInspection(inspection: CleanupInspection, userId?: string) {
   if (inspection.unreadable) return { status: "unavailable" } as const;
+  // An error describes only the exact request that failed in this document.
+  // It never supplies an account or storage name for a retry.
+  for (const [name, attempt] of attempts) {
+    if (attempt.state !== "waiting" && !inspection.pending.some(row =>
+      row.databaseName === name && row.cleanupId === attempt.cleanupId)) attempts.delete(name);
+  }
   const pending = userId ? inspection.pending.filter(row => row.userId === userId) : inspection.pending;
   if (!pending.length) return { status: "clear" } as const;
+  const states = pending.map(row => attempts.get(row.databaseName)?.state);
   // A tab that observed pending cleanup can later recheck its exact receipts.
   // This callback never starts a delete, even if a new account has signed in.
   const receipts = pending.map(({ userId, cleanupId }) => ({ key: COMPLETED_PREFIX + encodeURIComponent(userId!), cleanupId }));
   return {
     status: "pending",
+    activity: states.includes("denied") ? "denied" : states.includes("failed") ? "failed"
+      : states.includes("waiting") ? "waiting" : "pending",
     confirmed: () => {
       try { return receipts.every(({ key, cleanupId }) => localStorage.getItem(key) === cleanupId); }
       catch { return false; }
@@ -217,6 +230,7 @@ export function subscribeSignoutCleanup(recheck: () => void): () => void {
   window.addEventListener("storage", storageChanged);
   window.addEventListener(SIGNOUT_CLEANUP_EVENT, recheck);
   window.addEventListener(CLEANUP_COMPLETED_EVENT, recheck);
+  window.addEventListener(CLEANUP_FAILED_EVENT, recheck);
   window.addEventListener("pageshow", recheck);
   window.addEventListener("focus", recheck);
   document.addEventListener("visibilitychange", visible);
@@ -224,6 +238,7 @@ export function subscribeSignoutCleanup(recheck: () => void): () => void {
     window.removeEventListener("storage", storageChanged);
     window.removeEventListener(SIGNOUT_CLEANUP_EVENT, recheck);
     window.removeEventListener(CLEANUP_COMPLETED_EVENT, recheck);
+    window.removeEventListener(CLEANUP_FAILED_EVENT, recheck);
     window.removeEventListener("pageshow", recheck);
     window.removeEventListener("focus", recheck);
     document.removeEventListener("visibilitychange", visible);
@@ -234,8 +249,13 @@ export class SignoutCleanupPendingError extends Error {
   constructor() { super("Signout cleanup is incomplete."); this.name = "SignoutCleanupPendingError"; }
 }
 
+function accessDenied(cause: unknown) {
+  return cause instanceof Error && (cause.name === "SecurityError" || cause.name === "NotAllowedError");
+}
+
 async function clearOne(context: CleanupContext): Promise<void> {
-  const existing = flights.get(context.databaseName); if (existing) return existing;
+  const existing = attempts.get(context.databaseName);
+  if (existing?.state === "waiting") return existing.flight;
   const work = async () => {
     const { pending, unreadable } = await inspectSignoutCleanupsAsync();
     // Never act on a stale fallback if another tab's completion cannot be read.
@@ -245,6 +265,8 @@ async function clearOne(context: CleanupContext): Promise<void> {
       throw new SignoutCleanupPendingError();
     }
     const results = await Promise.allSettled([deleteProtectedOfflineStorage(context), clearOfflineShellIdentity(context)]);
+    const denied = results.find(result => result.status === "rejected" && accessDenied(result.reason));
+    if (denied?.status === "rejected") throw denied.reason;
     if (results.some((result) => result.status === "rejected")) throw new SignoutCleanupPendingError();
     // Revocation may have happened while localStorage itself was unavailable.
     // Remove that account's old lease once storage recovers; never erase B's.
@@ -265,19 +287,26 @@ async function clearOne(context: CleanupContext): Promise<void> {
       } catch { /* The shared completion token makes stale copies inert. */ }
     }
     if (memory.get(context.userId!)?.cleanupId === context.cleanupId) memory.delete(context.userId!);
-    // A blocked IndexedDB delete can finish after the caller's three-second
-    // wait. The browser only sends storage events to *other* documents.
-    window.dispatchEvent(new Event(CLEANUP_COMPLETED_EVENT));
   };
+  // The caller's three-second deadline does not cancel this work. Notify this
+  // document on either late outcome, after retiring the shared flight.
   const flight = (navigator.locks ? navigator.locks.request(`chat-reader:signout-cleanup:${context.databaseName}`, work) : work())
-    .then(() => undefined)
-    .finally(() => { flights.delete(context.databaseName); });
-  flights.set(context.databaseName, flight);
+    .then(() => {
+      attempts.delete(context.databaseName);
+      window.dispatchEvent(new Event(CLEANUP_COMPLETED_EVENT));
+    }, (cause: unknown) => {
+      attempts.set(context.databaseName, { state: accessDenied(cause) ? "denied" : "failed", cleanupId: context.cleanupId });
+      window.dispatchEvent(new Event(CLEANUP_FAILED_EVENT));
+      throw cause;
+    });
+  attempts.set(context.databaseName, { state: "waiting", flight });
   return flight;
 }
 
 export async function retrySignoutCleanup(userId?: string): Promise<boolean> {
-  const contexts = (await readPendingSignoutCleanups()).filter((context) => !userId || context.userId === userId);
+  const { pending, unreadable } = await inspectSignoutCleanupsAsync();
+  if (unreadable) return false;
+  const contexts = pending.filter((context) => !userId || context.userId === userId);
   let timer: number | undefined;
   try {
     // A blocked IDB delete can finish later. Its marker stays until completion;

@@ -19,6 +19,7 @@ export function SearchResults({
   activeIndex = -1,
   onActiveIndexChange,
   selectedConversationIds,
+  selectionDisabled = false,
   onConversationSelectionChange,
   disclosures, onDisclosureChange,
 }: {
@@ -29,6 +30,7 @@ export function SearchResults({
   activeIndex?: number;
   onActiveIndexChange?: (index: number) => void;
   selectedConversationIds?: ReadonlySet<string>;
+  selectionDisabled?: boolean;
   onConversationSelectionChange?: (conversationId: string, selected: boolean) => void;
 }) {
   const { resolvedLocale } = usePreferences();
@@ -43,11 +45,14 @@ export function SearchResults({
       {canSelectConversation ? (
         <button
           type="button"
+          disabled={selectionDisabled}
           aria-pressed={selected}
-          aria-label={resolvedLocale === "zh-CN" ? (selected ? "取消选择对话" : "选择对话") : (selected ? "Deselect conversation" : "Select conversation")}
+          aria-label={resolvedLocale === "zh-CN"
+            ? `${selected ? "取消选择对话" : "选择对话"}：${item.conversation_title}`
+            : `${selected ? "Deselect conversation" : "Select conversation"}: ${item.conversation_title}`}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onConversationSelectionChange?.(item.conversation_id, !selected)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-accent hover:bg-subtle focus:outline-none focus:ring-2 focus:ring-[var(--focus)]"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-accent hover:bg-subtle disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[var(--focus)]"
         >
           <span className={`flex h-5 w-5 items-center justify-center rounded border ${selected ? "border-accent bg-[var(--accent-soft)]" : "border-ui"}`}>{selected ? <Check className="h-4 w-4" aria-hidden="true" /> : null}</span>
         </button>

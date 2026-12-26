@@ -10,7 +10,7 @@ import {usePreferences} from "../../components/preferences-provider";
 import {ApiRequestError, appendImportApi, getAdaptiveUploadReceipt, getConversation, getProjects,
   type AppendInput, type AppendReview, type AppendStatus} from "../../lib/api";
 import {authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT} from "../../lib/offline-access";
-import {APPEND_RANGE_LIMIT, LEGACY_APPEND_LIMIT, appendSelectedCount, appendSelectionHas, appendSelectionPayload,
+import {APPEND_RANGE_LIMIT, LEGACY_APPEND_LIMIT, appendEncodings, appendSelectedCount, appendSelectionHas, appendSelectionPayload,
   appendSelectionRanges, equalAppendRanges, mergeAppendRanges, removeAppendRange, type AppendRange} from "../../lib/append-selection";
 
 const plain="inline-flex min-h-11 max-w-full items-center gap-2 rounded-md px-2 text-sm font-medium text-accent hover:bg-subtle focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-50";
@@ -19,10 +19,16 @@ const field="min-h-11 w-full rounded-lg border border-ui bg-surface px-3 text-sm
 const api=appendImportApi;
 const PrepareSource=dynamic(()=>import("./append-prepare-source"));
 const busyState=(s?:AppendStatus)=>!!s&&!s.result&&["uploaded","pending","analyzing","queued","processing"].includes(s.status);
+const canChangeSource=(s:AppendStatus)=>!busyState(s)&&!s.result&&!s.pending_receipt&&!s.submitted_selection;
+export function isAppendSourceRejected(error:unknown){
+  return error instanceof ApiRequestError&&error.status>=400&&error.status<500&&![408,429].includes(error.status)
+    &&!["IMPORT_UPLOAD_REQUEST_PENDING","IMPORT_UPLOAD_REQUEST_CONFLICT","IMPORT_UPLOAD_RECEIPT_UNAVAILABLE",
+      "APPEND_ALREADY_SUBMITTED","APPEND_NOT_READY"].includes(error.code??"");
+}
 const zhRole=(role:string,zh:boolean)=>({user:zh?"提问":"User",assistant:zh?"回答":"Assistant",system:zh?"系统":"System",tool:zh?"工具":"Tool"}[role]??(zh?"消息":"Message"));
 export const AppendDialogContext=createContext<{
-  staged:(id:string)=>void; done:()=>void; choose:()=>void; target?:string;
-  uploadKey?:string; receiving?:(key:string)=>void;
+  staged:(id:string,key:string)=>void; done:()=>void; choose:()=>void; target?:string;
+  uploadKey?:string; receiving?:(key:string)=>void; rejected?:()=>void;
 }|null>(null);
 
 function failureText(s:AppendStatus,zh:boolean){
@@ -82,8 +88,8 @@ function FileStage({target,epoch}:{target:string;epoch:number}){
     const ctrl=new AbortController();flight.current=ctrl;setSending(true);setError("");
     dialog?.receiving?.(key.current);
     const current=()=>!ctrl.signal.aborted&&authenticationGeneration()===epoch;
+    let id:string|undefined;
     try{
-      let id:string|undefined;
       if(unconfirmed)id=(await getAdaptiveUploadReceipt(key.current,ctrl.signal)).receipt?.import_id;
       if(!current())return;
       if(!id&&!files.length){
@@ -96,10 +102,12 @@ function FileStage({target,epoch}:{target:string;epoch:number}){
       const s=await api.status(id,ctrl.signal);
       if(!current())return;
       if(s.target!==target)throw Error("Different destination");
-      if(dialog)dialog.staged(s.id);else router.replace(`/append-imports/${s.id}`);
+      if(dialog)dialog.staged(s.id,key.current);else router.replace(`/append-imports/${s.id}`);
     }catch(e){
       if(!current())return;
-      const unknown=!(e instanceof ApiRequestError)||(e.status>=500&&e.status!==507);
+      // A failed receipt/status read cannot turn an earlier upload into a rejection.
+      const unknown=unconfirmed||!!id||!(isAppendSourceRejected(e)||e instanceof ApiRequestError&&e.status===507);
+      if(!unknown)dialog?.rejected?.();
       setUnconfirmed(unknown);
       setError(unknown?tr("上传结果未确认；保留了文件，重试会先核对原请求。","Upload not confirmed. Your files are retained; retry checks the original request first."):
         e instanceof ApiRequestError&&e.status===507?tr("Reader 暂存空间不足。文件已保留，腾出空间后可重试。","Reader needs more storage. Your files are retained for retry."):
@@ -158,7 +166,7 @@ function Workspace({id,epoch}:{id:string;epoch:number}){
       {!denied&&s.sources.length>1&&<label className="mb-4 block text-sm">{tr("来源对话","Source conversation")}<select className={field} disabled={busyState(s)||selectionLocked||meta.isError} value={src.ordinal}
         onChange={e=>setBook(Number(e.target.value))}>{s.sources.map(b=><option key={b.ordinal} value={b.ordinal}>{b.title} · {b.count}</option>)}</select></label>}
       <ChooseMessages key={`${s.edition}:${src.ordinal}`} meta={s} epoch={epoch} volume={src.ordinal} count={src.count} sourceTitle={src.title} zh={zh}
-        unavailable={meta.isError} concealed={denied} onLockChange={setSelectionLocked}/>
+        unavailable={meta.isError||meta.isFetching&&!busyState(s)} concealed={denied} onLockChange={setSelectionLocked}/>
     </>:denied?null:s?.target&&["RESOLVING","NEEDS_GROUPING","BLOCKED"].includes(s.state)?<section className="space-y-3">
       <h2 className="font-semibold">{tr(s.state==="NEEDS_GROUPING"?"先核对来源文件的分组":"先确认来源格式",s.state==="NEEDS_GROUPING"?"Check how the files are grouped":"Confirm the source format first")}</h2>
       <p className="text-sm text-secondary">{tr("尚未追加任何消息。确定怎样区分提问和回答后，还需要勾选内容并确认目标末尾。","Nothing has been appended. After reviewing how messages are recognized, choose the content and confirm the destination’s end.")}</p>
@@ -167,7 +175,7 @@ function Workspace({id,epoch}:{id:string;epoch:number}){
     <div role="alert" className="space-y-2 text-sm"><p>{s.state==="NEEDS_GROUPING"?tr("文件之间的对应关系不明确。请分开提交能独立解析的一条对话。","The files could not be grouped reliably. Select one self-contained conversation."):
       s.failure?failureText(s,zh):
       tr("该来源未生成可选消息。没有更改目标对话。","No selectable messages are available. The destination was not changed.")}</p>
-      {dialog?<button type="button" className={plain} onClick={dialog.choose}>{tr("重新选择来源","Choose another source")}</button>:s.target?<Link className={plain} href={`/conversations/${s.target}/append`}>{tr("重新选择来源文件","Choose source files again")}</Link>:
+      {dialog?canChangeSource(s)&&!meta.isError&&!meta.isFetching&&<button type="button" className={plain} onClick={dialog.choose}>{tr("重新选择来源","Choose another source")}</button>:s.target?<Link className={plain} href={`/conversations/${s.target}/append`}>{tr("重新选择来源文件","Choose source files again")}</Link>:
         <p>{tr("请返回来源页检查或重新采集；不要重复上传同一无效包。","Return to the source to check or rebuild the capture; do not upload the same invalid package again.")}</p>}</div>}
   </Sheet>;
 }
@@ -179,7 +187,8 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const submitted=meta.submitted_selection?.edition===edition&&meta.submitted_selection.volume===volume?meta.submitted_selection:null;
   const supportsRanges=meta.selection_capabilities?.ranges===true;
   const maxRanges=meta.selection_capabilities?.max_ranges??APPEND_RANGE_LIMIT;
-  const maxIndexes=meta.selection_capabilities?.legacy_max_indexes??LEGACY_APPEND_LIMIT;
+  const maxIndexes=meta.selection_capabilities?.legacy_max_indexes||LEGACY_APPEND_LIMIT;
+  const limits={max_ranges:maxRanges,legacy_max_indexes:maxIndexes};
   const [page,go]=useState(0),[picked,setPicked]=useState<AppendRange[]>(()=>submitted?appendSelectionRanges(submitted)
     :(dialog||meta.excerpt)&&count>0&&(supportsRanges||count<=maxIndexes)?[[0,count]]:[]);
   const pickedCount=appendSelectedCount(picked);
@@ -201,6 +210,12 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const fixed=useQuery({queryKey:["append-fixed-target",target,epoch],enabled:!unavailable&&!!target&&(!!meta.target||!chosen?.title),queryFn:({signal})=>getConversation(target!,signal),retry:false});
   const choices=useQuery({queryKey:["append-choices",meta.id,epoch,edition,volume,page],enabled:!unavailable,queryFn:({signal})=>api.choices(meta.id,edition,volume,page,signal),retry:false});
   const pageSize=choices.data?.page_size??40;
+  // The edition/volume/page query must yield the actual page before a default
+  // whole-source selection can authorize a review or confirmation.
+  const pageLoaded=!!choices.data&&!choices.isError&&!choices.isPlaceholderData
+    &&pageSize>0&&choices.data.items.length>0&&choices.data.items.length===Math.min(pageSize,count-page*pageSize)
+    &&choices.data.items.every((row,i)=>row.index===page*pageSize+i);
+  const pageReady=pageLoaded&&!choices.isFetching;
   const targets=useQuery({queryKey:["append-targets",meta.id,epoch,q,destPage],enabled:!unavailable&&!creating&&!meta.target&&!chosen,
     queryFn:({signal})=>api.targets(meta.id,q,destPage,signal),retry:false});
   const waiting=busyState(meta),locked=waiting||running||uncertain||unavailable;
@@ -211,27 +226,32 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
     &&equalAppendRanges(picked,appendSelectionRanges(submitted))?meta.pending_receipt:null;
   // This is a read-only review. A stale queued decision never replays the
   // confirmation, grant or consent flags, even across multiple refreshes.
-  const recovery=useQuery({queryKey:["append-recovery",meta.id,epoch,edition,volume,recover],enabled:!!recover&&!manualReview&&!uncertain,
+  const recovery=useQuery({queryKey:["append-recovery",meta.id,epoch,edition,volume,recover],enabled:!!recover&&!manualReview&&!uncertain&&pageReady,
     queryFn:({signal})=>api.review(meta.id,submitted!,signal),retry:false,refetchOnMount:"always",refetchOnWindowFocus:false});
   const candidate=manualReview??(recover&&!recovery.isFetching&&!recovery.isError?recovery.data:null);
   const matches=(r:AppendReview)=>creating?!!project&&r.new_project_id===project.id&&r.add===pickedCount&&r.skip===0:!r.new_project_id;
   const review=candidate&&matches(candidate)?candidate:null;
+  const canSubmit=pageReady&&!locked&&!needsSupport&&!recovery.isFetching&&!!(target||project)&&pickedCount>0;
+  // A background read can invalidate the preview while the review is in flight.
+  const canAutoConfirm=useRef(pageReady&&!unavailable&&!waiting&&!needsSupport);
+  useEffect(()=>{canAutoConfirm.current=pageReady&&!unavailable&&!waiting&&!needsSupport;},[pageReady,unavailable,waiting,needsSupport]);
   useEffect(()=>{onLockChange?.(locked);return()=>onLockChange?.(false);},[locked,onLockChange]);
   useEffect(()=>{if(manualReview&&!waiting&&!needsSupport)reviewBox.current?.focus();},[manualReview,waiting,needsSupport]);
   useEffect(()=>{if(creating&&note&&!projectId&&!locked)projectField.current?.focus();},[creating,note,projectId,locked]);
   useEffect(()=>{
-    if(page!==focusedPage.current&&choices.data&&!choices.isLoading){
+    if(page!==focusedPage.current&&pageReady){
       focusedPage.current=page;selectionBox.current?.focus();
     }
-  },[page,choices.data,choices.isLoading]);
+  },[page,pageReady]);
   const clearReview=()=>{setShare(false);setPartial(false);setChanged(false);setReview(null);dismiss(meta.pending_receipt);setNote("");};
   const selected=(values:AppendRange[])=>{
-    if(locked)return;
+    if(locked||!pageLoaded)return;
     const next=mergeAppendRanges(values);
-    if(!supportsRanges&&appendSelectedCount(next)>maxIndexes){
+    const {canRange,canIndex}=appendEncodings(next,supportsRanges,limits);
+    if(next.length&&!supportsRanges&&!canIndex){
       setNote(tr(`此 Reader 当前允许单次选择 ${maxIndexes} 条；当前勾选未变。`,`This Reader currently allows ${maxIndexes} messages per selection. Your selection is unchanged.`));return;
     }
-    if(next.length>maxRanges){
+    if(next.length&&!canRange&&!canIndex){
       setNote(tr(`选择过于零散，最多支持 ${maxRanges} 个连续区间。请合并相邻选择；当前勾选未变。`,
         `Selection is too fragmented: up to ${maxRanges} continuous ranges are supported. Select adjoining messages; your selection is unchanged.`));return;
     }
@@ -240,7 +260,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const acceptReview=(r:AppendReview)=>{clearReview();setReview(r);};
   const taskKey=["append-source",meta.id,epoch];
   const run=async(action:"review"|"confirm"|"check")=>{
-    if(ctrl.current||waiting||unavailable||(action!=="check"&&(uncertain||needsSupport||(!target&&!project)||!pickedCount)))return;
+    if(ctrl.current||waiting||unavailable||(action!=="check"&&!canSubmit))return;
     const ac=new AbortController();ctrl.current=ac;setRunning(true);setNote("");
     const current=()=>!ac.signal.aborted&&authenticationGeneration()===epoch;
     try{
@@ -249,12 +269,12 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
         if(!busyState(now)&&!now.result){clearReview();setNote(creating?tr("尚未新建对话，请重新核对项目。","No conversation created. Check the project again."):tr("尚未确认成功，请重新核对末尾。","No confirmed result. Review the end again."));}
       }else{
         const destination=project?{new_project_id:project.id}:{target:target!};
-        const data:AppendInput={...destination,edition,volume,...appendSelectionPayload(picked,supportsRanges,{max_ranges:maxRanges,legacy_max_indexes:maxIndexes})};
+        const data:AppendInput={...destination,edition,volume,...appendSelectionPayload(picked,supportsRanges,limits)};
         if(action==="review"){
           const r=await api.review(meta.id,data,ac.signal);
           if(!current())return;
           if(!matches(r))throw Error("Unexpected selection or destination");
-          if((dialog||creating&&r.project_name===projectName)&&r.add>0&&!r.live_share&&!r.partial&&!r.changed){
+          if(canAutoConfirm.current&&(dialog||creating&&r.project_name===projectName)&&r.add>0&&!r.live_share&&!r.partial&&!r.changed){
             // This click authorizes only the exact freshly reviewed selection.
             // A moved tail still returns to review; never silently reconfirm it.
             action="confirm";
@@ -282,7 +302,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
           e.code==="APPEND_SOURCE_CHANGED"?tr("暂存来源已改变或不可用。勾选已保留，请检查来源或重新采集；不要重复提交旧包。","The staged source changed or is unavailable. Your selection is kept; check or rebuild the source, not the old package."):
           [401,403,404].includes(e.status)?tr("请检查 Reader 登录、目标和插件授权。勾选已保留，恢复权限后重新核对。","Check Reader sign-in, destination and extension permission. Your selection is kept; restore access and review again."):
           tr("这次请求未受理。勾选已保留；请检查选择编码、服务器能力或稍后重新核对。","This request was not accepted. Your selection is kept; check the selection and server capability, or review again later."));
-      }else if(action==="confirm"||action==="check"){setUncertain(true);setNote(tr(creating?"尚未确认新建结果。请先核对这次请求，不要再次发送。":"尚未确认追加结果。请先核对这次请求，不要再次发送。","The result is unconfirmed. Check this request before sending again."));}
+      }else if(action==="confirm"||action==="check"||e instanceof ApiRequestError&&["APPEND_ALREADY_SUBMITTED","APPEND_NOT_READY"].includes(e.code??"")){setUncertain(true);setNote(tr(creating?"尚未确认新建结果。请先核对这次请求，不要再次发送。":"尚未确认追加结果。请先核对这次请求，不要再次发送。","The result is unconfirmed. Check this request before sending again."));}
       else {clearReview();setNote(tr("未能核对来源或目标，请检查访问权限并重试。","Could not review the source or destination. Check access and retry."));}
     }finally{if(ctrl.current===ac){ctrl.current=null;if(current())setRunning(false);}}
   };
@@ -316,29 +336,35 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
         {targets.data&&!targets.data.items.length&&<p>{tr("没有匹配的活动对话。","No matching active conversations.")}</p>}
         {(destPage>0||targets.data?.more)&&<div><button className={plain} disabled={!destPage} onClick={()=>setDestPage(destPage-1)}>{tr("上一页目标","Previous targets")}</button><button className={plain} disabled={!targets.data?.more} onClick={()=>setDestPage(destPage+1)}>{tr("下一页目标","More targets")}</button></div>}
       </>}</section>}
-    <section ref={selectionBox} tabIndex={-1} aria-label={tr("来源消息选择","Source message selection")} className="min-w-0 space-y-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]"><div className="min-w-0"><h2 className="[overflow-wrap:anywhere] font-semibold">{sourceTitle}</h2>
-      <p role="status" aria-atomic="true" className="mt-1 text-sm text-secondary">{tr(`共 ${count} 条消息 · 已选 ${pickedCount} 条`,`${messageCount(count)} · ${pickedCount} selected`)}</p></div>
+    <section ref={selectionBox} tabIndex={-1} aria-label={tr("来源消息选择","Source message selection")} className="min-w-0 space-y-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0"><h2 className="[overflow-wrap:anywhere] font-semibold">{sourceTitle}</h2>
+          <p role="status" aria-atomic="true" className="mt-1 text-sm text-secondary">{tr(`共 ${count} 条消息 · 已选 ${pickedCount} 条`,`${messageCount(count)} · ${pickedCount} selected`)}</p></div>
+        {dialog&&meta.status==="previewed"&&canChangeSource(meta)&&!uncertain&&<button type="button" className={`${plain} shrink-0`} disabled={locked} onClick={dialog.choose}>{tr("重新选择来源","Choose another source")}</button>}
+      </div>
       {!supportsRanges&&count>maxIndexes&&<p className="text-sm text-secondary">{tr(`此 Reader 一次最多选择 ${maxIndexes} 条；升级后可使用范围选择，不会自动拆成多次追加。`,`This Reader supports up to ${maxIndexes} messages per selection. Upgrade to use ranges; no automatic batch appends.`)}</p>}
-      <div role="group" aria-label={tr("消息选择操作","Message selection actions")} className="flex min-h-11 flex-wrap items-center justify-end gap-2">
+      {pageLoaded&&<div role="group" aria-label={tr("消息选择操作","Message selection actions")} className="flex min-h-11 flex-wrap items-center justify-end gap-2">
         {(supportsRanges||count<=maxIndexes)&&<button type="button" className={plain} disabled={locked||!count||pickedCount===count}
           onClick={()=>selected([[0,count]])}>{tr(`全选 ${count} 条`,`Select all ${count}`)}</button>}
         {count>pageSize&&<button type="button" className="inline-flex min-h-11 items-center rounded-lg border border-ui bg-surface px-3 text-sm font-medium text-accent hover:bg-subtle focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-50"
           disabled={locked||!choices.data?.items.length} onClick={()=>selected([...picked,...(choices.data?.items??[]).map((r):AppendRange=>[r.index,r.index+1])])}>{tr("全选本页","Select this page")}</button>}
         {pickedCount>0&&<button type="button" className={plain+" text-secondary"} disabled={locked} onClick={()=>selected([])}>{tr("清空","Clear")}</button>}
-      </div>
-      {choices.isError?<button className={plain} onClick={()=>void choices.refetch()}>{tr("重试读取消息","Retry loading messages")}</button>:choices.isLoading?<p role="status">{tr("读取消息…","Loading messages…")}</p>:
+      </div>}
+      {!pageLoaded&&(choices.isFetching||choices.isLoading)?<p role="status">{tr("读取消息…","Loading messages…")}</p>:
+        !count?<p role="status">{tr("没有可选消息。","No messages to select.")}</p>:
+        !pageLoaded?<div role="alert" className="text-sm">{tr("未能读取本页消息。","Could not load this page of messages.")} <button type="button" className={plain} disabled={unavailable} onClick={()=>void choices.refetch()}>{tr("重试读取消息","Retry loading messages")}</button></div>:
         <ul className="mt-2 divide-y divide-[var(--border)] border-y border-ui">{choices.data?.items.map(r=><li key={r.index}><label className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm">
           <input type="checkbox" className="mt-1 shrink-0 accent-[var(--accent)]" aria-label={`${r.index+1} · ${zhRole(r.role,zh)}`} disabled={locked} checked={appendSelectionHas(picked,r.index)}
             onChange={e=>selected(e.target.checked?[...picked,[r.index,r.index+1]]:removeAppendRange(picked,r.index,r.index+1))}/>
           <span className="min-w-0"><span className="block font-medium tabular-nums">{r.index+1} · {zhRole(r.role,zh)}{r.assets>0&&<span className="ml-2 text-xs text-secondary">{tr(`${r.assets} 个附件`,`${r.assets} attachments`)}</span>}</span>
             <span className="block [overflow-wrap:anywhere] text-secondary">{r.text||tr("无文字","No text")}</span></span></label></li>)}</ul>}
-      {count>pageSize&&<nav aria-label={tr("来源消息分页","Source message pages")} className="flex flex-wrap items-center gap-3"><button className={plain} disabled={locked||!page} onClick={()=>go(page-1)}>{tr("上一页","Previous")}</button><span aria-live="polite" className="text-xs tabular-nums">{page+1} / {Math.ceil(count/pageSize)}</span><button className={plain} disabled={locked||(page+1)*pageSize>=count} onClick={()=>go(page+1)}>{tr("下一页","Next")}</button></nav>}
+      {count>pageSize&&<nav aria-label={tr("来源消息分页","Source message pages")} className="flex flex-wrap items-center gap-3"><button className={plain} disabled={locked||!page} onClick={()=>go(page-1)}>{tr("上一页","Previous")}</button><span aria-live="polite" className="text-xs tabular-nums">{page+1} / {Math.ceil(count/pageSize)}</span><button className={plain} disabled={locked||!pageReady||(page+1)*pageSize>=count} onClick={()=>go(page+1)}>{tr("下一页","Next")}</button></nav>}
     </section>
     {meta.status==="failed"&&meta.pending_receipt&&!note&&<p role="alert" className="text-sm text-secondary">{failureText(meta,zh)}</p>}
     {note&&(!creating||projectId)&&<p role="alert" className="text-sm text-secondary">{note}</p>}
     {uncertain?<button className={plain} disabled={running||unavailable} onClick={()=>void run("check")}>{tr("核对本次请求","Check this request")}</button>:
       waiting?<p role="status">{meta.phase==="waiting_resources"?waitingText(zh):submitted?.new_project_id?tr("正在新建对话，稍后可返回本页查看结果。","Creating the conversation. Return here for the result."):tr("已受理，正在核对并追加。可离开后返回本页查看结果。","Accepted. Checking and appending; return here for the result.")}</p>:
-      needsSupport?null:!review?<div className={`sticky border-t border-ui bg-raised py-3 text-right ${dialog?"-bottom-5 -mx-5 px-5":"bottom-0"}`}><button type="button" className={primary} disabled={locked||(!target&&!project)||!pickedCount} onClick={()=>void run("review")}>{running?tr("正在核对…","Checking…"):creating?tr(`新建对话（${pickedCount} 条消息）`,`Create conversation (${messageCount(pickedCount)})`):dialog?tr(`追加 ${pickedCount} 条消息`,`Append ${pickedCount} messages`):tr("核对追加位置","Review append position")}</button></div>:
+      needsSupport?null:!review?<div className={`sticky border-t border-ui bg-raised py-3 text-right ${dialog?"-bottom-5 -mx-5 px-5":"bottom-0"}`}><button type="button" className={primary} disabled={!canSubmit} onClick={()=>void run("review")}>{running?tr("正在核对…","Checking…"):creating?tr(`新建对话（${pickedCount} 条消息）`,`Create conversation (${messageCount(pickedCount)})`):dialog?tr(`追加 ${pickedCount} 条消息`,`Append ${pickedCount} messages`):tr("核对追加位置","Review append position")}</button></div>:
       <section ref={reviewBox} tabIndex={-1} className="space-y-3 border-t border-ui pt-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]" aria-label={creating?tr("核对新对话","Review new conversation"):tr("核对追加位置","Review append position")}>
         {creating?<h2 className="[overflow-wrap:anywhere] font-semibold">{tr(`在「${review.project_name??unfiled}」中新建《${review.title}》`,`Create “${review.title}” in “${review.project_name??unfiled}”`)}</h2>:<>
           <h2 className="[overflow-wrap:anywhere] font-semibold">{tr(`《${review.title}》的当前末尾`,`Current end of “${review.title}”`)}</h2>
@@ -348,7 +374,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
         {review.add>0&&([[review.live_share,share,setShare,tr("我了解这些新增消息会出现在实时分享中。","I understand live shares may show the new messages.")],
           [review.partial,partial,setPartial,creating?incompleteCreationText(review.missing,zh):tr(`来源不完整（已知缺少 ${review.missing} 项资源），仍追加所选正文。`,`Source is incomplete (${review.missing} known missing resources); append selected text anyway.`)],
           [review.changed>0,changed,setChanged,tr("来源内容已改变；仅在末尾追加新版本，保留旧内容。","Source content changed; append the new version at the end and keep the existing content.")]] satisfies [boolean,boolean,(v:boolean)=>void,string][]).map(([needed,value,set,label],i)=>needed?<label key={i} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={value} disabled={locked} onChange={e=>set(e.target.checked)}/>{label}</label>:null)}
-        {review.add>0?<button className={primary} disabled={locked||review.live_share&&!share||review.partial&&!partial||review.changed>0&&!changed} onClick={()=>void run("confirm")}>{creating?tr(`确认新建对话（${review.add} 条消息）`,`Confirm creation (${messageCount(review.add)})`):dialog?tr(`确认追加 ${review.add} 条消息`,`Append ${review.add} messages`):tr(`追加 ${review.add} 条消息到《${review.title}》末尾`,`Append ${review.add} messages to the end of “${review.title}”`)}</button>:dialog?<button className={plain} onClick={dialog.done}>{tr("无须追加，返回阅读","Nothing to append · return to reading")}</button>:
+        {review.add>0?<button className={primary} disabled={!canSubmit||review.live_share&&!share||review.partial&&!partial||review.changed>0&&!changed} onClick={()=>void run("confirm")}>{creating?tr(`确认新建对话（${review.add} 条消息）`,`Confirm creation (${messageCount(review.add)})`):dialog?tr(`确认追加 ${review.add} 条消息`,`Append ${review.add} messages`):tr(`追加 ${review.add} 条消息到《${review.title}》末尾`,`Append ${review.add} messages to the end of “${review.title}”`)}</button>:dialog?<button className={plain} onClick={dialog.done}>{tr("无须追加，返回阅读","Nothing to append · return to reading")}</button>:
         <Link className={plain} href={`/conversations/${target}`}>{tr("无须追加，打开已有对话","Nothing to append. Open conversation")}</Link>}
       </section>}
   </div>;

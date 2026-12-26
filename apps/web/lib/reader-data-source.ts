@@ -614,6 +614,38 @@ function toLocatorRequest(target: NavigateTarget): LocatorTargetRequest {
   };
 }
 
+// Canonical offsets count Unicode code points, whereas indexOf uses UTF-16.
+// Walk the block once without allocating a per-character offset table.
+function offlineQuoteOffsets(text: string, target: NavigateTarget, remapped: boolean) {
+  const quote = target.quote?.trim();
+  const start = target.canonicalStart ?? target.characterOffset;
+  const end = target.canonicalEnd ?? target.endCharacterOffset;
+  if (!quote) return { start, end };
+  const prefix = Array.from(target.prefix?.trim() ?? "").slice(-80).join("");
+  const suffix = Array.from(target.suffix?.trim() ?? "").slice(0, 80).join("");
+  const prefixSize = Array.from(prefix).length, suffixSize = Array.from(suffix).length;
+  const size = Array.from(quote).length;
+  let best: {start: number; end: number} | undefined;
+  let rank = -1, tied = false, unit = 0, point = 0;
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
+    while (unit < at) {
+      unit += text.codePointAt(unit)! > 0xffff ? 2 : 1;
+      point++;
+    }
+    const context = (text.endsWith(prefix, at) ? prefixSize : 0)
+      + (text.startsWith(suffix, at + quote.length) ? suffixSize : 0);
+    const exact = !remapped && point === start && (end === undefined || point + size === end);
+    const score = context * 2 + Number(exact);
+    if (score > rank) {
+      best = {start: point, end: point + size};
+      rank = score;
+      tied = false;
+    } else if (score === rank) tied = true;
+  }
+  if (tied) return "ambiguous";
+  return best ?? {start: undefined, end: undefined};
+}
+
 async function resolveOfflineLocator(
   conversationId: string,
   target: NavigateTarget,
@@ -642,10 +674,14 @@ async function resolveOfflineLocator(
   if (!block) {
     return { conversation_id: conversationId, status: remapped ? "REMAPPED_VERSION" : "MESSAGE_ONLY", message_id: message.id, message_version_id: versionId, reason: "block-not-found", fallback_kind: "message" };
   }
-  const text = block.plain_text ?? "";
-  const quote = target.quote?.trim();
-  const start = quote ? text.indexOf(quote) : target.canonicalStart ?? target.characterOffset;
-  const end = start === undefined || start < 0 ? undefined : quote ? start + quote.length : target.canonicalEnd ?? target.endCharacterOffset;
+  const offsets = offlineQuoteOffsets(block.plain_text ?? "", target, remapped);
+  if (offsets === "ambiguous") {
+    return {
+      conversation_id: conversationId, status: "AMBIGUOUS", message_id: message.id, message_version_id: versionId,
+      render_block_id: block.id, block_index: block.block_index, reason: "multiple-quote-matches", fallback_kind: "choose-candidate",
+    };
+  }
+  const { start, end } = offsets;
   return {
     conversation_id: conversationId,
     status: remapped ? "REMAPPED_VERSION" : "EXACT",

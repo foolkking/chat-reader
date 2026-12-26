@@ -23,7 +23,7 @@ import { getActiveOfflineStorageContext } from "../../lib/offline-db";
 import { measureImportImageLane } from "./image-import-lane";
 import { useImportUpload } from "./use-import-upload";
 import { ImportUploadFeedback } from "./import-upload-feedback";
-import { ImportDisposition } from "./import-batch-manager";
+import { ImportDisposition, ImportRecoveryAction } from "./import-batch-manager";
 
 type ImportMode = "adaptive" | "archive";
 type ImportSessionRestoreState = {
@@ -423,7 +423,13 @@ export function ImportPanel({
       <button type="button" className="btn-secondary min-h-11 px-3" onClick={() => { onImportCommitted?.(); window.dispatchEvent(new Event("chat-reader:open-task-center")); }}>{tr("查看后台任务")}</button></div>
   </div> : null;
   const retryImportMutation = useMutation({
-    mutationFn: (importId: string) => retryTask(importId),
+    mutationFn: async (importId: string) => {
+      const task = await retryTask(importId);
+      if (task.job_id !== importId || !["queued", "processing", "committed"].includes(task.status)) {
+        throw new ApiRequestError("Import retry was not accepted.", 409, `/api/tasks/${importId}/retry`, "IMPORT_RESULT_UNCONFIRMED");
+      }
+      return task;
+    },
     onMutate: mutationOwner,
     onSuccess: (task, _id, owner) => {
       if (!ownsMutation(owner)) return;
@@ -541,6 +547,26 @@ export function ImportPanel({
     if (retryAnalysisMutation.isError && ["ANALYZING", "READY", "RESOLVING"].includes(state)) retryAnalysisMutation.reset();
   }, [analysisSessionQuery.data, analysisTaskId, current, session?.import_id, stopMutation.isError, stopMutation.reset,
     resumeMutation.isError, resumeMutation.reset, retryAnalysisMutation.isError, retryAnalysisMutation.reset]);
+  const checkAnalysisAction = async () => {
+    if (!session || !current() || analysisSessionQuery.isFetching) return;
+    const owner = mutationOwner();
+    const checked = await analysisSessionQuery.refetch();
+    const result = checked.data;
+    if (!checked.isSuccess || !result || !ownsMutation(owner) || result.generation !== owner.generation
+      || result.value.import_id !== session.import_id || result.analysisTaskId !== analysisTaskId) return;
+    const next = result.value;
+    if ((next.analysis_task_id ?? null) !== analysisTaskId) return;
+    // A fresh GET can be structurally identical to the cached session. Clear
+    // only a rejected action on the same task, never a lost acknowledgement.
+    const rejected = (error: unknown) => error instanceof ApiRequestError
+      && error.status >= 400 && error.status < 500 && ![401, 403, 404, 408].includes(error.status);
+    if (next.state === "PAUSED" && next.updated_at && rejected(resumeMutation.error)
+      && resumeMutation.variables?.importId === next.import_id) resumeMutation.reset();
+    if (next.state === "FAILED" && next.phase === "analysis_failed" && rejected(retryAnalysisMutation.error)
+      && retryAnalysisMutation.variables === analysisTaskId) retryAnalysisMutation.reset();
+    if (["COLLECTING", "ANALYZING"].includes(next.state) && rejected(stopMutation.error)
+      && stopMutation.variables === analysisTaskId) stopMutation.reset();
+  };
   const busy = sessionRestore.phase === "loading" || (mode === "adaptive" && upload.locked) || archiveMutation.isPending || commitMutation.isPending || retryImportMutation.isPending || Boolean(pendingImportId);
 
   const validationError = useMemo(() => {
@@ -641,6 +667,15 @@ export function ImportPanel({
   }
 
   if (session) {
+    if (session.state !== "CANCELED" && session.state !== "CANCELING"
+      && (session.recovery_mode === "extension" || session.recovery_mode === "selective_append")) {
+      return <section className="space-y-3">
+        {session.phase === "source_expired" || session.error_message === "IMPORT_SOURCE_EXPIRED"
+          ? <p role="status" className="text-sm text-secondary">{zh ? "来源已过期，请从原入口重新选择。" : "The source expired. Select it again where you started."}</p>
+          : <ImportRecoveryAction mode={session.recovery_mode} importId={session.import_id} zh={zh} onNavigate={onImportCommitted} />}
+        <button type="button" className="btn-secondary min-h-11 px-4 text-sm" onClick={leaveRetainedSession}>{tr("返回文件选择")}</button>
+      </section>;
+    }
     const analysisPending = ["COLLECTING", "ANALYZING", "CANCELING"].includes(session.state);
     const analysisFailed = session.state === "FAILED" && session.phase === "analysis_failed";
     const repairBusy = sourceRepairMutation.isPending || Boolean(sourceRepairControl) || Boolean(commitControl);
@@ -747,7 +782,7 @@ export function ImportPanel({
           {analysisSessionQuery.error ? <ErrorLine message={analysisSessionQuery.error} onRetry={() => { void analysisSessionQuery.refetch(); }} retrying={analysisSessionQuery.isFetching} /> : null}
           {stopUnconfirmed || stopMutation.error || resumeMutation.error || retryAnalysisMutation.error ? <div role="status" className="space-y-2 border-l-2 border-[var(--warning)] pl-3 text-sm text-secondary">
             <p>{tr(stopUnconfirmed ? "停止尚未确认，不代表已经结束。可以核对状态，或先离开处理其他文件；原任务不会被重复提交。" : "操作结果需要核对。请先读取原任务状态，不要重复提交；来源不会因关闭窗口而删除。")}</p>
-            <button type="button" className="btn-secondary min-h-11 px-3" disabled={analysisSessionQuery.isFetching} onClick={() => { void analysisSessionQuery.refetch(); }}>{tr("核对状态")}</button>
+            <button type="button" className="btn-secondary min-h-11 px-3" disabled={analysisSessionQuery.isFetching} onClick={() => { void checkAnalysisAction(); }}>{tr("核对状态")}</button>
           </div> : null}
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-primary min-h-11 px-4 text-sm" onClick={() => { onImportCommitted?.(); window.dispatchEvent(new Event("chat-reader:open-task-center")); }}>{tr("查看后台任务")}</button>

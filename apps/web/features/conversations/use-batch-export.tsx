@@ -60,6 +60,7 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   }
   function accepted(task: BackgroundTaskRead) {
     remember(null); verifiedAbsent.current = ""; locallySent.current = "";
+    queryClient.setQueryData(["requested-export", epoch], task);
     queryClient.setQueryData<BackgroundTaskRead[]>(["active-tasks"], (list = []) => [task, ...list.filter(t => t.job_id !== task.job_id)]);
     void queryClient.invalidateQueries({queryKey:["active-tasks"]});
     show({accepted:true}); openTasks();

@@ -3,13 +3,17 @@ import gzip
 import hashlib
 import json
 import os
+import uuid
+from contextlib import closing
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, func, insert, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.api.routes.exports import direct_export_response
 from app.models.annotation import ConversationNotebook
+from app.models.attachment import Attachment, MessageVersionAttachment
 from app.models.conversation import Conversation
 from app.models.conversation_event import ConversationEvent
 from app.models.message import Message
@@ -17,8 +21,9 @@ from app.models.message_version import MessageVersion
 from app.models.user import User
 from app.schemas.export import ExportOptions
 from app.services.exporting import export_service
-from test_import_profile_postgres import isolated_schema  # noqa: F401
+from test_import_profile_postgres import isolated_schema as _isolated_schema
 
+isolated_schema = _isolated_schema
 pytestmark = pytest.mark.skipif(
     os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
     reason="requires disposable PostgreSQL",
@@ -124,3 +129,92 @@ def test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot(isolated_sche
         assert db.get(ConversationNotebook, notebook_id).blocks[0]["markdown"] == "AFTER-NOTES"
         event = db.scalar(select(ConversationEvent).where(ConversationEvent.conversation_id == conversation_id))
         assert event.payload["message_count"] == 105
+
+
+def test_canjson_full_attachment_cursor_bounds_work_and_restores_snapshot(isolated_schema):
+    engine, migrate = isolated_schema
+    migrate("head")
+    cid, count = uuid.uuid4(), 1024
+    options = ExportOptions(format="canjson_v2", message_ids=[], compression="gzip")
+    models = (Message, MessageVersion, Attachment, MessageVersionAttachment)
+    expected = []
+    with engine.connect() as connection:
+        # Keep autovacuum out of the first-export race while retaining real indexes.
+        for model in models:
+            table = model.__tablename__
+            connection.exec_driver_sql(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)")
+        for start in range(0, 2 * count, 128):
+            batch = {model: [] for model in models}
+            for i in range(start, start + 128):
+                mid, vid = uuid.uuid4(), uuid.uuid4()
+                batch[Message].append(dict(id=mid, conversation_id=cid, role="user",
+                                           current_version_id=vid, order_key=f"{i:06}"))
+                batch[MessageVersion].append(dict(id=vid, message_id=mid, version_number=1,
+                    plain_text="body", display_text="body", edit_type="import", content_hash="test"))
+                if i % 2 == 0:
+                    aid = uuid.uuid4()
+                    batch[Attachment].append(dict(id=aid, conversation_id=cid,
+                                                  original_filename="a.txt", display_name="a.txt"))
+                    batch[MessageVersionAttachment].append(dict(message_version_id=vid, attachment_id=aid))
+                    expected.append((vid, mid, aid))
+            for model, rows in batch.items():
+                connection.execute(insert(model.__table__), rows)
+        connection.commit()
+        expected.sort()
+
+        for analyze in ((), (Attachment,), (Message, MessageVersion, MessageVersionAttachment)):
+            for model in analyze:
+                connection.exec_driver_sql(f"ANALYZE pg_temp.{model.__tablename__}")
+            connection.commit()
+            plans = []
+
+            def capture(conn, cursor, sql, params, *_):
+                if not sql.lstrip().startswith("SELECT") or "message_version_attachments" not in sql:
+                    return
+                assert cursor.name
+                assert conn.exec_driver_sql("SHOW transaction_read_only").scalar_one() == "on"
+                assert float(conn.exec_driver_sql("SHOW cursor_tuple_fraction").scalar_one()) == 1
+                # Plain EXPLAIN SELECT can miss a startup-cost plan chosen at DECLARE.
+                plans.append(conn.exec_driver_sql(
+                    "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) DECLARE probe CURSOR FOR " + sql, params,
+                ).scalar_one()[0]["Plan"])
+
+            with Session(bind=connection) as db:
+                db.connection().exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                connection.exec_driver_sql("SET LOCAL work_mem = '1MB'")
+                connection.exec_driver_sql("SET LOCAL cursor_tuple_fraction = 0.1")
+                event.listen(connection, "before_cursor_execute", capture)
+                try:
+                    actual = [(link.message_version_id, mid, link.attachment_id)
+                              for link, mid in export_service._attachment_links(db, cid, options, "owner")]
+                finally:
+                    event.remove(connection, "before_cursor_execute", capture)
+                assert actual == expected
+                assert connection.exec_driver_sql("SHOW cursor_tuple_fraction").scalar_one() == "0.1"
+                assert len(plans) == 1
+                while plans:
+                    node = plans.pop()
+                    plans.extend(node.get("Plans", []))
+                    for metric in ("Actual Rows", "Rows Removed by Join Filter", "Rows Removed by Filter"):
+                        assert node.get(metric, 0) * node["Actual Loops"] <= 16 * count, (metric, node)
+                connection.exec_driver_sql("SET LOCAL cursor_tuple_fraction = 0.37")
+                with closing(export_service._attachment_links(db, cid, options, "owner")) as links:
+                    next(links)
+                    assert connection.exec_driver_sql("SHOW cursor_tuple_fraction").scalar_one() == "0.37"
+                assert connection.exec_driver_sql("SHOW cursor_tuple_fraction").scalar_one() == "0.37"
+
+
+def test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction(isolated_schema, monkeypatch):
+    engine, _ = isolated_schema
+    options = ExportOptions(format="canjson_v2", message_ids=[])
+    monkeypatch.setattr(export_service, "_attachment_link_statement",
+                        lambda *_: select(func.missing_canjson_test_function()))
+    with Session(engine) as db:
+        connection = db.connection()
+        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+        connection.exec_driver_sql("SET LOCAL cursor_tuple_fraction = 0.37")
+        with pytest.raises(DBAPIError) as error:
+            next(export_service._attachment_links(db, uuid.uuid4(), options, "owner"))
+        assert error.value.orig.sqlstate == "42883"  # undefined_function, not in_failed_sql_transaction
+        assert connection.exec_driver_sql("SHOW cursor_tuple_fraction").scalar_one() == "0.37"
+        assert connection.exec_driver_sql("SHOW transaction_read_only").scalar_one() == "on"

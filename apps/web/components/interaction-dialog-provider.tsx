@@ -49,6 +49,7 @@ export function InteractionDialogProvider({ children }: { children: React.ReactN
   const [error, setError] = useState<string | null>(null);
   const pendingRef = useRef<PendingDialog | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const promptRef = useRef<HTMLInputElement | null>(null);
   const zh = resolvedLocale === "zh-CN";
 
@@ -122,6 +123,17 @@ export function InteractionDialogProvider({ children }: { children: React.ReactN
   // Hide retired decisions during render, before passive cancellation runs.
   const view = dialog && isCurrent(dialog) ? dialog : null;
 
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    // Keep the ordinary Close → Cancel → Confirm tab order for short text.
+    const observer = new ResizeObserver(() => {
+      body.tabIndex = body.scrollHeight > body.clientHeight ? 0 : -1;
+    });
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [view]);
+
   useDialogFocus({
     open: Boolean(view),
     rootRef: dialogRef,
@@ -134,9 +146,9 @@ export function InteractionDialogProvider({ children }: { children: React.ReactN
     <InteractionDialogContext.Provider value={context}>
       {children}
       {view ? (
-        <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[400] flex items-end justify-center bg-[var(--overlay)] p-0 outline-none sm:items-center sm:p-[2vw]" role="dialog" aria-modal="true" aria-labelledby="interaction-dialog-title">
+        <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[400] flex items-end justify-center bg-[var(--overlay)] p-0 outline-none sm:items-center sm:p-[2vw]" role="dialog" aria-modal="true" aria-labelledby="interaction-dialog-title" aria-describedby={view.description ? "interaction-dialog-description" : undefined}>
           <div aria-hidden="true" data-dialog-backdrop className="absolute inset-0" onPointerDown={() => settle(view, cancelled(view))} />
-          <form className="relative w-full rounded-t-2xl border border-ui bg-raised p-5 shadow-2xl sm:max-w-md sm:rounded-xl" onSubmit={(event) => {
+          <form className="relative flex max-h-[92dvh] w-full min-w-0 flex-col rounded-t-2xl border border-ui bg-raised p-5 shadow-2xl sm:max-h-full sm:max-w-md sm:rounded-xl" onSubmit={(event) => {
             event.preventDefault();
             if (!isCurrent(view)) { settle(view, cancelled(view)); return; }
             if (view.kind === "prompt") {
@@ -145,14 +157,20 @@ export function InteractionDialogProvider({ children }: { children: React.ReactN
               settle(view, trimmed);
             } else settle(view, true);
           }}>
-            <div className="flex items-start gap-3">
+            <div className="flex min-h-0 items-start gap-3">
               {view.danger ? <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"><AlertTriangle className="h-4 w-4" /></span> : null}
-              <div className="min-w-0 flex-1"><h2 id="interaction-dialog-title" className="text-base font-semibold text-primary">{view.title}</h2>{view.description ? <p className="mt-1 text-sm leading-6 text-secondary">{view.description}</p> : null}</div>
-              <button type="button" onClick={() => settle(view, cancelled(view))} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-secondary hover:bg-subtle" aria-label={zh ? "\u5173\u95ed" : "Close"} title={zh ? "\u5173\u95ed" : "Close"}><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => settle(view, cancelled(view))} className="order-last flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-secondary hover:bg-subtle" aria-label={zh ? "\u5173\u95ed" : "Close"} title={zh ? "\u5173\u95ed" : "Close"}><X className="h-4 w-4" /></button>
+              <div ref={bodyRef} className="min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
+                <h2 id="interaction-dialog-title" className="text-base font-semibold text-primary">{view.title}</h2>
+                {view.description ? <p id="interaction-dialog-description" className="mt-1 text-sm leading-6 text-secondary">{view.description}</p> : null}
+              </div>
             </div>
-            {view.kind === "prompt" ? <label className="mt-4 block text-sm font-medium text-primary">{view.label ?? view.title}<input ref={promptRef} value={value} onChange={(event) => { if (isCurrent(view)) { setValue(event.target.value); setError(null); } }} placeholder={view.placeholder} className="mt-2 h-11 w-full rounded-lg border border-ui bg-page px-3 text-sm text-primary outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--focus)]" /></label> : null}
-            {error ? <p className="mt-2 text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
-            <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => settle(view, cancelled(view))} className="min-h-10 rounded-lg border border-ui bg-surface px-4 text-sm font-medium text-primary hover:bg-subtle">{zh ? "\u53d6\u6d88" : "Cancel"}</button><button type="submit" className={`min-h-10 rounded-lg px-4 text-sm font-medium ${view.danger ? "bg-[var(--danger)] text-white" : "bg-[var(--text)] text-[var(--surface)]"}`}>{view.confirmLabel ?? (zh ? "\u786e\u8ba4" : "Confirm")}</button></div>
+            {view.kind === "prompt" ? <label className="mt-4 block shrink-0 text-sm font-medium text-primary [overflow-wrap:anywhere]">{view.label}<input ref={promptRef} aria-labelledby={view.label ? undefined : "interaction-dialog-title"} value={value} onChange={(event) => { if (isCurrent(view)) { setValue(event.target.value); setError(null); } }} placeholder={view.placeholder} className="mt-2 h-11 w-full rounded-lg border border-ui bg-page px-3 text-sm text-primary outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--focus)]" /></label> : null}
+            {error ? <p className="mt-2 shrink-0 text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
+            <div className="mt-5 flex shrink-0 flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => settle(view, cancelled(view))} className="btn-secondary min-h-11 px-4 text-sm font-medium hover:bg-subtle">{zh ? "\u53d6\u6d88" : "Cancel"}</button>
+              <button type="submit" className={`min-h-11 max-w-full rounded-lg px-4 text-sm font-medium text-[var(--surface)] [overflow-wrap:anywhere] ${view.danger ? "bg-[var(--danger)]" : "bg-[var(--link)] hover:bg-[var(--link-hover)]"}`}>{view.confirmLabel ?? (zh ? "\u786e\u8ba4" : "Confirm")}</button>
+            </div>
           </form>
         </div>
       ) : null}

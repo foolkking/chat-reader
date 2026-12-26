@@ -487,7 +487,7 @@ class QualitySchedulingTests(unittest.TestCase):
     def test_reviewed_web_sources_and_fixed_settings_inventory(self):
         sources = {
             "auth-gate.spec.ts": "c9e6cea16bef05a785e812db1da948d11c014b8f6ca0a1cd88d7f57cf0325974",
-            "auth-recovery.spec.ts": "bfd9c2afaeb6dfe3663a78f6e5e677fbf63193ff0a22b45d7203de20631a5d5d",
+            "auth-recovery.spec.ts": "445f9b54a66ec9f20ffa265d0c4a6ce7886d29792893430192f706fb287d5864",
             "library-offline.spec.ts": "bc24aabc53da5c98028a46e7ee2c2acdeb85aea23a85201643821e9ed41b588f",
         }
         for file, expected in sources.items():

@@ -308,6 +308,22 @@ test("malformed or duplicate-ID stored requests fail closed without exposing the
   } finally { f.dispose(); }
 });
 
+test("restoring a valid request over the old 5,000-item boundary keeps the full payload", () => {
+  const largeIds = Array.from({ length: 5001 }, (_, index) =>
+    `10000000-0000-4000-8000-${index.toString(16).padStart(12, "0")}`);
+  const f = fixture({ initial: { ...saved, conversationIds: largeIds } });
+  try {
+    assert.equal(f.current().phase, "unknown");
+    assert.equal(f.current().request?.conversationIds.length, 5001);
+    assert.deepEqual(f.decode(JSON.stringify({ ...saved, conversationIds: largeIds })).conversationIds, largeIds);
+    for (const malformed of [
+      { ...saved, conversationIds: [ids[0]] },
+      { ...saved, conversationIds: [ids[0], null] },
+      { ...saved, conversationIds: [ids[0], ids[0]] },
+    ]) assert.throws(() => f.decode(JSON.stringify(malformed)));
+  } finally { f.dispose(); }
+});
+
 function dialogFixture({ phase = "unknown", locale = "en-US", parentBusy = false } = {}) {
   let input, order, titleChanges = 0;
   const admission = { phase, request: phase === "idle" ? null : saved, error: new Error("Synthetic raw response"), storageFailed: false,

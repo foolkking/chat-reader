@@ -35,8 +35,8 @@ import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {InteractionDialogProvider} from ${modulePath("components/interaction-dialog-provider.tsx")};
 import {AdminFeaturesPanel} from ${modulePath("components/admin-feature-settings.tsx")};
 const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-function Fixture(){const[open,setOpen]=useState(true);return <main style={{maxWidth:720,margin:"24px auto",padding:12}}>
- <button onClick={()=>setOpen(!open)}>Toggle panel</button>{open&&<AdminFeaturesPanel/>}
+function Fixture(){const[open,setOpen]=useState(true),[dirty,setDirty]=useState(false);return <main data-dirty={dirty} style={{maxWidth:720,margin:"24px auto",padding:12}}>
+ <button onClick={()=>setOpen(!open)}>Toggle panel</button>{open&&<AdminFeaturesPanel onDirtyChange={setDirty}/>}
 </main>;}
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><InteractionDialogProvider><Fixture/></InteractionDialogProvider></QueryClientProvider>);
 `);
@@ -72,6 +72,8 @@ const defaults=Object.fromEntries(quotaFields.map(([key,column,,,,,value])=>[col
 let policy={...defaults,storage_quota_enabled:false,maximum_storage_bytes:0,transfer_override_accounts:2,allow_share_links:true,allow_public_share:true,allow_share_password:true,allow_user_skills:true,allow_skill_import:true,allow_user_import:true,maximum_import_size_mb:500,maximum_merge_message_count:1000,export_retention_minutes:30,export_release_on_close:true,revision:"synthetic",updated_at:"2026-12-06T00:00:00Z",deployment_bounds:{}};
 let account={revision:1,approved:{import_size_mb:null,merge_message_count:null},effective:{import_size_mb:500,merge_message_count:1000},hard_bounds:{import_size_mb:2147483647,merge_message_count:2147483647},extra_approved:Object.fromEntries(quotaFields.map(([key])=>[key,null])),extra_effective:Object.fromEntries(quotaFields.map(([key,,,,,,value])=>[key,Math.max(0,value)]))};
 const writes=[],errors=[];
+policy.maximum_append_size_mb = policy.maximum_plugin_size_mb = 64;
+let nextSave = "success";
 const { chromium, expect } = require("@playwright/test");
 const browser=await chromium.launch({headless:true,channel:"chrome"});
 try {
@@ -81,7 +83,16 @@ try {
  await page.route("http://127.0.0.1:43187/**",async route=>{
   const req=route.request(),url=new URL(req.url());let value;
   if(url.pathname==="/api/admin/features"){
-   if(req.method()==="PUT"){const patch=req.postDataJSON();writes.push(patch);policy={...policy,...patch,revision:"next"}}
+   if(req.method()==="PUT"){
+    const patch=req.postDataJSON();writes.push(patch);
+    const outcome=nextSave;nextSave="success";
+    if(outcome==="conflict"){
+     policy={...policy,revision:"other",maximum_plugin_size_mb:32};
+     return route.fulfill({status:409,json:{}});
+    }
+    policy={...policy,...patch,revision:"next"};
+    if(outcome==="lost")return route.abort("failed");
+   }
    value=policy;
   }else if(url.pathname==="/api/admin/access/users") value=[{id:"synthetic-user",email:"reader@example.test",display_name:null}];
   else if(url.pathname.endsWith("/limit-overrides")){
@@ -95,8 +106,31 @@ try {
   return route.fulfill({contentType:"application/json",body:JSON.stringify(value)});
  });
  await page.goto("http://127.0.0.1:43187/");
- const file=page.getByRole("spinbutton",{name:"普通导入单文件（MiB，0 为不限）",exact:true});
+ const system=page.locator('section[aria-label="功能与默认值"] > fieldset');
+ const file=system.getByRole("spinbutton",{name:/^普通导入单文件上限（MiB）\s*0 为不限/});
+ await expect(file).toHaveAttribute("type","text");
+ const save=page.getByRole("button",{name:"保存功能策略",exact:true});
+ const mode=page.getByRole("combobox",{name:"容量管理"});
+ const dirty=value=>expect(page.locator("main")).toHaveAttribute("data-dirty",String(value));
+ async function invalid(field){
+  await expect(field).toHaveAttribute("aria-invalid","true");
+  await expect(field).toHaveAccessibleDescription(/请输入 .* 到 .* 之间的整数/);
+  await expect(save).toBeDisabled();
+  await dirty(true);
+ }
+ await page.context().grantPermissions(["clipboard-read","clipboard-write"],{origin:"http://127.0.0.1:43187"});
+ async function paste(field,text){
+  await field.selectText();
+  await page.evaluate(value=>navigator.clipboard.writeText(value),text);
+  await field.press("Control+v");
+ }
  await expect(file).toHaveValue("500");
+ await file.clear();
+ await expect(file).toHaveValue("");
+ await invalid(file);
+ await file.fill("00500");
+ await dirty(false);
+ await expect(save).toBeDisabled();
  await file.fill("20480");
  await page.getByRole("button",{name:"保存功能策略",exact:true}).click();
  await expect(page.getByText("功能策略已保存。",{exact:true})).toBeVisible();
@@ -134,23 +168,103 @@ try {
  await expect(page.getByLabel("调整原因")).toHaveValue("");
  assert.equal(writes[3].limits.import_size_mb,null);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- const remove=page.getByRole("button",{name:"取消这四项限制",exact:true});
- const item=page.getByRole("spinbutton",{name:/ZIP 内单个文件/});
- const expanded=page.getByRole("spinbutton",{name:/归档展开总量/});
+ const remove=system.getByRole("button",{name:"取消归档大小与数量上限",exact:true});
+ const restore=system.getByRole("button",{name:"恢复已保存的上限",exact:true});
+ const item=system.getByRole("spinbutton",{name:/ZIP 内单个文件/});
+ const expanded=system.getByRole("spinbutton",{name:/归档解压后总量/});
  await expect(item).toHaveValue("256");
+ await expect(expanded).toHaveValue("2048");
+ await item.clear();
+ await expect(item).toHaveValue("");
+ await invalid(item);
+ await restore.click();
+ await expect(item).toHaveValue("256");
+ await dirty(false);
  await remove.click();
  await expect(item).toHaveValue("0");
- await expect(expanded).toHaveValue("2048");
+ await expect(expanded).toHaveValue("0");
  assert.equal(writes.length,4);
- await page.getByRole("button",{name:"恢复已保存的四项",exact:true}).click();
+ await restore.click();
  await expect(item).toHaveValue("256");
+ await expect(expanded).toHaveValue("2048");
  await remove.click();
  await page.getByRole("button",{name:"保存功能策略",exact:true}).click();
  await expect(page.getByRole("button",{name:"保存功能策略",exact:true})).toBeDisabled();
- assert.deepEqual(writes[4],{base_revision:"next",maximum_bundle_object_mb:0,maximum_bundle_entries:0,maximum_bundle_objects:0,maximum_canonical_messages:0});
+ assert.deepEqual(writes[4],{base_revision:"next",maximum_bundle_compressed_mb:0,maximum_bundle_expanded_mb:0,maximum_bundle_object_mb:0,maximum_bundle_entries:0,maximum_bundle_objects:0,maximum_canonical_messages:0});
  await expect(remove).toBeDisabled();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- const mode=page.getByRole("combobox",{name:"容量管理"});
+
+ await system.locator("summary").filter({hasText:"插件、追加与附件下载"}).click();
+ const append=system.getByRole("spinbutton",{name:/网页固定目标追加/});
+ const plugin=system.getByRole("spinbutton",{name:/插件分块上传/});
+ const merge=system.getByRole("spinbutton",{name:/合并消息上限/});
+ const minutes=system.getByRole("spinbutton",{name:/保留时间/});
+ const ranges=system.getByRole("spinbutton",{name:/追加不连续区间数/});
+ for(const field of [append,plugin]){
+  await expect(field).toHaveValue("64");
+  await field.selectText();
+  await field.press("-");
+  await invalid(field);
+  await expect(field).toBeFocused();
+  await field.press("1");
+  await expect(field).toHaveValue("-1");
+ }
+ await expect(save).toBeEnabled();
+ await save.click();
+ await dirty(false);
+ assert.deepEqual(writes[5],{base_revision:"next",maximum_append_size_mb:-1,maximum_plugin_size_mb:-1});
+ await append.selectText();
+ await append.press("0");
+ await paste(plugin,"0");
+ await save.click();
+ await dirty(false);
+ assert.deepEqual(writes[6],{base_revision:"next",maximum_append_size_mb:0,maximum_plugin_size_mb:0});
+
+ for (const [field,bad,original] of [[merge,["","-1","1.5","2147483648"],"1000"],[minutes,["","0","61","1.1"],"30"],
+  [file,["","-1","2147483648"],"0"],[ranges,["","0","-1"],"4096"],[append,["","-2","1e3","-0","2147483648"],"0"]]){
+  for(const value of bad){
+   await field.fill(value);
+   await invalid(field);
+   if(!value)await expect(field).toHaveValue("");
+  }
+  await field.fill(original);
+  await dirty(false);
+ }
+ await merge.fill("1");
+ for(const bad of ["abc","12abc3","1.5","3.00000000000000000001","1e3"]){
+  await paste(plugin,bad);
+  await invalid(plugin);
+ }
+ await paste(plugin,"−1");
+ await expect(plugin).toHaveValue("-1");
+ await paste(append,"-1");
+ await expect(append).toHaveValue("-1");
+ await file.fill("2147483647");
+ await minutes.fill("60");
+ assert.equal(writes.length,7);
+ nextSave="conflict";
+ await save.click();
+ const patch={maximum_import_size_mb:2147483647,maximum_merge_message_count:1,export_retention_minutes:60,maximum_append_size_mb:-1,maximum_plugin_size_mb:-1};
+ await page.getByRole("button",{name:"读取最新策略"}).click();
+ await expect(page.getByRole("region",{name:"比较功能策略"})).toContainText("服务器：32");
+ await expect(plugin).toHaveValue("-1");
+ assert.deepEqual(writes[7],{base_revision:"next",...patch});
+ assert.equal(writes.length,8);
+ nextSave="lost";
+ await save.click();
+ await page.getByRole("button",{name:"检查保存结果"}).click();
+ await expect(page.getByText("当前策略与本次提交一致。")).toBeVisible();
+ await dirty(false);
+ assert.deepEqual(writes[8],{base_revision:"other",...patch});
+ assert.equal(writes.length,9);
+
+ await plugin.clear();
+ await invalid(plugin);
+ await mode.selectOption("storage");
+ await expect(save).toBeEnabled();
+ await mode.selectOption("legacy");
+ await expect(plugin).toHaveValue("");
+ await invalid(plugin);
  await mode.selectOption("storage");
  await expect(file).toHaveCount(0);
  await page.getByRole("combobox",{name:"每用户存储上限"}).selectOption("limit");
@@ -162,18 +276,36 @@ try {
  await expect(page.getByText(/其中 2 个账户有单独设置/)).toBeVisible();
  await page.getByRole("button",{name:"确认切换",exact:true}).click();
  await expect(page.getByRole("button",{name:"保存功能策略",exact:true})).toBeDisabled();
- assert.deepEqual(writes[5],{base_revision:"next",storage_quota_enabled:true,maximum_storage_bytes:1});
+ assert.deepEqual(writes[9],{base_revision:"next",storage_quota_enabled:true,maximum_storage_bytes:1});
+ await merge.clear();
+ await invalid(merge);
+ await merge.fill("1");
+ await dirty(false);
+ await capacity.clear();
+ await expect(save).toBeDisabled();
  await capacity.fill("0.5");
  await expect(page.getByRole("button",{name:"保存功能策略",exact:true})).toBeDisabled();
  await page.getByRole("combobox",{name:"容量单位"}).selectOption("3");
  await capacity.fill("4.5");
  await page.getByRole("button",{name:"保存功能策略",exact:true}).click();
  await expect(page.getByRole("button",{name:"保存功能策略",exact:true})).toBeDisabled();
- assert.deepEqual(writes[6],{base_revision:"next",maximum_storage_bytes:4.5*1024**3});
+ assert.deepEqual(writes[10],{base_revision:"next",maximum_storage_bytes:4.5*1024**3});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await mode.evaluate(el=>el.scrollIntoView({block:"center"}));
  await page.screenshot({path:join(out,"capacity.png")});
+ await mode.selectOption("legacy");
+ await expect(plugin).toHaveValue("-1");
+ await expect(file).toHaveValue("2147483647");
+ await save.click();
+ await page.getByRole("dialog").getByRole("button",{name:"取消",exact:true}).click();
+ await dirty(true);
+ assert.equal(writes.length,11);
+ await save.click();
+ await page.getByRole("button",{name:"确认切换",exact:true}).click();
+ await dirty(false);
+ assert.deepEqual(writes[11],{base_revision:"next",storage_quota_enabled:false});
+ assert.equal(writes.length,12);
  assert.deepEqual(errors,[]);
- writeFileSync(join(out,"result.json"),JSON.stringify({at:new Date().toISOString(),fields:quotaFields.length,checks:["all fields grouped once","20 GiB global save","unlimited save","keyboard details","390px no overflow","account zero distinct from inherit","real confirmation dialog","archive-only removal, undo and save","account capacity transition, one byte and 4.5 GiB"],requests:writes.length,errors},null,2));
+ writeFileSync(join(out,"result.json"),JSON.stringify({at:new Date().toISOString(),fields:quotaFields.length,checks:["all fields grouped once","20 GiB global save","unlimited save","keyboard details","390px no overflow","account zero distinct from inherit","real confirmation dialog","archive-only removal, undo and save","typed and pasted signed limits","empty, malformed and out-of-range drafts blocked","conflict and lost response reconciliation","hidden drafts excluded","account capacity transition, one byte and 4.5 GiB"],requests:writes.length,errors},null,2));
  console.log("Quota browser checks passed",out);
 } finally {await browser.close()}

@@ -147,6 +147,9 @@ try {
       { ...batch, title: "E.zip", import_id: "E", state: "PAUSED", status: "paused", phase: "paused", draft_status: "missing" },
       { ...batch, title: "F.zip", import_id: "F", status: "previewed", phase: "ready",
         draft_status: "expired", allowed_actions: ["resume", "rebuild_preview"] },
+      { ...batch, title: "G.zip", import_id: "G", status: "previewed", phase: "ready", recovery_mode: "selective_append" },
+      { ...batch, title: "H.zip", import_id: "H", status: "cancelled", phase: "cancelled", recovery_mode: "selective_append" },
+      { ...batch, title: "I.zip", import_id: "I", status: "previewed", phase: "ready", recovery_mode: "extension" },
     );
     const before = writes.length;
     await page.evaluate(() => { window.showBatches = true; window.refreshFixture(); });
@@ -165,6 +168,13 @@ try {
     await expect(row("E")).not.toContainText(/预览需重建|Preview needs rebuilding/);
     await expect(row("F")).toContainText(zh ? "预览需重建" : "Preview needs rebuilding");
     await expect(row("F")).not.toContainText(/等待确认导入|Ready for review|源文件已过期|Source files expired/);
+    for (const id of ["G", "H"]) {
+      await expect(row(id).getByRole("link", { name: /查看并继续追加|Review and continue append/ }))
+        .toHaveAttribute("href", `/append-imports/${id}`);
+      await expect(row(id).getByRole("button")).toHaveCount(0);
+    }
+    await expect(row("I")).toContainText(zh ? "最近任务" : "Recent tasks");
+    await expect(row("I").locator("button,a")).toHaveCount(0);
     await page.screenshot({ path: join(out, `batches-${width}-${locale}.png`), fullPage: true });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     Object.assign(items[0], { status: "cancelled", phase: "cancelled" });

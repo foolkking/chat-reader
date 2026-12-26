@@ -17,14 +17,14 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1161);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1161);
-  assert.equal(active.api.collected_count, 8171);
-  assert.equal(active.api.expected_passed, 8168);
-  assert.equal(active.api.additional_existing_cases, 78);
-  assert.equal(Object.keys(active.api.collection_revisions).length, 46);
-  assert.equal(Object.keys(active.api.new_file_nodeids).length, 15);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1083);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1215);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1215);
+  assert.equal(active.api.collected_count, 8225);
+  assert.equal(active.api.expected_passed, 8222);
+  assert.equal(active.api.additional_existing_cases, 89);
+  assert.equal(Object.keys(active.api.collection_revisions).length, 51);
+  assert.equal(Object.keys(active.api.new_file_nodeids).length, 19);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1126);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -49,7 +49,11 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.equal(active.api.added_file_counts["tests/test_admin_updates.py"], 18);
   assert.equal(active.api.added_file_counts["tests/test_reader_find.py"], 6);
   for (const [file, count, shard] of [
-    ["test_small_stack_processing.py", 10, 1],
+    ["test_attachment_recovery_integrity.py", 11, 3],
+    ["test_edit_copy_integrity.py", 8, 2],
+    ["test_attachment_detach_offline.py", 4, 4],
+    ["test_import_reentry.py", 16, 1],
+    ["test_small_stack_processing.py", 12, 1],
     ["test_extension_attachment_quotas.py", 20, 4],
     ["test_append_create.py", 5, 2],
     ["test_auth_web_origins.py", 27, 1],
@@ -74,13 +78,19 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     assert.equal(active.api.added_file_counts[`tests/${file}`], count);
     assert.equal(active.api.assignment[`tests/${file}`], shard);
   }
-  assert.equal(Object.keys(active.api.assignment).length, 376);
+  assert.equal(Object.keys(active.api.assignment).length, 380);
   for (const [file, priorCount, added, count, shard] of [
     ["test_bounded_zip_streaming.py", 51, 9, 60, 3],
     ["test_import_analysis_postgres.py", 23, 1, 24, 2],
     ["test_offline_asset_integrity.py", 5, 3, 8, 4],
     ["test_offline_snapshot_postgres.py", 4, 1, 5, 1],
-    ["test_archive_export_limits.py", 16, 0, 16, 3],
+    ["test_adaptive_import_api.py", 72, 2, 74, 3],
+    ["test_archive_export_limits.py", 16, 2, 18, 3],
+    ["test_admin_upload_quotas.py", 25, 5, 30, 4],
+    ["test_context_archives.py", 5, 2, 7, 3],
+    ["test_direct_export_snapshot_postgres.py", 5, 2, 7, 2],
+    ["test_offline_revision_postgres.py", 5, 2, 7, 2],
+    ["test_reader_locator_api.py", 2, 1, 3, 3],
     ["test_attachment_bundle.py", 21, 5, 26, 2],
     ["test_attachment_directory_api.py", 1, 1, 2, 4],
     ["test_background_parallel.py", 10, 2, 12, 2],
@@ -106,7 +116,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
 test("reviewed Web sources and the original Settings inventory stay pinned", () => {
   const sources = {
     "auth-gate.spec.ts": "c9e6cea16bef05a785e812db1da948d11c014b8f6ca0a1cd88d7f57cf0325974",
-    "auth-recovery.spec.ts": "bfd9c2afaeb6dfe3663a78f6e5e677fbf63193ff0a22b45d7203de20631a5d5d",
+    "auth-recovery.spec.ts": "445f9b54a66ec9f20ffa265d0c4a6ce7886d29792893430192f706fb287d5864",
     "library-offline.spec.ts": "bc24aabc53da5c98028a46e7ee2c2acdeb85aea23a85201643821e9ed41b588f",
   };
   for (const [file, expected] of Object.entries(sources)) {

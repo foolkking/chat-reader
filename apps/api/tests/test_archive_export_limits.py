@@ -33,6 +33,19 @@ def export(db, job, owner, kind, **kwargs):
     return create_system_archive(db, job_id=job.id, include_archived=True, **kwargs)
 
 
+@pytest.mark.parametrize("kind", ["personal", "system"])
+def test_table_member_can_cross_zip64_boundary(archive_db, monkeypatch, kind):
+    users, _, job, _ = seed_archive_source(archive_db)
+    # Force zipfile's actual streaming size transition without a multi-GiB fixture.
+    monkeypatch.setattr(zipfile, "ZIP64_LIMIT", 128)
+    artifact = export(archive_db, job, users[0].id, kind)
+    with zipfile.ZipFile(artifact.storage_uri) as archive:
+        info = archive.getinfo("data/message_versions.jsonl")
+        assert info.file_size > zipfile.ZIP64_LIMIT
+        assert len(archive.read(info)) == info.file_size
+        _validate_members(archive)
+
+
 def repetitive_source(db):
     users, conversations, job, asset = seed_archive_source(db)
     text = "Synthetic repeated content. " * 6000

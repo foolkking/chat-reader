@@ -484,6 +484,45 @@ def test_offline_download_reports_owner_budget_without_changing_package(auth_cli
     assert downloaded.content.startswith(b"PK")
 
 
+def test_archive_owner_budget_includes_previously_selected_links(monkeypatch):
+    from app.services.adaptive_import import archive_sources
+    from app.services.adaptive_import.contracts import AdaptiveImportError
+    from app.services.processing_quotas import processing_values
+    from app.services.quota_fields import EXTRA
+    from types import SimpleNamespace
+
+    values = {name: item[3] for name, item in EXTRA.items()}
+    values.update(import_files=1, archive_catalog_links=2)
+    catalog = {"archive_kind": "markdown_zip", "classification_version": 1, "members": [
+        {"member_id": "a", "kind": "markdown", "use": "conversation"},
+        {"member_id": "b", "kind": "markdown", "use": "conversation"},
+        {"member_id": "x", "kind": "file", "use": "attachment", "owner_document_ids": ["a"]},
+        {"member_id": "y", "kind": "file", "use": "excluded"},
+    ]}
+    monkeypatch.setattr(archive_sources, "archive_catalog", lambda *_: catalog)
+    with processing_values(values), pytest.raises(AdaptiveImportError) as failure:
+        archive_sources.update_archive_classification(
+            None, None, SimpleNamespace(id=uuid.uuid4()), expected_version=1,
+            changes=[{"member_id": "y", "use": "attachment", "owner_document_ids": ["a", "b"]}],
+        )
+    assert failure.value.code == "ZIP_METADATA_LIMIT"
+
+
+def test_archive_owners_count_as_links_not_uploaded_files():
+    from app.api.routes.adaptive_imports import ArchiveMemberChange
+    from app.services.processing_quotas import processing_values
+    from app.services.quota_fields import EXTRA
+
+    values = {name: item[3] for name, item in EXTRA.items()}
+    values.update(import_files=1, archive_catalog_links=2)
+    owners = [uuid.uuid4(), uuid.uuid4()]
+    with processing_values(values):
+        change = ArchiveMemberChange(member_id=uuid.uuid4(), use="attachment", owner_document_ids=owners)
+        assert change.owner_document_ids == owners
+        with pytest.raises(ValueError, match="archive_catalog_links"):
+            ArchiveMemberChange(member_id=uuid.uuid4(), use="attachment", owner_document_ids=owners + [uuid.uuid4()])
+
+
 def test_append_encoding_budgets_are_adjustable_and_integrity_remains_required():
     from app.api.routes.append_imports import Selection
     from app.services.adaptive_import.append_choices import selection_ranges

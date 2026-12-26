@@ -26,7 +26,6 @@ from app.schemas.import_schema import (
     ImportWarningsResponse,
     ImportStatusResponse,
     MessagePreview,
-    SourceDetectionResult,
     SourceArtifactRead,
     SourceProfile,
 )
@@ -42,14 +41,13 @@ from app.services.import_queue import (
 from app.services.task_errors import import_failure_from_exception, public_task_error
 from app.services.import_pipeline.canonical_draft import CanonicalDraftConversation, preview_markdown, preview_text
 from app.services.adaptive_import.contracts import AdaptiveImportError, SourceDocument
+from app.services.adaptive_import.reentry import recovery_mode, require_standard, verify_retained_commit
 from app.services.import_pipeline.exporter_json_parser import ExporterJsonParseError
 from app.services.import_pipeline.exporter_markdown_parser import ExporterMarkdownPairingError
 from app.services.import_pipeline.canjson_parser import CanJsonParseError
 from app.services.import_pipeline.draft_store import attach_import_draft
-from app.services.import_pipeline.source_detector import detect_source_profile
 from app.services.content_cleanup import queue_import_scan
 from app.services.storage.local_storage import save_import_file_stream
-from app.services.assets.lifecycle import delete_asset_files, release_import_assets
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 from app.services.feature_policies import scoped_policy, effective_import_size_mb, get_feature_policy
 from app.services.uploads import (
@@ -449,14 +447,29 @@ def commit_import(
     ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
 ) -> CommitImportResponse:
     import_record = _get_import_or_404(import_id, db, ownership_scope)
-    if (import_record.analysis_summary or {}).get("append_only"):
-        raise HTTPException(409, detail={"code": "APPEND_REVIEW_REQUIRED"})
+    require_standard(import_record)
+    return _commit_import(import_record, response, options, db, ownership_scope)
+
+
+def _commit_import(import_record: ImportRecord, response: Response, options: ImportCommitOptions,
+                   db: Session, ownership_scope: OwnershipScope, *, device_id: uuid.UUID | None = None):
+    """Only the authenticated device route can supply a reviewed device ID."""
+    import_id = import_record.id
     if import_record.source_profile != "adaptive_json_markdown" or (
         import_record.session_state not in {"COLLECTING", "ANALYZING"}
         and import_record.status not in {"queued", "processing", "committed"}
     ):
         # Serialize canonical queueing with ZIP classification/replacement.
         db.refresh(import_record, with_for_update=True)
+    if device_id is None:
+        require_standard(import_record)
+        if import_record.status in {"cancelled", "canceled"}:
+            verify_retained_commit(db, import_record)
+    elif (recovery_mode(import_record) != "extension"
+          or (import_record.analysis_summary or {}).get("extension_device") != str(device_id)):
+        raise HTTPException(404)
+    if import_record.source_profile == "discarded-cleanup":
+        raise HTTPException(409, detail={"code": "SESSION_STATE_INVALID"})
     if import_record.status == "committed":
         response.status_code = status.HTTP_200_OK
         return _commit_response(import_record, db)
@@ -634,6 +647,7 @@ def _import_status(record: ImportRecord, db: Session) -> ImportStatusResponse:
     message_count = _message_count(db, conversation_ids)
     return ImportStatusResponse(
         import_id=record.id,
+        recovery_mode=recovery_mode(record),
         status=record.status,
         phase=record.phase,
         progress=record.progress,

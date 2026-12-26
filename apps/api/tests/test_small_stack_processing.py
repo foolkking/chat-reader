@@ -64,6 +64,49 @@ def test_only_serial_executor_can_use_measured_anonymous_workspace(monkeypatch):
     assert rejected.value.code == "UPLOAD_MEMORY_PRESSURE"
 
 
+def test_serial_streaming_rechecks_pressure_without_restarting_the_job(monkeypatch):
+    from app.core import memory
+    from app.services import execution_control, uploads
+    from app.services.adaptive_import import memory_budget as budget
+
+    mib = 1024**2
+    control = SimpleNamespace(bounded_plugin=False, initial_anon=56 * mib)
+    monkeypatch.setattr(execution_control, "_monitor", control)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: 80 * mib)
+    baseline = budget._workspace_baseline(128 * mib)
+    assert baseline == 56 * mib
+    active = budget.SmallImportBudget(90 * mib, "commit", streaming=True, admitted_anon=baseline)
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 90 * mib)
+    probes = iter([90 * mib, 98 * mib, 104 * mib])
+    monkeypatch.setattr(memory, "available_memory_bytes", lambda *, streaming: next(probes) if streaming else None)
+    sleeps, checks = [], []
+    monkeypatch.setattr(budget.time, "sleep", sleeps.append)
+    monkeypatch.setattr(execution_control, "execution_checkpoint", lambda: checks.append(1))
+    active.checkpoint()
+    assert sleeps == [0.05] and len(checks) == 2
+    monkeypatch.setattr(memory, "available_memory_bytes", lambda *, streaming: 89 * mib)
+    with pytest.raises(uploads.UploadLimitError, match="memory"):
+        active.checkpoint()
+    assert sum(sleeps) < 2.5
+    monkeypatch.setattr(execution_control, "execution_checkpoint", lambda: pytest.fail("Unexpected retry"))
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: None)
+    with pytest.raises(uploads.UploadLimitError):
+        active.checkpoint()
+
+
+def test_only_serial_stream_counts_unmapped_clean_active_file_cache(tmp_path):
+    from app.core.memory import _linux_cgroup_reclaimable_file_bytes as reclaimable
+
+    stat = tmp_path / "memory.stat"
+    values = ("active_file 90\ninactive_file 10\nfile 125\nfile_mapped 21\nshmem 30\n"
+              "file_dirty 4\nfile_writeback 1\nslab_reclaimable 500\n")
+    stat.write_text(values, encoding="ascii")
+    assert reclaimable(tmp_path, streaming=True) == 5  # missing unevictable
+    stat.write_text(values + "unevictable 3\n", encoding="ascii")
+    assert reclaimable(tmp_path) == 5
+    assert reclaimable(tmp_path, streaming=True) == 66
+
+
 def test_linux_anonymous_pages_exclude_file_shared_and_unreadable(monkeypatch):
     from app.core import memory
     from io import StringIO

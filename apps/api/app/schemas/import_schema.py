@@ -1,8 +1,12 @@
 from enum import StrEnum
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+
+
+ImportRecoveryMode = Literal["standard", "selective_append", "extension"]
 
 
 class SourceProfile(StrEnum):
@@ -130,6 +134,7 @@ class ImportWarningsResponse(BaseModel):
 
 class ImportStatusResponse(BaseModel):
     import_id: UUID
+    recovery_mode: ImportRecoveryMode
     status: str
     phase: str
     progress: int = Field(ge=0, le=100)

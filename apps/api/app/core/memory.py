@@ -77,11 +77,11 @@ def process_anonymous_memory_bytes() -> int | None:
     return None
 
 
-def available_memory_bytes() -> int | None:
+def available_memory_bytes(*, streaming: bool = False) -> int | None:
     if sys.platform.startswith("linux"):
         host_available = _linux_host_available_bytes()
         try:
-            cgroup_available = _linux_cgroup_available_bytes()
+            cgroup_available = _linux_cgroup_available_bytes(streaming=True) if streaming else _linux_cgroup_available_bytes()
         except (OSError, ValueError):
             # A finite controller with unreadable usage provides no safe
             # headroom estimate. A later check may read the counters again.
@@ -202,8 +202,8 @@ def _memory_control_paths(filesystem, mount_point, current_dir):
     return current_dir / "memory.limit_in_bytes", current_dir / "memory.usage_in_bytes", parent
 
 
-def _linux_cgroup_reclaimable_file_bytes(current_dir):
-    """Return clean inactive file cache that the kernel can reclaim.
+def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False):
+    """Return a conservative estimate of reclaimable file cache.
 
     cgroup ``memory.current`` includes page cache. Large imports intentionally
     stream through files and call ``POSIX_FADV_DONTNEED`` where available, but
@@ -226,10 +226,19 @@ def _linux_cgroup_reclaimable_file_bytes(current_dir):
     inactive = max(0, values.get("inactive_file", values.get("total_inactive_file", 0)))
     dirty = max(0, values.get("file_dirty", values.get("total_file_dirty", 0)))
     writeback = max(0, values.get("file_writeback", values.get("total_file_writeback", 0)))
-    return max(0, inactive - dirty - writeback)
+    clean = max(0, inactive - dirty - writeback)
+    # A second pass over an archive promotes pages onto the active file LRU.
+    # Only an already admitted, serial streaming job can count clean unmapped
+    # pages there. Never add the two estimates: their file pages overlap.
+    fields = ("active_file", "inactive_file", "file", "file_mapped", "shmem",
+              "unevictable", "file_dirty", "file_writeback")
+    if streaming and all(values.get(key, -1) >= 0 for key in fields):
+        regular = min(values["file"] - values["shmem"], inactive + values["active_file"])
+        clean = max(clean, regular - values["file_mapped"] - values["unevictable"] - dirty - writeback)
+    return clean
 
 
-def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
+def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = False) -> int | None:
     """Return the tightest visible cgroup memory headroom, when limited.
 
     `/proc/meminfo` reports host memory inside many containers. Prefer the
@@ -276,7 +285,7 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
                             raise ValueError("Invalid cgroup memory usage.")
                         usage = max(
                             0,
-                            usage - _linux_cgroup_reclaimable_file_bytes(current_dir),
+                            usage - _linux_cgroup_reclaimable_file_bytes(current_dir, streaming=streaming),
                         )
                     available = max(0, limit - usage)
                     tightest = available if tightest is None else min(tightest, available)

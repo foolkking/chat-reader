@@ -114,7 +114,7 @@ def resolve_reader_locator(
             fallback_kind="message",
         )
 
-    offsets = _resolve_offsets(block.plain_text or "", target)
+    offsets = _resolve_offsets(block.plain_text or "", target, remapped=version_was_remapped)
     if offsets == "ambiguous":
         return ResolvedLocatorResponse(
             conversation_id=conversation_id,
@@ -164,26 +164,34 @@ def _block_by_index(db: Session, version_id: uuid.UUID, block_index: int) -> Ren
     )
 
 
-def _resolve_offsets(text: str, target: LocatorTargetRequest) -> tuple[int, int] | str | None:
+def _resolve_offsets(
+    text: str, target: LocatorTargetRequest, *, remapped: bool = False,
+) -> tuple[int, int] | str | None:
     quote = (target.quote or "").strip()
     if quote:
-        matches: list[_QuoteMatch] = []
+        best: _QuoteMatch | None = None
+        tied = False
         cursor = 0
         while cursor <= len(text) - len(quote):
             start = text.find(quote, cursor)
             if start < 0:
                 break
             end = start + len(quote)
-            score = _context_score(text[:start], target.prefix, prefix=True) + _context_score(text[end:], target.suffix, prefix=False)
-            matches.append(_QuoteMatch(start, end, score))
-            cursor = start + max(1, len(quote))
-        if not matches:
+            # Context is bounded to 80 code points per side. Do not copy the
+            # entire block twice or accumulate candidates for each occurrence.
+            score = _context_score(text[max(0, start - 80):start], target.prefix, prefix=True)
+            score += _context_score(text[end:end + 80], target.suffix, prefix=False)
+            exact = not remapped and start == target.canonical_start and target.canonical_end in (None, end)
+            rank = score * 2 + int(exact)
+            if best is None or rank > best.score:
+                best = _QuoteMatch(start, end, rank)
+                tied = False
+            elif rank == best.score:
+                tied = True
+            cursor = start + 1
+        if best is None:
             return None
-        best_score = max(match.score for match in matches)
-        best = [match for match in matches if match.score == best_score]
-        if len(best) > 1:
-            return "ambiguous"
-        return best[0].start, best[0].end
+        return "ambiguous" if tied else (best.start, best.end)
 
     if target.canonical_start is None:
         return None

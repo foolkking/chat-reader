@@ -81,6 +81,53 @@ def test_corrupt_context_member_rejected(archive_db, tmp_path):
     assert db.query(ContinuationRevision).count() == before
 
 
+@pytest.mark.parametrize("damage", ["missing", "same_length"])
+def test_context_restore_repairs_only_verified_members_and_rolls_back(archive_db, damage):
+    from hashlib import sha256
+    from app.services.continuation_candidates import _store_member, read_object
+
+    db = archive_db
+    users, conversations, job, _ = seed_archive_source(db)
+    data = b"# shared Current"
+    digest = sha256(data).hexdigest()
+    update(db, conversations[0], 0, data)
+    artifact = create_personal_archive(db, job_id=job.id, owner_user_id=users[0].id)
+    target = User(normalized_email="verified-repair@example.test")
+    db.add(target)
+    db.commit()
+    path = Path(artifact.storage_uri)
+    expected = inspect_personal_archive(path)["content_digest"]
+    store = get_asset_store()
+    old_key = db.get(ContextMemberObject, digest).storage_key
+    original = store.resolve_key(old_key)
+    if damage == "missing":
+        original.unlink()
+    else:
+        original.write_bytes(b"x" * len(data))
+    assert _store_member(db, data) == digest
+    replacement = store.resolve_key(db.get(ContextMemberObject, digest).storage_key)
+    assert replacement != original and replacement.read_bytes() == data
+    db.rollback()
+    assert db.get(ContextMemberObject, digest).storage_key == old_key
+    assert not replacement.exists()
+
+    assert not restore_personal_archive(db, path, owner_user_id=target.id, expected_digest=expected).get("already_restored")
+    db.commit()
+    obj = db.get(ContextMemberObject, digest)
+    assert obj.storage_key != old_key and read_object(obj) == data
+    assert db.query(ContinuationRevision).filter_by(current_sha256=digest).count() == 2
+    repaired_key = obj.storage_key
+    assert restore_personal_archive(db, path, owner_user_id=target.id, expected_digest=expected)["already_restored"]
+    assert _store_member(db, data) == digest
+    db.commit()
+    assert db.get(ContextMemberObject, digest).storage_key == repaired_key
+    store.resolve_key(repaired_key).unlink()
+    _, state = update(db, conversations[0], 1, data)
+    assert state.generation == 1
+    assert read_object(db.get(ContextMemberObject, digest)) == data
+    assert db.query(ContinuationRevision).filter_by(current_sha256=digest).count() == 2
+
+
 @pytest.mark.parametrize('rollback', [False, True])
 def test_system_context_restore(archive_db, configuration_target, tmp_path, monkeypatch, rollback):
     from app.core.config import get_settings

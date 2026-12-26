@@ -10,6 +10,7 @@ import hashlib
 import json
 import struct
 import threading
+import time
 import uuid
 import zipfile
 from contextlib import contextmanager
@@ -67,11 +68,29 @@ class SmallImportBudget:
     def checkpoint(self) -> None:
         available = uploads.available_memory_bytes()
         room = self.has_room(available)
+        serial = self.streaming and self.admitted_anon is not None
+        if serial and available is not None and not room:
+            from app.core.memory import available_memory_bytes
+            available = available_memory_bytes(streaming=True)
+            room = self.has_room(available)
         if self.streaming and available is not None and not room:
             # Release completed units retained by cycles before giving up the slot.
             import gc
             gc.collect()
-            room = self.has_room(uploads.available_memory_bytes())
+            if serial:
+                from app.services.execution_control import execution_checkpoint
+                # Let transient writeback drain before rolling back an entire
+                # import. A missing probe, sustained pressure or stop still wins.
+                for delay in (0, 0.05, 0.15, 0.35, 0.65, 1):
+                    if delay:
+                        time.sleep(delay)
+                    execution_checkpoint()
+                    available = available_memory_bytes(streaming=True)
+                    room = self.has_room(available)
+                    if available is None or room:
+                        break
+            else:
+                room = self.has_room(uploads.available_memory_bytes())
         resident = None if self.streaming else process_resident_memory_bytes()
         if not room or (not self.streaming and resident is None):
             error = uploads._memory_pressure_error()
@@ -88,9 +107,11 @@ def current_budget() -> SmallImportBudget | None:
 
 
 def _workspace_baseline(reserve: int) -> int | None:
-    from app.services.execution_control import exclusive_parser_execution
+    from app.services.execution_control import exclusive_parser_execution, executor_initial_anon
     if reserve == RESERVE_BYTES and exclusive_parser_execution():
-        return process_anonymous_memory_bytes()
+        current = process_anonymous_memory_bytes()
+        initial = executor_initial_anon()
+        return min(current, initial) if current is not None and initial is not None else current
     return None
 
 

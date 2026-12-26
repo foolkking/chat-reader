@@ -629,7 +629,7 @@ export type CommitImportResponse = {
   completed_at?: string | null;
 };
 
-export type ImportStatusResponse = CommitImportResponse;
+export type ImportStatusResponse = CommitImportResponse & { recovery_mode?: AdaptiveImportSession["recovery_mode"] };
 export type ActiveImportTask = ImportStatusResponse;
 
 export type AdaptiveImportDiagnostic = {
@@ -763,6 +763,7 @@ export type ImportResourceWait = {
 };
 
 export type AdaptiveImportSession = {
+  recovery_mode?: "standard" | "selective_append" | "extension";
   storage_preview?: { estimated_bytes: number; partial: boolean };
   import_id: string;
   target_project_id?: string | null;
@@ -860,6 +861,7 @@ export type OfflineDownloadTarget = {
 };
 
 export type BackgroundTaskRead = {
+  recovery_mode?: AdaptiveImportSession["recovery_mode"] | null;
   job_id: string;
   job_type: "import" | "conversation_merge" | "conversation_batch_delete" | string;
   status: "queued" | "processing" | "cancelling" | "cancelled" | "committed" | "failed" | string;

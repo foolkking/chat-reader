@@ -89,6 +89,10 @@ def source(db, request, iid, *, lock=False, allow_committed_result=False):
     if not summary.get("append_only"):
         raise HTTPException(404)
     service.authorize(db, rec)
+    if rec.status == "cancelled" and request.method == "GET":
+        from app.services.adaptive_import.reentry import retained_review_available
+        if not retained_review_available(rec):
+            raise HTTPException(409, {"code": "APPEND_SOURCE_CHANGED"})
     return rec
 
 
@@ -133,7 +137,8 @@ def metadata(r):
     # the exact staged coordinates, not yesterday's consent to modify the tail.
     submitted = {k: decision[k] for k in ("edition", "target", "new_project_id", "volume", "indexes", "ranges", "selected_count") if k in decision} if (
         decision and not s.get("append_result") and decision.get("edition") == r.draft_sha256) else None
-    return {"id": str(r.id), "target": mode.get("target") or (result or {}).get("target"),
+    return {"id": str(r.id), "recovery_mode": "selective_append",
+            "target": mode.get("target") or (result or {}).get("target"),
             "excerpt": bool(mode.get("device")),
             "edition": r.draft_sha256, "state": r.session_state, "status": r.status, "phase": r.phase,
             "progress": r.progress, "error": failure["code"] if failure else None, "failure": failure,
@@ -354,7 +359,10 @@ class Confirm(Selection):
 
 def reviewed(db, r, body, *, lock=False):
     check_edition(r, body.edition)
-    if r.status not in {"previewed", "failed"} or r.status == "failed" and not service.submitted_decision(r.analysis_summary):
+    if r.status == "cancelled" and service.submitted_decision(r.analysis_summary):
+        from app.services.adaptive_import.reentry import verify_retained_commit
+        verify_retained_commit(db, r)
+    elif r.status not in {"previewed", "failed"} or r.status == "failed" and not service.submitted_decision(r.analysis_summary):
         raise HTTPException(409, {"code": "APPEND_NOT_READY"})
     failure = public_failure(r)
     if failure and failure["code"] in {

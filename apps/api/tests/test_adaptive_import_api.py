@@ -577,9 +577,42 @@ def test_zip_mutation_commit_failure_restores_catalog_draft_and_owned_files(clie
     assert recovered["can_import"] is True
 
 
+def test_zip_classification_lost_commit_reply_keeps_published_catalog(client: TestClient):
+    session = _create(client, [("before.zip", _dedicated_zip(), "application/zip")])
+    archive_id = session["archives"][0]["artifact_id"]
+    endpoint = f"/api/adaptive-import/sessions/{session['import_id']}/archives/{archive_id}"
+    catalog = client.get(endpoint).json()
+    member = next(item for item in catalog["members"] if item["use"] == "attachment")
+
+    def lost_reply(db):
+        raise SQLAlchemyError("Synthetic lost commit acknowledgement")
+
+    event.listen(Session, "after_commit", lost_reply)
+    try:
+        response = client.put(endpoint, json={
+            "expected_version": catalog["classification_version"],
+            "changes": [{"member_id": member["member_id"], "use": "excluded"}],
+        })
+    finally:
+        event.remove(Session, "after_commit", lost_reply)
+    assert response.status_code == 500
+    assert response.json()["detail"]["code"] == "ARCHIVE_CLASSIFICATION_RESPONSE_UNCONFIRMED"
+    saved = client.get(endpoint).json()
+    assert saved["classification_version"] == catalog["classification_version"] + 1
+    assert next(item for item in saved["members"] if item["member_id"] == member["member_id"])["use"] == "excluded"
+
+
 def test_zip_replacement_response_failure_does_not_delete_committed_source(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _check_committed_replacement(client, tmp_path, monkeypatch, "refresh")
+
+
+def test_zip_replacement_preserves_files_on_lost_commit_reply(client, tmp_path, monkeypatch):
+    _check_committed_replacement(client, tmp_path, monkeypatch, "after_commit")
+
+
+def _check_committed_replacement(client, tmp_path, monkeypatch, failure_at):
     from app.models.source_artifact import SourceArtifact
 
     session = _create(client, [("before.zip", _dedicated_zip(), "application/zip")])
@@ -588,6 +621,8 @@ def test_zip_replacement_response_failure_does_not_delete_committed_source(
     original_refresh = Session.refresh
 
     def mark_commit(db):
+        if failure_at == "after_commit":
+            raise SQLAlchemyError("Synthetic lost commit acknowledgement")
         db.info["synthetic_committed"] = True
 
     def fail_response_refresh(db, instance, *args, **kwargs):

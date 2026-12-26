@@ -56,3 +56,15 @@ test("capacity mode accepts sparse selections while itemized budgets and legacy 
   assert.deepEqual(s.appendSelectionPayload(contiguous,true),{ranges:contiguous,selected_count:250});
   assert.equal(s.appendSelectionPayload(contiguous,false).indexes.length,250);
 });
+
+test("range limits cannot reject an independently valid index selection",()=>{
+  const sparse=[[0,1],[2,3]];
+  const limits={max_ranges:1,legacy_max_indexes:2};
+  for(const supports of [true,false]){
+    assert.deepEqual(s.appendSelectionPayload(sparse,supports,limits),{indexes:[0,2]});
+    assert.throws(()=>s.appendSelectionPayload([...sparse,[4,5]],supports,limits));
+  }
+  const wide=[[0,260],[262,263]];
+  assert.equal(s.appendSelectionPayload(wide,true,{...limits,legacy_max_indexes:261}).indexes.length,261);
+  assert.deepEqual(s.appendSelectionPayload(wide,true,{...limits,max_ranges:0}).ranges,wide);
+});

@@ -24,7 +24,7 @@ import { fullActivityTime } from "../../lib/activity-time";
 import { authenticationGeneration } from "../../lib/offline-access";
 import { invalidateReaderIndexes } from "../../lib/reader-search-cache";
 
-import { ImportBatchManager } from "./import-batch-manager";
+import { ImportBatchManager, ImportRecoveryAction } from "./import-batch-manager";
 
 const taskReadRetryDelay = (attemptIndex: number) => Math.min(5000, 750 * 2 ** attemptIndex);
 type TaskControl = {
@@ -128,6 +128,8 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
     }
   }, []);
   const dismissTask = (taskId: string) => {
+    queryClient.setQueryData<BackgroundTaskRead | null>(["requested-export", generation],
+      current => current?.job_id === taskId ? null : current);
     setDismissedTaskIds((current) => {
       const next = new Set([...current, taskId].slice(-100));
       try { window.localStorage.setItem("chat-reader-dismissed-task-ids", JSON.stringify([...next])); }
@@ -143,6 +145,61 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
     refetchInterval: (query) =>
       query.state.error ? 4000 : query.state.data?.some((task) => ["queued", "processing", "cancelling"].includes(task.status)) ? 1500 : false,
   });
+  // The active list is a window. Keep the user's latest explicit export receipt
+  // across opening/closing Tasks and read it by ID only while it is off-page.
+  const requested = useQuery<BackgroundTaskRead | null>({
+    queryKey: ["requested-export", generation], queryFn: async () => null,
+    enabled: false, initialData: null, staleTime: Infinity, gcTime: Infinity,
+  }).data;
+  const requestedId = requested?.job_id;
+  const listedExport = requestedId ? tasksQuery.data?.find(row => row.job_id === requestedId) : undefined;
+  const checkReceipt = !!requested && !listedExport && !isTerminalTask(requested);
+  const receiptQuery = useQuery({
+    queryKey: ["requested-export-detail", generation, requestedId],
+    enabled: checkReceipt,
+    queryFn: async ({ signal }) => {
+      const task = await getTask(requestedId!, signal);
+      if (task.job_id !== requestedId || authenticationGeneration() !== generation) throw new Error("Export receipt changed");
+      return task;
+    },
+    retry: 2, retryDelay: taskReadRetryDelay,
+    refetchInterval: query => query.state.error ? 4000 : query.state.data && isTerminalTask(query.state.data) ? false : 1500,
+  });
+  const requestedTask = listedExport ?? (checkReceipt ? receiptQuery.data : null) ?? requested;
+  const visibleTasks = useMemo(() => {
+    if (!requestedTask) return tasksQuery.data;
+    return [requestedTask, ...(tasksQuery.data ?? []).filter(row => row.job_id !== requestedTask.job_id)];
+  }, [tasksQuery.data, requestedTask]);
+  useEffect(() => {
+    if (!requestedId || generation !== authenticationGeneration()) return;
+    // A user can explicitly regenerate an export whose idempotent result was dismissed.
+    setDismissedTaskIds(current => {
+      if (!current.has(requestedId)) return current;
+      const next = new Set(current);
+      next.delete(requestedId);
+      try { window.localStorage.setItem("chat-reader-dismissed-task-ids", JSON.stringify([...next])); }
+      catch { /* A blocked storage API must not hide this requested result. */ }
+      return next;
+    });
+  }, [generation, requestedId]);
+  useEffect(() => {
+    if (requestedTask && requestedTask !== requested && isTerminalTask(requestedTask)
+        && generation === authenticationGeneration()) {
+      queryClient.setQueryData<BackgroundTaskRead | null>(["requested-export", generation],
+        current => current?.job_id === requestedTask.job_id ? requestedTask : current);
+    }
+  }, [generation, queryClient, requested, requestedTask]);
+  useEffect(() => {
+    if (placement !== "center" || !requestedId) return;
+    const frame = window.requestAnimationFrame(() => {
+      const row = document.getElementById(`task-row-${requestedId}`);
+      if (generation === authenticationGeneration() && row && monitorRef.current?.contains(row)) {
+        row.scrollIntoView({ block: "nearest" });
+        row.focus({ preventScroll: true });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [generation, placement, requestedId]);
   const scansQuery = useQuery({
     queryKey: ["content-cleanup-pending"],
     queryFn: getPendingCleanupScans,
@@ -223,7 +280,7 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
 
   useEffect(() => {
     const generation = tracking.generation;
-    const current = tasksQuery.isError ? undefined : tasksQuery.data;
+    const current = tasksQuery.isError ? undefined : visibleTasks;
     const previousById = new Map([
       ...[...tracking.unresolved.values()].map(entry => entry.task),
       ...previousTasks.current,
@@ -298,7 +355,7 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
       });
     }
     publishTracking();
-  }, [queryClient, tasksQuery.data, tasksQuery.isError, tracking, trackingAttempt]);
+  }, [queryClient, visibleTasks, tasksQuery.isError, tracking, trackingAttempt]);
 
   const [visibleBatches, setVisibleBatches] = useState<{ generation: number; items: UnfinishedImport[]; total: number }>({ generation, items: [], total: 0 });
   const updateBatches = useCallback((items: UnfinishedImport[], total: number) => {
@@ -306,7 +363,7 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
   }, [generation]);
   const batchItems = visibleBatches.generation === generation ? visibleBatches.items : [];
   const batchTasks = new Set(batchItems.flatMap(item => [item.analysis_task_id, item.import_id]));
-  const listedTasks = tasksQuery.data ?? [];
+  const listedTasks = visibleTasks ?? [];
   const retainedControls = Object.values(controls).map(control => control.before)
     .filter(task => !listedTasks.some(current => current.job_id === task.job_id));
   const allTasks = [...listedTasks, ...retainedControls].filter((task) => !dismissedTaskIds.has(task.job_id) || (placement === "center" && (needsFileCleanup(task) || controls[task.job_id])));
@@ -336,11 +393,17 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
   // new unbounded completed-history list.
   const emptyScans = (scansQuery.data ?? []).filter(scan => scan.status === "READY" && scan.occurrence_count === 0
     && allTasks.some(task => task.job_id === scan.background_job_id && task.status === "committed"));
-  const loadRecovering = (tasksQuery.isError && Boolean(tasksQuery.data)) || (scansQuery.isError && Boolean(scansQuery.data));
+  const loadRecovering = (tasksQuery.isError && Boolean(tasksQuery.data)) || (scansQuery.isError && Boolean(scansQuery.data))
+    || (checkReceipt && receiptQuery.isError);
   const loadFailed = (tasksQuery.isError && !tasksQuery.data) || (scansQuery.isError && !scansQuery.data) || trackingError;
   const loadUnavailable = loadFailed || loadRecovering;
   const loading = tasksQuery.isLoading || scansQuery.isLoading || checkingTerminal;
-  const retryLoading = () => { setTrackingAttempt(value => value + 1); void tasksQuery.refetch(); void scansQuery.refetch(); };
+  const retryLoading = () => {
+    setTrackingAttempt(value => value + 1);
+    if (checkReceipt) void receiptQuery.refetch();
+    void tasksQuery.refetch();
+    void scansQuery.refetch();
+  };
   const count = taskRows.length + scans.length + scanningScans.length + failedScans.length + unboundNoiseCount + (placement === "center" ? (visibleBatches.generation === generation ? visibleBatches.total : 0) + emptyScans.length + cancelledScans.length : 0);
   if (!visibleTask && !noiseTasks.length && !scans.length && !scanningScans.length && !failedScans.length && !loadUnavailable && !checkingTerminal && !forceVisible) return null;
 
@@ -531,7 +594,9 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
     || task.failure?.code === "IMPORT_SOURCE_EXPIRED" || batch?.phase === "source_expired");
   const sourceMissing = importTask && (sourceExpired || task.failure?.code === "SOURCE_MISSING" || batch?.source_available === false
     || batch?.source_status === "missing");
-  const importAdjustment = importTask && (sourceMissing || task.failure?.retryable === false
+  const recoveryMode = batch?.recovery_mode ?? task.recovery_mode;
+  const specialized = recoveryMode === "selective_append" || recoveryMode === "extension";
+  const importAdjustment = importTask && (specialized || sourceMissing || task.failure?.retryable === false
     || (task.job_type === "import" && task.phase === "analysis_failed"));
   const contextRecovery = contextReturnRecovery(task);
   const contextAdjustment = contextRecovery && contextRecovery.action !== "retry";
@@ -651,7 +716,12 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
           <Ban className="h-3.5 w-3.5" />{keepOnStop ? (zh ? "停止并保留" : "Stop and retain") : (task.job_type.startsWith("personal_archive_") || task.job_type.startsWith("system_archive_")) ? (zh ? "取消归档任务" : "Cancel archive task") : task.job_type === "conversation_batch_delete" ? (zh ? "停止后续删除" : "Stop remaining deletions") : task.job_type === "conversation_merge" ? (zh ? "取消合并" : "Cancel merge") : task.job_type === "offline_package" ? (zh ? "取消服务器生成" : "Cancel server generation") : (zh ? "取消任务" : "Cancel task")}
         </button>
       ) : null}
-      {!batch && !sourceExpired && task.job_type === "adaptive_import_analysis" && typeof task.result.import_id === "string" && (task.status !== "cancelled" || task.result.source_retained === true) ? <button type="button" className="mt-2 min-h-11 font-medium text-accent underline underline-offset-2" onClick={() => {
+      {!batch && !sourceExpired && specialized && !task.result.source_cleanup
+        && ((task.job_type === "import" && !active && !committed) || (task.job_type === "adaptive_import_analysis"
+          && typeof task.result.import_id === "string" && (task.status !== "cancelled" || task.result.source_retained === true)))
+        ? <ImportRecoveryAction mode={recoveryMode} importId={task.job_type === "import" ? task.job_id : String(task.result.import_id)}
+          zh={zh} onNavigate={() => window.dispatchEvent(new Event("chat-reader:close-task-center"))} />
+        : !batch && !sourceExpired && !specialized && task.job_type === "adaptive_import_analysis" && typeof task.result.import_id === "string" && (task.status !== "cancelled" || task.result.source_retained === true) ? <button type="button" className="mt-2 min-h-11 font-medium text-accent underline underline-offset-2" onClick={() => {
         window.dispatchEvent(new Event("chat-reader:close-task-center"));
         openImportDialog({ resumeImportId: String(task.result.import_id) });
       }}>{task.result.source_retained === true ? (zh ? "查看保留来源并继续" : "Review retained sources & continue") : zh ? (committed ? "查看分析结果并继续导入" : "查看导入分析") : (committed ? "Review analysis & continue importing" : "View import analysis")}</button> : null}
@@ -664,7 +734,9 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
         <button type="button" className="min-h-11 font-medium text-accent underline" onClick={() => setCleanupOpen(true)}>{zh ? "查看清理结果" : "View cleanup result"}</button>
         {cleanupOpen ? <NoiseReviewDialog scanId={task.result.scan_id} onClose={() => setCleanupOpen(false)} /> : null}
       </> : null}
-      {task.job_type !== "offline_package" && (committed || archiveTask && (failed || task.status === "cancelled")) ? <TaskResultActions task={task} conversationId={conversationId} compact={compact} zh={zh} /> : null}
+      {(task.job_type === "offline_package"
+        ? failed && task.result.offline_failure
+        : committed || archiveTask && (failed || task.status === "cancelled")) ? <TaskResultActions task={task} conversationId={conversationId} compact={compact} zh={zh} /> : null}
     </div>
   );
 }
@@ -731,10 +803,15 @@ function TaskResultActions({ task, conversationId, compact, zh }: { task: Backgr
   const archiveTrigger = useRef<HTMLButtonElement>(null);
   const conversationIds = Array.isArray(task.result.conversation_ids) ? task.result.conversation_ids : [];
   const importIds = task.job_type === "import" ? conversationIds : [];
+  const [page, setPage] = useState(0);
+  const pageSize = 10;
+  const pages = Math.ceil(importIds.length / pageSize);
+  const current = Math.min(page, Math.max(0, pages - 1));
+  const start = current * pageSize;
   return (
     <div className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 ${compact ? "text-[11px]" : "text-xs"}`} data-testid={`task-result-${task.job_type}`}>
-      {task.status === "failed" && task.job_type === "offline_package" && task.result.offline_failure ? <div className="w-full space-y-1">
-        <p>{zh ? `预检发现 ${task.result.offline_failure.affected_count} 项文件依赖不可用；请先修复再重试。` : `Preflight found ${task.result.offline_failure.affected_count} unavailable dependencies. Repair before retrying.`}</p>
+      {task.status === "failed" && task.job_type === "offline_package" && task.result.offline_failure?.affected.length ? <div className="w-full space-y-1">
+        <p>{zh ? `${task.result.offline_failure.affected_count} 个对话的接续文件不可用，请先修复再重试。` : `Continuation files unavailable for ${task.result.offline_failure.affected_count} conversations. Repair before retrying.`}</p>
         {task.result.offline_failure.affected.slice(0, 20).map((item, index) => <Link key={item.conversation_id}
           className="mr-3 inline-flex min-h-11 items-center text-accent underline" href={`/conversations/${encodeURIComponent(item.conversation_id)}`}>
           {zh ? `查看受影响对话 ${index + 1}` : `Review affected conversation ${index + 1}`}
@@ -745,7 +822,17 @@ function TaskResultActions({ task, conversationId, compact, zh }: { task: Backgr
       {task.status === "committed" ? <>
       {task.result.artifact_id && ["conversation_export", "conversation_batch_export", "context_package_export", "attachment_batch_download", "personal_archive_export", "system_archive_export"].includes(task.job_type) ? <ExportArtifactDelivery artifactId={task.result.artifact_id} scope="tasks" /> : task.result.download_url ? <a data-testid="task-result-download" className="font-medium text-accent underline underline-offset-2" href={String(task.result.download_url)}>{zh ? "\u4e0b\u8f7d\u7ed3\u679c" : "Download result"}</a> : null}
       {conversationId && importIds.length <= 1 ? <Link data-testid="task-result-conversation" className="font-medium text-accent underline underline-offset-2" href={`/conversations/${conversationId}`}>{zh ? (task.job_type === "conversation_merge" ? "\u6253\u5f00\u5408\u5e76\u540e\u7684\u5bf9\u8bdd" : "\u6253\u5f00\u5bf9\u8bdd") : (task.job_type === "conversation_merge" ? "Open merged conversation" : "Open conversation")}</Link> : null}
-      {importIds.length > 1 ? <><span className="text-secondary">{zh ? `\u5df2\u5bfc\u5165 ${importIds.length} \u4e2a\u5bf9\u8bdd` : `${importIds.length} conversations imported`}</span>{importIds.slice(0, 3).map((id, index) => <Link key={id} className="font-medium text-accent underline underline-offset-2" href={`/conversations/${id}`}>{zh ? `\u6253\u5f00\u7b2c ${index + 1} \u4e2a` : `Open ${index + 1}`}</Link>)}</> : null}
+      {importIds.length > 1 ? <>
+        <span className="text-secondary">{zh ? `已导入 ${importIds.length} 个对话` : `${importIds.length} conversations imported`}</span>
+        {importIds.slice(start, start + pageSize).map((id, index) => <Link key={id}
+          className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2"
+          href={`/conversations/${encodeURIComponent(id)}`}>{zh ? `打开第 ${start + index + 1} 个` : `Open ${start + index + 1}`}</Link>)}
+        {pages > 1 ? <nav aria-label={zh ? "导入结果分页" : "Import result pages"} className="flex w-full flex-wrap items-center gap-3">
+          <button type="button" className="min-h-11 text-accent disabled:opacity-50" disabled={!current} onClick={() => setPage(current - 1)}>{zh ? "上一页" : "Previous"}</button>
+          <span aria-live="polite" className="tabular-nums">{current + 1} / {pages}</span>
+          <button type="button" className="min-h-11 text-accent disabled:opacity-50" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>{zh ? "下一页" : "Next"}</button>
+        </nav> : null}
+      </> : null}
       </> : null}
     </div>
   );

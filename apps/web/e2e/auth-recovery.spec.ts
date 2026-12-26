@@ -386,6 +386,32 @@ test("login cleanup prevents a late submit from granting a new offline lease", a
   ])).toEqual([null, JSON.stringify([userId])]);
 });
 
+for (const failure of ["SecurityError", "UnknownError"]) test(`login cleanup keeps sign-in locked after ${failure} until retry succeeds`, async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.addInitScript(name => {
+    localStorage.setItem("chat-reader:pending-signout-cleanup:A", JSON.stringify({ legacy: false, cleanupId: "retry" }));
+    const keys = CacheStorage.prototype.keys;
+    CacheStorage.prototype.keys = function () {
+      return Promise.reject(new DOMException("Synthetic storage failure", name));
+    };
+    window.addEventListener("restore-storage", () => { CacheStorage.prototype.keys = keys; }, { once: true });
+  }, failure);
+  await page.goto("/login?reauth=1");
+  const recovery = page.getByRole("region", { name: "Signout cleanup" });
+  const retry = recovery.getByRole("button", { name: "Retry local cleanup" });
+  await retry.click();
+  const message = recovery.locator("#signout-cleanup-failure");
+  await expect(message).toBeFocused();
+  await expect(message).toContainText(failure === "SecurityError" ? "denied storage access" : "Local cleanup failed");
+  await expect(recovery).not.toContainText(/clear this site's data|clear site data/i);
+  await expect(page.locator("#login-password")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBeNull();
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-storage")));
+  await retry.press("Enter");
+  await expect(page.locator("#login-password")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBe("retry");
+});
+
 test("login cleanup notices a blocked IndexedDB deletion finishing after the retry deadline", async ({ page, context, baseURL }) => {
   const holder = await context.newPage();
   await holder.route("**/__cleanup_holder__", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
@@ -407,11 +433,16 @@ test("login cleanup notices a blocked IndexedDB deletion finishing after the ret
   await page.getByRole("button", { name: "Retry local cleanup" }).click();
   await expect(holder).toHaveTitle("blocked");
   await expect(page.getByText(/Cleanup is still incomplete/)).toBeVisible({ timeout: 6_000 });
-  await expect(page.locator("#signout-cleanup-failure")).toBeFocused();
+  await expect(page.locator("#signout-cleanup-waiting")).toBeFocused();
+  await expect(page.locator("#signout-cleanup-waiting")).toHaveRole("status");
+  await expect(page.locator("#signout-cleanup-failure")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Signout cleanup" })).not.toContainText(/clear this site's data|allow browser storage/i);
+  await expect(page.getByRole("button", { name: "Retry local cleanup" })).toBeEnabled();
   await expect(page.locator("#login-password")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBeNull();
   await holder.evaluate(() => window.dispatchEvent(new Event("release-database")));
   await expect(page.locator("#login-password")).toBeVisible();
+  await expect(page.getByText(/Local cleanup complete/)).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("chat-reader:completed-signout-cleanup:A"))).toBe("blocked");
   expect(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name))).not.toContain("chat-reader-offline-library--user-41");
 });

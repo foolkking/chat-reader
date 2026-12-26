@@ -22,7 +22,8 @@ function Delivery({ artifactId, scope, label, single, onRegenerated }: { artifac
   const [state, setState] = useState<ExportUsageState>({ status: null, error: false });
   const [busy, setBusy] = useState<"download" | "regenerate" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const lock = useRef(false), requestKey = useRef<string | null>(null), mounted = useRef(false);
+  const [handedOff, setHandedOff] = useState(false);
+  const lock = useRef(false), mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
     const session = new ExportUsage(artifactId, scope);
@@ -40,22 +41,37 @@ function Delivery({ artifactId, scope, label, single, onRegenerated }: { artifac
     : (zh ? "临时下载，到期后可重新生成。" : "Temporary download. Generate it again after expiry.");
   async function act(action: "download" | "regenerate") {
     if (lock.current) return;
-    lock.current = true; setBusy(action); setError(null);
+    lock.current = true; setBusy(action); setError(null); setHandedOff(false);
     const generation = authenticationGeneration();
     try {
-      if (action === "download") await usage.current?.download();
-      else {
-        requestKey.current ??= crypto.randomUUID();
-        const task = await exportArtifactApi.regenerate(artifactId, requestKey.current);
+      if (action === "download") {
+        const session = usage.current;
+        if (!session) throw new Error("Export closed");
+        await session.download();
+        if (mounted.current && session === usage.current && generation === authenticationGeneration()) setHandedOff(true);
+      } else {
+        // The task center can remount while a receipt is missing. Keep the
+        // same request scoped to this artifact and signed-in account.
+        const receiptKey = ["regenerate-export", generation, artifactId] as const;
+        const key = client.getQueryData<string>(receiptKey) ?? crypto.randomUUID();
+        client.setQueryData(receiptKey, key);
+        const task = await exportArtifactApi.regenerate(artifactId, key);
         if (generation !== authenticationGeneration()) return;
+        if (task.status === "failed" || task.status === "cancelled") {
+          client.removeQueries({ queryKey: receiptKey, exact: true });
+        }
         client.setQueryData(["task", task.job_id], task);
         // The result owner can outlive this delivery control (e.g. a background
         // continuation refresh temporarily hides it). Bind the new job as soon
         // as the server accepts it, even if only this child was unmounted.
         onRegenerated?.(task);
-        await Promise.all(["active-tasks", "personal-archive-tasks", "system-archive-tasks"].map(key => client.invalidateQueries({ queryKey: [key] })));
-        if (generation !== authenticationGeneration()) return;
-        if (mounted.current && !onRegenerated) window.dispatchEvent(new Event("chat-reader:open-task-center"));
+        if (!onRegenerated) {
+          client.setQueryData(["requested-export", generation], task);
+          if (mounted.current) window.dispatchEvent(new Event("chat-reader:open-task-center"));
+        }
+        for (const key of ["active-tasks", "personal-archive-tasks", "system-archive-tasks"]) {
+          void client.invalidateQueries({ queryKey: [key] });
+        }
       }
     } catch {
       if (mounted.current && generation === authenticationGeneration()) {
@@ -78,6 +94,7 @@ function Delivery({ artifactId, scope, label, single, onRegenerated }: { artifac
       {busy === "download" ? (zh ? "正在开始下载…" : "Starting download…") : busy === "regenerate" ? (zh ? "正在创建任务…" : "Creating task…") : !state.status ? (zh ? "正在读取下载状态…" : "Checking download…") : expired ? (zh ? "重新生成" : "Generate again") : label ?? (zh ? "下载结果" : "Download result")}
     </button>}
     <p className="text-xs leading-5 text-secondary" role="status">{expired ? (zh ? "临时文件已失效，将按原选项从当前资料重新生成。" : "This temporary file is no longer available. Regeneration uses the original options and current data.") : available ? availableNotice : null}</p>
+    {handedOff && available ? <p role="status" className="text-sm text-secondary">{zh ? "下载已交给浏览器。" : "Download handed to your browser."}</p> : null}
     {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
   </div>;
 }

@@ -9,7 +9,7 @@ import { usePreferences } from "./preferences-provider";
 
 import { StorageLimit } from "./account-storage";
 import { useInteractionDialog } from "./interaction-dialog-provider";
-import { visibleQuotaGroups, archiveProductQuotas, quotaFields, quotaGroups, type QuotaName } from "../lib/quota-fields";
+import { visibleQuotaGroups, archiveProductQuotas, quotaFields, quotaGroups, type QuotaInstanceName, type QuotaName } from "../lib/quota-fields";
 import { AccountQuotaSettings } from "./admin-account-quotas";
 
 import { fields, labels } from "../lib/feature-policy-labels";
@@ -20,17 +20,39 @@ const hiddenInCapacity = new Set<string>([
   ...quotaFields.filter(([name]) => !capacityQuotas.has(name)).map(([, key]) => key),
 ]);
 
-function changedPolicy(value: FeaturePolicy | null, base: FeaturePolicy | null): FeaturePolicyPatch {
-  if (!value || !base) return {};
-  return Object.fromEntries(labels.filter(([key]) =>
-    (value.storage_quota_enabled ? !hiddenInCapacity.has(key) : key !== "maximum_storage_bytes")
-    && value[key] !== base[key],
-  ).map(([key]) => [key, value[key]]));
+type IntegerField = QuotaInstanceName | "maximum_import_size_mb" | "maximum_merge_message_count" | "export_retention_minutes";
+type PolicyDraft = {
+  [Key in keyof FeaturePolicy]: Key extends IntegerField ? FeaturePolicy[Key] | string : FeaturePolicy[Key];
+};
+
+// Keep the input string while editing so empty and unfinished signed values
+// survive until the save-time range check.
+function normalizeIntegerDraft(value: string) {
+  return value.replace(/^−/, "-");
 }
 
-function validPolicy(policy: FeaturePolicy) {
-  const inRange = (value: number, min: number, max: number) =>
-    Number.isSafeInteger(value) && value >= min && value <= max;
+function integerValue(value: string | number | undefined) {
+  if (typeof value !== "string") return value ?? NaN;
+  const normalized = normalizeIntegerDraft(value);
+  return /^(?:-1|\d+)$/.test(normalized) ? Number(normalized) : NaN;
+}
+
+function inRange(value: string | number | undefined, min: number, max: number) {
+  const number = integerValue(value);
+  return Number.isSafeInteger(number) && number >= min && number <= max;
+}
+
+function changedPolicy(value: PolicyDraft | null, base: FeaturePolicy | null): FeaturePolicyPatch {
+  if (!value || !base) return {};
+  return Object.fromEntries(labels.flatMap(([key]) => {
+    if (value.storage_quota_enabled ? hiddenInCapacity.has(key) : key === "maximum_storage_bytes") return [];
+    const raw = value[key];
+    const next = typeof raw === "string" ? integerValue(raw) : raw;
+    return next === base[key] ? [] : [[key, next]];
+  }));
+}
+
+function validPolicy(policy: PolicyDraft) {
   return (policy.storage_quota_enabled
     ? inRange(policy.maximum_storage_bytes ?? NaN, 0, Number.MAX_SAFE_INTEGER)
     : inRange(policy.maximum_import_size_mb, 0, 2147483647))
@@ -46,7 +68,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   const zh = resolvedLocale === "zh-CN";
   const client = useQueryClient();
   const { confirm } = useInteractionDialog();
-  const [policy, setPolicy] = useState<FeaturePolicy | null>(null);
+  const [policy, setPolicy] = useState<PolicyDraft | null>(null);
   const [saved, setSaved] = useState<FeaturePolicy | null>(null);
   const [busy, setBusy] = useState<"read" | "save" | null>(null);
   const [error, setError] = useState<"load" | "conflict" | "unknown" | "read" | "invalid" | "access" | null>(null);
@@ -139,8 +161,34 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     invalid: zh ? "设置未被接受，请检查输入后再保存。" : "Settings were not accepted. Check your input before saving.",
     access: zh ? "当前账户无法管理功能策略。" : "This account cannot manage feature policy.",
   };
-  const display = (value: boolean | number | undefined) => typeof value === "boolean" ? (value ? (zh ? "允许" : "On") : (zh ? "关闭" : "Off")) : String(value);
+  const display = (value: boolean | number | string | undefined) => typeof value === "boolean" ? (value ? (zh ? "允许" : "On") : (zh ? "关闭" : "Off")) : String(value);
   const valid = policy && validPolicy(policy);
+  const integerInput = (key: IntegerField, min: number, max: number, className = "input-base mt-2 min-h-11 w-full px-3 text-base") => {
+    if (!policy || policy[key] == null) return null;
+    const invalid = !inRange(policy[key], min, max);
+    const edit = (value: string) => {
+      setNotice("");
+      setPolicy(previous => previous ? { ...previous, [key]: normalizeIntegerDraft(value) } : previous);
+    };
+    const parsed = integerValue(policy[key]);
+    return <>
+      <input type="text" inputMode={min < 0 ? "decimal" : "numeric"} role="spinbutton"
+        min={min} max={max} step={1} aria-valuemin={min} aria-valuemax={max}
+        aria-valuenow={Number.isSafeInteger(parsed) ? parsed : undefined} required className={className}
+        value={String(policy[key])} aria-invalid={invalid} aria-describedby={invalid ? `invalid-${key}` : undefined}
+        onChange={event => edit(event.target.value)}
+        onPaste={event => {
+          const text = event.clipboardData.getData("text");
+          const normalized = normalizeIntegerDraft(text.trim());
+          if (normalized === text && /^-?\d*$/.test(normalized)) return;
+          event.preventDefault();
+          edit(/^-?\d*$/.test(normalized) ? normalized : "");
+        }} />
+      {invalid && <span id={`invalid-${key}`} className="text-xs text-[var(--danger)]">
+        {zh ? `请输入 ${min} 到 ${max} 之间的整数。` : `Enter an integer from ${min} to ${max}.`}
+      </span>}
+    </>;
+  };
   const quotaInput = (name: QuotaName) => {
     const [, key, cn, en, lo, hi] = quotaFields.find(([id]) => name === id)!;
     if (policy?.[key] == null) return null;
@@ -161,13 +209,11 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       : (zh ? "0 为不限" : "0 = unlimited");
     return <label key={key} className="flex min-w-0 flex-col justify-between text-sm text-secondary">
       <span>{zh ? cn : en} <span className="text-xs">{hint}</span></span>
-      <input type="number" min={lo} max={hi} step={1} value={policy[key]} onChange={e => {
-        setNotice(""); setPolicy({ ...policy, [key]: Number(e.target.value) });
-      }} className="input-base mt-2 min-h-11 w-full px-3 text-base" />
+      {integerInput(key, lo, hi)}
     </label>;
   };
   const archiveFields = archiveProductQuotas.map(name => `maximum_${name}` as const).filter(k => policy?.[k] != null);
-  const activeArchiveQuotaCount = archiveFields.filter(key => Number(policy?.[key]) > 0).length;
+  const activeArchiveQuotaCount = archiveFields.filter(key => integerValue(policy?.[key]) > 0).length;
   function setArchiveQuotas(restore: boolean) {
     if (!policy || !saved) return;
     const next = { ...policy };
@@ -196,7 +242,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       {!policy.storage_quota_enabled && <div className="space-y-3">
         <h3 className="text-sm font-medium text-primary">{zh ? "导入与附件" : "Import and attachments"}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="min-w-0 text-sm text-secondary">{zh ? "普通导入单文件上限（MiB）" : "Ordinary import per-file maximum (MiB)"}<span className="ml-1 text-xs">{zh ? "0 为不限" : "0 = unlimited"}</span><input type="number" min={0} max={2147483647} value={policy.maximum_import_size_mb} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_import_size_mb: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+          <label className="min-w-0 text-sm text-secondary">{zh ? "普通导入单文件上限（MiB）" : "Ordinary import per-file maximum (MiB)"}<span className="ml-1 text-xs">{zh ? "0 为不限" : "0 = unlimited"}</span>{integerInput("maximum_import_size_mb", 0, 2147483647)}</label>
           {quotaGroups.find(g => g.id === "upload")!.keys.map(quotaInput)}
         </div>
       </div>}
@@ -219,13 +265,13 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
           <p className="text-xs leading-5 text-secondary">{zh ? "这些是归档导入与导出的业务上限；设为 0 可取消该项上限。批量操作仅修改待保存值，页面底部保存后生效，也可恢复本次读取的原值。压缩比、路径/层级、校验、扫描及实际资源准入仍会执行。" : "These are product limits for archive import and export; set a value to 0 to remove that limit. Bulk changes are drafts until saved and can be restored to the values read here. Compression-ratio, path/depth, integrity, scanning and actual resource admission checks remain active."}</p>
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className="btn-secondary min-h-11 px-3 text-sm" disabled={!activeArchiveQuotaCount} onClick={() => setArchiveQuotas(false)}>{zh ? "取消归档大小与数量上限" : "Remove archive size and count limits"}</button>
-            {archiveFields.some(k => policy[k] !== saved?.[k]) ? <button type="button" className="min-h-11 text-sm text-primary underline" onClick={() => setArchiveQuotas(true)}>{zh ? "恢复已保存的上限" : "Restore saved limits"}</button> : null}
+            {archiveFields.some(k => integerValue(policy[k]) !== saved?.[k]) ? <button type="button" className="min-h-11 text-sm text-primary underline" onClick={() => setArchiveQuotas(true)}>{zh ? "恢复已保存的上限" : "Restore saved limits"}</button> : null}
           </div>
         </div> : null}
         <div className="grid gap-4 pb-4 sm:grid-cols-2">{group.keys.map(quotaInput)}</div>
       </details>)}
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm text-secondary">{zh ? "合并消息上限（0 为不限）" : "Merge message limit (0 for no limit)"}<input type="number" min={0} max={2147483647} value={policy.maximum_merge_message_count} onChange={(event) => { setNotice(""); setPolicy({ ...policy, maximum_merge_message_count: Number(event.target.value) }); }} className="input-base mt-2 min-h-11 w-full px-3 text-base" /></label>
+        <label className="text-sm text-secondary">{zh ? "合并消息上限（0 为不限）" : "Merge message limit (0 for no limit)"}{integerInput("maximum_merge_message_count", 0, 2147483647)}</label>
       </div>
       {!policy.storage_quota_enabled && policy.deployment_bounds?<details className="text-xs text-secondary"><summary className="min-h-11 cursor-pointer content-center">{zh?"额度取值与服务器边界":"Quota values and server boundaries"}</summary>
         <p>{zh?"标有“0 为不限”的额度可取消；解析预算及授权时效需为正数。单文件与批次总量独立生效。账户留空继承系统值，可单独提高、降低或设为不限。追加和插件上传的 −1 跟随普通单文件额度。授权天数用于新配对，已有设备在账户中调整。实际空间、内存及格式安全校验仍会执行。":"Quotas marked “0 = unlimited” can be removed; parser budgets and grant lifetime require a positive value. Per-file and batch limits are independent. Blank account overrides inherit; accounts can have higher, lower or unlimited quotas. −1 follows the ordinary per-file quota. Grant days apply to new pairings. Actual storage, memory and format safety checks remain active."}</p>
@@ -234,7 +280,7 @@ export function AdminFeaturesPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
         <h3 className="text-sm font-medium text-primary">{zh ? "临时导出文件" : "Temporary exports"}</h3>
         <label className="flex min-h-11 flex-wrap items-center justify-between gap-3 text-sm text-secondary">
           <span>{zh ? "保留时间（分钟，1–60）" : "Keep for (minutes, 1–60)"}</span>
-          <input type="number" min={1} max={60} step={1} value={policy.export_retention_minutes} onChange={(event) => { setNotice(""); setPolicy({ ...policy, export_retention_minutes: Number(event.target.value) }); }} className="input-base min-h-11 w-24 px-3 text-base" />
+          {integerInput("export_retention_minutes", 1, 60, "input-base min-h-11 w-24 px-3 text-base")}
         </label>
         <label className="flex min-h-11 items-center justify-between gap-3 text-sm text-primary">
           <span>{zh ? "关闭导出面板后提前清理" : "Release when the export panel closes"}</span>

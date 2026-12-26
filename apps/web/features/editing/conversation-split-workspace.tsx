@@ -121,7 +121,9 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
       const selected = nextItems.filter((item) => selectedOnOpen.includes(item.message_id));
       setStartId(selected[0]?.message_id ?? nextItems[0]?.message_id ?? "");
       setEndId(selected[selected.length - 1]?.message_id ?? nextItems[nextItems.length - 1]?.message_id ?? "");
-      setBoundaryId(selected[selected.length - 1]?.message_id ?? nextItems[Math.max(0, Math.floor(nextItems.length / 2) - 1)]?.message_id ?? "");
+      // The boundary belongs to the first part. Leave at least one message in the second.
+      const preferred = selected.at(-1) ?? nextItems[Math.max(0, Math.floor(nextItems.length / 2) - 1)];
+      setBoundaryId((preferred === nextItems.at(-1) ? nextItems.at(-2) : preferred)?.message_id ?? "");
       setDiscreteIds(new Set(selected.map((item) => item.message_id)));
     }).catch((reason) => {
       if (isCurrentScope(currentScope)) {
@@ -169,7 +171,7 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
     const end = indexById.get(endId);
     if (start === undefined || end === undefined || end < start) return new Set<string>();
     return new Set(items.slice(start, end + 1).map((item) => item.message_id));
-  }, [boundaryId, discreteIds, endId, indexById, items, mode, startId]);
+  }, [discreteIds, endId, indexById, items, mode, startId]);
 
   if (!open) return null;
 
@@ -209,7 +211,7 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
   }
 
   async function execute() {
-    if (busy || loading || result !== null) return;
+    if (busy || loading || result !== null || invalidBoundary) return;
     const existing = pendingAttemptsRef.current.get(conversationId);
     if (loadError && !existing) return;
     if (!existing && !preview) return;
@@ -266,9 +268,11 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
 
   const startIndex = indexById.get(startId);
   const endIndex = indexById.get(endId);
+  const boundaryIndex = indexById.get(boundaryId);
+  const invalidBoundary = mode === "boundary_copy" && (boundaryIndex === undefined || boundaryIndex >= items.length - 1);
   const reversedRange = mode === "range_copy" && startIndex !== undefined && endIndex !== undefined && endIndex < startIndex;
   const invalid = mode === "range_copy" ? !startId || !endId || startIndex === undefined || endIndex === undefined || reversedRange
-    : mode === "boundary_copy" ? !boundaryId : discreteIds.size === 0;
+    : mode === "boundary_copy" ? invalidBoundary : discreteIds.size === 0;
   const activePendingAttempt = pendingAttempt?.conversationId === conversationId ? pendingAttempt : null;
 
   return (
@@ -290,17 +294,24 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
             <div className="space-y-3 border-b border-ui p-3">
               {mode === "range_copy" ? <div className="grid gap-2 sm:grid-cols-2"><MessageSelect disabled={busy || loading || Boolean(activePendingAttempt)} label={zh ? "起始消息" : "Start"} value={startId} items={items} onChange={(value) => { retireOperation(); setStartId(value); setPreview(null); }} /><MessageSelect disabled={busy || loading || Boolean(activePendingAttempt)} label={zh ? "结束消息" : "End"} value={endId} items={items} onChange={(value) => { retireOperation(); setEndId(value); setPreview(null); }} /></div> : null}
               {reversedRange ? <p role="alert" className="text-sm text-[var(--danger)]">{zh ? "结束消息不能早于起始消息。" : "End must not precede start."}</p> : null}
-              {mode === "boundary_copy" ? <MessageSelect disabled={busy || loading || Boolean(activePendingAttempt)} label={zh ? "前半段结束于" : "First result ends at"} value={boundaryId} items={items.slice(0, -1)} onChange={(value) => { retireOperation(); setBoundaryId(value); setPreview(null); }} /> : null}
+              {mode === "boundary_copy" && !invalidBoundary ? <MessageSelect disabled={busy || loading || Boolean(activePendingAttempt)} label={zh ? "前半段结束于" : "First result ends at"} value={boundaryId} items={items.slice(0, -1)} onChange={(value) => { retireOperation(); setBoundaryId(value); setPreview(null); }} /> : null}
+              {invalidBoundary && !loading && !loadError ? <p role="status" className="text-sm text-secondary">
+                {activePendingAttempt
+                  ? (zh ? "原拆分边界已不可用。已保留原请求，请重新读取对话。" : "The original boundary is unavailable. The request is retained. Reload the conversation.")
+                  : (zh ? "边界拆分至少需要两条消息。" : "Boundary splitting requires at least two messages.")}
+                {activePendingAttempt ? <button type="button" onClick={retryLoad} className="ml-2 min-h-10 underline">{zh ? "重试读取" : "Retry reading"}</button> : null}
+              </p> : null}
               <p className="text-xs leading-5 text-secondary">{mode === "range_copy" ? (zh ? "复制起止之间的全部消息；时间线中高亮的中间消息也会被包含。" : "Copies every message between the endpoints, including highlighted messages in between.") : mode === "boundary_copy" ? (zh ? "以边界生成前、后两个新对话，原对话保持不变。" : "Creates two new conversations around the boundary; the source stays unchanged.") : (zh ? "只复制明确勾选的消息，不会自动补齐问答轮次。" : "Copies only checked messages without completing turns.")}</p>
             </div>
 
             <div className="min-h-[15rem] flex-1 overflow-y-auto p-2" aria-label={zh ? "消息时间线" : "Message timeline"}>
               {loading ? <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-secondary"><LoaderCircle className="h-4 w-4 animate-spin" />{zh ? "正在加载完整对话…" : "Loading full conversation…"}</div> : loadError ? <div role="alert" className="flex min-h-40 flex-col items-center justify-center gap-3 p-4 text-center text-sm text-secondary"><p>{error ?? (zh ? "无法读取完整对话。" : "Unable to load the complete conversation.")}</p><button type="button" disabled={loading || busy} onClick={retryLoad} className="min-h-10 rounded-lg border border-ui bg-raised px-4 font-medium text-primary hover:bg-subtle disabled:opacity-50">{zh ? "重试读取" : "Retry reading"}</button></div> : items.map((item) => {
                 const included = includedIds.has(item.message_id);
-                const boundary = mode === "boundary_copy" && item.message_id === boundaryId;
-                return <button key={item.message_id} type="button" disabled={busy || loading || Boolean(activePendingAttempt)} onClick={() => {
+                const lastInBoundaryMode = mode === "boundary_copy" && item === items.at(-1);
+                const boundary = mode === "boundary_copy" && !invalidBoundary && item.message_id === boundaryId;
+                return <button key={item.message_id} type="button" disabled={busy || loading || Boolean(activePendingAttempt) || lastInBoundaryMode} onClick={() => {
                   if (mode === "discrete_copy") { retireOperation(); setDiscreteIds((current) => { const next = new Set(current); if (next.has(item.message_id)) next.delete(item.message_id); else next.add(item.message_id); return next; }); setPreview(null); }
-                  if (mode === "boundary_copy" && item.message_id !== items[items.length - 1]?.message_id) { retireOperation(); setBoundaryId(item.message_id); setPreview(null); }
+                  if (mode === "boundary_copy" && !lastInBoundaryMode) { retireOperation(); setBoundaryId(item.message_id); setPreview(null); }
                 }} className={`mb-1 grid w-full grid-cols-[2rem_3.5rem_minmax(0,1fr)] items-start gap-2 rounded-lg px-2 py-2 text-left ${included ? "bg-[var(--accent-soft)]" : "hover:bg-subtle"}`}>
                   <span className={`mt-0.5 inline-flex h-8 w-8 items-center justify-center rounded-lg ${included ? "text-accent" : "text-secondary"}`}>{mode === "discrete_copy" ? (included ? <CheckSquare2 className="h-4 w-4" /> : <Square className="h-4 w-4" />) : <span className="text-xs font-semibold">{item.ordinal}</span>}</span>
                   <span className="pt-1.5 text-[11px] font-semibold uppercase text-secondary">{item.role === "user" ? (zh ? "你" : "You") : "AI"}</span>
@@ -317,9 +328,9 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
             {result ? <div className="mt-4 space-y-2" role="status">{result.conversations.map((conversation) => <a key={conversation.conversation_id} href={`/conversations/${conversation.conversation_id}`} className="block rounded-lg border border-ui bg-raised p-3 text-sm font-medium text-accent hover:bg-subtle">{conversation.display_title} · {conversation.message_count}</a>)}</div> : null}
             {error && !loadError ? <p className="mt-3 text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
             <div className="mt-auto flex flex-wrap justify-end gap-2 pt-5">
-              {activePendingAttempt ? <button type="button" disabled={busy || loading} onClick={() => void execute()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--text)] px-4 text-sm font-medium text-[var(--surface)] disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{zh ? "安全重试同一次拆分" : "Retry the same split safely"}</button> : <>
+              {activePendingAttempt ? <button type="button" disabled={busy || loading || invalidBoundary} onClick={() => void execute()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--text)] px-4 text-sm font-medium text-[var(--surface)] disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{zh ? "安全重试同一次拆分" : "Retry the same split safely"}</button> : <>
                 <button type="button" disabled={busy || loading || loadError || invalid} onClick={() => void requestPreview()} className="min-h-10 rounded-lg border border-ui bg-raised px-4 text-sm font-medium text-primary hover:bg-subtle disabled:opacity-50">{zh ? "生成预览" : "Preview"}</button>
-                <button type="button" disabled={busy || loading || loadError || !preview || result !== null || titles.some((title) => !title.trim())} onClick={() => void execute()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--text)] px-4 text-sm font-medium text-[var(--surface)] disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{zh ? "创建新对话" : "Create"}</button>
+                <button type="button" disabled={busy || loading || loadError || invalid || !preview || result !== null || titles.some((title) => !title.trim())} onClick={() => void execute()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--text)] px-4 text-sm font-medium text-[var(--surface)] disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{zh ? "创建新对话" : "Create"}</button>
               </>}
             </div>
           </aside>

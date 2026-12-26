@@ -209,3 +209,21 @@ test("offline block pagination hydrates only selected blocks and deduplicates in
   assert.equal(result[0].data.attachmentOccurrences[1].contentUrl, "blob:synthetic/asset-1");
   assert.deepEqual(blocks, before, "hydration is a read projection, never an offline canonical write");
 });
+
+test("offline locator resolves repeated quotes by code point, context and version", async () => {
+  const functions = ["offlineQuoteOffsets", "resolveOfflineLocator"].map(name =>
+    ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(ast));
+  const resolve = new Function("offlineDb", "getOfflineMessageBlocks",
+    compile(functions.join("\n") + "\nreturn resolveOfflineLocator;"))(
+    { messages: { get: async () => message } }, async () => [{ ...block, plain_text: "😀a词😀b词" }]);
+  const anchor = { messageId: message.id, messageVersionId: message.current_version.id,
+    blockIndex: 0, quote: "词", characterOffset: 5, endCharacterOffset: 6 };
+  const locate = changes => resolve(message.conversation_id, { ...anchor, ...changes });
+  const exact = await locate({});
+  assert.deepEqual([exact.status, exact.start_offset, exact.end_offset], ["EXACT", 5, 6]);
+  assert.equal((await locate({ prefix: "a" })).start_offset, 2);
+  assert.equal((await locate({ messageVersionId: "old" })).status, "AMBIGUOUS");
+  assert.equal((await locate({ messageVersionId: "old", suffix: "😀b" })).start_offset, 2);
+  assert.equal((await locate({ quote: "😀b" })).end_offset, 5);
+  assert.equal((await locate({ quote: "missing" })).start_offset, null);
+});

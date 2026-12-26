@@ -73,18 +73,27 @@ export const useContinuationDraft=()=>{
 };
 export const ContentCleanupDialog=()=>null,CleanupDismissAction=()=>null;
 export const CleanupScanCancelAction=ActualScanCancel,cleanupScanLabel=actualScanLabel;
-export const SettingsFocusedDialog=()=>null,ExportArtifactDelivery=()=>null;
+export const SettingsFocusedDialog=()=>null;
+export const exportArtifactApi={
+ usage:id=>request("/api/exports/"+id+"/usage",{method:"POST"}),
+ claim:id=>request("/api/exports/"+id+"/download-claims",{method:"POST"}),
+ regenerate:(id,key)=>request("/api/exports/"+id+"/regenerate",{method:"POST",headers:{"Idempotency-Key":key}}),
+};
 export default ({href,children,...props})=><a href={href} {...props}>{children}</a>;
 `);
 writeFileSync(join(out, "entry.tsx"), `
 import React,{useState} from "react";
 import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider,useQuery} from "@tanstack/react-query";
+import {InteractionDialogProvider} from ${modulePath("components/interaction-dialog-provider.tsx")};
 import {ImportTaskMonitor} from ${modulePath("features/import/import-task-monitor.tsx")};
 import {ContinuationPanel} from ${modulePath("features/exporting/continuation-panel.tsx")};
 import {CleanupScanProgress} from ${modulePath("features/conversations/cleanup-scan-progress.tsx")};
 import {getCleanupScan} from "./adapters.tsx";
 const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
+window.refreshBatches=()=>client.refetchQueries({queryKey:["unfinished-imports"]});
+window.refreshExport=()=>client.refetchQueries({queryKey:["requested-export-detail"]});
+window.refreshTasks=()=>client.refetchQueries({queryKey:["active-tasks"]});
 function ScanFixture(){const scan=useQuery({queryKey:["content-cleanup-scan","synthetic-scan"],
  queryFn:({signal})=>getCleanupScan("synthetic-scan",signal)});
  return <section data-cleanup-scan-id="synthetic-scan">
@@ -100,7 +109,7 @@ return <main style={{maxWidth:720,margin:"24px auto",padding:12}}>
  {open&&<ImportTaskMonitor placement="center" forceVisible/>}
  </>}
 </main>}
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><Fixture/></QueryClientProvider>);
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><InteractionDialogProvider><Fixture/></InteractionDialogProvider></QueryClientProvider>);
 `);
 const webpack = require("next/dist/compiled/webpack/webpack").webpack;
 const adapter = join(out, "adapters.tsx");
@@ -115,7 +124,7 @@ await new Promise((yes, no) => webpack({
   },
   plugins: [
     new webpack.ProvidePlugin({ process: require.resolve("next/dist/build/polyfills/process") }),
-    new webpack.NormalModuleReplacementPlugin(/(?:preferences-provider|import-dialog-provider|offline-access|content-cleanup-panel|cleanup-dismiss-action|cleanup-scan-progress|settings-focused-dialog|export-artifact-delivery|continuation-document|continuation-drop-target|continuation-history|use-continuation-draft|continuation-find|continuation-index|markdown-renderer|\/lib\/api|^\.\/api)$/, resource => { resource.request = adapter; }),
+    new webpack.NormalModuleReplacementPlugin(/(?:preferences-provider|import-dialog-provider|offline-access|content-cleanup-panel|cleanup-dismiss-action|cleanup-scan-progress|settings-focused-dialog|continuation-document|continuation-drop-target|continuation-history|use-continuation-draft|continuation-find|continuation-index|markdown-renderer|\/lib\/api|^\.\/api)$/, resource => { resource.request = adapter; }),
   ],
   module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: join(out, "loader.cjs") }] },
 }, (error, stats) => error || stats.hasErrors() ? no(error ?? Error(stats.toString({ all: false, errors: true }))) : yes()));
@@ -158,7 +167,10 @@ try {
     const waiting = { ...row("resource-wait", "import", "queued"), phase: "waiting_resources", cancellable: true,
       resource_wait: { reason: "UPLOAD_MEMORY_PRESSURE", next_retry_at: new Date(Date.parse(now) + 60000).toISOString(), waited_seconds: 75 } };
     const sourceExpired = { ...row("expired-import", "import", "failed"), phase: "source_expired", error_message: "IMPORT_FAILED" };
-    const rows = [analysis, other, limited, invalid, sourceCleanup, expired, conflict, unavailable, transient, waiting, sourceExpired], writes = [];
+    const append = { ...row("retained-append", "import", "cancelled"), recovery_mode: "selective_append",
+      result: { source_retained: true } };
+    const device = { ...row("device-import", "import", "failed"), recovery_mode: "extension", result: {} };
+    const rows = [analysis, other, limited, invalid, sourceCleanup, expired, conflict, unavailable, transient, waiting, sourceExpired, append, device], writes = [];
     const supervised = { ...row("supervised", "conversation_export", "processing"),
       result: { conversation_id: "synthetic-export-source" }, execution_state: "stopping",
       stop_requested_at: now };
@@ -187,12 +199,28 @@ try {
       continuationState = { generation: continuationState.generation + 1, adopted_revision_id: revision.id, pending_return_task_id: null };
       return { generation: continuationState.generation, revision_id: revision.id };
     };
-    let releaseCancel, retryFailed = false, taskReads = 0;
+    let releaseCancel, retryFailed = false, taskReads = 0, batchReadFailure = false;
+    const batches = [];
+    const regenerationKeys = [];
+    const generated = { ...row("new-export", "conversation_batch_export", "queued"), result: {} };
+    let exportReads = 0;
     const cancellation = new Promise(resolve => { releaseCancel = resolve; });
     await page.route("https://import-recovery.synthetic/**", async route => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/exports/old/usage" || path === "/api/exports/new/usage") return route.fulfill({ json: {
+        status: path.includes("/old/") ? "expired" : "available", server_now: now,
+        expires_at: new Date(Date.parse(now) + 180000).toISOString(),
+      } });
+      if (path === "/api/exports/old/regenerate") {
+        regenerationKeys.push(route.request().headers()["idempotency-key"]);
+        return route.fulfill({ json: generated });
+      }
+      if (path === "/api/tasks/new-export") { exportReads++; return route.fulfill({ json: generated }); }
+      if (path === "/api/exports/new/download-claims") return route.fulfill({ json: { download_url: "data:text/plain;charset=utf-8,synthetic%20file" } });
       if (path === "/api/tasks/active") return route.fulfill({ json: rows });
-      if (path === "/api/adaptive-import/sessions") return route.fulfill({ json: { items: [], total: 0, has_more: false } });
+      if (path === "/api/adaptive-import/sessions") return route.fulfill(batchReadFailure
+        ? { status: 503, json: {} }
+        : { json: { items: batches, total: batches.length, has_more: false } });
       if (path === "/api/content-cleanup/scans/synthetic-scan") return route.fulfill(scanReadFailed
         ? { status: 503, json: {} } : { json: scan });
       if (path === "/api/content-cleanup/scans/pending") return route.fulfill({ json: [scan] });
@@ -302,6 +330,10 @@ try {
       await expect(expiredImport.getByRole("button", { name: /重新选择文件|Choose files again/ })).toBeEnabled();
       await expect(expiredImport.getByRole("button", { name: /^重试$|^Retry$/ })).toHaveCount(0);
       await expect(expiredImport).not.toContainText(/保留|retained|IMPORT_FAILED/);
+      await expect(page.locator("#task-row-retained-append").getByRole("link", { name: /查看并继续追加|Review and continue append/ }))
+        .toHaveAttribute("href", "/append-imports/retained-append");
+      await expect(page.locator("#task-row-device-import")).toContainText(locale === "zh-CN" ? "最近任务" : "Recent tasks");
+      await expect(page.locator("#task-row-device-import").getByRole("button", { name: /^重试$|^Retry$/ })).toHaveCount(0);
       for (const id of [expired.job_id, conflict.job_id, unavailable.job_id]) {
         await expect(page.locator("#task-row-" + id).getByRole("button", { name: /^重试$|^Retry$/ })).toHaveCount(0);
       }
@@ -314,6 +346,28 @@ try {
         .toHaveAttribute("href", "/");
       assert.equal(writes.length, 0, "Reading recovery hints must not replay uploads");
       const stop = a.getByRole("button", { name: /停止并保留|Stop and retain/ });
+      batches.push({ import_id: "synthetic-import", analysis_task_id: analysis.job_id, title: "Synthetic batch",
+        updated_at: now, status: "processing", state: "ANALYZING", phase: "analyzing", source_available: true,
+        allowed_actions: ["stop_retain", "discard"] });
+      await page.evaluate(() => window.refreshBatches());
+      const batch = page.locator('[data-import-session-id="synthetic-import"]');
+      await expect(batch.locator("#task-row-analysis")).toBeVisible();
+      await expect(batch.getByRole("button", { name: /放弃本次导入|Discard import/ })).toBeVisible();
+      batchReadFailure = true;
+      await page.evaluate(() => window.refreshBatches());
+      const stale = page.getByText(/批次刷新失败|Showing the last known batches/);
+      await expect(stale).toBeVisible();
+      await expect(a).toHaveCount(1);
+      await expect(stop).toBeEnabled();
+      await expect(batch.getByRole("button", { name: /放弃本次导入|Discard import/ })).toHaveCount(0);
+      batchReadFailure = false;
+      batches.length = 0;
+      await page.getByRole("button", { name: /^重新核对$|^Check again$/ }).click();
+      await expect(stale).toHaveCount(0);
+      await expect(batch).toHaveCount(0);
+      await expect(a).toHaveCount(1);
+      await expect(stop).toBeEnabled();
+      assert.equal(writes.length, 0);
       await stop.click();
       await expect(stop).toBeDisabled();
       const retry = b.getByRole("button", { name: /^重试$|^Retry$/ });
@@ -570,6 +624,59 @@ try {
       await expect(scanCheck).toHaveCount(0);
       await expect(page.getByTestId("scan-task-progress")).toBeFocused();
       assert.equal(writes.filter(item => item.path === "/api/tasks/scan-execution/cancel").length, 2);
+      rows.splice(0, rows.length,
+        { ...row("affected-offline", "offline_package", "failed"), result: { offline_failure: {
+          code: "OFFLINE_CONTEXT_UNAVAILABLE", phase: "checking_dependencies", affected_count: 1,
+          affected: [{ conversation_id: "affected-conversation" }],
+        } } },
+        { ...row("many-imports", "import", "committed"), result: {
+          conversation_ids: Array.from({ length: 11 }, (_, index) => "conversation-" + index),
+        } });
+      await page.goto("https://import-recovery.synthetic/");
+      const affected = page.locator("#task-row-affected-offline");
+      await expect(affected.getByRole("link", { name: /查看受影响对话 1|Review affected conversation 1/ }))
+        .toHaveAttribute("href", "/conversations/affected-conversation");
+      await expect(affected.getByRole("button", { name: /处理离线下载|Resolve offline download/ })).toBeEnabled();
+      const imported = page.locator("#task-row-many-imports");
+      await expect(imported.getByRole("link", { name: /打开第 4 个|Open 4/ })).toHaveAttribute("href", "/conversations/conversation-3");
+      await imported.getByRole("button", { name: /下一页|Next/ }).click();
+      await expect(imported.getByRole("link", { name: /打开第 11 个|Open 11/ })).toHaveAttribute("href", "/conversations/conversation-10");
+      await imported.getByRole("button", { name: /上一页|Previous/ }).click();
+      await expect(imported.getByRole("link", { name: /打开第 4 个|Open 4/ })).toBeVisible();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      // A newly accepted task can be outside the server's list window. Reopening
+      // it must also work when regeneration returns a dismissed, idempotent result.
+      rows.splice(0, rows.length, { ...row("old-export", "conversation_batch_export", "committed"), result: { artifact_id: "old" } },
+        ...Array.from({ length: width === 375 ? 19 : width === 800 ? 20 : 21 }, (_, i) => row(`earlier-${i}`, "conversation_export", "processing")));
+      await page.goto("https://import-recovery.synthetic/");
+      const regenerate = page.locator("#task-row-old-export").getByTestId("task-result-download");
+      const resultRow = page.locator("#task-row-new-export");
+      await regenerate.click();
+      await expect.poll(() => exportReads).toBeGreaterThan(0);
+      await expect(resultRow).toBeVisible();
+      await page.getByRole("button", { name: "Toggle tasks" }).click();
+      await page.getByRole("button", { name: "Toggle tasks" }).click();
+      await expect(resultRow).toBeVisible();
+      await expect(page.getByText(/有任务的最终结果尚未确认|final result is unconfirmed/)).toHaveCount(0);
+      Object.assign(generated, { status: "committed", phase: "committed", progress: 100, result: { artifact_id: "new" } });
+      await page.evaluate(() => window.refreshExport());
+      await expect(resultRow.getByTestId("task-result-download")).toBeEnabled();
+      await resultRow.getByTestId("task-dismiss-new-export").click();
+      await expect(resultRow).toHaveCount(0);
+      await regenerate.click();
+      await expect(resultRow.getByTestId("task-result-download")).toBeEnabled();
+      assert.equal(regenerationKeys.length, 2);
+      assert.ok(regenerationKeys[0] && regenerationKeys[0] === regenerationKeys[1]);
+      rows.unshift(generated);
+      await page.evaluate(() => window.refreshTasks());
+      await expect(resultRow).toHaveCount(1);
+      const download = page.waitForEvent("download");
+      await resultRow.getByTestId("task-result-download").click();
+      const file = await download;
+      assert.equal(await file.failure(), null);
+      assert.equal(readFileSync(await file.path(), "utf8"), "synthetic file");
+      await file.delete();
+      await expect(resultRow.getByRole("status").filter({ hasText: /下载已交给浏览器|Download handed to your browser/ })).toBeVisible();
       results.push({ width, locale, theme, writes: writes.length, taskReads, geometry, screenshot: filename,
         taskDismissStorageRejection:theme==="light"?"setItem":"getter",
         sourceCleanup: "cancelled → explicit cleanup retry → unknown response → read-only confirmation",

@@ -104,7 +104,7 @@ const index={conversation_id:id,items:messages.map(m=>({message_id:m.id,role:m.r
   order_key:m.order_key,preview:"Synthetic message "+m.ordinal,turn_index:m.turn_index})),message_count:count,turn_count:count/2,limit:count,offset:0,total:count,has_previous:false,has_more:false};
 const toc={conversation_id:id,items:[],limit:100,offset:0,total:0,has_more:false};
 window.sharedFixture={conversation,index,toc};
-const source={mode:window.fixtureOffline?"offline":"remote",capabilities:{canonicalManagement:Boolean(window.fixtureCanonical),attachments:"read-only",share:false,export:false},
+const source={mode:window.fixtureOffline?"offline":"remote",capabilities:{canonicalManagement:Boolean(window.fixtureCanonical),attachments:"read-only",share:Boolean(window.fixtureSharing),export:false},
  getConversation:async()=>conversation,getReaderTurn:async(_,anchor)=>window.fixtureRemoteRequests
    ?remoteReaderDataSource.getReaderTurn(id,anchor):turn(anchor),
  getDialogueIndex:async()=>index,getToc:async()=>toc,
@@ -529,6 +529,121 @@ try {
     await expect.poll(()=>scroller.locator("article[data-message-id]").evaluateAll((nodes,old)=>nodes.some(n=>!old.includes(n.dataset.messageId)),ids)).toBe(true);
     await expect(scroller).toHaveAttribute("data-reader-edge-stage",/^next:(settled|mounted)/);
     results.push({requestLifetime:true,width,initialTimeoutRetry:true,edgeTimeoutRetry:true,retainedBody:true});
+    await page.close();
+  }
+  if(!touchOnly&&!retentionOnly&&!coordinateOnly&&!fragmentOnly&&!annotationOnly) for(const width of [375,1440]) {
+    const mobile=width<768;
+    const page=current=await browser.newPage({viewport:{width,height:900},hasTouch:mobile,isMobile:mobile});
+    page.on("pageerror",error=>errors.push(error.stack??error.message));
+    await page.addInitScript(()=>{
+      window.fixtureKind="retention";window.fixtureCount=4;
+      window.fixtureCanonical=true;window.fixtureSharing=true;
+    });
+    const previews=[],writes=[],checks=[],plans=[],splits=[];
+    let indexSize=4;
+    await page.route("https://reader.synthetic/**",async route=>{
+      const req=route.request(),p=new URL(req.url()).pathname;
+      if(p.startsWith("/api/")) {
+        if(p.endsWith("/dialogue-index")) {
+          const index=await page.evaluate(()=>window.sharedFixture.index);
+          return route.fulfill({json:{...index,items:index.items.slice(0,indexSize),total:indexSize,message_count:indexSize}});
+        }
+        if(p.endsWith("/shares/preview")) {
+          const body=req.postDataJSON();previews.push(body);
+          return route.fulfill({json:{message_count:body.scope==="conversation"?4:body.selected_message_ids.length,turn_count:2}});
+        }
+        if(p.endsWith("/shares")&&req.method()==="POST") {
+          writes.push({body:req.postDataJSON(),key:req.headers()["idempotency-key"]});
+          if(writes.length===1)return route.abort("failed");
+          return route.fulfill({json:{share_url:"https://reader.synthetic/share/fixture"}});
+        }
+        if(p.includes("/share-creations/")) {
+          checks.push([req.method(),p.split("/").at(-1)]);
+          return checks.length===1?route.fulfill({status:503,json:{}}):route.fulfill({body:"null",contentType:"application/json"});
+        }
+        if(p.endsWith("/split-workspace/preview")) {
+          plans.push(req.postDataJSON());
+          return route.fulfill({json:{groups:[{suggested_title:"First",message_count:3},{suggested_title:"Second",message_count:1}]}});
+        }
+        if(p.endsWith("/split-workspace/requests")) {
+          splits.push({body:req.postDataJSON(),key:req.headers()["idempotency-key"]});
+          if(splits.length===1)return route.abort("failed");
+          return route.fulfill({json:{conversations:["First","Second"].map((title,i)=>({display_title:title,conversation_id:`copy-${i}`,message_count:i?1:3}))}});
+        }
+        return route.fulfill({json:p.endsWith("/reading-position")?{position:null}:[]});
+      }
+      if(p.startsWith("/katex/"))return route.fulfill({body:readFileSync(join(katexRoot,p.slice(7))),contentType:p.endsWith(".css")?"text/css":"font/woff2"});
+      return route.fulfill({contentType:p==="/bundle.js"?"text/javascript":p==="/style.css"?"text/css":"text/html",body:p==="/bundle.js"?bundle:p==="/style.css"?styles.css:html});
+    });
+    await page.goto("https://reader.synthetic/");
+    const action=async id=>{
+      await page.locator(mobile?"[data-reader-mobile-more-actions=true]":"[data-reader-header-more-actions=true]").click();
+      await page.locator(`[data-reader-header-action="${id}"]`).filter({visible:true}).click();
+    };
+    const select=async (id,selected)=>{
+      const article=page.locator(`article[data-message-id="${id}"]`),more=article.getByTestId("mobile-message-actions-trigger");
+      if(mobile)await more.click();else await article.hover();
+      await article.getByRole("button",{name:selected?"Select":"Deselect message",exact:true}).filter({visible:true}).click();
+      await expect(article.getByRole("button",{name:selected?"Deselect message":"Select",exact:true}).filter({visible:true})).toBeVisible();
+      if(mobile)await more.click();
+    };
+    const share=page.getByRole("dialog",{name:"Share conversation",exact:true});
+    const create=share.getByTestId("create-share-button"),preview=share.getByRole("button",{name:"Preview visitor view"});
+    await action("share");
+    await expect(share.getByText("Entire conversation (currently 4 messages)",{exact:true})).toBeVisible();
+    await page.keyboard.press("Escape");
+    await select("m1",true);await select("m3",true);
+    await action("share");
+    const selected=share.getByRole("radio",{name:"Share selected messages only (2)"});
+    await expect(selected).toBeChecked();
+    await preview.click();await expect(share.getByTestId("share-preview")).toBeVisible();
+    await share.getByRole("radio",{name:"Entire conversation (currently 4 messages)"}).check();
+    await expect(share.getByTestId("share-preview")).toHaveCount(0);
+    await preview.click();await expect(share.getByTestId("share-preview")).toBeVisible();
+    await selected.check();
+    await share.getByPlaceholder("Share title (optional)").fill("Synthetic subset");
+    await preview.click();await expect(share.getByTestId("share-preview")).toBeVisible();
+    const scope=body=>[body.scope,body.selected_message_ids],subset=["selected_messages",["m1","m3"]];
+    assert.deepEqual(previews.map(scope),[subset,["conversation",[]],subset]);
+    await create.click();
+    const check=share.getByRole("button",{name:"Check creation result (read only)"});
+    await expect(check).toBeEnabled();
+    assert.deepEqual(scope(writes[0].body),subset);assert.ok(writes[0].key);
+    await page.keyboard.press("Escape");await select("m1",false);await action("share");
+    await expect(share.getByText("Original scope · 2 selected messages")).toBeVisible();
+    await check.click();await expect(share.getByRole("alert")).toContainText("Could not check the result");
+    await expect(create).toBeDisabled();await check.click();
+    await expect(create).toHaveText("Retry original options");
+    assert.deepEqual(checks,[["GET",writes[0].key],["GET",writes[0].key]]);assert.equal(writes.length,1);
+    await create.click();await expect(share.getByTestId("created-share-url")).toBeVisible();
+    await expect(share.getByText("Created link scope · 2 selected messages")).toBeVisible();
+    assert.deepEqual(writes,[writes[0],writes[0]]);
+    await page.keyboard.press("Escape");
+
+    const split=page.getByRole("dialog",{name:"Split conversation",exact:true});
+    const button=name=>split.getByRole("button",{name,exact:true});
+    await action("split-conversation");await button("Boundary").click();
+    const boundary=split.getByRole("combobox",{name:"First result ends at"});
+    await expect(boundary).toHaveValue("m2");
+    assert.deepEqual(await boundary.locator("option").evaluateAll(options=>options.map(o=>o.value)),["m0","m1","m2"]);
+    await expect(split.getByRole("button",{name:/Synthetic message 4/})).toBeDisabled();
+    await button("Preview").click();await expect(button("Create")).toBeEnabled();
+    assert.equal(plans[0].boundary_message_id,"m2");assert.equal(plans[0].mode,"boundary_copy");
+    await button("Create").click();
+    const retry=button("Retry the same split safely");
+    await expect(retry).toBeEnabled();
+    assert.equal(splits[0].body.boundary_message_id,"m2");assert.ok(splits[0].key);
+    await page.keyboard.press("Escape");indexSize=1;await action("split-conversation");
+    await expect(split.getByText(/original boundary is unavailable/)).toBeVisible();await expect(retry).toBeDisabled();
+    indexSize=4;await button("Retry reading").click();await expect(boundary).toHaveValue("m2");
+    await retry.click();await expect(split.getByRole("link")).toHaveCount(2);
+    assert.deepEqual(splits,[splits[0],splits[0]]);
+    await page.keyboard.press("Escape");indexSize=1;await action("split-conversation");await button("Boundary").click();
+    await expect(split.getByText("Boundary splitting requires at least two messages.")).toBeVisible();
+    await expect(boundary).toHaveCount(0);await expect(button("Preview")).toBeDisabled();await expect(button("Create")).toBeDisabled();
+    assert.equal(plans.length,1);assert.equal(splits.length,2);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    results.push({width,sharePreviews:previews.length,shareWrites:writes.length,checks:checks.length,splitPreviews:plans.length,splitWrites:splits.length});
     await page.close();
   }
   if(!touchOnly&&!requestOnly&&!coordinateOnly&&!fragmentOnly&&!annotationOnly) for(const [width,count,offline,protect] of [

@@ -41,19 +41,28 @@ export function equalAppendRanges(left:ReadonlyArray<AppendRange>,right:Readonly
   return left.length===right.length&&left.every(([start,end],i)=>start===right[i][0]&&end===right[i][1]);
 }
 
-export function appendSelectionPayload(ranges:ReadonlyArray<AppendRange>,supportsRanges:boolean, limits={max_ranges:APPEND_RANGE_LIMIT,legacy_max_indexes:LEGACY_APPEND_LIMIT}):AppendSelection {
+type SelectionLimits = {max_ranges:number; legacy_max_indexes:number};
+
+export function appendEncodings(ranges:ReadonlyArray<AppendRange>,supportsRanges:boolean,limits:SelectionLimits) {
   const selected_count=appendSelectedCount(ranges);
-  if(!Number.isSafeInteger(selected_count)||selected_count<=0||(limits.max_ranges>0&&ranges.length>limits.max_ranges))throw new Error("Selection encoding limit");
-  // Zero lifts the quota on a range-capable Reader. An older Reader still
-  // needs a bounded index list, even if it sends no usable index budget.
-  const legacyLimit=limits.legacy_max_indexes||LEGACY_APPEND_LIMIT;
-  if(selected_count<=legacyLimit&&(!supportsRanges||selected_count<=LEGACY_APPEND_LIMIT)){
+  const valid=Number.isSafeInteger(selected_count)&&selected_count>0;
+  return {
+    selected_count,
+    canRange:valid&&supportsRanges&&(!limits.max_ranges||ranges.length<=limits.max_ranges),
+    canIndex:valid&&selected_count<=(limits.legacy_max_indexes||LEGACY_APPEND_LIMIT),
+  };
+}
+
+export function appendSelectionPayload(ranges:ReadonlyArray<AppendRange>,supportsRanges:boolean, limits={max_ranges:APPEND_RANGE_LIMIT,legacy_max_indexes:LEGACY_APPEND_LIMIT}):AppendSelection {
+  const {selected_count,canRange,canIndex}=appendEncodings(ranges,supportsRanges,limits);
+  if(!canRange&&!canIndex)throw new Error("Selection encoding limit");
+  // Only materialize a large index list when it is the sole valid encoding.
+  if(canIndex&&(!canRange||selected_count<=LEGACY_APPEND_LIMIT)){
     const indexes:number[]=[];
     for(const [start,end] of ranges)for(let i=start;i<end;i++)indexes.push(i);
     // Prefer the shorter encoding so a compact interval can still fit a
     // small configured decision budget. Never expand a large range to compare.
-    if(!supportsRanges||JSON.stringify({indexes}).length<=JSON.stringify({ranges,selected_count}).length)return {indexes};
+    if(!canRange||JSON.stringify({indexes}).length<=JSON.stringify({ranges,selected_count}).length)return {indexes};
   }
-  if(!supportsRanges)throw new Error(`Reader supports up to ${legacyLimit} selected messages`);
   return {ranges:ranges.map(([start,end])=>[start,end]),selected_count};
 }

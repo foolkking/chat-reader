@@ -64,12 +64,12 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8171)
-        self.assertEqual(plan["api"]["expected_passed"], 8168)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1083)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 78)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 46)
-        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 15)
+        self.assertEqual(plan["api"]["collected_count"], 8225)
+        self.assertEqual(plan["api"]["expected_passed"], 8222)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1126)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 89)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 51)
+        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 19)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
@@ -90,7 +90,11 @@ class ApiShardTests(unittest.TestCase):
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_reader_find.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_admin_updates.py"], 18)
         for file, count, shard in (
-            ("test_small_stack_processing.py", 10, 1),
+            ("test_attachment_recovery_integrity.py", 11, 3),
+            ("test_edit_copy_integrity.py", 8, 2),
+            ("test_attachment_detach_offline.py", 4, 4),
+            ("test_import_reentry.py", 16, 1),
+            ("test_small_stack_processing.py", 12, 1),
             ("test_extension_attachment_quotas.py", 20, 4),
             ("test_append_create.py", 5, 2),
             ("test_auth_web_origins.py", 27, 1),
@@ -114,13 +118,19 @@ class ApiShardTests(unittest.TestCase):
         ):
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
             self.assertEqual(plan["api"]["assignment"]["tests/" + file], shard)
-        self.assertEqual(len(plan["api"]["assignment"]), 376)
+        self.assertEqual(len(plan["api"]["assignment"]), 380)
         for file, prior_count, added, count, shard in (
             ("test_bounded_zip_streaming.py", 51, 9, 60, 3),
             ("test_import_analysis_postgres.py", 23, 1, 24, 2),
             ("test_offline_asset_integrity.py", 5, 3, 8, 4),
             ("test_offline_snapshot_postgres.py", 4, 1, 5, 1),
-            ("test_archive_export_limits.py", 16, 0, 16, 3),
+            ("test_adaptive_import_api.py", 72, 2, 74, 3),
+            ("test_archive_export_limits.py", 16, 2, 18, 3),
+            ("test_admin_upload_quotas.py", 25, 5, 30, 4),
+            ("test_context_archives.py", 5, 2, 7, 3),
+            ("test_direct_export_snapshot_postgres.py", 5, 2, 7, 2),
+            ("test_offline_revision_postgres.py", 5, 2, 7, 2),
+            ("test_reader_locator_api.py", 2, 1, 3, 3),
             ("test_attachment_bundle.py", 21, 5, 26, 2),
             ("test_attachment_directory_api.py", 1, 1, 2, 4),
             ("test_background_parallel.py", 10, 2, 12, 2),

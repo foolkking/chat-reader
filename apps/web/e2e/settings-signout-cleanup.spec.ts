@@ -88,7 +88,9 @@ for (const failure of ["database", "cache", "blocked"] as const) test(`signout c
     }
     await page.getByRole("button", { name: "Log out current account", exact: true }).click();
     const recovery = page.getByRole("region", { name: "Signout cleanup", exact: true });
-    await expect(recovery).toContainText("Some local data could not be cleared");
+    await expect(recovery).toContainText("Signed out. Local cleanup is pending.");
+    await expect(recovery.locator(failure === "blocked" ? "#signout-cleanup-waiting" : "#signout-cleanup-failure")).toBeVisible();
+    await expect(recovery).not.toContainText(/clear this site's data|clear site data/i);
     if (process.env.SETTINGS_SCREENSHOT_DIR && failure !== "blocked") await page.screenshot({ path: `${process.env.SETTINGS_SCREENSHOT_DIR}/signout-cleanup-${failure}.png` });
     await expect(page.getByTestId("reader-scroll-root")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Settings", exact: true })).toHaveCount(0);
@@ -113,8 +115,15 @@ for (const failure of ["database", "cache", "blocked"] as const) test(`signout c
       await expect(recovery).toBeVisible(); await expect(page.getByTestId("reader-scroll-root")).toHaveCount(0);
       expect((await context.request.post(`${baseURL}/api/auth/logout`, { headers: { Origin: baseURL! } })).status()).toBe(204);
     }
-    await (blockerTab ?? page).evaluate(() => (window as CleanupFixtureWindow).restoreCleanup?.());
-    await recovery.getByRole("button", { name: "Retry local cleanup", exact: true }).click();
+    if (blockerTab) {
+      await recovery.getByRole("button", { name: "Retry local cleanup", exact: true }).click();
+      await expect(recovery.locator("#signout-cleanup-waiting")).toBeFocused();
+      await expect(page.locator("#login-password")).toHaveCount(0);
+      await blockerTab.evaluate(() => (window as CleanupFixtureWindow).restoreCleanup?.());
+    } else {
+      await page.evaluate(() => (window as CleanupFixtureWindow).restoreCleanup?.());
+      await recovery.getByRole("button", { name: "Retry local cleanup", exact: true }).click();
+    }
     await expect(page.locator("#login-password")).toBeVisible();
     expect(await page.evaluate(async (name) => (await indexedDB.databases()).some((item) => item.name === name), seed.db)).toBe(false);
     expect(await page.evaluate((name) => caches.has(name), seed.asset)).toBe(false);

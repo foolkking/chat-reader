@@ -41,6 +41,7 @@ from app.schemas.offline import (
     OfflineCatalogProject,
     OfflineCatalogResponse,
 )
+from app.services.account_storage import retained_attachment
 from app.services.annotations import annotation_read, notebook_read
 from app.services.assets.asset_store import AssetStore, get_asset_store
 from app.services.assets.scanner import allowed_scan_statuses
@@ -183,20 +184,11 @@ def estimate_catalog_bytes(db: Session, conversations: list[Conversation]) -> di
 
 
 def _catalog_asset_bytes(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
-    # A fresh import can precede autovacuum's first ANALYZE. Joining links
-    # straight to the unindexed messages.current_version_id then risks scanning
-    # every message once per attachment. Follow both indexed primary keys and
-    # check the current pointer and conversation at the same time.
+    # Match the package manifest, including files not yet placed in a message.
     assets = (
-        db.query(Message.conversation_id.label("cid"), Attachment.asset_object_id)
-        .select_from(Message)
-        .join(MessageVersion, (MessageVersion.message_id == Message.id) & (MessageVersion.id == Message.current_version_id))
-        .join(MessageVersionAttachment, MessageVersionAttachment.message_version_id == MessageVersion.id)
-        .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
-        .filter(
-            uuid_members(db, Message.conversation_id, ids), Message.is_deleted.is_(False),
-            Attachment.conversation_id == Message.conversation_id, Attachment.deleted_at.is_(None),
-        ).distinct().subquery()
+        db.query(Attachment.conversation_id.label("cid"), Attachment.asset_object_id)
+        .filter(uuid_members(db, Attachment.conversation_id, ids), retained_attachment())
+        .distinct().subquery()
     )
     # Deduplicate physical identities, not byte sizes. An aggregate FILTER
     # keeps the scan/status test from driving repeated scans of the status
@@ -800,7 +792,7 @@ def _offline_attachment_payloads(
     db: Session, conversation_id: uuid.UUID, asset_mode: str, *, stream_occurrences: bool = False,
 ) -> Iterator[dict[str, Any]]:
     scan_statuses = allowed_scan_statuses()
-    visible = (Attachment.conversation_id == conversation_id, Attachment.deleted_at.is_(None))
+    visible = (Attachment.conversation_id == conversation_id, retained_attachment())
     order = (Attachment.created_at, Attachment.id)
     attachments = (
         select(Attachment).options(joinedload(Attachment.asset_object))
@@ -889,7 +881,7 @@ def _offline_asset_query(conversations: list[Conversation], asset_mode: str):
     return (
         select(AssetObject.id, AssetObject.storage_key, AssetObject.byte_size, AssetObject.sha256)
         .join(Attachment, Attachment.asset_object_id == AssetObject.id)
-        .where(Attachment.conversation_id.in_(conversation_ids), Attachment.deleted_at.is_(None))
+        .where(Attachment.conversation_id.in_(conversation_ids), retained_attachment())
         .group_by(AssetObject.id)
         .having(func.count().filter(admitted) > 0)
     )

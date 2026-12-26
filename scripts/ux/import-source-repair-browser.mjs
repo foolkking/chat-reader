@@ -55,9 +55,11 @@ export const commitImport=id=>request("/api/imports/"+id+"/commit",{method:"POST
 export const getImportStatus=(id,signal)=>request("/api/imports/"+id+"/status",{signal});
 export const retryTask=id=>request("/api/tasks/"+id+"/retry",{method:"POST"});
 export const previewImport=files=>{const body=new FormData();files.forEach(file=>body.append("files",file));return request("/api/imports/preview",{method:"POST",body})};
-export const cancelAdaptiveImportSession=forbidden,cancelTask=forbidden,
-resumeAdaptiveImportSession=forbidden,updateAdaptiveImportDestination=forbidden;
-export const AdaptiveImportWorkspace=({onImport,importing,onRetryImport,retryingImport,statusError,onRetryStatus,statusRetrying})=><>
+export const cancelAdaptiveImportSession=forbidden,cancelTask=forbidden,updateAdaptiveImportDestination=forbidden;
+export const resumeAdaptiveImportSession=(id,updatedAt)=>request("/api/adaptive-import/sessions/"+id+"/resume",{
+ method:"POST",body:JSON.stringify({expected_updated_at:updatedAt})});
+export const AdaptiveImportWorkspace=({onImport,importing,onRetryImport,retryingImport,statusError,onRetryStatus,statusRetrying,error})=><>
+ {error instanceof ApiRequestError&&<span data-testid="canonical-error">{error.status}</span>}
  <button data-testid="commit-import-button" disabled={importing} onClick={onImport}>Synthetic confirm</button>
  {onRetryImport&&<button data-testid="canonical-retry" disabled={retryingImport} onClick={onRetryImport}>Synthetic retry original task</button>}
  {statusError&&<button data-testid="canonical-read-retry" disabled={statusRetrying} onClick={onRetryStatus}>Synthetic read original result</button>}
@@ -124,9 +126,13 @@ try {
       sources: ["synthetic-report-with-a-long-file-name.zip", "synthetic-notes.json"].map((filename, index) =>
         ({ artifact_id: "source-" + index, filename, byte_size: 100, extension: index ? ".json" : ".zip", source_revision: 0 })),
       can_import: false, source_status: "available" };
-    const writes = []; let reads = 0, lateReplacement = null;
+    const writes = [], resumes = []; let reads = 0, lateReplacement = null;
     await page.route("https://source-repair.synthetic/**", async route => {
       const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/resume") && route.request().method() === "POST") {
+        resumes.push(JSON.parse(route.request().postData()));
+        return resumes.length === 1 ? route.fulfill({ status: 429, json: {} }) : route.abort("failed");
+      }
       if (["PUT", "DELETE"].includes(route.request().method())) {
         writes.push({ path, body: route.request().postData(), method: route.request().method() });
         if (lateReplacement) return route.fulfill({ json: await lateReplacement });
@@ -140,6 +146,32 @@ try {
       await page.goto("https://source-repair.synthetic/");
       await page.bringToFront();
       const pane = page.getByTestId("import-analysis-status"), input = pane.locator('input[type="file"]').first();
+      if (session.state === "PAUSED") {
+        const resume = pane.getByRole("button", { name: /继续分析|Continue analysis/ });
+        const check = pane.getByRole("button", { name: /核对状态|Check status/ });
+        await resume.click();
+        await expect(check).toBeVisible();
+        await expect(resume).toBeDisabled();
+        const before = reads;
+        await check.click();
+        await expect(resume).toBeEnabled();
+        assert.ok(reads > before);
+        assert.deepEqual(resumes, [{ expected_updated_at: session.updated_at }]);
+        // A lost reply is not an explicit rejection. Re-read without replaying.
+        await resume.click();
+        await expect(check).toBeVisible();
+        await check.click();
+        await expect(check).toBeEnabled();
+        await expect(resume).toBeDisabled();
+        const paused = { ...session };
+        Object.assign(session, { state: "ANALYZING", phase: "queued", analysis_task_id: "resumed-analysis" });
+        await check.click();
+        await expect(resume).toHaveCount(0);
+        await expect(check).toHaveCount(0);
+        assert.equal(resumes.length, 2);
+        Object.assign(session, paused);
+        await page.reload();
+      }
       await expect(input).toBeEnabled();
       await page.evaluate(() => {
         window.chooserEvents = [];
@@ -493,16 +525,16 @@ try {
       // canonical attempt must not be reused immediately after same-ID retry.
       // Secondary workspace buttons are explicit adapters, not full-site UI.
       await page.unroute("https://source-repair.synthetic/**");
-      let canonicalPosts=0,canonicalRetries=0,canonicalReads=0;
+      let canonicalPosts=0,canonicalRetries=0,canonicalReads=0,rejectedRetry=false;
       await page.route("https://source-repair.synthetic/**",route=>{
         const path=new URL(route.request().url()).pathname;
         const result={import_id:"synthetic-import",status:"queued",phase:"queued",conversation_ids:[],
           conversation_count:0,message_count:0,warnings:[]};
         if(path.endsWith("/commit")){canonicalPosts++;return route.fulfill({json:result});}
-        if(path.endsWith("/retry")){canonicalRetries++;return route.fulfill({json:{job_id:"synthetic-import",status:"queued"}});}
+        if(path.endsWith("/retry")){canonicalRetries++;return route.fulfill({json:{job_id:"synthetic-import",status:rejectedRetry?"cancelled":"queued"}});}
         if(path.endsWith("/status")){
           canonicalReads++;
-          if(canonicalReads===1)return route.fulfill({json:{...result,status:theme==="light"?"failed":"cancelled"}});
+          if(canonicalReads===1||rejectedRetry)return route.fulfill({json:{...result,status:theme==="light"?"failed":"cancelled"}});
           if(canonicalReads===2)return route.fulfill({status:503,json:{detail:"Synthetic current read interruption"}});
           return route.fulfill({json:{...result,status:"committed",conversation_ids:["synthetic-result"],conversation_count:1}});
         }
@@ -524,6 +556,14 @@ try {
       await page.getByTestId("canonical-read-retry").focus();await page.keyboard.press("Enter");
       await expect(page.getByTestId("import-completion-summary")).toBeVisible();
       assert.equal(canonicalReads,3);assert.equal(canonicalRetries,1);assert.equal(canonicalPosts,1);
+      // A stale 200/cancelled receipt cannot start another poll or commit.
+      rejectedRetry=true;
+      await page.reload();
+      await page.getByTestId("commit-import-button").click();
+      await page.getByTestId("canonical-retry").click();
+      await expect(page.getByTestId("canonical-error")).toHaveText("409");
+      await expect(page.getByTestId("canonical-retry")).toBeEnabled();
+      assert.equal(canonicalReads,4);assert.equal(canonicalRetries,2);assert.equal(canonicalPosts,2);
       // The archive path renders the actual Panel buttons and ErrorLine, not
       // the secondary workspace adapter, for touch/layout review.
       await page.unroute("https://source-repair.synthetic/**");

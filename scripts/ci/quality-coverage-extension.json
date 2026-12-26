@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate. Retain all 8,035 cases from fa8d880c in order and add 110 cases across 17 updated or new API modules for capacity controls, bounded imports and exports, worker scheduling, attachment loading, memory diagnostics and benchmark fixtures. Keep the 8,147 v0.1.80 tests in order and add 24 cases covering bounded import, backoff, worker scheduling, attachment delivery and offline readback. The three allowed skips and all frozen assignments remain unchanged.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate. Retain all 8,035 cases from fa8d880c in order and add 110 cases across 17 updated or new API modules for capacity controls, bounded imports and exports, worker scheduling, attachment loading, memory diagnostics and benchmark fixtures. Keep the 8,147 v0.1.80 tests in order and add 24 cases covering bounded import, backoff, worker scheduling, attachment delivery and offline readback. The three allowed skips and all frozen assignments remain unchanged. Preserve all 8,171 collected identities in order and add 54 cases for import and attachment recovery, bounded processing, offline revision, ZIP64, locator and archive quotas. Signout recovery distinguishes pending from failed cleanup with unchanged native case budgets.",
   "web_assignment_revisions": {
     "Formula reading, focus tools and timed return regression": {
       "previous_shard": 1,
@@ -234,7 +234,7 @@
       "source_lf_sha256": "9b7632356ce5aa6c736c0cbf8fde79f8ef5bf6ebe799edc3e61ba2bf7ef30d36"
     },
     "tests/test_admin_upload_quotas.py": {
-      "count": 28,
+      "count": 30,
       "shard": 4,
       "source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d"
     },
@@ -374,9 +374,29 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 10,
+      "count": 12,
       "shard": 1,
-      "source_lf_sha256": "9cb50d7b070364984e9d24b0bd7b603c124cf643f67d2bedd5b5fa5f2c5ee2c5"
+      "source_lf_sha256": "08f3ba90d999cb2d7faeaa6d6975f54e9cbfd7a350bbe5af6208f7f0102b153d"
+    },
+    "tests/test_attachment_recovery_integrity.py": {
+      "count": 11,
+      "shard": 3,
+      "source_lf_sha256": "84f010d7927e54e3177714a3612bf97d8128e8cb84baac478beadf662f4bbb57"
+    },
+    "tests/test_edit_copy_integrity.py": {
+      "count": 8,
+      "shard": 2,
+      "source_lf_sha256": "dcc1a87aa1aa7cb817c9048f8510852ff02c22dda8d30b02456616e687f73143"
+    },
+    "tests/test_attachment_detach_offline.py": {
+      "count": 4,
+      "shard": 4,
+      "source_lf_sha256": "8d145c0233cb1390a6aacbb9f18f868221b44054108e50a83c15b6fefb5f15fa"
+    },
+    "tests/test_import_reentry.py": {
+      "count": 16,
+      "shard": 1,
+      "source_lf_sha256": "40a61ab78eeed291ce2479b3ff18e27aaded3c15c1887c1d8c1f6cdb8cfec2a0"
     }
   },
   "api_fixture_revisions": {
@@ -2347,6 +2367,49 @@
         }
       ],
       "reason": "Preserve all seven original personal-archive Settings case identities and 90-second deadlines while updating the action-group, task-history and offline-state labels from backup terminology to migration-archive terminology; assertions and fixture skips are unchanged."
+    },
+    "settings-signout-cleanup.spec.ts": {
+      "previous_source_lf_sha256": "9e1cbef874cc038b9227faa23e3481741efdef0817a22bb6af2a3fa00b0a049d",
+      "source_lf_sha256": "b8556076c329e5b160492f726edc1467d660a13dc5b5b86a74724c0cd58e33c2",
+      "reason": "Check blocked cleanup, failed storage and recovery separately without exposing private data or recommending full-site deletion.",
+      "cases": [
+        {
+          "id": "da513ba0e757ec3cfddf-cb08cef41382c2e6093b",
+          "file": "settings-signout-cleanup.spec.ts",
+          "title": "signout cleanup recovers from database deletion failure",
+          "line": 40,
+          "column": 70,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "da513ba0e757ec3cfddf-366cbbcc46bf40fe593e",
+          "file": "settings-signout-cleanup.spec.ts",
+          "title": "signout cleanup recovers from cache deletion failure",
+          "line": 40,
+          "column": 70,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "da513ba0e757ec3cfddf-02ef65f2d6c3d874507a",
+          "file": "settings-signout-cleanup.spec.ts",
+          "title": "signout cleanup recovers from blocked deletion failure",
+          "line": 40,
+          "column": 70,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "da513ba0e757ec3cfddf-74b0075f45b7576ede48",
+          "file": "settings-signout-cleanup.spec.ts",
+          "title": "unavailable browser storage requires explicit discard and preserves cleanup recovery in memory",
+          "line": 147,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        }
+      ]
     }
   },
   "api_collection_revisions": {
@@ -3410,7 +3473,7 @@
     },
     "tests/test_admin_upload_quotas.py": {
       "previous_source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d",
-      "source_lf_sha256": "0da453b40fe460b7aeddd7b6ae23d6612ebb8e298dc809fdaac1651e414323db",
+      "source_lf_sha256": "ca914c34b014de1b35aefb0c1d640cf3e9dd31a6af5c4e0528ba22159e195960",
       "previous_nodeids": [
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[0]",
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[8]",
@@ -3462,6 +3525,8 @@
         "tests/test_admin_upload_quotas.py::test_content_request_budget_rejects_before_write_and_zero_removes_only_quota[True]",
         "tests/test_admin_upload_quotas.py::test_request_body_quota_does_not_replace_authentication",
         "tests/test_admin_upload_quotas.py::test_offline_download_reports_owner_budget_without_changing_package",
+        "tests/test_admin_upload_quotas.py::test_archive_owner_budget_includes_previously_selected_links",
+        "tests/test_admin_upload_quotas.py::test_archive_owners_count_as_links_not_uploaded_files",
         "tests/test_admin_upload_quotas.py::test_append_encoding_budgets_are_adjustable_and_integrity_remains_required",
         "tests/test_admin_upload_quotas.py::test_append_selection_stream_uses_admin_budget_before_reading_record",
         "tests/test_admin_upload_quotas.py::test_content_gateway_and_api_cover_the_same_budgeted_routes",
@@ -3471,9 +3536,11 @@
       "added_nodeids": [
         "tests/test_admin_upload_quotas.py::test_user_merge_override_accepts_one_and_zero",
         "tests/test_admin_upload_quotas.py::test_optional_archive_limits_can_be_removed_without_disabling_expansion_or_account_policy",
-        "tests/test_admin_upload_quotas.py::test_personal_and_system_archive_routes_use_admin_upload_limit"
+        "tests/test_admin_upload_quotas.py::test_personal_and_system_archive_routes_use_admin_upload_limit",
+        "tests/test_admin_upload_quotas.py::test_archive_owner_budget_includes_previously_selected_links",
+        "tests/test_admin_upload_quotas.py::test_archive_owners_count_as_links_not_uploaded_files"
       ],
-      "reason": "Add tests for zero and one merge-message overrides, while retaining prior import/export route, quota, integrity, and account-scope assertions."
+      "reason": "Add tests for zero and one merge-message overrides, while retaining prior import/export route, quota, integrity, and account-scope assertions. Separate upload count and ownership-link budgets, including aggregate links."
     },
     "tests/test_admin_quota_migration_postgres.py": {
       "previous_source_lf_sha256": "52390c933c8a2e2deb364699f3e7075ba81591c02936549342b1a4bb4a2065df",
@@ -3943,7 +4010,7 @@
     },
     "tests/test_archive_export_limits.py": {
       "previous_source_lf_sha256": "0d4f68b91dddbbf574b03776eaf9ddf1dd9a6f9e1523f58835eef9c04dde9139",
-      "source_lf_sha256": "e7dc11a4fe0f403ccdc59d30a4b5886c0710a882cbd68f5dc2cbe59f9926b3a8",
+      "source_lf_sha256": "1c1a0570c07e9b32e26d7c0f9fef0f86edf3126605357a8832dd7346c6c58294",
       "previous_nodeids": [
         "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[personal]",
         "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[system]",
@@ -3963,6 +4030,8 @@
         "tests/test_archive_export_limits.py::test_restore_checks_compressed_bytes_and_object_count"
       ],
       "nodeids": [
+        "tests/test_archive_export_limits.py::test_table_member_can_cross_zip64_boundary[personal]",
+        "tests/test_archive_export_limits.py::test_table_member_can_cross_zip64_boundary[system]",
         "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[personal]",
         "tests/test_archive_export_limits.py::test_repetitive_content_exports_with_safe_ratio_and_unchanged_bytes[system]",
         "tests/test_archive_export_limits.py::test_export_limit_failure_never_publishes_a_backup[bundle_max_object_bytes-10-personal]",
@@ -3980,8 +4049,11 @@
         "tests/test_archive_export_limits.py::test_stored_repack_respects_upload_limit_and_cancellation",
         "tests/test_archive_export_limits.py::test_restore_checks_compressed_bytes_and_object_count"
       ],
-      "added_nodeids": [],
-      "reason": "Check zero as unbounded and enforce a finite object limit with two distinct assets."
+      "added_nodeids": [
+        "tests/test_archive_export_limits.py::test_table_member_can_cross_zip64_boundary[personal]",
+        "tests/test_archive_export_limits.py::test_table_member_can_cross_zip64_boundary[system]"
+      ],
+      "reason": "Check zero as unbounded and enforce a finite object limit with two distinct assets. Exercise streamed personal and system table entries across the ZIP64 boundary."
     },
     "tests/test_attachment_bundle.py": {
       "previous_source_lf_sha256": "deb5763c653e4fdba0b710421d179897fd6d02a789ee9c3fe854bebd619a6d2b",
@@ -4436,6 +4508,257 @@
         "tests/test_offline_snapshot_postgres.py::test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object"
       ],
       "reason": "Verify attachment query plans on newly written PostgreSQL data without relying on ANALYZE."
+    },
+    "tests/test_adaptive_import_api.py": {
+      "previous_source_lf_sha256": "3dae427450298a80806d4fdbbd84672200be9534214dcfdda29d02931e6d7575",
+      "source_lf_sha256": "f7d513844075ebed491cd9f603f5edb0e805cd31e467a3742320fda0d4709c0f",
+      "previous_nodeids": [
+        "tests/test_adaptive_import_api.py::test_unknown_mapping_direct_import_then_same_structure_matches",
+        "tests/test_adaptive_import_api.py::test_native_json_is_a_builtin_profile",
+        "tests/test_adaptive_import_api.py::test_image_lane_snapshot_is_immutable_after_explicit_import_commit",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[../escape.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[/absolute.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[C:/drive.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[folder\\\\escape.md]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[../outside.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[/assets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets\\\\note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[C:/assets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets/\\x00note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[%2fassets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets/%252e%252e/note.txt]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[`[sample](assets/missing.txt)`]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[``[sample](assets/missing.txt) with ` backtick``]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[    [sample](assets/missing.txt)]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[> ```md\\n> [sample](assets/missing.txt)\\n> ```]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[- ~~~~md\\n  [sample](assets/missing.txt)\\n  ~~~~]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[```md\\n[sample](assets/missing.txt)\\n``` not a close\\n[more](assets/missing.txt)\\n```]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[<code>[sample](assets/missing.txt)</code>]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[`[sample](assets/missing.txt)\\nwith a continuation`]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[~~~html\\n<code>[sample](assets/missing.txt)</code>\\n~~~]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[[a `code` label](assets/real.txt)]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[`unmatched opener\\n\\n[actual](assets/real.txt)\\n\\nanother unmatched `]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[```md\\n`unmatched\\n```\\n\\n[actual](assets/real.txt)\\n\\n`unmatched]",
+        "tests/test_adaptive_import_api.py::test_zip_resource_scanner_does_not_build_per_character_objects",
+        "tests/test_adaptive_import_api.py::test_zip_attachment_assigned_to_another_document_is_inert_here",
+        "tests/test_adaptive_import_api.py::test_generic_markdown_zip_exposes_catalog_and_rejects_stale_classification",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_commit_persists_real_attachment_and_occurrence",
+        "tests/test_adaptive_import_api.py::test_image_zip_import_commits_one_private_fit_and_retains_original_bytes",
+        "tests/test_adaptive_import_api.py::test_zip_repeated_attachment_occurrences_follow_actual_blocks",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_advances_classification_and_rejects_old_preview",
+        "tests/test_adaptive_import_api.py::test_zip_mutation_commit_failure_restores_catalog_draft_and_owned_files[classify]",
+        "tests/test_adaptive_import_api.py::test_zip_mutation_commit_failure_restores_catalog_draft_and_owned_files[replace]",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_response_failure_does_not_delete_committed_source",
+        "tests/test_adaptive_import_api.py::test_mapping_preview_exposes_bounds_without_truncating_the_import",
+        "tests/test_adaptive_import_api.py::test_family_mapping_is_reused_and_validated_for_every_group",
+        "tests/test_adaptive_import_api.py::test_invalid_member_blocks_family_profile_verification",
+        "tests/test_adaptive_import_api.py::test_invalid_group_does_not_block_mapping_and_can_be_excluded",
+        "tests/test_adaptive_import_api.py::test_invalid_group_can_be_replaced_without_restarting_session",
+        "tests/test_adaptive_import_api.py::test_last_group_cannot_be_excluded_and_ready_session_can_be_regrouped",
+        "tests/test_adaptive_import_api.py::test_legacy_blocked_session_can_be_reanalyzed_in_place",
+        "tests/test_adaptive_import_api.py::test_drift_creates_revision_and_old_revision_remains_matchable",
+        "tests/test_adaptive_import_api.py::test_equivalent_settings_remap_reuses_the_existing_revision",
+        "tests/test_adaptive_import_api.py::test_disabled_and_deleted_profiles_do_not_auto_apply",
+        "tests/test_adaptive_import_api.py::test_different_mappings_for_equal_structure_stay_ambiguous_until_selection",
+        "tests/test_adaptive_import_api.py::test_markdown_noise_and_role_mapping",
+        "tests/test_adaptive_import_api.py::test_native_markdown_is_supported_without_mapping",
+        "tests/test_adaptive_import_api.py::test_native_markdown_session_is_ready_for_direct_import",
+        "tests/test_adaptive_import_api.py::test_rescue_instruction_document_is_not_mappable",
+        "tests/test_adaptive_import_api.py::test_context_package_document_with_role_labels_is_not_mappable",
+        "tests/test_adaptive_import_api.py::test_rescue_instruction_session_exposes_not_mappable_recovery",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_is_preserved_as_one_assistant_message[ordinary-document.md-# Deployment notes\\n\\nThis document describes a process.\\n\\n## Preconditions\\n\\nReview the configuration before continuing.\\n]",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_is_preserved_as_one_assistant_message[reference-manual.md-# Reference manual\\n\\n## Input format\\n\\nUse UTF-8 text.\\n\\n## Output format\\n\\nSave the converted file as Markdown.\\n]",
+        "tests/test_adaptive_import_api.py::test_empty_markdown_is_rejected_before_an_import_session_is_created",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_session_is_ready_for_direct_import",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_is_persisted_and_honored",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_can_be_changed_before_commit",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_rejects_unavailable_destination",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_update_rejects_unavailable_project",
+        "tests/test_adaptive_import_api.py::test_markdown_heading_roles_accept_trailing_colons_and_ignore_fenced_boundaries",
+        "tests/test_adaptive_import_api.py::test_markdown_chinese_line_labels_ignore_colon_ended_body_lines",
+        "tests/test_adaptive_import_api.py::test_markdown_model_emphasis_in_heading_is_decoration_not_role",
+        "tests/test_adaptive_import_api.py::test_json_markdown_order_id_and_role_timestamp_relations",
+        "tests/test_adaptive_import_api.py::test_unknown_role_is_never_silently_mapped",
+        "tests/test_adaptive_import_api.py::test_mixed_batch_with_unmatched_files_requires_group_resolution",
+        "tests/test_adaptive_import_api.py::test_json_markdown_pair_with_chinese_markdown_family_does_not_block_session",
+        "tests/test_adaptive_import_api.py::test_cancel_marks_session_and_removes_temporary_source",
+        "tests/test_adaptive_import_api.py::test_adaptive_upload_rejects_file_count_before_analysis",
+        "tests/test_adaptive_import_api.py::test_adaptive_upload_enforces_total_session_limit",
+        "tests/test_adaptive_import_api.py::test_adaptive_nginx_capacity_is_scoped_to_exact_route"
+      ],
+      "nodeids": [
+        "tests/test_adaptive_import_api.py::test_unknown_mapping_direct_import_then_same_structure_matches",
+        "tests/test_adaptive_import_api.py::test_native_json_is_a_builtin_profile",
+        "tests/test_adaptive_import_api.py::test_image_lane_snapshot_is_immutable_after_explicit_import_commit",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[../escape.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[/absolute.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[C:/drive.md]",
+        "tests/test_adaptive_import_api.py::test_zip_member_path_validation_rejects_traversal_and_nonportable_paths[folder\\\\escape.md]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[../outside.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[/assets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets\\\\note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[C:/assets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets/\\x00note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[%2fassets/note.txt]",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_manifest_unsafe_asset_path_is_blocking[assets/%252e%252e/note.txt]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[`[sample](assets/missing.txt)`]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[``[sample](assets/missing.txt) with ` backtick``]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[    [sample](assets/missing.txt)]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[> ```md\\n> [sample](assets/missing.txt)\\n> ```]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[- ~~~~md\\n  [sample](assets/missing.txt)\\n  ~~~~]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[```md\\n[sample](assets/missing.txt)\\n``` not a close\\n[more](assets/missing.txt)\\n```]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[<code>[sample](assets/missing.txt)</code>]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[`[sample](assets/missing.txt)\\nwith a continuation`]",
+        "tests/test_adaptive_import_api.py::test_zip_reference_scanner_does_not_import_or_rewrite_code_examples[~~~html\\n<code>[sample](assets/missing.txt)</code>\\n~~~]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[[a `code` label](assets/real.txt)]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[`unmatched opener\\n\\n[actual](assets/real.txt)\\n\\nanother unmatched `]",
+        "tests/test_adaptive_import_api.py::test_zip_code_protection_preserves_real_resources_outside_code_blocks[```md\\n`unmatched\\n```\\n\\n[actual](assets/real.txt)\\n\\n`unmatched]",
+        "tests/test_adaptive_import_api.py::test_zip_resource_scanner_does_not_build_per_character_objects",
+        "tests/test_adaptive_import_api.py::test_zip_attachment_assigned_to_another_document_is_inert_here",
+        "tests/test_adaptive_import_api.py::test_generic_markdown_zip_exposes_catalog_and_rejects_stale_classification",
+        "tests/test_adaptive_import_api.py::test_conversation_zip_commit_persists_real_attachment_and_occurrence",
+        "tests/test_adaptive_import_api.py::test_image_zip_import_commits_one_private_fit_and_retains_original_bytes",
+        "tests/test_adaptive_import_api.py::test_zip_repeated_attachment_occurrences_follow_actual_blocks",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_advances_classification_and_rejects_old_preview",
+        "tests/test_adaptive_import_api.py::test_zip_mutation_commit_failure_restores_catalog_draft_and_owned_files[classify]",
+        "tests/test_adaptive_import_api.py::test_zip_mutation_commit_failure_restores_catalog_draft_and_owned_files[replace]",
+        "tests/test_adaptive_import_api.py::test_zip_classification_lost_commit_reply_keeps_published_catalog",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_response_failure_does_not_delete_committed_source",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_preserves_files_on_lost_commit_reply",
+        "tests/test_adaptive_import_api.py::test_mapping_preview_exposes_bounds_without_truncating_the_import",
+        "tests/test_adaptive_import_api.py::test_family_mapping_is_reused_and_validated_for_every_group",
+        "tests/test_adaptive_import_api.py::test_invalid_member_blocks_family_profile_verification",
+        "tests/test_adaptive_import_api.py::test_invalid_group_does_not_block_mapping_and_can_be_excluded",
+        "tests/test_adaptive_import_api.py::test_invalid_group_can_be_replaced_without_restarting_session",
+        "tests/test_adaptive_import_api.py::test_last_group_cannot_be_excluded_and_ready_session_can_be_regrouped",
+        "tests/test_adaptive_import_api.py::test_legacy_blocked_session_can_be_reanalyzed_in_place",
+        "tests/test_adaptive_import_api.py::test_drift_creates_revision_and_old_revision_remains_matchable",
+        "tests/test_adaptive_import_api.py::test_equivalent_settings_remap_reuses_the_existing_revision",
+        "tests/test_adaptive_import_api.py::test_disabled_and_deleted_profiles_do_not_auto_apply",
+        "tests/test_adaptive_import_api.py::test_different_mappings_for_equal_structure_stay_ambiguous_until_selection",
+        "tests/test_adaptive_import_api.py::test_markdown_noise_and_role_mapping",
+        "tests/test_adaptive_import_api.py::test_native_markdown_is_supported_without_mapping",
+        "tests/test_adaptive_import_api.py::test_native_markdown_session_is_ready_for_direct_import",
+        "tests/test_adaptive_import_api.py::test_rescue_instruction_document_is_not_mappable",
+        "tests/test_adaptive_import_api.py::test_context_package_document_with_role_labels_is_not_mappable",
+        "tests/test_adaptive_import_api.py::test_rescue_instruction_session_exposes_not_mappable_recovery",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_is_preserved_as_one_assistant_message[ordinary-document.md-# Deployment notes\\n\\nThis document describes a process.\\n\\n## Preconditions\\n\\nReview the configuration before continuing.\\n]",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_is_preserved_as_one_assistant_message[reference-manual.md-# Reference manual\\n\\n## Input format\\n\\nUse UTF-8 text.\\n\\n## Output format\\n\\nSave the converted file as Markdown.\\n]",
+        "tests/test_adaptive_import_api.py::test_empty_markdown_is_rejected_before_an_import_session_is_created",
+        "tests/test_adaptive_import_api.py::test_unstructured_markdown_session_is_ready_for_direct_import",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_is_persisted_and_honored",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_can_be_changed_before_commit",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_rejects_unavailable_destination",
+        "tests/test_adaptive_import_api.py::test_adaptive_import_destination_update_rejects_unavailable_project",
+        "tests/test_adaptive_import_api.py::test_markdown_heading_roles_accept_trailing_colons_and_ignore_fenced_boundaries",
+        "tests/test_adaptive_import_api.py::test_markdown_chinese_line_labels_ignore_colon_ended_body_lines",
+        "tests/test_adaptive_import_api.py::test_markdown_model_emphasis_in_heading_is_decoration_not_role",
+        "tests/test_adaptive_import_api.py::test_json_markdown_order_id_and_role_timestamp_relations",
+        "tests/test_adaptive_import_api.py::test_unknown_role_is_never_silently_mapped",
+        "tests/test_adaptive_import_api.py::test_mixed_batch_with_unmatched_files_requires_group_resolution",
+        "tests/test_adaptive_import_api.py::test_json_markdown_pair_with_chinese_markdown_family_does_not_block_session",
+        "tests/test_adaptive_import_api.py::test_cancel_marks_session_and_removes_temporary_source",
+        "tests/test_adaptive_import_api.py::test_adaptive_upload_rejects_file_count_before_analysis",
+        "tests/test_adaptive_import_api.py::test_adaptive_upload_enforces_total_session_limit",
+        "tests/test_adaptive_import_api.py::test_adaptive_nginx_capacity_is_scoped_to_exact_route"
+      ],
+      "added_nodeids": [
+        "tests/test_adaptive_import_api.py::test_zip_classification_lost_commit_reply_keeps_published_catalog",
+        "tests/test_adaptive_import_api.py::test_zip_replacement_preserves_files_on_lost_commit_reply"
+      ],
+      "reason": "Protect ZIP replacement and classification after a lost COMMIT reply while preserving rejected-transaction recovery."
+    },
+    "tests/test_context_archives.py": {
+      "previous_source_lf_sha256": "da7ef6e011d02ad5597328303e6791ad69b620b9cdf6c7a7f67ef935048ae430",
+      "source_lf_sha256": "c42eb7cb58604960fd4f3487e1c9c23117821181d3d5343f3d7f2ba8de5faf58",
+      "previous_nodeids": [
+        "tests/test_context_archives.py::test_personal_context_roundtrip_and_idempotency",
+        "tests/test_context_archives.py::test_corrupt_context_member_rejected",
+        "tests/test_context_archives.py::test_system_context_restore[False]",
+        "tests/test_context_archives.py::test_system_context_restore[True]",
+        "tests/test_context_archives.py::test_pre_context_extension_archive_remains_readable"
+      ],
+      "nodeids": [
+        "tests/test_context_archives.py::test_personal_context_roundtrip_and_idempotency",
+        "tests/test_context_archives.py::test_corrupt_context_member_rejected",
+        "tests/test_context_archives.py::test_context_restore_repairs_only_verified_members_and_rolls_back[missing]",
+        "tests/test_context_archives.py::test_context_restore_repairs_only_verified_members_and_rolls_back[same_length]",
+        "tests/test_context_archives.py::test_system_context_restore[False]",
+        "tests/test_context_archives.py::test_system_context_restore[True]",
+        "tests/test_context_archives.py::test_pre_context_extension_archive_remains_readable"
+      ],
+      "added_nodeids": [
+        "tests/test_context_archives.py::test_context_restore_repairs_only_verified_members_and_rolls_back[missing]",
+        "tests/test_context_archives.py::test_context_restore_repairs_only_verified_members_and_rolls_back[same_length]"
+      ],
+      "reason": "Exercise retained Context object repair and restore."
+    },
+    "tests/test_direct_export_snapshot_postgres.py": {
+      "previous_source_lf_sha256": "8b7691a8ceba0d5f30e4470e666204c90407ded15a53f877937670045d50ab83",
+      "source_lf_sha256": "7eb94e1395d5741f48187cecae5bfdf10dfd01f263751eb775d9209c58c859cd",
+      "previous_nodeids": [
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown-none]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown_v2-none]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canjson_v2-none]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canjson_v2-gzip]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canonical_json-none]"
+      ],
+      "nodeids": [
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown-none]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown_v2-none]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canjson_v2-none]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canjson_v2-gzip]",
+        "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canonical_json-none]",
+        "tests/test_direct_export_snapshot_postgres.py::test_canjson_full_attachment_cursor_bounds_work_and_restores_snapshot",
+        "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction"
+      ],
+      "added_nodeids": [
+        "tests/test_direct_export_snapshot_postgres.py::test_canjson_full_attachment_cursor_bounds_work_and_restores_snapshot",
+        "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction"
+      ],
+      "reason": "Verify bounded cursor execution and error recovery under PostgreSQL."
+    },
+    "tests/test_offline_revision_postgres.py": {
+      "previous_source_lf_sha256": "12c9f3a5a1628787a0c7c6d6712606a7e2fef11badcdc42391495fab1e9940bc",
+      "source_lf_sha256": "4f57bc3ff710fde2ca74808e623e6fc66d6b4573f402511f0c347f4c3f8794b0",
+      "previous_nodeids": [
+        "tests/test_offline_revision_postgres.py::test_different_message_edits_from_stale_sessions_advance_revision",
+        "tests/test_offline_revision_postgres.py::test_pending_increments_flush_as_integers_and_rollback_together[False]",
+        "tests/test_offline_revision_postgres.py::test_pending_increments_flush_as_integers_and_rollback_together[True]",
+        "tests/test_offline_revision_postgres.py::test_annotation_touch_cannot_overwrite_another_sessions_edit",
+        "tests/test_offline_revision_postgres.py::test_simultaneous_independent_edits_have_distinct_offline_revisions"
+      ],
+      "nodeids": [
+        "tests/test_offline_revision_postgres.py::test_different_message_edits_from_stale_sessions_advance_revision",
+        "tests/test_offline_revision_postgres.py::test_pending_increments_flush_as_integers_and_rollback_together[False]",
+        "tests/test_offline_revision_postgres.py::test_pending_increments_flush_as_integers_and_rollback_together[True]",
+        "tests/test_offline_revision_postgres.py::test_annotation_touch_cannot_overwrite_another_sessions_edit",
+        "tests/test_offline_revision_postgres.py::test_simultaneous_independent_edits_have_distinct_offline_revisions",
+        "tests/test_offline_revision_postgres.py::test_attachment_detach_rollback_and_concurrent_replay_keep_shared_object",
+        "tests/test_offline_revision_postgres.py::test_concurrent_upload_confirmation_reuses_receipt_and_revision"
+      ],
+      "added_nodeids": [
+        "tests/test_offline_revision_postgres.py::test_attachment_detach_rollback_and_concurrent_replay_keep_shared_object",
+        "tests/test_offline_revision_postgres.py::test_concurrent_upload_confirmation_reuses_receipt_and_revision"
+      ],
+      "reason": "Exercise attachment detach rollback and concurrent confirmations."
+    },
+    "tests/test_reader_locator_api.py": {
+      "previous_source_lf_sha256": "988d5ab2679aec0e1f46d8610bd995a5dd93a693c423de0ddb03add7bba05e95",
+      "source_lf_sha256": "dc3de23b65a6facc4eda95433894ffddefad2c54d3951157fdfe0ac4ec5205f2",
+      "previous_nodeids": [
+        "tests/test_reader_locator_api.py::test_resolve_locator_returns_canonical_block_and_offsets",
+        "tests/test_reader_locator_api.py::test_resolve_locator_reports_missing_attachment_without_guessing"
+      ],
+      "nodeids": [
+        "tests/test_reader_locator_api.py::test_resolve_locator_returns_canonical_block_and_offsets",
+        "tests/test_reader_locator_api.py::test_resolve_locator_reports_missing_attachment_without_guessing",
+        "tests/test_reader_locator_api.py::test_repeated_quote_respects_unicode_position_context_and_version"
+      ],
+      "added_nodeids": [
+        "tests/test_reader_locator_api.py::test_repeated_quote_respects_unicode_position_context_and_version"
+      ],
+      "reason": "Resolve repeated quotes by Unicode offsets and context without trusting old versions."
     }
   },
   "api_new_file_nodeids": {
@@ -4608,6 +4931,8 @@
     ],
     "tests/test_small_stack_processing.py": [
       "tests/test_small_stack_processing.py::test_only_serial_executor_can_use_measured_anonymous_workspace",
+      "tests/test_small_stack_processing.py::test_serial_streaming_rechecks_pressure_without_restarting_the_job",
+      "tests/test_small_stack_processing.py::test_only_serial_stream_counts_unmapped_clean_active_file_cache",
       "tests/test_small_stack_processing.py::test_linux_anonymous_pages_exclude_file_shared_and_unreadable",
       "tests/test_small_stack_processing.py::test_attachment_spool_closed_on_send_failure",
       "tests/test_small_stack_processing.py::test_analysis_unit_progress_preserves_worker_wait_across_real_claims",
@@ -4617,6 +4942,53 @@
       "tests/test_small_stack_processing.py::test_batched_spool_keeps_duplicate_ids_complex_messages_and_long_bodies_separate",
       "tests/test_small_stack_processing.py::test_directory_streams_across_cursor_and_spool_boundaries",
       "tests/test_small_stack_processing.py::test_progress_shares_fk_lock_but_skips_a_writer"
+    ],
+    "tests/test_attachment_recovery_integrity.py": [
+      "tests/test_attachment_recovery_integrity.py::test_repair_preserves_existing_and_new_reads[manual-False]",
+      "tests/test_attachment_recovery_integrity.py::test_repair_preserves_existing_and_new_reads[manual-True]",
+      "tests/test_attachment_recovery_integrity.py::test_repair_preserves_existing_and_new_reads[extension-False]",
+      "tests/test_attachment_recovery_integrity.py::test_repair_preserves_existing_and_new_reads[extension-True]",
+      "tests/test_attachment_recovery_integrity.py::test_batch_rejects_changed_bytes_after_queue[xxxx,9999\\n]",
+      "tests/test_attachment_recovery_integrity.py::test_batch_rejects_changed_bytes_after_queue[good,2048]",
+      "tests/test_attachment_recovery_integrity.py::test_batch_rejects_changed_bytes_after_queue[good,2048\\n!]",
+      "tests/test_attachment_recovery_integrity.py::test_blocked_or_rejected_repair_never_borrows_quota_exemption",
+      "tests/test_attachment_recovery_integrity.py::test_repeated_zip_members_scan_each_source_and_verify_existing_object_once",
+      "tests/test_attachment_recovery_integrity.py::test_duplicate_batch_reads_one_bounded_verified_source",
+      "tests/test_attachment_recovery_integrity.py::test_shared_repair_is_locked_and_rollback_keeps_history_and_retry_input"
+    ],
+    "tests/test_edit_copy_integrity.py": [
+      "tests/test_edit_copy_integrity.py::test_organize_preserves_repeated_references_and_version_local_keys",
+      "tests/test_edit_copy_integrity.py::test_organize_rolls_back_all_groups_if_reference_sequence_changes[open_fence]",
+      "tests/test_edit_copy_integrity.py::test_organize_rolls_back_all_groups_if_reference_sequence_changes[swapped_definitions]",
+      "tests/test_edit_copy_integrity.py::test_undo_restores_exact_order_and_last_turn[manual]",
+      "tests/test_edit_copy_integrity.py::test_undo_restores_exact_order_and_last_turn[range_copy]",
+      "tests/test_edit_copy_integrity.py::test_undo_restores_exact_order_and_last_turn[opaque]",
+      "tests/test_edit_copy_integrity.py::test_undo_rechecks_revision_and_refuses_an_occupied_position",
+      "tests/test_edit_copy_integrity.py::test_split_copies_standalone_answer_and_named_author"
+    ],
+    "tests/test_attachment_detach_offline.py": [
+      "tests/test_attachment_detach_offline.py::test_unplaced_upload_and_detach_change_real_delta_exactly_once",
+      "tests/test_attachment_detach_offline.py::test_detach_at_quota_releases_bytes_and_failed_finalize_is_retryable",
+      "tests/test_attachment_detach_offline.py::test_detach_keeps_historical_versions_and_rejects_current_references",
+      "tests/test_attachment_detach_offline.py::test_shared_object_releases_only_last_owner_reference_and_preserves_lease"
+    ],
+    "tests/test_import_reentry.py": [
+      "tests/test_import_reentry.py::test_public_commit_never_approves_device_import_or_consumes_its_receipt[False]",
+      "tests/test_import_reentry.py::test_public_commit_never_approves_device_import_or_consumes_its_receipt[True]",
+      "tests/test_import_reentry.py::test_discarded_excerpt_retains_only_a_terminal_device_receipt[False]",
+      "tests/test_import_reentry.py::test_discarded_excerpt_retains_only_a_terminal_device_receipt[True]",
+      "tests/test_import_reentry.py::test_stopped_append_requires_new_tail_and_sharing_review_and_writes_once[False]",
+      "tests/test_import_reentry.py::test_stopped_append_requires_new_tail_and_sharing_review_and_writes_once[True]",
+      "tests/test_import_reentry.py::test_stopped_whole_device_commit_reopens_only_on_device",
+      "tests/test_import_reentry.py::test_native_reentry_uses_owned_source_revision_without_a_file_draft",
+      "tests/test_import_reentry.py::test_ordinary_retry_reuses_one_import_and_keeps_original_decisions",
+      "tests/test_import_reentry.py::test_retained_retry_fails_closed_on_policy_project_source_and_expiry_changes",
+      "tests/test_import_reentry.py::test_stopped_excerpt_cannot_reopen_after_expiry_or_device_revocation",
+      "tests/test_import_reentry.py::test_draft_only_cleanup_cannot_be_converted_to_abandonment_by_retry",
+      "tests/test_import_reentry.py::test_retained_stop_still_expires_at_absolute_source_deadline",
+      "tests/test_import_reentry.py::test_retained_retry_uses_current_account_capacity_and_rolls_back_unpublished_rows",
+      "tests/test_import_reentry.py::test_v2_zip_stop_keeps_polling_light_and_revalidates_at_each_write_boundary[False]",
+      "tests/test_import_reentry.py::test_v2_zip_stop_keeps_polling_light_and_revalidates_at_each_write_boundary[True]"
     ]
   }
 }

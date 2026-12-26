@@ -70,16 +70,13 @@ def eligible(record: ImportRecord, receipt: dict | None = None) -> bool:
     reason = receipt.get("reason", "abandoned")
     if reason == "committed":
         return record.status == "committed" and record.committed_at is not None
-    if reason == "expired":
+    if reason in {"expired", "draft_expired"}:
+        # A retained stop stays READY for review but still has both deadlines.
+        retained = record.status == "cancelled" and record.session_state == "READY" and record.phase == "cancelled"
         return (
-            record.status not in {"queued", "processing", "committed", "canceled", "cancelled"}
+            (retained or record.status not in {"queued", "processing", "committed", "canceled", "cancelled"})
             and record.committed_at is None
-        )
-    if reason == "draft_expired":
-        return (
-            record.status not in {"queued", "processing", "committed", "canceled", "cancelled"}
-            and record.committed_at is None
-            and record.draft_expires_at is not None
+            and (reason == "expired" or record.draft_expires_at is not None)
         )
     return (
         record.status in {"canceled", "cancelled"}
@@ -172,6 +169,11 @@ def committed_operation_receipt(record: ImportRecord) -> dict | None:
 
     mode = summary.get("append_only")
     append_result = summary.get("append_result")
+    from app.services.adaptive_import.reentry import APPEND_RECEIPT
+    if (mode or summary.get(APPEND_RECEIPT) is True) and not append_result:
+        # Keep the route for terminal task/device receipts without retaining
+        # a target or any authority to reopen a discarded selection.
+        retained[APPEND_RECEIPT] = True
     if isinstance(mode, dict) and isinstance(append_result, dict):
         target = _uuid_string(append_result.get("target")) or _uuid_string(mode.get("target"))
         if target:
@@ -516,8 +518,13 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
     with session_factory() as db:
         bound_worker_transaction(db)
         due_receipt = ImportRecord.analysis_summary[KEY]["state"].as_string().in_(UNFINISHED)
+        can_expire = or_(
+            ImportRecord.status.notin_(("queued", "processing", "committed", "canceled", "cancelled")),
+            (ImportRecord.status == "cancelled") & (ImportRecord.session_state == "READY")
+            & (ImportRecord.phase == "cancelled") & ImportRecord.committed_at.is_(None),
+        )
         due_expired_source = (
-            ImportRecord.status.notin_(("queued", "processing", "committed", "canceled", "cancelled"))
+            can_expire
             # Staging can already contain a completed first file. Its upload
             # lease is based on the last acknowledged chunk, not that file.
             & (ImportRecord.phase != "receiving")
@@ -533,7 +540,7 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
             & upload_deadline_reached
         )
         due_draft = (
-            ImportRecord.status.notin_(("queued", "processing", "committed", "canceled", "cancelled"))
+            can_expire
             & ImportRecord.draft_expires_at.is_not(None)
             & (ImportRecord.draft_expires_at <= timestamp)
             & ImportRecord.draft_storage_uri.is_not(None)

@@ -123,13 +123,18 @@ test("a blocked deletion can finish after the deadline and notify this tab exact
   const { shared, cleanup, window, io } = fixture();
   shared.setItem(pending, marker("blocked"));
   const { promise, resolve } = deferred();
-  io.remove = () => promise;
+  let removals = 0;
+  io.remove = () => { removals++; return promise; };
   window.setTimeout = (callback, delay) => setTimeout(callback, delay === 3_000 ? 0 : delay);
   const completed = deferred();
   let changes = 0;
   const unsubscribe = cleanup.subscribeSignoutCleanup(() => { changes++; completed.resolve(); });
   assert.equal(await cleanup.retrySignoutCleanup(), false);
   assert.equal(shared.getItem(receipt), null);
+  assert.equal((await cleanup.readSignoutCleanupStatus()).activity, "waiting");
+  assert.equal(await cleanup.retrySignoutCleanup(), false);
+  assert.equal(removals, 1);
+  assert.equal(changes, 0);
   resolve();
   await completed.promise;
   unsubscribe();
@@ -137,6 +142,49 @@ test("a blocked deletion can finish after the deadline and notify this tab exact
   assert.equal(changes, 1);
   assert.equal(shared.getItem(receipt), "blocked");
   assert.equal((await cleanup.readSignoutCleanupStatus()).status, "clear");
+});
+
+for (const [name, activity] of [["SecurityError", "denied"], ["NotAllowedError", "denied"], ["UnknownError", "failed"]]) {
+  test(`a late ${name} retains the marker and allows a fresh manual retry`, async () => {
+    const { shared, cleanup, window, io } = fixture();
+    shared.setItem(pending, marker("attempt"));
+    const gate = deferred(), notified = deferred();
+    let calls = 0;
+    io.remove = async () => {
+      if (++calls === 1) {
+        await gate.promise;
+        throw new DOMException("Synthetic storage failure", name);
+      }
+    };
+    window.setTimeout = (callback, delay) => setTimeout(callback, delay === 3_000 ? 0 : delay);
+    const unsubscribe = cleanup.subscribeSignoutCleanup(notified.resolve);
+    assert.equal(await cleanup.retrySignoutCleanup(), false);
+    assert.equal((await cleanup.readSignoutCleanupStatus()).activity, "waiting");
+    gate.resolve();
+    await notified.promise;
+    unsubscribe();
+    assert.equal((await cleanup.readSignoutCleanupStatus()).activity, activity);
+    assert.equal(shared.getItem(pending), marker("attempt"));
+    assert.equal(shared.getItem(receipt), null);
+    assert.equal(calls, 1);
+    assert.equal(await cleanup.retrySignoutCleanup(), true);
+    assert.equal(calls, 2);
+    assert.equal(shared.getItem(receipt), "attempt");
+    assert.equal((await cleanup.readSignoutCleanupStatus()).status, "clear");
+  });
+}
+
+test("a failed request does not label its replacement or another account as failed", async () => {
+  const { shared, cleanup, io } = fixture();
+  shared.setItem(pending, marker("first"));
+  shared.setItem("chat-reader:pending-signout-cleanup:B", marker("other"));
+  io.remove = async () => { throw new Error("Synthetic deletion failed"); };
+  assert.equal(await cleanup.retrySignoutCleanup("A"), false);
+  assert.equal((await cleanup.readSignoutCleanupStatus("A")).activity, "failed");
+  assert.equal((await cleanup.readSignoutCleanupStatus("B")).activity, "pending");
+  shared.setItem(pending, marker("replacement"));
+  assert.equal((await cleanup.readSignoutCleanupStatus()).activity, "pending");
+  assert.equal(shared.getItem(receipt), null);
 });
 
 function deferred() {

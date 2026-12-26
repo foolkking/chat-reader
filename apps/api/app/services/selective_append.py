@@ -304,9 +304,11 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
         revision = choices.digest(["new-conversation", state])
     else:
         state, revision = tail_state(db, target, lock=lock)
+    from app.services.adaptive_import.reentry import REVIEW_EPOCH
+    epoch = (record.analysis_summary or {}).get(REVIEW_EPOCH)
     proof = choices.digest([str(record.owner_user_id), str(record.id), str(cid), volume, record.draft_sha256,
         source["generation"], source.get("native_revision"), intervals, total, all_digest.hexdigest(), fresh_digest.hexdigest(),
-        changed, missing, revision, source["source_partial"]])
+        changed, missing, revision, source["source_partial"], *([epoch] if epoch else [])])
     receipt = hmac.new(get_settings().auth_secret_value().encode(), ("tail-v2:"+proof).encode(),
                        hashlib.sha256).hexdigest()
     # Reiterate the immutable, digest-checked pages under the same transaction.
