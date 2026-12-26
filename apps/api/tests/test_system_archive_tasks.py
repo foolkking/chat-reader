@@ -148,6 +148,50 @@ def test_system_archive_preview_restore_and_duplicate_receipt(auth_client, archi
     assert auth_client.get(f"/api/tasks/{task['job_id']}").json()["result"]["artifact_available"] is False
 
 
+@pytest.mark.parametrize("status", ["DISABLED", "PENDING"])
+def test_system_restore_preserves_inactive_owner_preferences_and_reading_list(auth_client, archive_db, status):
+    from fastapi import HTTPException
+    from app.models.user_feature_entry import UserFeatureEntry
+    from app.services.exporting.system_archive import create_system_archive
+    from app.services.ownership import OwnershipScope
+    from app.services.user_feature_entries import write_entry
+    from test_system_archive_integrity import seed_archive_source
+
+    users, conversations, job, _ = seed_archive_source(archive_db)
+    users[1].role = "ADMIN"
+    users[0].status = status
+    source = str(users[0].id)
+    archive_db.add(UserPreference(subject_key=source, theme_mode="dark"))
+    archive_db.flush()
+    archive_db.add(UserFeatureEntry(
+        subject_key=source, collection="reading-list", revision=1,
+        value={"conversation_id": str(conversations[0].id), "state": "read"},
+    ))
+    archive_db.commit()
+    artifact = create_system_archive(archive_db, job_id=job.id, include_archived=True)
+    archive_db.commit()
+    assert owner_login(auth_client).status_code == 200
+    task = preview(auth_client, Path(artifact.storage_uri))
+    choose_all_unmapped_as_new(auth_client, task)
+    queued = auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, task))
+    assert queued.status_code == 202
+    run_job(queued.json()["job_id"], "system_archive_restore")
+    result = auth_client.get(f"/api/tasks/{queued.json()['job_id']}").json()
+    assert result["status"] == "committed", result
+    with auth_middleware.SessionLocal() as db:
+        owner = db.query(User).filter_by(normalized_email=users[0].normalized_email).one()
+        assert owner.id != users[0].id and owner.status == status and not owner.can_login
+        subject = str(owner.id)
+        assert db.get(UserPreference, subject).theme_mode == "dark"
+        restored = db.query(Conversation).filter_by(owner_user_id=owner.id).one()
+        entry = db.query(UserFeatureEntry).filter_by(subject_key=subject, collection="reading-list").one()
+        assert entry.value == {"conversation_id": str(restored.id), "state": "read"}
+        with pytest.raises(HTTPException) as denied:
+            write_entry(db, subject, "reading-list", entry.id, entry.revision,
+                        {**entry.value, "state": "unread"}, OwnershipScope(owner.id))
+        assert denied.value.status_code == 401
+
+
 def test_existing_account_archive_preferences_require_owner_choice(auth_client, archive_db):
     from app.core import auth_middleware
 

@@ -151,12 +151,20 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
             from app.services.exporting.archive_context import restore_context
             restore_context(db, archive, target)
             from app.services.exporting.archive_user_features import restore_personal_features
-            restore_personal_features(db, archive, owner_user_id, target)
+            # The administrator can restore an inactive account without
+            # enabling it. Keep the same account fence for every nested write.
+            restore_personal_features(db, archive, owner_user_id, target, allow_inactive=allow_inactive)
             if include_preferences:
                 for row in archive.rows("preferences"):
-                    update_preferences(db, UserPreferenceUpdate.model_validate({key: row[key] for key in UserPreferenceUpdate.model_fields if key in row}), str(owner_user_id))
+                    update_preferences(
+                        db, UserPreferenceUpdate.model_validate({
+                            key: row[key] for key in UserPreferenceUpdate.model_fields if key in row
+                        }), str(owner_user_id), allow_inactive=allow_inactive,
+                    )
             from app.services.preferences import preserve_restored_manual_positions
-            preserve_restored_manual_positions(db, str(owner_user_id), restored_project_ids)
+            preserve_restored_manual_positions(
+                db, str(owner_user_id), restored_project_ids, allow_inactive=allow_inactive,
+            )
             for index, source in enumerate(sorted(archive.ids["conversations"]), start=1):
                 rebuild_conversation_derived_data(db, target("conversations", source))
                 _report(progress_callback, "rebuilding", 75 + round(20 * index / max(1, archive.counts["conversations"])), index, archive.counts["conversations"])

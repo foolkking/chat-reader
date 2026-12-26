@@ -65,6 +65,8 @@ def write_entry(
     expected_revision: int,
     value: dict,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
+    *,
+    allow_inactive: bool = False,
 ) -> UserFeatureEntryRead:
     schema = _ensure_collection(collection)
     parsed = schema.model_validate(value)
@@ -82,7 +84,7 @@ def write_entry(
     if collection == "saved-search":
         lock_feature_collection(db, subject_key, "conversation-tag")
     _lock_entry(db, subject_key, collection, entry_id)
-    get_or_create_preferences(db, subject_key)
+    get_or_create_preferences(db, subject_key, allow_inactive=allow_inactive)
     if collection == "reading-list":
         source = db.scalar(select(Conversation).where(
             Conversation.id == parsed.conversation_id,

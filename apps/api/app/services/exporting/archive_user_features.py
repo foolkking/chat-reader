@@ -149,11 +149,11 @@ def validate_features(archive):
             raise SystemArchiveError("Reading baseline crosses conversations.")
 
 
-def restore_personal_features(db, archive, owner, target):
+def restore_personal_features(db, archive, owner, target, *, allow_inactive: bool = False):
     if "user_features" not in archive.table_models:
         return
     subject = str(owner)
-    get_or_create_preferences(db, subject)
+    get_or_create_preferences(db, subject, allow_inactive=allow_inactive)
     for row in sorted(archive.rows("user_features"), key=lambda item: item["collection"] == "saved-search"):
         value = dict(row["value"])
         for field, table in (("conversation_id", "conversations"), ("project_id", "projects"), ("tag_id", "user_features")):
@@ -171,7 +171,10 @@ def restore_personal_features(db, archive, owner, target):
                 index += 1
                 value["name"] = original[:22] + f" (restored {index})"
         # Existing limits/conflict handling apply atomically; never silently drop data.
-        write_entry(db, subject, row["collection"], target("user_features", row["id"]), 0, value, OwnershipScope(owner))
+        write_entry(
+            db, subject, row["collection"], target("user_features", row["id"]), 0, value,
+            OwnershipScope(owner), allow_inactive=allow_inactive,
+        )
     for name in ("reading_baselines", "reading_baseline_messages"):
         for row in archive.rows(name):
             payload = _decode_payload(MODELS[name], row)

@@ -3719,7 +3719,7 @@
     },
     "tests/test_system_archive_tasks.py": {
       "previous_source_lf_sha256": "ded8736d00131b4e7d3c73ff68a862f31a3bd33c95d8ec809eaa0bd0d306ee34",
-      "source_lf_sha256": "0ccae4a96e72c9ac72570fdead063522a58a9b416f369ecadca3f9bca3fbc1e8",
+      "source_lf_sha256": "55abf84e8a9b8abeb11b7af3e74764d58714e55b139eac52e40c296b69298b53",
       "previous_nodeids": [
         "tests/test_system_archive_tasks.py::test_system_archive_preview_restore_and_duplicate_receipt",
         "tests/test_system_archive_tasks.py::test_legacy_system_ownership_is_explicit_paginated_and_persistent",
@@ -3730,6 +3730,8 @@
       ],
       "nodeids": [
         "tests/test_system_archive_tasks.py::test_system_archive_preview_restore_and_duplicate_receipt",
+        "tests/test_system_archive_tasks.py::test_system_restore_preserves_inactive_owner_preferences_and_reading_list[DISABLED]",
+        "tests/test_system_archive_tasks.py::test_system_restore_preserves_inactive_owner_preferences_and_reading_list[PENDING]",
         "tests/test_system_archive_tasks.py::test_existing_account_archive_preferences_require_owner_choice",
         "tests/test_system_archive_tasks.py::test_v6_account_ownership_requires_explicit_choices_and_is_paginated",
         "tests/test_system_archive_tasks.py::test_v4_system_archive_is_rejected_before_ownership_review",
@@ -3739,6 +3741,8 @@
         "tests/test_system_archive_tasks.py::test_system_backup_duplicate_options_and_queued_cancel_update_records"
       ],
       "added_nodeids": [
+        "tests/test_system_archive_tasks.py::test_system_restore_preserves_inactive_owner_preferences_and_reading_list[DISABLED]",
+        "tests/test_system_archive_tasks.py::test_system_restore_preserves_inactive_owner_preferences_and_reading_list[PENDING]",
         "tests/test_system_archive_tasks.py::test_existing_account_archive_preferences_require_owner_choice",
         "tests/test_system_archive_tasks.py::test_v6_account_ownership_requires_explicit_choices_and_is_paginated",
         "tests/test_system_archive_tasks.py::test_v4_system_archive_is_rejected_before_ownership_review"
@@ -3746,7 +3750,7 @@
       "removed_nodeids": [
         "tests/test_system_archive_tasks.py::test_legacy_system_ownership_is_explicit_paginated_and_persistent"
       ],
-      "reason": "Replace legacy ownership review with explicit v6 account mapping and old-format preflight rejection; verify successful source reclamation and receipt-based replay after the uploaded file is gone, while retaining task and retry assertions."
+      "reason": "Replace legacy ownership review with explicit v6 account mapping and old-format preflight rejection; verify successful source reclamation and receipt-based replay after the uploaded file is gone, while retaining task and retry assertions. Verify authenticated system restores of disabled and pending accounts with preferences and a reading list while ordinary writes stay denied."
     },
     "tests/test_tasks_api.py": {
       "previous_source_lf_sha256": "7e9fdd4a82956839eb40ba8f9675a47efd7d80e628eaa003a57d4847d30c84b6",
