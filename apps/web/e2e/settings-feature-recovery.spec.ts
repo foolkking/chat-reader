@@ -29,7 +29,7 @@ async function assertArchiveLimitDraftIsReversible(dialog: Locator, page: Page, 
   const summary = dialog.locator("summary").filter({ hasText: /归档与长对话|Archives and long conversations/ });
   await summary.click();
   const archive = summary.locator("xpath=..");
-  const limits = archive.locator('input[type="number"]');
+  const limits = archive.getByRole("spinbutton", { name: /0 为不限|0 = unlimited/ });
   await expect(limits).toHaveCount(6);
   const before = await limits.evaluateAll(elements => elements.map(element => (element as HTMLInputElement).value));
   expect(before.every(value => Number(value) > 0)).toBe(true);

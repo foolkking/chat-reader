@@ -2133,7 +2133,7 @@
     },
     "settings-feature-recovery.spec.ts": {
       "previous_source_lf_sha256": "9afe6dfcb63abd9f11b62f1e9e192a61747280df74a180e5652e864a40d735aa",
-      "source_lf_sha256": "a0e67a97181f80e21fd0a8ca5d62bfeb6f7fdc45018d1fad6125e3d7fb467ec3",
+      "source_lf_sha256": "8106dd3a4abc30ec50901fa9458ace6b64ef8e4ea0529b369525af35b1acd265",
       "cases": [
         {
           "id": "da5d14d00fbae15c492d-63c1cb6392407a449aea",
@@ -2235,7 +2235,7 @@
           "project_id": ""
         }
       ],
-      "reason": "Extend the same existing stale-settings scenarios at 375/768/1440px to save and read back merge maxima 1 and 0; preserve all 11 test identities, deadlines, and existing recovery assertions."
+      "reason": "Extend the same existing stale-settings scenarios at 375/768/1440px to save and read back merge maxima 1 and 0; preserve all 11 test identities, deadlines, and existing recovery assertions. Identify all six archive integer controls by their spinbutton role and zero-limit labels. Keep their positive defaults, reversible changes and conflict assertions."
     },
     "settings-archive-recovery.spec.ts": {
       "previous_source_lf_sha256": "99f9657de9cddd81e3eaffa329abe5382ed40ebf60800684c150d73226808305",
