@@ -1,6 +1,6 @@
 # Markdown 文档台账
 
-2026-12-27 补充[附件批量下载](api-reference.md#attachment-batch-delivery)的请求键、进度写入和发布前检查。
+2026-12-27 补充[附件批量下载](api-reference.md#attachment-batch-delivery)的勾选顺序、同名处理、重试、进度写入和发布前检查。
 
 2026-12-27 更新[项目状态](../PROJECT_STATE.md)、[导航](index.md)、[部署](deployment.md)、[网页更新](system/ONLINE_UPDATES.md)、[归档恢复](system/DATA_ARCHIVE_CONTRACT.md)和[核心流程实测](testing.md#core-e8dc4879)。新增 [Reader `.82` 上线回执](evidence/production-deploy-2026-12-27/reader-v0.1.82.json)与[门禁、插件和业务读回记录](evidence/production-deploy-2026-12-27/core-verification.json)。
 

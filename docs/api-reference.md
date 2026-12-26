@@ -3,7 +3,7 @@
 <a id="attachment-batch-delivery"></a>
 ## 批量下载附件
 
-`POST /api/conversations/{cid}/attachment-downloads` 接收 `attachment_ids`。重试同一次选择时复用 `Idempotency-Key`，需要重新生成时使用新键。同键改选会返回 409。返回 202 后，通过任务状态确认完成，再访问结果中的下载地址。
+`POST /api/conversations/{cid}/attachment-downloads` 接收不重复的 `attachment_ids`。ZIP 按首次请求的顺序写入，网页按勾选顺序发送。同名文件中，最先选中的文件保留原名。同一个 `Idempotency-Key` 再次提交相同附件集合时，即使顺序变化也复用原任务和原顺序。增减附件或更换对话需使用新键，沿用旧键会返回 409。返回 202 后，通过任务状态确认完成，再访问结果中的下载地址。
 
 附件数量受当前账户的有效策略约束。查询按 500 个标识分批，不限制选择总数。打包前、每次读取和发布前都会核对附件及对象状态，下载时再核权限。PostgreSQL 监督执行时，任务进度快照最多每秒写入一次。每项仍报告业务进展，最终状态单独提交。若附件已隔离，重新下载原有结果也会被拒绝。
 

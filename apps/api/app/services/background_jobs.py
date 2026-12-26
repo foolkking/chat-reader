@@ -324,7 +324,9 @@ def queue_attachment_download(
         raise MessageEditError("Conversation not found.", 404)
     from app.services.exporting.attachment_download import validate_attachment_download
     validate_attachment_download(db, conversation_id=conversation_id, attachment_ids=attachment_ids)
-    attachment_ids = sorted(set(attachment_ids), key=str)
+    # Validation rejects duplicate IDs. Only retries compare membership.
+    # The first request determines ZIP order and which file keeps its name.
+    ordered_ids = [str(value) for value in attachment_ids]
     if db.get_bind().dialect.name == "postgresql":
         raw = f"attachment-download:{ownership_scope.owner_user_id}:{idempotency_key}"
         key = int.from_bytes(hashlib.sha256(raw.encode()).digest()[:8], "big", signed=True)
@@ -341,7 +343,7 @@ def queue_attachment_download(
     )
     if existing is not None:
         if (existing.payload.get("conversation_id") != str(conversation_id)
-                or sorted(set(existing.payload.get("attachment_ids", []))) != [str(value) for value in attachment_ids]):
+                or set(existing.payload.get("attachment_ids", [])) != set(ordered_ids)):
             raise MessageEditError("This download request was already used with different attachments.", 409)
         return existing
     job = BackgroundJob(
@@ -353,7 +355,7 @@ def queue_attachment_download(
         progress=0,
         processed_items=0,
         total_items=len(attachment_ids),
-        payload={"conversation_id": str(conversation_id), "attachment_ids": [str(value) for value in attachment_ids],
+        payload={"conversation_id": str(conversation_id), "attachment_ids": ordered_ids,
                  "title": conversation.display_title},
         result={},
         idempotency_key=idempotency_key,

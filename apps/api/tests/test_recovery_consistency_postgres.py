@@ -144,6 +144,8 @@ def _enqueue_download(client, factory, url, ids):
 def test_supervised_batch_checks_every_file_and_bounds_progress_writes(pg_client, monkeypatch):
     client, factory = pg_client
     url, ids, _ = _seed_download(client, factory, 501)
+    # Deliberately cross the query batch boundary in non-canonical order.
+    ids.sort(reverse=True)
     assert client.put("/api/admin/features", json={"maximum_attachment_batch_count": 500}).status_code == 200
     assert client.post(url, json={"attachment_ids": ids}).status_code == 422
     assert client.put("/api/admin/features", json={
@@ -178,6 +180,7 @@ def test_supervised_batch_checks_every_file_and_bounds_progress_writes(pg_client
     with factory() as db:
         job = db.get(BackgroundJob, job_id)
         assert (job.status, job.progress, job.processed_items, job.total_items) == ("committed", 100, 501, 501)
+        assert job.payload["attachment_ids"] == ids
         download = job.result["download_url"]
     assert [s[2] for s in checkpoints if s[0] == "assets"] == list(range(1, 502))
     assert publications == [250]
@@ -186,6 +189,10 @@ def test_supervised_batch_checks_every_file_and_bounds_progress_writes(pg_client
     assert 501 <= len(reads) <= 510
     retry = client.post(url, json={"attachment_ids": ids}, headers=key)
     assert retry.status_code == 202 and retry.json()["job_id"] == str(job_id)
+    reordered = client.post(url, json={"attachment_ids": ids[::-1]}, headers=key)
+    assert reordered.status_code == 202 and reordered.json()["job_id"] == str(job_id)
+    with factory() as db:
+        assert db.get(BackgroundJob, job_id).payload["attachment_ids"] == ids
     response = client.get(download)
     assert response.status_code == 200
     with ZipFile(io.BytesIO(response.content)) as archive:
@@ -213,7 +220,7 @@ def test_change_during_replay_cannot_publish(pg_client, monkeypatch, change):
                 if change == "scan":
                     db.get(AssetObject, oid).scan_status = "infected"
                 elif change == "detach":
-                    db.get(Attachment, uuid.UUID(sorted(ids)[1])).status = "detached"
+                    db.get(Attachment, uuid.UUID(ids[1])).status = "detached"
                 else:
                     db.get(BackgroundJob, job_id).status = "cancelling"
                 db.commit()

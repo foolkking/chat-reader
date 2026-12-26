@@ -474,8 +474,10 @@ function ConversationFilesWorkspace({
     if (actionLock.current || !selected.size) return;
     actionLock.current = true; setActionBusy(true); setError(null);
     const generation = authenticationGeneration();
-    const ids = [...selected].sort();
-    const selection = JSON.stringify(ids);
+    const ids = [...selected];
+    // Keep the user's selection order in the ZIP, even across filters.
+    // Only the retry key treats a reordered selection as the same intent.
+    const selection = JSON.stringify([...ids].sort());
     if (downloadIntent.current?.selection !== selection) downloadIntent.current = { selection, key: crypto.randomUUID() };
     try {
       const task = await queueAttachmentDownload(conversationId, ids, downloadIntent.current.key);
