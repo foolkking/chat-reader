@@ -4074,7 +4074,7 @@
     },
     "tests/test_diagnostics_safety.py": {
       "previous_source_lf_sha256": "73126e6da3e44cfbc89d0668c99f14746f7682e6dfbf0fd79aacaf1e4d41c1f6",
-      "source_lf_sha256": "b0953947e598daf6c7aa675a8fddb4c67fe3d026075f3479350623802dcac60d",
+      "source_lf_sha256": "37d99a0dd9610fe7e66fa2ef5d7057cb8e2f2dd225917a333ed8ec0e5fee6c6e",
       "previous_nodeids": [
         "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable: 1234 kB\\n-1263616]",
         "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemFree: 1234 kB\\n-None]",
@@ -4109,6 +4109,8 @@
         "tests/test_diagnostics_safety.py::test_linux_memory_probe_is_cheap_and_unknown_safe[MemAvailable:\\n-None]",
         "tests/test_diagnostics_safety.py::test_memory_probe_io_failure_is_unknown",
         "tests/test_diagnostics_safety.py::test_linux_memory_probe_uses_tightest_nested_cgroup_v2_limit",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_excludes_clean_inactive_file_cache",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_keeps_dirty_and_writeback_cache_charged",
         "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-None]",
         "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app--1]",
         "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg/app-bad]",
@@ -4145,9 +4147,11 @@
         "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-None]",
         "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg--1]",
         "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-bad]",
-        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-]"
+        "tests/test_diagnostics_safety.py::test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown[/cg-]",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_excludes_clean_inactive_file_cache",
+        "tests/test_diagnostics_safety.py::test_linux_memory_probe_keeps_dirty_and_writeback_cache_charged"
       ],
-      "reason": "Reject host memory fallback when usage is unknown under a cgroup limit."
+      "reason": "Reject host memory fallback when usage is unknown under a cgroup limit and cover reclaimable versus charged cgroup file cache."
     },
     "tests/test_export_memory_bounds.py": {
       "previous_source_lf_sha256": "bae87e2b0861ef2c5dcc41fb50a9207bddb67d4a8e5c08b30dfccd4981a9551e",

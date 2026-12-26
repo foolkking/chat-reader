@@ -64,10 +64,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8145)
-        self.assertEqual(plan["api"]["expected_passed"], 8142)
+        self.assertEqual(plan["api"]["collected_count"], 8147)
+        self.assertEqual(plan["api"]["expected_passed"], 8144)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1073)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 62)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 64)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 43)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 14)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
@@ -119,7 +119,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_attachment_bundle.py", 21, 5, 26, 2),
             ("test_attachment_directory_api.py", 1, 1, 2, 4),
             ("test_background_parallel.py", 10, 2, 12, 2),
-            ("test_diagnostics_safety.py", 25, 8, 33, 3),
+            ("test_diagnostics_safety.py", 25, 10, 35, 3),
             ("test_export_memory_bounds.py", 23, 6, 29, 3),
             ("test_import_unit_admission.py", 5, 1, 6, 3),
             ("test_prepared_export_response.py", 7, 6, 13, 4),

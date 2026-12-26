@@ -17,11 +17,11 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1135);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1135);
-  assert.equal(active.api.collected_count, 8145);
-  assert.equal(active.api.expected_passed, 8142);
-  assert.equal(active.api.additional_existing_cases, 62);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1137);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1137);
+  assert.equal(active.api.collected_count, 8147);
+  assert.equal(active.api.expected_passed, 8144);
+  assert.equal(active.api.additional_existing_cases, 64);
   assert.equal(Object.keys(active.api.collection_revisions).length, 43);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 14);
   assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1073);
@@ -79,7 +79,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_attachment_bundle.py", 21, 5, 26, 2],
     ["test_attachment_directory_api.py", 1, 1, 2, 4],
     ["test_background_parallel.py", 10, 2, 12, 2],
-    ["test_diagnostics_safety.py", 25, 8, 33, 3],
+    ["test_diagnostics_safety.py", 25, 10, 35, 3],
     ["test_export_memory_bounds.py", 23, 6, 29, 3],
     ["test_import_unit_admission.py", 5, 1, 6, 3],
     ["test_prepared_export_response.py", 7, 6, 13, 4],
