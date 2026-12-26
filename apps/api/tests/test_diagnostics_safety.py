@@ -60,6 +60,62 @@ def test_linux_memory_probe_uses_tightest_nested_cgroup_v2_limit(monkeypatch):
     assert memory.available_memory_bytes() == 124 * 1024**2
 
 
+def test_linux_memory_probe_excludes_clean_inactive_file_cache(monkeypatch):
+    monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="linux"))
+    files = {
+        "/proc/meminfo": "MemAvailable: 1000000 kB\n",
+        "/proc/self/cgroup": "0::/tenant/app\n",
+        "/proc/self/mountinfo": "29 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup rw\n",
+        "/sys/fs/cgroup/tenant/app/memory.max": str(2 * 1024**3),
+        "/sys/fs/cgroup/tenant/app/memory.current": str(1024 * 1024**2),
+        "/sys/fs/cgroup/tenant/app/memory.stat": (
+            f"inactive_file {200 * 1024**2}\n"
+            f"file_dirty {25 * 1024**2}\n"
+            f"file_writeback {25 * 1024**2}\n"
+        ),
+        "/sys/fs/cgroup/tenant/memory.max": str(1024 * 1024**2),
+        "/sys/fs/cgroup/tenant/memory.current": str(900 * 1024**2),
+        "/sys/fs/cgroup/tenant/memory.stat": f"inactive_file {300 * 1024**2}\n",
+        "/sys/fs/cgroup/memory.max": "max",
+        "/sys/fs/cgroup/memory.current": str(950 * 1024**2),
+        "/sys/fs/cgroup/memory.stat": "inactive_file 0\n",
+    }
+
+    def read(path, **_kwargs):
+        try:
+            return io.StringIO(files[str(path)])
+        except KeyError as exc:
+            raise FileNotFoundError(str(path)) from exc
+
+    monkeypatch.setattr(memory, "open", read, raising=False)
+    # The parent cgroup is tightest. Its 300 MiB clean inactive cache is
+    # reclaimable, so 1,024 - (900 - 300) = 424 MiB remains.
+    assert memory.available_memory_bytes() == 424 * 1024**2
+
+
+def test_linux_memory_probe_keeps_dirty_and_writeback_cache_charged(monkeypatch):
+    monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="linux"))
+    files = {
+        "/proc/meminfo": "MemAvailable: 1000000 kB\n",
+        "/proc/self/cgroup": "0::/app\n",
+        "/proc/self/mountinfo": "29 23 0:26 / /cg rw - cgroup2 cgroup rw\n",
+        "/cg/app/memory.max": "1000",
+        "/cg/app/memory.current": "900",
+        "/cg/app/memory.stat": (
+            "inactive_file 300\nfile_dirty 100\nfile_writeback 50\n"
+        ),
+    }
+
+    def read(path, **_kwargs):
+        try:
+            return io.StringIO(files[str(path)])
+        except KeyError as exc:
+            raise FileNotFoundError(str(path)) from exc
+
+    monkeypatch.setattr(memory, "open", read, raising=False)
+    assert memory.available_memory_bytes() == 250
+
+
 @pytest.mark.parametrize("unreadable", [None, "-1", "bad", ""])
 @pytest.mark.parametrize("path", ["/cg/app", "/cg"])
 def test_limited_memory_probe_does_not_fall_back_to_host_when_usage_is_unknown(monkeypatch, path, unreadable):

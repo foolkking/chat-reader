@@ -187,6 +187,33 @@ def _memory_control_paths(filesystem, mount_point, current_dir):
     return current_dir / "memory.limit_in_bytes", current_dir / "memory.usage_in_bytes", parent
 
 
+def _linux_cgroup_reclaimable_file_bytes(current_dir):
+    """Return clean inactive file cache that the kernel can reclaim.
+
+    cgroup ``memory.current`` includes page cache. Large imports intentionally
+    stream through files and call ``POSIX_FADV_DONTNEED`` where available, but
+    the kernel can still leave clean inactive pages charged to the cgroup for a
+    while. Treating those pages as permanently resident makes a disk-backed
+    import wait forever after an otherwise successful read. Dirty and
+    writeback pages remain charged because they still require memory until the
+    write completes.
+    """
+    try:
+        values = {}
+        with open(current_dir / "memory.stat", encoding="ascii") as handle:
+            for line in handle:
+                key, raw = line.split(None, 1)
+                values[key] = int(raw)
+    except (OSError, ValueError):
+        # Older or restricted cgroup mounts may expose current/limit without
+        # memory.stat. Keep the conservative current-usage calculation there.
+        return 0
+    inactive = max(0, values.get("inactive_file", values.get("total_inactive_file", 0)))
+    dirty = max(0, values.get("file_dirty", values.get("total_file_dirty", 0)))
+    writeback = max(0, values.get("file_writeback", values.get("total_file_writeback", 0)))
+    return max(0, inactive - dirty - writeback)
+
+
 def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
     """Return the tightest visible cgroup memory headroom, when limited.
 
@@ -232,6 +259,10 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False) -> int | None:
                             usage = int(handle.read().strip())
                         if usage < 0:
                             raise ValueError("Invalid cgroup memory usage.")
+                        usage = max(
+                            0,
+                            usage - _linux_cgroup_reclaimable_file_bytes(current_dir),
+                        )
                     available = max(0, limit - usage)
                     tightest = available if tightest is None else min(tightest, available)
 

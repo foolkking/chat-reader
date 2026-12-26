@@ -46,6 +46,22 @@ Web lint、typecheck 和生产 build 均通过。生成的 CI 清单同步收集
 
 统一合成 ZIP 为 4,300,602,183 字节，15,000 轮、15,000 附件，SHA-256 为 `a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c`。每档保留 `pair.json`、过程采样及失败阶段。只有两组都完成数据核验时才计算差值。启动失败、资源等待、OOM 和未执行阶段单独报告。本机 Docker 的可见内存不足 1 GiB，不能在本机证明三档对照。
 
+### 提交阶段内存准入修正 — 2026-12-26
+
+此前容量 run `51855385772/1` 的 256 MiB 和 512 MiB 组合是真实 cgroup OOM。1 GiB 的上传、分析、预览和确认均完成，提交阶段在没有 OOM 的情况下反复返回 `UPLOAD_MEMORY_PRESSURE`，持续到观察超时。该结果与 1 GiB 容器的 `memory.current` 中残留大量可回收 clean inactive file cache 相符。
+
+`apps/api/app/core/memory.py` 现在读取同一 cgroup 的 `memory.stat`，从可用内存计算中扣除 clean inactive file cache。dirty file cache 和 writeback file cache 仍计入使用量，无法读取 `memory.stat` 时继续使用保守的原算法。新增回归覆盖 clean cache 可回收及 dirty/writeback cache 仍然计费两种边界。
+
+本地复核结果如下，均在本候选工作树完成。
+
+| 范围 | 结果 |
+| --- | --- |
+| ZIP 流式、导入草稿、导出准入 | 77 passed，2 skipped |
+| 核心输入、追加、附件、导出内存、生命周期与配额回归 | 161 passed，3 skipped |
+| Ruff 与 Python 编译检查 | 通过 |
+
+256 MiB、512 MiB 的 OOM 结果仍然保留为资源矩阵事实。1 GiB 组合必须在本修正提交的 GitHub-hosted Docker 矩阵中重新验证，不能用本地单元测试替代。
+
 <a id="reader-0074-qualification"></a>
 ## Reader 0074 and plugin qualification — 2026-12-19
 
