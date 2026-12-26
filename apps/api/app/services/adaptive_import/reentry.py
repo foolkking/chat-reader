@@ -24,6 +24,24 @@ def recovery_mode(record):
     return "standard"
 
 
+def matches_upload_action(record, *, device, append_only):
+    """Compare the action at upload time, before Reader selected a destination."""
+    summary = record.analysis_summary or {}
+    if summary.get("extension_device") != (str(device) if device else None):
+        return False
+    if device:
+        # An excerpt starts with just a device. Cleanup adds the chosen target
+        # on success and keeps only a route marker on discard. Neither changes
+        # the original action or permits a whole-conversation upload to claim it.
+        expected = "selective_append" if append_only else "extension"
+        return recovery_mode(record) == expected
+    # Web append already has a fixed destination at upload time. Do not
+    # accept a terminal append marker as an ordinary Web upload.
+    if append_only:
+        return summary.get("append_only") == append_only
+    return recovery_mode(record) == "standard"
+
+
 def require_standard(record):
     mode = recovery_mode(record)
     if mode != "standard":

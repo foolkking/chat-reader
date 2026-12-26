@@ -35,6 +35,7 @@ from app.services.adaptive_import.archive_sources import (
 )
 from app.services.adaptive_import.memory_budget import import_analysis_admission, bounded_zip_session, sequential_analysis_admission
 from app.services.adaptive_import.operations import queue_operation
+from app.services.adaptive_import.reentry import matches_upload_action
 from app.services.adaptive_import.upload_receipts import (
     find_upload_request, lock_upload_request, request_import, request_key,
     staged_binding, verify_repeated_upload,
@@ -361,10 +362,8 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
                 raise HTTPException(409, {"code": "IMPORT_UPLOAD_REQUEST_PENDING"})
             if previous is not None:
                 existing = request_import(db, ownership_scope, previous)
-                if (existing.analysis_summary or {}).get("append_only") != append_only:
-                    raise HTTPException(409, "Request belongs to a different import action.")
-                if device and (existing.analysis_summary or {}).get("extension_device") != str(device):
-                    raise HTTPException(409, "Request belongs to a different client.")
+                if not matches_upload_action(existing, device=device, append_only=append_only):
+                    raise HTTPException(409, "Request belongs to a different import action or client.")
                 verify_repeated_upload(previous, files, repair_profile_id, requested_target_project_id,
                     max_file_bytes=max_bytes, total_limit=total_limit)
                 return session_payload(existing)

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 补充[插件整包重试](system/BROWSER_EXTENSION.md#整包上传的重试)及[完成、放弃后重复提交的边界](testing.md#excerpt-replay-20261227)。
+
 2026-12-27 同步[设备单次查找](system/BROWSER_EXTENSION.md#one-time-lookup)、[串行导入最终检查](system/ADAPTIVE_IMPORT_CONTRACT.md)和[跨浏览器、低内存复测](testing.md#source-lookup-20261227)。区分历史脚本失败、隔离联测和正式发布。
 
 2026-12-27 更新[任务结果与原件清理](system/RETENTION_CONTRACT.md#re-entry-contract)、[任务接口](api-reference.md)、[跨账户轮转](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)和[测试记录](testing.md#task-recovery-20261227)。

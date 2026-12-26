@@ -396,7 +396,7 @@
     "tests/test_import_reentry.py": {
       "count": 16,
       "shard": 1,
-      "source_lf_sha256": "40a61ab78eeed291ce2479b3ff18e27aaded3c15c1887c1d8c1f6cdb8cfec2a0"
+      "source_lf_sha256": "c5bccf8194f5a627ca3a1ce2037cd2408391c862bce820b75cd980e702632197"
     },
     "tests/test_append_write_batches.py": {
       "count": 2,

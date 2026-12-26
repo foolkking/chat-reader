@@ -40,9 +40,10 @@ bounded_client = _bounded_client
 SESSIONS = "/api/adaptive-import/sessions"
 
 
-def device_source(c, headers, *, excerpt, chunked):
+def device_source(c, headers, *, excerpt, chunked, data=None):
     key = str(uuid.uuid4())
-    data = package(ROWS, partial=True)
+    if data is None:
+        data = package(ROWS, partial=True)
     if chunked:
         path = f"{EXT}/transfers/{key}"
         assert c.post(path, headers=headers, json={
@@ -58,6 +59,22 @@ def device_source(c, headers, *, excerpt, chunked):
         assert response.status_code == 201
     drive_analysis()
     return response.json()["id"], key
+
+
+def check_excerpt_replay(c, headers, key, data, iid):
+    def repeat(path, payload, auth):
+        return c.post(path, headers={**auth, "Idempotency-Key": key},
+                      files={"files": ("reader.zip", payload, "application/zip")})
+
+    path = EXT + "/append-imports"
+    wrong_action = repeat(EXT + "/imports", data, headers)
+    wrong_client = repeat(SESSIONS, data, {})
+    wrong_content = repeat(path, data + b"x", headers)
+    assert wrong_action.status_code == wrong_client.status_code == wrong_content.status_code == 409
+    accepted = repeat(path, data, headers)
+    assert accepted.status_code == 201 and accepted.json()["id"] == iid
+    assert c.get(f"{EXT}/requests/{key}", headers=headers).json() == {"id": iid}
+    assert not (Path(get_settings().import_storage_dir) / iid).exists()
 
 
 def check_mode(c, iid, mode):
@@ -120,10 +137,13 @@ def test_public_commit_never_approves_device_import_or_consumes_its_receipt(pair
 @pytest.mark.parametrize("chunked", [False, True])
 def test_discarded_excerpt_retains_only_a_terminal_device_receipt(paired, chunked):
     c, headers, grant = paired
-    iid, key = device_source(c, headers, excerpt=True, chunked=chunked)
+    data = package(ROWS, partial=True)
+    iid, key = device_source(c, headers, excerpt=True, chunked=chunked, data=data)
     session = check_mode(c, iid, "selective_append")
     assert grant["device_id"] not in str(session)
     assert c.delete(f"{SESSIONS}/{iid}", params={"expected_updated_at": session["updated_at"]}).status_code == 204
+    if not chunked:
+        check_excerpt_replay(c, headers, key, data, iid)
     for _ in range(2):
         assert c.get(f"{EXT}/requests/{key}", headers=headers).json()["id"] == iid
         state = c.get(f"{EXT}/imports/{iid}", headers=headers).json()
@@ -144,7 +164,14 @@ def test_discarded_excerpt_retains_only_a_terminal_device_receipt(paired, chunke
 def test_stopped_append_requires_new_tail_and_sharing_review_and_writes_once(paired, excerpt):
     c, headers, _ = paired
     cid = target(c)
-    iid, selection = stage(c, cid, ROWS, device=headers if excerpt else None, partial=True)
+    if excerpt:
+        data = package(ROWS, partial=True)
+        iid, key = device_source(c, headers, excerpt=True, chunked=False, data=data)
+        state = c.get(f"/api/append-imports/{iid}").json()
+        assert state["state"] == "READY"
+        selection = {"target": cid, "edition": state["edition"], "volume": 0}
+    else:
+        iid, selection = stage(c, cid, ROWS, partial=True)
     selection.update(ranges=[[0, 2]], selected_count=2)
     check_mode(c, iid, "selective_append")
     path = endpoint(iid, "confirm")
@@ -178,6 +205,9 @@ def test_stopped_append_requires_new_tail_and_sharing_review_and_writes_once(pai
         assert c.post(path, json=updated).status_code == 202
     run(iid)
     assert c.post(path, json=updated).status_code == 200
+    if excerpt:
+        check_excerpt_replay(c, headers, key, data, iid)
+        assert c.post(path, json=updated).status_code == 200
     assert len(contents(cid)) == 4
 
 
