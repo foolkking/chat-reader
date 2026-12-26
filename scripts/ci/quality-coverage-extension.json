@@ -4833,7 +4833,7 @@
     },
     "tests/test_recovery_consistency_postgres.py": {
       "previous_source_lf_sha256": "db8455212eb2724c15b7720b1164f31a1b8bcf2372ae047a7589ccec4b7ec303",
-      "source_lf_sha256": "9f9e1b535c5f1ce990f2bef350ae100585f4ac7f97fa5012eae12d2fff51c4f6",
+      "source_lf_sha256": "ef58902eb17ace125f727ea792c341ce784bceaa999a3861dad2382783ecc89f",
       "previous_nodeids": [
         "tests/test_recovery_consistency_postgres.py::test_postgres_download_intent_is_serialized_and_payload_bound",
         "tests/test_recovery_consistency_postgres.py::test_postgres_capacity_rechecks_against_concurrent_collection_write"
@@ -4854,7 +4854,7 @@
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[detach]",
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[cancel]"
       ],
-      "reason": "Keep both PostgreSQL recovery cases. Add collision naming, supervised progress and SQL bounds for 501 files, scan revocation, detach and cancellation before publication."
+      "reason": "Keep both PostgreSQL recovery cases. Add collision naming, supervised progress and SQL bounds for 501 files, scan revocation, detach and cancellation before publication. Verify first-request order across batches and reordered retries, and revoke the next selected file during replay."
     }
   },
   "api_new_file_nodeids": {
