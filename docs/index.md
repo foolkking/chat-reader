@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-26 核心数据复核、1 GiB 同机对照、低内存失败与系统归档 v6 恢复实测](testing.md#core-review-20261226)
+
 - [2026-12-26 生产已部署 Reader `v0.1.80/0074`，主域与别名验证通过](evidence/production-deploy-2026-12-26/reader-v0.1.80.json) · [`.79` 数据迁移与恢复点](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)
 
 - [2026-12-26 核心数据验收、导出对照和单核容量实测](testing.md#core-integration-20261226)
@@ -34,7 +36,7 @@
 
 - [2026-12-09 批注整体复审：统一窗口、草稿/焦点、附件行动；候选验证与截图](evidence/annotation-reading-2026-12-09/README.md)
 
-**当前生产交付（2026-12-26）：Reader `v0.1.79 / 0074`**；主域与 `foolkkk.cv` 均已验证健康、根页、登录页和匿名管理员更新权限。R2 中仅留一份经过隔离恢复验证的核心数据归档。宿主网页更新器 state 没有在本次部署中重写，差分备份仍按独立宿主流程管理。详见[生产回执和恢复边界](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)。
+此前的 [Reader `v0.1.79 / 0074` 生产回执](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)记录了双域迁移、唯一恢复点与宿主登记的边界。后续切换见页首。
 
 - [2026-12-08 双端候选：插件浮窗、原位项目管理及权限审查](evidence/plugin-popup-projects-2026-12-08/README.md)
 

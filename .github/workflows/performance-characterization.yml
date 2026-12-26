@@ -434,11 +434,14 @@ jobs:
           python scripts/performance/run_backend_benchmark.py \
             --profile attachment_metadata --messages "${{ matrix.messages }}" --system-archive \
             --api-pid "$(cat "$RUNNER_TEMP/cr-api.pid")" --worker-pid "$(cat "$RUNNER_TEMP/cr-worker.pid")" \
-            --output "benchmark-results/cr-v4-${{ matrix.scale }}.json"
+            --output "benchmark-results/system-${{ matrix.scale }}.json"
+          # A missing restore must not be masked by objects from the source API.
+          export ASSET_STORAGE_DIR="$RUNNER_TEMP/restore-assets-${{ matrix.scale }}"
+          mkdir -p "$ASSET_STORAGE_DIR"
           DATABASE_URL="postgresql+psycopg://chat_reader:chat_reader_ci@127.0.0.1:5432/chat_reader_restore_${{ matrix.messages }}" \
             python scripts/performance/restore_cr_benchmark.py \
-              --archive "benchmark-results/cr-v4-${{ matrix.scale }}.cr" \
-              --output "benchmark-results/cr-v4-restore-${{ matrix.scale }}.json"
+              --archive "benchmark-results/system-${{ matrix.scale }}.cr" \
+              --output "benchmark-results/system-restore-${{ matrix.scale }}.json"
       - name: Upload system archive evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

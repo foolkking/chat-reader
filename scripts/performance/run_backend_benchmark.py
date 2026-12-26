@@ -474,18 +474,35 @@ def _run(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
                 timeout=args.timeout_seconds,
             )
 
-        task, archive_metric = timed("cr_v4_export", system_export, Sampler(pids, roots))
+        task, archive_metric = timed("system_archive_export", system_export, Sampler(pids, roots))
         result["operations"].append(archive_metric)
-        result["cr_v4"] = task.get("result", {})
-        download_url = result["cr_v4"].get("download_url")
-        if isinstance(download_url, str):
-            archive_path = args.output.with_suffix(".cr")
+        archive = task.get("result", {})
+        download_url = archive.get("download_url")
+        if not isinstance(download_url, str) or not download_url:
+            raise RuntimeError("Completed system archive task did not provide a download.")
+        if archive.get("missing_attachments"):
+            raise RuntimeError("System archive did not include all fixture attachments.")
+        archive_path = args.output.with_suffix(".cr")
+        digest = hashlib.sha256()
+        with tempfile.TemporaryDirectory(dir=archive_path.parent) as staging:
+            temporary_path = Path(staging) / "system.cr"
             with client.stream("GET", download_url) as response:
                 response.raise_for_status()
-                with archive_path.open("wb") as output:
+                with temporary_path.open("wb") as output:
                     for chunk in response.iter_bytes():
                         output.write(chunk)
-            result["cr_v4"]["local_archive"] = str(archive_path)
+                        digest.update(chunk)
+            if not temporary_path.stat().st_size or temporary_path.stat().st_size != archive.get("byte_size"):
+                raise RuntimeError("System archive download size did not match the completed task.")
+            with zipfile.ZipFile(temporary_path) as package:
+                manifest = json.loads(package.read("manifest.json"))
+            if manifest.get("format") != "chat-reader-system-archive" or manifest.get("version") != 6:
+                raise RuntimeError("Expected a current system migration archive.")
+            temporary_path.replace(archive_path)
+        result["system_archive"] = {
+            "version": manifest["version"], "counts": archive["counts"],
+            "byte_size": archive["byte_size"], "sha256": digest.hexdigest(),
+        }
 
     return result
 

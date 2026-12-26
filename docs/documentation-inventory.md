@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-26 补充[核心数据复核与系统归档实测](testing.md#core-review-20261226)，同步[流式处理](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#streaming-workspace)、项目状态和索引，区分 `.79` 迁移与 `.80` 生产部署。
+
 2026-12-26 同步 [`.80` 生产切换](evidence/production-deploy-2026-12-26/reader-v0.1.80.json)、[三档容量实测](testing.md#capacity-0180)、[流式导入工作区和退避](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#streaming-workspace)、项目状态与部署入口。保留旧基线、失败和回退记录。
 
 2026-12-26 生产部署回执：[Reader v0.1.79](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)记录精确提交、19项资格、12项发布、双域读回、0072→0074迁移、单份核心数据恢复点及同 schema 程序回退预置。网页更新器 state 没有被改写。
