@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-27 生产 Reader `v0.1.82/0074` 与双域回执](evidence/production-deploy-2026-12-27/reader-v0.1.82.json) · [签名发布、插件 `0.3.29`、4 GiB 导入及单核实验](testing.md#core-e8dc4879) · [测试明细](evidence/production-deploy-2026-12-27/core-verification.json)
+
 - [2026-12-27 插件单次查找和流式提交复测](testing.md#source-lookup-20261227) · [设备隐私与打开旧版本](system/BROWSER_EXTENSION.md#one-time-lookup)
 
 - [2026-12-27 任务中心直达导入结果、账户轮转和存储对账](testing.md#task-recovery-20261227)
@@ -8,7 +10,7 @@
 
 - [2026-12-26 核心数据复核、1 GiB 同机对照、低内存失败与系统归档 v6 恢复实测](testing.md#core-review-20261226)
 
-- [2026-12-26 生产已部署 Reader `v0.1.80/0074`，主域与别名验证通过](evidence/production-deploy-2026-12-26/reader-v0.1.80.json) · [`.79` 数据迁移与恢复点](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)
+- [历史部署 `v0.1.80/0074`，含回退记录](evidence/production-deploy-2026-12-26/reader-v0.1.80.json) · [`.79` 数据迁移与恢复点](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)
 
 - [2026-12-26 核心数据验收、导出对照和单核容量实测](testing.md#core-integration-20261226)
 

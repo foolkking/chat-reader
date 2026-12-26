@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 更新[项目状态](../PROJECT_STATE.md)、[导航](index.md)、[部署](deployment.md)、[网页更新](system/ONLINE_UPDATES.md)、[归档恢复](system/DATA_ARCHIVE_CONTRACT.md)和[核心流程实测](testing.md#core-e8dc4879)。新增 [Reader `.82` 上线回执](evidence/production-deploy-2026-12-27/reader-v0.1.82.json)与[门禁、插件和业务读回记录](evidence/production-deploy-2026-12-27/core-verification.json)。
+
 2026-12-27 更新[CanJSON 下载文件名和 Gzip 写出规则](system/ADAPTIVE_IMPORT_CONTRACT.md#canjson-gzip-round-trips)、[导出接口](api-reference.md)和[长行、重复正文与异常文件实测](testing.md#gzip-replay-20261227)。
 
 2026-12-27 补充[插件整包重试](system/BROWSER_EXTENSION.md#整包上传的重试)及[完成、放弃后重复提交的边界](testing.md#excerpt-replay-20261227)。

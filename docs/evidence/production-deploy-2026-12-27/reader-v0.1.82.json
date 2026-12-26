@@ -1,0 +1,326 @@
+{
+  "recorded_at": "2026-12-27T05:35:56+08:00",
+  "environment": "production",
+  "release": {
+    "tag": "v0.1.82",
+    "revision": "e8dc48795493bce58fa59913291e978be13bb6e7",
+    "schema": "20261219_0074",
+    "published_at": "2026-12-26T21:29:16Z",
+    "branch_qualification": {
+      "run": 52002155284,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 19,
+      "jobs_total": 19,
+      "elapsed_s": 1753
+    },
+    "release_qualification": {
+      "run": 52005810208,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 19,
+      "jobs_total": 19,
+      "elapsed_s": 1543
+    },
+    "publish": {
+      "run": 52005782537,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 12,
+      "jobs_total": 12,
+      "elapsed_s": 2868
+    },
+    "asset_sha256": {
+      "chat-reader-images.tar.gz": "sha256:c5d48efda11a72e64c89cdbb0e600d6b9d7a2282ecb25897c3f7040397665acb",
+      "chat-reader-updater-linux-amd64.tar.gz": "sha256:46a846c113b35a99ffd1221d324ad1b120ed435117eac1d6dbd41936f4841802",
+      "program-evidence.json": "sha256:5bcf80edb5768130de54ec6c345bc3470aae3709863fa8de74314ad89687dc81",
+      "update-v1.json": "sha256:470de648f06cabc70af6a91d0456b898148ff9d6b20962a8755a0eabe43e80a9",
+      "update-v1.json.sig": "sha256:c40e4c265a65c1ea81c528d69c35ef79ab4392e183a6bd2183d35a46e434f109",
+      "updater-kit.sha256": "sha256:507291931f28f3cc9a1eb1d6042f107185d7c3f5d3f014cef77d064586d52ed3",
+      "updater-kit.sha256.sig": "sha256:b75d703ad5f1a2d6f4d138cf8eb22fc9244cec05fb2321fc26fc2d44549a4555"
+    },
+    "image_archive_bytes": 181934867,
+    "signature_checks": [
+      "update-v1.json",
+      "updater-kit.sha256",
+      "previous update-v1.json"
+    ],
+    "platform": "linux/amd64",
+    "identity_checks": [
+      "revision",
+      "config",
+      "rootfs layer order",
+      "engine ID",
+      "provider and job ABI"
+    ],
+    "image_config_ids": {
+      "api": "sha256:bdb7e8b54fe3347a69253a7346607a5d6781393b504ba14b3e0b2bb9d3abb90f",
+      "import-worker": "sha256:bdb7e8b54fe3347a69253a7346607a5d6781393b504ba14b3e0b2bb9d3abb90f",
+      "migrate": "sha256:bdb7e8b54fe3347a69253a7346607a5d6781393b504ba14b3e0b2bb9d3abb90f",
+      "web": "sha256:a22d2b77957ec1ee4d43d5ee60e0d5888d9197e3462156b993ef557e8f61b3f2"
+    },
+    "program_evidence": {
+      "mode": "full",
+      "reason": "unproven_changes"
+    }
+  },
+  "deployment": {
+    "method": "Controlled same-schema signed image replacement over SSH",
+    "status": "accepted",
+    "previous": "v0.1.80",
+    "previous_revision": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+    "live": "v0.1.82",
+    "live_revision": "e8dc48795493bce58fa59913291e978be13bb6e7",
+    "accepted_at": "2026-12-26T21:35:28.324Z",
+    "gate_on": "2026-12-26T21:34:12.597Z",
+    "gate_off": "2026-12-26T21:35:27.412Z",
+    "seconds_to_reopen": 74.822,
+    "offline_storage_audit_seconds": 48.723,
+    "changed_roles": [
+      "api",
+      "import-worker",
+      "web"
+    ],
+    "api_healthy_before_web": true,
+    "unchanged_volumes": 5,
+    "unchanged_business_table_counts": 10,
+    "postgres_restarted": false,
+    "database_migration": false,
+    "production_env_changed": false,
+    "ingress_changed": false,
+    "new_data_backup_created": false,
+    "data_rollback_performed": false,
+    "web_updater_used": false,
+    "gc_run": false,
+    "authenticated_write_tested": false
+  },
+  "attachment_verification": {
+    "before_switch": {
+      "applicable": true,
+      "clean": true,
+      "complete": true,
+      "issue_count": 0,
+      "issue_counts": {},
+      "orphan_classification_safe": true,
+      "read_only": true,
+      "scanned_active_attachment_count": 10332,
+      "scanned_asset_object_count": 9801,
+      "scanned_context_object_count": 26,
+      "scanned_file_count": 9827,
+      "scanned_skill_object_count": 0,
+      "sha256_verified_count": 9827,
+      "storage_backend": "local"
+    },
+    "after_switch": {
+      "applicable": true,
+      "clean": true,
+      "complete": true,
+      "issue_count": 0,
+      "issue_counts": {},
+      "orphan_classification_safe": true,
+      "read_only": true,
+      "scanned_active_attachment_count": 10332,
+      "scanned_asset_object_count": 9801,
+      "scanned_context_object_count": 26,
+      "scanned_file_count": 9827,
+      "scanned_skill_object_count": 0,
+      "sha256_verified_count": 0,
+      "storage_backend": "local"
+    }
+  },
+  "external_public_checks": {
+    "time": "2026-12-27T05:35:56.234294+08:00",
+    "expected": "e8dc48795493bce58fa59913291e978be13bb6e7",
+    "checks": [
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/",
+        "expected": 307,
+        "passed": true,
+        "status": 307,
+        "elapsed_s": 0.552,
+        "same_origin_redirect": true
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/login",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 0.854,
+        "expected_build": "630940019cb341748e2e80c76b67560f32fb9dbdc6b6671915cd02b963618a05"
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/api/health",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 0.565,
+        "expected_build": "d34ae89a0ea687c1ff75d130e00978b1490ca18f8e735703d79b9573f64bf5f0"
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/api/admin/updates",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 0.509
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/api/admin/runtime-status",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 0.486
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/__updates/status",
+        "expected": 404,
+        "passed": true,
+        "status": 404,
+        "elapsed_s": 0.522
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "http",
+        "path": "/",
+        "expected": 301,
+        "passed": true,
+        "status": 301,
+        "elapsed_s": 0.359,
+        "same_origin_redirect": true
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/",
+        "expected": 307,
+        "passed": true,
+        "status": 307,
+        "elapsed_s": 11.802,
+        "same_origin_redirect": true
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/login",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 11.507,
+        "expected_build": "630940019cb341748e2e80c76b67560f32fb9dbdc6b6671915cd02b963618a05"
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/api/health",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 11.411,
+        "expected_build": "d34ae89a0ea687c1ff75d130e00978b1490ca18f8e735703d79b9573f64bf5f0"
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/api/admin/updates",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 0.65
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/api/admin/runtime-status",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 0.698
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/__updates/status",
+        "expected": 404,
+        "passed": true,
+        "status": 404,
+        "elapsed_s": 0.666
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "http",
+        "path": "/",
+        "expected": 301,
+        "passed": true,
+        "status": 301,
+        "elapsed_s": 0.465,
+        "same_origin_redirect": true
+      }
+    ],
+    "ok": true
+  },
+  "program_rollback": {
+    "tag": "v0.1.80",
+    "revision": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+    "images_and_signed_manifest_verified": true,
+    "fallback_pointer_verified": true,
+    "same_schema": true,
+    "rollback_exercised_this_deployment": false
+  },
+  "data_recovery": {
+    "schema": "20261215_0072",
+    "r2_mount_read_only": true,
+    "verified_bytes": 4847134720,
+    "verified_sha256": "3391dbdb31d5b97473e183e962bfbd5bdab9ed7179f7100904ad60ad9dc48347",
+    "verified_at": "2026-12-26T20:32:26,461013148+00:00",
+    "prior_restore_drill": "../production-deploy-2026-12-26/reader-v0.1.79.json",
+    "snapshot_changed": false,
+    "requires_separate_upgrade_to_0074": true,
+    "production_logical_backup_active": false
+  },
+  "follow_up": {
+    "time": "2026-12-26T21:36:41.737532Z",
+    "db": "20261219_0074|2026-11-09 16:27:59.938138+00|f",
+    "logical_and_long": "replica|0|0",
+    "heartbeat_seconds": 23,
+    "state": "idle",
+    "idle": true,
+    "registered": {
+      "Current": {
+        "version": "v0.1.51",
+        "schema": "20261208_0071"
+      },
+      "Previous": {
+        "version": "v0.1.50",
+        "schema": "20261208_0071"
+      }
+    },
+    "identity_unmodified": true,
+    "maintenance": false,
+    "all_healthy": true,
+    "current": "e8dc48795493bce58fa59913291e978be13bb6e7",
+    "rollback": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+    "restarts_and_oom": 0,
+    "compose": "2.27.0",
+    "retained_signed_release_dirs": 2
+  },
+  "source_log_sha256": {
+    "preload": "3b489ad3f654e4c1d27fa1adce14a07e738df2839599b033e06c56cd5e8ffeea",
+    "dry": "5028251439e6596bdf5162cd39b282cac857e154e4109e4e852880fd7242062f",
+    "cutover": "9d87a09bf9037baa9346e399e7799d6538b721eb634ddb4174bbfb496cc4fa98",
+    "post": "14756fea5c6cf1bf7d67ae37ea3b367e4cd5997d78130fd4ae3df4e617cf5c06",
+    "external_before": "fc7ab4fe7fd4940714884a4658ec3ae732aa4e45fe31294f7db6a07dd2a8b299",
+    "external_after": "eb2295fc42ef44896362baf11c98017e80822ca2b20cc4be493c42447609abc8",
+    "backup_verification": "5bdc30781e675cf88aa24d7b717fc35c75ab95cf9f852b6f3d51d6637f347601"
+  }
+}

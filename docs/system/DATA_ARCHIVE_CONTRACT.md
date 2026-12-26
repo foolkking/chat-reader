@@ -130,6 +130,13 @@ portable source data but have no source password and must set one through the
 existing reset flow. Approval, disabled state and verification requirements
 remain effective.
 
+The system restore worker can populate an inactive account's preferences,
+reading list and manual project order within the mapped account transaction.
+The account must still exist. Importing its data does not activate it or
+allow ordinary writes. Personal restores keep the active-account check.
+The authenticated regression covers both `PENDING` and `DISABLED` accounts
+in `tests/test_system_archive_tasks.py`.
+
 Project/conversation owners and Reader subject keys are remapped together.
 Imported projects remain distinct; duplicate names receive a restored suffix.
 Target settings win by default. The administrator can separately merge
