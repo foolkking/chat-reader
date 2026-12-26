@@ -196,7 +196,8 @@ def controlled_analysis(isolated_schema, tmp_path, monkeypatch):
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     with factory() as db:
         owner = User(normalized_email="execution-fence@example.test")
-        db.add(owner); db.flush()
+        db.add(owner)
+        db.flush()
         record = service.begin_session(db, 1, owner_user_id=owner.id)
         service.add_session_source_stream(db, record, "synthetic.json", BytesIO(
             b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[{"role":"Prompt","say":"Synthetic"}]}',
@@ -485,3 +486,93 @@ def test_source_exclusion_is_atomic_with_cleanup_after_outer_commit(controlled_a
             assert not old_draft.exists()
         assert (root / "second.json").is_file()
         assert reader.query(Conversation).count() == 0
+
+
+def test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_references(
+    isolated_schema, tmp_path, monkeypatch,
+):
+    """A separate transaction wins between the locked lookup and bulk INSERT."""
+    import hashlib
+    from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
+    from app.services.assets.asset_store import get_asset_store
+    from app.services.canonical.persistence import CommitImportError, commit_import_preview
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    monkeypatch.setenv("IMPORT_STORAGE_DIR", str(tmp_path / "imports"))
+    monkeypatch.setenv("ASSET_STORAGE_DIR", str(tmp_path / "assets"))
+    monkeypatch.setenv("ASSET_STORAGE_BACKEND", "local")
+    monkeypatch.setenv("IMPORT_BOUNDED_ZIP_ENABLED", "true")
+    monkeypatch.setattr("app.services.uploads.available_memory_bytes", lambda: 16 * 1024**3)
+    get_settings.cache_clear()
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    store = get_asset_store()
+    winners = []
+    competing = False
+
+    def win_insert(_connection, _cursor, statement, *_):
+        nonlocal competing
+        if not competing or not statement.startswith("INSERT INTO asset_objects "):
+            return
+        competing = False
+        body = b"\x89PNG\r\n\x1a\nsynthetic-" + str(len(winners)).encode()
+        staged = store.stage(BytesIO(body), max_bytes=len(body))
+        key = store.object_key()
+        store.promote(staged.path, key)
+        with factory() as rival:
+            row = AssetObject(sha256=hashlib.sha256(body).hexdigest(), byte_size=len(body),
+                              storage_backend="local", storage_key=key, detected_mime_type="image/png",
+                              scan_status="clean", status="available" if winners else "quarantined")
+            rival.add(row)
+            rival.commit()
+            winners.append((row.id, key, body))
+
+    def preview(email):
+        with factory() as db:
+            owner = User(normalized_email=email, status="ACTIVE")
+            db.add(owner)
+            db.flush()
+            record = service.begin_session(db, 1, owner_user_id=owner.id)
+            service.add_session_source_stream(db, record, "synthetic.zip", BytesIO(small_conversation_zip()),
+                                              max_file_bytes=1024**2)
+            job = service.queue_session_analysis(db, record)
+            db.commit()
+            assert claim_next_job(db, job_type="adaptive_import_analysis") == job.id
+            db.commit()
+        process_background_job(job.id, session_factory=factory)
+        with factory() as db:
+            assert db.get(ImportRecord, record.id).session_state == "READY"
+        return record.id, owner.id
+
+    event.listen(engine, "before_cursor_execute", win_insert)
+    try:
+        first, owner = preview("zip-first@example.test")
+        competing = True
+        with factory() as db:
+            with pytest.raises(CommitImportError, match="no conversation was published"):
+                commit_import_preview(first, db)
+            assert len(winners) == db.query(AssetObject).count() == 1
+            assert not db.query(Conversation).count() and not db.query(Attachment).count()
+            db.get(AssetObject, winners[0][0]).status = "available"
+            db.commit()
+        competing = True
+        with factory() as db:
+            cid, = commit_import_preview(first, db).conversation_ids
+            assert len(winners) == 2 and db.get(Conversation, cid).owner_user_id == owner
+        second, other = preview("zip-second@example.test")
+        with factory() as db:
+            other_cid, = commit_import_preview(second, db).conversation_ids
+            assert other != owner and db.get(Conversation, other_cid).owner_user_id == other
+            assert db.query(AssetObject).count() == 14
+            assert db.query(Attachment).count() == 28
+            assert db.query(MessageVersionAttachment).count() == 26
+            for asset_id, key, body in winners:
+                rows = db.query(Attachment).filter_by(asset_object_id=asset_id).all()
+                assert {row.conversation_id for row in rows} == {cid, other_cid}
+                assert all(row.import_id is None and row.status == "available" for row in rows)
+                assert store.resolve_key(key).read_bytes() == body
+        assert not list((tmp_path / "assets" / "quarantine").iterdir())
+        assert sum(path.is_file() for path in (tmp_path / "assets" / "objects").rglob("*")) == 14
+    finally:
+        event.remove(engine, "before_cursor_execute", win_insert)
+        get_settings.cache_clear()

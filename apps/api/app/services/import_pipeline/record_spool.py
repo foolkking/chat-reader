@@ -123,8 +123,9 @@ class RecordSpool(Sequence):
         with self.path.open("rb") as data:
             since_release = 0
             for _ in range(self.count):
-                raw = data.readline(_record_limit() + 1)
-                if not raw.endswith(b"\n") or len(raw) > _record_limit():
+                limit = _record_limit()
+                raw = data.readline(limit + 1)
+                if not raw.endswith(b"\n") or len(raw) > limit:
                     raise ValueError("Invalid bounded draft record.")
                 yield self._decode(raw)
                 since_release += len(raw)
@@ -216,29 +217,39 @@ class RecordSpool(Sequence):
             return {**record, "message": message}
         try:
             with path.open("xb") as data, index_path.open("xb") as offsets:
+                encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), default=json_default)
+                since_release = 0
                 for record in records:
                     checkpoint()
                     if spill_text:
                         record = externalize(record)
                     start = data.tell()
                     size = 0
-                    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), default=json_default)
+                    limit = _record_limit()
+                    chunk = bytearray()
                     for part in encoder.iterencode(record):
                         encoded = part.encode("utf-8")
                         size += len(encoded)
-                        if size + 1 > _record_limit():
+                        if size + 1 > limit:
                             raise ValueError("Bounded draft record is too large.")
-                        data.write(encoded)
-                        digest.update(encoded)
-                    data.write(b"\n")
-                    digest.update(b"\n")
+                        if len(chunk) + len(encoded) >= 64 * 1024:
+                            data.write(chunk)
+                            digest.update(chunk)
+                            chunk.clear()
+                            data.write(encoded)
+                            digest.update(encoded)
+                        else:
+                            chunk.extend(encoded)
+                    chunk.append(10)
+                    data.write(chunk)
+                    digest.update(chunk)
                     offsets.write(_OFFSET.pack(start, size + 1))
                     count += 1
-                    if count % 25 == 0:
+                    since_release += size + 1
+                    if since_release >= 1024 * 1024:
                         release_file_cache(data, written=True)
+                        since_release = 0
                 for handle in (data, offsets):
-                    handle.flush()
-                    os.fsync(handle.fileno())
                     release_file_cache(handle, written=True)
             if prefix in {"reader-source", "enriched", "conversations"}:
                 from app.services.adaptive_import.analysis_output import created

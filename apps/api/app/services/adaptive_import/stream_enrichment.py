@@ -1,9 +1,10 @@
 from collections import defaultdict
 from dataclasses import replace
+from itertools import chain, islice
 import uuid
 
 from app.services.adaptive_import.archive_sources import (
-    archive_catalog_view, archive_enrichment_for_artifact, archive_reference_matches,
+    archive_attachment_records, archive_catalog_view, archive_reference_matches,
 )
 from app.services.adaptive_import.stream_markdown import decode_message
 from app.services.canonical.block_builder import iter_basic_render_blocks
@@ -12,9 +13,22 @@ from app.services.import_pipeline.record_spool import MappedSequence, RecordSpoo
 
 def enrich_stream(record, source, draft, conversation_index):
     member = str((source.parsed_summary or {}).get("archive_member_id") or source.id)
-    attachments = archive_enrichment_for_artifact(record, source)
+    archive_id = source.parsed_summary["archive_artifact_id"]
+    catalog = archive_catalog_view(record, uuid.UUID(archive_id))
+    rows = archive_attachment_records(catalog, archive_id, member)
+    attachments = list(islice(rows, 128))
     owned = {str(item["id"]) for item in attachments}
-    catalog = archive_catalog_view(record, uuid.UUID(source.parsed_summary["archive_artifact_id"]))
+    if len(attachments) == 128:
+        # The conversation header is a single JSON record. Keep large metadata
+        # sets in their own authenticated spool, never inline with that record.
+        def remaining():
+            for item in rows:
+                owned.add(str(item["id"]))
+                yield item
+
+        attachments = RecordSpool.write(
+            draft.stream_records.path.parent, chain(attachments, remaining()), prefix="enriched",
+        )
     warnings = [*draft.warnings, *[str(item["message"]) for item in catalog.get("issues", [])
                 if item.get("severity") == "warning" and item.get("message")]]
 

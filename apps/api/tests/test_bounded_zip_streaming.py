@@ -1,4 +1,5 @@
 """Synthetic v2 contract tests; legacy small-ZIP and JSON guards stay separate."""
+import hashlib
 import io
 import errno
 import json
@@ -28,8 +29,9 @@ from app.services.import_pipeline.canonical_draft import content_hash
 from app.services.import_pipeline.record_spool import RecordSpool
 from test_adaptive_import_api import _complete_analysis
 from test_import_analysis_queue import claim, database, small_conversation_zip
-from test_import_preview_api import client
+from test_import_preview_api import client as _client
 
+client = _client
 MIB = 1024**2
 
 
@@ -191,6 +193,260 @@ def test_zip_beyond_old_text_block_caps_commits_v2_atomically(bounded_client, tm
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "committed"
     assert response.json()["message_count"] == 36
+
+
+def _attachment_zip(count=130):
+    names = [f"assets/item-{i:04d}.bin" for i in range(count)]
+    # Equal content occurs both within one batch and in later batches.
+    contents = [f"synthetic-{0 if i == 1 else i % 37}".encode() for i in range(count)]
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("conversation.md", "".join(
+            f"## User\nQuestion {i}\n\n[File {i}]({name})\n\n## Assistant\nResponse {i}.\n\n"
+            for i, name in enumerate(names)))
+        archive.writestr("manifest.json", json.dumps({
+            "version": "1", "messages": [{}] * (2 * count),
+            "assets": [{"path": name, "kind": "file"} for name in names],
+        }))
+        for name, content in zip(names, contents, strict=True):
+            archive.writestr(name, content)
+    return data.getvalue(), contents
+
+
+def test_streamed_zip_bounds_attachment_writes_and_reports_flushed_batches(bounded_client, monkeypatch):
+    from sqlalchemy import event
+    from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
+    from app.models.message import Message
+    from app.models.message_version import MessageVersion
+    from app.services.adaptive_import import catalog_index
+    from app.services.assets.asset_store import get_asset_store
+    from app.services.canonical import persistence
+    from app.services.import_pipeline.stream_draft import iter_stream_draft, owned_stream_draft_paths
+
+    raw, contents = _attachment_zip()
+    ready = _complete_analysis(bounded_client, queued(bounded_client, raw))
+    assert ready["state"] == "READY"
+    total = len(contents) * 2
+    progress, pending, scanned, lookups, queries = [], [], [], [], []
+    get, scan = catalog_index._Lookup.get, persistence.scan_attachment
+
+    def lookup(self, identity):
+        lookups.append(identity)
+        return get(self, identity)
+
+    def inspect(path):
+        scanned.append(path.read_bytes())
+        return scan(path)
+
+    def count_locks(_conn, _cursor, sql, *_):
+        if "FROM asset_objects" in sql and "(asset_objects.sha256, asset_objects.byte_size) IN" in sql:
+            queries.append(sql)
+
+    def before_flush(session, *_):
+        size = sum(isinstance(row, Attachment) for row in session.new)
+        if size:
+            pending.append(size)
+
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(ready["import_id"]))
+        path = Path(get_settings().import_storage_dir) / record.draft_storage_uri
+        owned = owned_stream_draft_paths(path, expected_sha256=record.draft_sha256,
+            owner=str(record.owner_user_id), source_fingerprint=record.source_fingerprint, summary=record.draft_summary)
+        draft, = iter_stream_draft(record, db=db)
+        assert isinstance(draft.attachments, RecordSpool)
+        assert {draft.attachments.path, draft.attachments.path.with_suffix(".idx")} <= set(owned)
+        assert len(draft.attachments) == len(contents)
+        assert draft.attachments[-1]["original_filename"] == "item-0129.bin"
+        monkeypatch.setattr(catalog_index._Lookup, "get", lookup)
+        monkeypatch.setattr(persistence, "scan_attachment", inspect)
+        event.listen(db, "before_flush", before_flush)
+        event.listen(db.get_bind(), "before_cursor_execute", count_locks)
+        try:
+            result = persistence.commit_import_preview(record.id, db, lambda *args: progress.append(args))
+        finally:
+            event.remove(db.get_bind(), "before_cursor_execute", count_locks)
+        assert result.message_count == total and not path.parent.exists()
+        assert pending == [32, 32, 32, 32, 2]
+        assert len(queries) == len(pending)
+        assert scanned == contents and len(set(lookups)) == len(lookups) == len(contents)
+        batch_progress = [p for phase, p, done, count in progress
+                          if phase == "persisting" and p > 10 and done == 0 and count == total]
+        assert len(batch_progress) == len(pending)
+        assert [p for _, p, _, _ in progress] == sorted(p for _, p, _, _ in progress)
+        assert [done for _, _, done, _ in progress] == sorted(done for _, _, done, _ in progress)
+        assert progress[-1] == ("search", 98, total, total)
+        assert db.query(AssetObject).count() == len(set(contents))
+        rows = (db.query(Message.turn_index, MessageVersion.display_text, Attachment, AssetObject)
+                .select_from(Message).join(MessageVersion, Message.current_version_id == MessageVersion.id)
+                .join(MessageVersionAttachment, MessageVersionAttachment.message_version_id == MessageVersion.id)
+                .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+                .join(AssetObject, AssetObject.id == Attachment.asset_object_id).order_by(Message.turn_index))
+        store = get_asset_store()
+        for i, ((turn, text, attachment, asset), body) in enumerate(zip(rows, contents, strict=True)):
+            assert turn == 2 * i and f"cr-asset://{attachment.id}" in text
+            assert attachment.original_filename == f"item-{i:04d}.bin" and attachment.import_id is None
+            assert asset.sha256 == hashlib.sha256(body).hexdigest()
+            assert store.resolve_key(asset.storage_key).read_bytes() == body
+        with pytest.raises(persistence.CommitImportError, match="already been committed"):
+            persistence.commit_import_preview(record.id, db)
+        assert db.query(Attachment).count() == len(contents)
+
+
+@pytest.mark.parametrize("mode", ["body", "index", "late_scan", "late_promotion"])
+def test_streamed_attachment_failures_preserve_retry_without_published_files(bounded_client, monkeypatch, mode):
+    from app.models.attachment import AssetObject, Attachment
+    from app.models.conversation import Conversation
+    from app.services.assets.asset_store import LocalAssetStore
+    from app.services.canonical import persistence
+    from app.services.import_pipeline.stream_draft import iter_stream_draft
+
+    raw, contents = _attachment_zip()
+    ready = _complete_analysis(bounded_client, queued(bounded_client, raw))
+    root = Path(get_settings().asset_storage_dir)
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(ready["import_id"]))
+        draft, = iter_stream_draft(record, db=db)
+        path = draft.attachments.path
+        promoted = []
+        promote = LocalAssetStore.promote
+
+        def publish(self, staged, key):
+            if mode == "late_promotion" and len(promoted) == 33:
+                raise OSError("Synthetic promotion failure.")
+            promoted.append(key)
+            return promote(self, staged, key)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(LocalAssetStore, "promote", publish)
+            if mode in {"body", "index"}:
+                file = path if mode == "body" else path.with_suffix(".idx")
+                original = file.read_bytes()
+                file.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+            elif mode == "late_scan":
+                scan = persistence.scan_attachment
+
+                def reject_late(staged):
+                    if promoted:
+                        return SimpleNamespace(status="infected", allowed_by_policy=False)
+                    return scan(staged)
+
+                patch.setattr(persistence, "scan_attachment", reject_late)
+            with pytest.raises(persistence.CommitImportError):
+                persistence.commit_import_preview(record.id, db)
+        assert len(promoted) == {"body": 0, "index": 0, "late_scan": 31, "late_promotion": 33}[mode]
+        assert not any(file.is_file() for file in root.rglob("*"))
+        assert not list(path.parent.glob(".append-assets-*"))
+        assert not db.query(Conversation).count() and not db.query(AssetObject).count()
+        assert not db.query(Attachment).count()
+        assert path.is_file() and (path.parent / "synthetic.zip").read_bytes() == raw
+        if mode in {"body", "index"}:
+            file.write_bytes(original)
+        result = persistence.commit_import_preview(record.id, db)
+        assert result.message_count == 2 * len(contents)
+        assert db.query(AssetObject).count() == len(set(contents))
+
+
+def test_multi_zip_progress_never_restarts_after_the_first_conversation(bounded_client):
+    from app.services.canonical.persistence import commit_import_preview
+    response = bounded_client.post("/api/adaptive-import/sessions", files=[
+        ("files", (name, small_conversation_zip(), "application/zip")) for name in ("a.zip", "b.zip")
+    ])
+    ready = _complete_analysis(bounded_client, response.json())
+    progress = []
+    with database() as db:
+        result = commit_import_preview(uuid.UUID(ready["import_id"]), db, lambda *args: progress.append(args))
+    assert result.conversation_count == 2
+    assert list(dict.fromkeys(phase for phase, *_ in progress)) == ["parsing", "persisting", "headings", "search"]
+    assert [p for _, p, _, _ in progress] == sorted(p for _, p, _, _ in progress)
+    assert [done for _, _, done, _ in progress] == sorted(done for _, _, done, _ in progress)
+    assert progress[-3:] == [(phase, p, result.message_count, result.message_count)
+                             for phase, p in (("headings", 78), ("search", 88), ("search", 98))]
+
+
+def test_zip_fit_can_reuse_the_next_original_in_the_same_batch(bounded_client, monkeypatch):
+    from PIL import Image
+    from app.models.attachment import AssetDerivative, AssetObject, Attachment
+    from app.services.assets.asset_store import get_asset_store
+    from test_adaptive_import_api import _zip_bytes
+
+    monkeypatch.setattr("app.core.memory.available_memory_bytes", lambda: 1024 * MIB)
+    monkeypatch.setattr("app.core.memory.process_resident_memory_bytes", lambda: 80 * MIB)
+    original, preview = io.BytesIO(), io.BytesIO()
+    with Image.new("RGBA", (120, 80), (12, 45, 73, 255)) as image:
+        image.save(original, "PNG")
+        with image.resize((60, 40), Image.Resampling.LANCZOS) as smaller:
+            smaller.save(preview, "PNG")
+    data = _zip_bytes({
+        "conversation.md": b"## User\nImages\n\n## Assistant\n![A](assets/a.png)\n\n![B](assets/b.png)\n",
+        "manifest.json": json.dumps({"version": "1", "messages": [{}, {}],
+            "assets": [{"path": name, "kind": "image"} for name in ("assets/a.png", "assets/b.png")]}).encode(),
+        "assets/a.png": original.getvalue(), "assets/b.png": preview.getvalue(),
+    })
+    ready = _complete_analysis(bounded_client, queued(bounded_client, data))
+    response = bounded_client.post(f"/api/imports/{ready['import_id']}/commit", json={"image_lane_width": 60})
+    assert response.status_code == 200, response.text
+    with database() as db:
+        first, second = db.query(Attachment).order_by(Attachment.original_filename)
+        assert db.query(AssetObject).count() == 2
+        assert db.query(AssetDerivative).one().derivative_asset_object_id == second.asset_object_id
+        assert first.metadata_["image_display_v1"]["scale_percent"] == 50
+        assert second.metadata_["image_display_v1"]["scale_percent"] == 100
+        for row, content in ((first, original), (second, preview)):
+            assert get_asset_store().resolve_key(row.asset_object.storage_key).read_bytes() == content.getvalue()
+
+
+def test_attachment_batch_bytes_split_work_without_limiting_an_individual_file(bounded_client, monkeypatch):
+    from app.models.attachment import Attachment
+    from app.services.canonical import persistence
+    from test_adaptive_import_api import _zip_bytes
+
+    contents = {f"assets/{i}.bin": bytes([i]) * size for i, size in enumerate((6, 3, 2, 15, 2))}
+    raw = _zip_bytes({
+        "conversation.md": ("## User\nFiles\n\n## Assistant\n" +
+                            "\n\n".join(f"[file]({name})" for name in contents)).encode(),
+        "manifest.json": json.dumps({"version": "1", "messages": [{}, {}],
+            "assets": [{"path": name, "kind": "file"} for name in contents]}).encode(),
+        **contents,
+    })
+    ready = _complete_analysis(bounded_client, queued(bounded_client, raw))
+    publish, batches = persistence._publish_attachments, []
+
+    def observe(db, record, store, pending):
+        batches.append([item.staged.byte_size for item in pending])
+        publish(db, record, store, pending)
+
+    monkeypatch.setattr(persistence, "_ATTACHMENT_BATCH_BYTES", 10)
+    monkeypatch.setattr(persistence, "_publish_attachments", observe)
+    with database() as db:
+        persistence.commit_import_preview(uuid.UUID(ready["import_id"]), db)
+        assert batches == [[6, 3], [2], [15], [2]]
+        assert db.query(Attachment).count() == len(contents)
+
+
+def test_attachment_scratch_rewrites_cascades_and_cleans_up_on_open_failure(tmp_path, monkeypatch):
+    import sqlite3
+    from app.services.adaptive_import.append_scratch import attachment_ids
+    from app.services.canonical.persistence import AttachmentRewrites
+    first, second, last = (uuid.uuid4() for _ in range(3))
+    with attachment_ids(tmp_path) as ids:
+        assert not ids
+        ids.update({str(first): second})
+        ids.update({str(second): last})
+        index = AttachmentRewrites(ids)
+        assert not index.direct and index.ids is ids
+        assert index.line(f"cr-asset://{first}") == f"cr-asset://{last}"
+        assert ids[str(first)] == second and ids.get("unknown") is None
+
+    def full(_path):
+        exc = sqlite3.OperationalError("Synthetic scratch exhaustion")
+        exc.sqlite_errorcode = sqlite3.SQLITE_FULL
+        raise exc
+
+    monkeypatch.setattr(sqlite3, "connect", full)
+    with pytest.raises(AdaptiveImportError) as failure, attachment_ids(tmp_path):
+        pytest.fail("A failed scratch open must not start publishing.")
+    assert failure.value.code == "IMPORT_STORAGE_FULL"
+    assert not list(tmp_path.iterdir())
 
 
 def test_resource_backoff_reuses_job_and_releases_claim(bounded_client, monkeypatch):

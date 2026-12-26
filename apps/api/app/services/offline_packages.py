@@ -2,16 +2,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import stat
 import time
 import uuid
+import zlib
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
+from io import BufferedWriter
+from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
-from sqlalchemy import func
-from sqlalchemy.orm import Session, selectinload, with_loader_criteria
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, defer, joinedload, load_only, selectinload, with_loader_criteria
 
 from app.core.config import get_settings
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
@@ -27,6 +33,7 @@ from app.models.project_conversation import ProjectConversation
 from app.models.reading_position import ReadingPosition
 from app.models.render_block import RenderBlock
 from app.models.search_document import SearchDocument
+from app.models.source_message_ref import SourceMessageRef
 from app.models.user_feature_entry import UserFeatureEntry
 from app.models.import_record import utc_now
 from app.schemas.offline import (
@@ -35,22 +42,25 @@ from app.schemas.offline import (
     OfflineCatalogResponse,
 )
 from app.services.annotations import annotation_read, notebook_read
-from app.services.assets.asset_store import get_asset_store
+from app.services.assets.asset_store import AssetStore, get_asset_store
 from app.services.assets.scanner import allowed_scan_statuses
 from app.services.assets.image_display import selected_display
 from app.services.assets.image_geometry import selected_geometry
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
-from app.services.exporting.export_service import _source_refs_by_message
+from app.services.exporting.export_service import _json_chunks, _source_ref_record
 from app.services.exporting.context_package import _project_context
+from app.services.exporting.selection_scope import uuid_members
 from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope
 from app.services.offline_continuation import OfflineDependencyError, offline_continuation
 
 ProgressCallback = Callable[[str, int, int, int], None]
 ConversationProgressCallback = Callable[[str, int, int], None]
 
-# Bodies, blocks and anchored history coexist while a batch is serialized.
-# Use a small batch and release its frame before fetching the next one.
+# The driver can overlap adjacent fetch windows. Keep bodies in small windows
+# even when metadata-only streams can safely fetch more rows.
 _MESSAGE_BATCH_SIZE = 8
+_METADATA_BATCH_SIZE = 64
+_ASSET_CHUNK_BYTES = 1024 * 1024
 _CONVERSATION_PHASE_RANGES = {
     "packaging_messages": (0, 52),
     "packaging_headings": (52, 59),
@@ -79,6 +89,8 @@ def build_catalog(
     conversations = (
         db.query(Conversation)
         .options(
+            load_only(Conversation.id, Conversation.display_title, Conversation.offline_revision,
+                      Conversation.updated_at, Conversation.message_count),
             selectinload(Conversation.project_links).joinedload(ProjectConversation.project),
             with_loader_criteria(Project, ownership_scope.predicate(Project), include_aliases=True),
         )
@@ -116,12 +128,13 @@ def build_catalog(
             else:
                 existing[1].append(conversation.id)
                 project_rows[relation.project.id] = (existing[0], existing[1], existing[2] + estimate)
+    revisions = {item.id: item.revision for item in items}
     projects = [
         OfflineCatalogProject(
             id=project.id,
             name=project.name,
             conversation_ids=conversation_ids,
-            revision=_revision_for(project, conversation_ids, items),
+            revision=_revision_for(project, conversation_ids, revisions),
             estimated_bytes=estimated_bytes,
         )
         for project, conversation_ids, estimated_bytes in project_rows.values()
@@ -143,27 +156,20 @@ def estimate_catalog_bytes(db: Session, conversations: list[Conversation]) -> di
     if not ids:
         return {}
     body = dict(db.query(Message.conversation_id, func.sum(Message.char_count)).filter(
-        Message.conversation_id.in_(ids), Message.is_deleted.is_(False),
+        uuid_members(db, Message.conversation_id, ids), Message.is_deleted.is_(False),
     ).group_by(Message.conversation_id).all())
     headings = dict(db.query(Heading.conversation_id, func.count(Heading.id)).filter(
-        Heading.conversation_id.in_(ids),
+        uuid_members(db, Heading.conversation_id, ids),
     ).group_by(Heading.conversation_id).all())
     annotations = dict(db.query(ConversationAnnotation.conversation_id, func.count(ConversationAnnotation.id)).filter(
-        ConversationAnnotation.conversation_id.in_(ids), ConversationAnnotation.is_deleted.is_(False),
+        uuid_members(db, ConversationAnnotation.conversation_id, ids), ConversationAnnotation.is_deleted.is_(False),
     ).group_by(ConversationAnnotation.conversation_id).all())
-    # Distinct byte sizes collapse unrelated equal-sized assets. Deduplicate the
-    # real object identity per conversation before summing its physical bytes.
-    assets = db.query(Message.conversation_id.label("cid"), AssetObject.id, AssetObject.byte_size).select_from(Message).join(
-        MessageVersionAttachment, Message.current_version_id == MessageVersionAttachment.message_version_id,
-    ).join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id).join(
-        AssetObject, AssetObject.id == Attachment.asset_object_id,
-    ).filter(Message.conversation_id.in_(ids), Message.is_deleted.is_(False),
-        AssetObject.status == "available", AssetObject.scan_status.in_(allowed_scan_statuses())).distinct().subquery()
-    attachment_bytes = dict(db.query(assets.c.cid, func.sum(assets.c.byte_size)).group_by(assets.c.cid).all())
+    attachment_bytes = _catalog_asset_bytes(db, ids)
+
     def members(column):
         return db.query(ContinuationState.conversation_id.label("cid"), column.label("digest")).join(
             ContinuationRevision, ContinuationRevision.id == ContinuationState.adopted_revision_id,
-        ).filter(ContinuationState.conversation_id.in_(ids),
+        ).filter(uuid_members(db, ContinuationState.conversation_id, ids),
             ContinuationRevision.conversation_id == ContinuationState.conversation_id, column.is_not(None))
     refs = members(ContinuationRevision.current_sha256).union(members(ContinuationRevision.index_sha256)).subquery()
     context_bytes = dict(db.query(refs.c.cid, func.sum(ContextMemberObject.byte_size)).select_from(refs).join(
@@ -176,13 +182,38 @@ def estimate_catalog_bytes(db: Session, conversations: list[Conversation]) -> di
     )) for row in conversations}
 
 
+def _catalog_asset_bytes(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    # A fresh import can precede autovacuum's first ANALYZE. Joining links
+    # straight to the unindexed messages.current_version_id then risks scanning
+    # every message once per attachment. Follow both indexed primary keys and
+    # check the current pointer and conversation at the same time.
+    assets = (
+        db.query(Message.conversation_id.label("cid"), Attachment.asset_object_id)
+        .select_from(Message)
+        .join(MessageVersion, (MessageVersion.message_id == Message.id) & (MessageVersion.id == Message.current_version_id))
+        .join(MessageVersionAttachment, MessageVersionAttachment.message_version_id == MessageVersion.id)
+        .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+        .filter(
+            uuid_members(db, Message.conversation_id, ids), Message.is_deleted.is_(False),
+            Attachment.conversation_id == Message.conversation_id, Attachment.deleted_at.is_(None),
+        ).distinct().subquery()
+    )
+    # Deduplicate physical identities, not byte sizes. An aggregate FILTER
+    # keeps the scan/status test from driving repeated scans of the status
+    # index when almost every freshly imported object is actually available.
+    size = func.sum(AssetObject.byte_size).filter(
+        AssetObject.status == "available", AssetObject.scan_status.in_(allowed_scan_statuses()),
+    )
+    return dict(db.query(assets.c.cid, func.coalesce(size, 0)).select_from(assets)
+                .join(AssetObject, AssetObject.id == assets.c.asset_object_id).group_by(assets.c.cid).all())
+
+
 def estimate_conversation_bytes(db: Session, conversation: Conversation) -> int:
     # The estimate intentionally includes compression overhead and annotation metadata.
-    body = sum(
-        int(row[0] or 0)
-        for row in db.query(Message.char_count)
+    body = int(
+        db.query(func.sum(Message.char_count))
         .filter(Message.conversation_id == conversation.id, Message.is_deleted.is_(False))
-        .all()
+        .scalar() or 0
     )
     blocks = conversation.message_count * 180
     headings = db.query(Heading.id).filter(Heading.conversation_id == conversation.id).count() * 180
@@ -190,23 +221,7 @@ def estimate_conversation_bytes(db: Session, conversation: Conversation) -> int:
         ConversationAnnotation.conversation_id == conversation.id,
         ConversationAnnotation.is_deleted.is_(False),
     ).count() * 650
-    attachment_bytes = sum(
-        int(row[1] or 0)
-        for row in (
-            db.query(AssetObject.id, AssetObject.byte_size)
-            .join(Attachment, Attachment.asset_object_id == AssetObject.id)
-            .join(MessageVersionAttachment, MessageVersionAttachment.attachment_id == Attachment.id)
-            .join(Message, Message.current_version_id == MessageVersionAttachment.message_version_id)
-            .filter(
-                Message.conversation_id == conversation.id,
-                Message.is_deleted.is_(False),
-                AssetObject.status == "available",
-                AssetObject.scan_status.in_(allowed_scan_statuses()),
-            )
-            .distinct()
-            .all()
-        )
-    )
+    attachment_bytes = int(_catalog_asset_bytes(db, [conversation.id]).get(conversation.id, 0))
     from app.models.context_continuation import ContinuationState, ContinuationRevision, ContextMemberObject
     state = db.get(ContinuationState, conversation.id)
     revision = db.get(ContinuationRevision, state.adopted_revision_id) if state and state.adopted_revision_id else None
@@ -321,14 +336,21 @@ def _build_offline_package(
             affected.append({"conversation_id": str(conversation.id), "code": str(exc)})
     if affected:
         raise OfflineDependencyError(failure_code, affected=affected, affected_count=len(affected))
-    assets = _offline_asset_objects(db, conversations, include_assets)
-    for index, asset in enumerate(assets):
-        _report(progress_callback, "checking_dependencies", 0, index, len(assets))
+    # Both passes use the same read snapshot. Keep only the current fetch
+    # window in Python, not every ORM asset through message serialization.
+    assets = _offline_asset_query(conversations, include_assets)
+    asset_count = db.scalar(select(func.count()).select_from(assets.subquery())) if assets is not None else 0
+    store = None
+    for index, asset in enumerate(_asset_rows(db, assets)):
+        _report(progress_callback, "checking_dependencies", 0, index, asset_count)
         try:
-            path = get_asset_store().resolve_key(asset.storage_key)
-            if not path.is_file():
+            if store is None:
+                store = get_asset_store()
+            path = store.resolve_key(asset.storage_key)
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode):
                 raise OSError()
-            if path.stat().st_size != asset.byte_size:
+            if info.st_size != asset.byte_size:
                 raise OfflineDependencyError("OFFLINE_ASSET_INTEGRITY", affected_count=1)
             with path.open("rb") as source:
                 source.read(1)
@@ -337,19 +359,21 @@ def _build_offline_package(
         except (OSError, ValueError) as exc:
             raise OfflineDependencyError("OFFLINE_ASSET_IO", affected_count=1) from exc
     catalog = build_catalog(db, ownership_scope)
+    catalog_revision = catalog.revision
     total = max(len(conversations), 1)
     package_metadata = {
         "format": "chat-reader-offline-package",
         "version": 3,
         "update_mode": "conversation-delta",
         "base_revisions": {str(key): value for key, value in base_revisions.items()},
-        "catalog_revision": catalog.revision,
+        "catalog_revision": catalog_revision,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "scope": scope,
         "scope_id": str(conversation_id or project_id) if scope != "all" else None,
         "projects": [project.model_dump(mode="json") for project in catalog.projects],
         "asset_mode": include_assets,
     }
+    del catalog
 
     root = Path(get_settings().offline_storage_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -360,7 +384,7 @@ def _build_offline_package(
     temporary = staging_path(destination)
     try:
         with ZipFile(temporary, "w", compression=ZIP_DEFLATED, allowZip64=True, compresslevel=6) as archive:
-            with archive.open("package.json", "w", force_zip64=True) as output:
+            with BufferedWriter(archive.open("package.json", "w", force_zip64=True), 64 * 1024) as output:
                 _write_package_payload(
                     output,
                     db,
@@ -369,17 +393,19 @@ def _build_offline_package(
                     subject_key=subject_key,
                     progress_callback=progress_callback,
                 )
-            _report(progress_callback, "packaging_assets", 92, 0, len(assets))
-            for index, asset in enumerate(assets, start=1):
-                _write_verified_asset(archive, asset, progress_callback, index, len(assets))
+            _report(progress_callback, "packaging_assets", 92, 0, asset_count)
+            for index, asset in enumerate(_asset_rows(db, assets), start=1):
+                _write_verified_asset(archive, asset, progress_callback, index, asset_count, store=store)
                 _report(
                     progress_callback,
                     "packaging_assets",
-                    92 + round(index * 6 / max(len(assets), 1)),
+                    92 + round(index * 6 / max(asset_count, 1)),
                     index,
-                    len(assets),
+                    asset_count,
                 )
-        _report(progress_callback, "validating_package", 98, len(assets), len(assets))
+        # Do not retain the writer's central directory while validation opens it again.
+        del archive, output
+        _report(progress_callback, "validating_package", 98, asset_count, asset_count)
         published = publish_zip_artifact(
             temporary,
             destination,
@@ -397,7 +423,7 @@ def _build_offline_package(
         subject_key=subject_key,
         scope_type=scope,
         scope_id=conversation_id or project_id,
-        catalog_revision=catalog.revision,
+        catalog_revision=catalog_revision,
         filename=filename,
         storage_uri=str(destination),
         sha256=digest,
@@ -406,24 +432,26 @@ def _build_offline_package(
         created_at=utc_now(),
     )
     previous_artifacts = (
-        publication_db.query(OfflinePackageArtifact)
+        publication_db.query(OfflinePackageArtifact.id, BackgroundJob)
+        .select_from(OfflinePackageArtifact)
+        .join(BackgroundJob, BackgroundJob.id == OfflinePackageArtifact.job_id)
+        .options(load_only(BackgroundJob.id, BackgroundJob.status, BackgroundJob.job_type, BackgroundJob.result))
         .filter(
             OfflinePackageArtifact.subject_key == subject_key,
             OfflinePackageArtifact.scope_type == scope,
             OfflinePackageArtifact.scope_id == (conversation_id or project_id),
         )
-        .with_for_update()
-        .all()
+        .with_for_update(of=OfflinePackageArtifact)
+        .yield_per(_METADATA_BATCH_SIZE)
     )
     superseded_ids = []
-    for previous in previous_artifacts:
-        previous_job = publication_db.get(BackgroundJob, previous.job_id)
-        if previous_job is None or previous_job.status != "committed" or previous_job.job_type != "offline_package":
+    for previous_id, previous_job in previous_artifacts:
+        if previous_job.status != "committed" or previous_job.job_type != "offline_package":
             continue
         # Hide immediately at commit but keep a durable reference until unlink.
         # This also covers a crash after publication or a still-active response.
         previous_job.result = {**(previous_job.result or {}), "offline_superseded": True}
-        superseded_ids.append(previous.id)
+        superseded_ids.append(previous_id)
     publication_db.add(artifact)
     publication_db.flush()
     # The worker owns the outer transaction. Cleanup is deliberately deferred
@@ -433,23 +461,44 @@ def _build_offline_package(
     return artifact
 
 
-def _write_verified_asset(archive, asset, callback, index: int, total: int) -> None:
+def _asset_entry(name: str, first_chunk: bytes, size: int) -> str | ZipInfo:
+    # Incompressible files pay for DEFLATE twice (generation and inflation)
+    # and can even get larger. Only choose STORE when we have the whole
+    # bounded member and independent samples agree. Preserve compression for
+    # large streams with an unknown tail, small files and mixed content.
+    sample = 4096
+    if 4 * sample <= size == len(first_chunk):
+        offsets = (0, (size - sample) // 2, size - sample)
+        if all(len(zlib.compress(first_chunk[start:start + sample], 1)) >= sample for start in offsets):
+            entry = ZipInfo(name, time.localtime()[:6])
+            entry.compress_type = ZIP_STORED
+            return entry
+    return name
+
+
+def _write_verified_asset(
+    archive, asset, callback, index: int, total: int, *, store: AssetStore | None = None,
+) -> None:
     """Check the exact bytes copied, with bounded reads and cancellation points."""
     digest = hashlib.sha256()
     size = 0
     last_report = time.monotonic()
     try:
-        path = get_asset_store().resolve_key(asset.storage_key)
-        with path.open("rb") as source, archive.open(f"assets/objects/{asset.id}", "w", force_zip64=True) as output:
-            while chunk := source.read(1024 * 1024):
-                size += len(chunk)
-                if size > asset.byte_size:
-                    raise OfflinePackageError("OFFLINE_ASSET_INTEGRITY")
-                digest.update(chunk)
-                output.write(chunk)
-                if time.monotonic() - last_report >= 0.25:
-                    _report(callback, "packaging_assets", 92 + round((index - 1) * 6 / max(total, 1)), index - 1, total)
-                    last_report = time.monotonic()
+        path = (store or get_asset_store()).resolve_key(asset.storage_key)
+        with path.open("rb") as source:
+            chunk = source.read(_ASSET_CHUNK_BYTES)
+            entry = _asset_entry(f"assets/objects/{asset.id}", chunk, asset.byte_size)
+            with archive.open(entry, "w", force_zip64=True) as output:
+                while chunk:
+                    size += len(chunk)
+                    if size > asset.byte_size:
+                        raise OfflinePackageError("OFFLINE_ASSET_INTEGRITY")
+                    digest.update(chunk)
+                    output.write(chunk)
+                    if time.monotonic() - last_report >= 0.25:
+                        _report(callback, "packaging_assets", 92 + round((index - 1) * 6 / max(total, 1)), index - 1, total)
+                        last_report = time.monotonic()
+                    chunk = source.read(_ASSET_CHUNK_BYTES)
     except OSError as error:
         raise OfflinePackageError("OFFLINE_ASSET_IO") from error
     if size != asset.byte_size or digest.hexdigest() != asset.sha256:
@@ -507,11 +556,9 @@ def _write_conversation_payload(
     progress_callback: ConversationProgressCallback | None = None,
     tags: list[str] | None = None,
 ) -> None:
-    message_query = (
-        db.query(Message)
-        .filter(Message.conversation_id == conversation.id, Message.is_deleted.is_(False))
-    )
-    message_count = message_query.count()
+    message_count = db.scalar(select(func.count()).select_from(Message).where(
+        Message.conversation_id == conversation.id, Message.is_deleted.is_(False),
+    ))
     notebook = (
         db.query(ConversationNotebook)
         .filter(
@@ -562,26 +609,20 @@ def _write_conversation_payload(
 
     _write_json_key(output, "messages", first=first_field)
     output.write(b"[")
-    first_message = True
     if progress_callback:
         progress_callback("packaging_messages", 0, message_count)
-    last_order_key: str | None = None
     processed = 0
-    while True:
-        query = message_query
-        if last_order_key is not None:
-            query = query.filter(Message.order_key > last_order_key)
-        batch = query.order_by(Message.order_key.asc()).limit(_MESSAGE_BATCH_SIZE).all()
-        if not batch:
-            break
-        first_message = _write_message_batch(
-            output, db, batch, conversation.id, subject_key, first_message=first_message,
-        )
-        last_order_key = batch[-1].order_key
-        processed += len(batch)
-        del batch
-        if progress_callback:
-            progress_callback("packaging_messages", processed, message_count)
+    with closing(_message_payloads(db, conversation.id, subject_key)) as messages:
+        for message in messages:
+            if processed:
+                output.write(b",")
+            _write_json_value(output, message)
+            processed += 1
+            del message
+            if progress_callback and (processed % _MESSAGE_BATCH_SIZE == 0 or processed == message_count):
+                progress_callback("packaging_messages", processed, message_count)
+    if processed != message_count:
+        raise OfflinePackageError("Offline message snapshot is incomplete.")
     if not message_count and progress_callback:
         progress_callback("packaging_messages", 1, 1)
     output.write(b"]")
@@ -607,7 +648,7 @@ def _write_conversation_payload(
         output,
         (
             _search_payload(item)
-            for item in db.query(SearchDocument)
+            for item in db.query(SearchDocument).options(defer(SearchDocument.search_tsv))
             .filter(SearchDocument.conversation_id == conversation.id)
             .yield_per(_MESSAGE_BATCH_SIZE)
         ),
@@ -631,7 +672,8 @@ def _write_conversation_payload(
         progress_callback("packaging_metadata", 1, 1)
         progress_callback("packaging_attachments", 0, 1)
     _write_json_key(output, "attachments", first=False)
-    _write_json_array(output, _offline_attachment_payloads(db, conversation.id, asset_mode))
+    with closing(_offline_attachment_payloads(db, conversation.id, asset_mode, stream_occurrences=True)) as items:
+        _write_json_array(output, items)
     if progress_callback:
         progress_callback("packaging_attachments", 1, 1)
     output.write(b"}")
@@ -650,7 +692,7 @@ def _offline_tag_mapping(db: Session, conversation_ids: list[uuid.UUID], subject
     for row in db.query(UserFeatureEntry).filter(
         UserFeatureEntry.subject_key == subject_key,
         UserFeatureEntry.collection == "conversation-tag",
-    ).all():
+    ).yield_per(_METADATA_BATCH_SIZE):
         value = row.value if isinstance(row.value, dict) else {}
         ids = value.get("conversation_ids") if isinstance(value.get("conversation_ids"), list) else []
         if not isinstance(value.get("name"), str):
@@ -661,68 +703,79 @@ def _offline_tag_mapping(db: Session, conversation_ids: list[uuid.UUID], subject
     return {cid: sorted(names, key=str.casefold) for cid, names in result.items()}
 
 
-def _write_message_batch(
-    output: BinaryIO,
-    db: Session,
-    batch: list[Message],
-    conversation_id: uuid.UUID,
-    subject_key: str,
-    *,
-    first_message: bool,
-) -> bool:
-    source_refs = _source_refs_by_message(db, [message.id for message in batch])
-    version_ids = [message.current_version_id for message in batch if message.current_version_id]
-    versions = db.query(MessageVersion).filter(MessageVersion.id.in_(version_ids)).all() if version_ids else []
-    versions_by_id = {version.id: version for version in versions}
-    # Preserve only the requesting owner's historical annotation anchors.
-    anchor_versions = db.query(MessageVersion).join(
-        ConversationAnnotation,
-        (ConversationAnnotation.message_version_id == MessageVersion.id)
-        & (ConversationAnnotation.message_id == MessageVersion.message_id),
-    ).filter(
-        MessageVersion.message_id.in_([message.id for message in batch]),
-        MessageVersion.id.notin_(version_ids),
+def _ordered_children(cursors: ExitStack, db: Session, statement, *, batch_size: int = _MESSAGE_BATCH_SIZE):
+    """Consume each parent's rows once in the parent's SQL order, with one lookahead."""
+    result = cursors.enter_context(closing(db.execute(statement.execution_options(yield_per=batch_size))))
+    rows = iter(result)
+    pending = next(rows, None)
+
+    def take(parent_id):
+        nonlocal pending
+        while pending is not None and pending[0] == parent_id:
+            yield pending
+            pending = next(rows, None)
+
+    return take
+
+
+def _message_payloads(db: Session, conversation_id: uuid.UUID, subject_key: str) -> Iterator[dict[str, Any]]:
+    # Separate ordered cursors avoid both the per-page IN queries and a
+    # Cartesian product of history x source refs x render blocks x links.
+    # order_key is unique per conversation. Consume each nested iterator
+    # before advancing its parent, all inside the same read snapshot.
+    live = (Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+    current = (MessageVersion.id == Message.current_version_id) & (MessageVersion.message_id == Message.id)
+    messages = (
+        select(Message, MessageVersion).outerjoin(MessageVersion, current)
+        .options(defer(Message.delete_reason), defer(MessageVersion.edit_reason))
+        .where(*live).order_by(Message.order_key)
+    )
+    sources = (
+        select(Message.id, SourceMessageRef).join(SourceMessageRef, SourceMessageRef.message_id == Message.id)
+        .options(defer(SourceMessageRef.child_node_ids))
+        .where(*live).order_by(Message.order_key, SourceMessageRef.created_at, SourceMessageRef.id)
+    )
+    # EXISTS deduplicates multiple annotations on one version without sorting
+    # or comparing the entire version (including its JSON body).
+    owned_anchor = select(ConversationAnnotation.id).where(
         ConversationAnnotation.conversation_id == conversation_id,
         ConversationAnnotation.subject_key == subject_key,
         ConversationAnnotation.is_deleted.is_(False),
-    ).distinct().order_by(MessageVersion.message_id, MessageVersion.version_number).all()
-    anchors_by_message: dict[uuid.UUID, list[MessageVersion]] = defaultdict(list)
-    for anchor in anchor_versions:
-        anchors_by_message[anchor.message_id].append(anchor)
-    block_rows = (
-        db.query(RenderBlock)
-        .filter(RenderBlock.message_version_id.in_(version_ids))
-        .order_by(RenderBlock.message_version_id.asc(), RenderBlock.block_index.asc())
-        .all()
-        if version_ids else []
+        ConversationAnnotation.message_id == MessageVersion.message_id,
+        ConversationAnnotation.message_version_id == MessageVersion.id,
+    ).exists()
+    anchors = (
+        select(Message.id, MessageVersion).join(MessageVersion, MessageVersion.message_id == Message.id)
+        .options(defer(MessageVersion.edit_reason))
+        .where(*live, MessageVersion.id.is_distinct_from(Message.current_version_id), owned_anchor)
+        .order_by(Message.order_key, MessageVersion.version_number)
     )
-    occurrence_rows = (
-        db.query(MessageVersionAttachment)
-        .filter(MessageVersionAttachment.message_version_id.in_(version_ids))
-        .order_by(
-            MessageVersionAttachment.message_version_id.asc(),
-            MessageVersionAttachment.block_index.asc().nullslast(),
-            MessageVersionAttachment.display_order.asc(),
-            MessageVersionAttachment.occurrence_key.asc(),
-        )
-        .all()
-        if version_ids else []
+    blocks = (
+        select(Message.id, RenderBlock).select_from(Message).join(MessageVersion, current)
+        .join(RenderBlock, RenderBlock.message_version_id == MessageVersion.id)
+        .options(defer(RenderBlock.sanitized_html))
+        .where(*live).order_by(Message.order_key, RenderBlock.block_index)
     )
-    occurrences_by_block: dict[tuple[uuid.UUID, int], list[MessageVersionAttachment]] = defaultdict(list)
-    for link in occurrence_rows:
-        if link.block_index is not None:
-            occurrences_by_block[(link.message_version_id, link.block_index)].append(link)
-    blocks_by_version: dict[uuid.UUID, list[RenderBlock]] = defaultdict(list)
-    for block in block_rows:
-        blocks_by_version[block.message_version_id].append(block)
-
-    for message in batch:
-        if not first_message:
-            output.write(b",")
-        first_message = False
-        _write_json_value(
-            output,
-            {
+    link = MessageVersionAttachment
+    occurrences = (
+        select(RenderBlock.id, link).select_from(Message).join(MessageVersion, current)
+        .join(link, link.message_version_id == MessageVersion.id)
+        .join(Attachment, (Attachment.id == link.attachment_id) & (Attachment.conversation_id == conversation_id))
+        .join(RenderBlock, (RenderBlock.message_version_id == link.message_version_id)
+              & (RenderBlock.block_index == link.block_index))
+        .where(*live)
+        .order_by(Message.order_key, RenderBlock.block_index, link.display_order, link.occurrence_key)
+    )
+    with ExitStack() as cursors:
+        refs_for = _ordered_children(cursors, db, sources)
+        anchors_for = _ordered_children(cursors, db, anchors, batch_size=_MESSAGE_BATCH_SIZE // 2)
+        blocks_for = _ordered_children(cursors, db, blocks)
+        links_for = _ordered_children(cursors, db, occurrences, batch_size=_METADATA_BATCH_SIZE)
+        rows = cursors.enter_context(closing(db.execute(
+            messages.execution_options(yield_per=_MESSAGE_BATCH_SIZE // 2)
+        )))
+        for message, version in rows:
+            yield {
                 "id": message.id,
                 "conversation_id": message.conversation_id,
                 "role": message.role,
@@ -733,107 +786,120 @@ def _write_message_batch(
                 "block_count": message.block_count,
                 "char_count": message.char_count,
                 "is_heavy": message.is_heavy,
-                "current_version": _version_payload(versions_by_id.get(message.current_version_id)),
-                "annotation_versions": [_version_payload(anchor) for anchor in anchors_by_message.get(message.id, [])],
-                "source_refs": source_refs.get(message.id, []),
-                "render_blocks": [
-                    _block_payload(block, occurrences_by_block.get((block.message_version_id, block.block_index), []))
-                    for block in blocks_by_version.get(message.current_version_id, [])
-                ],
-            },
-        )
-    return first_message
+                "current_version": _version_payload(version),
+                "annotation_versions": (_version_payload(anchor) for _, anchor in anchors_for(message.id)),
+                "source_refs": (_source_ref_record(ref) for _, ref in refs_for(message.id)),
+                "render_blocks": (
+                    _block_payload(block, (item for _, item in links_for(block.id)))
+                    for _, block in blocks_for(message.id)
+                ),
+            }
 
 
-def _offline_attachment_payloads(db: Session, conversation_id: uuid.UUID, asset_mode: str) -> Iterable[dict[str, Any]]:
+def _offline_attachment_payloads(
+    db: Session, conversation_id: uuid.UUID, asset_mode: str, *, stream_occurrences: bool = False,
+) -> Iterator[dict[str, Any]]:
+    scan_statuses = allowed_scan_statuses()
+    visible = (Attachment.conversation_id == conversation_id, Attachment.deleted_at.is_(None))
+    order = (Attachment.created_at, Attachment.id)
     attachments = (
-        db.query(Attachment, AssetObject)
-        .outerjoin(AssetObject, AssetObject.id == Attachment.asset_object_id)
-        .filter(
-            Attachment.conversation_id == conversation_id,
-            Attachment.deleted_at.is_(None),
-        )
-        .order_by(Attachment.created_at, Attachment.id)
-        .yield_per(100)
+        select(Attachment).options(joinedload(Attachment.asset_object))
+        .where(*visible).order_by(*order)
     )
-    for attachment, asset in attachments:
-        links = (
-            db.query(MessageVersionAttachment, Message, RenderBlock.id)
-            .join(Message, Message.current_version_id == MessageVersionAttachment.message_version_id)
-            .outerjoin(
-                RenderBlock,
-                (RenderBlock.message_version_id == MessageVersionAttachment.message_version_id)
-                & (RenderBlock.block_index == MessageVersionAttachment.block_index),
+    link = MessageVersionAttachment
+    occurrences = (
+        select(Attachment.id, link, Message.id, RenderBlock.id).select_from(Attachment)
+        .join(link, link.attachment_id == Attachment.id)
+        .join(MessageVersion, MessageVersion.id == link.message_version_id)
+        .join(Message, (Message.current_version_id == MessageVersion.id) & (Message.id == MessageVersion.message_id))
+        .outerjoin(RenderBlock, (RenderBlock.message_version_id == link.message_version_id)
+                   & (RenderBlock.block_index == link.block_index))
+        .where(*visible, Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+        .order_by(*order, Message.order_key, link.display_order, link.occurrence_key)
+    )
+    with ExitStack() as cursors:
+        links_for = _ordered_children(cursors, db, occurrences, batch_size=_METADATA_BATCH_SIZE)
+        rows = cursors.enter_context(closing(db.scalars(attachments.execution_options(yield_per=_METADATA_BATCH_SIZE))))
+        for attachment in rows:
+            links = (
+                _attachment_occurrence(item, message_id, block_id)
+                for _, item, message_id, block_id in links_for(attachment.id)
             )
-            .filter(MessageVersionAttachment.attachment_id == attachment.id, Message.is_deleted.is_(False))
-            .order_by(Message.order_key, MessageVersionAttachment.display_order)
-            .all()
-        )
-        downloadable = bool(
-            asset
-            and asset.status == "available"
-            and asset.scan_status in allowed_scan_statuses()
-        )
-        included = downloadable and (asset_mode == "all" or (asset_mode == "small" and asset.byte_size <= 10 * 1024 * 1024))
-        first_link, first_message, _ = links[0] if links else (None, None, None)
-        yield {
-            "id": str(attachment.id),
-            "conversation_id": str(conversation_id),
-            "message_id": str(first_message.id) if first_message else None,
-            "message_version_id": str(first_link.message_version_id) if first_link else None,
-            "display_name": attachment.display_name,
-            "original_filename": attachment.original_filename,
-            "declared_mime_type": attachment.declared_mime_type,
-            "detected_mime_type": attachment.detected_mime_type or (asset.detected_mime_type if asset else "application/octet-stream"),
-            "byte_size": asset.byte_size if asset else 0,
-            "sha256": asset.sha256 if asset else "",
-            "status": attachment.status,
-            "scan_status": attachment.scan_status,
-            "resolution_status": attachment.resolution_status,
-            "source_type": attachment.source_type,
-            "source_attachment_id": attachment.source_attachment_id,
-            "occurrences": [{
-                "message_id": str(message.id),
-                "message_version_id": str(link.message_version_id),
-                "render_block_id": str(block_id) if block_id else None,
-                "occurrence_key": link.occurrence_key,
-                "placement": link.placement,
-                "relation_type": link.relation_type,
-                "display_order": link.display_order,
-                "block_index": link.block_index,
-                "display_mode": link.display_mode,
-                "alt_text": link.alt_text,
-                "caption": link.caption,
-            } for link, message, block_id in links],
-            "content_path": f"assets/objects/{asset.id}" if included and asset else None,
-            "downloadable": downloadable,
-            "image_display_v1": selected_display(attachment),
-            "image_geometry_v1": selected_geometry(attachment),
-        }
+            first = next(links, None)
+            items = chain((first,), links) if first else iter(())
+            asset = attachment.asset_object
+            downloadable = bool(
+                asset
+                and asset.status == "available"
+                and asset.scan_status in scan_statuses
+            )
+            included = downloadable and (asset_mode == "all" or (asset_mode == "small" and asset.byte_size <= 10 * 1024 * 1024))
+            yield {
+                "id": str(attachment.id),
+                "conversation_id": str(conversation_id),
+                "message_id": first["message_id"] if first else None,
+                "message_version_id": first["message_version_id"] if first else None,
+                "display_name": attachment.display_name,
+                "original_filename": attachment.original_filename,
+                "declared_mime_type": attachment.declared_mime_type,
+                "detected_mime_type": attachment.detected_mime_type or (
+                    asset.detected_mime_type if asset else "application/octet-stream"
+                ),
+                "byte_size": asset.byte_size if asset else 0,
+                "sha256": asset.sha256 if asset else "",
+                "status": attachment.status,
+                "scan_status": attachment.scan_status,
+                "resolution_status": attachment.resolution_status,
+                "source_type": attachment.source_type,
+                "source_attachment_id": attachment.source_attachment_id,
+                "occurrences": items if stream_occurrences else list(items),
+                "content_path": f"assets/objects/{asset.id}" if included and asset else None,
+                "downloadable": downloadable,
+                "image_display_v1": selected_display(attachment),
+                "image_geometry_v1": selected_geometry(attachment),
+            }
 
 
-def _offline_asset_objects(
-    db: Session,
-    conversations: list[Conversation],
-    asset_mode: str,
-) -> list[AssetObject]:
+def _attachment_occurrence(link: MessageVersionAttachment, message_id: uuid.UUID, block_id: uuid.UUID | None) -> dict:
+    return {
+        "message_id": str(message_id),
+        "message_version_id": str(link.message_version_id),
+        "render_block_id": str(block_id) if block_id else None,
+        "occurrence_key": link.occurrence_key,
+        "placement": link.placement,
+        "relation_type": link.relation_type,
+        "display_order": link.display_order,
+        "block_index": link.block_index,
+        "display_mode": link.display_mode,
+        "alt_text": link.alt_text,
+        "caption": link.caption,
+    }
+
+
+def _offline_asset_query(conversations: list[Conversation], asset_mode: str):
     if asset_mode == "none" or not conversations:
-        return []
+        return None
     conversation_ids = [conversation.id for conversation in conversations]
-    query = (
-        db.query(AssetObject)
-        .join(Attachment, Attachment.asset_object_id == AssetObject.id)
-        .filter(
-            Attachment.conversation_id.in_(conversation_ids),
-            Attachment.deleted_at.is_(None),
-            AssetObject.status == "available",
-            AssetObject.scan_status.in_(allowed_scan_statuses()),
-        )
-        .distinct()
-    )
+    admitted = (AssetObject.status == "available") & AssetObject.scan_status.in_(allowed_scan_statuses())
     if asset_mode == "small":
-        query = query.filter(AssetObject.byte_size <= 10 * 1024 * 1024)
-    return query.all()
+        admitted &= AssetObject.byte_size <= 10 * 1024 * 1024
+    # Grouping by the object PK deduplicates repeated references. As in the
+    # catalog, apply the full admission predicate inside the aggregate so a
+    # stale status estimate cannot cause an attachment scan per object.
+    return (
+        select(AssetObject.id, AssetObject.storage_key, AssetObject.byte_size, AssetObject.sha256)
+        .join(Attachment, Attachment.asset_object_id == AssetObject.id)
+        .where(Attachment.conversation_id.in_(conversation_ids), Attachment.deleted_at.is_(None))
+        .group_by(AssetObject.id)
+        .having(func.count().filter(admitted) > 0)
+    )
+
+
+def _asset_rows(db: Session, statement):
+    if statement is not None:
+        ordered = statement.order_by(AssetObject.id).execution_options(yield_per=_METADATA_BATCH_SIZE)
+        with closing(db.execute(ordered)) as rows:
+            yield from rows
 
 
 def _write_json_array(output: BinaryIO, values: Iterable[Any]) -> None:
@@ -859,8 +925,30 @@ def _write_json_key(output: BinaryIO, key: str, *, first: bool) -> None:
 
 
 def _write_json_value(output: BinaryIO, value: Any) -> None:
-    for chunk in _JSON_ENCODER.iterencode(value):
-        output.write(chunk.encode("utf-8"))
+    # The outer ZIP writer coalesces these writes. Stream nested collections,
+    # and escape long text in pieces rather than allocating an escaped copy
+    # and its UTF-8 representation for a whole message.
+    if isinstance(value, str):
+        if len(value) <= 8192:
+            output.write(json.encoder.encode_basestring(value).encode("utf-8"))
+        else:
+            for chunk in _json_chunks(value):
+                output.write(chunk)
+    elif isinstance(value, dict):
+        output.write(b"{")
+        first = True
+        for key, item in value.items():
+            name = key if isinstance(key, str) else _JSON_ENCODER.encode(key)
+            first = _write_json_field(output, name, item, first=first)
+        output.write(b"}")
+    elif value is None:
+        output.write(b"null")
+    elif isinstance(value, bool):
+        output.write(b"true" if value else b"false")
+    elif isinstance(value, (list, tuple, Iterator)):
+        _write_json_array(output, value)
+    else:
+        output.write(_JSON_ENCODER.encode(value).encode("utf-8"))
 
 
 def list_annotations_payload(db: Session, conversation_id: uuid.UUID, subject_key: str) -> list[dict[str, Any]]:
@@ -901,14 +989,14 @@ def _version_payload(version: MessageVersion | None) -> dict[str, Any] | None:
 
 def _block_payload(
     block: RenderBlock,
-    occurrences: list[MessageVersionAttachment] | None = None,
+    occurrences: Iterable[MessageVersionAttachment] = (),
 ) -> dict[str, Any]:
     data = dict(block.data or {})
-    occurrences = occurrences or []
-    if occurrences:
+    links = iter(occurrences)
+    first = next(links, None)
+    if first is not None:
         # Keep the legacy singular fields for v1 readers, but expose every
         # occurrence so a block containing repeated attachments is lossless.
-        first = occurrences[0]
         data.update({
             "messageVersionId": str(first.message_version_id),
             "occurrenceKey": first.occurrence_key,
@@ -917,7 +1005,7 @@ def _block_payload(
             "alt": first.alt_text,
             "caption": first.caption,
             "relationType": first.relation_type,
-            "attachmentOccurrences": [
+            "attachmentOccurrences": (
                 {
                     "attachmentId": str(item.attachment_id),
                     "messageVersionId": str(item.message_version_id),
@@ -932,8 +1020,8 @@ def _block_payload(
                     "caption": item.caption,
                     "relationType": item.relation_type,
                 }
-                for item in occurrences
-            ],
+                for item in chain((first,), links)
+            ),
         })
     return {
         "id": block.id,
@@ -1005,8 +1093,7 @@ def _catalog_revision(items: Iterable[OfflineCatalogConversation], projects: Ite
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def _revision_for(project: Project, ids: list[uuid.UUID], items: list[OfflineCatalogConversation]) -> str:
-    revisions = {item.id: item.revision for item in items}
+def _revision_for(project: Project, ids: list[uuid.UUID], revisions: dict[uuid.UUID, int]) -> str:
     raw = f"{project.id}:{project.updated_at.isoformat()}:{','.join(f'{item}:{revisions.get(item, 0)}' for item in ids)}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 

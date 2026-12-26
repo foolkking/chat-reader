@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "base_schedule_sha256": "34cffe5e0c2057c9eb9ad6f616773996260e7e785b50162a4702dfbd6e761aee",
-  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate. Retain all 8,035 cases from fa8d880c in order and add 110 cases across 17 updated or new API modules for capacity controls, bounded imports and exports, worker scheduling, attachment loading, memory diagnostics and benchmark fixtures.",
+  "reason": "Add merge HTML literal/source-coordinate, target-only missing reference recovery and result regressions to the existing extension qualification. Also bind 77 collected extension-diagnostic, append-range, tail-concurrency, device-receipt and append-recovery cases from five new files. Preserve original collection and source-audit detection; whole-merge reference failure behavior is changed only with explicit user approval. Add three PostgreSQL cases for conversation deletion during search publication and between committed rebuild phases. No timeouts, skips or security gates relaxed. Add ten batch-import progress, identical-receipt finalization and real concurrent PostgreSQL regression cases in two separate files; each previously reviewed case, skip and shard remains scheduled. Add two long-merge PostgreSQL cases and six fixed-append and organization route regressions. Verify the 0066 byte-count migration. Add eleven account and export quota, device-grant and task-stop cases, including real staged transfer discard with the same paired device. Seven structural preset / negative-control tests, with private profile priority and archive review preserved. Add four device import rebind cases for missing originals, stale decisions and duplicate writes. Add two paired-device email/null-email cases while retaining the legacy display-name contract and all prior assertions. Add 47 Context exporter/restore, fixed-subject append and nested memory-admission cases. Preserve prior assertions, skips, deadlines and assignments. Add five orphan-source update cases: explicit target choice, unchanged-prefix enforcement, ambiguous copies, and deletion fences. Preserve all earlier cases, skips, assignments and thresholds. A stale update choice remains actionable but only a new explicit decision can create a separate copy. Add sixteen source-cursor/local-edition regressions and five disposable PostgreSQL contention cases; retain all older cases, skips and thresholds. The user-approved local-edition change adapts only the existing edited-target retry expectation to committed/preserved/de-duplicated; the live-share refusal stays unchanged. The foreign-owner fixture now uses a real different owner so the same 404 check executes under PostgreSQL NOT NULL/FK constraints. Add authoritative upload and parser quota regressions plus disposable PostgreSQL upgrade/downgrade tests. Ordinary and attachment zero means no product quota, not an obsolete environment fallback. Preserve resource admission, integrity, ownership and all prior assertions unrelated to the explicitly changed quota contract. Add incremental index identity preservation, phased two-process PostgreSQL overlap/resource fallback, and multipart integrity/real Context recovery regressions; preserve the frozen schedule, original node IDs and skips. The existing four transfer cases retain all assertions and node IDs: the over-limit case now sets the persisted 1 MiB administrator policy instead of an obsolete environment override. Add eight opt-in project-management permission, owner isolation, idempotency, metadata conflict, revocation and real PostgreSQL migration/lock cases. Preserve earlier counts, assertions, skip policy, deadlines and shard placement. Update the prior quota migration assertion only from 0070 to the new 0071 head; the failed downgrade must still preserve all policies and schema transactionally. Include all eleven previously implemented archive-description/integrity/legacy/read-position cases in full qualification; no private official-sample skips changed. Extend the exact administrator device inventory field whitelist with project_management and assert false by default; no credential fields or original grant-lifetime/revocation checks changed. Bind four annotation-related Settings fixtures to the approved unified workspace entry controls, preserving all 470 case identities, native budgets, skip policy and the four-shard assignment. Add 175 actually collected Reader-origin, authenticated installer and public-release-feed cases (27/2/146), with whole-file assignments and the final frozen feed source digest. Keep the original 7010 baseline, all 683 earlier additions, existing source pins and three allowed skips unchanged; that checkpoint collected 7868 with 7865 required passes. Add eight first-read exporter admission, integrity, rollback and contention cases as a new pinned file; no existing case, threshold or shard moved. The administrator-update file now collects 18 cases on the unchanged shard 3 (nine additional cases, no skips or removals). That checkpoint collected 7885 with 7882 required passes. Add five selective-import creation cases for project ownership, atomic writes, recovery, idempotency and device revocation. The schedule now requires 7887 passes from 7890 cases with all three existing skips unchanged. Add 20 device package asset quota, integrity and upload regressions on shard 4. Require 7907 passes of 7910 collected cases with the three existing allowed skips unchanged. Pin the Reader monorepo as the default plugin source; keep the former explicit publisher and all 146 feed tests. Add 30 download, cache, staging, cleanup and origin tests to shard 4; require 7937 passes of 7940, unchanged three allowed skips. Legacy pin tests also require a live download check on both a same-version conflict and a valid request. Add 65 current API cases (24 in previously scheduled modules and 41 in five new files). The candidate full collection retains all 7,940 prior node IDs in the same per-file order; no original tests, skips, deadlines, shard assignments, or thresholds are removed or weakened. Bind each changed existing module to previous/current LF source digests and exact old/new node-ID inventories; bind exact inventories for all five new files. Preserve the 0072 storage migration, bounded import/export stress, durable resource wait, and native append regressions. Explicitly declare every exact API test inventory replacement for the user-approved breaking .cr archive contract; the frozen baseline and skip policy remain unchanged. Add bounded .cr upload retention tests and bind personal/system restore source deletion and receipt replay without reducing any existing gate. Retain all 8,035 cases from fa8d880c in order and add 110 cases across 17 updated or new API modules for capacity controls, bounded imports and exports, worker scheduling, attachment loading, memory diagnostics and benchmark fixtures. Keep the 8,147 v0.1.80 tests in order and add 24 cases covering bounded import, backoff, worker scheduling, attachment delivery and offline readback. The three allowed skips and all frozen assignments remain unchanged.",
   "web_assignment_revisions": {
     "Formula reading, focus tools and timed return regression": {
       "previous_shard": 1,
@@ -372,6 +372,11 @@
       "count": 7,
       "shard": 3,
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
+    },
+    "tests/test_small_stack_processing.py": {
+      "count": 10,
+      "shard": 1,
+      "source_lf_sha256": "9cb50d7b070364984e9d24b0bd7b603c124cf643f67d2bedd5b5fa5f2c5ee2c5"
     }
   },
   "api_fixture_revisions": {
@@ -2407,7 +2412,7 @@
     },
     "tests/test_bounded_zip_streaming.py": {
       "previous_source_lf_sha256": "0be1c4aea5254fc3156b89d44411293f9b8e121ad1c19d44d45145b54e620643",
-      "source_lf_sha256": "91cd552c34490f2a0703767dc6b6d8a9a09fac18cebcce1f0ce82dba1e6030cf",
+      "source_lf_sha256": "c377a6999433962764b46faf81e33cce182133b17ff5f5c1c46e2cb0b9e81fd1",
       "previous_nodeids": [
         "tests/test_bounded_zip_streaming.py::test_effective_capacity_not_zip_size_drives_reserve[320-128]",
         "tests/test_bounded_zip_streaming.py::test_effective_capacity_not_zip_size_drives_reserve[640-128]",
@@ -2492,6 +2497,15 @@
         "tests/test_bounded_zip_streaming.py::test_long_document_is_not_one_large_message",
         "tests/test_bounded_zip_streaming.py::test_oversized_single_message_is_not_truncated",
         "tests/test_bounded_zip_streaming.py::test_zip_beyond_old_text_block_caps_commits_v2_atomically",
+        "tests/test_bounded_zip_streaming.py::test_streamed_zip_bounds_attachment_writes_and_reports_flushed_batches",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[body]",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[index]",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[late_scan]",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[late_promotion]",
+        "tests/test_bounded_zip_streaming.py::test_multi_zip_progress_never_restarts_after_the_first_conversation",
+        "tests/test_bounded_zip_streaming.py::test_zip_fit_can_reuse_the_next_original_in_the_same_batch",
+        "tests/test_bounded_zip_streaming.py::test_attachment_batch_bytes_split_work_without_limiting_an_individual_file",
+        "tests/test_bounded_zip_streaming.py::test_attachment_scratch_rewrites_cascades_and_cleans_up_on_open_failure",
         "tests/test_bounded_zip_streaming.py::test_resource_backoff_reuses_job_and_releases_claim",
         "tests/test_bounded_zip_streaming.py::test_resource_wait_limit_counts_wait_not_work_and_is_manually_resumable",
         "tests/test_bounded_zip_streaming.py::test_replacement_health_and_reanalysis_are_worker_operations",
@@ -2514,8 +2528,18 @@
         "tests/test_bounded_zip_streaming.py::test_bounded_archive_retains_path_security[assets/../../escape.md]",
         "tests/test_bounded_zip_streaming.py::test_stream_blocks_preserve_task_ordinals_and_offsets"
       ],
-      "added_nodeids": [],
-      "reason": "Pin storage errno collection IDs across Windows and Linux; keep JSON disk-index admission and durable resource-wait assertions while preserving reviewed node IDs."
+      "added_nodeids": [
+        "tests/test_bounded_zip_streaming.py::test_streamed_zip_bounds_attachment_writes_and_reports_flushed_batches",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[body]",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[index]",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[late_scan]",
+        "tests/test_bounded_zip_streaming.py::test_streamed_attachment_failures_preserve_retry_without_published_files[late_promotion]",
+        "tests/test_bounded_zip_streaming.py::test_multi_zip_progress_never_restarts_after_the_first_conversation",
+        "tests/test_bounded_zip_streaming.py::test_zip_fit_can_reuse_the_next_original_in_the_same_batch",
+        "tests/test_bounded_zip_streaming.py::test_attachment_batch_bytes_split_work_without_limiting_an_individual_file",
+        "tests/test_bounded_zip_streaming.py::test_attachment_scratch_rewrites_cascades_and_cleans_up_on_open_failure"
+      ],
+      "reason": "Pin storage errno collection IDs across Windows and Linux; keep JSON disk-index admission and durable resource-wait assertions while preserving reviewed node IDs. Validate isolated asset batches, verified spool identities, rollback and bounded progress."
     },
     "tests/test_canjson_memory_bounds.py": {
       "previous_source_lf_sha256": "75b24b966c0ad274c37585268e646e28aa2e23572aa49a624bcb9e9b8dfee00c",
@@ -4305,6 +4329,113 @@
         "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery"
       ],
       "reason": "Verify bounded resource backoff and reset after recovery."
+    },
+    "tests/test_import_analysis_postgres.py": {
+      "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",
+      "source_lf_sha256": "9d581846cd0a46ef6983da4eea475782d38e8a5b298210e5b8d207d12261746d",
+      "previous_nodeids": [
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_parse-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_parse-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_publish-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_publish-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_parse-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_parse-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_publish-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_publish-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_parse-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_parse-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_publish-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_publish-True]",
+        "tests/test_import_analysis_postgres.py::test_bounded_and_standard_parsers_share_a_transaction_scoped_postgres_lane[small-zip-v1]",
+        "tests/test_import_analysis_postgres.py::test_bounded_and_standard_parsers_share_a_transaction_scoped_postgres_lane[bounded-zip-v2]",
+        "tests/test_import_analysis_postgres.py::test_a_live_analysis_lease_prevents_time_only_orphan_cancellation",
+        "tests/test_import_analysis_postgres.py::test_superseded_execution_cannot_publish_or_mark_new_execution_failed[False]",
+        "tests/test_import_analysis_postgres.py::test_superseded_execution_cannot_publish_or_mark_new_execution_failed[True]",
+        "tests/test_import_analysis_postgres.py::test_bounded_checkpoint_observes_stop_before_next_parse",
+        "tests/test_import_analysis_postgres.py::test_claim_identity_fences_heartbeat_requeue_and_processor_entry",
+        "tests/test_import_analysis_postgres.py::test_cancellation_between_progress_read_and_write_keeps_cancelling_phase",
+        "tests/test_import_analysis_postgres.py::test_old_failed_retry_rechecks_session_after_concurrent_replacement",
+        "tests/test_import_analysis_postgres.py::test_source_exclusion_is_atomic_with_cleanup_after_outer_commit[False]",
+        "tests/test_import_analysis_postgres.py::test_source_exclusion_is_atomic_with_cleanup_after_outer_commit[True]"
+      ],
+      "nodeids": [
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_parse-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_parse-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_publish-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_publish-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_parse-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_parse-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_publish-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[small-zip-v1-before_publish-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_parse-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_parse-True]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_publish-False]",
+        "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[bounded-zip-v2-before_publish-True]",
+        "tests/test_import_analysis_postgres.py::test_bounded_and_standard_parsers_share_a_transaction_scoped_postgres_lane[small-zip-v1]",
+        "tests/test_import_analysis_postgres.py::test_bounded_and_standard_parsers_share_a_transaction_scoped_postgres_lane[bounded-zip-v2]",
+        "tests/test_import_analysis_postgres.py::test_a_live_analysis_lease_prevents_time_only_orphan_cancellation",
+        "tests/test_import_analysis_postgres.py::test_superseded_execution_cannot_publish_or_mark_new_execution_failed[False]",
+        "tests/test_import_analysis_postgres.py::test_superseded_execution_cannot_publish_or_mark_new_execution_failed[True]",
+        "tests/test_import_analysis_postgres.py::test_bounded_checkpoint_observes_stop_before_next_parse",
+        "tests/test_import_analysis_postgres.py::test_claim_identity_fences_heartbeat_requeue_and_processor_entry",
+        "tests/test_import_analysis_postgres.py::test_cancellation_between_progress_read_and_write_keeps_cancelling_phase",
+        "tests/test_import_analysis_postgres.py::test_old_failed_retry_rechecks_session_after_concurrent_replacement",
+        "tests/test_import_analysis_postgres.py::test_source_exclusion_is_atomic_with_cleanup_after_outer_commit[False]",
+        "tests/test_import_analysis_postgres.py::test_source_exclusion_is_atomic_with_cleanup_after_outer_commit[True]",
+        "tests/test_import_analysis_postgres.py::test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_references"
+      ],
+      "added_nodeids": [
+        "tests/test_import_analysis_postgres.py::test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_references"
+      ],
+      "reason": "Cover concurrent ZIP asset inserts, rechecking status, deduplication and owner isolation."
+    },
+    "tests/test_offline_asset_integrity.py": {
+      "previous_source_lf_sha256": "4d7f5690e67314367a73c55b0d95bed043342b7bcb4ea6c483e4e17d32d25fc7",
+      "source_lf_sha256": "b408ab662f8d73b432b01ac1d80ae1325b80f074dc52175f88954f2233ad8aba",
+      "previous_nodeids": [
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[same_size]",
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[truncated]",
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[oversized]",
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[missing]",
+        "tests/test_offline_asset_integrity.py::test_large_asset_copy_checks_cancellation_between_bounded_chunks"
+      ],
+      "nodeids": [
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[same_size]",
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[truncated]",
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[oversized]",
+        "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[missing]",
+        "tests/test_offline_asset_integrity.py::test_large_asset_copy_checks_cancellation_between_bounded_chunks",
+        "tests/test_offline_asset_integrity.py::test_package_streams_ordered_occurrences_across_windows_and_reuses_objects",
+        "tests/test_offline_asset_integrity.py::test_offline_json_large_escaped_text_matches_wire_without_large_writes",
+        "tests/test_offline_asset_integrity.py::test_offline_asset_admission_matches_manifest_for_all_modes_and_deduplicates"
+      ],
+      "added_nodeids": [
+        "tests/test_offline_asset_integrity.py::test_package_streams_ordered_occurrences_across_windows_and_reuses_objects",
+        "tests/test_offline_asset_integrity.py::test_offline_json_large_escaped_text_matches_wire_without_large_writes",
+        "tests/test_offline_asset_integrity.py::test_offline_asset_admission_matches_manifest_for_all_modes_and_deduplicates"
+      ],
+      "reason": "Check bounded offline packaging, mixed content, ordering, and asset integrity."
+    },
+    "tests/test_offline_snapshot_postgres.py": {
+      "previous_source_lf_sha256": "f1fd9f088f7f21910ccb6654a6cd45f207fd317b75d0e0c0557eebfb23502c5c",
+      "source_lf_sha256": "35e670364f024b591c151ad30a92bf8c2f61f7ae661832e21f9b81107c09075d",
+      "previous_nodeids": [
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[False-create_version]",
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[False-replace_current]",
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[True-create_version]",
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[True-replace_current]"
+      ],
+      "nodeids": [
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[False-create_version]",
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[False-replace_current]",
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[True-create_version]",
+        "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[True-replace_current]",
+        "tests/test_offline_snapshot_postgres.py::test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object"
+      ],
+      "added_nodeids": [
+        "tests/test_offline_snapshot_postgres.py::test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object"
+      ],
+      "reason": "Verify attachment query plans on newly written PostgreSQL data without relying on ANALYZE."
     }
   },
   "api_new_file_nodeids": {
@@ -4474,6 +4605,18 @@
       "tests/test_support_limit_regressions.py::test_storage_request_is_explicit_scoped_locked_and_idempotent",
       "tests/test_support_limit_regressions.py::test_storage_request_stales_on_mode_change_and_can_be_explicitly_unlimited",
       "tests/test_support_limit_regressions.py::test_approval_reloads_stale_policy_and_preserves_legacy_receipts"
+    ],
+    "tests/test_small_stack_processing.py": [
+      "tests/test_small_stack_processing.py::test_only_serial_executor_can_use_measured_anonymous_workspace",
+      "tests/test_small_stack_processing.py::test_linux_anonymous_pages_exclude_file_shared_and_unreadable",
+      "tests/test_small_stack_processing.py::test_attachment_spool_closed_on_send_failure",
+      "tests/test_small_stack_processing.py::test_analysis_unit_progress_preserves_worker_wait_across_real_claims",
+      "tests/test_small_stack_processing.py::test_standby_releases_private_pages_with_hysteresis",
+      "tests/test_small_stack_processing.py::test_pressure_only_defers_preparation_until_work_is_due",
+      "tests/test_small_stack_processing.py::test_cold_queue_hint_distinguishes_backoff_and_legacy_recovery",
+      "tests/test_small_stack_processing.py::test_batched_spool_keeps_duplicate_ids_complex_messages_and_long_bodies_separate",
+      "tests/test_small_stack_processing.py::test_directory_streams_across_cursor_and_spool_boundaries",
+      "tests/test_small_stack_processing.py::test_progress_shares_fk_lock_but_skips_a_writer"
     ]
   }
 }

@@ -907,6 +907,13 @@ def process_background_job(
         if result and "indexed_documents" in result:
             meaningful |= result["indexed_documents"] != (job.result or {}).get("indexed_documents")
         value = dict(result if result is not None else job.result or {})
+        if job.job_type == "adaptive_import_analysis" and result is not None:
+            # Unit progress replaces the UI snapshot, but only a claim or a
+            # deferral may update the durable retry count and wait duration.
+            # The terminal write below publishes a fresh result without it.
+            value.pop("resource_wait", None)
+            if "resource_wait" in (job.result or {}):
+                value["resource_wait"] = job.result["resource_wait"]
         if meaningful:
             value["progress_updated_at"] = datetime.now(timezone.utc).isoformat()
         elif (job.result or {}).get("progress_updated_at"):

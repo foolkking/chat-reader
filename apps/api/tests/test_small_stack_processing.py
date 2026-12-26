@@ -1,0 +1,296 @@
+"""Resource-sensitive paths under the same ownership, lease and atomicity rules."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+import os
+import sys
+from types import SimpleNamespace
+import uuid
+
+import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+
+from app.core.database import Base, get_db
+from app.main import app
+from app.models.attachment import Attachment, MessageVersionAttachment
+from app.models.background_job import BackgroundJob
+from app.models.import_record import ImportRecord
+from app.models.user import User
+from app.services import import_queue, worker_supervisor as supervisor
+from app.services.canonical.stream_persistence import _message_units
+from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
+from app.services.worker_liveness import refresh_active_task_heartbeat
+from test_attachment_upload_api import _conversation_with_message
+from test_import_analysis_postgres import controlled_analysis as _controlled_analysis
+from test_import_preview_api import client as _client
+from test_import_profile_postgres import isolated_schema as _isolated_schema
+from test_prepared_worker_execution import _prepared_loop
+
+client = _client
+controlled_analysis = _controlled_analysis
+isolated_schema = _isolated_schema
+
+
+def test_only_serial_executor_can_use_measured_anonymous_workspace(monkeypatch):
+    from app.services import execution_control, uploads
+    from app.services.adaptive_import import memory_budget as budget
+
+    mib = 1024**2
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: 80 * mib)
+    monkeypatch.setattr(execution_control, "_monitor", None)
+    assert budget._workspace_baseline(128 * mib) is None
+    monkeypatch.setattr(execution_control, "_monitor", SimpleNamespace(bounded_plugin=True))
+    assert budget._workspace_baseline(128 * mib) is None
+    monkeypatch.setattr(execution_control, "_monitor", SimpleNamespace(bounded_plugin=False))
+    assert budget._workspace_baseline(256 * mib) is None
+    baseline = budget._workspace_baseline(128 * mib)
+    assert baseline == 80 * mib
+    active = budget.SmallImportBudget(90 * mib, "analysis", streaming=True, admitted_anon=baseline)
+    assert active.has_room(128 * mib)
+    assert not active.has_room(127 * mib)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: 104 * mib)
+    assert active.has_room(104 * mib)
+    assert not active.has_room(104 * mib - 1)
+    assert not budget.SmallImportBudget(90 * mib, "commit", admitted_anon=baseline).has_room(104 * mib)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: 180 * mib)
+    assert active.has_room(64 * mib)
+    assert not active.has_room(64 * mib - 1)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: None)
+    assert not active.has_room(127 * mib)
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: None)
+    with pytest.raises(uploads.UploadLimitError) as rejected:
+        active.checkpoint()
+    assert rejected.value.code == "UPLOAD_MEMORY_PRESSURE"
+
+
+def test_linux_anonymous_pages_exclude_file_shared_and_unreadable(monkeypatch):
+    from app.core import memory
+    from io import StringIO
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    contents = "VmRSS:\t987 kB\nRssAnon:\t123 kB\nRssFile:\t864 kB\n"
+    monkeypatch.setattr(memory, "open", lambda *_a, **_k: StringIO(contents), raising=False)
+    assert memory.process_anonymous_memory_bytes() == 123 * 1024
+    for contents in ("VmRSS: 123 kB", "RssAnon: -1 kB", "RssAnon: ??? kB", "RssAnon: 123 MB"):
+        assert memory.process_anonymous_memory_bytes() is None
+
+
+def test_attachment_spool_closed_on_send_failure():
+    from app.api.routes.attachments import _AttachmentListResponse
+
+    async def disconnected(_event):
+        raise RuntimeError("synthetic disconnection")
+
+    body = BytesIO(b"temporary directory")
+    with pytest.raises(RuntimeError, match="synthetic disconnection"):
+        asyncio.run(_AttachmentListResponse(body, 19)({"asgi": {"spec_version": "2.4"}}, None, disconnected))
+    assert body.closed
+
+
+@pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
+                    reason="requires explicitly selected disposable PostgreSQL")
+def test_analysis_unit_progress_preserves_worker_wait_across_real_claims(controlled_analysis, monkeypatch):
+    from app.services.adaptive_import import service
+    from app.services.adaptive_import.memory_budget import processing_unit
+    from app.services.background_jobs import claim_next_job, process_background_job
+    from app.services.uploads import _memory_pressure_error
+
+    factory, _, import_id, job_id, root = controlled_analysis
+
+    def blocked_after_progress(*args, **kwargs):
+        with processing_unit("recognition", 1, 1):
+            raise _memory_pressure_error()
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(service, "analyze_initial_session", blocked_after_progress)
+        for attempt, delay in enumerate((15, 30, 60, 60), 1):
+            process_background_job(job_id, session_factory=factory)
+            with factory() as db:
+                job = db.get(BackgroundJob, job_id)
+                wait = job.result["resource_wait"]
+                assert job.status == "queued" and job.attempt_count == 0
+                assert job.result["analysis_progress"]["stage"] == "recognition"
+                assert wait["checks"] == attempt
+                assert wait.get("waited_seconds", 0) >= (attempt - 1) * 60
+                assert job.next_run_at - datetime.fromisoformat(wait["waiting_since"]) == timedelta(seconds=delay)
+                assert db.get(ImportRecord, import_id).analysis_summary["resource_wait"] == wait
+                assert claim_next_job(db, job_type=job.job_type) is None
+                job.next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+                job.result = {**job.result, "resource_wait": {
+                    **wait, "waiting_since": (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(),
+                }}
+                db.commit()
+                assert claim_next_job(db, job_type=job.job_type) == job_id
+                db.commit()
+    assert (root / "synthetic.json").is_file()
+    process_background_job(job_id, session_factory=factory)
+    with factory() as db:
+        job = db.get(BackgroundJob, job_id)
+        assert job.status == "committed" and "resource_wait" not in job.result
+        assert db.get(ImportRecord, import_id).session_state == "READY"
+        assert db.query(BackgroundJob).filter_by(job_type=job.job_type).count() == 1
+
+
+def test_standby_releases_private_pages_with_hysteresis(monkeypatch):
+    mib = 1024**2
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 512 * mib)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 190 * mib)
+    assert not supervisor._room_for_standby(running=True)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 240 * mib)
+    assert supervisor._room_for_standby(running=True)
+    assert not supervisor._room_for_standby(running=False)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 280 * mib)
+    assert supervisor._room_for_standby(running=False)
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: None)
+    assert not supervisor._room_for_standby(running=False)
+
+
+def test_pressure_only_defers_preparation_until_work_is_due(monkeypatch):
+    loop, prepare, _ = _prepared_loop(monkeypatch, jobs=1, stop_after_waits=2)
+    monkeypatch.setattr(sys.modules["__main__"], "__spec__", SimpleNamespace(name="app.workers.import_worker"))
+    monkeypatch.setattr(supervisor, "prepare_execution_child", prepare)
+    monkeypatch.setattr(supervisor, "_room_for_standby", lambda **kw: False)
+    monkeypatch.setattr(supervisor, "_queue_state", lambda: (loop.wait_count == 1 and bool(loop.jobs), False))
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown)
+    events = [e[0] for e in loop.events]
+    assert events.count("prepared") == events.count("activate") == events.count("claim") == 1
+    assert events.index("poll_wait") < events.index("prepared") < events.index("claim") < events.index("activate")
+    assert loop.completed == 1 and not loop.held
+
+
+def test_cold_queue_hint_distinguishes_backoff_and_legacy_recovery(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'queue.db'}")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine)
+    monkeypatch.setattr(supervisor, "SessionLocal", factory)
+    with factory() as db:
+        task = ImportRecord(source_profile="synthetic", source_fingerprint="synthetic",
+                            status="queued", next_run_at=datetime.now(timezone.utc) + timedelta(days=1))
+        db.add(task)
+        db.commit()
+        assert tuple(supervisor._queue_state()) == (False, False)
+        task.next_run_at = None
+        db.commit()
+        assert tuple(supervisor._queue_state()) == (True, False)
+        task.status = "processing"
+        db.commit()
+        assert tuple(supervisor._queue_state()) == (False, True)
+    engine.dispose()
+
+
+def test_batched_spool_keeps_duplicate_ids_complex_messages_and_long_bodies_separate(tmp_path, monkeypatch):
+    def records():
+        for i in range(59):
+            yield {
+                "message": {"source_message_id": str(1 if i == 2 else i), "versions": [],
+                            "display_text": "x" * (16_384 if i == 32 else 2), "plain_text": str(i)},
+                "annotations": [{"marker": "separate"}] if i == 48 else [],
+                "source_refs": [{"message_id": "different"}] if i == 11 else [],
+            }
+
+    spool = RecordSpool.write(tmp_path, records(), prefix="small-stack")
+    decoded = []
+    original = spool._decode
+
+    def decode(raw):
+        decoded.append(len(raw))
+        return original(raw)
+
+    monkeypatch.setattr(spool, "_decode", decode)
+    messages = MappedSequence(spool, lambda r: r["message"])
+    draft = SimpleNamespace(stream_records=spool, context_restore={},
+                            messages=MappedSequence(messages, lambda m: SimpleNamespace(**m)))
+    batches = list(_message_units(draft, None))
+    assert len(decoded) == len(spool)
+    assert 1 < max(map(len, batches)) <= 25
+    assert [int(m.plain_text) for batch in batches for m, _ in batch] == list(range(59))
+    assert all(len({m.source_message_id for m, _ in batch}) == len(batch) for batch in batches)
+    assert {11, 32, 48} <= {int(b[0][0].plain_text) for b in batches if len(b) == 1}
+    draft.context_restore = {"preserved": True}
+    assert all(len(b) == 1 for b in _message_units(draft, None))
+
+
+def test_directory_streams_across_cursor_and_spool_boundaries(client):
+    cid, message = _conversation_with_message(client)
+    path = f"/api/conversations/{cid}/attachments"
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    ids = [uuid.UUID(int=i + 1) for i in range(540)]
+    created = datetime.now(timezone.utc)
+    try:
+        bind = db.get_bind()
+        db.add_all(Attachment(
+            id=identity, conversation_id=uuid.UUID(cid), original_filename='a "file".bin',
+            display_name="测试" * 100, created_at=created,
+        ) for identity in reversed(ids))
+        db.flush()
+        db.add_all(MessageVersionAttachment(
+            attachment_id=ids[0], message_version_id=uuid.UUID(message["current_version"]["id"]),
+            display_order=i, occurrence_key=f"ref-{i:04d}",
+        ) for i in range(1100))
+        db.commit()
+    finally:
+        generator.close()
+    statements = []
+
+    def observe(conn, cursor, statement, *unused):
+        if "message_version_attachments" in statement:
+            statements.append(statement)
+
+    event.listen(bind, "before_cursor_execute", observe)
+    try:
+        response = client.get(path)
+    finally:
+        event.remove(bind, "before_cursor_execute", observe)
+    assert response.status_code == 200
+    assert int(response.headers["content-length"]) == len(response.content) > 512 * 1024
+    items = response.json()["items"]
+    assert [v["id"] for v in items] == list(map(str, ids))
+    assert len(statements) == 1
+    assert items[0]["occurrence_count"] == items[0]["current_occurrence_count"] == 1100
+    assert items[0]["message_count"] == 1
+    assert [v["occurrence_key"] for v in items[0]["occurrences"]] == [f"ref-{i:04d}" for i in range(1100)]
+    assert all(not v["occurrences"] and not v["is_used"] for v in items[1:])
+    assert client.get(f"/api/conversations/{uuid.uuid4()}/attachments").status_code == 404
+
+
+@pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
+                    reason="requires explicitly selected disposable PostgreSQL")
+def test_progress_shares_fk_lock_but_skips_a_writer(isolated_schema, monkeypatch):
+    engine, migrate = isolated_schema
+    migrate("head")
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+    now = datetime.now(timezone.utc)
+    with factory() as db:
+        owner = User(normalized_email="synthetic-progress@example.test")
+        db.add(owner)
+        db.flush()
+        task = ImportRecord(owner_user_id=owner.id, status="processing", source_profile="synthetic",
+                            source_fingerprint="synthetic", attempt_count=1, started_at=now)
+        db.add(task)
+        db.commit()
+        task_id = task.id
+    observed = []
+
+    def commit_under_fk_lock(identity, db, progress_callback):
+        db.query(ImportRecord.id).filter_by(id=identity).with_for_update(read=True, key_share=True).one()
+        progress_callback("persisting", 45, 7, 13)
+        with factory() as observer:
+            observed.append(observer.get(ImportRecord, identity).processed_messages)
+            observed.append(refresh_active_task_heartbeat(
+                observer, task_kind="import", task_id=identity, execution=(1, now, None)))
+            observer.commit()
+        db.query(ImportRecord.id).filter_by(id=identity).with_for_update().one()
+        progress_callback("search", 88, 13, 13)
+        with factory() as observer:
+            observed.append(observer.get(ImportRecord, identity).processed_messages)
+            observed.append(refresh_active_task_heartbeat(
+                observer, task_kind="import", task_id=identity, execution=(1, now, None)))
+        raise ValueError("synthetic rollback")
+
+    monkeypatch.setattr(import_queue, "commit_import_preview", commit_under_fk_lock)
+    assert import_queue.process_import(task_id, factory) is None
+    assert observed == [7, True, 7, False]
+    with factory() as db:
+        assert db.get(ImportRecord, task_id).status == "failed"

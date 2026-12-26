@@ -17,7 +17,7 @@ jobs:
       matrix:
         mib: [256, 512, 1024]
     env:
-      BASELINE_SHA: fa8d880c0aad144168f5f7d0f9838f8783d70f4a
+      BASELINE_SHA: 53a62ffafbfa21fd1f57e6dc295cb65549abf18a
       TIER: ${{ matrix.mib }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

@@ -93,6 +93,22 @@ def role(comm, cmd):
     return "setup_and_other"
 
 
+def process_memory(proc):
+    """Only read aggregate counters. A different UID may hide smaps_rollup."""
+    try:
+        fields = {}
+        for line in read(proc / "smaps_rollup").splitlines():
+            name, _, value = line.partition(":")
+            if name in ("Pss", "Pss_Anon", "Pss_File", "Pss_Shmem", "Private_Dirty"):
+                size, unit = value.split()
+                if unit != "kB" or not size.isdecimal():
+                    return {}
+                fields[name.lower()] = int(size) * 1024
+        return fields if "pss" in fields else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def processes(group):
     stats = {}
     for pid in read(group / "cgroup.procs").split():
@@ -104,10 +120,15 @@ def processes(group):
             ticks = int(info[11]) + int(info[12])
         except (OSError, IndexError):
             continue
-        r = stats.setdefault(name, dict(processes=0, rss=0, cpu_ticks_live=0))
+        r = stats.setdefault(name, dict(processes=0, rss=0, cpu_ticks_live=0, pss_processes=0))
         r["processes"] += 1
         r["rss"] += rss
         r["cpu_ticks_live"] += ticks
+        mem = process_memory(p)
+        if mem:
+            r["pss_processes"] += 1
+            for key, value in mem.items():
+                r[key] = r.get(key, 0) + value
     return stats
 
 
@@ -128,7 +149,10 @@ def snapshot(group, storage):
         peak=int(read(group / "memory.peak")),
         swap=int(read(group / "memory.swap.current")),
         memory_events=pairs(read(group / "memory.events")),
-        memory={key: m.get(key) for key in ("anon", "file", "kernel", "shmem", "inactive_file")},
+        memory={key: m.get(key) for key in (
+            "anon", "file", "kernel", "shmem", "inactive_file", "file_dirty",
+            "file_writeback", "slab_reclaimable", "slab_unreclaimable",
+        )},
         cpu=pairs(read(group / "cpu.stat")),
         io=io,
         roles=processes(group),
@@ -180,6 +204,8 @@ class Run:
         self.peak = 0
         self.rss = {}
         self.high = {}
+        self.anon_high = {}
+        self.pss = {}
         self.steps = {}
         self.thread = None
         self.online = False
@@ -224,8 +250,13 @@ class Run:
             self.last = m
             self.peak = max(self.peak, m["peak"])
             self.high[self.phase] = max(self.high.get(self.phase, 0), m["current"])
+            anon = m.get("memory", {}).get("anon")
+            if anon is not None:
+                self.anon_high[self.phase] = max(self.anon_high.get(self.phase, 0), anon)
             for k, v in m["roles"].items():
                 self.rss[k] = max(self.rss.get(k, 0), v["rss"])
+                if "pss" in v and v["pss_processes"] == v["processes"]:
+                    self.pss[k] = max(self.pss.get(k, 0), v["pss"])
             for k, v in m["free"].items():
                 self.minimum[k] = min(self.minimum[k], v)
             self.log("sample", boot_step=boot_step(self.work / "wire"), **m)
@@ -299,6 +330,8 @@ class Run:
             elapsed_s=round(time.monotonic() - self.start, 4),
             group_memory_peak=self.peak or None,
             roles_rss_sampled_peak=self.rss,
+            roles_pss_complete_sample_peak=self.pss,
+            sampled_anon_peak=self.anon_high,
             stage_stats=self.steps,
             sampled_current_peak=self.high,
             final_sample=self.last,

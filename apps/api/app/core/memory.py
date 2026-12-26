@@ -62,6 +62,21 @@ def process_resident_memory_bytes() -> int | None:
     return None
 
 
+def process_anonymous_memory_bytes() -> int | None:
+    """Resident anonymous pages only. Never use file mappings or shared memory."""
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/self/status", encoding="ascii") as handle:
+                for line in handle:
+                    if line.startswith("RssAnon:"):
+                        _, raw, unit = line.split()
+                        value = int(raw)
+                        return value * 1024 if value >= 0 and unit == "kB" else None
+        except (OSError, ValueError):
+            pass
+    return None
+
+
 def available_memory_bytes() -> int | None:
     if sys.platform.startswith("linux"):
         host_available = _linux_host_available_bytes()

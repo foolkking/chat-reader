@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from fixture import require
 
-BASELINE = "fa8d880c0aad144168f5f7d0f9838f8783d70f4a"
+BASELINE = "53a62ffafbfa21fd1f57e6dc295cb65549abf18a"  # Signed v0.1.80, prior measurement 51890798398
 ROOT_FILES = ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
 WEB_FILES = (
     "archive-navigation.config.ts",

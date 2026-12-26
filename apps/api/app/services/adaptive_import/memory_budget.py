@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from app.services.processing_quotas import get_settings, processing_quota
-from app.core.memory import effective_total_memory_bytes, process_resident_memory_bytes
+from app.core.memory import effective_total_memory_bytes, process_anonymous_memory_bytes, process_resident_memory_bytes
 from app.services import uploads
 
 MIB = 1024 * 1024
@@ -48,17 +48,32 @@ class SmallImportBudget:
     streaming: bool = False
     reserve_bytes: int = RESERVE_BYTES
     scratch_directory: Path | None = None
+    admitted_anon: int | None = None
+
+    def has_room(self, available: int | None) -> bool:
+        if available is None:
+            return False
+        if available >= self.reserve_bytes:
+            return True
+        if (not self.streaming or self.admitted_anon is None
+                or available < self.reserve_bytes - WORKSPACE_BYTES):
+            return False
+        # Admission already saw the entire reserve free. A serial v2 worker
+        # can spend up to one workspace of it on its own anonymous pages.
+        # Other processes, dirty cache and kernel allocations never qualify.
+        current = process_anonymous_memory_bytes()
+        return current is not None and current - self.admitted_anon >= self.reserve_bytes - available
 
     def checkpoint(self) -> None:
         available = uploads.available_memory_bytes()
-        if self.streaming and available is not None and available < self.reserve_bytes:
-            # Release completed units retained by cyclic references before giving
-            # up the worker slot. Never substitute RSS or an adjusted threshold.
+        room = self.has_room(available)
+        if self.streaming and available is not None and not room:
+            # Release completed units retained by cycles before giving up the slot.
             import gc
             gc.collect()
-            available = uploads.available_memory_bytes()
+            room = self.has_room(uploads.available_memory_bytes())
         resident = None if self.streaming else process_resident_memory_bytes()
-        if available is None or available < self.reserve_bytes or (not self.streaming and resident is None):
+        if not room or (not self.streaming and resident is None):
             error = uploads._memory_pressure_error()
             error.stage = self.stage
             raise error
@@ -70,6 +85,13 @@ class SmallImportBudget:
 
 def current_budget() -> SmallImportBudget | None:
     return _active.get()
+
+
+def _workspace_baseline(reserve: int) -> int | None:
+    from app.services.execution_control import exclusive_parser_execution
+    if reserve == RESERVE_BYTES and exclusive_parser_execution():
+        return process_anonymous_memory_bytes()
+    return None
 
 
 _control_checkpoint: ContextVar = ContextVar("adaptive_import_control_checkpoint", default=None)
@@ -253,6 +275,7 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False):
     ):
         token = _active.set(SmallImportBudget(
             baseline, stage, streaming=True, reserve_bytes=reserve,
+            admitted_anon=None if legacy_workspace else _workspace_baseline(reserve),
             scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
         ))
         try:
@@ -611,6 +634,7 @@ def import_analysis_admission(
         ):
             token = _active.set(SmallImportBudget(
                 baseline, stage, streaming=True, reserve_bytes=reserve,
+                admitted_anon=_workspace_baseline(reserve),
                 scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
             ))
             try:
@@ -636,6 +660,7 @@ def import_analysis_admission(
         ):
             token = _active.set(SmallImportBudget(
                 baseline, stage, streaming=True, reserve_bytes=reserve,
+                admitted_anon=_workspace_baseline(reserve),
                 scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
             ))
             try:

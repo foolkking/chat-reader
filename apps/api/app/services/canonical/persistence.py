@@ -4,13 +4,13 @@ import hashlib
 import re
 import uuid
 import zipfile
-from contextlib import closing
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
-from sqlalchemy import insert, text
+from sqlalchemy import insert, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.services.processing_quotas import get_settings
@@ -28,7 +28,7 @@ from app.models.source_message_ref import SourceMessageRef
 from app.services.canonical.block_builder import build_basic_render_blocks
 from app.services.adaptive_import.archive_sources import archive_member_stream, archive_missing_member, verify_archive_sources
 from app.services.adaptive_import.contracts import AdaptiveImportError
-from app.services.assets.asset_store import get_asset_store
+from app.services.assets.asset_store import StagedAsset, get_asset_store
 from app.services.assets.scanner import (
     AssetScanError,
     MimeDetector,
@@ -264,7 +264,7 @@ def commit_import_preview(
         target_project = ensure_default_project(db, import_scope)
 
     try:
-        for conversation_draft in persistable:
+        for ordinal, conversation_draft in enumerate(persistable, 1):
             try:
                 with db.begin_nested():
                     attach_project = changed = True
@@ -286,9 +286,13 @@ def commit_import_preview(
                         snapshot_project(db, import_record, conversation.id)
                     if changed:
                         any_changed = True
-                        _report(progress_callback, "headings", 78, total_messages, total_expected_messages)
+                        # Intermediate conversations still have more writes
+                        # ahead. Only announce the final index phases once.
+                        final_progress = progress_callback if ordinal == expected_conversations else None
+                        finished = min(total_expected_messages, total_messages + len(conversation_draft.messages))
+                        _report(final_progress, "headings", 78, finished, total_expected_messages)
                         rebuild_headings_for_conversation(db, conversation.id)
-                        _report(progress_callback, "search", 88, total_messages, total_expected_messages)
+                        _report(final_progress, "search", 88, finished, total_expected_messages)
                         rebuild_search_documents_for_conversation(db, conversation.id)
                         conversation.status = "active"
                     db.flush()
@@ -565,6 +569,34 @@ def _from_official_conversation(
     )
 
 
+def _persistence_progress(callback, draft, before, total):
+    """Share this conversation's 10–75% interval across flushed rows."""
+    if callback is None or not draft.attachments or total <= 0:
+        return None, callback
+    from app.services.import_pipeline.record_spool import RecordSpool
+    # A verified attachment spool holds only objects. Legacy inline lists
+    # may contain references too, which are saved alongside their messages.
+    attachments = (len(draft.attachments) if isinstance(draft.attachments, RecordSpool) else
+                   sum(isinstance(row, dict) and row.get("record_type") == "attachment" for row in draft.attachments))
+    if not attachments:
+        return None, callback
+    messages = len(draft.messages)
+    start = 10 + round(65 * before / total)
+    end = min(75, 10 + round(65 * (before + messages) / total))
+
+    def report(units, processed):
+        percent = start + (end - start) * units // (attachments + messages)
+        _report(callback, "persisting", percent, processed, total)
+
+    def on_attachments(completed):
+        report(completed, before)
+
+    def on_messages(_phase, _percent, processed, _total):
+        report(attachments + processed - before, processed)
+
+    return on_attachments, on_messages
+
+
 def _persist_conversation(
     import_record: ImportRecord,
     artifacts: list[SourceArtifact],
@@ -615,14 +647,28 @@ def _persist_conversation(
     db.add(conversation)
     db.flush()
 
-    attachment_map = _persist_canjson_attachments(
-        db, import_record, conversation, draft, verified_archives=verified_archive_sources,
+    attachment_progress, message_progress = _persistence_progress(
+        progress_callback, draft, processed_before, total_messages,
     )
     if draft.stream_records is not None:
+        from app.services.adaptive_import.append_scratch import attachment_ids
         from app.services.canonical.stream_persistence import persist_stream_messages
-        persist_stream_messages(db, conversation, draft, attachment_map,
-                                progress_callback, processed_before, total_messages)
+        from app.services.import_pipeline.record_spool import RecordSpool
+
+        ids = (attachment_ids(draft.attachments.path.parent)
+               if isinstance(draft.attachments, RecordSpool) else nullcontext({}))
+        with ids as attachment_map:
+            _persist_canjson_attachments(
+                db, import_record, conversation, draft, verified_archives=verified_archive_sources,
+                mapping=attachment_map, on_batch=attachment_progress,
+            )
+            persist_stream_messages(db, conversation, draft, attachment_map,
+                                    message_progress, processed_before, total_messages)
     else:
+        attachment_map = _persist_canjson_attachments(
+            db, import_record, conversation, draft, verified_archives=verified_archive_sources,
+            on_batch=attachment_progress,
+        )
         persistable_messages = _rewrite_persistable_attachment_ids(draft.messages, attachment_map)
         identity_map = _persist_messages(
             conversation,
@@ -633,7 +679,7 @@ def _persist_conversation(
                 for ref in draft.source_refs
                 if isinstance(ref, dict) and ref.get("message_id")
             },
-            progress_callback=progress_callback,
+            progress_callback=message_progress,
             processed_before=processed_before,
             total_messages=total_messages,
         )
@@ -710,29 +756,9 @@ def _persist_messages(
             current_version_draft = version_drafts[current_index]
             current_key = current_version_draft.source_id or f"version-{current_index}"
             current_version_id = version_ids[current_key]
-            current_blocks = build_basic_render_blocks(current_version_draft.display_text)
             if draft.source_message_id:
                 identity_map[draft.source_message_id] = (message_id, dict(version_ids))
-            char_count = len(current_version_draft.display_text)
-            block_count = len(current_blocks)
-            message_rows.append(
-                {
-                    "id": message_id,
-                    "conversation_id": conversation.id,
-                    "role": draft.role,
-                    "author_label": draft.author_label,
-                    "order_key": draft.order_key,
-                    "turn_index": draft.turn_index,
-                    "created_at": draft.created_at,
-                    "current_version_id": current_version_id,
-                    "created_by": "import",
-                    "source_type": "import",
-                    "content_hash": current_version_draft.content_hash,
-                    "block_count": block_count,
-                    "char_count": char_count,
-                    "is_heavy": char_count > 12000 or block_count > 80,
-                }
-            )
+            block_count = 0
             for version_index, version in enumerate(version_drafts):
                 version_key = version.source_id or f"version-{version_index}"
                 version_id = version_ids[version_key]
@@ -758,6 +784,8 @@ def _persist_messages(
                     }
                 )
                 version_blocks = build_basic_render_blocks(version.display_text)
+                if version_index == current_index:
+                    block_count = len(version_blocks)
                 block_rows.extend(
                     {
                         "id": uuid.uuid4(),
@@ -772,6 +800,25 @@ def _persist_messages(
                     }
                     for block_index, block in enumerate(version_blocks)
                 )
+            char_count = len(current_version_draft.display_text)
+            message_rows.append(
+                {
+                    "id": message_id,
+                    "conversation_id": conversation.id,
+                    "role": draft.role,
+                    "author_label": draft.author_label,
+                    "order_key": draft.order_key,
+                    "turn_index": draft.turn_index,
+                    "created_at": draft.created_at,
+                    "current_version_id": current_version_id,
+                    "created_by": "import",
+                    "source_type": "import",
+                    "content_hash": current_version_draft.content_hash,
+                    "block_count": block_count,
+                    "char_count": char_count,
+                    "is_heavy": char_count > 12000 or block_count > 80,
+                }
+            )
             if not draft.source_message_id or draft.source_message_id not in preserved_source_message_ids:
                 source_ref_rows.append(_default_source_ref(conversation, draft, message_id))
 
@@ -892,180 +939,245 @@ def _persist_canjson_attachments(
     draft: PersistableConversation,
     *,
     verified_archives: set[str] | None = None,
-) -> dict[str, uuid.UUID]:
+    mapping=None,
+    on_batch: Callable[[int], None] | None = None,
+):
     from app.services.adaptive_import.archive_sources import ArchiveMemberCursor
 
     with closing(ArchiveMemberCursor(import_record)) as cursor:
-        return _store_attachments(db, import_record, conversation, draft, verified_archives, cursor)
+        return _store_attachments(db, import_record, conversation, draft, verified_archives, cursor,
+                                  mapping=mapping, on_batch=on_batch)
 
 
-def _store_attachments(db, import_record, conversation, draft, verified_archives, cursor):
+_ATTACHMENT_BATCH_ROWS = 32
+_ATTACHMENT_BATCH_BYTES = 4 * 1024**2
+
+
+@dataclass
+class _PendingAttachment:
+    attachment: Attachment
+    staged: StagedAsset | None = None
+    extension: str | None = None
+
+    def discard(self):
+        if self.staged is not None:
+            self.staged.path.unlink(missing_ok=True)
+            self.staged = None
+
+
+def _store_attachments(db, import_record, conversation, draft, verified_archives, cursor, *, mapping=None, on_batch=None):
     from app.services.adaptive_import.memory_budget import checkpoint
+    from app.services.feature_policies import quota_bytes, scoped_policy
 
-    mapping: dict[str, uuid.UUID] = {}
+    if mapping is None:
+        mapping = {}
+    if not draft.attachments:
+        return mapping
     if verified_archives is None:
         verified_archives = set()
-    from app.services.feature_policies import quota_bytes, scoped_policy
+    attachment_limit = quota_bytes(scoped_policy(db, import_record.owner_user_id)["attachment_size_mb"])
     store = None
     detector = MimeDetector()
-    attachment_limit = None
-    if draft.attachments:
-        attachment_limit = quota_bytes(scoped_policy(db, import_record.owner_user_id)["attachment_size_mb"])
-    for raw in draft.attachments:
+    pending = []
+    pending_ids = {}
+    pending_bytes = completed = 0
+
+    # Only identities and scanned quarantine paths are buffered. A large member
+    # goes through by itself. The outer transaction still owns every promotion.
+    with ExitStack() as cleanup:
+        def flush():
+            nonlocal pending_bytes, completed
+            if pending:
+                _publish_attachments(db, import_record, store, pending)
+                mapping.update(pending_ids)
+                cleanup.close()
+                completed += len(pending)
+                pending.clear()
+                pending_ids.clear()
+                pending_bytes = 0
+                if on_batch is not None:
+                    on_batch(completed)
+
+        for raw in draft.attachments:
+            checkpoint()
+            if not isinstance(raw, dict) or raw.get("record_type") != "attachment":
+                continue
+            source_id = str(raw.get("id") or "").strip()
+            if not source_id or source_id in pending_ids or source_id in mapping:
+                raise CommitImportError("CanJSON attachment ids must be present and unique.")
+            attachment_id = uuid.uuid4()
+            metadata = dict(raw.get("metadata")) if isinstance(raw.get("metadata"), dict) else {}
+            # Raw imports cannot assert source geometry or an owner-selected size.
+            metadata.pop("image_geometry_v1", None)
+            metadata.pop("image_display_v1", None)
+            if isinstance(raw.get("asset_object"), dict):
+                metadata["asset_object"] = raw["asset_object"]
+            original_filename = Path(str(raw.get("original_filename") or raw.get("display_name") or "attachment.bin")).name
+            archive_attachment = bool(metadata.get("archive_artifact_id") and metadata.get("archive_member_id"))
+            missing = archive_attachment and archive_missing_member(import_record, raw, verified_archives, cursor=cursor)
+            attachment = Attachment(
+                id=attachment_id, conversation_id=conversation.id, import_id=import_record.id,
+                original_filename=original_filename[:500] or "attachment.bin",
+                display_name=str(raw.get("display_name") or original_filename or "Attachment")[:500],
+                declared_mime_type=_optional_text(raw.get("declared_mime_type")),
+                detected_mime_type=_optional_text(raw.get("detected_mime_type")),
+                status="missing", scan_status="not_available",
+                source_type="adaptive_zip" if archive_attachment else "canjson",
+                source_attachment_id=source_id, metadata_=metadata,
+                resolution_status="missing" if missing else "unresolved",
+            )
+            item = _PendingAttachment(attachment)
+            if archive_attachment and not missing:
+                if store is None:
+                    store = get_asset_store()
+                try:
+                    archive, source, member = archive_member_stream(import_record, raw, cursor=cursor)
+                    with closing(source):
+                        size = archive.getinfo(member["zip_path"]).file_size
+                        if size != member.get("byte_size", size):
+                            raise CommitImportError("The ZIP attachment size changed since analysis.")
+                        if attachment_limit is not None and size > attachment_limit:
+                            raise AdaptiveImportError("IMPORT_ATTACHMENT_TOO_LARGE", "An attachment exceeds its configured limit.", layer="archive")
+                        if pending_bytes + size > _ATTACHMENT_BATCH_BYTES:
+                            flush()
+                        item.staged = store.stage(source, max_bytes=size, quarantine=True)
+                        cleanup.callback(item.discard)
+                    if item.staged.byte_size != size:
+                        raise CommitImportError("A ZIP attachment does not match its declared size.")
+                    checkpoint()
+                    attachment.detected_mime_type, item.extension = detector.detect(item.staged.path, original_filename)
+                    scan = scan_attachment(item.staged.path)
+                    checkpoint()
+                    if not scan.allowed_by_policy:
+                        raise CommitImportError("A ZIP attachment was rejected by the configured scanner.")
+                    attachment.scan_status = scan.status
+                    pending_bytes += size
+                except (CommitImportError, UploadLimitError):
+                    raise
+                except (AdaptiveImportError, AssetScanError, OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile) as exc:
+                    raise CommitImportError("A ZIP attachment could not be safely persisted.") from exc
+            pending.append(item)
+            pending_ids[source_id] = attachment_id
+            if len(pending) >= _ATTACHMENT_BATCH_ROWS or pending_bytes >= _ATTACHMENT_BATCH_BYTES:
+                flush()
+        flush()
+    return mapping
+
+
+def _claim_zip_assets(db, store, pending):
+    # Use only server-computed digests. Within a batch the first occurrence
+    # supplies the object's MIME metadata, even if later names differ.
+    unique = {}
+    for item in pending:
+        if item.staged is not None:
+            unique.setdefault((item.staged.sha256, item.staged.byte_size), item)
+    if not unique:
+        return {}, set()
+
+    def lock(keys):
+        rows = (db.query(AssetObject)
+                .filter(tuple_(AssetObject.sha256, AssetObject.byte_size).in_(keys))
+                .order_by(AssetObject.sha256, AssetObject.byte_size)
+                .populate_existing().with_for_update())
+        return {(row.sha256, row.byte_size): row for row in rows}
+
+    assets = lock(list(unique))
+    fields = []
+    for digest, size in sorted(unique.keys() - assets.keys()):
+        item = unique[digest, size]
+        fields.append(dict(id=uuid.uuid4(), sha256=digest, byte_size=size,
+                           detected_mime_type=item.attachment.detected_mime_type, detected_extension=item.extension,
+                           storage_backend=store.backend, storage_key=store.object_key(),
+                           scan_status=item.attachment.scan_status, status="available"))
+    if not fields:
+        return assets, set()
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+        statement = pg_insert(AssetObject).on_conflict_do_nothing(
+            index_elements=[AssetObject.sha256, AssetObject.byte_size]).returning(AssetObject)
+        created = db.scalars(statement, fields, execution_options={"render_nulls": True}).all()
+    else:
+        created = [AssetObject(**row) for row in fields]
+        db.add_all(created)
+        db.flush()
+    inserted = {(row.sha256, row.byte_size): row for row in created}
+    assets.update(inserted)
+    # A concurrent winner was invisible to the initial SELECT. Lock it in a
+    # fresh statement before reuse, exactly as for a pre-existing object.
+    conflicts = unique.keys() - assets.keys()
+    if conflicts:
+        assets.update(lock(sorted(conflicts)))
+        if len(assets) != len(unique):
+            raise CommitImportError("A matching ZIP attachment object is unavailable.")
+    return assets, set(inserted)
+
+
+def _publish_attachments(db, import_record, store, pending):
+    from app.services.adaptive_import.memory_budget import checkpoint
+    from app.services.assets.image_geometry import ingested_geometry
+    from app.services.assets.lifecycle import can_rehydrate_deleted_asset
+
+    assets, inserted = _claim_zip_assets(db, store, pending)
+    lane = ((import_record.analysis_summary or {}).get("commit_options") or {}).get("image_lane_width")
+    images = []
+    for item in pending:
         checkpoint()
-        if not isinstance(raw, dict) or raw.get("record_type") != "attachment":
+        attachment, staged = item.attachment, item.staged
+        if staged is None:
+            db.add(attachment)
             continue
-        source_id = str(raw.get("id") or "").strip()
-        if not source_id or source_id in mapping:
-            raise CommitImportError("CanJSON attachment ids must be present and unique.")
-        attachment_id = uuid.uuid4()
-        mapping[source_id] = attachment_id
-        metadata = dict(raw.get("metadata")) if isinstance(raw.get("metadata"), dict) else {}
-        # Raw imports cannot assert source geometry or an owner-selected size.
-        metadata.pop("image_geometry_v1", None)
-        metadata.pop("image_display_v1", None)
-        if isinstance(raw.get("asset_object"), dict):
-            metadata = {**metadata, "asset_object": raw["asset_object"]}
-        original_filename = Path(str(raw.get("original_filename") or raw.get("display_name") or "attachment.bin")).name
-        archive_attachment = bool(metadata.get("archive_artifact_id") and metadata.get("archive_member_id"))
-        asset: AssetObject | None = None
-        detected_mime = _optional_text(raw.get("detected_mime_type"))
-        scan_status = "not_available"
-        missing_archive_attachment = archive_attachment and archive_missing_member(import_record, raw, verified_archives, cursor=cursor)
-        if archive_attachment and not missing_archive_attachment:
-            if store is None:
-                store = get_asset_store()
-            archive = source = None
-            staged = None
-            try:
-                archive, source, member = archive_member_stream(import_record, raw, cursor=cursor)
-                # archive_missing_member has revalidated the source digest and
-                # each member's applicable quota. Bound the stream to that
-                # member's size even when the attachment quota is unlimited.
-                size = archive.getinfo(member["zip_path"]).file_size
-                if size != member.get("byte_size", size):
-                    raise CommitImportError("The ZIP attachment size changed since analysis.")
-                if attachment_limit is not None and size > attachment_limit:
-                    raise AdaptiveImportError("IMPORT_ATTACHMENT_TOO_LARGE", "An attachment exceeds its configured limit.", layer="archive")
-                staged = store.stage(
-                    source,
-                    max_bytes=size,
-                    quarantine=True,
-                )
-                if staged.byte_size != size:
-                    raise CommitImportError("A ZIP attachment does not match its declared size.")
-                checkpoint()
-                detected_mime, detected_extension = detector.detect(staged.path, original_filename)
-                scan = scan_attachment(staged.path)
-                checkpoint()
-                scan_status = scan.status
-                if not scan.allowed_by_policy:
-                    raise CommitImportError("A ZIP attachment was rejected by the configured scanner.")
-                # Serialize reuse with the physical deletion worker. A concurrent
-                # INSERT can also win the hash/size conflict below.
-                match = (db.query(AssetObject)
-                         .filter_by(sha256=staged.sha256, byte_size=staged.byte_size)
-                         .populate_existing().with_for_update())
-                asset = match.one_or_none()
-                if asset is None:
-                    storage_key = store.object_key()
-                    fields = dict(id=uuid.uuid4(), sha256=staged.sha256, byte_size=staged.byte_size,
-                                  detected_mime_type=detected_mime, detected_extension=detected_extension,
-                                  storage_backend=store.backend, storage_key=storage_key,
-                                  scan_status=scan_status, status="available")
-                    if db.get_bind().dialect.name == "postgresql":
-                        from sqlalchemy.dialects.postgresql import insert
-                        inserted = db.scalar(insert(AssetObject).values(**fields).on_conflict_do_nothing(
-                            index_elements=[AssetObject.sha256, AssetObject.byte_size]).returning(AssetObject.id))
-                        asset = match.one()
-                    else:
-                        asset = AssetObject(**fields)
-                        db.add(asset)
-                        db.flush()
-                        inserted = asset.id
-                    if inserted is not None:
-                        store.promote(staged.path, storage_key)
-                        track_archive_object(db, store, storage_key)
-                        staged = None
-                if staged is not None and asset.status == "deleted":
-                    from app.services.assets.lifecycle import can_rehydrate_deleted_asset
+        key = staged.sha256, staged.byte_size
+        asset = assets[key]
+        try:
+            if key in inserted or asset.status == "deleted":
+                if key in inserted:
+                    inserted.remove(key)
+                else:
                     if not can_rehydrate_deleted_asset(db, asset):
                         raise CommitImportError("A matching ZIP attachment object is unavailable.")
-                    storage_key = store.object_key()
-                    store.promote(staged.path, storage_key)
-                    track_archive_object(db, store, storage_key)
-                    staged = None
-                    asset.storage_backend, asset.storage_key = store.backend, storage_key
-                    asset.detected_mime_type, asset.detected_extension = detected_mime, detected_extension
-                    asset.scan_status, asset.status = scan_status, "available"
+                    asset.storage_backend, asset.storage_key = store.backend, store.object_key()
+                    asset.detected_mime_type, asset.detected_extension = attachment.detected_mime_type, item.extension
+                    asset.scan_status, asset.status = attachment.scan_status, "available"
                     asset.deleted_at = asset.storage_deleted_at = None
-                    db.flush()
-                if staged is not None:
-                    staged.path.unlink(missing_ok=True)
-                    staged = None
-                    if (asset.status != "available" or asset.deleted_at is not None
-                            or not scan_status_allows_use(asset.scan_status)):
+                store.promote(staged.path, asset.storage_key)
+                track_archive_object(db, store, asset.storage_key)
+                item.staged = None
+            else:
+                item.discard()
+                if (asset.status != "available" or asset.deleted_at is not None
+                        or not scan_status_allows_use(asset.scan_status)):
+                    raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                if asset.storage_deleted_at is not None:
+                    # Older restores could leave a stale deletion receipt. A
+                    # remote cache cannot prove the original still exists.
+                    if asset.storage_backend != "local" or store.backend != "local":
                         raise CommitImportError("A matching ZIP attachment object is unavailable.")
-                    if asset.storage_deleted_at is not None:
-                        # Older restores could leave a stale deletion receipt. A
-                        # remote cache cannot prove the original still exists.
-                        if asset.storage_backend != "local" or store.backend != "local":
-                            raise CommitImportError("A matching ZIP attachment object is unavailable.")
-                        with store.resolve_key(asset.storage_key).open("rb") as existing:
-                            if hashlib.file_digest(existing, "sha256").hexdigest() != asset.sha256:
-                                raise CommitImportError("The stored ZIP attachment failed verification.")
-                        asset.storage_deleted_at = None
-                        db.flush()
-                    detected_mime = asset.detected_mime_type
-                    scan_status = asset.scan_status
-            except CommitImportError:
-                raise
-            except (
-                AdaptiveImportError,
-                AssetScanError,
-                OSError,
-                ValueError,
-                KeyError,
-                RuntimeError,
-                zipfile.BadZipFile,
-            ) as exc:
-                raise CommitImportError("A ZIP attachment could not be safely persisted.") from exc
-            finally:
-                if staged is not None:
-                    staged.path.unlink(missing_ok=True)
-                if source is not None:
-                    source.close()
-
-        from app.services.assets.image_geometry import ingested_geometry
-        metadata.update(ingested_geometry(asset))
-        attachment = Attachment(
-            id=attachment_id,
-            conversation_id=conversation.id,
-            asset_object_id=asset.id if asset else None,
-            import_id=import_record.id,
-            original_filename=original_filename[:500] or "attachment.bin",
-            display_name=str(raw.get("display_name") or original_filename or "Attachment")[:500],
-            declared_mime_type=_optional_text(raw.get("declared_mime_type")),
-            detected_mime_type=detected_mime,
-            status="available" if asset else "missing",
-            scan_status=scan_status,
-            source_type="adaptive_zip" if archive_attachment else "canjson",
-            source_attachment_id=source_id,
-            metadata_=metadata,
-            resolution_status="resolved" if asset else "missing" if missing_archive_attachment else "unresolved",
-        )
+                    with store.resolve_key(asset.storage_key).open("rb") as existing:
+                        if hashlib.file_digest(existing, "sha256").hexdigest() != asset.sha256:
+                            raise CommitImportError("The stored ZIP attachment failed verification.")
+                    asset.storage_deleted_at = None
+        except (CommitImportError, UploadLimitError):
+            raise
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            raise CommitImportError("A ZIP attachment could not be safely persisted.") from exc
+        attachment.asset_object_id = asset.id
+        attachment.detected_mime_type, attachment.scan_status = asset.detected_mime_type, asset.scan_status
+        attachment.status, attachment.resolution_status = "available", "resolved"
+        attachment.metadata_.update(ingested_geometry(asset))
         db.add(attachment)
-        lane = ((import_record.analysis_summary or {}).get("commit_options") or {}).get("image_lane_width")
-        if asset is not None and type(lane) is int and 44 <= lane <= 8192:
-            from app.services.assets.image_display import initialize_import_display
-            db.flush()
-            warning = initialize_import_display(
-                db, attachment, lane,
-                OwnershipScope(import_record.owner_user_id, include_legacy_unowned=import_record.owner_user_id is None),
-            )
+        if type(lane) is int and 44 <= lane <= 8192 and asset.detected_mime_type.startswith("image/"):
+            images.append(attachment)
+    # A resized PNG can have the exact digest of a later original in the
+    # batch. No derivative may see a claimed object before its promotion.
+    db.flush()
+    if images:
+        from app.services.assets.image_display import initialize_import_display
+        scope = OwnershipScope(import_record.owner_user_id, include_legacy_unowned=import_record.owner_user_id is None)
+        for attachment in images:
+            checkpoint()
+            warning = initialize_import_display(db, attachment, lane, scope)
             if warning:
                 import_record.warnings = list(dict.fromkeys([*(import_record.warnings or []), warning]))
-    return mapping
 
 
 _ASSET_UUID = re.compile(r"cr-asset://([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})")
@@ -1074,18 +1186,19 @@ _ASSET_UUID = re.compile(r"cr-asset://([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9
 class AttachmentRewrites:
     """Prepare once per conversation; ZIP member IDs are fixed-width UUIDs."""
     def __init__(self, mapping):
-        self.ids = {key: str(value) for key, value in mapping.items()}
+        self.ids = mapping
         # Legacy CanJSON can use arbitrary IDs or cascading replacements. Keep
         # its ordered replacement semantics instead of guessing token boundaries.
-        self.direct = all(_ASSET_UUID.fullmatch(f"cr-asset://{key}") for key in self.ids) and not any(
-            target in self.ids for target in self.ids.values()
+        self.direct = all(
+            _ASSET_UUID.fullmatch(f"cr-asset://{key}") and str(target) not in mapping
+            for key, target in mapping.items()
         )
 
     def line(self, text):
         if "cr-asset://" not in text:
             return text
         if self.direct:
-            return _ASSET_UUID.sub(lambda m: "cr-asset://" + self.ids.get(m[1], m[1]), text)
+            return _ASSET_UUID.sub(lambda m: f"cr-asset://{self.ids.get(m[1], m[1])}", text)
         for source_id, target_id in self.ids.items():
             text = text.replace(f"cr-asset://{source_id}", f"cr-asset://{target_id}")
         return text

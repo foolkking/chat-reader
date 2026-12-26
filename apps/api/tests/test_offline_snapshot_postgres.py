@@ -5,17 +5,23 @@ import uuid
 from zipfile import ZipFile
 
 import pytest
+from sqlalchemy import event, insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.services.editing.message_edit_service import edit_message
-from app.services.offline_packages import build_offline_package
+from app.services.offline_packages import _asset_rows, _offline_asset_query, build_offline_package, estimate_catalog_bytes
 from app.services.ownership import OwnershipScope
-from test_cleanup_postgres import isolated_schema, pytestmark, seed  # noqa: F401
+from app.services.search.search_indexer import _attachment_rows
+from test_cleanup_postgres import isolated_schema as _isolated_schema, pytestmark as _pytestmark, seed
+
+isolated_schema = _isolated_schema
+pytestmark = _pytestmark
 
 
 @pytest.mark.parametrize("save_mode", ["create_version", "replace_current"])
@@ -74,3 +80,88 @@ def test_offline_package_uses_one_source_snapshot(isolated_schema, tmp_path, mon
         assert indexed["plain_text"] == before_body
     finally:
         get_settings.cache_clear()
+
+
+def test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object(isolated_schema):
+    """Use real indexes before ANALYZE. Count work, not wall time or a particular plan type."""
+    engine, migrate = isolated_schema
+    migrate("head")
+    n, size = 1024, 8192
+    conversation = Conversation(id=uuid.uuid4(), message_count=2 * n)
+    cid = conversation.id
+    with Session(engine) as db:
+        connection = db.connection()
+        connection.exec_driver_sql("SET LOCAL work_mem = '1MB'")
+        # Autovacuum cannot race the first request on session-local copies.
+        for model in (Message, MessageVersion, MessageVersionAttachment, Attachment, AssetObject):
+            table = model.__tablename__
+            connection.exec_driver_sql(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)")
+        expected = []
+        for start in range(0, n, 64):
+            records = {model: [] for model in (Message, MessageVersion, MessageVersionAttachment, Attachment, AssetObject)}
+            for i in range(start, start + 64):
+                oid, aid = uuid.uuid4(), uuid.uuid4()
+                records[AssetObject].append(dict(id=oid, byte_size=size, sha256=f"{i:064x}", storage_key=f"synthetic/{i}",
+                    detected_mime_type="application/octet-stream", status="available", scan_status="clean"))
+                records[Attachment].append(dict(id=aid, asset_object_id=oid, conversation_id=cid,
+                    original_filename=f"{i}.bin", display_name=f"{i}.bin"))
+                for j, role in enumerate(("user", "assistant")):
+                    mid, vid = uuid.uuid4(), uuid.uuid4()
+                    records[Message].append(dict(id=mid, conversation_id=cid, current_version_id=vid,
+                        role=role, order_key=f"{2 * i + j:08}"))
+                    records[MessageVersion].append(dict(id=vid, message_id=mid, version_number=1, plain_text="body",
+                        display_text="body", edit_type="import", content_hash="synthetic"))
+                    if not j:
+                        expected.append((mid, vid, aid))
+                        records[MessageVersionAttachment].append(dict(message_version_id=vid, attachment_id=aid))
+            for model, rows in records.items():
+                db.execute(insert(model.__table__), rows)
+
+        statements = []
+
+        def capture(_conn, _cursor, statement, parameters, *_):
+            if "asset_objects" in statement:
+                statements.append((statement, parameters))
+
+        event.listen(connection, "before_cursor_execute", capture)
+        try:
+            assert estimate_catalog_bytes(db, [conversation])[cid] == n * size + 2 * n * 180 + 1500
+            assert sum(1 for _ in _asset_rows(db, _offline_asset_query([conversation], "all"))) == n
+            assert len(statements) == 2
+            assert [(r.message_id, r.message_version_id, r.attachment_id)
+                    for r in _attachment_rows(db, cid)] == expected
+        finally:
+            event.remove(connection, "before_cursor_execute", capture)
+        assert len(statements) == 3
+        for sql, parameters in statements:
+            plan = connection.exec_driver_sql(
+                "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) " + sql, parameters,
+            ).scalar_one()[0]["Plan"]
+            pending = [plan]
+            while pending:
+                node = pending.pop()
+                pending.extend(node.get("Plans", []))
+                # Both a join-filter cross product and repeated full scans are
+                # regressions, even though each can be a single SQL statement.
+                for metric in ("Actual Rows", "Rows Removed by Join Filter", "Rows Removed by Filter"):
+                    assert node.get(metric, 0) * node["Actual Loops"] <= 16 * n, (metric, node)
+
+        # A logical pointer to a sibling's version must not inherit its links.
+        # Sharing the same physical object never grants access to another
+        # conversation's attachment metadata. Exercise the partial index path too.
+        first, second, third = expected[:3]
+        db.query(Message).filter(Message.id == second[0]).update(
+            {Message.current_version_id: first[1]}, synchronize_session=False,
+        )
+        foreign = uuid.uuid4()
+        db.execute(insert(Attachment.__table__), [dict(id=foreign, asset_object_id=oid,
+            conversation_id=uuid.uuid4(), original_filename="foreign", display_name="foreign")])
+        db.execute(insert(MessageVersionAttachment.__table__), [
+            dict(message_version_id=first[1], attachment_id=foreign, display_order=1),
+            dict(message_version_id=first[1], attachment_id=third[2], display_order=2),
+            dict(message_version_id=first[1], attachment_id=first[2], display_order=3),
+        ])
+        selected = _attachment_rows(db, cid).filter(Message.id.in_([second[0], first[0]]))
+        assert [(r.message_id, r.message_version_id, r.attachment_id) for r in selected] == [
+            first, (first[0], first[1], third[2]), first,
+        ]

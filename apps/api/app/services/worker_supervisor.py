@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
+from app.core.memory import available_memory_bytes, effective_total_memory_bytes
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.task_execution_control import TaskExecutionControl
@@ -28,6 +29,37 @@ STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
 RESOURCE_RETRY_MAX_SECONDS = 30.0
 RESOURCE_ERRORS = {errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ENOSPC}
+MIB = 1024**2
+
+
+def _room_for_standby(*, running):
+    """A warm interpreter is optional. Admission for an actual task is separate."""
+    total = effective_total_memory_bytes()
+    available = available_memory_bytes()
+    if total is None or available is None:
+        return False
+    # The supervisor and a prepared child each have about 55 MiB of private
+    # pages. Leave room for the parser reserve and one workspace. Use a wider
+    # restart threshold so an idle child cannot cause its own respawn loop.
+    interpreter = 64 * MIB
+    reserve = 128 * MIB
+    workspace = 64 * MIB
+    if total < 2 * interpreter + reserve + workspace:
+        return False
+    floor = min(total // 2, reserve + workspace)
+    return available >= floor + (0 if running else interpreter)
+
+
+def _queue_state():
+    """An unlocked hint only. Actual work must still pass the full locked claim."""
+    from sqlalchemy import or_, select
+
+    with SessionLocal() as db:
+        bound_worker_transaction(db)
+        models = (ImportRecord, BackgroundJob)
+        due = or_(*(select(m.id).where(m.status == "queued", eligible(m)).exists() for m in models))
+        active = or_(*(select(m.id).where(m.status.in_(("processing", "cancelling"))).exists() for m in models))
+        return db.execute(select(due, active)).one()
 
 
 def parallel_backend_available(db):
@@ -375,17 +407,19 @@ def supervise_pair(child, token, reporter, shutdown):
     try:
         supervise(child, token, reporter, shutdown, on_tick=admit)
     finally:
-        if thread: thread.join()
+        if thread:
+            thread.join()
 
 
 def run_task_worker_forever(*, shutdown=None, prepare_child=None):
     shutdown = shutdown or WorkerShutdown()
     if shutdown.requested:
         return
-    # The documented -m launcher uses standby preparation in every environment,
-    # not a CI-only warmup. Legacy programmatic callers retain their old path.
+    # The documented launcher prepares before claiming. On a constrained
+    # shared host preparation waits for eligible work instead of pinning RAM.
     spec = getattr(sys.modules.get("__main__"), "__spec__", None)
-    if prepare_child is None and getattr(spec, "name", None) == "app.workers.import_worker":
+    adaptive = prepare_child is None and getattr(spec, "name", None) == "app.workers.import_worker"
+    if adaptive:
         prepare_child = prepare_execution_child
     settings = get_settings()
     reporter = WorkerHeartbeatReporter(interval_seconds=settings.worker_heartbeat_interval_seconds)
@@ -445,29 +479,36 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                             retire_idle()
                             shutdown.wait(settings.import_worker_poll_seconds)
                             continue
+                        defer_preparation = False
                         if prepare_child is not None:
                             if prepared is not None and prepared.process.poll() is not None:
                                 retire_idle()
-                            if prepared is None:
+                            if adaptive and not _room_for_standby(running=prepared is not None):
+                                due, legacy_recovery_needed = _queue_state()
+                                if not due:
+                                    retire_idle()
+                                    defer_preparation = True
+                            if not defer_preparation and prepared is None:
                                 prepared = prepare_child(shutdown)
                         if shutdown.requested or reporter.superseded:
                             break
-                        if prepare_child is not None and prepared is None:
-                            # Standard-launcher readiness failed. Do not
-                            # publish a partially cold runtime as idle or
-                            # silently replace it with another cold executor.
+                        if prepare_child is not None and not defer_preparation and prepared is None:
                             raise OSError("Worker interpreter readiness is unavailable")
                         if not reporter_started:
-                            # Idle means the real runtime is ready, including
-                            # its idle interpreter, not a partially cold start.
+                            # The elected supervisor has reconciled both slots
+                            # and holds the execution lease before it reports.
                             reporter.start()
                             reporter_started = True
-                        with SessionLocal() as db:
-                            identity = claim(db)
-                            bounded = db.info.get("bounded_plugin", False)
-                            parallel = db.info.get("parallel_candidate", bounded)
-                            execution = db.info.get("supervised_execution")
-                            legacy_recovery_needed = db.info.get("legacy_recovery_needed", True)
+                        # Work arriving after the hint waits one normal poll.
+                        # It must never bypass preparation or the token fence.
+                        identity = None
+                        if not defer_preparation:
+                            with SessionLocal() as db:
+                                identity = claim(db)
+                                bounded = db.info.get("bounded_plugin", False)
+                                parallel = db.info.get("parallel_candidate", bounded)
+                                execution = db.info.get("supervised_execution")
+                                legacy_recovery_needed = db.info.get("legacy_recovery_needed", True)
                     if identity:
                         reporter.set_busy(identity[0], identity[1], execution=execution)
                         if prepared is not None:

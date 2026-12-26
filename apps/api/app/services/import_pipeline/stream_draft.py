@@ -58,6 +58,11 @@ def attach_stream_draft(record, conversations):
             payload = {field.name: getattr(draft, field.name) for field in fields(draft)
                        if field.name not in {"messages", "stream_records"}}
             payload["records"] = spool.descriptor()
+            if isinstance(draft.attachments, RecordSpool):
+                # An extra header field also makes older readers reject the
+                # preview rather than silently publishing without attachments.
+                payload["attachments"] = []
+                payload["attachment_records"] = draft.attachments.descriptor()
             yield payload
     header_spool = RecordSpool.write(directory, headers(), prefix="conversations")
     payload = {"version": 2, "owner": str(record.owner_user_id), "source_fingerprint": _draft_fingerprint(record.source_fingerprint),
@@ -73,6 +78,18 @@ def attach_stream_draft(record, conversations):
     record.draft_sha256 = hashlib.sha256(raw).hexdigest()
     record.draft_summary = {"format_version": 2, **counts}
     record.draft_expires_at = datetime.now(timezone.utc) + timedelta(hours=get_settings().import_draft_ttl_hours)
+
+
+def _attachment_descriptor(header):
+    descriptor = header["attachment_records"]
+    if (header.get("source_type") != "adaptive_archive" or header.get("attachments") != []
+            or not isinstance(descriptor, dict)
+            or set(descriptor) != {"file", "count", "sha256", "index_sha256"}
+            or not isinstance(descriptor["file"], str)
+            or re.fullmatch(r"enriched-[0-9a-f]{32}\.jsonl", descriptor["file"]) is None
+            or descriptor["file"] == header["records"]["file"]):
+        raise ValueError("Invalid ZIP attachment spool descriptor.")
+    return descriptor
 
 
 def owned_stream_draft_paths(
@@ -142,6 +159,8 @@ def owned_stream_draft_paths(
             raise ImportDraftError("Import draft cleanup manifest is invalid.")
         spool = _existing_spool_paths(directory, descriptor)
         owned.update(spool)
+        if "attachment_records" in header:
+            owned.update(_existing_spool_paths(directory, _attachment_descriptor(header)))
         actual_conversations += 1
         actual_messages += descriptor["count"]
         if descriptor.get("text_sidecars") == 1:
@@ -237,11 +256,16 @@ def iter_stream_draft(record, *, db=None):
             # caller can begin canonical writes. This deliberately uses a
             # second disk pass rather than retaining headers or message bodies.
             for header in headers:
-                if not isinstance(header, dict) or set(header) != expected_header_fields:
+                if not isinstance(header, dict) or set(header) - {"attachment_records"} != expected_header_fields:
                     raise ImportDraftError("Import draft header is invalid.")
                 if type(header.get("message_count")) is not int or header["message_count"] < 0:
                     raise ImportDraftError("Import draft message count is invalid.")
                 spool = RecordSpool.open_verified(path.parent, header["records"])
+                if "attachment_records" in header:
+                    attachments = RecordSpool.open_verified(path.parent, _attachment_descriptor(header))
+                    for item in attachments:
+                        if not isinstance(item, dict) or item.get("record_type") != "attachment":
+                            raise ImportDraftError("Invalid ZIP attachment record.")
                 count += 1
                 messages += len(spool)
                 if header["message_count"] != len(spool):
@@ -267,6 +291,9 @@ def iter_stream_draft(record, *, db=None):
                 raise ImportDraftError("Import draft conversation count does not match preview.")
 
             for header in headers:
+                if "attachment_records" in header:
+                    header["attachments"] = RecordSpool.open_verified(path.parent, _attachment_descriptor(header))
+                    del header["attachment_records"]
                 spool = RecordSpool.open_verified(path.parent, header.pop("records"))
                 yield CanonicalDraftConversation(**header, stream_records=spool,
                     messages=MappedSequence(spool, lambda raw: decode_message(raw["message"])))

@@ -189,9 +189,14 @@ def process_import(
         try:
             with session_factory() as progress_db:
                 bound_worker_transaction(progress_db)
+                # Attachment inserts hold KEY SHARE on their import FK until
+                # commit. Progress never changes that key. FOR UPDATE would
+                # skip our own import for the entire attachment-heavy write.
+                from sqlalchemy.orm import load_only
                 record = (progress_db.query(ImportRecord)
+                    .options(load_only(ImportRecord.id, ImportRecord.attempt_count, ImportRecord.started_at))
                     .filter(ImportRecord.id == import_id, ImportRecord.status == "processing")
-                    .with_for_update(skip_locked=True).populate_existing().one_or_none())
+                    .with_for_update(key_share=True, skip_locked=True).populate_existing().one_or_none())
                 # Image-fit warnings can already hold this row in the outer
                 # canonical transaction. Never wait for our own writer here.
                 if record is None or (record.attempt_count, record.started_at) != execution:

@@ -122,7 +122,9 @@ def refresh_active_task_heartbeat(
     # Canonical work may hold this row while calling an auxiliary progress
     # writer. Do not join that lock queue or stall the worker's liveness lane.
     # Lock only the ID; keep the status/execution predicates on the write too.
-    if query.with_entities(model.id).with_for_update(skip_locked=True).first() is None:
+    # Updating a heartbeat does not change the FK target. PostgreSQL's NO KEY
+    # UPDATE coexists with child inserts while still skipping a genuine writer.
+    if query.with_entities(model.id).with_for_update(key_share=True, skip_locked=True).first() is None:
         return False
     updated = query.update({model.heartbeat_at: timestamp}, synchronize_session=False)
     db.flush()

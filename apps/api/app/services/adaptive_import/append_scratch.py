@@ -1,4 +1,4 @@
-"""Transaction-local attachment identities without a selected-message-sized Python map."""
+"""Transaction-local attachment identities for appends and large ZIP imports."""
 import sqlite3
 import tempfile
 import uuid
@@ -14,26 +14,37 @@ def attachment_ids(directory):
     # persistent schema, canonical state or proof of an append succeeding.
     with tempfile.NamedTemporaryFile(dir=directory, prefix=".append-assets-", suffix=".sqlite", delete=False) as file:
         path = Path(file.name)
-    connection = sqlite3.connect(path)
+    connection = None
     try:
+        connection = sqlite3.connect(path)
         connection.execute("PRAGMA cache_size=-512")
         connection.execute("PRAGMA journal_mode=OFF")
         connection.execute("CREATE TABLE ids (source TEXT PRIMARY KEY, target TEXT NOT NULL)")
         connection.commit()
 
         class Mapping:
-            def get(self, key):
+            def __bool__(self):
+                return connection.total_changes > 0
+
+            def get(self, key, default=None):
                 row = connection.execute("SELECT target FROM ids WHERE source=?", (key,)).fetchone()
-                return uuid.UUID(row[0]) if row else None
+                return uuid.UUID(row[0]) if row else default
 
             def __contains__(self, key):
-                return self.get(key) is not None
+                return connection.execute("SELECT 1 FROM ids WHERE source=?", (key,)).fetchone() is not None
 
             def __getitem__(self, key):
                 result = self.get(key)
                 if result is None:
                     raise KeyError(key)
                 return result
+
+            def items(self):
+                # Ordered fallback for non-UUID or cascading CanJSON rewrites.
+                for index, (key, target) in enumerate(connection.execute("SELECT source, target FROM ids ORDER BY rowid")):
+                    if index % 256 == 0:
+                        checkpoint()
+                    yield key, uuid.UUID(target)
 
             def update(self, values):
                 if not values:
@@ -45,6 +56,15 @@ def attachment_ids(directory):
                 checkpoint()
 
         yield Mapping()
+    except sqlite3.Error as exc:
+        if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+            from app.services.adaptive_import.contracts import AdaptiveImportError
+            raise AdaptiveImportError(
+                "IMPORT_STORAGE_FULL", "Import storage is full. Saved source files are retained.",
+                layer="file", action="retry",
+            ) from exc
+        raise
     finally:
-        connection.close()
+        if connection is not None:
+            connection.close()
         path.unlink(missing_ok=True)

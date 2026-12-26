@@ -154,6 +154,11 @@ def shared_parser_allowed():
     return bool(_monitor and getattr(_monitor, "bounded_plugin", False))
 
 
+def exclusive_parser_execution():
+    """Only a single-use supervised executor can attribute heap growth to its job."""
+    return _monitor is not None and not shared_parser_allowed()
+
+
 @contextmanager
 def monitor_execution(token, factory, lease, *, bounded_plugin=False):
     global _monitor

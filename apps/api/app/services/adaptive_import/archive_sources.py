@@ -103,15 +103,15 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
 
     with archive:
         infos, wrapper = _validated_members(archive, record=record)
-        effective = {
-            _effective_path(info.filename, wrapper): info
-            for info in infos
-            if not info.is_dir()
-        }
+        # _validated_members already checked canonical file names. Reuse
+        # those strings for a root archive instead of allocating a second set.
+        effective = {(_effective_path(info.filename, wrapper) if wrapper else info.filename): info
+                     for info in infos if not info.is_dir()}
+        del infos
         from app.services.adaptive_import.context_archive import candidate, declares_context, inspect_context
         if candidate(effective, getattr(artifact, "filename", artifact.safe_filename)) or declares_context(archive, effective):
             return inspect_context(archive, effective, artifact, wrapper, archive_path=archive_path)
-        lowered = {path.casefold(): path for path in effective}
+        lowered = {key: path for path in effective if (key := path.casefold()) in {"conversation.md", "manifest.json"}}
         primary_path = lowered.get("conversation.md")
         manifest_path = lowered.get("manifest.json")
         manifest = _read_manifest(archive, effective[manifest_path]) if primary_path and manifest_path else None
@@ -124,7 +124,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
             package_header(archive)
 
         manifest_assets: dict[str, dict[str, Any]] = {}
-        invalid_manifest_asset_paths: list[str] = []
+        invalid_manifest_asset_count = 0
         manifest_messages = 0
         if manifest:
             raw_messages = manifest.get("messages")
@@ -136,14 +136,17 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
                 if normalized:
                     manifest_assets[normalized] = item
                 else:
-                    invalid_manifest_asset_paths.append(str(item["path"])[:240])
+                    invalid_manifest_asset_count += 1
+            del raw_messages
+        del manifest
 
         members: list[dict[str, Any]] = []
         by_path: dict[str, dict[str, Any]] = {}
-        for path, info in sorted(effective.items()):
+        for path in sorted(effective):
+            info = effective.pop(path)
             extension = Path(path).suffix.casefold()
             member_id = str(uuid.uuid5(artifact.id, path))
-            metadata = manifest_assets.get(path)
+            metadata = manifest_assets.pop(path, None)
             member = {
                 "member_id": member_id,
                 "path": path,
@@ -163,8 +166,11 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
                 "width": _positive_int(metadata.get("width")) if metadata else None,
                 "height": _positive_int(metadata.get("height")) if metadata else None,
             }
+            if dedicated and metadata is not None and path != primary_path and path.casefold() != "manifest.json":
+                member["use"] = "attachment"
             members.append(member)
             by_path[path] = member
+        del effective
 
         documents = [by_path[path] for path in _conversation_document_paths(by_path)]
         if not documents:
@@ -178,10 +184,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
             for member in members:
                 if member["path"] == primary_path:
                     member["use"] = "conversation"
-                elif member["path"].casefold() == "manifest.json":
-                    member["use"] = "excluded"
-                elif member["path"] in manifest_assets:
-                    member["use"] = "attachment"
+                elif member["use"] == "attachment":
                     member["owner_document_ids"] = [by_path[primary_path]["member_id"]]
             documents = [by_path[primary_path]]
         else:
@@ -202,7 +205,8 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
             "manifest_message_count": manifest_messages,
             "unresolved_references": [],
         }
-        missing_manifest_assets = sorted(path for path in manifest_assets if path not in by_path)
+        missing_manifest_assets = sorted(manifest_assets)
+        del manifest_assets
         if dedicated:
             for path in missing_manifest_assets:
                 _catalog_missing_member(catalog, by_path, path)["owner_document_ids"] = [by_path[primary_path]["member_id"]]
@@ -228,11 +232,11 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
                 "severity": "warning",
                 "message": f"The manifest references {len(missing_manifest_assets)} missing archive resources.",
             })
-        if invalid_manifest_asset_paths:
+        if invalid_manifest_asset_count:
             issues.append({
                 "code": "MANIFEST_ASSET_PATH_INVALID",
                 "severity": "error",
-                "message": f"The manifest contains {len(invalid_manifest_asset_paths)} unsafe asset paths.",
+                "message": f"The manifest contains {invalid_manifest_asset_count} unsafe asset paths.",
             })
         if missing_references:
             issues.append({
@@ -425,14 +429,15 @@ def archive_enrichment_for_artifact(
     if not archive_id or not member_id:
         return []
     catalog = archive_catalog_view(record, uuid.UUID(str(archive_id)))
-    owned = [
-        member for member in catalog.get("members") or []
-        if isinstance(member, dict)
-        and member.get("use") == "attachment"
-        and str(member_id) in (member.get("owner_document_ids") or [])
-    ]
-    attachments: list[dict[str, Any]] = []
-    for member in owned:
+    return list(archive_attachment_records(catalog, archive_id, str(member_id)))
+
+
+def archive_attachment_records(catalog, archive_id, document_id):
+    """Stream the selected document's metadata in catalog order."""
+    for member in catalog.get("members") or []:
+        if (not isinstance(member, dict) or member.get("use") != "attachment"
+                or document_id not in (member.get("owner_document_ids") or [])):
+            continue
         source_id = str(member["member_id"])
         metadata = {
             "archive_artifact_id": str(archive_id),
@@ -443,7 +448,7 @@ def archive_enrichment_for_artifact(
             **({"height": member["height"]} if member.get("height") else {}),
             **({"manifest_kind": member["manifest_kind"]} if member.get("manifest_kind") else {}),
         }
-        attachments.append({
+        yield {
             "record_type": "attachment",
             "id": source_id,
             "byte_size": member.get("byte_size"),
@@ -452,11 +457,7 @@ def archive_enrichment_for_artifact(
             "declared_mime_type": None,
             "detected_mime_type": None,
             "metadata": metadata,
-        })
-    # Real block occurrences are constructed once by the caller. Do not scan
-    # every message again for every attachment or fabricate a last-message ref
-    # for manifest-only resources.
-    return attachments
+        }
 
 
 class ArchiveMemberCursor:
@@ -465,6 +466,7 @@ class ArchiveMemberCursor:
         self.record = record
         self.identity = self.catalog = self.archive = None
         self.members = {}
+        self._last_member = None
 
     def select(self, identity):
         if identity != self.identity:
@@ -474,6 +476,13 @@ class ArchiveMemberCursor:
             self.members = rows.lookup() if hasattr(rows, "lookup") else {item["member_id"]: item for item in rows}
             self.identity = identity
         return self.catalog
+
+    def member(self, member_id):
+        # Authorization and streaming visit the same immutable index row in
+        # succession. Retain just that row, scoped to this catalog and cursor.
+        if self._last_member is None or self._last_member[0] != member_id:
+            self._last_member = (member_id, self.members.get(member_id))
+        return self._last_member[1]
 
     def reader(self, artifact):
         self.select(artifact.id)
@@ -486,6 +495,7 @@ class ArchiveMemberCursor:
             self.archive.close()
             self.archive = None
         self.identity = self.catalog = None
+        self._last_member = None
         self.members.clear()
 
 
@@ -506,7 +516,7 @@ def archive_missing_member(record: ImportRecord, attachment: dict[str, Any], ver
     revision = metadata.get("archive_classification_version")
     if revision is not None and revision != catalog["classification_version"]:
         raise AdaptiveImportError("ARCHIVE_CLASSIFICATION_STALE", "The ZIP classification changed.", layer="archive")
-    member = cursor.members.get(member_id) if cursor else next((item for item in catalog["members"] if item["member_id"] == member_id), None)
+    member = cursor.member(member_id) if cursor else next((item for item in catalog["members"] if item["member_id"] == member_id), None)
     if member is None or member.get("use") != "attachment":
         raise AdaptiveImportError("ARCHIVE_MEMBER_NOT_FOUND", "The ZIP resource is unavailable.", layer="archive")
     artifact = next(item for item in record.artifacts if item.id == archive_id and item.source_type == ARCHIVE_SOURCE_TYPE)
@@ -546,9 +556,15 @@ def _verify_archive_source(
             raise AdaptiveImportError("ZIP_INVALID", "The retained ZIP source changed.", layer="archive")
         with open_archive(record, artifact) as archive:
             infos, wrapper = _validated_members(archive, record=record)
-            present = {_effective_path(info.filename, wrapper) for info in infos}
-            if any(item.get("availability") == "missing" and item["path"] in present for item in catalog["members"]):
-                raise AdaptiveImportError("ZIP_INVALID", "The ZIP resource index changed.", layer="archive")
+            # Complete exports need no second copy of every validated path.
+            present = None
+            for item in catalog["members"]:
+                if item.get("availability") != "missing":
+                    continue
+                if present is None:
+                    present = {_effective_path(info.filename, wrapper) for info in infos}
+                if item["path"] in present:
+                    raise AdaptiveImportError("ZIP_INVALID", "The ZIP resource index changed.", layer="archive")
         if verified is not None:
             verified.add(key)
 
@@ -571,7 +587,7 @@ def archive_member_stream(record: ImportRecord, attachment: dict[str, Any], *, c
     if archive_artifact is None:
         raise AdaptiveImportError("ARCHIVE_NOT_FOUND", "The ZIP source is unavailable.", layer="archive")
     catalog = cursor.select(archive_id) if cursor else archive_catalog_view(record, archive_id)
-    member = cursor.members.get(member_id) if cursor else next(
+    member = cursor.member(member_id) if cursor else next(
         (item for item in catalog.get("members") or [] if isinstance(item, dict) and item.get("member_id") == member_id),
         None,
     )
@@ -1208,8 +1224,9 @@ def _validated_members(
 def _common_wrapper(infos: list[zipfile.ZipInfo]) -> str | None:
     if not infos:
         return None
-    parts = [PurePosixPath(info.filename).parts for info in infos]
-    first = parts[0][0] if len(parts[0]) > 1 else None
+    parts = (PurePosixPath(info.filename).parts for info in infos)
+    head = next(parts)
+    first = head[0] if len(head) > 1 else None
     if first and all(len(item) > 1 and item[0] == first for item in parts):
         return first
     return None

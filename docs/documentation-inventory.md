@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-26 同步 [`.80` 生产切换](evidence/production-deploy-2026-12-26/reader-v0.1.80.json)、[三档容量实测](testing.md#capacity-0180)、[流式导入工作区和退避](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#streaming-workspace)、项目状态与部署入口。保留旧基线、失败和回退记录。
+
 2026-12-26 生产部署回执：[Reader v0.1.79](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)记录精确提交、19项资格、12项发布、双域读回、0072→0074迁移、单份核心数据恢复点及同 schema 程序回退预置。网页更新器 state 没有被改写。
 
 2026-12-26 同步[核心数据验收](testing.md#core-integration-20261226)、[全站并发与账户调度](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)、[容量管理](system/ADMINISTRATIVE_QUOTAS.md)、当前状态及导航。保留旧版发布和失败记录。

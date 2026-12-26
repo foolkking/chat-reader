@@ -50,37 +50,123 @@ def conversation_hash(messages):
     return digest.hexdigest()
 
 
+def _short_record_size(message, record):
+    """Only combine small, independent records from verified v2 spools."""
+    if (message.versions or record.get("annotations") or record.get("notebooks")
+            or len(message.display_text) > 4096 or len(message.plain_text) > 4096
+            or len(message.display_text.splitlines()) > 32):
+        return None
+    for key in ("source_refs", "attachments"):
+        refs = record.get(key, ())
+        if len(refs) > 16 or any(
+            not message.source_message_id or not isinstance(ref, dict)
+            or ref.get("message_id") != message.source_message_id for ref in refs
+        ):
+            return None
+    # Metadata may be much larger than the text. Walk the decoded record
+    # without serializing a second copy of an oversized value.
+    size = 0
+    stack = [record]
+    while stack:
+        value = stack.pop()
+        size += 32
+        if isinstance(value, str):
+            size += len(value) * 4
+        elif isinstance(value, (list, dict)):
+            if len(value) > 128:
+                return None
+            if isinstance(value, dict):
+                stack.extend(value.keys())
+                stack.extend(value.values())
+            else:
+                stack.extend(value)
+        if size > 32 * 1024:
+            return None
+    return size
+
+
+def _messages_and_records(draft):
+    """Apply the existing projections once to each verified spool record."""
+    from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
+
+    source = draft.messages
+    projections = []
+    while isinstance(source, MappedSequence):
+        projections.append(source.transform)
+        source = source.source
+    if not projections or not isinstance(source, RecordSpool) or source is not draft.stream_records:
+        yield from zip(draft.messages, draft.stream_records, strict=True)
+        return
+    projections.reverse()
+    for record in source:
+        message = record
+        for transform in projections:
+            message = transform(message)
+        yield message, record
+
+
+def _message_units(draft, rewrites):
+    from app.services.canonical.persistence import _rewrite_persistable_attachment_ids
+    from app.services.import_pipeline.record_spool import RecordSpool
+
+    batchable = isinstance(draft.stream_records, RecordSpool) and not draft.context_restore
+    batch, identities, size = [], set(), 0
+    for message, record in _messages_and_records(draft):
+        checkpoint()
+        if rewrites:
+            message = _rewrite_persistable_attachment_ids([message], rewrites)[0]
+        cost = _short_record_size(message, record) if batchable else None
+        if batch and (cost is None or len(batch) >= 25 or size + cost > 256 * 1024
+                      or message.source_message_id in identities):
+            yield batch
+            batch, identities, size = [], set(), 0
+        if cost is None:
+            yield [(message, record)]
+            continue
+        batch.append((message, record))
+        if message.source_message_id:
+            identities.add(message.source_message_id)
+        size += cost
+    if batch:
+        yield batch
+
+
 def persist_stream_messages(db, conversation, draft, attachment_map, report, processed_before, total):
     from app.services.canonical.persistence import (
-        AttachmentRewrites, _default_source_ref, _persist_canjson_private_content, _rewrite_persistable_attachment_ids, _report,
+        AttachmentRewrites, _default_source_ref, _persist_canjson_private_content, _persist_messages, _report,
     )
     rewrites = AttachmentRewrites(attachment_map) if attachment_map else None
     annotation_id_map = {}
     first_user_persisted = False
-    for index, (message, record) in enumerate(zip(draft.messages, draft.stream_records, strict=True)):
+    completed = processed_before
+    for batch in _message_units(draft, rewrites):
         checkpoint()
-        if rewrites:
-            message = _rewrite_persistable_attachment_ids([message], rewrites)[0]
-        identity = _persist_one(db, conversation, message)
-        unit = replace(draft, messages=[message], source_refs=record.get("source_refs", []),
-                       attachments=record.get("attachments", []), annotations=record.get("annotations", []),
+        unit = replace(draft, messages=[m for m, _ in batch],
+                       source_refs=[ref for _, r in batch for ref in r.get("source_refs", ())],
+                       attachments=[ref for _, r in batch for ref in r.get("attachments", ())],
+                       annotations=[ref for _, r in batch for ref in r.get("annotations", ())],
                        notebooks=[], stream_records=None)
         preserved = {str(ref["message_id"]) for ref in unit.source_refs
                      if isinstance(ref, dict) and ref.get("message_id")}
-        if not message.source_message_id or message.source_message_id not in preserved:
-            message_id = identity[message.source_message_id][0]
-            db.execute(insert(SourceMessageRef), [_default_source_ref(conversation, message, message_id)])
+        if len(batch) == 1:
+            message = unit.messages[0]
+            identity = _persist_one(db, conversation, message)
+            if not message.source_message_id or message.source_message_id not in preserved:
+                message_id = identity[message.source_message_id][0]
+                db.execute(insert(SourceMessageRef), [_default_source_ref(conversation, message, message_id)])
+        else:
+            identity = _persist_messages(conversation, unit.messages, db, preserved_source_message_ids=preserved)
         _persist_canjson_private_content(
             db, conversation, unit, identity, attachment_map, annotation_id_map=annotation_id_map,
         )
-        if (draft.context_restore and message.role == "user" and not first_user_persisted
+        if (draft.context_restore and unit.messages[0].role == "user" and not first_user_persisted
                 and conversation.first_user_message is not None):
             # This field is a searchable summary, not the canonical message body.
             # Keep it bounded; the complete text is already stored in MessageVersion.
-            conversation.first_user_message = message.plain_text[:2000]
+            conversation.first_user_message = unit.messages[0].plain_text[:2000]
             first_user_persisted = True
         db.flush()
-        completed = processed_before + index + 1
+        completed += len(batch)
         _report(report, "persisting", min(75, 10 + round(65 * completed / max(total, 1))), completed, total)
         checkpoint()
     if draft.context_restore or draft.annotations or draft.notebooks:

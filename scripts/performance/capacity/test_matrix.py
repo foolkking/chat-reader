@@ -181,6 +181,19 @@ class Contracts(unittest.TestCase):
         self.assertEqual(names, monitor.ROLES)
         self.assertEqual(monitor.role("python", "python -B -m app.workers.execution_child"), "worker_executor")
 
+    def test_proportional_pages_have_units_and_unavailable_is_not_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(monitor.process_memory(root), {})
+            p = root / "smaps_rollup"
+            p.write_text("aabb-ccdd ---p 0000 00:00 0 [rollup]\nRss: 40 kB\nPss: 24 kB\n"
+                         "Pss_Anon: 16 kB\nPss_File: 8 kB\nPrivate_Dirty: 7 kB\n")
+            self.assertEqual(monitor.process_memory(root), {
+                "pss": 24576, "pss_anon": 16384, "pss_file": 8192, "private_dirty": 7168,
+            })
+            p.write_text("Pss: 123 bytes\n")
+            self.assertEqual(monitor.process_memory(root), {})
+
     def test_pair(self):
         first = {
             "tree_sha256": "1",

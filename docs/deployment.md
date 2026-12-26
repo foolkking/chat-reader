@@ -1,6 +1,12 @@
 # 生产部署
 
+**2026-12-26 生产运行 Reader `v0.1.80`，数据库 `20261219_0074`。** [签名镜像和部署回执](evidence/production-deploy-2026-12-26/reader-v0.1.80.json)记录实际版本、两次维护及双域验收。第一次切换因 Web 启动日志门禁失败，已在重新开放前回退到 `.79`。第二次先运行 API 和 worker，等 API 健康及构建标识正确后才启动 Web，原日志门禁通过，维护持续 97.276 秒。数据库未重启，五个卷、配置及 R2 恢复点不变。8 个无引用重复文件已可逆隔离，原件、副本和恢复清单保留。原版校验工具核对全部 9,827 个在册文件的 SHA-256 后返回 0。
+
+**请勿使用当前宿主的网页更新或回滚。** 宿主登记仍为 `.51`。本次通过受控的同 schema 程序切换上线，已验证的程序回退目标为 `.79`。不要回滚数据库或改写私有登记来消除版本不一致。
+
 - [核心数据差分备份](system/CORE_BACKUP.md) · 0074 需独立维护迁移。程序更新与回滚不回退数据，也不启用宿主备份。
+
+## 历史切换
 
 **2026-12-26 已部署 Reader `v0.1.79` / `f0725bc9cc51818b544195dda5505ab95141cd37`，数据库为 `20261219_0074`。** 精确分支资格 `51855499162`、发布资格 `51858606061` 和签名发布 `51858578152` 均成功。部署前核对了七个 Release 资产、两份 Ed25519 签名和镜像层清单，随后在 `king` 上验证新镜像、配置和迁移 head。主域 `chat.king.2bd.net` 与别名 `foolkkk.cv` 的 `/api/health` 均为 200，根页均为 307，登录页均为 200，匿名 `/api/admin/updates` 均为 401，worker 心跳新鲜。部署回执见 [Reader v0.1.79](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)。
 
@@ -8,7 +14,7 @@
 
 **历史检查点（2026-12-18）：Reader `v0.1.73` / `f5d1511e0f325b7b0b52ee1296e7bbf0f248c0fc`，数据库为 `20261215_0072`。** API、worker、Web 镜像 revision 精确匹配签名 Release；`chat.king.2bd.net` 与 `foolkkk.cv` 的健康接口均为 200，登录页均重定向 307。该版本已由 `v0.1.79` 取代，旧 R2 归档事实和差分未启用的历史边界仍保留在[旧生产回执](evidence/production-deploy-2026-12-17/reader-v0.1.73.json)。
 
-**不要使用网页更新或回滚。** 宿主 updater 的服务虽 active，控制 CLI 返回 `Updater unavailable`；私有登记仍指向 `.51/0071`、缓存候选 `.52`，与当前 `.73/0072` 指针不一致。没有手工改写 state 或签名登记。部署前 `.51` 镜像仍在，但其对 0072 schema 的运行兼容尚未验证，不能视为已验证可用的应用回滚。完整状态、备份摘要、恢复证明和失败尝试见[生产回执](evidence/production-deploy-2026-12-17/reader-v0.1.73.json)；Release 精确 CI 和插件 Release 证据见[资格记录](testing.md#v0173-releases-passed-production-held-2026-12-17)。
+**不要使用网页更新或回滚。** 宿主 updater 的服务虽 active，控制 CLI 返回 `Updater unavailable`；私有登记仍指向 `.51/0071`、缓存候选 `.52`，与当时的 `.73/0072` 指针不一致。没有手工改写 state 或签名登记。部署前 `.51` 镜像仍在，但其对 0072 schema 的运行兼容尚未验证，不能视为已验证可用的应用回滚。完整状态、备份摘要、恢复证明和失败尝试见[生产回执](evidence/production-deploy-2026-12-17/reader-v0.1.73.json)；Release 精确 CI 和插件 Release 证据见[资格记录](testing.md#v0173-releases-passed-production-held-2026-12-17)。
 
 <a id="storage-0072"></a>
 ### 账户存储的数据库维护（已部署）

@@ -1,13 +1,16 @@
 import hashlib
 import re
+import tempfile
 import uuid
 from collections.abc import Iterator
+from itertools import groupby
 from pathlib import Path
+from shutil import copyfileobj
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
@@ -257,31 +260,63 @@ def list_conversation_attachments(
     conversation_id: uuid.UUID,
     request: Request,
     db: Session = Depends(get_db),
-) -> AttachmentListRead:
-    _owned_conversation(db, conversation_id, ownership_scope_from_request(request))
-    visible = (
-        Attachment.conversation_id == conversation_id,
-        Attachment.deleted_at.is_(None),
-        Attachment.status != "detached",
-    )
-    attachments = db.query(Attachment).filter(*visible).options(
-        selectinload(Attachment.asset_object),
-    ).order_by(Attachment.created_at.asc(), Attachment.id.asc()).all()
-    if not attachments:
-        return AttachmentListRead(items=[])
-    # Bind a conversation, not an unbounded list of attachment IDs. Keep the
-    # asset lookup batched and project occurrences in deterministic source order.
-    occurrence_rows = (
+) -> Response:
+    scope = ownership_scope_from_request(request)
+    try:
+        _owned_conversation(db, conversation_id, scope)
+    except AttachmentUploadError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    # Finish the authorized read before sending any bytes. Slow clients never
+    # own a live server cursor. Only large directories spill to a private file.
+    body = tempfile.SpooledTemporaryFile(max_size=512 * 1024)
+    try:
+        _write_attachment_list(body, _attachment_rows(db, conversation_id, scope))
+        size = body.tell()
+        body.seek(0)
+        if size <= 512 * 1024:
+            with body:
+                return Response(body.read(), media_type="application/json")
+        return _AttachmentListResponse(body, size)
+    except BaseException:
+        body.close()
+        raise
+
+
+class _AttachmentListResponse(StreamingResponse):
+    def __init__(self, body, size):
+        self._body = body
+        super().__init__(
+            iter(lambda: body.read(64 * 1024), b""),
+            headers={"Content-Length": str(size)},
+            media_type="application/json",
+        )
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._body.close()
+
+
+def _attachment_rows(db, conversation_id, scope):
+    # Keep the message filter inside the outer join. An attachment with no
+    # live message (or only a deleted one) is still visible as an unused file.
+    links = (
         db.query(
-            MessageVersionAttachment,
-            Message.id,
+            MessageVersionAttachment.attachment_id,
+            MessageVersionAttachment.message_version_id,
+            MessageVersionAttachment.occurrence_key,
+            MessageVersionAttachment.placement,
+            MessageVersionAttachment.block_index,
+            Message.id.label("message_id"),
             Message.current_version_id,
             Message.order_key,
             Message.role,
             MessageVersion.version_number,
-            func.substr(MessageVersion.plain_text, 1, 160),
-            RenderBlock.id,
+            func.substr(MessageVersion.plain_text, 1, 160).label("preview"),
+            RenderBlock.id.label("render_block_id"),
         )
+        .select_from(MessageVersionAttachment)
         .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
         .join(Message, Message.id == MessageVersion.message_id)
         .outerjoin(
@@ -289,45 +324,72 @@ def list_conversation_attachments(
             (RenderBlock.message_version_id == MessageVersionAttachment.message_version_id)
             & (RenderBlock.block_index == MessageVersionAttachment.block_index),
         )
-        .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
-        .filter(*visible, Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
-        .order_by(Message.order_key, MessageVersion.version_number,
-                  MessageVersionAttachment.block_index, MessageVersionAttachment.occurrence_key)
-        .yield_per(256)
+        .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+        .subquery()
     )
-    rows_by_attachment: dict[uuid.UUID, list[AttachmentOccurrenceLocationRead]] = {}
-    for row in occurrence_rows:
-        rows_by_attachment.setdefault(row[0].attachment_id, []).append(
-            AttachmentOccurrenceLocationRead(
-                message_id=row[1],
-                message_version_id=row[0].message_version_id,
-                is_current_version=row[0].message_version_id == row[2],
-                message_order_key=row[3],
-                message_role=row[4],
-                version_number=row[5],
-                message_preview=row[6],
-                occurrence_key=row[0].occurrence_key,
-                placement=row[0].placement,
-                block_index=row[0].block_index,
-                render_block_id=row[7],
-            )
+    statement = (
+        select(Attachment, links)
+        .select_from(Attachment)
+        .join(Conversation, Conversation.id == Attachment.conversation_id)
+        .outerjoin(links, links.c.attachment_id == Attachment.id)
+        .filter(
+            scope.predicate(Conversation), Conversation.deleted_at.is_(None),
+            Attachment.conversation_id == conversation_id,
+            Attachment.deleted_at.is_(None), Attachment.status != "detached",
         )
-    items: list[AttachmentRead] = []
-    for attachment in attachments:
-        occurrences = rows_by_attachment.pop(attachment.id, [])
-        current_count = sum(item.is_current_version for item in occurrences)
-        items.append(
-            attachment_read(attachment).model_copy(
-                update={
-                    "occurrence_count": len(occurrences),
-                    "current_occurrence_count": current_count,
-                    "message_count": len({item.message_id for item in occurrences}),
-                    "is_used": current_count > 0,
-                    "occurrences": occurrences,
-                }
-            )
+        .options(selectinload(Attachment.asset_object))
+        .order_by(
+            Attachment.created_at, Attachment.id, links.c.order_key,
+            links.c.version_number, links.c.block_index, links.c.occurrence_key,
         )
-    return AttachmentListRead(items=items)
+        .execution_options(stream_results=True)
+    )
+    # Limit the primary cursor only. Propagating the ORM yield_per option to
+    # selectinload also disables the asset loader's required unique() pass.
+    with db.execute(statement).yield_per(500) as result:
+        yield from result
+
+
+def _write_attachment_list(body, rows):
+    body.write(b'{"items":[')
+    for index, (_, group) in enumerate(groupby(rows, key=lambda row: row[0].id)):
+        if index:
+            body.write(b",")
+        count = current = messages = 0
+        previous = None
+        # One file can be referenced in every message. Bound that case too.
+        with tempfile.SpooledTemporaryFile(max_size=128 * 1024) as occurrences:
+            for row in group:
+                attachment = row[0]
+                if row.message_id is None:
+                    continue
+                occurrence = AttachmentOccurrenceLocationRead(
+                    message_id=row.message_id, message_version_id=row.message_version_id,
+                    is_current_version=row.message_version_id == row.current_version_id,
+                    message_order_key=row.order_key, message_role=row.role,
+                    version_number=row.version_number, message_preview=row.preview,
+                    occurrence_key=row.occurrence_key, placement=row.placement,
+                    block_index=row.block_index, render_block_id=row.render_block_id,
+                )
+                if count:
+                    occurrences.write(b",")
+                occurrences.write(occurrence.model_dump_json().encode())
+                count += 1
+                current += occurrence.is_current_version
+                # order_key is unique within this conversation.
+                messages += row.message_id != previous
+                previous = row.message_id
+            item = attachment_read(attachment)
+            item.occurrence_count = count
+            item.current_occurrence_count = current
+            item.message_count = messages
+            item.is_used = current > 0
+            body.write(item.model_dump_json(exclude={"occurrences"})[:-1].encode())
+            body.write(b',"occurrences":[')
+            occurrences.seek(0)
+            copyfileobj(occurrences, body, length=64 * 1024)
+            body.write(b"]}")
+    body.write(b"]}")
 
 
 @router.get("/api/attachments/directory", response_model=AttachmentDirectoryResponse)

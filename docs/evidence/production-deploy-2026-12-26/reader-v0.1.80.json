@@ -1,0 +1,527 @@
+{
+  "recorded_at": "2026-12-26T15:50:10+08:00",
+  "environment": "production",
+  "release": {
+    "tag": "v0.1.80",
+    "revision": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+    "schema": "20261219_0074",
+    "published_at": "2026-12-26T05:37:25Z",
+    "branch_qualification": {
+      "run": 51890794402,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 19,
+      "jobs_total": 19
+    },
+    "initial_release_qualification": {
+      "run": 51895326493,
+      "attempt": 1,
+      "conclusion": "failure",
+      "jobs_passed": 16,
+      "jobs_total": 19
+    },
+    "release_qualification": {
+      "run": 51898778103,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 19,
+      "jobs_total": 19
+    },
+    "publish": {
+      "run": 51895302119,
+      "attempt": 2,
+      "conclusion": "success",
+      "jobs_passed": 12,
+      "jobs_total": 12
+    },
+    "release_asset_size_and_sha256_matches": 7,
+    "image_archive_bytes": 181752310,
+    "image_archive_sha256": "9a7882d4c91dbc268776cf279fbfb5958f6f0c82b8ad30f0369dba1e419a3af6",
+    "update_manifest_sha256": "8f93c99c0bcafde6c4b9ffe5421e5f95daa23b2c6527b006f6117752ed1d205c",
+    "update_manifest_signature_verified": true,
+    "updater_checksum_signature_verified": true,
+    "previous_manifest_signature_verified": true,
+    "source_revision_platform_config_and_ordered_rootfs_verified_for_both_releases": [
+      "api",
+      "import-worker",
+      "web",
+      "migrate"
+    ],
+    "candidate_api_image_id": "sha256:a2571a70dd044065d3f7feeb44adec23c555c5e5bfc21b354463d1b2bb4641b9",
+    "candidate_web_image_id": "sha256:bae3297ce3cc6511895578f3867c473833d7c366d729078ac24b0f97b1e4006f",
+    "program_evidence": {
+      "mode": "full",
+      "reason": "unproven_changes"
+    }
+  },
+  "deployment": {
+    "status": "accepted",
+    "method": "Controlled same-schema signed image replacement over SSH",
+    "accepted_at": "2026-12-26T07:46:39.774Z",
+    "deployed_at": "2026-12-26T15:46:37.407+08:00",
+    "live_release": "v0.1.80",
+    "live_revision": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+    "previous_release": "v0.1.79",
+    "previous_revision": "f0725bc9cc51818b544195dda5505ab95141cd37",
+    "schema": "20261219_0074",
+    "compose_version": "v2.27.0",
+    "roles_replaced": [
+      "api",
+      "import-worker",
+      "web"
+    ],
+    "compose_create_options": [
+      "--no-start",
+      "--no-build",
+      "--no-deps",
+      "--pull",
+      "never",
+      "--force-recreate"
+    ],
+    "registered_project_env_and_socket_override_used": true,
+    "current_pointer_atomically_exchanged": true,
+    "maintenance_gate_removed": true,
+    "web_updater_used": false,
+    "updater_registration_changed": false,
+    "database_migration": false,
+    "migrate_container_started": false,
+    "postgres_restarted": false,
+    "production_env_changed": false,
+    "nginx_changed": false,
+    "new_data_backup_created": false,
+    "data_rollback_performed": false,
+    "gc_run": false,
+    "business_files_deleted": 0,
+    "api_image_id": "sha256:a2571a70dd044065d3f7feeb44adec23c555c5e5bfc21b354463d1b2bb4641b9",
+    "worker_image_id": "sha256:a2571a70dd044065d3f7feeb44adec23c555c5e5bfc21b354463d1b2bb4641b9",
+    "web_image_id": "sha256:bae3297ce3cc6511895578f3867c473833d7c366d729078ac24b0f97b1e4006f",
+    "worker_heartbeat_age_seconds": 28
+  },
+  "attempts": [
+    {
+      "observed_at": "2026-12-26T15:18:36+08:00",
+      "initial_preflight": {
+        "status": "blocked_before_maintenance",
+        "blocking_check": "verify_attachment_storage",
+        "contract": "docs/system/DEPLOYMENT_AND_ENVIRONMENT.md#L858",
+        "live_release": "v0.1.79",
+        "live_revision": "f0725bc9cc51818b544195dda5505ab95141cd37",
+        "maintenance_started": false,
+        "application_containers_replaced": false,
+        "rollback_needed": false,
+        "database_migration": false,
+        "postgres_restarted": false,
+        "new_backup_created": false,
+        "data_cleaned_or_moved": false,
+        "updater_registration_changed": false,
+        "web_updater_used": false,
+        "candidate_public_checks_performed": false
+      }
+    },
+    {
+      "outcome": "recovered_previous_application_before_reopening",
+      "maintenance_started_at": "2026-12-26T07:39:25.782Z",
+      "application_writers_stopped_at": "2026-12-26T07:39:30.976Z",
+      "maintenance_ended_at": "2026-12-26T07:41:52.826Z",
+      "maintenance_duration_seconds": 147.044,
+      "storage_audit_passed_before_image_switch": true,
+      "candidate_api_worker_web_startup_error_keyword_counts": [
+        0,
+        0,
+        2
+      ],
+      "failure": "Candidate startup-log gate rejected two Web error lines despite a healthy candidate API and fresh worker. The exact candidate error text was not retained.",
+      "recovery": "Application-only rollback to the verified v0.1.79 images. Both public domains passed the previous-build probes before retry. Verified reversible isolation remained in place.",
+      "diagnostic": "On the simultaneous v0.1.79 recovery start the Web health proxy logged two ECONNREFUSED errors at 07:41:47.932Z before API startup completed at 07:41:48.558Z. This reproduces a plausible startup ordering cause. It does not establish the exact text of the removed candidate container logs.",
+      "previous_release_public_checks_passed_at": "2026-12-26T07:41:53.374Z",
+      "data_restored": false
+    },
+    {
+      "outcome": "accepted",
+      "maintenance_started_at": "2026-12-26T07:45:00.131Z",
+      "application_writers_stopped_at": "2026-12-26T07:45:03.984Z",
+      "storage_gate_passed_at": "2026-12-26T07:46:07.034Z",
+      "current_pointer_changed_at": "2026-12-26T07:46:13.031Z",
+      "api_healthy_and_expected_build_confirmed_at": "2026-12-26T07:46:28.657Z",
+      "web_started_at": "2026-12-26T07:46:30.375205993Z",
+      "startup_order": "Start API and worker first, wait for API Docker health and expected API build, then start Web. Same zero-error startup check retained.",
+      "candidate_api_worker_web_startup_error_keyword_counts": [
+        0,
+        0,
+        0
+      ],
+      "maintenance_ended_at": "2026-12-26T07:46:37.407Z",
+      "maintenance_duration_seconds": 97.276,
+      "elapsed_before_gate_creation_to_reopen_monotonic_seconds": 97.304,
+      "public_checks_passed_at": "2026-12-26T07:46:37.667Z"
+    }
+  ],
+  "maintenance_checks": {
+    "adapter_lock_held_during_each_cutover": true,
+    "both_domains_session_import_preview_and_append_fenced": 503,
+    "unticketed_status_during_maintenance": 404,
+    "active_imports_jobs_uploads_and_leases_after_drain": 0,
+    "other_pg_client_sessions_while_stopped": 0,
+    "prepared_transactions": 0,
+    "docker_stop_timeout_seconds": -1,
+    "only_application_containers_stopped": true,
+    "postgres_and_five_named_volume_identities_preserved": true,
+    "business_table_write_counters_unchanged_during_isolation": true,
+    "maintenance_issued_database_writes": false
+  },
+  "incumbent_preflight": {
+    "checked_at": "2026-12-26T07:17:38.766Z",
+    "compose_version": "v2.27.0",
+    "rendered_config_equal_except_image_references": true,
+    "current_and_rollback_pointers_match_live_release": true,
+    "postgres_head": "20261219_0074",
+    "postmaster_started_at": "2026-11-09T16:27:59.938138Z",
+    "postgres_in_recovery": false,
+    "named_volume_identities_checked": 5,
+    "unexpected_volume_writers_or_database_clients": false,
+    "active_imports": 0,
+    "active_background_jobs": 0,
+    "active_upload_sessions": 0,
+    "active_asset_export_offline_leases": 0,
+    "primary_worker": "idle",
+    "worker_heartbeat_age_seconds": 28,
+    "updater_registered_release": "v0.1.51",
+    "updater_previous_job_phase": "refused",
+    "updater_prepared_or_gateway_pending": false,
+    "domains": {
+      "chat.king.2bd.net": {
+        "tls_verified": true,
+        "health": 200,
+        "root_to_login": 307,
+        "login": 200,
+        "anonymous_admin_updates": 401,
+        "anonymous_admin_runtime": 401,
+        "anonymous_update_status": 404,
+        "http_to_same_origin_https": 301,
+        "api_and_web_build_headers_match_v0_1_79": true
+      },
+      "foolkkk.cv": {
+        "tls_verified": true,
+        "health": 200,
+        "root_to_login": 307,
+        "login": 200,
+        "anonymous_admin_updates": 401,
+        "anonymous_admin_runtime": 401,
+        "anonymous_update_status": 404,
+        "http_to_same_origin_https": 301,
+        "api_and_web_build_headers_match_v0_1_79": true
+      }
+    }
+  },
+  "initial_attachment_audits": {
+    "execution": "Isolated signed v0.1.79 API image, read-only root and asset mount, PostgreSQL default_transaction_read_only=on, CPU 0.5, memory 192 MiB, memory plus swap 384 MiB",
+    "checks": [
+      {
+        "checked_at": "2026-12-26T07:13:18.690Z",
+        "command": "python -B -m scripts.verify_attachment_storage",
+        "exit_code": 1,
+        "issue_counts": {
+          "ORPHAN_ASSET_FILE": 8
+        }
+      },
+      {
+        "checked_at": "2026-12-26T07:15:40.469Z",
+        "command": "python -B -m scripts.verify_attachment_storage --verify-sha256 --include-identities",
+        "exit_code": 1,
+        "issue_counts": {
+          "ORPHAN_ASSET_FILE": 8
+        },
+        "sha256_verified_count": 9827
+      }
+    ],
+    "complete": true,
+    "clean": false,
+    "orphan_classification_safe": true,
+    "scanned_files": 9835,
+    "scanned_asset_objects": 9801,
+    "scanned_context_objects": 26,
+    "scanned_skill_objects": 0,
+    "scanned_active_attachments": 10332,
+    "unmatched_files": 8,
+    "unmatched_bytes": 528852,
+    "unmatched_distinct_content_hashes": 4,
+    "unmatched_regular_single_link_files": 8,
+    "unmatched_files_with_identical_available_object_size_and_sha256": 8,
+    "minimum_file_age_seconds_at_check": 2312096,
+    "missing_or_mismatched_referenced_files": 0,
+    "file_identities_retained_in_receipt": false
+  },
+  "reversible_preservation": {
+    "status": "verified",
+    "scope": "Only eight extra unreferenced files in the objects namespace. No exception to the zero-issue gate.",
+    "originals": 8,
+    "bytes": 528852,
+    "distinct_content_hashes": 4,
+    "byte_for_byte_equal_to_available_canonical_objects": 8,
+    "matching_canonical_objects": 4,
+    "matching_canonical_objects_used_by_attachments": 4,
+    "matching_canonical_objects_in_derivative_relations": 0,
+    "matching_canonical_objects_in_public_links": 0,
+    "derivative_relations_verified": 939,
+    "missing_derivative_endpoints": 0,
+    "temporary_upload_keys_examined": 1,
+    "technical_files_checked_and_preserved": 4,
+    "live_asset_leases": 0,
+    "candidate_open_or_mapped_files": 0,
+    "symlink_or_hardlink_candidates": 0,
+    "reference_checks": "Checked local asset, context, skill and temporary upload storage keys, both derivative endpoints, attachment and public-link relations, leases, technical storage and adjacent import, export and offline volumes. Searched public text, JSON, UUID and search-vector columns for file identifiers independent of path prefix and separators, including hyphenated forms.",
+    "live_reference_searches": [
+      {
+        "tables": 98,
+        "columns": 654,
+        "matches": 0,
+        "tables_with_counter_changes": 3,
+        "elapsed_seconds": 192.32
+      },
+      {
+        "tables": 98,
+        "columns": 654,
+        "matches": 0,
+        "tables_with_counter_changes": 0,
+        "elapsed_seconds": 35.67
+      }
+    ],
+    "stopped_writer_reference_search": {
+      "completed_at": "2026-12-26T07:40:25.434Z",
+      "tables": 98,
+      "columns": 654,
+      "matches": 0,
+      "elapsed_seconds": 49.97
+    },
+    "stopped_tree_before_move": {
+      "files": 9839,
+      "bytes": 4876661969,
+      "registered_hashes_verified": 9827,
+      "technical_files": 4,
+      "extra_files": 8,
+      "hash_elapsed_seconds": 47.06
+    },
+    "isolation_completed_at": "2026-12-26T07:40:28.495Z",
+    "independent_copy_and_restore_manifests_read_back": true,
+    "independent_copy_inodes_distinct": true,
+    "same_host_same_filesystem": true,
+    "separate_root_only_directories_outside_active_tree": true,
+    "private_manifests_and_per_file_intent_completion_records_on_host": true,
+    "no_replace_and_reverse_rename_mechanism_verified": true,
+    "original_inode_mode_uid_gid_mtime_size_sha256_preserved": true,
+    "same_filesystem_atomic_no_replace_renames": 8,
+    "original_asset_tree_reconstructed_exactly": true,
+    "business_files_deleted": 0,
+    "recovery_materials_verified_after_cutover": true,
+    "file_paths_identifiers_and_contents_omitted": true,
+    "provenance": "These are unreferenced duplicate files. The historical operation that left the extra copies is unproven."
+  },
+  "subsequent_attachment_audits": [
+    {
+      "checked_at": "2026-12-26T07:26:16.466Z",
+      "phase": "scope review",
+      "signed_api_image": "v0.1.79",
+      "command": "python -B -m scripts.verify_attachment_storage --include-identities",
+      "exit_code": 1,
+      "complete": true,
+      "clean": false,
+      "issue_count": 8,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9835,
+      "sha256_verified_count": 0
+    },
+    {
+      "checked_at": "2026-12-26T07:27:53.847Z",
+      "phase": "reference review",
+      "signed_api_image": "v0.1.79",
+      "command": "python -B -m scripts.verify_attachment_storage --include-identities",
+      "exit_code": 1,
+      "complete": true,
+      "clean": false,
+      "issue_count": 8,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9835,
+      "sha256_verified_count": 0
+    },
+    {
+      "checked_at": "2026-12-26T07:31:50.628Z",
+      "phase": "reference recheck",
+      "signed_api_image": "v0.1.79",
+      "command": "python -B -m scripts.verify_attachment_storage --include-identities",
+      "exit_code": 1,
+      "complete": true,
+      "clean": false,
+      "issue_count": 8,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9835,
+      "sha256_verified_count": 0
+    },
+    {
+      "checked_at": "2026-12-26T07:34:21.896Z",
+      "phase": "copy plan",
+      "signed_api_image": "v0.1.79",
+      "command": "python -B -m scripts.verify_attachment_storage --include-identities",
+      "exit_code": 1,
+      "complete": true,
+      "clean": false,
+      "issue_count": 8,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9835,
+      "sha256_verified_count": 0
+    },
+    {
+      "checked_at": "2026-12-26T07:41:13.870Z",
+      "phase": "stopped after preservation",
+      "signed_api_image": "v0.1.79",
+      "command": "python -B -m scripts.verify_attachment_storage --verify-sha256",
+      "exit_code": 0,
+      "complete": true,
+      "clean": true,
+      "issue_count": 0,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9827,
+      "sha256_verified_count": 9827
+    },
+    {
+      "checked_at": "2026-12-26T07:44:08.182Z",
+      "phase": "after application fallback",
+      "signed_api_image": "v0.1.79",
+      "command": "python -B -m scripts.verify_attachment_storage --verify-sha256",
+      "exit_code": 0,
+      "complete": true,
+      "clean": true,
+      "issue_count": 0,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9827,
+      "sha256_verified_count": 9827
+    },
+    {
+      "checked_at": "2026-12-26T07:46:07.034Z",
+      "phase": "stopped before successful switch",
+      "signed_api_image": "v0.1.79",
+      "command": "python -B -m scripts.verify_attachment_storage --verify-sha256",
+      "exit_code": 0,
+      "complete": true,
+      "clean": true,
+      "issue_count": 0,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9827,
+      "sha256_verified_count": 9827
+    },
+    {
+      "checked_at": "2026-12-26T07:48:18.278Z",
+      "phase": "live candidate follow-up",
+      "signed_api_image": "v0.1.80",
+      "command": "python -B -m scripts.verify_attachment_storage",
+      "exit_code": 0,
+      "complete": true,
+      "clean": true,
+      "issue_count": 0,
+      "scanned_active_attachments": 10332,
+      "scanned_files": 9827,
+      "sha256_verified_count": 0
+    }
+  ],
+  "domains": {
+    "chat.king.2bd.net": {
+      "tls_verified": true,
+      "health": 200,
+      "root": 307,
+      "root_target": "/login",
+      "login": 200,
+      "anonymous_admin_updates": 401,
+      "anonymous_admin_runtime": 401,
+      "anonymous_update_status": 404,
+      "http_to_same_origin_https": 301,
+      "health_build_header_verified": true,
+      "login_build_header_verified": true,
+      "external_windows_client_tls_health_login_and_admin_updates_rechecked": true
+    },
+    "foolkkk.cv": {
+      "tls_verified": true,
+      "health": 200,
+      "root": 307,
+      "root_target": "/login",
+      "login": 200,
+      "anonymous_admin_updates": 401,
+      "anonymous_admin_runtime": 401,
+      "anonymous_update_status": 404,
+      "http_to_same_origin_https": 301,
+      "health_build_header_verified": true,
+      "login_build_header_verified": true,
+      "external_windows_client_tls_health_login_and_admin_updates_rechecked": true
+    }
+  },
+  "independent_post_deployment": {
+    "checked_at": "2026-12-26T07:48:24.842Z",
+    "api_started_at": "2026-12-26T07:46:21.656983199Z",
+    "worker_started_at": "2026-12-26T07:46:22.302341509Z",
+    "web_started_at": "2026-12-26T07:46:30.375205993Z",
+    "api_web_and_postgres_healthy": true,
+    "worker_running": true,
+    "application_restarts": 0,
+    "oom_kills": 0,
+    "core_file_changes_in_running_containers": 0,
+    "startup_error_keywords": 0,
+    "primary_worker_state": "idle",
+    "heartbeat_after_new_worker_start": true,
+    "worker_heartbeat_age_seconds_at_acceptance": 13,
+    "worker_heartbeat_age_seconds_at_last_check": 28,
+    "active_imports_jobs_uploads_leases_and_other_transactions_at_last_check": 0,
+    "postgres_head": "20261219_0074",
+    "postmaster_started_at": "2026-11-09T16:27:59.938138+00:00",
+    "postgres_container_id_image_start_and_restart_count_unchanged": true,
+    "database_in_recovery": false,
+    "long_transactions_or_lock_waits_at_last_check": 0,
+    "business_counts_equal_stopped_snapshot": [
+      "users",
+      "projects",
+      "conversations",
+      "messages",
+      "message_versions",
+      "attachments",
+      "asset_objects",
+      "asset_derivatives",
+      "skill_file_objects",
+      "context_member_objects"
+    ],
+    "volume_identities_unchanged": 5,
+    "protected_config_and_updater_state_seal_unchanged": true,
+    "updater_registered_release": "v0.1.51",
+    "web_updater_repaired": false,
+    "authenticated_ui_or_user_write_tested": false,
+    "expected_api_build_header": "3e6f28aa5b9ec4dbdb4700dc2a5aa3e6582e6e6e50726cc6b0231051d4ec70e3",
+    "expected_web_build_header": "e69b5eb243828f6dc05ba996c2d5c5809db0c58cbe9f8d797a07c7f1479701d5"
+  },
+  "program_rollback": {
+    "same_schema_fallback_tag": "v0.1.79",
+    "same_schema_fallback_revision": "f0725bc9cc51818b544195dda5505ab95141cd37",
+    "verified_fallback_image_set": true,
+    "rollback_pointer_preserved": true,
+    "legacy_pointer_preserved": true,
+    "actual_rollback_before_retry_verified": true,
+    "fallback_data_rollback_required": false
+  },
+  "data_recovery": {
+    "r2_mount_read_only": true,
+    "existing_recovery_point_stat_bytes": 4847134720,
+    "previous_verification_record": "reader-v0.1.79.json",
+    "content_reverified_this_attempt": false,
+    "data_rollback_performed": false,
+    "recovery_point_modified": false
+  },
+  "follow_up": {
+    "checked_at": "2026-12-26T07:50:10Z",
+    "current": "v0.1.80",
+    "rollback": "v0.1.79",
+    "maintenance_absent": true,
+    "both_origins_tls_and_expected_health_build": true,
+    "api_web_postgres_healthy": true,
+    "worker_state": "idle",
+    "heartbeat_age_seconds": 13,
+    "postgres_start_unchanged": true,
+    "schema": "20261219_0074",
+    "restarts": 0,
+    "oom_kills": 0
+  }
+}

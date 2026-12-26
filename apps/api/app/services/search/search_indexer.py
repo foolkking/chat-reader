@@ -393,11 +393,15 @@ def _attachment_rows(db: Session, conversation_id: uuid.UUID):
         .select_from(MessageVersionAttachment)
         .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
         .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
-        .join(Message, Message.current_version_id == MessageVersionAttachment.message_version_id)
+        # A current-version pointer alone does not prove ownership. Check
+        # both the version's parent and the attachment's conversation.
+        .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
+        .join(Message, (Message.id == MessageVersion.message_id) & (Message.current_version_id == MessageVersion.id))
         .outerjoin(extract, extract.id == latest_extract_id)
         .filter(
             Message.conversation_id == conversation_id,
             Message.is_deleted.is_(False),
+            Attachment.conversation_id == conversation_id,
             Attachment.deleted_at.is_(None),
         )
         .order_by(Message.order_key.asc(), MessageVersionAttachment.display_order.asc(),

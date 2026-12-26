@@ -1,12 +1,12 @@
 # 文档导航
 
-- [2026-12-26 生产已部署 Reader `v0.1.79/0074`，主域与别名验证通过](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)
+- [2026-12-26 生产已部署 Reader `v0.1.80/0074`，主域与别名验证通过](evidence/production-deploy-2026-12-26/reader-v0.1.80.json) · [`.79` 数据迁移与恢复点](evidence/production-deploy-2026-12-26/reader-v0.1.79.json)
 
 - [2026-12-26 核心数据验收、导出对照和单核容量实测](testing.md#core-integration-20261226)
 
 - [核心数据差分备份](system/CORE_BACKUP.md) · [个人与系统 `.cr` 迁移](system/DATA_ARCHIVE_CONTRACT.md#current-cr) · [网页程序更新与回滚](system/ONLINE_UPDATES.md#管理员日常使用)
 
-- [2026-12-19 Reader `v0.1.78` 已发布](testing.md#reader-0074-qualification) · schema `20261219_0074`；生产仍需独立维护升级
+- [2026-12-19 Reader `v0.1.78` 已发布](testing.md#reader-0074-qualification) · schema `20261219_0074`
 
 - [按账户存储与分项额度](system/ADMINISTRATIVE_QUOTAS.md#account-storage) · [从 0072 迁移到 0074](deployment.md#storage-0074) · [合并消息上限 0/1](system/ADMINISTRATIVE_QUOTAS.md#升级与发布)
 
