@@ -798,6 +798,18 @@ function taskFailureMessage(task: BackgroundTaskRead, zh: boolean): string {
   return zh ? "后台任务未完成，请查看任务状态后重试。" : "The background task did not finish. Check its status and retry.";
 }
 
+function conversationDestination(id: string) {
+  const href = `/conversations/${encodeURIComponent(id)}`;
+  // Next only calls onNavigate for a same-tab transition. Keep the current
+  // task list in place when the user opens a result in another tab.
+  return {
+    href,
+    onNavigate: () => window.dispatchEvent(new CustomEvent("chat-reader:close-task-center", {
+      detail: { conversationPath: href },
+    })),
+  };
+}
+
 function TaskResultActions({ task, conversationId, compact, zh }: { task: BackgroundTaskRead; conversationId: string | null; compact: boolean; zh: boolean }) {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const archiveTrigger = useRef<HTMLButtonElement>(null);
@@ -813,7 +825,7 @@ function TaskResultActions({ task, conversationId, compact, zh }: { task: Backgr
       {task.status === "failed" && task.job_type === "offline_package" && task.result.offline_failure?.affected.length ? <div className="w-full space-y-1">
         <p>{zh ? `${task.result.offline_failure.affected_count} 个对话的接续文件不可用，请先修复再重试。` : `Continuation files unavailable for ${task.result.offline_failure.affected_count} conversations. Repair before retrying.`}</p>
         {task.result.offline_failure.affected.slice(0, 20).map((item, index) => <Link key={item.conversation_id}
-          className="mr-3 inline-flex min-h-11 items-center text-accent underline" href={`/conversations/${encodeURIComponent(item.conversation_id)}`}>
+          className="mr-3 inline-flex min-h-11 items-center text-accent underline" {...conversationDestination(item.conversation_id)}>
           {zh ? `查看受影响对话 ${index + 1}` : `Review affected conversation ${index + 1}`}
         </Link>)}
       </div> : null}
@@ -821,12 +833,12 @@ function TaskResultActions({ task, conversationId, compact, zh }: { task: Backgr
       {archiveOpen ? <SettingsFocusedDialog category={task.job_type.startsWith("system_archive_") ? "admin-system" : "data"} initialArchiveTaskId={task.job_id} onClose={() => setArchiveOpen(false)} restoreFocus={() => archiveTrigger.current} /> : null}
       {task.status === "committed" ? <>
       {task.result.artifact_id && ["conversation_export", "conversation_batch_export", "context_package_export", "attachment_batch_download", "personal_archive_export", "system_archive_export"].includes(task.job_type) ? <ExportArtifactDelivery artifactId={task.result.artifact_id} scope="tasks" /> : task.result.download_url ? <a data-testid="task-result-download" className="font-medium text-accent underline underline-offset-2" href={String(task.result.download_url)}>{zh ? "\u4e0b\u8f7d\u7ed3\u679c" : "Download result"}</a> : null}
-      {conversationId && importIds.length <= 1 ? <Link data-testid="task-result-conversation" className="font-medium text-accent underline underline-offset-2" href={`/conversations/${conversationId}`}>{zh ? (task.job_type === "conversation_merge" ? "\u6253\u5f00\u5408\u5e76\u540e\u7684\u5bf9\u8bdd" : "\u6253\u5f00\u5bf9\u8bdd") : (task.job_type === "conversation_merge" ? "Open merged conversation" : "Open conversation")}</Link> : null}
+      {conversationId && importIds.length <= 1 ? <Link data-testid="task-result-conversation" className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2" {...conversationDestination(conversationId)}>{zh ? (task.job_type === "conversation_merge" ? "\u6253\u5f00\u5408\u5e76\u540e\u7684\u5bf9\u8bdd" : "\u6253\u5f00\u5bf9\u8bdd") : (task.job_type === "conversation_merge" ? "Open merged conversation" : "Open conversation")}</Link> : null}
       {importIds.length > 1 ? <>
         <span className="text-secondary">{zh ? `已导入 ${importIds.length} 个对话` : `${importIds.length} conversations imported`}</span>
         {importIds.slice(start, start + pageSize).map((id, index) => <Link key={id}
           className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2"
-          href={`/conversations/${encodeURIComponent(id)}`}>{zh ? `打开第 ${start + index + 1} 个` : `Open ${start + index + 1}`}</Link>)}
+          {...conversationDestination(id)}>{zh ? `打开第 ${start + index + 1} 个` : `Open ${start + index + 1}`}</Link>)}
         {pages > 1 ? <nav aria-label={zh ? "导入结果分页" : "Import result pages"} className="flex w-full flex-wrap items-center gap-3">
           <button type="button" className="min-h-11 text-accent disabled:opacity-50" disabled={!current} onClick={() => setPage(current - 1)}>{zh ? "上一页" : "Previous"}</button>
           <span aria-live="polite" className="tabular-nums">{current + 1} / {pages}</span>

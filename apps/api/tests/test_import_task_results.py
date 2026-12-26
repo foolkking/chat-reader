@@ -9,12 +9,14 @@ from sqlalchemy.orm import Query, Session
 
 from app.core.database import get_db
 from app.main import app
+from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.conversation_event import ConversationEvent
 from app.models.import_record import ImportRecord
 from app.models.user import User
+from app.services.adaptive_import.source_cleanup import KEY as CLEANUP_KEY
 from app.services.conversations.conversation_deletion import delete_conversation_record
-from app.services.import_queue import conversation_ids_for_import
+from app.services.import_queue import committed_import_results, conversation_ids_for_import
 from app.services.ownership import LEGACY_OWNER_USER_ID, OwnershipScope
 from test_import_preview_api import client  # noqa: F401
 
@@ -107,6 +109,25 @@ def test_import_results_filter_in_sql_and_load_only_matching_id_rows(client, mon
         assert matching["result"]["conversation_ids"] == expected
         assert client.get(f"/api/imports/{import_id}/status").json()["conversation_ids"] == expected
         assert materialized_rows == [4, 4, 4, 4]
+        # Polling a page of results must not scan the event table per import.
+        with Session(engine) as reader:
+            sibling_id = uuid.uuid4()
+            sibling = ImportRecord(
+                id=sibling_id, owner_user_id=LEGACY_OWNER_USER_ID,
+                source_profile="synthetic", source_fingerprint=str(sibling_id),
+                status="committed", conversation_id=unrelated_conversation_id,
+            )
+            reader.add(sibling)
+            reader.add(ConversationEvent(
+                conversation_id=ids[2], event_type="conversation_imported",
+                payload={"import_id": str(sibling_id)},
+            ))
+            reader.flush()
+            statements.clear()
+            page = committed_import_results(reader, [reader.get(ImportRecord, import_id), sibling])
+            assert page == {import_id: ids, sibling_id: [unrelated_conversation_id, ids[2]]}
+            assert len(statements) == 1
+            assert materialized_rows[-1] == 5
     finally:
         event.remove(engine, "before_cursor_execute", observe_sql)
 
@@ -226,6 +247,34 @@ def test_batch_import_keeps_surviving_results_after_primary_is_deleted(client):
         assert visible["result"]["conversation_ids"] == expected
 
     assert_results(ids)
+    # Cleanup can finish between a 202 and the first Task Center refresh.
+    # Keep testing the original receipt-free path above and the canonical
+    # projection after cleanup (including later deletion of the primary).
+    analysis_id = uuid.uuid4()
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        record = db.get(ImportRecord, import_id)
+        record.committed_at = now
+        record.analysis_summary = {CLEANUP_KEY: {
+            "version": 1, "revision": str(uuid.uuid4()), "state": "completed",
+            "reason": "committed", "root_digest": "private-cleanup-marker",
+        }}
+        db.add(BackgroundJob(
+            id=analysis_id, owner_user_id=LEGACY_OWNER_USER_ID,
+            job_type="adaptive_import_analysis", status="committed", phase="completed",
+            payload={"import_id": str(import_id)}, completed_at=now,
+        ))
+        db.commit()
+    finally:
+        db.close()
+        generator.close()
+    assert_results(ids)
+    active = client.get("/api/tasks/active")
+    assert "private-cleanup-marker" not in active.text
+    assert str(analysis_id) not in {row["job_id"] for row in active.json()}
+    assert client.get(f"/api/tasks/{analysis_id}").status_code == 200
+    assert client.get(f"/api/tasks/{import_id}").json()["result"]["source_cleanup"]["state"] == "completed"
     for index, identity in enumerate(ids):
         response = client.delete(f"/api/conversations/{identity}")
         assert response.status_code == 204, response.text
@@ -296,6 +345,20 @@ def test_import_results_only_link_to_currently_available_conversations(
         assert status.json()["conversation_count"] == len(remaining)
         assert status.json()["message_count"] == sum(ids.index(identity) + 1 for identity in remaining)
 
+    assert_results(ids)
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        record = db.get(ImportRecord, import_id)
+        record.committed_at = now
+        record.analysis_summary = {CLEANUP_KEY: {
+            "version": 1, "revision": str(uuid.uuid4()),
+            "state": "pending" if target_index == 0 else "completed", "reason": "committed",
+        }}
+        db.commit()
+    finally:
+        db.close()
+        generator.close()
     assert_results(ids)
     target_id = ids[target_index]
     generator = app.dependency_overrides[get_db]()
@@ -379,6 +442,15 @@ def test_import_results_do_not_inherit_conversations_from_another_owner(client, 
         ])
         db.commit()
         assert conversation_ids_for_import(db, record) == [ids[0]]
+        foreign = ImportRecord(
+            id=uuid.uuid4(), owner_user_id=other_owner, source_profile="synthetic",
+            source_fingerprint=str(uuid.uuid4()), status="committed", conversation_id=ids[1],
+        )
+        db.add(foreign)
+        db.flush()
+        assert committed_import_results(db, [record, foreign]) == {
+            record.id: [ids[0]], foreign.id: [ids[1]],
+        }
         db.get(Conversation, ids[0]).deleted_at = datetime.now(timezone.utc)
         db.commit()
         assert conversation_ids_for_import(db, record) == []

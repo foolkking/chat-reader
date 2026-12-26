@@ -420,6 +420,14 @@ test("recent terminal task results survive refresh and presentation dismissal st
   let panel = page.getByTestId("task-center-panel");
   await expect(panel.getByTestId("task-conversation_merge-committed")).toBeVisible();
   await expect(panel.getByTestId("task-result-conversation")).toHaveAttribute("href", "/conversations/88888888-8888-4888-8888-888888888888");
+  const result = panel.getByTestId("task-result-conversation");
+  await result.focus();
+  await expect(result).toBeFocused();
+  await result.press("Enter");
+  await expect(page).toHaveURL(/\/conversations\/88888888-8888-4888-8888-888888888888$/);
+  await expect(page.getByTestId("task-center-backdrop")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
 
   await page.reload();
   await page.getByTestId("sidebar-tasks-button").click();

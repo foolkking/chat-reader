@@ -1318,6 +1318,36 @@
         "tests/test_system_archive_postgres.py::test_system_configuration_and_assets_rollback_together[commit_failure]"
       ],
       "reason": "Follow newly allocated conversation IDs through ownership, reading position and annotation references. Explicitly merge system Skills; verify the PostgreSQL-held profile grant and target policy."
+    },
+    "tests/test_import_task_results.py": {
+      "previous_source_lf_sha256": "8da65b5a9d41d0b2caa26c1fc8f9ceb0317a58e868b6e742788d71b499efd818",
+      "source_lf_sha256": "d69095f63ef9dfce685cecd7cd8b82b2170007642f4beea911547b58cfbb31d8",
+      "nodeids": [
+        "tests/test_import_task_results.py::test_import_results_filter_in_sql_and_load_only_matching_id_rows",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[False-previewed]",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[False-queued]",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[False-processing]",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[False-failed]",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[True-previewed]",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[True-queued]",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[True-processing]",
+        "tests/test_import_task_results.py::test_uncommitted_import_result_keeps_its_existing_fast_path[True-failed]",
+        "tests/test_import_task_results.py::test_import_result_order_is_primary_then_event_time_and_stable_tiebreaker",
+        "tests/test_import_task_results.py::test_batch_import_keeps_surviving_results_after_primary_is_deleted",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[delete_gap-primary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[delete_gap-secondary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[deleted_status-primary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[deleted_status-secondary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[deleted_timestamp-primary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[deleted_timestamp-secondary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[owner_changed-primary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[owner_changed-secondary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[archived-primary]",
+        "tests/test_import_task_results.py::test_import_results_only_link_to_currently_available_conversations[archived-secondary]",
+        "tests/test_import_task_results.py::test_import_results_do_not_inherit_conversations_from_another_owner[account]",
+        "tests/test_import_task_results.py::test_import_results_do_not_inherit_conversations_from_another_owner[legacy-unowned]"
+      ],
+      "reason": "Retain all existing assertions and all 23 identities. Verify that cleaning staged originals preserves committed task links, filters obsolete review actions and does not expose deleted or transferred conversations. Check one event query per owner for multiple results."
     }
   },
   "settings_fixture_revisions": {

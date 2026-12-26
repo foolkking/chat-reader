@@ -21,7 +21,10 @@ from app.services.background_jobs import (
     request_background_job_cancellation,
     retry_background_job,
 )
-from app.services.import_queue import ACTIVE_IMPORT_STATUSES, conversation_ids_for_import, primary_filename, retry_import_manually
+from app.services.import_queue import (
+    ACTIVE_IMPORT_STATUSES, committed_import_results, conversation_ids_for_import,
+    primary_filename, retry_import_manually,
+)
 from app.services.task_retention import TERMINAL_IMPORT_STATUSES, TERMINAL_JOB_STATUSES, terminal_result_cutoff
 from app.services.task_errors import ARCHIVE_FAILURE_MESSAGE, public_import_failure, public_task_error
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
@@ -131,11 +134,18 @@ def list_active_tasks(
         .limit(max(0, 20 - len(active_jobs)))
         .all()
     )
-    modes = _analysis_modes(db, [*active_jobs, *recent_jobs])
+    modes, consumed = _analysis_context(db, [*active_jobs, *recent_jobs])
+    results = committed_import_results(db, recent_imports)
     active_tasks = [_import_task(record, db) for record in active_imports] + [
         _job_task(job, modes=modes) for job in active_jobs]
-    terminal_tasks = [_import_task(record, db) for record in [*recent_imports, *pending_source_cleanup]] + [
-        _job_task(job, modes=modes) for job in [*pending_cleanup_jobs, *recent_jobs]]
+    # Reviewing a completed analysis is useful only until its import commits.
+    # Preserve the individual job receipt for in-flight clients.
+    terminal_tasks = [
+        _import_task(record, db, results=results) for record in [*recent_imports, *pending_source_cleanup]
+    ] + [
+        _job_task(job, modes=modes) for job in [*pending_cleanup_jobs, *recent_jobs]
+        if job.id not in consumed
+    ]
     ordered = sorted(active_tasks, key=_active_task_sort_key) + sorted(terminal_tasks, key=_terminal_task_sort_key, reverse=True)
     # A worker can finish between these bounded READ COMMITTED queries. A row
     # seen as active can then also enter the terminal window; expose one task,
@@ -312,7 +322,7 @@ def _execution_fields(row):
     return execution_fields(object_session(row), row)
 
 
-def _analysis_modes(db, jobs):
+def _analysis_context(db, jobs):
     # Resolve the current, owned imports for the whole page in one read.
     keys = {}
     for job in jobs:
@@ -322,13 +332,20 @@ def _analysis_modes(db, jobs):
             except ValueError:
                 continue
     if not keys or db is None:
-        return {}
+        return {}, set()
     owned = or_(*((ImportRecord.id == iid) & (ImportRecord.owner_user_id == owner)
                   for owner, iid in set(keys.values())))
-    rows = db.query(ImportRecord.id, ImportRecord.owner_user_id, ImportRecord.source_profile,
+    rows = db.query(ImportRecord.id, ImportRecord.owner_user_id, ImportRecord.status, ImportRecord.source_profile,
                     ImportRecord.analysis_summary).filter(owned)
-    modes = {(row.owner_user_id, row.id): recovery_mode(row) for row in rows}
-    return {job_id: modes.get(key) for job_id, key in keys.items()}
+    modes = {}
+    committed = set()
+    for row in rows:
+        key = (row.owner_user_id, row.id)
+        modes[key] = recovery_mode(row)
+        if row.status == "committed":
+            committed.add(key)
+    return ({job_id: modes.get(key) for job_id, key in keys.items()},
+            {job_id for job_id, key in keys.items() if key in committed})
 
 
 def _job_task(job: BackgroundJob, *, modes=None) -> BackgroundTaskRead:
@@ -348,7 +365,7 @@ def _job_task(job: BackgroundJob, *, modes=None) -> BackgroundTaskRead:
         result["cleanup_apply"] = {key: value for key, value in result["cleanup_apply"].items() if key != "response"}
     from sqlalchemy.orm import object_session
     if modes is None and job.job_type == "adaptive_import_analysis":
-        modes = _analysis_modes(object_session(job), [job])
+        modes, _ = _analysis_context(object_session(job), [job])
     if job.job_type == "context_return":
         # A hint belongs to the current private source/target, not a stored
         # earlier response. Never expose payload paths or foreign target IDs.
@@ -484,11 +501,17 @@ def _job_label(job_type: str) -> str:
     }.get(job_type, "后台任务")
 
 
-def _import_task(record: ImportRecord, db: Session) -> BackgroundTaskRead:
+def _import_task(record: ImportRecord, db: Session, *, results=None) -> BackgroundTaskRead:
     from app.services.adaptive_import.resource_wait import public_wait
     receipt = public_receipt(record)
     execution = _execution_fields(record)
-    conversation_ids = [] if receipt else conversation_ids_for_import(db, record)
+    # Cleanup retires source files, never the owned canonical conversations.
+    if receipt and record.status != "committed":
+        conversation_ids = []
+    elif results is not None and record.id in results:
+        conversation_ids = results[record.id]
+    else:
+        conversation_ids = conversation_ids_for_import(db, record)
     return BackgroundTaskRead(
         job_id=record.id,
         recovery_mode=recovery_mode(record),
