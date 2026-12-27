@@ -6,7 +6,7 @@ import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "r
 import { usePreferences } from "../../components/preferences-provider";
 import { AuthPageShell } from "../../features/auth/auth-page-shell";
 import { PasswordField } from "../../features/auth/password-field";
-import { AuthRequestError, forgetAuthSession, loginWithPassword, readAuthSession, readAuthSetup, safeReturnPath } from "../../lib/auth-client";
+import { AUTH_OFFLINE_IDENTITY_STORAGE_KEY, AuthRequestError, forgetAuthSession, loginWithPassword, readAuthSession, readAuthSetup, safeReturnPath, waitForLoginAdmission } from "../../lib/auth-client";
 import { readSignoutCleanupStatus, subscribeSignoutCleanup } from "../../lib/signout-cleanup";
 import { SignoutCleanupRecovery } from "../../components/signout-cleanup-recovery";
 import styles from "./login.module.css";
@@ -27,6 +27,9 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const admissionEnabled = useRef(false);
+  const admission = useRef<AbortController | null>(null);
   const [passwordResetAvailable, setPasswordResetAvailable] = useState(false);
   const [cleanup, setCleanup] = useState<LoginCleanup>({ status: "checking" });
   const [cleanupCheckTimedOut, setCleanupCheckTimedOut] = useState(false);
@@ -59,6 +62,7 @@ function LoginForm() {
       if (next.status === "pending") resumedSignout.current = true;
       setCleanup(next);
       requestVersion.current++;
+      admission.current?.abort();
       forgetAuthSession();
       setEmail("");
       setPassword("");
@@ -83,8 +87,21 @@ function LoginForm() {
 
   useEffect(() => {
     const unsubscribe = subscribeSignoutCleanup(() => { void checkCleanup(); });
+    const leave = () => admission.current?.abort();
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === AUTH_OFFLINE_IDENTITY_STORAGE_KEY) leave();
+    };
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("storage", changed);
     void checkCleanup();
-    return () => { unsubscribe(); latestProbe.current = null; requestVersion.current++; };
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("storage", changed);
+      leave();
+      unsubscribe();
+      latestProbe.current = null;
+      requestVersion.current++;
+    };
   }, [checkCleanup]);
 
   useEffect(() => {
@@ -107,7 +124,11 @@ function LoginForm() {
     if (!ready) return;
     let active = true;
     const version = requestVersion.current;
-    void Promise.all([readAuthSetup(), readAuthSession()]).then(async ([setup, session]) => {
+    const setupRequest = readAuthSetup().then(setup => {
+      if (active) admissionEnabled.current = setup.login_admission === true;
+      return setup;
+    });
+    void Promise.all([setupRequest, readAuthSession()]).then(async ([setup, session]) => {
       if (!active || version !== requestVersion.current) return;
       if (!(await checkCleanup()) || !active || version !== requestVersion.current) return;
       if (setup.setup_required) {
@@ -126,8 +147,10 @@ function LoginForm() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting || !ready) return;
+    if (submitting || admission.current || !ready) return;
     const version = ++requestVersion.current;
+    const controller = new AbortController();
+    admission.current = controller;
     const canContinue = async () => {
       if (version !== requestVersion.current) return false;
       const clear = await checkCleanup();
@@ -137,13 +160,26 @@ function LoginForm() {
     setError("");
     try {
       if (!(await canContinue())) return;
+      if (admissionEnabled.current) {
+        await waitForLoginAdmission(controller.signal, () => setWaiting(true));
+        if (!(await canContinue())) return;
+      }
+      controller.signal.throwIfAborted();
+      admission.current = null;
+      setWaiting(false);
       await loginWithPassword(email.trim(), password);
       if (await canContinue()) window.location.replace(destination);
     } catch (cause) {
       if (!(await canContinue())) return;
-      setError(loginErrorMessage(cause, copy));
+      if (controller.signal.aborted) {
+        window.requestAnimationFrame(() => document.getElementById("login-password")?.focus());
+      } else {
+        setError(admission.current === controller ? copy.waitFailed : loginErrorMessage(cause, copy));
+      }
       setPassword("");
     } finally {
+      if (admission.current === controller) admission.current = null;
+      setWaiting(false);
       setSubmitting(false);
     }
   };
@@ -192,12 +228,15 @@ function LoginForm() {
             className="input-base min-h-11 w-full px-3"
           />
         </div>
-        <PasswordField id="login-password" name="password" label={copy.password} value={password} onChange={setPassword} autoComplete="current-password" disabled={submitting} showLabel={copy.showPassword} hideLabel={copy.hidePassword} />
+        <PasswordField key={waiting ? "waiting" : "input"} id="login-password" name="password" label={copy.password} value={password} onChange={setPassword} autoComplete="current-password" disabled={submitting} showLabel={copy.showPassword} hideLabel={copy.hidePassword} />
         {passwordResetAvailable ? <div className="-mt-1 text-right"><Link href={resetHref} className="text-sm font-medium text-[var(--link)] underline decoration-[var(--link-decoration)] underline-offset-4 hover:text-[var(--link-hover)]">{copy.forgotPassword}</Link></div> : null}
         {error ? <p role="alert" aria-live="assertive" className="rounded-md bg-[var(--danger-soft)] px-3 py-2 text-sm leading-5 text-[var(--danger)]">{error}</p> : null}
-        <button type="submit" disabled={submitting || !email.trim() || !password} className="btn-primary min-h-11 w-full px-4 text-sm font-medium">
+        {waiting ? <div className="space-y-2">
+          <p id="login-wait" role="status" className="text-sm leading-5 text-secondary">{copy.waiting}</p>
+          <button type="button" aria-describedby="login-wait" className="btn-secondary min-h-11 w-full px-4 text-sm font-medium" onClick={() => admission.current?.abort()}>{copy.cancelWait}</button>
+        </div> : <button type="submit" disabled={submitting || !email.trim() || !password} className="btn-primary min-h-11 w-full px-4 text-sm font-medium">
           {submitting ? copy.signingIn : copy.signIn}
-        </button>
+        </button>}
         {cleanup.status === "completed" ? (
           <div className="text-sm leading-5 text-secondary">
             <p role="status">{copy.cleanupComplete}</p>
@@ -286,6 +325,9 @@ const enCopy = {
   hidePassword: "Hide password",
   signIn: "Sign in",
   signingIn: "Signing in...",
+  waiting: "Sign-in is busy. Your password will be sent once when it’s your turn. You can cancel while you wait.",
+  cancelWait: "Cancel wait",
+  waitFailed: "The wait ended before your password was sent. Enter it again to sign in.",
   noAccount: "New to this library?",
   register: "Create an account",
   invalidCredentials: "Email or password is incorrect.",
@@ -320,6 +362,9 @@ const zhCopy: LoginCopy = {
   hidePassword: "隐藏密码",
   signIn: "登录",
   signingIn: "正在登录...",
+  waiting: "当前登录人数较多，轮到你时会自动提交一次密码。等待期间可以取消。",
+  cancelWait: "取消等待",
+  waitFailed: "等待已结束，密码尚未发送。请重新输入密码后登录。",
   noAccount: "还没有账户？",
   register: "创建账户",
   invalidCredentials: "邮箱或密码不正确。",

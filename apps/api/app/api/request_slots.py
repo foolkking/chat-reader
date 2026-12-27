@@ -1,4 +1,6 @@
 """Keep database waiters out of the synchronous request thread pool."""
+from collections import deque
+import secrets
 import time
 
 from anyio import CapacityLimiter, fail_after
@@ -13,9 +15,69 @@ from app.services.auth import PasswordBusy, login_deadline
 
 
 _slots = RunVar("reader_database_slots", default=None)
+_admission = RunVar("reader_login_admission", default=None)
 # Reserve time for verification, the final transaction and delivery within
 # the Web client's ten-second request deadline. Never start a second wait.
 PASSWORD_WAIT_SECONDS = 8.0
+
+
+class LoginAdmission:
+    """Pace cooperating clients before they send a password.
+
+    An anonymous place in this process has no authority. It never claims a
+    password slot, and the login endpoint neither requires nor accepts it.
+    Only the ASGI loop accesses this state, with no await inside poll().
+    """
+    MAX_PENDING = 2048
+    WINDOW = 12
+
+    def __init__(self):
+        self.pending: dict[str, float] = {}
+        self.issued: deque[float] = deque()
+
+    def poll(self, place: str | None, active: int, now: float):
+        # Keep a short allowance for the trip from ready response to POST.
+        # Including the actual queue protects slower hosts and direct clients.
+        while self.issued and self.issued[0] <= now:
+            self.issued.popleft()
+        for key in [key for key, expiry in self.pending.items() if expiry <= now]:
+            del self.pending[key]
+        if place is not None and place not in self.pending:
+            raise PasswordBusy("admission_expired")
+        if place is None:
+            if len(self.pending) >= self.MAX_PENDING:
+                raise PasswordBusy("admission_full")
+            ahead = len(self.pending)
+        else:
+            ahead = next(i for i, key in enumerate(self.pending) if key == place)
+        if ahead + active + len(self.issued) < self.WINDOW:
+            if place is not None:
+                del self.pending[place]
+            self.issued.append(now + 1.25)
+            return {"ready": True}
+        # Preserve insertion order across polls. Clients far back sleep
+        # locally. A closed tab drops out shortly after its next check is due.
+        delay = min(20_000, max(400, (ahead - self.WINDOW) * 120))
+        if place is None:
+            place = secrets.token_urlsafe(24)
+        self.pending[place] = now + delay / 1000 + 6
+        return {"ready": False, "place": place, "wait_ms": delay}
+
+
+def login_admission_enabled() -> bool:
+    capacity = effective_total_memory_bytes()
+    return engine.dialect.name == "postgresql" and capacity is not None and capacity <= 1024**3
+
+
+def poll_login_admission(place: str | None):
+    if not login_admission_enabled():
+        return {"ready": True}
+    queue = _admission.get()
+    if queue is None:
+        queue = LoginAdmission()
+        _admission.set(queue)
+    current = _limits()["password"].statistics()
+    return queue.poll(place, current.borrowed_tokens + current.tasks_waiting, time.monotonic())
 
 
 def _limits():
@@ -54,7 +116,9 @@ async def request_slot(request: Request):
     # cannot occupy an endpoint slot. Register before get_db so its finalizer
     # releases the connection before we wake the next waiter.
     path = request.url.path
-    if engine.dialect.name != "postgresql" or path in ("/health", "/api/health", "/api/app-info"):
+    if engine.dialect.name != "postgresql" or path in (
+        "/health", "/api/health", "/api/app-info", "/api/auth/login/admission",
+    ):
         yield
         return
     limits = _limits()

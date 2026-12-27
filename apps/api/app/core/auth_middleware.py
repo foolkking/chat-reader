@@ -15,7 +15,7 @@ from app.core.web_origins import match_request_web_origin
 from app.services.auth import SESSION_COOKIE_NAME, SESSION_PRESENCE_COOKIE_NAME, SessionAuthentication, authenticate_session, session_rejection_reason
 
 PUBLIC_PATHS = frozenset({
-    "/health", "/api/health", "/api/auth/login", "/api/auth/register",
+    "/health", "/api/health", "/api/auth/login", "/api/auth/login/admission", "/api/auth/register",
     "/api/auth/session", "/api/auth/logout", "/api/auth/setup/status",
     "/api/auth/setup/upgrade",
     "/api/auth/password-reset",

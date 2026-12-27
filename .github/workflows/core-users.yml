@@ -4,13 +4,18 @@ on:
   push:
     branches: ['codex/core-users-*', 'codex/core-ops-*']
   workflow_dispatch:
+    inputs:
+      admission:
+        description: "Separate browser-paced login workload (compact Web at 256 MiB)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   users:
-    name: ${{ startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }} (${{ matrix.mib }})
+    name: ${{ inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }} (${{ matrix.mib }})
     runs-on: ubuntu-24.04
     timeout-minutes: 175
     strategy:
@@ -19,7 +24,8 @@ jobs:
         mib: [256, 512, 1024]
     env:
       TIER: ${{ matrix.mib }}
-      MATRIX_PROFILE: ${{ startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
+      MATRIX_PROFILE: ${{ inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
+      MATRIX_COMPACT_WEB: ${{ inputs.admission && matrix.mib == 256 && '1' || '0' }}
       MATRIX_PRELOAD: ${{ contains(github.ref_name, '-preload-') && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

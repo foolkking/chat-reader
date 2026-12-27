@@ -1,5 +1,26 @@
 # Authentication and account contract
 
+## Waiting before password submission
+
+On a PostgreSQL server with measured capacity at most 1 GiB, the completed
+setup response advertises `login_admission`. A supporting login page first
+calls `POST /api/auth/login/admission` with an empty body, same origin and
+cookies omitted. A waiting response supplies an opaque place and a delay of
+400 ms to 20 seconds. The browser keeps the place in memory and sends it only
+in `X-Login-Place` on the next check. The API retains up to 2,048 anonymous
+places per event loop, in arrival order, until six seconds after the next
+check is due. A rolling window of 12 includes active and queued password
+requests and the last 1.25 seconds of ready responses. These checks use no
+account lookup, database connection, password slot or login attempt.
+
+The user can cancel while waiting. The browser stops on an account change,
+page exit, failed check or six-minute deadline. An expired place, restart or
+switch to a different API process can end the wait. The user must initiate a
+new attempt. A ready response only advises when to submit. The browser checks
+local cleanup again before sending the password once. Existing direct clients
+and older servers retain the ordinary login path. All submissions still use
+the verification, throttling and transaction rules below.
+
 ## Password workspace under memory pressure
 
 For an eligible attempt, login verifies the complete stored Argon2 hash. An

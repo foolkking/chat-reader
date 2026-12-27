@@ -119,7 +119,7 @@ class Participant:
         self.marker = f"workload{index:06d}"
         self.bodies = [self.marker + " question", self.marker + " answer"]
 
-    def call(self, scenario, label, route, method="GET", *, raw=False, **kwargs):
+    def call(self, scenario, label, route, method="GET", *, raw=False, timeout=60, **kwargs):
         if scenario.stop.is_set():
             raise Stopped()
         with scenario.lock:
@@ -127,7 +127,7 @@ class Participant:
             scenario.peak = max(scenario.peak, scenario.active)
         start = time.monotonic()
         try:
-            with self.client.request(route, method, timeout=60, **kwargs) as response:
+            with self.client.request(route, method, timeout=timeout, **kwargs) as response:
                 data = response.read()
         except Exception:
             # The operation label is a fixed workload name. Never log a URL,
@@ -183,10 +183,34 @@ class Participant:
 
     def login(self, s):
         self.client.session = None
+        self._password_once(s, 60)
+
+    def admission(self, s):
+        self.client.session = None
+        started = time.monotonic()
+        place = None
+        while True:
+            remaining = 360 - (time.monotonic() - started)
+            check(remaining > 0, "admission.deadline")
+            row = self.call(s, "admission_poll", "/api/auth/login/admission", "POST",
+                            headers={"X-Login-Place": place} if place else {}, timeout=min(10, remaining))
+            check(not self.client.session and time.monotonic() - started < 360, "admission.session_or_timeout")
+            if row == {"ready": True}:
+                break
+            check(row.get("ready") is False and isinstance(row.get("place"), str) and len(row["place"]) == 32
+                  and (not place or row["place"] == place) and type(row.get("wait_ms")) is int
+                  and 400 <= row["wait_ms"] <= 20000, "admission.invalid")
+            place = row["place"]
+            if s.stop.wait(min(row["wait_ms"] / 1000, remaining)):
+                raise Stopped()
+        s.observe("admission_wait", self.index, time.monotonic() - started)
+        self._password_once(s, 10)
+
+    def _password_once(self, s, timeout):
         row = self.call(s, "login", "/api/auth/login", "POST",
-                        data=dict(email=self.email, password=self.client.password))
+                        data=dict(email=self.email, password=self.client.password), timeout=timeout)
         check(self.client.session and row["authenticated"] and row["user_id"] == self.owner, "login.identity")
-        fields(self.call(s, "login_session", "/api/auth/session"),
+        fields(self.call(s, "login_session", "/api/auth/session", timeout=timeout),
                dict(authenticated=True, user_id=self.owner), "login.session")
 
     def submit(self, s):
@@ -258,7 +282,7 @@ def check_recovery(admin, failed):
         check(row.get("authenticated") is True and row.get("role") == "ADMIN", "admin.unavailable")
 
 
-def exercise(admin, result):
+def exercise(admin, result, *, admission=False):
     run = admin.run
     target = TARGETS[run.tier]
     users = [Participant(run, i) for i in range(target)]
@@ -272,7 +296,10 @@ def exercise(admin, result):
             mode="OPEN", require_admin_approval=False, email_verification_enabled=False, password_reset_enabled=True))
         check(config["registration_mode"] == "OPEN", "registration")
 
-    for name in ("setup", "session", "mixed", "submit", "login"):
+        if admission:
+            check(admin.get("/api/auth/setup/status").get("login_admission") is True, "admission.unavailable")
+    login_stage = "admission" if admission else "login"
+    for name in ("setup", "session", "mixed", "submit", login_stage):
         scenario = Scenario(run, name, users)
         try:
             with run.stage(name):
@@ -298,7 +325,7 @@ def exercise(admin, result):
                         summary["timings"] = {k: distribution(v) for k, v in scenario.timings.items()}
                     check(summary["timings"]["submit_to_verified"]["n"] == target, "offline.incomplete")
         except ScenarioFailed:
-            if name != "login":
+            if name != login_stage:
                 check_recovery(admin, name)
             continue
         except Exception as exc:
@@ -317,7 +344,7 @@ def main():
     tier = int(os.environ["TIER"])
     check(tier in TARGETS, "unsupported_tier")
     profile = os.environ.get("MATRIX_PROFILE", "users")
-    check(profile in ("operations", "users", "peers"), "unsupported_profile")
+    check(profile in ("operations", "users", "peers", "admission"), "unsupported_profile")
     output = root / f"reader-{profile}-{tier}"
     output.mkdir(mode=0o700)
     source = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
@@ -329,8 +356,9 @@ def main():
     elif profile == "peers":
         from peer_operations import exercise as workload
     else:
+        from functools import partial
         receipt["target_users"] = TARGETS[tier]
-        workload = exercise
+        workload = partial(exercise, admission=True) if profile == "admission" else exercise
     try:
         import resource
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)

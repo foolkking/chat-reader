@@ -29,6 +29,43 @@ class CohortTests(unittest.TestCase):
         self.assertIsNone(error_code({"detail": detail + " user data"}))
         self.assertEqual(error_code({"code": "SERVER_BUSY", "detail": detail}), "SERVER_BUSY")
 
+    def test_admission_waits_without_credentials_then_posts_once_and_checks_identity(self):
+        user = self.users[0]
+        user.owner = "synthetic"
+        place = "x" * 32
+        s = Scenario(self.run, "admission", [user])
+
+        def respond(_s, label, path, *args, **kwargs):
+            self.assertEqual(kwargs["timeout"], 10)
+            if label == "admission_poll":
+                self.assertIsNone(user.client.session)
+                self.assertNotIn("data", kwargs)
+                if not kwargs["headers"]:
+                    return dict(ready=False, place=place, wait_ms=400)
+                self.assertEqual(kwargs["headers"], {"X-Login-Place": place})
+                return {"ready": True}
+            if label == "login":
+                self.assertNotIn("headers", kwargs)
+                self.assertEqual(kwargs["data"], {"email": user.email, "password": user.client.password})
+                user.client.session = "synthetic-cookie"
+            return {"authenticated": True, "user_id": user.owner}
+
+        with patch.object(user, "call", side_effect=respond) as requests, patch.object(s.stop, "wait", return_value=False):
+            result = s.execute(Participant.admission)
+        self.assertEqual(result["outcomes"], {"completed": 1})
+        self.assertEqual([c.args[1] for c in requests.call_args_list],
+                         ["admission_poll", "admission_poll", "login", "login_session"])
+        self.assertNotIn(place, json.dumps(result))
+
+    def test_admission_failure_never_falls_through_to_login_or_retries_an_attempt(self):
+        for responses in ([TimeoutError()], [{"ready": True}, TimeoutError()],
+                          [{"ready": False, "place": "x", "wait_ms": -1}]):
+            user = self.users[0]
+            with patch.object(user, "call", side_effect=responses) as requests:
+                result = Scenario(self.run, "admission", [user]).execute(Participant.admission)
+            self.assertEqual(result["outcomes"], {"failed": 1})
+            self.assertEqual(requests.call_count, len(responses))
+
     def test_connect_failure_names_operation_preserves_fatal_status_and_never_replays(self):
         user = self.users[0]
         scenario = Scenario(self.run, "login", [user])

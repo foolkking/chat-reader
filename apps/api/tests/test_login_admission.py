@@ -1,0 +1,81 @@
+"""Anonymous pacing must never replace the password, a throttle or a session."""
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import event
+
+from app.api import request_slots
+from app.core import auth_middleware
+from app.models.auth import AuthLoginThrottle, AuthRateLimit, AuthSession
+from app.services.auth import PasswordBusy
+from test_auth import auth_client, owner_login  # noqa: F401
+
+
+def test_waiting_is_ordered_bounded_and_does_not_hold_slots(monkeypatch):
+    queue = request_slots.LoginAdmission()
+    monkeypatch.setattr(queue, "MAX_PENDING", 2)
+    monkeypatch.setattr(queue, "WINDOW", 1)
+    assert queue.poll(None, 0, 0) == {"ready": True}
+    first, second = (queue.poll(None, 0, 0) for _ in range(2))
+    assert first["place"] != second["place"] and first["wait_ms"] == 400
+    with pytest.raises(PasswordBusy):
+        queue.poll(None, 0, 0)
+    assert queue.poll(second["place"], 0, 2) == second
+    assert queue.poll(first["place"], 1, 2) == first
+    assert queue.poll(first["place"], 0, 2) == {"ready": True}
+    with pytest.raises(PasswordBusy):
+        queue.poll(first["place"], 0, 2)
+    assert queue.poll(second["place"], 0, 4) == {"ready": True}
+    assert not queue.pending
+
+
+def test_abandoned_browser_and_restart_do_not_claim_or_revive_a_place():
+    queue = request_slots.LoginAdmission()
+    place = queue.poll(None, queue.WINDOW, 0)["place"]
+    with pytest.raises(PasswordBusy):
+        request_slots.LoginAdmission().poll(place, 0, 1)
+    assert queue.poll(None, 0, 7) == {"ready": True}
+    assert not queue.pending
+    with pytest.raises(PasswordBusy):
+        queue.poll(place, 0, 8)
+
+
+def test_anonymous_polling_uses_no_db_no_identity_and_no_login_attempt(auth_client, monkeypatch):
+    c = auth_client
+    url = "/api/auth/login/admission"
+    postgres = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 5))
+    monkeypatch.setattr(request_slots, "engine", postgres)
+    monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 512 << 20)
+    monkeypatch.setattr(request_slots.LoginAdmission, "WINDOW", 0)
+    assert c.get("/api/auth/setup/status").json()["login_admission"] is True
+    factory = auth_middleware.SessionLocal
+    checkouts = []
+    event.listen(factory.kw["bind"], "checkout", lambda *_: checkouts.append(1))
+    assert c.post(url, headers={"Origin": "https://other.example"}).status_code == 403
+    assert c.post(url, json={"email": "synthetic@example.test"}).status_code == 400
+    response = c.post(url)
+    assert response.status_code == 200 and "set-cookie" not in response.headers
+    assert response.headers["cache-control"] == "no-store"
+    waiting = response.json()
+    assert set(waiting) == {"ready", "place", "wait_ms"} and waiting["ready"] is False
+    headers = {"X-Login-Place": waiting["place"]}
+    assert c.post(url, headers=headers).json() == waiting
+    monkeypatch.setattr(request_slots.LoginAdmission, "WINDOW", 1)
+    assert c.post(url, headers=headers).json() == {"ready": True}
+    expired = c.post(url, headers=headers)
+    assert expired.status_code == 503 and expired.headers["retry-after"] == "3"
+    assert waiting["place"] not in expired.text and not checkouts
+    assert c.get("/api/preferences", headers=headers).status_code == 401
+    with factory() as db:
+        assert db.query(AuthSession).count() == db.query(AuthRateLimit).count() == 0
+    assert c.post("/api/auth/login", headers=headers, json={
+        "email": "admin@example.test", "password": "deliberately incorrect",
+    }).status_code == 401
+    with factory() as db:
+        assert db.query(AuthLoginThrottle).one().failed_attempts == 1
+        assert db.query(AuthRateLimit).one().attempt_count == 1
+        assert db.query(AuthSession).count() == 0
+    assert owner_login(c).status_code == 200
+    monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 2 << 30)
+    assert "login_admission" not in c.get("/api/auth/setup/status").json()
+    assert c.post(url).json() == {"ready": True}

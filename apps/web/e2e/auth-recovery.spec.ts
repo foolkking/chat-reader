@@ -670,3 +670,70 @@ for (const width of [375, 1440]) {
     await page.screenshot({ path: `test-results/auth-recovery-${width}.png` });
   });
 }
+
+for (const action of ["cancel", "release", "cleanup", "account", "expired"] as const) {
+  test(`login admission keeps credentials local until ready · ${action}`, async ({ page }, info) => {
+    const place = "synthetic_".padEnd(32, "a");
+    let polls = 0, passwords = 0;
+    const width = action === "cancel" || action === "account" ? 375 : 1280;
+    await page.setViewportSize({ width, height: 800 });
+    await page.route("**/api/auth/setup/status", route => route.fulfill({
+      json: { login_admission: true, setup_required: false, registration_mode: "OPEN" },
+    }));
+    await page.route("**/api/auth/session", route => route.fulfill({
+      json: { ...session, authenticated: false, password_reset_available: true },
+    }));
+    await page.route("**/api/auth/login/admission", async route => {
+      const request = route.request();
+      expect(request.method()).toBe("POST");
+      expect(request.postData()).toBeFalsy();
+      expect(await request.headerValue("cookie")).toBeNull();
+      expect(await request.headerValue("x-login-place")).toBe(polls ? place : null);
+      if (++polls === 1) return route.fulfill({ json: { ready: false, place, wait_ms: 1500 } });
+      if (action === "expired") return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ json: { ready: true } });
+    });
+    await page.route("**/api/auth/login", route => {
+      passwords++;
+      expect(route.request().postDataJSON()).toEqual({ email: "one@example.test", password: "temporary test value" });
+      expect(route.request().headers()["x-login-place"]).toBeUndefined();
+      return route.fulfill({ status: 401, json: {} });
+    });
+    await page.goto("/login?reauth=1");
+    await expect(page.getByRole("link", { name: "Forgot password?" })).toBeVisible();
+    await page.locator("#login-email").fill("one@example.test");
+    const password = page.locator("#login-password");
+    await password.fill("temporary test value");
+    await password.press("Enter");
+    const cancel = page.getByRole("button", { name: "Cancel wait" });
+    await expect(cancel).toBeVisible({ timeout: 5000 });
+    expect(passwords).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (action === "cancel") {
+      await cancel.focus();
+      await page.screenshot({ path: info.outputPath("waiting.png") });
+      await cancel.press("Enter");
+      await expect(password).toBeFocused();
+    } else if (action === "cleanup") {
+      // Miss the event deliberately. The final check still has to fence the POST.
+      await page.evaluate(id => localStorage.setItem(`chat-reader:pending-signout-cleanup:${id}`,
+        JSON.stringify({ legacy: false, cleanupId: "queued" })), userId);
+      await expect(page.getByRole("region", { name: "Signout cleanup" })).toBeVisible();
+    } else if (action === "account") {
+      await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", {
+        key: "chat-reader:authenticated-offline-user", newValue: "another",
+      })));
+    } else {
+      await expect(page.locator("form").getByRole("alert")).toContainText(action === "release"
+        ? "Email or password is incorrect" : "before your password was sent");
+    }
+    if (action !== "cleanup") await expect(password).toHaveValue("");
+    if (action === "cancel" || action === "account") {
+      await page.waitForTimeout(1600);
+      expect(polls).toBe(1);
+    } else {
+      expect(polls).toBe(2);
+    }
+    expect(passwords).toBe(action === "release" ? 1 : 0);
+  });
+}

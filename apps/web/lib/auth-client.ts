@@ -50,6 +50,7 @@ export type RegistrationMode = "CLOSED" | "INVITE_ONLY" | "OPEN";
 export type AuthSetupState = {
   setup_required: boolean;
   registration_mode: RegistrationMode;
+  login_admission?: boolean;
 };
 
 export class AuthRequestError extends Error {
@@ -94,6 +95,53 @@ export async function readAuthSession(signal?: AbortSignal, maxAge = 0): Promise
 
 export async function readAuthSetup(): Promise<AuthSetupState> {
   return authRequest<AuthSetupState>("/api/auth/setup/status");
+}
+
+function delayLoginPoll(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
+    const cancel = () => {
+      window.clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+}
+
+// This advisory queue carries no account, password or session. Only the
+// existing, single password POST can create a session or count an attempt.
+export async function waitForLoginAdmission(signal: AbortSignal, onWait: () => void): Promise<void> {
+  const until = Date.now() + 6 * 60_000;
+  const version = sessionVersion;
+  let place: string | undefined;
+  const check = () => {
+    signal.throwIfAborted();
+    if (Date.now() >= until || version !== sessionVersion) throw new AuthRequestError("Login wait ended.", 503);
+  };
+  while (true) {
+    check();
+    const response = await fetch("/api/auth/login/admission", {
+      method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+      headers: place ? { "X-Login-Place": place } : {},
+      signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(AUTH_REQUEST_TIMEOUT_MS, until - Date.now()))]),
+    });
+    if (!response.ok) throw new AuthRequestError("Login wait unavailable.", response.status);
+    const state = await response.json();
+    check();
+    if (state?.ready === true) return;
+    if (state?.ready !== false || typeof state.place !== "string" || !/^[\w-]{32}$/.test(state.place)
+      || (place && state.place !== place) || !Number.isInteger(state.wait_ms)
+      || state.wait_ms < 400 || state.wait_ms > 20_000) {
+      throw new AuthRequestError("Invalid login wait response.", 502);
+    }
+    if (!place) onWait();
+    place = state.place;
+    await delayLoginPoll(Math.min(state.wait_ms, until - Date.now()), signal);
+  }
 }
 
 export async function loginWithPassword(email: string, password: string): Promise<AuthSessionState> {

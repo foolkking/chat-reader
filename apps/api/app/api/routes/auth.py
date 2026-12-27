@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.request_slots import login_admission_enabled, poll_login_admission
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.observability import login_metrics, login_timer, structured_event
@@ -80,6 +81,7 @@ class LegacyUpgradeInput(BaseModel):
 class SetupStatusRead(BaseModel):
     setup_required: bool
     registration_mode: str
+    login_admission: bool | None = None
 
 
 class PasswordResetRequestInput(BaseModel):
@@ -189,12 +191,14 @@ def _read_session(request: Request, response: Response, db: Session) -> AuthSess
     )
 
 
-@router.get("/setup/status", response_model=SetupStatusRead)
+@router.get("/setup/status", response_model=SetupStatusRead, response_model_exclude_none=True)
 def setup_status(db: Session = Depends(get_db)) -> SetupStatusRead:
     settings = get_settings()
+    setup_required = legacy_account_setup_required(db)
     return SetupStatusRead(
-        setup_required=legacy_account_setup_required(db),
-        registration_mode="CLOSED" if legacy_account_setup_required(db) else registration_mode(db, settings),
+        setup_required=setup_required,
+        registration_mode="CLOSED" if setup_required else registration_mode(db, settings),
+        login_admission=True if not setup_required and settings.auth_enabled and login_admission_enabled() else None,
     )
 
 
@@ -217,6 +221,15 @@ def setup_upgrade(input: LegacyUpgradeInput, request: Request, response: Respons
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     _clear_cookie(response)
     structured_event(auth_logger, logging.INFO, "legacy_account_upgraded", sessions_invalidated=True)
+
+
+@router.post("/login/admission")
+async def login_admission(request: Request):
+    if not get_settings().auth_enabled:
+        raise HTTPException(status_code=404, detail="Not found.")
+    if request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers:
+        raise HTTPException(status_code=400, detail="No request body expected.")
+    return poll_login_admission(request.headers.get("X-Login-Place"))
 
 
 @router.post("/login", response_model=AuthSessionRead)

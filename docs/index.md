@@ -1,5 +1,7 @@
 # 文档导航
 
+- [多人混合操作与集中登录](testing.md#login-admission-20261228) · [无凭据等待与取消](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission) · [后台并发与导出额度](system/ADMINISTRATIVE_QUOTAS.md)
+
 - [任务轮转、重启与混合队列实测](testing.md#worker-rotation-20261227) · [领取与预热规则](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽) · [内容扫描](system/CONTENT_CLEANUP_CONTRACT.md)
 
 - [单核五人测试、70 阶段操作与离线包对照](testing.md#compact-web-20261227) · [登录与离线处理诊断](testing.md#compact-diagnostic-20261227) · [验密与排队](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure) · [Linux 共用进程](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing) · [离线执行进程与任务租约](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)

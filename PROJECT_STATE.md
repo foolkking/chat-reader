@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-28 开发分支。** 项目导出与全站并发已对齐[账户有效额度](docs/system/ADMINISTRATIVE_QUOTAS.md)。低内存登录页支持[提交前等候与取消](docs/system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)。[多人复测](docs/testing.md#login-admission-20261228)分别记录直接提交和先等候的负载，生产部署未变。
+
 **2026-12-27 开发分支。** [小内存实测](docs/testing.md#compact-web-20261227)中，`eea17879` 单核 256 MiB 容器完成五人读写、取包、集中登录和页面回访，512 MiB 容器完成 70 个操作阶段及页面回访。两档均需显式启用。256 MiB 插件预览和百人集中登录仍有阻断。后续[任务轮转实验](docs/testing.md#worker-rotation-20261227)中旧扫描首次处理提前 9.75 秒。生产启动方式未改。
 
 **2026-12-27 生产运行 Reader `v0.1.83/0074`。** 发布提交 `1eed814f767a0ae2d2511f7256eb8d6715bd9f92`。主域 `chat.king.2bd.net` 和别名 `foolkkk.cv` 的 Web、API 版本一致。仅替换三个应用容器，程序回退指向 `.82`。宿主更新器仍登记 `.51/0071`，暂勿使用网页更新或回滚。见[上线回执](docs/evidence/production-deploy-2026-12-27/reader-v0.1.83.json)和[数据恢复边界](docs/deployment.md)。

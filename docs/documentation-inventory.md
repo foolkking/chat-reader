@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[登录等候](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)、[账户额度](system/ADMINISTRATIVE_QUOTAS.md)与[多账户测试](testing.md#login-admission-20261228)，区分直接登录和匿名排队两种负载。
+
 2026-12-27 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[任务轮转](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)、[扫描合同](system/CONTENT_CLEANUP_CONTRACT.md)和[混合负载测试](testing.md#worker-rotation-20261227)。[实测数据](evidence/worker-rotation-2026-12-27.json)分别记录 `eea17879` 远端两档容器及常规 CI、隔离数据库的每轮领取与插件写入时间。
 
 2026-12-27 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[两档按需启动](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)和[单核验证](testing.md#compact-web-20261227)。[五人远端结果与本地操作记录](evidence/compact-operations-2026-12-27.json)按实测版本区分常驻 Web、共享锁和独立调度。
