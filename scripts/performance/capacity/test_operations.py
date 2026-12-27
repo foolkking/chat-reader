@@ -7,12 +7,43 @@ from zipfile import ZipFile
 import monitor
 import preload
 from operations import (
-    Reject, comparable_position, digest, multipart, reader_zip, transfer, verify_archive, verify_batch,
+    Reject, comparable_position, digest, mail_recovery, multipart, reader_zip, transfer, verify_archive, verify_batch,
     verify_cleanup, verify_copies, verify_restored_links, wait, window,
 )
 
 
 class OperationContracts(unittest.TestCase):
+    def test_skill_title_and_bundle_field_do_not_collide(self):
+        headers, body = multipart("file", "demo.zip", b"ZIP", "application/zip", name="Fixture")
+        wire = b"".join(body)
+        self.assertIn(b'name="name"\r\n\r\nFixture\r\n', wire)
+        self.assertIn(b'name="file"; filename="demo.zip"', wire)
+        self.assertEqual(len(wire), int(headers["Content-Length"]))
+
+    def test_mail_failure_stops_without_retry_and_replay_must_not_requeue(self):
+        user, admin = Mock(), Mock()
+        mid = "00000000-0000-4000-8000-000000000001"
+        user.get.return_value = dict(id=mid, revision=1)
+
+        def reply(state):
+            return dict(mail_available=True, messages=[{}, dict(id=mid, mail_state=state, can_retry_mail=True)])
+
+        admin.get.side_effect = [{}, reply("FAILED")]
+        with self.assertRaises(Reject) as failure:
+            mail_recovery(user, admin, transport_configured=True)
+        self.assertEqual(failure.exception.code, "mail.unexpected_state")
+        self.assertEqual(admin.get.call_count, 2)
+
+        for final in ("UNAVAILABLE", "QUEUED"):
+            admin.get.reset_mock()
+            admin.get.side_effect = [{}, reply("UNAVAILABLE"), reply("QUEUED"), reply("UNAVAILABLE"), reply(final)]
+            if final == "UNAVAILABLE":
+                mail_recovery(user, admin, transport_configured=True)
+            else:
+                with self.assertRaises(Reject):
+                    mail_recovery(user, admin, transport_configured=True)
+            self.assertEqual(admin.get.call_args_list[2], admin.get.call_args_list[4])
+
     def test_reading_conflict_compares_every_field_including_instants(self):
         row = dict(revision=1, created_at="2026-01-01T03:00:00Z", updated_at="2026-01-01T04:00:00Z")
         local = dict(row, created_at="2026-01-01T11:00:00+08:00", updated_at="2026-01-01T12:00:00+08:00")

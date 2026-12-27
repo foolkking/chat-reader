@@ -36,13 +36,13 @@ def key():
     return {"Idempotency-Key": str(uuid4())}
 
 
-def multipart(name, filename, data, content_type, **params):
+def multipart(file_field, filename, data, content_type, **params):
     boundary = secrets.token_hex(16)
     body = []
     for field, value in params.items():
         body.append((f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"\r\n'
                      f'\r\n{value}\r\n').encode())
-    body.extend([(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+    body.extend([(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
                   f'Content-Type: {content_type}\r\n\r\n').encode(), data, f"\r\n--{boundary}--\r\n".encode()])
     return {"Content-Type": "multipart/form-data; boundary=" + boundary,
             "Content-Length": str(sum(map(len, body)))}, body
@@ -1000,6 +1000,106 @@ def account_actions(user, admin, owner):
         check(before == snapshot(user), "session.lost_data")
 
 
+def skill_roundtrip(user, admin):
+    fields_in = dict(category="EXPORT_CONTEXT", locale="en", name="Fixture")
+    source = b"---\nname: demo\ndescription: Example instructions.\n---\nRead references/help.md"
+    package = BytesIO()
+    with ZipFile(package, "w") as archive:
+        archive.writestr("demo/SKILL.md", source)
+        archive.writestr("demo/references/help.md", b"Synthetic reference")
+
+    def upload(client, path):
+        headers, stream = multipart("file", "demo.zip", package.getvalue(), "application/zip", **fields_in)
+        record = client.get(path, "POST", headers=headers, stream=stream, status=201)
+        return str(uid(record["id"]))
+
+    base = "/api/admin/system-skills"
+    rejected = admin.get(base, "POST", data=dict(**fields_in, content="Example"), status=422)
+    check("/system-skills/bundle" in rejected["detail"], "skill.bundle_required")
+    sid = upload(admin, base + "/bundle")
+    path = base + "/" + sid
+    user.get(path, status=404)
+    fields(admin.get(path), dict(id=sid, bundle_revision=1), "skill.read")
+    revision = one(admin.get(path + "/revisions"), "skill.revisions")
+    fields(revision, dict(revision=1, is_current=True), "skill.revision")
+    check(raw(user, "/api/skills/system/" + sid + "/content") == source, "skill.source")
+    personal = upload(user, "/api/skills")
+    member = f"/api/skills/{personal}/revisions/1/member?path=references%2Fhelp.md"
+    check(raw(user, member) == b"Synthetic reference", "skill.member")
+    admin.get(member, status=404)
+
+
+def mail_recovery(user, admin, *, transport_configured):
+    # The disconnected stack has no transport. The local failure fixture
+    # configures the API only, so a worker can report delivery unavailable.
+    request = user.get("/api/me/requests", "POST", headers=key(), status=201,
+                       data=dict(kind="ISSUE", title="Delivery", body="Fixture", notify_replies=True))
+    path = "/api/admin/requests/" + str(uid(request["id"]))
+    admin.get(path + "/messages", "POST", headers=key(),
+              data=dict(base_revision=request["revision"], body="Synthetic reply", notify=True))
+
+    def unavailable():
+        deadline = time.monotonic() + 30
+        while True:
+            detail = admin.get(path, timeout=10)
+            check(detail["mail_available"] is transport_configured, "mail.configuration")
+            row = detail["messages"][-1]
+            if row["mail_state"] == "UNAVAILABLE":
+                check(row["can_retry_mail"] is transport_configured, "mail.retry_action")
+                return str(uid(row["id"]))
+            check(row["mail_state"] == "QUEUED", "mail.unexpected_state")
+            check(time.monotonic() < deadline, "mail.stalled")
+            time.sleep(0.25)
+
+    mid = unavailable()
+    retry = f"{path}/messages/{mid}/retry-mail"
+    headers = key()
+    user.get(retry, "POST", headers=headers, status=404)
+    if not transport_configured:
+        before = admin.get(path)["messages"]
+        check(len(before) == 2 and before[-1]["notification_attempts"] == 0, "mail.attempt")
+        rejection = admin.get(retry, "POST", headers=headers, status=503)
+        check(error_code(rejection) == "MAIL_UNAVAILABLE", "mail.disabled")
+        check(admin.get(path)["messages"] == before, "mail.changed")
+        return
+    for expected in ("QUEUED", "UNAVAILABLE"):
+        updated = admin.get(retry, "POST", headers=headers)["messages"]
+        check(len(updated) == 2, "mail.duplicate_message")
+        fields(updated[-1], dict(id=mid, mail_state=expected), "mail.state")
+        if expected == "QUEUED":
+            check(unavailable() == mid, "mail.wrong_reply")
+
+
+def management(user, admin, cid):
+    with user.run.stage("context_preset"):
+        route = "/api/preferences/context-quick-preset"
+        value = {"preset_id": None}
+        check(user.get(route, "PUT", data=value) == user.get(route) == value, "preset.clear")
+    with user.run.stage("disabled_services"):
+        # Observe the actual disabled deployment, with no host or SMTP doubles.
+        route = "/api/admin/core-backup"
+        user.get(route, "POST", status=404)
+        check(admin.get(route) == {"state": "disabled"}, "backup.unexpected_configuration")
+        admin.get(route, "POST", status=409)
+        user.get("/api/admin/updates", status=404)
+        fields(admin.get("/api/admin/updates", status=503), dict(detail="UPDATER_UNAVAILABLE"), "updater")
+        public = Probe(user.run, None)
+        for address in ("journeys", "unknown"):
+            public.get("/api/auth/password-reset/request", "POST",
+                       data=dict(email=address + "@matrix.invalid"), status=404)
+    with user.run.stage("retired_contracts"):
+        for suffix in ("", "/obsolete"):
+            for method in ("GET", "POST", "PUT", "DELETE"):
+                route = f"{CONVERSATIONS}/{cid}/continuation/candidates" + suffix
+                response = user.get(route, method, status=410)
+                fields(response["detail"], dict(code="CONTEXT_CANDIDATE_FLOW_RETIRED"), "retired")
+                admin.get(route, method, status=404)
+    with user.run.stage("skill_roundtrip"):
+        skill_roundtrip(user, admin)
+    with user.run.stage("mail_recovery"):
+        mail_recovery(user, admin, transport_configured=False)
+
+
 def exercise(admin, result):
     result["profile"] = "core_operations"
     user, owner = accounts(admin)
@@ -1017,3 +1117,4 @@ def exercise(admin, result):
     append_races(user, admin)
     imports(user)
     account_actions(user, admin, owner)
+    management(user, admin, ids[0])

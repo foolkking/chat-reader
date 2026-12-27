@@ -34,6 +34,33 @@ controlled_analysis = _controlled_analysis
 isolated_schema = _isolated_schema
 
 
+def test_small_database_cache_evicts_plans_without_losing_rows_or_reusing_parameters():
+    from sqlalchemy import text
+    from app.core.database import _statement_cache_options
+
+    for capacity in (None, 0, (512 << 20) + 1, 1 << 30):
+        assert _statement_cache_options(capacity) == {}
+    for capacity in (256 << 20, 512 << 20):
+        options = _statement_cache_options(capacity)
+        assert options == {"query_cache_size": 96}
+    engine = create_engine("sqlite://", **options)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("CREATE TABLE sample (id INTEGER PRIMARY KEY, value INTEGER)"))
+            connection.execute(text("INSERT INTO sample VALUES (:key, :value)"),
+                               [{"key": i, "value": 3 * i} for i in range(192)])
+            for i in range(192):
+                stmt = text(f"SELECT value AS v{i} FROM sample WHERE id = :key")
+                assert connection.scalar(stmt, {"key": i}) == 3 * i
+            # Revisit an evicted shape and the most recent shape with different bindings.
+            for i in (0, 191):
+                stmt = text(f"SELECT value AS v{i} FROM sample WHERE id = :key")
+                assert connection.scalar(stmt, {"key": 191 - i}) == 3 * (191 - i)
+            assert len(engine._compiled_cache) <= 144  # SQLAlchemy's default 50% LRU slack.
+    finally:
+        engine.dispose()
+
+
 def test_preview_can_follow_a_commit_before_its_executor_exits(client, monkeypatch):
     from app.services import uploads
     from app.services.adaptive_import import memory_budget as budget

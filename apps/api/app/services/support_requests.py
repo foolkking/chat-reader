@@ -328,9 +328,10 @@ def detail(db, actor, request_id, *, admin=False, offset=0, limit=40):
     row = get_request(db, actor, request_id, admin=admin)
     messages = select(SupportMessage).where(SupportMessage.request_id == row.id)
     total = db.scalar(select(func.count()).select_from(messages.subquery()))
-    result = {**request_payload(row), "limits": override_read(db, row.owner_user_id), "mail_available": mail_available(db),
+    available = mail_available(db)
+    result = {**request_payload(row), "limits": override_read(db, row.owner_user_id), "mail_available": available,
               "messages": [{**{name: getattr(m, name) for name in ("id", "author_role", "operation", "body", "mail_state", "notification_attempts", "created_at")},
-                            "can_retry_mail": m.author_user_id == actor.id and m.mail_state in {"FAILED", "UNAVAILABLE"} and m.notification_attempts < 3 and row.status != "IMPORTED"}
+                            "can_retry_mail": available and m.author_user_id == actor.id and m.mail_state in {"FAILED", "UNAVAILABLE"} and m.notification_attempts < 3 and row.status != "IMPORTED"}
                            for m in db.scalars(messages.order_by(SupportMessage.created_at, SupportMessage.id).offset(offset).limit(limit))],
               "message_total": total, "message_offset": offset}
     if admin:

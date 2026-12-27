@@ -172,6 +172,20 @@ def test_hard_bounds_feature_gate_and_mail_unavailable(auth_client, monkeypatch)
     assert result.status_code == 201, result.text
     row = result.json()
     assert row["messages"][0]["mail_state"] == "UNAVAILABLE"
+    assert row["mail_available"] is False and row["messages"][0]["can_retry_mail"] is False
+    path = f"/api/me/requests/{row['id']}"
+    retry = f"{path}/messages/{row['messages'][0]['id']}/retry-mail"
+    before = auth_client.get(path).json()["messages"]
+    assert len(before) == 1 and before[0]["id"] == row["messages"][0]["id"]
+    assert auth_client.post(retry, headers={"Idempotency-Key": "offline"}).status_code == 503
+    assert auth_client.get(path).json()["messages"] == before
+    with monkeypatch.context() as configured:
+        configured.setenv("SMTP_HOST", "smtp.example.test")
+        configured.setenv("SMTP_FROM_ADDRESS", "notifications@example.test")
+        get_settings.cache_clear()
+        available = auth_client.get(path).json()
+        assert available["mail_available"] is True and available["messages"][0]["can_retry_mail"] is True
+    get_settings.cache_clear()
     assert row["limits"]["hard_bounds"]["import_size_mb"] == 2147483647
     assert owner_login(auth_client).status_code == 200
     assert decision(auth_client, row, limits={"import_size_mb": 2147483648}).status_code == 422
