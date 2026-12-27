@@ -378,6 +378,11 @@ def remove_workspace(work, root, token):
     shutil.rmtree(work)
 
 
+def require_compact_profile(tier, user_workload, operations):
+    check(user_workload is not None and (tier, operations) in ((256, False), (512, True))
+          and os.environ.get("MATRIX_PRELOAD") != "1", "invalid_compact_profile")
+
+
 def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
          operations=False):
     out = output / variant
@@ -406,6 +411,9 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
     owned = Owned(token, result)
     run = None
     try:
+        compact = os.environ.get("MATRIX_COMPACT_WEB") == "1"
+        if compact:
+            require_compact_profile(tier, user_workload, operations)
         result["initial_free"] = guard_space(storage)
         for name in ("wire", "data"):
             (work / name).mkdir()
@@ -416,10 +424,7 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         result["free_after_build"] = guard_space(storage)
         pw = secrets.token_urlsafe(32)
         args = create_args(image, work, token, tier)
-        compact = os.environ.get("MATRIX_COMPACT_WEB") == "1"
         if compact:
-            check(user_workload is not None and not operations and tier == 256 and
-                  os.environ.get("MATRIX_PRELOAD") != "1", "invalid_compact_profile")
             result["launch"] = "compact_web_pg4_old48"
             args[-1:-1] = ["--env", "MATRIX_COMPACT_WEB=1"]
         elif user_workload is not None and tier == 256 and os.environ.get("MATRIX_PRELOAD") == "1":

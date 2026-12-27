@@ -31,7 +31,13 @@ chmod 0770 /probe/db
 stage initdb
 gosu postgres initdb -A trust -E UTF8 --locale=C.UTF-8 -D "$PGDATA" >/dev/null
 buffers=12MB
-if [[ "${MATRIX_PRELOAD:-}" == 1 || "${MATRIX_COMPACT_WEB:-}" == 1 ]]; then
+if [[ "${MATRIX_COMPACT_WEB:-}" == 1 ]]; then
+    [[ "${MATRIX_PRELOAD:-}" != 1 ]]
+    case "$GROUP_BYTES:${MATRIX_MULTI_USER:-0}:${MATRIX_OPERATIONS:-0}" in
+        268435456:1:0|536870912:0:1) buffers=4MB ;;
+        *) echo "invalid compact profile" >&2; exit 2 ;;
+    esac
+elif [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
     [[ "$GROUP_BYTES" == 268435456 ]]
     buffers=4MB
 fi
@@ -94,7 +100,6 @@ if [[ "${MATRIX_OPERATIONS:-}" == 1 ]]; then
     export READER_EXTENSION_IDS=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 fi
 if [[ "${MATRIX_COMPACT_WEB:-}" == 1 ]]; then
-    [[ "${MATRIX_PRELOAD:-}" != 1 && "${MATRIX_MULTI_USER:-}" == 1 ]]
     gosu chatreader python -B -m app.workers.compact_server --web-entry /front/apps/web/server.js & api=$!
     worker=""
     web=""

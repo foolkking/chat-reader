@@ -7,7 +7,7 @@ commands. A failed supervisor must take the API down with it.
 """
 import signal
 import sys
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 from app.workers.shutdown import WorkerShutdown
 
@@ -69,16 +69,23 @@ def main():
     from app.services.worker_supervisor import run_task_worker_forever
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--web-entry", help="Optional local Next standalone server.js on a 256 MiB host")
+    parser.add_argument("--web-entry", help="Local Next standalone server.js for hosts up to 512 MiB")
     args = parser.parse_args()
     # Complete registration in a single thread before either role starts.
     configure_mappers()
     config = uvicorn.Config(app, host="127.0.0.1", port=8000, workers=1, access_log=False)
     capacity = effective_total_memory_bytes()
     if capacity is None or capacity > 256 << 20:
-        if args.web_entry:
-            parser.error("--web-entry requires a measured memory limit of at most 256 MiB")
-        return _run(uvicorn.Server(config), run_task_worker_forever)
+        if not args.web_entry:
+            return _run(uvicorn.Server(config), run_task_worker_forever)
+        if capacity is None or capacity > 512 << 20:
+            parser.error("--web-entry requires a measured memory limit of at most 512 MiB")
+        from app.workers.compact_web import web_listener
+
+        # At this tier only Web idles out. Holding the password workspace for
+        # the lifetime of a worker job can block logins during a long restore.
+        with web_listener(args.web_entry, Lock(), Event()) as web:
+            return _run(uvicorn.Server(config), run_task_worker_forever, web=web)
     drain = Event() if args.web_entry else None
     with compact_workspace(web_drain=drain) as guard:
         if args.web_entry:

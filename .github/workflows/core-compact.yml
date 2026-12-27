@@ -1,4 +1,4 @@
-name: Compact Reader on 256 MiB
+name: Compact Reader low-memory checks
 
 # Supplemental experiment. The original three-tier users, operations and
 # large-archive workflows retain their own launchers and acceptance checks.
@@ -14,15 +14,23 @@ jobs:
   compact:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mib: 256
+            profile: users
+          - mib: 512
+            profile: operations
     env:
-      TIER: '256'
-      MATRIX_PROFILE: users
+      TIER: ${{ matrix.mib }}
+      MATRIX_PROFILE: ${{ matrix.profile }}
       MATRIX_COMPACT_WEB: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify compact server and concurrent user journeys
+      - name: Verify compact server and ${{ matrix.profile }}
         env:
           MATRIX_HOST_CLASS: ${{ runner.environment }}
         run: |
@@ -38,6 +46,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: reader-compact-256-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/reader-users-256/
+          name: reader-compact-${{ matrix.mib }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reader-${{ matrix.profile }}-${{ matrix.mib }}/
           if-no-files-found: error

@@ -309,7 +309,8 @@ class Run:
         if self.compact:
             # The API and supervisor share one address space. Count its memory
             # once and separately require a fresh worker heartbeat in PostgreSQL.
-            check(self.tier == 256 and {"postgres", "nginx", "api_supervisor", "web"} <= set(m["roles"]), reason)
+            check(self.tier in (256, 512) and
+                  {"postgres", "nginx", "api_supervisor", "web"} <= set(m["roles"]), reason)
             check(m["roles"]["api_supervisor"]["processes"] == 1, "unexpected_compact_processes")
         else:
             check(ROLES <= set(m["roles"]), reason)

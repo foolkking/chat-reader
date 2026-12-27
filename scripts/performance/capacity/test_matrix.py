@@ -21,6 +21,21 @@ from truth import Reject
 
 
 class Contracts(unittest.TestCase):
+    def test_compact_only_runs_the_two_dedicated_profiles(self):
+        workload = Mock()
+        with patch.dict("os.environ", {}, clear=True):
+            for tier, operations in ((256, False), (512, True)):
+                run_matrix.require_compact_profile(tier, workload, operations)
+                with self.assertRaises(Reject):
+                    run_matrix.require_compact_profile(tier, None, operations)
+                with self.assertRaises(Reject):
+                    run_matrix.require_compact_profile(tier, workload, not operations)
+                with patch.dict("os.environ", MATRIX_PRELOAD="1"), self.assertRaises(Reject):
+                    run_matrix.require_compact_profile(tier, workload, operations)
+            for operations in (True, False):
+                with self.assertRaises(Reject):
+                    run_matrix.require_compact_profile(1024, workload, operations)
+
     def test_compact_proof_requires_live_web_single_supervisor_and_fresh_heartbeat(self):
         cmd = "python -B -m app.workers.compact_server --web-entry /front/apps/web/server.js"
         self.assertEqual(monitor.role("python", cmd), "api_supervisor")
@@ -28,6 +43,12 @@ class Contracts(unittest.TestCase):
         run = Mock(compact=True, tier=256)
         run.sample.return_value = {"roles": roles}
         monitor.Run.require_services(run, "service_exit")
+        run.tier = 1024
+        with self.assertRaises(Reject):
+            monitor.Run.require_services(run, "service_exit")
+        run.tier = 512
+        monitor.Run.require_services(run, "service_exit")
+        run.tier = 256
         for name in roles:
             run.sample.return_value = {"roles": {k: v for k, v in roles.items() if k != name}}
             with self.assertRaises(Reject):

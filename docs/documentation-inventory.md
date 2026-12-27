@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[两档按需启动](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)和[单核验证](testing.md#compact-web-20261227)。[五人远端结果与本地操作记录](evidence/compact-operations-2026-12-27.json)按实测版本区分常驻 Web、共享锁和独立调度。
+
 2026-12-27 补充[按需启动和 PostgreSQL 连接池](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)、[认证交接](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure)与[单核实测边界](testing.md#compact-web-20261227)。[五人原型与百包对照](evidence/compact-web-2026-12-27.json)保留未通过的试验、旧 CI 失败和后续清单校验。
 
 2026-12-27 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[登录](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure)、[低内存启动](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)、[离线执行隔离](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)与[实测范围](testing.md#compact-diagnostic-20261227)。[诊断记录](evidence/compact-diagnostic-2026-12-27.json)保留失败、分阶段源文件散列和读回结果。

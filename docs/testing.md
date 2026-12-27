@@ -1,7 +1,15 @@
 # Testing
 
 <a id="compact-web-20261227"></a>
-## 256 MiB 五人流程和百包对照
+## 按需启动 Web 的单核实测
+
+[分阶段记录及失败样本](evidence/compact-operations-2026-12-27.json)区分远端构建和本地诊断。两组均为单核，无交换空间。
+
+| 测试 | 结果 | 范围 |
+|---|---|---|
+| `96a245c8`，256 MiB，远端 `52116363363/1`，作业 `161150778664` | 五人三轮读写、跨账号隔离、五份离线包、集中登录及会话回读均通过。就绪 8.29 秒，登录 1.03 秒，页面回访 1.08 秒，整程 22.93 秒 | 核对了构建输入的 940 个文件。峰值触及 256 MiB，无 OOM。就绪前两次 502，业务阶段没有 5xx。离线排队 P95 为 7.52 秒 |
+| 同一 API 版本，256 MiB，WSL | 完整操作第 6 阶段首次出现资源重试即停止 | 插件单条预览时按需 Web 已退出，可用 12.39 MiB，低于 128 MiB 准入要求 |
+| 512 MiB，WSL，PostgreSQL 16，数据库在 ext4 | 常驻 Web 在 Markdown 预览时差 0.5 MiB。按需 Web 复用 256 MiB 的互斥方案时注册返回 `PASSWORD_BUSY`。分离调度后 70 阶段耗时合计 92.54 秒，峰值 443.7 MiB，回访 2.97 秒，退出后资源组为空 | `96a245c8` 加启动器试验修改，Web 为 12 月 24 日构建。耗时不含启动、回访。仅一次小样本链路，未覆盖 4 GiB 或多人突发 |
 
 2026-12-27 的[隔离记录](evidence/compact-web-2026-12-27.json)按版本和测量范围分开。以下各配置仅测一次，均为 1 vCPU，禁用交换。
 
@@ -11,7 +19,7 @@
 | 512 MiB，100 个账户各生成一包 | `a34c5469` 到 `cf872bac`，190.38 → 37.52 秒。峰值 186.5 → 209.7 MiB。相邻执行间隔中位数 1.282 → 0.056 秒 | 仅 PostgreSQL 16 与监督器和执行子进程。99 次预载派生。核对每包身份、正文、哈希、一次执行和任务不重叠 |
 | 512 MiB，完整验密 | 两组各 12 次，常规调度和绑定单核的平均 CPU 时间分别为 184.93、158.12 毫秒 | Linux cgroup CPU 差值。不能据此承诺单核 60 秒内完成 1,000 次新登录 |
 
-独立的 `core-compact.yml` 使用 `codex/core-compact-*` 分支或手动触发，重建当前代码，在断网容器内运行原五人测试并再次请求 Web。共享进程只计一次，启动和结束均须观测真实 Web、网关、PostgreSQL、共享进程和新鲜的 worker 心跳。Linux 下在 `scripts/performance/capacity` 执行 `python3 -B -m unittest -v test_matrix test_users test_operations test_compact_web` 可先检查资源合同、套接字交接、慢响应与父进程退出。三档标准工作流保留各自原有的入口与断言。
+独立的 `core-compact.yml` 使用 `codex/core-compact-*` 分支或手动触发，重建当前代码。两个断网容器分别运行 256 MiB 五人测试和 512 MiB 的 `operations`，结束后再次请求 Web。共享进程只计一次，启动和结束均须观测真实 Web、网关、PostgreSQL、共享进程和新鲜的 worker 心跳。Linux 下在 `scripts/performance/capacity` 执行 `python3 -B -m unittest -v test_matrix test_users test_operations test_compact_web` 可先检查资源合同、套接字交接、慢响应与父进程退出。三档标准工作流保留各自原有的入口与断言。
 
 <a id="compact-diagnostic-20261227"></a>
 ## 小内存登录和离线处理诊断

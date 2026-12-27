@@ -1,0 +1,305 @@
+{
+  "scope": "Separate 256 MiB hosted five-account check and local operations diagnostics. Local trials use a previous Web build and temporary source variants. No large archive or 100/1000-account certification. Each configuration measured once.",
+  "hosted": {
+    "workflow": {
+      "databaseId": 52116363363,
+      "attempt": 1,
+      "headSha": "96a245c8ef5a6f8dadd5f4f2405159ca79dc8ff8",
+      "createdAt": "2026-12-27T13:34:27Z",
+      "updatedAt": "2026-12-27T13:37:20Z",
+      "conclusion": "success",
+      "status": "completed",
+      "jobs": [
+        {
+          "name": "compact",
+          "databaseId": 161150778664,
+          "startedAt": "2026-12-27T13:34:30Z",
+          "completedAt": "2026-12-27T13:37:19Z",
+          "conclusion": "success"
+        }
+      ]
+    },
+    "tree_sha256": "30895e428621164a80c0644cb81471a137cf816219392fa708d681299795b1c4",
+    "source_files": 940,
+    "tier_mib": 256,
+    "vcpu": 1,
+    "swap": 0,
+    "ready_s": 8.2942,
+    "elapsed_s": 22.9273,
+    "group_memory_peak": 268435456,
+    "target_users": 5,
+    "mixed_rounds": 3,
+    "verified_packages": 5,
+    "heartbeat_ms": [
+      1389,
+      3591,
+      3667,
+      5027,
+      472,
+      1542,
+      1569
+    ],
+    "events": {
+      "low": 0,
+      "high": 0,
+      "max": 85,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0,
+      "sock_throttled": 0
+    },
+    "web_return_bytes": 19056,
+    "removed_own_container": true,
+    "removed_workspace": true,
+    "http": {
+      "startup": {
+        "502": 2,
+        "200": 2
+      },
+      "administrator": {
+        "200": 2
+      },
+      "setup": {
+        "201": 10
+      },
+      "session": {
+        "200": 5,
+        "404": 5
+      },
+      "mixed": {
+        "200": 75
+      },
+      "submit": {
+        "202": 5
+      },
+      "offline_readback": {
+        "200": 15
+      },
+      "login": {
+        "200": 10
+      },
+      "web_return": {
+        "200": 1
+      }
+    },
+    "stage_s": {
+      "administrator": 0.4681,
+      "setup": 1.6859,
+      "session": 0.0389,
+      "mixed": 1.3198,
+      "submit": 0.1023,
+      "offline_readback": 8.5722,
+      "login": 1.0315,
+      "web_return": 1.0772
+    },
+    "offline_p95_s": {
+      "queue": 7.521934,
+      "execution": 0.331589
+    },
+    "result_sha256": "bcaec54ea502306366ba3f2598324fd6597527452dba446e9adaad4ea626b4d7",
+    "events_sha256": "79e2ae793ec2f32d81de762922560b370f2ddb508203bcf87cfef72cb8e7c926",
+    "checked_files": 940
+  },
+  "diagnostic": {
+    "api_and_operations_base": "96a245c8ef5a6f8dadd5f4f2405159ca79dc8ff8",
+    "archive_sha256": "179050f467dabbe4b33c2a2f54fc9bb98f341524be0fa61d845e4ee2e95d9b4b",
+    "web_entry_sha256": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+    "environment": "Linux WSL cgroup v2, 1 vCPU, no swap, PostgreSQL 16, Nginx, combined API and supervisor, standalone Web built Dec 24. DB bootstrap outside timing. Stopped on first error. Phase totals exclude initial readiness and Web return.",
+    "separate_harness_failure": "A script syntax error stopped a local trial before startup. No result counted.",
+    "trials": [
+      {
+        "start": "2026-12-27T21:37:16.931511+08:00",
+        "end": "2026-12-27T21:37:31.070265+08:00",
+        "tier": 256,
+        "stage": "plugin_single_review",
+        "peak": 268435456,
+        "case": "256 shared guard, on-demand Web",
+        "pgdata": "tmpfs",
+        "result_sha256": "250ee1cc8e5024a0b05dacdb0ede90921b48463be34e3b4eda1156b4477b0ffb",
+        "script_sha256": "381cd8aca10da8f6d553ed585a7fe34e9ef30aabe6f459f059b8875a38fcfb3e",
+        "started_stages": 6,
+        "phase_sum_s": 4.3128,
+        "oom_kills": 0,
+        "admission_bytes": {
+          "available": 12992512,
+          "required": 134217728
+        },
+        "outcome": "operation.resource_retry"
+      },
+      {
+        "start": "2026-12-27T21:40:37.699453+08:00",
+        "end": "2026-12-27T21:42:05.347346+08:00",
+        "tier": 512,
+        "stage": "commit_json",
+        "peak": 480796672,
+        "case": "resident Web",
+        "pgdata": "tmpfs",
+        "result_sha256": "d6f21750982a6c5d81920b461f8fbc7ec273a231ac694c1fb58e94d80b431a85",
+        "script_sha256": "a9da630e3215d4124e95df431085504aa5a8f5007476ca2656f57a9238096fb9",
+        "started_stages": 54,
+        "phase_sum_s": 76.3486,
+        "oom_kills": 0,
+        "admission_bytes": {
+          "available": 127500288,
+          "required": 134217728
+        },
+        "outcome": "operation.failed"
+      },
+      {
+        "start": "2026-12-27T21:43:27.359590+08:00",
+        "end": "2026-12-27T21:44:58.919627+08:00",
+        "tier": 512,
+        "stage": "preview_markdown",
+        "peak": 458645504,
+        "case": "resident Web, trial PostgreSQL pool 3+12 LIFO and admission telemetry",
+        "pgdata": "tmpfs",
+        "result_sha256": "02d93e250db7ecaf5c1186aa7ac218cb2cbec07c426633b9684e1040e1807224",
+        "script_sha256": "3d1296ad441fef407d2fc72c46ed4edba4aece9f0934fc8a8f610a977a0cebf4",
+        "started_stages": 56,
+        "phase_sum_s": 78.5017,
+        "oom_kills": 0,
+        "admission_bytes": {
+          "available": 130650112,
+          "required": 134217728
+        },
+        "outcome": "analysis.failed"
+      },
+      {
+        "start": "2026-12-27T21:47:09.469470+08:00",
+        "end": "2026-12-27T21:48:44.807752+08:00",
+        "tier": 512,
+        "stage": "preview_markdown",
+        "peak": 478879744,
+        "pgdata_removed": true,
+        "case": "resident Web, original pool",
+        "pgdata": "ext4",
+        "result_sha256": "dde0cd1f32386dc0781c1ce54b26a1507768b0812b5f5d7a5d2d5123571551ea",
+        "script_sha256": "30c170e235b0695785bf5872a787d141c46fbe4de786e05243dcc46600bd0965",
+        "started_stages": 56,
+        "phase_sum_s": 79.3251,
+        "oom_kills": 0,
+        "admission_bytes": {
+          "available": 133693440,
+          "required": 134217728
+        },
+        "outcome": "analysis.failed"
+      },
+      {
+        "start": "2026-12-27T21:49:50.675038+08:00",
+        "end": "2026-12-27T21:50:45.272382+08:00",
+        "tier": 512,
+        "stage": "system_migration_fixture",
+        "peak": 363601920,
+        "pgdata_removed": true,
+        "overlay": {
+          "compact_server.py": "be7ebaca9053e2ccd14064368a5c62c8af791c00b52d7f382cec89da5dc574cf"
+        },
+        "case": "on-demand Web with 256 MiB shared password and worker guard",
+        "pgdata": "ext4",
+        "result_sha256": "b413efa14ac7e036b0be0424bfc443173d0bb3ccdc36a25e1e491b02199d6bed",
+        "script_sha256": "559dab647ff635e9fb7c60971d8fa3f7068bd0bf2c5f1214aa83850012d7d29b",
+        "started_stages": 35,
+        "phase_sum_s": 39.5767,
+        "oom_kills": 0,
+        "outcome": "http_503_PASSWORD_BUSY"
+      },
+      {
+        "start": "2026-12-27T21:51:57.463695+08:00",
+        "end": "2026-12-27T21:53:48.326219+08:00",
+        "tier": 512,
+        "stage": "web-return",
+        "peak": 465276928,
+        "web_return": {
+          "ms": 2968.49936000001,
+          "status": 200,
+          "html_size": 17263
+        },
+        "drained": true,
+        "pgdata_removed": true,
+        "overlay": {
+          "compact_server.py": "847858bfefbcdd581f69684bcacaf726ffe02980c02eaefd109b2013e0dd1e71"
+        },
+        "case": "on-demand Web, independent password and worker scheduling",
+        "pgdata": "ext4",
+        "result_sha256": "1f86a256cf4f4684b2de8404085de5cac059d415bd230e3634acb016b5e19f9a",
+        "script_sha256": "45bc5d32fa2feb2e7664499c8218a9ff5a263b760d3ddf16824e06978020971f",
+        "started_stages": 70,
+        "phase_sum_s": 92.5416,
+        "oom_kills": 0,
+        "outcome": "passed"
+      }
+    ],
+    "completed_trial_stage_s": {
+      "administrator": 1.3014,
+      "capacity_boundary": 2.1343,
+      "admin_conversation": 0.1561,
+      "plugin_consent": 0.3113,
+      "plugin_single_upload": 0.1382,
+      "plugin_single_review": 0.8366,
+      "plugin_single_commit": 2.6991,
+      "plugin_batch_one_upload": 0.1491,
+      "plugin_batch_one_review": 2.3341,
+      "plugin_batch_one_commit": 2.3838,
+      "plugin_batch_two_upload": 0.392,
+      "plugin_batch_two_review": 2.1966,
+      "plugin_batch_two_commit": 2.3755,
+      "plugin_catalog": 0.4812,
+      "plugin_options": 0.2795,
+      "plugin_context_export": 2.0634,
+      "plugin_disconnect": 0.0191,
+      "admin_reader": 0.6724,
+      "attachment_range": 0.21,
+      "attachment_preview": 1.5047,
+      "share_create": 0.1579,
+      "share_read": 0.2847,
+      "share_revoke": 0.1028,
+      "batch_export": 1.8149,
+      "batch_download": 0.1693,
+      "batch_release": 0.0767,
+      "export_recovery": 1.715,
+      "export_compare": 0.1782,
+      "reading_sync": 0.2199,
+      "annotation_notebook": 0.6715,
+      "personal_export": 4.8272,
+      "personal_preview": 2.0929,
+      "personal_restore": 3.4684,
+      "personal_readback": 0.3011,
+      "system_migration_fixture": 0.8789,
+      "system_export": 5.197,
+      "admin_remove_fixture": 2.0786,
+      "system_preview": 2.6834,
+      "system_restore": 5.1058,
+      "system_readback": 0.5095,
+      "system_preference_choice": 0.3728,
+      "system_new_account": 1.2887,
+      "conversation_create": 0.9717,
+      "edit_conflict": 0.3897,
+      "edit_index": 5.6377,
+      "append_select": 0.1878,
+      "append_commit": 2.1573,
+      "merge": 2.6029,
+      "split": 0.4072,
+      "delete": 0.4632,
+      "append_changed_target": 1.5358,
+      "append_changed_source": 1.1363,
+      "preview_json": 0.3826,
+      "commit_json": 4.1918,
+      "cleanup_json": 0.1065,
+      "preview_markdown": 2.4092,
+      "commit_markdown": 2.0793,
+      "cleanup_markdown": 0.1552,
+      "preview_gzip": 0.3214,
+      "commit_gzip": 2.0784,
+      "cleanup_gzip": 0.0981,
+      "discard_preview": 0.6656,
+      "account_profile": 0.0794,
+      "admin_request": 0.7106,
+      "session_revoke": 5.1795,
+      "context_preset": 0.0266,
+      "disabled_services": 0.1717,
+      "retired_contracts": 0.4841,
+      "skill_roundtrip": 0.591,
+      "mail_recovery": 0.487
+    }
+  }
+}
