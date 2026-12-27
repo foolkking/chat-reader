@@ -63,6 +63,7 @@ class Scenario:
         try:
             if self.stop.is_set():
                 return
+            user.failed_operation = None
             operation(user, self)
             outcome = "completed"
             self.observe("journey", user.index, time.monotonic() - started)
@@ -71,6 +72,8 @@ class Scenario:
         except Exception as exc:
             self.stop.set()
             info = error_info(exc)
+            if user.failed_operation:
+                info["operation"] = user.failed_operation
             # Only explicit backpressure or an isolated transport timeout can
             # leave unrelated scenarios eligible. Never retry a mutation.
             recoverable = recoverable_error(exc)
@@ -126,6 +129,11 @@ class Participant:
         try:
             with self.client.request(route, method, timeout=60, **kwargs) as response:
                 data = response.read()
+        except Exception:
+            # The operation label is a fixed workload name. Never log a URL,
+            # request body, exception text or user-specific identifier.
+            self.failed_operation = label
+            raise
         finally:
             with scenario.lock:
                 scenario.active -= 1

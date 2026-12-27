@@ -1,3 +1,4 @@
+import builtins
 import hashlib
 import io
 import os
@@ -42,17 +43,30 @@ def test_archive_object_locks_are_bounded_and_released_on_rollback(isolated_sche
     root = tmp_path / "assets"
     monkeypatch.setenv("ASSET_STORAGE_DIR", str(root))
     get_settings.cache_clear()
-    bodies = {str(i): f"Synthetic attachment {i}".encode() for i in range(128)}
+    bodies = {str(i): (b"GIF89a" if i % 2 else b"%PDF-1.7") + str(i).encode() for i in range(128)}
     rows = [{"id": name, "archive_path": name, "sha256": hashlib.sha256(data).hexdigest(),
              "byte_size": len(data)} for name, data in bodies.items()]
     archive = SimpleNamespace(rows=lambda _: iter(rows), counts={"asset_objects": len(rows)},
                               archive=SimpleNamespace(open=lambda name: io.BytesIO(bodies[name])))
     lock_count = text("SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'")
+    original_import = builtins.__import__
+    probes = []
+
+    def unavailable_magic(name, *args, **kwargs):
+        if name == "magic":
+            probes.append(name)
+            raise ImportError("Native MIME library unavailable")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", unavailable_magic)
     try:
         with Session(engine) as writer, Session(engine) as other:
             first, missing = _restore_assets(writer, archive, None)
             assert not missing and len(set(first.values())) == len(rows)
             assert writer.scalar(lock_count) == 1
+            assert probes == ["magic"]
+            assert writer.query(AssetObject).filter_by(detected_mime_type="image/gif").count() == 64
+            assert writer.query(AssetObject).filter_by(detected_mime_type="application/pdf").count() == 64
             other.execute(text("SET LOCAL lock_timeout = '250ms'"))
             with pytest.raises(OperationalError) as failure:
                 _restore_assets(other, archive, None)
@@ -63,8 +77,10 @@ def test_archive_object_locks_are_bounded_and_released_on_rollback(isolated_sche
             assert not any(item.is_file() for item in root.rglob("*"))
             second, missing = _restore_assets(other, archive, None)
             assert not missing and len(second) == len(rows)
+            assert probes == ["magic", "magic"]
             other.commit()
             assert _restore_assets(writer, archive, None) == (second, set())
+            assert probes == ["magic", "magic"]
             assert writer.query(AssetObject).count() == len(rows)
             writer.rollback()
             assert sum(item.is_file() for item in root.rglob("*")) == len(rows)

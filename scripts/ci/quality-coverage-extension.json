@@ -4807,7 +4807,7 @@
     },
     "tests/test_recovery_consistency_postgres.py": {
       "previous_source_lf_sha256": "db8455212eb2724c15b7720b1164f31a1b8bcf2372ae047a7589ccec4b7ec303",
-      "source_lf_sha256": "fa3ce99027a6516f98bb5cb241070cef0d79f50ef8b5e7660ef2f8b527f0e0fb",
+      "source_lf_sha256": "3e542df6b82967c726757c2306e42e3a3468353bc035d8039885fe5060f18850",
       "previous_nodeids": [
         "tests/test_recovery_consistency_postgres.py::test_postgres_download_intent_is_serialized_and_payload_bound",
         "tests/test_recovery_consistency_postgres.py::test_postgres_capacity_rechecks_against_concurrent_collection_write"
@@ -4830,7 +4830,7 @@
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[detach]",
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[cancel]"
       ],
-      "reason": "Keep both PostgreSQL recovery cases. Add collision naming, supervised progress and SQL bounds for 501 files, scan revocation, detach and cancellation before publication. Verify first-request order across batches and reordered retries, and revoke the next selected file during replay. Bound archive publication locks independently of attachment count and verify contention, rollback and reuse."
+      "reason": "Keep both PostgreSQL recovery cases. Add collision naming, supervised progress and SQL bounds for 501 files, scan revocation, detach and cancellation before publication. Verify first-request order across batches and reordered retries, and revoke the next selected file during replay. Bound archive publication locks independently of attachment count and verify contention, rollback and reuse. Check per-restore native library discovery and per-file MIME results."
     },
     "tests/test_attachment_upload_api.py": {
       "previous_source_lf_sha256": "6e4128877b9769f6ebea2143d946c8238cce608b2db6f9f6d3ff8d292621bd5b",

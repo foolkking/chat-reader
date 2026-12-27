@@ -23,7 +23,7 @@ from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.services.assets.asset_store import get_asset_store
-from app.services.assets.scanner import AssetScanError, detect_mime_type, scan_attachment, scan_status_allows_use
+from app.services.assets.scanner import AssetScanError, MimeDetector, detect_mime_type, scan_attachment, scan_status_allows_use
 from app.services.ownership import OwnershipScope
 
 
@@ -243,6 +243,7 @@ def finalize_upload_items(
     promoted: list[str] = []
     created: list[Attachment] = []
     verified: set[str] = set()
+    detector = MimeDetector()
     from app.services.assets.object_integrity import repair_locked_object, stored_bytes_match
     from app.services.uploads import UploadLimitError
 
@@ -300,7 +301,7 @@ def finalize_upload_items(
                         storage_key = store.object_key()
                         store.promote(prepared.path, storage_key)
                         track_archive_object(db, store, storage_key)
-                        _, detected_extension = detect_mime_type(store.resolve_key(storage_key), item.client_filename)
+                        _, detected_extension = detector.detect(store.resolve_key(storage_key), item.client_filename)
                         if asset is None:
                             asset = AssetObject(id=uuid.uuid4(), sha256=item.sha256, byte_size=item.byte_size)
                             db.add(asset)

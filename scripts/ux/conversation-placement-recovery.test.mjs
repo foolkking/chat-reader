@@ -157,7 +157,9 @@ async function fixture({ outcome = "success", locale = "en-US", refresh = "norma
     "../../components/preferences-provider": { usePreferences: () => ({ resolvedLocale: locale }) },
     "../../components/interaction-dialog-provider": { useInteractionDialog: () => ({ confirm: async options => { confirms.push(options); return true; } }) },
     "../../components/use-dialog-focus": { useDialogFocus: options => { focusOptions.push(options); } },
-    "./conversation-undo": {}, "./conversation-metadata-dialog": { ConversationMetadataDialog: () => null },
+    "./conversation-undo": {}, "./conversation-metadata-dialog": {
+      ConversationMetadataDialog: () => null, SidebarMetadataContext: React.createContext(null),
+    },
     "./conversation-deletion-provider": { useConversationDeletion: () => ({ busy: false,
       submit: async () => { throw new Error("A placement test must not delete"); } }) },
   };

@@ -161,6 +161,8 @@ Object lookups lock at most 200 candidate identities per query. Each published
 object still requires bytes, digest and scanner checks. Rollback cleans up new
 objects and preserves previously stored bytes. The current version of each
 message is validated against its owner during preflight and remapped at insert.
+Each restore or upload finalization batch probes for a missing native MIME
+library once. File signatures and scanner decisions remain per object.
 
 An existing mapped account's current display/reading/sorting preferences are
 not overwritten during restore. The user receives a persistent in-app choice

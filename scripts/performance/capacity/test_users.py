@@ -22,6 +22,24 @@ class CohortTests(unittest.TestCase):
         self.assertEqual(distribution(range(1, 101)),
                          dict(n=100, max_s=100, p50_s=50, p95_s=95, p99_s=99))
 
+    def test_connect_failure_names_operation_preserves_fatal_status_and_never_replays(self):
+        user = self.users[0]
+        scenario = Scenario(self.run, "login", [user])
+        with patch.object(user.client, "request", side_effect=BlockingIOError("private socket detail")) as request:
+            result = scenario.execute(Participant.login)
+        request.assert_called_once()
+        self.assertEqual(result["first_error"]["operation"], "login")
+        self.assertEqual(result["outcomes"], {"failed": 1})
+        self.assertEqual(scenario.active, 0)
+        self.assertIsInstance(scenario.fatal, BlockingIOError)
+        self.assertNotIn("private socket detail", json.dumps(result))
+        self.assertNotIn(user.email, json.dumps(result))
+        followup = Scenario(self.run, "read", [user])
+        user.ids = ["first", "second"]
+        failure = followup.execute(lambda u, s: u.verify_messages([]))["first_error"]
+        self.assertEqual(failure["reason"], "message.order")
+        self.assertNotIn("operation", failure)
+
     def test_critical_data_failures_are_terminal_and_never_retried(self):
         for code in ("http_200_unclassified", "http_401_", "offline.hash", "message.content",
                      "cgroup_oom_kill", "offline.no_progress"):

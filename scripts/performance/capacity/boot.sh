@@ -80,9 +80,13 @@ PY
 mv /data/imports/matrix-proof.tmp /probe/proof.json
 stage start
 if [[ "${MATRIX_MULTI_USER:-}" == 1 ]]; then
-    # Up to 1,000 simultaneous clients, each with a proxy and upstream socket.
+    # The Unix listener must be able to queue the whole synchronized burst.
+    # A full listen queue returns EAGAIN before any HTTP request is submitted,
+    # even when the worker still has room for both ends of every proxy pair.
     # Keep the single-archive comparison on its original gateway settings.
-    sed -i 's/worker_connections 256;/worker_connections 4096;/' /etc/nginx/nginx.conf
+    sed -i -e 's/worker_connections 256;/worker_connections 4096;/' \
+        -e 's|listen unix:/probe/gateway.sock;|listen unix:/probe/gateway.sock backlog=2048;|' \
+        /etc/nginx/nginx.conf
     nginx -t
 fi
 if [[ "${MATRIX_OPERATIONS:-}" == 1 ]]; then

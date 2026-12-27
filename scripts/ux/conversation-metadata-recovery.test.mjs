@@ -191,7 +191,7 @@ async function fixture({ field = "description", locale = "en-US", outcome = "suc
   const Editor = props => frame("editor", "ConversationMetadataDialog", () => editor.ConversationMetadataDialog(props));
   const menu = load("features/conversations/conversation-action-menu.tsx", {
     "../../components/interaction-dialog-provider": interaction,
-    "./conversation-metadata-dialog": { ConversationMetadataDialog: Editor },
+    "./conversation-metadata-dialog": { ...editor, ConversationMetadataDialog: Editor },
   });
   const onChanged = async () => {
     refreshCalls += 1;

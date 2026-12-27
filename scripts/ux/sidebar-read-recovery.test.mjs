@@ -112,6 +112,7 @@ async function fixture({ scope = "history", cached = true, rows = defaults[scope
       getConversations: options => read("history", options), getProjectConversations: (id, { signal: _signal, ...options }) => read("branch", { id, ...options }),
       createProject: mutation("createProject"), placeConversation: mutation("placeConversation"), placeProject: mutation("placeProject") },
     "../conversations/conversation-action-menu": { ConversationActionMenu: () => null },
+    "../conversations/conversation-metadata-dialog": { SidebarMetadataHost: childrenOnly },
     "../conversations/conversation-placement": { useConversationPlacement: () => ({}), ConversationPlacementSurface: () => null },
     "../conversations/new-conversation-dialog": { NewConversationDialog: () => null },
     "../import/import-task-monitor": { ImportTaskMonitor: () => null },

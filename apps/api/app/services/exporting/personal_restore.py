@@ -17,7 +17,7 @@ from app.models.project import Project
 from app.models.user import User
 from app.schemas.preferences import UserPreferenceUpdate
 from app.services.assets.asset_store import get_asset_store
-from app.services.assets.scanner import detect_mime_type, scan_attachment, scan_status_allows_use
+from app.services.assets.scanner import MimeDetector, scan_attachment, scan_status_allows_use
 from app.services.derived_rebuild import rebuild_conversation_derived_data
 from app.services.editing.attachment_reference_rewriter import rewrite_attachment_markdown
 from app.services.exporting.archive_configuration_restore import restore_configurations
@@ -201,6 +201,7 @@ def _locked_asset_rows(db, rows):
 
 def _restore_assets(db, archive, callback, metadata=None):
     store, mapped, missing = get_asset_store(), {}, set()
+    detector = MimeDetector()
     rows = _locked_asset_rows(db, archive.rows("asset_objects"))
     for index, (row, objects) in enumerate(rows, start=1):
         entry = row.get("archive_path")
@@ -239,7 +240,7 @@ def _restore_assets(db, archive, callback, metadata=None):
             scan = scan_attachment(staged.path)
             if not scan.allowed_by_policy:
                 raise SystemArchiveError("Archive attachment was rejected by the configured scanner.")
-            mime, extension = detect_mime_type(staged.path)
+            mime, extension = detector.detect(staged.path)
             key = store.object_key()
             track_archive_object(db, store, key)
             store.promote(staged.path, key)
