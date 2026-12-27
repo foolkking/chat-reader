@@ -4,6 +4,20 @@ from pathlib import PurePosixPath
 import sys
 
 
+def release_idle_heap() -> None:
+    """Return unused allocator pages. Callers must still measure live headroom."""
+    if not sys.platform.startswith("linux"):
+        return
+    import gc
+    gc.collect()
+    try:
+        import ctypes
+        trim = ctypes.CDLL(None).malloc_trim
+    except (AttributeError, ImportError, OSError):
+        return
+    trim(ctypes.c_size_t(0))
+
+
 @cache
 def _windows_counter_types():
     # ctypes caches POINTER(T) globally. Creating T inside each RSS probe keeps

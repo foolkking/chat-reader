@@ -379,7 +379,14 @@ def remove_workspace(work, root, token):
 
 
 def require_compact_profile(tier, user_workload, operations):
-    check(user_workload is not None and (tier, operations) in ((256, False), (512, True))
+    allowed = (tier, operations) in ((256, False), (512, True))
+    if tier == 256 and operations:
+        # Only the two audited operation drivers can exercise this tier.
+        # Keep unrelated workloads, including the 4 GiB control, separate.
+        from operations import exercise
+        from peer_operations import exercise as peers
+        allowed = user_workload is exercise or user_workload is peers
+    check(user_workload is not None and allowed
           and os.environ.get("MATRIX_PRELOAD") != "1", "invalid_compact_profile")
 
 

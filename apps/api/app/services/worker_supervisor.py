@@ -271,10 +271,12 @@ def claim(db, *, partner=None, offline_only=False):
     return kind, task.id, token
 
 
-def spawn(kind, task_id, token, *, reconcile=False):
+def spawn(kind, task_id, token, *, reconcile=False, compact_serial=False):
     command = [sys.executable, "-m", "app.workers.execution_child", kind, str(task_id), str(token)]
     if reconcile:
         command.append("--reconcile")
+    if compact_serial:
+        command.append("--compact-serial")
     piped = kind in {"standby", "offline_template", "compact_template"}
     pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE} if piped else {}
     return subprocess.Popen(command, cwd=Path(__file__).resolve().parents[2],
@@ -358,8 +360,9 @@ class PreparedExecution:
         self._reader.join(timeout=2)
 
 
-def prepare_execution_child(shutdown):
-    child = PreparedExecution(spawn("standby", uuid.UUID(int=0), uuid.UUID(int=0)))
+def prepare_execution_child(shutdown, *, compact_serial=False):
+    options = {"compact_serial": True} if compact_serial else {}
+    child = PreparedExecution(spawn("standby", uuid.UUID(int=0), uuid.UUID(int=0), **options))
     deadline = time.monotonic() + 5
     while not child.ready.wait(timeout=0.05):
         if shutdown.requested or time.monotonic() >= deadline:
@@ -565,6 +568,8 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     adaptive = prepare_child is None and getattr(spec, "name", None) in {
         "app.workers.import_worker", "app.workers.compact_server",
     }
+    guarded = (adaptive and spec.name == "app.workers.compact_server"
+               and execution_guard is not None and sys.platform == "linux")
     if adaptive:
         prepare_child = prepare_execution_child
     # A standalone supervisor on a small Linux host can also amortize
@@ -717,7 +722,15 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                     retire_idle()
                                     defer_preparation = True
                             if not defer_preparation and prepared is None:
-                                prepared = prepare_child(shutdown)
+                                if guarded:
+                                    # Reclaim cold API plans before starting a fresh interpreter.
+                                    # Active sessions retain their own statements and leases.
+                                    from app.core.memory import release_idle_heap
+                                    engine.clear_compiled_cache()
+                                    release_idle_heap()
+                                    prepared = prepare_child(shutdown, compact_serial=True)
+                                else:
+                                    prepared = prepare_child(shutdown)
                         if shutdown.requested or reporter.superseded:
                             break
                         if prepare_child is not None and not defer_preparation and prepared is None and template is None:
@@ -765,7 +778,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                             prepared = None
                         else:
                             child = spawn(*identity)
-                        (supervise_pair if parallel else supervise)(child, identity[2], reporter, shutdown)
+                        (supervise_pair if parallel and not guarded else supervise)(child, identity[2], reporter, shutdown)
                         last_execution_exit_at = time.monotonic()
                         previous_offline = offline and child.returncode == 0
                         if offline:

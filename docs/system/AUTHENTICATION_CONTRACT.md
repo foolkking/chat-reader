@@ -36,14 +36,19 @@ the verification, throttling and transaction rules below.
 For an eligible attempt, login verifies the complete stored Argon2 hash. An
 unknown email gets a full dummy verification. With a detected capacity of at
 most 1 GiB, PostgreSQL login requests wait asynchronously for one slot for up
-to eight seconds. The local password lock can wait at most 1.5 seconds and
-shares the same deadline. Already authenticated reads use their own slots.
+to eight seconds. The ordinary local password lock can wait at most 1.5 seconds
+within that deadline. Already authenticated reads use their own slots.
 The check reserves room for the larger of the configured and encoded workspace
 plus a 4 MiB margin. Admission is a point-in-time measurement. Other processes
 can still consume memory, so this does not guarantee that a given host fits.
 
-In the optional 256 MiB shared process the preflight also takes the workspace
-lock before opening a database connection. With socket activation enabled, a
+In the optional 256 MiB shared process, login, registration, password reset
+and password change use the same asynchronous slot. The lock may use the
+remaining time before the original deadline. Between jobs the supervisor
+yields for up to two seconds to pending credential requests before taking
+its place in the workspace queue. This handoff holds no database lease.
+Login preflight also takes the workspace lock before opening a database
+connection. With socket activation enabled, a
 password request asks Web to drain existing responses. Verification checks
 the live memory again against the stored cost under the same lock. Neither
 drain nor queue contention authorizes access.

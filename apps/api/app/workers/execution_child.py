@@ -66,6 +66,14 @@ def main():
     kind, task_id, token = sys.argv[1:4]
     task_id, token = uuid.UUID(task_id), uuid.UUID(token)
     from app.core.database import engine
+    compact_serial = kind == "standby" and "--compact-serial" in sys.argv
+    if compact_serial:
+        from app.core.database import release_surplus_connections
+        from app.core.memory import effective_total_memory_bytes
+        capacity = effective_total_memory_bytes()
+        if sys.platform != "linux" or capacity is None or not 0 < capacity <= 256 << 20:
+            return 3
+        release_surplus_connections()
     # Load the common handlers before reporting readiness.
     from app.services import execution_control, execution_reconciliation  # noqa: F401
     offline_child = kind == "offline_template"
@@ -111,7 +119,7 @@ def main():
             task_id, token = uuid.UUID(fields[1]), uuid.UUID(fields[2])
         except ValueError:
             return 3
-    result = _execute(kind, task_id, token, offline_child)
+    result = _execute(kind, task_id, token, offline_child, compact_serial=compact_serial)
     if forked:
         # All task context managers (including lease and heartbeat) have
         # exited. Avoid dirtying the shared interpreter heap on finalization.
@@ -122,7 +130,7 @@ def main():
     return result
 
 
-def _execute(kind, task_id, token, offline_child):
+def _execute(kind, task_id, token, offline_child, *, compact_serial=False):
     from app.core.database import SessionLocal, engine
     from app.services.execution_control import EXECUTION_LOCK, ExecutionStopped, monitor_execution, session_lease
     from app.services.execution_reconciliation import finish_under_lease
@@ -140,10 +148,12 @@ def _execute(kind, task_id, token, offline_child):
             if control is None:
                 return 3
             lock = lock_for(control.slot)
+            if compact_serial and lock != EXECUTION_LOCK:
+                return 3
             row = db.get(ImportRecord if kind == "import" else BackgroundJob, task_id)
             if offline_child and (row is None or row.job_type != "offline_package"):
                 return 3
-            bounded = row is not None and signature(db, kind, row) is not None
+            bounded = not compact_serial and row is not None and signature(db, kind, row) is not None
     with session_lease(engine, lock) as lease:
         if lease is None:
             return 3
@@ -168,7 +178,7 @@ def _execute(kind, task_id, token, offline_child):
             return 0
         if "--reconcile" not in sys.argv:
             try:
-                with monitor_execution(token, SessionLocal, lease, bounded_plugin=bounded):
+                with monitor_execution(token, SessionLocal, lease, bounded_plugin=bounded, compact_serial=compact_serial):
                     if kind == "import":
                         from app.services.import_queue import process_import
                         process_import(task_id)

@@ -1,5 +1,6 @@
 """Keep database waiters out of the synchronous request thread pool."""
 from collections import deque
+from contextlib import nullcontext
 import secrets
 import time
 
@@ -8,6 +9,7 @@ from anyio.lowlevel import RunVar
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
+from app.core.compact import current_workspace
 from app.core.database import engine
 from app.core.memory import effective_total_memory_bytes
 from app.core.observability import login_metrics, login_timer
@@ -131,24 +133,29 @@ async def request_slot(request: Request):
         yield
         return
     limits = _limits()
-    if path == "/api/auth/login":
+    workspace = current_workspace.get()
+    if path == "/api/auth/login" or (
+        workspace is not None
+        and path in ("/api/auth/register", "/api/auth/password-reset", "/api/auth/password")
+    ):
         capacity = effective_total_memory_bytes()
         if capacity is not None and capacity <= 1024**3:
             slot = limits["password"]
             deadline = time.monotonic() + PASSWORD_WAIT_SECONDS
             if (metrics := login_metrics.get()) is not None:
                 metrics.queue_depth = slot.statistics().tasks_waiting
-            try:
-                with login_timer("queue_ms"), fail_after(PASSWORD_WAIT_SECONDS):
-                    await slot.acquire()
-            except TimeoutError as exc:
-                raise PasswordBusy("queue_timeout") from exc
-            token = login_deadline.set(deadline)
-            try:
-                yield
-            finally:
-                login_deadline.reset(token)
-                slot.release()
+            with workspace.credential_request() if workspace else nullcontext():
+                try:
+                    with login_timer("queue_ms"), fail_after(PASSWORD_WAIT_SECONDS):
+                        await slot.acquire()
+                except TimeoutError as exc:
+                    raise PasswordBusy("queue_timeout") from exc
+                token = login_deadline.set(deadline)
+                try:
+                    yield
+                finally:
+                    login_deadline.reset(token)
+                    slot.release()
             return
     stream = request.method == "GET" and (
         path.endswith(("/download", "/content")) or "/exports/" in path

@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import BinaryIO
 
 from app.services.processing_quotas import get_settings, processing_quota
+from app.core.compact import COMPACT_FLOOR, COMPACT_RESERVE, current_workspace
 from app.core.memory import effective_total_memory_bytes, process_anonymous_memory_bytes, process_resident_memory_bytes
+from app.core.memory import release_idle_heap as _release_idle_heap
 from app.services import uploads
 
 MIB = 1024 * 1024
@@ -52,7 +54,12 @@ class SmallImportBudget:
     reserve_bytes: int = RESERVE_BYTES
     scratch_directory: Path | None = None
     admitted_anon: int | None = None
+    compact: bool = False
     _batch_probes_left: int | None = field(default=None, init=False, repr=False)
+
+    @property
+    def floor(self):
+        return COMPACT_FLOOR if self.compact else self.reserve_bytes - WORKSPACE_BYTES
 
     def has_room(self, available: int | None) -> bool:
         if available is None:
@@ -60,7 +67,7 @@ class SmallImportBudget:
         if available >= self.reserve_bytes:
             return True
         if (not self.streaming or self.admitted_anon is None
-                or available < self.reserve_bytes - WORKSPACE_BYTES):
+                or available < self.floor):
             return False
         # Admission already saw the entire reserve free. A serial v2 worker
         # can spend up to one workspace of it on its own anonymous pages.
@@ -77,7 +84,7 @@ class SmallImportBudget:
         # the separate final check after the last unit has stopped decoding.
         probes = WRITEBACK_PROBES if finishing else (self._batch_probes_left or 0)
         for remaining in range(probes, 0, -1):
-            if available is None or available < self.reserve_bytes - WORKSPACE_BYTES:
+            if available is None or available < self.floor:
                 break
             current = process_anonymous_memory_bytes()
             if current is None or self.admitted_anon is None:
@@ -102,7 +109,7 @@ class SmallImportBudget:
         return available
 
     def checkpoint(self, *, finishing: bool = False) -> None:
-        available = uploads.available_memory_bytes()
+        available = uploads.available_memory_bytes(streaming=True) if self.compact else uploads.available_memory_bytes()
         room = self.has_room(available)
         serial = self.streaming and self.admitted_anon is not None
         if serial and available is not None and not room:
@@ -129,7 +136,8 @@ class SmallImportBudget:
                     available = self._wait_for_writeback(available, finishing=finishing)
                     room = self.has_room(available)
             else:
-                room = self.has_room(uploads.available_memory_bytes())
+                available = uploads.available_memory_bytes(streaming=True) if self.compact else uploads.available_memory_bytes()
+                room = self.has_room(available)
         resident = None if self.streaming else process_resident_memory_bytes()
         if not room or (not self.streaming and resident is None):
             if serial and self.stage in ("analysis", "commit"):
@@ -332,23 +340,37 @@ def prefer_bounded_markdown(record) -> bool:
     return available is not None and available < required
 
 
-def _release_idle_heap() -> None:
-    """Return unused allocator pages, without assigning them any admission credit."""
-    import sys
-    if not sys.platform.startswith("linux"):
+@contextmanager
+def _stream_workspace(*, preview, legacy_workspace):
+    from app.services.execution_control import compact_serial_execution
+
+    guard = current_workspace.get() if preview else None
+    serial = compact_serial_execution()
+    if legacy_workspace or (guard is None and not serial):
+        yield False
         return
-    import gc
-    gc.collect()
+    capacity = effective_total_memory_bytes()
+    if capacity is None or not 0 < capacity <= 256 * MIB:
+        yield False
+        return
+    if serial:
+        # The parent holds the shared guard until this executor exits.
+        yield True
+        return
+    # Synchronous standard preview lives in the API. Acquire before the
+    # parser semaphore and transaction lock, never while waiting on either.
+    if guard.web_drain is not None:
+        guard.web_drain.set()
+    if not guard.acquire(timeout=5):
+        raise uploads._lane_busy()
     try:
-        import ctypes
-        trim = ctypes.CDLL(None).malloc_trim
-    except (AttributeError, ImportError, OSError):
-        return  # No compatible libc trim hook. Keep the normal live checks.
-    trim(ctypes.c_size_t(0))
+        yield True
+    finally:
+        guard.release()
 
 
 @contextmanager
-def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview=False):
+def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview=False, sizes=None):
     """For callers that actually enforce bounded message records and disk IO.
 
     Use the adaptive live reserve and database serialization. Only the old
@@ -359,8 +381,23 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview
         checkpoint()
         yield
         return
-    reserve = adaptive_reserve_bytes()
-    if preview and not legacy_workspace and stage == "analysis":
+    with _stream_workspace(preview=preview, legacy_workspace=legacy_workspace) as compact:
+        with _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact):
+            yield
+
+
+@contextmanager
+def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact):
+    reserve = COMPACT_RESERVE if compact else adaptive_reserve_bytes()
+    if compact:
+        available = uploads.available_memory_bytes(streaming=True)
+        if available is None:
+            raise uploads._memory_pressure_error()
+        if available < reserve + 8 * MIB:
+            _release_idle_heap()
+        if preview:
+            uploads.reserve_analysis_before_writes(db)
+    elif preview and not legacy_workspace and stage == "analysis":
         # A just-committed job is visible before its interpreter has exited.
         # Sample marginal headroom before taking either parser lock. Never
         # count a future release, replay analysis or wait on a missing probe.
@@ -378,12 +415,24 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview
                 _release_idle_heap()
     baseline = process_resident_memory_bytes() or 0
     with uploads.bounded_analysis_admission_sync(
-        [0], force_memory_check=True, db=db, wait_for_slot=False,
+        sizes or [0], force_memory_check=True, db=db, wait_for_slot=False,
         required_memory_bytes=reserve + (WORKSPACE_BYTES if legacy_workspace else 0),
+        **({"serial_streaming": True} if compact else {}),
     ):
+        admitted = None if legacy_workspace else _workspace_baseline(reserve)
+        if compact:
+            # The API heap includes unrelated callers. Never attribute their
+            # growth to a preview or let them spend the executor's allowance.
+            from app.services.execution_control import executor_initial_anon
+            measured = process_anonymous_memory_bytes()
+            if measured is None:
+                raise uploads._memory_pressure_error()
+            if not preview:
+                initial = executor_initial_anon()
+                admitted = min(measured, initial) if initial is not None else measured
         token = _active.set(SmallImportBudget(
-            baseline, stage, streaming=True, reserve_bytes=reserve,
-            admitted_anon=None if legacy_workspace else _workspace_baseline(reserve),
+            baseline, stage, streaming=True, reserve_bytes=reserve, compact=compact,
+            admitted_anon=admitted,
             scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
         ))
         try:
@@ -737,59 +786,20 @@ def import_analysis_admission(
         return
     # A legacy v1 JSONL line contains an entire conversation. Merely enabling
     # the new parser must not grant that reader the new low-memory admission.
-    if (bounded_context_session(record) and replacement is None
-            and (stage != "commit" or (record.draft_summary or {}).get("format_version") == 2)):
-        reserve = adaptive_reserve_bytes()
-        baseline = process_resident_memory_bytes() or 0
-        with uploads.bounded_analysis_admission_sync(
-            [0], force_memory_check=True, db=db,
-            required_memory_bytes=reserve,
-            wait_for_slot=False,
-        ):
-            token = _active.set(SmallImportBudget(
-                baseline, stage, streaming=True, reserve_bytes=reserve,
-                admitted_anon=_workspace_baseline(reserve),
-                scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
-            ))
-            try:
-                checkpoint()
-                from app.services.adaptive_import.archive_sources import _artifact_path
-                for artifact in record.artifacts:
-                    if artifact.source_type == "adaptive_archive":
-                        with _artifact_path(record, artifact).open("rb") as source:
-                            preflight_directory(source)
-                yield
-                checkpoint(finishing=True)
-            finally:
-                _active.reset(token)
-        return
-    if (bounded_zip_session(record) and replacement is None
-            and (stage != "commit" or (record.draft_summary or {}).get("format_version") == 2)):
-        reserve = adaptive_reserve_bytes()
-        baseline = process_resident_memory_bytes() or 0
-        with uploads.bounded_analysis_admission_sync(
-            sizes or [0], force_memory_check=True, db=db,
-            required_memory_bytes=reserve,
-            wait_for_slot=False,
-        ):
-            token = _active.set(SmallImportBudget(
-                baseline, stage, streaming=True, reserve_bytes=reserve,
-                admitted_anon=_workspace_baseline(reserve),
-                scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
-            ))
-            try:
-                checkpoint()
+    if replacement is None and (
+        stage != "commit" or (getattr(record, "draft_summary", None) or {}).get("format_version") == 2
+    ):
+        context = bounded_context_session(record)
+        if context or bounded_zip_session(record):
+            with bounded_unit_admission(db, record, stage=stage, sizes=None if context else sizes):
                 from app.services.adaptive_import.archive_sources import _artifact_path
                 originals = [item for item in record.artifacts if item.source_type == "adaptive_archive"]
-                for artifact in originals if stage != "analysis" or len(originals) == 1 else []:
-                    if artifact.source_type == "adaptive_archive":
+                if context or stage != "analysis" or len(originals) == 1:
+                    for artifact in originals:
                         with _artifact_path(record, artifact).open("rb") as source:
                             preflight_directory(source)
                 yield
-                checkpoint(finishing=True)
-            finally:
-                _active.reset(token)
-        return
+            return
     # Context ZIPs materialize CanJSON, not Markdown. Charge expanded source
     # bytes even when the caller supplied compressed upload sizes.
     source_sizes = [materialized_input_bytes(record, sizes)]

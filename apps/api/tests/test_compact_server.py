@@ -200,3 +200,169 @@ def test_web_listener_early_exit_stops_compact_service():
     server.run.side_effect = run
     assert compact_server.serve(server, supervisor, web=lambda *, shutdown: None) == 3
     assert stopped.is_set() and server.should_exit
+
+
+def test_compact_workspace_orders_waiters_and_removes_a_timed_out_turn():
+    from app.core.compact import CompactWorkspace
+
+    lock = CompactWorkspace(None)
+    seen = []
+
+    def take(name, timeout):
+        if lock.acquire(timeout):
+            try:
+                with lock:
+                    seen.append(name)
+            finally:
+                lock.release()
+
+    with lock:
+        expired = threading.Thread(target=take, args=("expired", .01))
+        expired.start()
+        expired.join(2)
+        assert not expired.is_alive() and not lock._pending
+        threads = []
+        for i, label in enumerate(("login", "preview", "worker"), 1):
+            thread = threading.Thread(target=take, args=(label, 5))
+            threads.append(thread)
+            thread.start()
+            deadline = time.monotonic() + 2
+            while len(lock._pending) < i and time.monotonic() < deadline:
+                time.sleep(.001)
+            assert len(lock._pending) == i
+    for thread in threads:
+        thread.join(3)
+        assert not thread.is_alive()
+    assert seen == ["login", "preview", "worker"] and not lock._pending
+    with pytest.raises(RuntimeError):
+        lock.release()
+
+
+def test_compact_password_routes_share_one_deadline_and_release_on_cancel(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from app.api import request_slots
+
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 3))
+    monkeypatch.setattr(request_slots, "engine", fake)
+    monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 256 * MIB)
+
+    async def exercise():
+        for path in ("register", "password-reset", "password", "login"):
+            request = SimpleNamespace(url=SimpleNamespace(path="/api/auth/" + path), method="POST")
+            with auth.compact_workspace() as guard:
+                before = time.monotonic()
+                slot = request_slots.request_slot(request)
+                await anext(slot)
+                try:
+                    deadline = auth.login_deadline.get()
+                    assert before < deadline <= time.monotonic() + request_slots.PASSWORD_WAIT_SECONDS
+                    assert request_slots._limits()["password"].borrowed_tokens == 1
+                    assert not guard.yield_to_credentials(timeout=0)
+                    other = request_slots.request_slot(request)
+                    waiting = asyncio.create_task(anext(other))
+                    await asyncio.sleep(0)
+                    assert guard._credentials == 2
+                    waiting.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await waiting
+                    assert guard._credentials == 1
+                finally:
+                    await slot.aclose()
+                assert guard.yield_to_credentials(timeout=0)
+            assert auth.login_deadline.get() is None
+            assert request_slots._limits()["password"].borrowed_tokens == 0
+
+    asyncio.run(exercise())
+
+
+def test_compact_stream_requires_a_guard_and_never_admits_an_unmeasured_or_legacy_reader(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import execution_control, uploads
+    from app.services.adaptive_import import memory_budget as budget
+
+    monkeypatch.setattr(budget, "effective_total_memory_bytes", lambda: 256 * MIB)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: 70 * MIB)
+    monkeypatch.setattr(budget, "_release_idle_heap", lambda: None)
+    available = [32 * MIB]
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda **kw: available[0])
+    record = SimpleNamespace(id="synthetic")
+
+    def admit(**kwargs):
+        return budget.bounded_unit_admission(None, record, stage="analysis", **kwargs)
+
+    with pytest.raises(uploads.UploadLimitError):
+        with admit():
+            pytest.fail("An unguarded parser must retain the normal reserve")
+    with auth.compact_workspace() as guard:
+        with admit(preview=True):
+            assert budget.current_budget().compact and budget.current_budget().admitted_anon is None
+            assert guard._owner == threading.get_ident()
+        assert guard._owner is None
+        with pytest.raises(uploads.UploadLimitError):
+            with admit(preview=True, legacy_workspace=True):
+                pytest.fail("A whole draft cannot use the streaming budget")
+    monitor = SimpleNamespace(compact_serial=True, bounded_plugin=True, check=lambda **kwargs: None)
+    monkeypatch.setattr(execution_control, "_monitor", monitor)
+    with pytest.raises(uploads.UploadLimitError):
+        with admit():
+            pytest.fail("A shared execution cannot use the streaming budget")
+    monitor.bounded_plugin = False
+    with admit():
+        assert budget.current_budget().compact and budget.current_budget().admitted_anon == 70 * MIB
+    for available[0] in (None, 0, budget.COMPACT_RESERVE - 1):
+        with pytest.raises(uploads.UploadLimitError):
+            with admit():
+                pytest.fail("Insufficient live headroom")
+    available[0] = 40 * MIB
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: None)
+    with pytest.raises(uploads.UploadLimitError):
+        with admit():
+            pytest.fail("A missing anonymous memory probe cannot grant compact admission")
+    assert budget.current_budget() is None
+
+
+def test_compact_stream_accounts_only_for_its_own_growth_above_the_floor(monkeypatch):
+    from app.services.adaptive_import import memory_budget as budget
+
+    admitted = 60 * MIB
+    b = budget.SmallImportBudget(0, "commit", streaming=True, reserve_bytes=budget.COMPACT_RESERVE,
+                                 compact=True, admitted_anon=admitted)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: admitted + 8 * MIB)
+    assert b.has_room(budget.COMPACT_FLOOR)
+    assert not b.has_room(budget.COMPACT_FLOOR - 1)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: admitted)
+    assert not b.has_room(budget.COMPACT_RESERVE - 1)
+    assert not b.has_room(None)
+
+
+def test_compact_pool_reclaims_only_surplus_idle_backends_and_reuses_empty_holders(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import QueuePool
+    from app.core.database import release_surplus_connections
+
+    engine = create_engine("sqlite://", poolclass=QueuePool, pool_size=3, max_overflow=12, pool_use_lifo=True)
+    monkeypatch.setattr(engine.dialect, "name", "postgresql")
+    available = [100 * MIB]
+    monkeypatch.setattr(memory, "available_memory_bytes", lambda **kwargs: available[0])
+    release_surplus_connections(engine)
+    try:
+        with engine.connect() as lease, engine.connect() as first, engine.connect() as extra:
+            raw = first.connection.driver_connection
+            surplus = extra.connection.driver_connection
+            first.close()
+            available[0] = 30 * MIB
+            extra.close()
+            assert raw.execute("select 1").fetchone() == (1,)
+            import sqlite3
+            with pytest.raises(sqlite3.ProgrammingError):
+                surplus.execute("select 1")
+            assert lease.exec_driver_sql("select 2").scalar() == 2
+            with engine.connect() as restored, engine.connect() as reused:
+                assert reused.connection.driver_connection is raw
+                assert restored.exec_driver_sql("select 3").scalar() == 3
+                assert engine.pool.checkedout() == 3
+            assert lease.exec_driver_sql("select 4").scalar() == 4
+        assert engine.pool.checkedout() == 0 and engine.pool.size() == 3
+    finally:
+        engine.dispose()

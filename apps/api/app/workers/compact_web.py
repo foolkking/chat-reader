@@ -8,6 +8,8 @@ import shutil
 import socket
 import subprocess
 
+from app.core.compact import CompactWorkspace
+
 
 # A normal exit from a broken entrypoint must not trigger a respawn loop.
 _DRAINED = 42
@@ -21,6 +23,8 @@ class SupervisorGuard:
         self.drain = drain
 
     def __enter__(self):
+        if isinstance(self.lock, CompactWorkspace):
+            self.lock.yield_to_credentials()
         if not self.lock.acquire(timeout=5):
             self.drain.set()
             self.lock.acquire()

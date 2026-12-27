@@ -169,6 +169,7 @@ def bounded_upload_analysis_sync(files: Iterable[UploadFile], *, db=None) -> Ite
 def bounded_analysis_admission_sync(
     sizes: Iterable[int], *, force_memory_check: bool = False,
     required_memory_bytes: int | None = None,
+    serial_streaming: bool = False,
     wait_for_slot: bool = True,
     db=None,
 ) -> Iterator[None]:
@@ -205,7 +206,11 @@ def bounded_analysis_admission_sync(
             )
         try:
             with _database_analysis_lane(db):
-                if not _memory_is_available(required_memory):
+                if serial_streaming:
+                    available = available_memory_bytes(streaming=True)
+                    if available is None or available < required_memory:
+                        raise _memory_pressure_error()
+                elif not _memory_is_available(required_memory):
                     raise _memory_pressure_error()
                 yield
         finally:

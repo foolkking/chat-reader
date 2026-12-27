@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充合并启动时的[验密排队和互斥](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure)、[磁盘分段准入和空闲连接回收](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)。
+
 2026-12-28 补充[直接保存离线导出](system/FRONTEND_ARCHITECTURE.md)、[ZIP64 及断网读回](testing.md#offline-file-20261228)和[三档登录实测](testing.md#login-admission-20261228)。
 
 2026-12-28 补充 [Context 阅读范围的笔记规则](system/CONTEXT_PACKAGE_CONTRACT.md)与[千人分批回访](testing.md#login-admission-20261228)。

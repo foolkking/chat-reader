@@ -163,16 +163,23 @@ def executor_initial_anon():
     return getattr(_monitor, "initial_anon", None) if exclusive_parser_execution() else None
 
 
+def compact_serial_execution():
+    return exclusive_parser_execution() and getattr(_monitor, "compact_serial", False)
+
+
 @contextmanager
-def monitor_execution(token, factory, lease, *, bounded_plugin=False):
+def monitor_execution(token, factory, lease, *, bounded_plugin=False, compact_serial=False):
     global _monitor
     monitor = ExecutionMonitor(token, factory, lease)
     monitor.bounded_plugin = bounded_plugin
+    monitor.compact_serial = compact_serial
     if not bounded_plugin:
         # Measure before importing the job's parser modules. The actual parser
         # admission still has to pass independently after loading those modules.
         from app.core.memory import available_memory_bytes, process_anonymous_memory_bytes
-        if (available_memory_bytes() or 0) >= 128 * 1024**2:
+        from app.core.compact import COMPACT_RESERVE
+        available = available_memory_bytes(streaming=True) if compact_serial else available_memory_bytes()
+        if (available or 0) >= (COMPACT_RESERVE if compact_serial else 128 * 1024**2):
             monitor.initial_anon = process_anonymous_memory_bytes()
     _monitor = monitor
     event.listen(Session, "before_commit", monitor.before_commit)

@@ -34,7 +34,7 @@ buffers=12MB
 if [[ "${MATRIX_COMPACT_WEB:-}" == 1 ]]; then
     [[ "${MATRIX_PRELOAD:-}" != 1 ]]
     case "$GROUP_BYTES:${MATRIX_MULTI_USER:-0}:${MATRIX_OPERATIONS:-0}" in
-        268435456:1:0|536870912:0:1) buffers=4MB ;;
+        268435456:1:0|268435456:0:1|536870912:0:1) buffers=4MB ;;
         *) echo "invalid compact profile" >&2; exit 2 ;;
     esac
 elif [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then

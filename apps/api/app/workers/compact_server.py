@@ -98,15 +98,16 @@ def main():
         with web_listener(args.web_entry, Lock(), Event()) as web:
             supervisor = partial(run_task_worker_forever, compact_template=True)
             return _run(uvicorn.Server(config), supervisor, web=web)
-    drain = Event() if args.web_entry else None
+    from app.core.database import release_surplus_connections
+    from app.workers.compact_web import SupervisorGuard, web_listener
+    release_surplus_connections()
+    drain = Event()
     with compact_workspace(web_drain=drain) as guard:
+        supervisor = partial(run_task_worker_forever, execution_guard=SupervisorGuard(guard, drain))
         if args.web_entry:
-            from app.workers.compact_web import SupervisorGuard, web_listener
-
             with web_listener(args.web_entry, guard, drain) as web:
-                supervisor = partial(run_task_worker_forever, execution_guard=SupervisorGuard(guard, drain))
                 return _run(uvicorn.Server(config), supervisor, web=web)
-        return _run(uvicorn.Server(config), partial(run_task_worker_forever, execution_guard=guard))
+        return _run(uvicorn.Server(config), supervisor)
 
 
 if __name__ == "__main__":

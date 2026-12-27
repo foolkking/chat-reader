@@ -20,6 +20,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.core.compact import compact_workspace, current_workspace  # noqa: F401
 from app.core.config import Settings
 from app.core.memory import available_memory_bytes, effective_total_memory_bytes
 from app.core.observability import login_metrics, login_timer
@@ -50,8 +51,6 @@ _password_lock = threading.RLock()
 _allocation_error = error_to_str(lib.ARGON2_MEMORY_ALLOCATION_ERROR)
 PASSWORD_WAIT_SECONDS = 1.5
 login_deadline: ContextVar[float | None] = ContextVar("login_deadline", default=None)
-_compact_passwords = ContextVar("compact_passwords", default=False)
-_web_drain = ContextVar[threading.Event | None]("web_drain", default=None)
 # A public, precomputed Argon2 example, never a principal's credential. The
 # missing-account paths always reject after one full verification. Generating
 # this at import time costs every API and worker process a 64 MiB peak.
@@ -147,22 +146,10 @@ class PasswordBusy(RuntimeError):
             metrics.busy_reason = reason
 
 
-@contextmanager
-def compact_workspace(*, web_drain=None):
-    """Opt in only when the local supervisor also uses the same lock."""
-    token = _compact_passwords.set(True)
-    drain_token = _web_drain.set(web_drain)
-    try:
-        yield _password_lock
-    finally:
-        _web_drain.reset(drain_token)
-        _compact_passwords.reset(token)
-
-
 def check_password_memory(memory_kib: int = _password_hasher.memory_cost, *, capacity=None) -> None:
     if capacity is None:
         capacity = effective_total_memory_bytes()
-    compact = _compact_passwords.get() and capacity is not None and capacity <= 256 << 20
+    compact = current_workspace.get() is not None and capacity is not None and capacity <= 256 << 20
     available = available_memory_bytes(compact_password=True) if compact else available_memory_bytes()
     required = max(memory_kib, _password_hasher.memory_cost) * 1024 + 4 * 1024**2
     if (metrics := login_metrics.get()) is not None:
@@ -176,7 +163,7 @@ def check_password_memory(memory_kib: int = _password_hasher.memory_cost, *, cap
 
 
 def check_login_memory() -> None:
-    if not _compact_passwords.get():
+    if current_workspace.get() is None:
         check_password_memory()
         return
     # The login page itself can still be draining. Check after acquiring
@@ -192,19 +179,24 @@ def password_workspace(memory_kib: int = _password_hasher.memory_cost):
     capacity = effective_total_memory_bytes()
     constrained = capacity is not None and capacity <= 1024**3
     if constrained:
+        workspace = current_workspace.get()
+        lock = workspace or _password_lock
         deadline = login_deadline.get()
         remaining = PASSWORD_WAIT_SECONDS if deadline is None else deadline - time.monotonic()
         with login_timer("lock_ms"):
-            if (drain := _web_drain.get()) is not None:
-                drain.set()
-            if remaining <= 0 or not _password_lock.acquire(timeout=min(remaining, PASSWORD_WAIT_SECONDS)):
+            if workspace is not None and workspace.web_drain is not None:
+                workspace.web_drain.set()
+            # A supervised task may still be exiting. Spend only the unused
+            # portion of the request's original deadline, never a second wait.
+            timeout = remaining if workspace else min(remaining, PASSWORD_WAIT_SECONDS)
+            if timeout <= 0 or not lock.acquire(timeout=timeout):
                 raise PasswordBusy("lock_timeout")
     try:
         check_password_memory(memory_kib, capacity=capacity)
         yield
     finally:
         if constrained:
-            _password_lock.release()
+            lock.release()
 
 
 def _hash_password(password: str) -> str:

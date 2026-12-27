@@ -37,6 +37,42 @@ engine = create_engine(
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
+def release_surplus_connections(target=engine):
+    """Install once at compact startup, before any request or worker checkout."""
+    if target.dialect.name != "postgresql":
+        return
+    from threading import Lock
+    from weakref import WeakSet
+    from sqlalchemy import event
+    from app.core.memory import available_memory_bytes
+
+    # QueuePool.checkedin() includes empty records. Count only live idle
+    # backends so an invalidated holder cannot cause endless reconnects.
+    idle = WeakSet()
+    mutex = Lock()
+
+    def forget(_connection, record, _detail=None):
+        with mutex:
+            idle.discard(record)
+
+    event.listen(target, "checkout", forget)
+    event.listen(target, "invalidate", forget)
+    event.listen(target, "close", forget)
+
+    @event.listens_for(target, "checkin")
+    def checkin(connection, record):
+        if connection is None:
+            return
+        # A returned connection has already finished its transaction. Leave
+        # one warm backend and never disturb active work, leases or pool limits.
+        with mutex:
+            available = available_memory_bytes(streaming=True) if idle else None
+            if available is None or available >= 96 << 20:
+                idle.add(record)
+                return
+        record.invalidate()
+
+
 class Base(DeclarativeBase):
     pass
 

@@ -20,6 +20,10 @@ jobs:
         include:
           - mib: 256
             profile: users
+          - mib: 256
+            profile: operations
+          - mib: 256
+            profile: peers
           - mib: 512
             profile: operations
           - mib: 512
@@ -52,6 +56,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: reader-${{ matrix.mib == 1024 && 'standard' || 'compact' }}-${{ matrix.profile == 'peers' && 'peers-' || '' }}${{ matrix.mib }}-${{ github.run_attempt }}
+          name: reader-${{ matrix.mib == 1024 && 'standard' || 'compact' }}-${{ matrix.profile == 'peers' && 'peers-' || matrix.mib == 256 && matrix.profile == 'operations' && 'operations-' || '' }}${{ matrix.mib }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/reader-${{ matrix.profile }}-${{ matrix.mib }}/
           if-no-files-found: error

@@ -6,6 +6,7 @@ import gzip
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
@@ -65,6 +66,34 @@ class Contracts(unittest.TestCase):
         for age in (None, False, -1, 45_001):
             with self.assertRaises(Reject):
                 run_matrix.require_heartbeat({"heartbeat_age_ms": age})
+
+    def test_compact_writes_require_the_full_operation_or_five_actor_driver(self):
+        import operations
+        import peer_operations
+
+        for driver in (operations.exercise, peer_operations.exercise):
+            with patch.dict("os.environ", {}, clear=True):
+                run_matrix.require_compact_profile(256, driver, True)
+                with patch.dict("os.environ", MATRIX_PRELOAD="1"), self.assertRaises(Reject):
+                    run_matrix.require_compact_profile(256, driver, True)
+        with self.assertRaises(Reject):
+            run_matrix.require_compact_profile(256, peer_operations.exercise_cohorts, True)
+
+    def test_compact_boot_accepts_each_driver_and_rejects_ambiguous_profiles(self):
+        script = Path(__file__).with_name("boot.sh").read_text(encoding="utf-8")
+        # Run just the actual shell preflight, without touching initdb or services.
+        preflight = script[script.index("buffers=12MB"):script.index("gosu postgres postgres -h")]
+        for tier in (256, 512, 1024):
+            for users, operations in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                with self.subTest(tier=tier, users=users, operations=operations):
+                    check = subprocess.run(
+                        ["bash", "-eu", "-c", preflight + '\ntest "$buffers" = 4MB'],
+                        env={"MATRIX_COMPACT_WEB": "1", "GROUP_BYTES": str(tier << 20),
+                             "MATRIX_MULTI_USER": str(users), "MATRIX_OPERATIONS": str(operations)},
+                        capture_output=True,
+                    )
+                    allowed = (tier, users, operations) in {(256, 1, 0), (256, 0, 1), (512, 0, 1)}
+                    self.assertEqual(check.returncode, 0 if allowed else 2, check.stderr)
 
     def test_limits(self):
         for tier in (256, 512, 1024):
