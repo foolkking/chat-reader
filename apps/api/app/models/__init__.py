@@ -3,7 +3,7 @@ from threading import RLock
 
 from app.models._loading import (
     EXECUTION_MODULES, MAINTENANCE_MODULES, MODULE_EXPORTS, PUBLIC_NAMES,
-    SUPERVISOR_MODULES, load_modules,
+    OFFLINE_MODULES, SUPERVISOR_MODULES, load_modules,
 )
 
 _registration_lock = RLock()
@@ -28,6 +28,11 @@ def _register_all_models():
 def _register_maintenance_models():
     with _registration_lock:
         globals().update(load_modules(MAINTENANCE_MODULES))
+
+
+def _register_offline_models():
+    with _registration_lock:
+        globals().update(load_modules(OFFLINE_MODULES))
 
 
 def __getattr__(name):

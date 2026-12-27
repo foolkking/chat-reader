@@ -77,11 +77,14 @@ def process_anonymous_memory_bytes() -> int | None:
     return None
 
 
-def available_memory_bytes(*, streaming: bool = False) -> int | None:
+def available_memory_bytes(*, streaming: bool = False, compact_password: bool = False) -> int | None:
     if sys.platform.startswith("linux"):
         host_available = _linux_host_available_bytes()
         try:
-            cgroup_available = _linux_cgroup_available_bytes(streaming=True) if streaming else _linux_cgroup_available_bytes()
+            if compact_password:
+                cgroup_available = _linux_cgroup_available_bytes(compact_password=True)
+            else:
+                cgroup_available = _linux_cgroup_available_bytes(streaming=True) if streaming else _linux_cgroup_available_bytes()
         except (OSError, ValueError):
             # A finite controller with unreadable usage provides no safe
             # headroom estimate. A later check may read the counters again.
@@ -202,7 +205,7 @@ def _memory_control_paths(filesystem, mount_point, current_dir):
     return current_dir / "memory.limit_in_bytes", current_dir / "memory.usage_in_bytes", parent
 
 
-def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False):
+def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False, compact_password=False):
     """Return a conservative estimate of reclaimable file cache.
 
     cgroup ``memory.current`` includes page cache. Large imports intentionally
@@ -232,9 +235,18 @@ def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False):
     # pages there. Never add the two estimates: their file pages overlap.
     fields = ("active_file", "inactive_file", "file", "file_mapped", "shmem",
               "unevictable", "file_dirty", "file_writeback")
-    if streaming and all(values.get(key, -1) >= 0 for key in fields):
+    if (streaming or compact_password) and all(values.get(key, -1) >= 0 for key in fields):
         regular = min(values["file"] - values["shmem"], inactive + values["active_file"])
-        clean = max(clean, regular - values["file_mapped"] - values["unevictable"] - dirty - writeback)
+        if compact_password:
+            # A short, exclusive password calculation can evict clean
+            # executable pages. Leave at least 12 MiB and a quarter of
+            # the mapped footprint for hot code and refaults. Promotion
+            # between the kernel's two file lists does not free memory.
+            # Do not count anonymous, tmpfs, locked, dirty or writeback pages.
+            keep = max(12 << 20, values["file_mapped"] // 4)
+            clean = max(clean, regular - keep - values["unevictable"] - dirty - writeback)
+        else:
+            clean = max(clean, regular - values["file_mapped"] - values["unevictable"] - dirty - writeback)
     return clean
 
 
@@ -268,7 +280,8 @@ def pending_file_write_bytes() -> int:
     return 0
 
 
-def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = False) -> int | None:
+def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = False,
+                                  compact_password: bool = False) -> int | None:
     """Return the tightest visible cgroup memory headroom, when limited.
 
     `/proc/meminfo` reports host memory inside many containers. Prefer the
@@ -279,6 +292,7 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = F
     has_controller, mounts = _current_memory_mounts()
     tightest: int | None = None
     for filesystem, mount_root, mount_point, current_dir in mounts:
+        leaf = current_dir
         while current_dir is not None:
             limit_path, usage_path, parent = _memory_control_paths(filesystem, mount_point, current_dir)
             try:
@@ -305,10 +319,11 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = F
                             usage = int(handle.read().strip())
                         if usage < 0:
                             raise ValueError("Invalid cgroup memory usage.")
-                        usage = max(
-                            0,
-                            usage - _linux_cgroup_reclaimable_file_bytes(current_dir, streaming=streaming),
-                        )
+                        if compact_password and filesystem == "cgroup2" and current_dir == leaf:
+                            reclaimable = _linux_cgroup_reclaimable_file_bytes(current_dir, compact_password=True)
+                        else:
+                            reclaimable = _linux_cgroup_reclaimable_file_bytes(current_dir, streaming=streaming)
+                        usage = max(0, usage - reclaimable)
                     available = max(0, limit - usage)
                     tightest = available if tightest is None else min(tightest, available)
 

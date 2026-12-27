@@ -67,6 +67,10 @@ EXECUTION_MODULES = SUPERVISOR_MODULES | {
 MAINTENANCE_MODULES = EXECUTION_MODULES | {
     "administration", "export_artifact", "offline_package_artifact", "offline_package_lease", "user_preference",
 }
+OFFLINE_MODULES = MAINTENANCE_MODULES | {
+    "archive_restore", "context_continuation", "reader_extension", "skill_bundle",
+    "support_request", "user_feature_entry", "user_skill",
+}
 
 
 def load_modules(names):

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[登录](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure)、[低内存启动](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)、[离线执行隔离](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)与[实测范围](testing.md#compact-diagnostic-20261227)。[诊断记录](evidence/compact-diagnostic-2026-12-27.json)保留失败、分阶段源文件散列和读回结果。
+
 2026-12-27 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[单核与多人对照](testing.md#core-operations-20261227)及[导入和追加合同](system/ADAPTIVE_IMPORT_CONTRACT.md#native-conversation-append)。[后续实测](evidence/core-operations-2026-12-27.json)按修订保留 434 个方法观测、登录失败、归档恢复对照与浏览器选区回归。
 
 2026-12-27 补充[当前状态](../PROJECT_STATE.md)、[测试入口](testing.md#core-operations-20261227)、[导航](index.md)、[归档恢复与锁](system/DATA_ARCHIVE_CONTRACT.md#current-cr)、[小内存缓存和解析准入](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)与[邮件重试条件](system/SUPPORT_REQUEST_CONTRACT.md)。区分小样本操作、4 GiB 对照、独立归档恢复及多人实验。

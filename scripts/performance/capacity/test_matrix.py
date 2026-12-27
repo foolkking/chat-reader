@@ -131,6 +131,21 @@ class Contracts(unittest.TestCase):
         self.assertNotIn("unsafe-value", json.dumps(result))
         self.assertTrue(owner.removed)
 
+    def test_only_fixed_cycle_labels_and_bounded_numbers_leave_the_container(self):
+        login = dict(event="api_request_completed", method="POST", route_template="/api/auth/login",
+                     status=503, busy_reason="queue_timeout", verify_ms=0, queue_ms=1500, request_id="unsafe-value")
+        rows = [login, dict(login, busy_reason="unsafe-value", queue_ms=-5, verify_ms="unsafe-value"),
+                dict(login, status=200, committed=True, busy_reason=None, verify_ms=80.1),
+                dict(event="offline_worker_cycle", forked=True, exited_cleanly=True, prepare_ms=9.1, payload="unsafe-value")]
+        wire = "".join(json.dumps(row) + "\n" for row in rows).encode() + b"x\n" * 512
+        result = run_matrix._scan_log(io.BytesIO(wire))
+        self.assertNotIn("unsafe-value", json.dumps(result))
+        cycles = result["cycles"]
+        self.assertEqual(cycles["login_queue_timeout"]["queue_ms"]["p95"], 1500)
+        self.assertEqual(cycles["login_committed"]["verify_ms"]["p50"], 80.1)
+        self.assertEqual(cycles["offline_fork_clean_exit"]["prepare_ms"]["max"], 9.1)
+        self.assertEqual(cycles["login_other"], {"count": 1})
+
     def test_pressure_history_survives_busy_tail_without_persisting_log_content(self):
         row = b"bounded_import_pressure phase=commit point=unit available=1 admitted=2 anon=3 pending=4\n"
         data = run_matrix._scan_log(io.BytesIO(

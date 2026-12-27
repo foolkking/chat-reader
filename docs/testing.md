@@ -1,5 +1,20 @@
 # Testing
 
+<a id="compact-diagnostic-20261227"></a>
+## 小内存登录和离线处理诊断
+
+2026-12-27 在 `a34c5469` 之后的开发树做了[分阶段测量](evidence/compact-diagnostic-2026-12-27.json)。登录 SQL 用隔离 PostgreSQL 17。其余用单核 WSL Linux、PostgreSQL 16，服务组禁用交换。整栈诊断使用 12 月 24 日实验环境的 Web 构建、独立网络和内存文件系统数据库。每种配置各跑一次，客户端及预置数据准备单列。正式容器验收仍使用下方原有门禁。
+
+| 场景 | 观察 | 边界 |
+|---|---|---|
+| 登录事务 | SQL 16 → 12，提交 2 → 1，验密期间占用连接 1 → 0 | 完整验密后复查账户和凭据 |
+| 512 MiB，单独测试 PostgreSQL 与 worker | 10 个账户各生成一包，21.57 → 7.10 秒，峰值 176.9 → 206.7 MiB | 核对归属、正文、哈希和执行次数。9 次从预载进程派生 |
+| 256 MiB，共用进程 | 预置账户的管理员首登和 5 人同时登录均读回正确身份，最慢 1.17 秒 | 完整流程在首个对话创建后第二人注册返回 503。未通过 |
+| 512 MiB，独立进程 / 共用进程 | 峰值 484.2 / 411.5 MiB。100 人三轮混合操作 54.07 / 59.20 秒，离线提交至核验 209.88 / 202.57 秒 | 两组各核验 100 个包，均未启用预载。共用进程以较少内存完成，混合操作较慢 |
+| 512 MiB，集中登录 | 两组均有 36 次登录成功、34 人完成身份回读，64 次排队超时。首次错误后 2 人中断后续读取 | 登录阶段失败。未用延时重放或放宽客户端超时补齐人数 |
+
+可在 `apps/api` 配好一次性 PostgreSQL 后运行 `python -m pytest tests/test_login_transactions*.py tests/test_compact_server.py tests/test_small_stack_processing.py tests/test_prepared_worker_processes.py tests/test_offline_progress_publication_postgres.py`，数据库集成用 `SETTINGS_POSTGRES_INTEGRATION=1`。在 `scripts/performance/capacity` 运行 `python -B -m unittest test_matrix test_users test_operations test_formats` 核对采集和读回。`cycles` 仅按固定结果和数字字段聚合，分位数最多使用每组最后 4,096 个样本。原始业务成功条件以实际读回为准。
+
 <a id="core-operations-20261227"></a>
 ## 单核整栈与核心操作
 

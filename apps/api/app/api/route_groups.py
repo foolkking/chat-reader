@@ -57,6 +57,39 @@ def segment(path: str) -> str:
     return path.removeprefix("/api/").lstrip("/").partition("/")[0]
 
 
+_ADMIN_GROUPS = {
+    "access": "admin_access", "content": "admin_content", "noise-rules": "admin_noise_rules",
+    "updates": "admin_updates", "import-formats": "adaptive_imports", "requests": "support_requests",
+}
+_CONVERSATION_GROUPS = {
+    "quick-context": "reader_extension", "append-imports": "append_imports",
+    "new-messages": "reading", "reading-position": "reading", "recent": "reading",
+    "shares": "shares", "share-creations": "shares", "toc": "toc",
+    "annotations": "annotations", "notebook": "annotations", "continuation": "context_continuation",
+    "attachment-upload-sessions": "attachments", "attachments": "attachments",
+    "attachment-downloads": "attachments", "export": "exports", "auto-clean": "archive_exports",
+    "derived-rebuild": "archive_exports",
+}
+
+
+def path_groups(path: str) -> tuple[str, ...] | None:
+    """Narrow only known branches. Retain overlapping dynamic and literal routes."""
+    parts = path.removeprefix("/api/").strip("/").split("/", 3)
+    if parts[0] == "admin" and len(parts) > 1:
+        if parts[1] == "users":
+            return "admin_system", "support_requests"
+        return (_ADMIN_GROUPS.get(parts[1], "admin_system"),)
+    if parts[0] == "conversations":
+        if len(parts) > 1 and parts[1] == "batch-export":
+            # May also match a dynamic conversation ID, including on 405.
+            return None
+        branch = parts[2] if len(parts) > 2 else ""
+        if branch == "exports":
+            return "exports", "archive_exports"
+        return (_CONVERSATION_GROUPS.get(branch, "conversations"),)
+    return None
+
+
 def load_router(module: str, export: str) -> APIRouter:
     return getattr(import_module(f"app.api.routes.{module}"), export)
 
@@ -81,16 +114,16 @@ class ReaderAPI(FastAPI):
         if deferred:
             self.add_middleware(LoadEndpoints, registry=self)
 
-    def load(self, name: str | None = None) -> None:
+    def load(self, name: str | None = None, groups: tuple[str, ...] | None = None) -> None:
         with self._group_lock:
             keys = tuple(self._pending) if name is None else self._by_segment.get(name, ())
             for key in keys:
-                if key in self._pending:
+                if key in self._pending and (groups is None or key[0] in groups):
                     self._pending[key].include_router(load_router(*key))
                     del self._pending[key]
             if name is None:
                 self._by_segment.clear()
-            else:
+            elif groups is None or not any(key in self._pending for key in keys):
                 self._by_segment.pop(name, None)
 
     def openapi(self):
@@ -115,6 +148,8 @@ class LoadEndpoints:
             if root and path.startswith(root + "/"):
                 path = path[len(root):]
             name = segment(path)
-            if name in self.registry._by_segment:
-                await run_in_threadpool(self.registry.load, name)
+            if keys := self.registry._by_segment.get(name):
+                groups = path_groups(path)
+                if groups is None or any(k[0] in groups and k in self.registry._pending for k in keys):
+                    await run_in_threadpool(self.registry.load, name, groups)
         await self.app(scope, receive, send)

@@ -214,6 +214,90 @@ def _linux_executors(parent_pid):
     return result
 
 
+def test_offline_preparation_cannot_claim_or_charge_another_task(runtime):
+    _, factory = runtime
+    task_id = queued(factory)
+    with factory() as db:
+        assert supervisor.claim(db, offline_only=True) is None
+        assert db.info["needs_regular_child"]
+    with factory() as db:
+        row = db.get(BackgroundJob, task_id)
+        assert row.status == "queued" and row.attempt_count == 0
+        assert db.get(TaskExecutionControl, SLOT) is None
+        assert supervisor.claim(db)[1] == task_id
+        assert row.attempt_count == 1
+
+
+def test_offline_template_lifetime_and_platform_boundary(runtime, monkeypatch):
+    from app.workers.offline_template import OfflineTemplate
+
+    engine, _ = runtime
+    name = _connection_name(engine, monkeypatch)
+    if sys.platform != "linux":
+        assert not supervisor._can_prepare_offline(False)
+        process = supervisor.spawn("offline_template", uuid.UUID(int=0), uuid.UUID(int=0))
+        stdout, _ = process.communicate(input=b"S", timeout=10)
+        assert process.returncode != 0 and stdout == b""
+        _assert_disconnected(engine, name)
+        return
+    handle = OfflineTemplate(supervisor.spawn("offline_template", uuid.UUID(int=0), uuid.UUID(int=0)))
+    try:
+        assert handle.prepare(WorkerShutdown())
+        child, = _linux_executors(handle.process.pid)
+        assert _connection_count(engine, name) == 0
+        with pytest.raises(RuntimeError):
+            handle.activate("import", uuid.uuid4(), uuid.uuid4())
+        handle.kill()
+        handle.process.wait(timeout=5)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = _linux_process(child[0])
+            if not state or state[0] == "Z":
+                break
+            time.sleep(.02)
+        else:
+            pytest.fail("Unassigned offline child outlived its template")
+        _assert_disconnected(engine, name)
+    finally:
+        handle.close()
+
+
+def test_offline_child_refuses_another_job_even_with_its_real_token(runtime, monkeypatch):
+    from app.workers.offline_template import OfflineTemplate
+
+    engine, factory = runtime
+    name = _connection_name(engine, monkeypatch)
+    task_id = queued(factory)
+    if sys.platform != "linux":
+        from app.workers.execution_child import _execute
+        monkeypatch.setattr("app.core.database.SessionLocal", factory)
+        monkeypatch.setattr("app.core.database.engine", engine)
+        with factory() as db:
+            identity = supervisor.claim(db)
+        assert _execute(*identity, offline_child=True) == 3
+        with factory() as db:
+            assert db.get(BackgroundJob, task_id).status == "processing"
+            assert db.get(TaskExecutionControl, SLOT).finished_at is None
+        return
+    handle = OfflineTemplate(supervisor.spawn("offline_template", uuid.UUID(int=0), uuid.UUID(int=0)))
+    try:
+        assert handle.prepare(WorkerShutdown())
+        with factory() as db:
+            identity = supervisor.claim(db)
+        assert identity[1] == task_id
+        handle.activate(*identity)
+        with pytest.raises(RuntimeError):
+            handle.activate(*identity)
+        assert handle.wait(10) != 0
+        assert handle.state == "failed"
+        _assert_disconnected(engine, name)
+        with factory() as db:
+            assert db.get(BackgroundJob, task_id).status == "processing"
+            assert db.get(TaskExecutionControl, SLOT).finished_at is None
+    finally:
+        handle.close()
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="real Linux parent-death signal requires prctl")
 def test_real_parent_death_kills_its_unassigned_interpreter(runtime, monkeypatch, tmp_path):
     engine, _ = runtime

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import sys
 from types import SimpleNamespace
 import uuid
 from zipfile import ZipFile
@@ -136,6 +137,75 @@ def assert_real_package(runtime, job_id):
         durations = job.result["phase_durations_ms"]
     assert_source_preserved(runtime)
     return durations
+
+
+def test_successive_offline_children_have_distinct_owners_and_clean_parent(offline_runtime, monkeypatch):
+    from app.workers.offline_template import OfflineTemplate
+    from app.workers.shutdown import WorkerShutdown
+    from test_prepared_worker_processes import (
+        _assert_disconnected, _connection_name, _connection_count, _linux_executors,
+    )
+
+    runtime = offline_runtime
+    name = _connection_name(runtime.engine, monkeypatch)
+    parent = (OfflineTemplate(worker_supervisor.spawn("offline_template", uuid.UUID(int=0), uuid.UUID(int=0)))
+              if sys.platform == "linux" else None)
+    prepared = None
+    children = set()
+    try:
+        for index in range(2):
+            if parent:
+                assert parent.prepare(WorkerShutdown())
+                child, = _linux_executors(parent.process.pid)
+                children.add(child[0])
+            else:
+                prepared = worker_supervisor.prepare_execution_child(WorkerShutdown())
+                assert prepared is not None
+                children.add(prepared.process.pid)
+            assert _connection_count(runtime.engine, name) == 0
+            if index:
+                with runtime.factory() as db:
+                    user = User(normalized_email=f"other-{uuid.uuid4()}@example.test")
+                    db.add(user)
+                    db.flush()
+                    conversation = create_manual_conversation(
+                        db, title="Second", user_text="Unrelated question", assistant_text="Unrelated answer",
+                        ownership_scope=OwnershipScope(user.id),
+                    ).conversation
+                    db.commit()
+                    runtime.owner, runtime.conversation = user.id, conversation.id
+            job_id, _, identity = claimed(runtime)
+            assert (parent or prepared).activate(*identity).wait(20) == 0
+            if parent:
+                assert not _linux_executors(parent.process.pid)
+            else:
+                prepared.close()
+                prepared = None
+            _assert_disconnected(runtime.engine, name)
+            with runtime.factory() as db:
+                job = db.get(BackgroundJob, job_id)
+                artifact = db.query(OfflinePackageArtifact).filter_by(job_id=job_id).one()
+                assert job.status == "committed" and job.attempt_count == 1
+                assert str(artifact.id) == job.result["package_id"]
+                assert artifact.subject_key == str(runtime.owner)
+                assert artifact.scope_id == runtime.conversation
+                with ZipFile(artifact.storage_uri) as archive:
+                    assert archive.testzip() is None
+                    payload = json.loads(archive.read("package.json"))
+                row, = payload["conversations"]
+                assert row["id"] == str(runtime.conversation)
+                assert [m["current_version"]["display_text"] for m in row["messages"]] == (
+                    ["Unrelated question", "Unrelated answer"] if index else
+                    ["Synthetic publication question", "Synthetic publication answer"]
+                )
+        assert len(children) == 2
+    finally:
+        if prepared:
+            prepared.close()
+        if parent:
+            parent.close()
+    if parent:
+        assert parent.process.returncode == 0
 
 
 @pytest.mark.parametrize("supervised", [True, False], ids=["supervised", "legacy"])

@@ -361,6 +361,54 @@ def test_cold_api_uses_auth_dependency_validation_and_method_matching():
         assert any(item["loc"] == ["path", "job_id"] for item in invalid.json()["detail"])
 
 
+def test_every_registered_path_loads_all_matching_groups_before_method_selection():
+    from app.api.route_groups import GROUPS, load_router, path_groups
+    import re
+
+    routes = [(module, route) for module, export, _ in GROUPS
+              for route in load_router(module, export).routes]
+    for module, route in routes:
+        path = re.sub(r"\{[^}]+\}", "11111111-2222-4333-a444-555555555555", route.path)
+        narrow = path_groups(path)
+        if narrow is not None:
+            assert module in narrow, route.path
+            assert {name for name, candidate in routes if candidate.path_regex.fullmatch(path)} <= set(narrow)
+            assert path_groups(path + "/") == narrow
+
+
+def test_small_server_loads_only_requested_routes_and_keeps_priority_and_auth():
+    from fastapi import Depends, HTTPException
+    from fastapi.testclient import TestClient
+    from app.api.route_groups import ReaderAPI
+
+    def deny():
+        raise HTTPException(403, "synthetic")
+
+    api = ReaderAPI(deferred=True, dependencies=[Depends(deny)])
+    with TestClient(api, root_path="/reader") as client:
+        assert client.put("/reader/api/admin/access/registration", json={}).status_code == 403
+        assert ("admin_access", "router") not in api._pending
+        assert ("admin_system", "router") in api._pending
+        assert ("adaptive_imports", "router") in api._pending
+        path = "/reader/api/conversations/not-a-uuid"
+        assert client.get(path + "/reader-turn").status_code == 403
+        assert client.patch(path + "/reader-turn").status_code == 405
+        assert ("conversations", "router") not in api._pending
+        assert ("attachments", "router") in api._pending
+        assert ("archive_exports", "router") in api._pending
+        assert client.get(path + "/reading-position/").status_code == 403
+        assert client.get(path + "/exports/markdown").status_code == 403
+        assert client.get(path + "/attachments").status_code == 403
+        assert ("reading", "router") not in api._pending
+        assert ("archive_exports", "router") not in api._pending
+        assert ("attachments", "router") not in api._pending
+        assert ("context_continuation", "router") in api._pending
+        assert client.get("/reader/api/admin/features").status_code == 403
+        assert ("admin_system", "router") not in api._pending
+        assert client.get(path + "/nonexistent").status_code == 404
+    assert api.openapi() == ReaderAPI(deferred=False, dependencies=[Depends(deny)]).openapi()
+
+
 def test_first_requests_for_overlapping_groups_do_not_duplicate_or_lose_routes(monkeypatch):
     from collections import Counter
     from concurrent.futures import ThreadPoolExecutor

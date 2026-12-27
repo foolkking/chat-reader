@@ -1,4 +1,5 @@
 """One elected supervisor, two independently fenced slots when proven safe."""
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import errno
 import logging
@@ -15,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
 from app.core.memory import available_memory_bytes, effective_total_memory_bytes
+from app.core.observability import structured_event
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.task_execution_control import TaskExecutionControl
@@ -87,7 +89,7 @@ def _turn_order(model, previous, primary_owner):
     return [*order, func.coalesce(model.queued_at, model.created_at), model.created_at, model.id]
 
 
-def claim(db, *, partner=None):
+def claim(db, *, partner=None, offline_only=False):
     db.info["legacy_recovery_needed"] = True
     bound_worker_transaction(db)
     slot = SECONDARY if partner else SLOT
@@ -168,6 +170,11 @@ def claim(db, *, partner=None):
 
     kind, selected = min(candidates, key=priority)
     task = selected[0]
+    if offline_only and (kind != "job" or task.job_type != "offline_package"):
+        # Keep the actual winner. Closing the caller's session drops the row
+        # locks without a claim, a lease change or an incremented attempt.
+        db.info["needs_regular_child"] = True
+        return None
     from app.services.extension_parallel import signature as plugin_signature
     db.info["bounded_plugin"] = parallel_backend_available(db) and plugin_signature(db, kind, task) is not None
     db.info["parallel_candidate"] = parallel_backend_available(db) and signature(db, kind, task) is not None
@@ -193,6 +200,7 @@ def claim(db, *, partner=None):
     current.attempt, current.started_at, current.progress_at = task.attempt_count, now, now
     current.stop_requested_at = current.stop_reason = current.finished_at = current.source_disposition = None
     db.info["supervised_execution"] = (task.attempt_count, now, token.hex if kind == "job" else None)
+    db.info["offline_package"] = kind == "job" and task.job_type == "offline_package"
     db.commit()
     return kind, task.id, token
 
@@ -201,7 +209,7 @@ def spawn(kind, task_id, token, *, reconcile=False):
     command = [sys.executable, "-m", "app.workers.execution_child", kind, str(task_id), str(token)]
     if reconcile:
         command.append("--reconcile")
-    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE} if kind == "standby" else {}
+    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE} if kind in {"standby", "offline_template"} else {}
     return subprocess.Popen(command, cwd=Path(__file__).resolve().parents[2],
         env={**os.environ, "CHAT_READER_EXECUTION_PARENT": str(os.getpid())},
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0, **pipes)
@@ -294,6 +302,27 @@ def prepare_execution_child(shutdown):
         child.close()
         return None
     return child
+
+
+def _can_prepare_offline(running):
+    # The burst probe measured 72 MiB of private template pages and
+    # ~30 MiB extra at peak. Budget 80 + 44 and retain a password
+    # workspace (68). Recheck after preparing, before committing a claim.
+    if sys.platform != "linux" or (effective_total_memory_bytes() or 0) < 512 * MIB:
+        return False
+    needed = 68 + 44 + (0 if running else 80)
+    return (available_memory_bytes() or 0) >= needed * MIB
+
+
+def _offline_waiting():
+    """A hint only. The locked claim still decides between owners and queues."""
+    from sqlalchemy import select
+    with SessionLocal() as db:
+        bound_worker_transaction(db)
+        pending = select(BackgroundJob.id).where(
+            BackgroundJob.status == "queued", BackgroundJob.job_type == "offline_package", eligible(BackgroundJob),
+        )
+        return db.scalar(select(pending.exists()))
 
 
 def _seconds(value):
@@ -430,14 +459,16 @@ def supervise_pair(child, token, reporter, shutdown):
             thread.join()
 
 
-def run_task_worker_forever(*, shutdown=None, prepare_child=None):
+def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guard=None):
     shutdown = shutdown or WorkerShutdown()
     if shutdown.requested:
         return
     # The documented launcher prepares before claiming. On a constrained
     # shared host preparation waits for eligible work instead of pinning RAM.
     spec = getattr(sys.modules.get("__main__"), "__spec__", None)
-    adaptive = prepare_child is None and getattr(spec, "name", None) == "app.workers.import_worker"
+    adaptive = prepare_child is None and getattr(spec, "name", None) in {
+        "app.workers.import_worker", "app.workers.compact_server",
+    }
     if adaptive:
         prepare_child = prepare_execution_child
     settings = get_settings()
@@ -447,11 +478,17 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
     last_execution_exit_at = None
     maintenance_pass = 0
     prepared = None
+    template = None
+    previous_offline = False
+    template_unavailable = False
     reporter_started = False
     resource_retry_seconds = 0.0
 
     def retire_idle():
-        nonlocal prepared
+        nonlocal prepared, template
+        if template is not None:
+            template.close()
+            template = None
         if prepared is not None:
             prepared.close()
             prepared = None
@@ -464,13 +501,14 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
             idle_poll_seconds = settings.import_worker_poll_seconds
             resource_failure = False
             try:
-                with session_lease(engine, SUPERVISION_LOCK) as guard:
+                with execution_guard or nullcontext(), session_lease(engine, SUPERVISION_LOCK) as guard:
                     if guard is None:
                         retire_idle()
                         shutdown.wait(settings.import_worker_poll_seconds)
                         continue
                     reconciled = (
-                        reconcile_pending(retire_idle=retire_idle) if prepared is not None else reconcile_pending()
+                        reconcile_pending(retire_idle=retire_idle)
+                        if prepared is not None or template is not None else reconcile_pending()
                     )
                     if not reconciled:
                         shutdown.wait(settings.import_worker_poll_seconds)
@@ -499,7 +537,23 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                             shutdown.wait(settings.import_worker_poll_seconds)
                             continue
                         defer_preparation = False
-                        if prepare_child is not None:
+                        preparation_start = time.monotonic()
+                        if adaptive and previous_offline and not template_unavailable:
+                            if not _can_prepare_offline(template is not None) or not _offline_waiting():
+                                retire_idle()
+                                previous_offline = False
+                            else:
+                                from app.workers.offline_template import OfflineTemplate
+                                if template is None:
+                                    template = OfflineTemplate(spawn("offline_template", uuid.UUID(int=0), uuid.UUID(int=0)))
+                                if not template.prepare(shutdown):
+                                    retire_idle()
+                                    template_unavailable = True
+                                    logger.warning("offline_template_unavailable")
+                                elif not _can_prepare_offline(running=True):
+                                    retire_idle()
+                                    previous_offline = False
+                        if prepare_child is not None and template is None:
                             if prepared is not None and prepared.process.poll() is not None:
                                 retire_idle()
                             if adaptive and not _room_for_standby(running=prepared is not None):
@@ -511,8 +565,9 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                                 prepared = prepare_child(shutdown)
                         if shutdown.requested or reporter.superseded:
                             break
-                        if prepare_child is not None and not defer_preparation and prepared is None:
+                        if prepare_child is not None and not defer_preparation and prepared is None and template is None:
                             raise OSError("Worker interpreter readiness is unavailable")
+                        prepared_at = time.monotonic()
                         if not reporter_started:
                             # The elected supervisor has reconciled both slots
                             # and holds the execution lease before it reports.
@@ -523,20 +578,39 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
                         identity = None
                         if not defer_preparation:
                             with SessionLocal() as db:
-                                identity = claim(db)
+                                identity = claim(db, offline_only=True) if template is not None else claim(db)
+                                needs_regular_child = db.info.get("needs_regular_child", False)
                                 bounded = db.info.get("bounded_plugin", False)
                                 parallel = db.info.get("parallel_candidate", bounded)
                                 execution = db.info.get("supervised_execution")
+                                offline = db.info.get("offline_package", False)
                                 legacy_recovery_needed = db.info.get("legacy_recovery_needed", True)
+                            if template is not None and not identity:
+                                retire_idle()
+                                previous_offline = False
+                                if needs_regular_child:
+                                    continue
                     if identity:
                         reporter.set_busy(identity[0], identity[1], execution=execution)
-                        if prepared is not None:
+                        delivery_at = time.monotonic()
+                        if template is not None:
+                            child = template.activate(*identity)
+                        elif prepared is not None:
                             child = prepared.activate(*identity)
                             prepared = None
                         else:
                             child = spawn(*identity)
                         (supervise_pair if parallel else supervise)(child, identity[2], reporter, shutdown)
                         last_execution_exit_at = time.monotonic()
+                        previous_offline = offline and child.returncode == 0
+                        if offline:
+                            structured_event(logger, logging.INFO, "offline_worker_cycle",
+                                forked=template is not None, exited_cleanly=previous_offline,
+                                prepare_ms=round(1000 * (prepared_at - preparation_start), 3),
+                                claim_ms=round(1000 * (delivery_at - prepared_at), 3),
+                                execution_exit_ms=round(1000 * (last_execution_exit_at - delivery_at), 3))
+                        if template is not None and not previous_offline:
+                            retire_idle()
                         # Canonical outcome and lock release are checked on
                         # the next iteration before any further admission.
                         # Do not add an idle poll after real execution; an
@@ -583,6 +657,8 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None):
             except (SQLAlchemyError, OSError, subprocess.TimeoutExpired) as exc:
                 # An unknown database/lease boundary must not retain an idle
                 # interpreter prepared under the previous healthy guard.
+                if template is not None:
+                    template_unavailable = True
                 retire_idle()
                 idle_poll_seconds = settings.import_worker_poll_seconds
                 # After a failed fork, reconciliation still owns the claimed

@@ -81,6 +81,9 @@ def test_passive_worker_path_does_not_load_api_or_remote_scanner(module, tmp_pat
         sqlalchemy.engine.Engine.connect = forbidden
         importlib.import_module(sys.argv[3])
         assert not any(name in sys.modules for name in blocked)
+        if sys.argv[3] == "app.services.offline_packages":
+            assert "PIL.Image" not in sys.modules
+            assert "app.services.assets.image_display" not in sys.modules
         print(json.dumps({"module": sys.argv[3], "unselected_dependencies_loaded": False}))
     """, module) == {"module": module, "unselected_dependencies_loaded": False}
 

@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-27 开发分支。** [登录与离线诊断](docs/testing.md#compact-diagnostic-20261227)记录短事务、按路径加载、Linux 离线包预载和可选共用进程。256 MiB 预置账户登录可行，但混合注册仍受阻。512 MiB 百人完成混合操作和离线包核验，集中登录失败。未改变生产启动方式。
+
 **2026-12-27 生产运行 Reader `v0.1.83/0074`。** 发布提交 `1eed814f767a0ae2d2511f7256eb8d6715bd9f92`。主域 `chat.king.2bd.net` 和别名 `foolkkk.cv` 的 Web、API 版本一致。仅替换三个应用容器，程序回退指向 `.82`。宿主更新器仍登记 `.51/0071`，暂勿使用网页更新或回滚。见[上线回执](docs/evidence/production-deploy-2026-12-27/reader-v0.1.83.json)和[数据恢复边界](docs/deployment.md)。
 
 **附件批量下载**按首次勾选顺序生成 ZIP，同键重试复用原顺序。[15,000 件逐项读回与发布记录](docs/testing.md#batch-1eed814f)和[上一版的单核实验](docs/testing.md#core-e8dc4879)分开记录。`.82` 的 1 GiB 整栈跑通，512 MiB 提交等待超时，256 MiB 启动 OOM。`.83` 未重跑整栈矩阵。

@@ -11,6 +11,20 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.services import worker_supervisor as supervisor
 
 
+def test_template_is_optional_and_rechecks_live_memory(monkeypatch):
+    mib = 1024**2
+    monkeypatch.setattr(supervisor, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 256*mib)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 225*mib)
+    assert not supervisor._can_prepare_offline(False)
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 512*mib)
+    for available, before, after in [(None, False, False), (111, False, False), (112, False, True),
+                                     (191, False, True), (192, True, True)]:
+        monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: available and available*mib)
+        assert supervisor._can_prepare_offline(False) is before
+        assert supervisor._can_prepare_offline(True) is after
+
+
 class Loop:
     def __init__(self, monkeypatch, *, jobs=0, stop_after_waits=None):
         self.events = []

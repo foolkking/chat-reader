@@ -4,8 +4,11 @@ import hashlib
 import hmac
 import secrets
 import threading
+import time
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
@@ -13,11 +16,13 @@ from typing import Protocol
 from argon2 import PasswordHasher, extract_parameters
 from argon2.exceptions import HashingError, InvalidHash, VerificationError
 from argon2.low_level import error_to_str, lib
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.config import Settings
 from app.core.memory import available_memory_bytes, effective_total_memory_bytes
+from app.core.observability import login_metrics, login_timer
 from app.models.auth import AuthLoginThrottle, AuthPrincipal, AuthSession
 from app.models.user import User
 
@@ -41,6 +46,8 @@ _password_hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
 _password_lock = threading.RLock()
 _allocation_error = error_to_str(lib.ARGON2_MEMORY_ALLOCATION_ERROR)
 PASSWORD_WAIT_SECONDS = 1.5
+login_deadline: ContextVar[float | None] = ContextVar("login_deadline", default=None)
+_compact_passwords = ContextVar("compact_passwords", default=False)
 # A public, precomputed Argon2 example, never a principal's credential. The
 # missing-account paths always reject after one full verification. Generating
 # this at import time costs every API and worker process a 64 MiB peak.
@@ -130,23 +137,52 @@ def validate_new_password(password: str) -> None:
 class PasswordBusy(RuntimeError):
     """No credential decision was made. Do not count this as a mismatch."""
 
+    def __init__(self, reason: str = "unclassified"):
+        super().__init__("Password verification temporarily unavailable.")
+        if (metrics := login_metrics.get()) is not None:
+            metrics.busy_reason = reason
+
+
+@contextmanager
+def compact_workspace():
+    """Opt in only when the local supervisor also uses the same lock."""
+    token = _compact_passwords.set(True)
+    try:
+        yield _password_lock
+    finally:
+        _compact_passwords.reset(token)
+
+
+def check_password_memory(memory_kib: int = _password_hasher.memory_cost, *, capacity=None) -> None:
+    if capacity is None:
+        capacity = effective_total_memory_bytes()
+    compact = _compact_passwords.get() and capacity is not None and capacity <= 256 << 20
+    available = available_memory_bytes(compact_password=True) if compact else available_memory_bytes()
+    required = max(memory_kib, _password_hasher.memory_cost) * 1024 + 4 * 1024**2
+    if (metrics := login_metrics.get()) is not None:
+        metrics.available_bytes = available
+        metrics.required_bytes = required
+    if available is None:
+        if capacity is not None and capacity <= 1024**3:
+            raise PasswordBusy("memory_unknown")
+    elif available < required:
+        raise PasswordBusy("memory_shortfall")
+
 
 @contextmanager
 def password_workspace(memory_kib: int = _password_hasher.memory_cost):
-    # Serialize on small hosts before checking headroom. A queued login must
-    # not hold a DB connection or start another 64 MiB allocation. Reentry
-    # lets the actual hash check the parameters encoded in an older credential.
+    # Recheck the actual stored cost under the shared lock, including when
+    # a registration or reset raced the earlier login admission.
     capacity = effective_total_memory_bytes()
     constrained = capacity is not None and capacity <= 1024**3
-    if constrained and not _password_lock.acquire(timeout=PASSWORD_WAIT_SECONDS):
-        raise PasswordBusy()
+    if constrained:
+        deadline = login_deadline.get()
+        remaining = PASSWORD_WAIT_SECONDS if deadline is None else deadline - time.monotonic()
+        with login_timer("lock_ms"):
+            if remaining <= 0 or not _password_lock.acquire(timeout=min(remaining, PASSWORD_WAIT_SECONDS)):
+                raise PasswordBusy("lock_timeout")
     try:
-        available = available_memory_bytes()
-        # Leave room for thread stacks and request processing. Never reduce
-        # the parameters of a stored hash to fit a smaller workspace.
-        required = max(memory_kib, _password_hasher.memory_cost) * 1024 + 4 * 1024**2
-        if (available is None and constrained) or (available is not None and available < required):
-            raise PasswordBusy()
+        check_password_memory(memory_kib, capacity=capacity)
         yield
     finally:
         if constrained:
@@ -159,7 +195,7 @@ def _hash_password(password: str) -> str:
             return _password_hasher.hash(password)
         except HashingError as exc:
             if str(exc) == _allocation_error:
-                raise PasswordBusy() from exc
+                raise PasswordBusy("allocation_failed") from exc
             raise
 
 
@@ -173,10 +209,11 @@ def verify_password(password_hash: str, candidate: str) -> bool:
         return False
     try:
         with password_workspace(extract_parameters(password_hash).memory_cost):
-            return _password_hasher.verify(password_hash, candidate)
+            with login_timer("verify_ms"):
+                return _password_hasher.verify(password_hash, candidate)
     except VerificationError as exc:
         if str(exc) == _allocation_error:
-            raise PasswordBusy() from exc
+            raise PasswordBusy("allocation_failed") from exc
         return False
     except (InvalidHash, ValueError):
         return False
@@ -275,6 +312,20 @@ def issue_session(
     now: datetime | None = None,
     device_label: str = "Unknown device",
 ) -> tuple[str, AuthSession]:
+    result = stage_session(db, principal, settings, now=now, device_label=device_label)
+    db.commit()
+    return result
+
+
+def stage_session(
+    db: Session,
+    principal: AuthPrincipal,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+    device_label: str = "Unknown device",
+) -> tuple[str, AuthSession]:
+    """Stage both writes. The caller must commit before releasing the cookie."""
     now = now or utc_now()
     token = secrets.token_urlsafe(48)
     session = AuthSession(
@@ -286,12 +337,9 @@ def issue_session(
         last_activity_at=now,
     )
     db.add(session)
-    db.commit()
-    db.refresh(session)
     if principal.user is not None:
         principal.user.last_login_at = now
         principal.user.updated_at = now
-        db.commit()
     return token, session
 
 
@@ -460,44 +508,64 @@ def verify_login_for_email(
     password: str,
     *,
     now: datetime | None = None,
+    record_attempt: Callable[[], None] | None = None,
 ) -> AuthPrincipal | None:
-    """Authenticate an account without revealing whether its email exists."""
+    """Use a fresh read-only transaction, then fence the result before use.
+
+    The login route owns the session. Its read transaction ends before Argon2.
+    All attempt, throttle and session writes commit together in the caller.
+    """
     try:
         normalized = normalize_email(email)
     except ValueError:
-        verify_password(_dummy_password_hash, password)
-        return None
-    user = db.query(User).filter(func.lower(User.normalized_email) == normalized).one_or_none()
-    principal = db.query(AuthPrincipal).filter(AuthPrincipal.user_id == user.id).one_or_none() if user else None
-    throttle_id = principal.id if principal is not None else f"email:{normalized}"
-    # Unknown addresses intentionally use the same password verification path
-    # and generic failure response; no user row is created on failed login.
-    if principal is None or user is None:
-        verify_password(_dummy_password_hash, password)
-        return None
-    if not user.can_login:
-        verify_password(principal.password_hash, password)
-        return None
-    return _verify_principal_login(db, principal, password, throttle_id=throttle_id, now=now)
+        normalized = None
+    blocked_until = select(AuthLoginThrottle.blocked_until).where(
+        AuthLoginThrottle.principal_id == AuthPrincipal.id
+    ).scalar_subquery()
+    with login_timer("lookup_ms"):
+        row = db.query(User, AuthPrincipal, blocked_until).filter(
+            User.id == AuthPrincipal.user_id, func.lower(User.normalized_email) == normalized,
+        ).one_or_none() if normalized else None
+        if row is not None:
+            user, principal, blocked = row
+            user_id, principal_id, address = user.id, principal.id, user.normalized_email
+            stored, version = principal.password_hash, principal.credential_version
+            eligible = user.can_login and user.credential_version == version
+        else:
+            stored, eligible, blocked = _dummy_password_hash, False, None
+        db.rollback()
+
+    before = now or utc_now()
+    throttled = eligible and blocked is not None and _utc(blocked) > before
+    matched = not throttled and verify_password(stored, password)
+    with login_timer("finalize_ms"):
+        if record_attempt is not None:
+            record_attempt()
+        if not eligible:
+            return None
+        if throttled:
+            raise LoginThrottled(int((_utc(blocked) - before).total_seconds()) + 1)
+        return _recheck_login(db, user_id, principal_id, address, version, stored, matched, now)
 
 
-def _verify_principal_login(
-    db: Session,
-    principal: AuthPrincipal,
-    password: str,
-    *,
-    throttle_id: str,
-    now: datetime | None = None,
-) -> AuthPrincipal | None:
+def _recheck_login(db, user_id, principal_id, address, version, stored, matched, now):
+    # Same lock order as email and password changes. A stale result must
+    # neither authorize a session nor penalize a replacement credential.
+    user = db.get(User, user_id, with_for_update=True, populate_existing=True)
+    if user is None or not user.can_login or user.credential_version != version or user.normalized_email != address:
+        return None
+    principal = db.get(AuthPrincipal, principal_id, with_for_update=True, populate_existing=True)
+    if (principal is None or principal.user_id != user_id or principal.credential_version != version
+            or principal.password_hash != stored):
+        return None
     now = now or utc_now()
-    throttle = db.get(AuthLoginThrottle, principal.id)
+    throttle = db.get(AuthLoginThrottle, principal.id, populate_existing=True)
     if throttle is not None and throttle.blocked_until is not None and _utc(throttle.blocked_until) > now:
-        retry = int((_utc(throttle.blocked_until) - now).total_seconds()) + 1
-        raise LoginThrottled(retry)
-    if verify_password(principal.password_hash, password):
+        raise LoginThrottled(int((_utc(throttle.blocked_until) - now).total_seconds()) + 1)
+    if matched:
         if throttle is not None:
             db.delete(throttle)
-            db.commit()
+        set_committed_value(principal, "user", user)
         return principal
     if throttle is None:
         throttle = AuthLoginThrottle(principal_id=principal.id, failed_attempts=0, updated_at=now)
@@ -507,7 +575,6 @@ def _verify_principal_login(
     if throttle.failed_attempts >= LOGIN_BACKOFF_AFTER:
         delay = min(LOGIN_BACKOFF_MAX_SECONDS, 2 ** (throttle.failed_attempts - LOGIN_BACKOFF_AFTER))
         throttle.blocked_until = now + timedelta(seconds=delay)
-    db.commit()
     return None
 
 
@@ -550,11 +617,9 @@ def register_user(
 
 
 def legacy_account_setup_required(db: Session) -> bool:
-    principal = db.get(AuthPrincipal, OWNER_PRINCIPAL_ID)
-    if principal is None or principal.user_id is None:
-        return False
-    user = db.get(User, principal.user_id)
-    return user is not None and user.normalized_email is None
+    return db.scalar(select(User.id).join(AuthPrincipal, User.id == AuthPrincipal.user_id).where(
+        AuthPrincipal.id == OWNER_PRINCIPAL_ID, User.normalized_email.is_(None),
+    )) is not None
 
 
 def upgrade_legacy_owner(

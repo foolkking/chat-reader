@@ -5,7 +5,9 @@ import logging
 import re
 import time
 import uuid
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,6 +16,41 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
+
+
+@dataclass(slots=True)
+class LoginMetrics:
+    """One request, shared with its threadpool work. Never store inputs or identifiers."""
+
+    queue_depth: int = 0
+    queue_ms: float = 0
+    lock_ms: float = 0
+    verify_ms: float = 0
+    lookup_ms: float = 0
+    finalize_ms: float = 0
+    available_bytes: int | None = None
+    required_bytes: int | None = None
+    busy_reason: str | None = None
+    committed: bool = False
+
+
+login_metrics: ContextVar[LoginMetrics | None] = ContextVar("login_metrics", default=None)
+
+
+@contextmanager
+def login_timer(field: str):
+    metrics = login_metrics.get()
+    if metrics is None:
+        yield
+        return
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        elapsed = (time.perf_counter() - start) * 1000
+        setattr(metrics, field, round(getattr(metrics, field) + elapsed, 3))
+
+
 request_logger = logging.getLogger("chat_reader.request")
 _structured_handler = logging.StreamHandler()
 _structured_handler.setFormatter(logging.Formatter("%(message)s"))
@@ -135,6 +172,8 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
         request_id = str(uuid.uuid4())
         token: Token[str | None] = _request_id.set(request_id)
         request.state.request_id = request_id
+        login = LoginMetrics() if request.scope["path"] == "/api/auth/login" else None
+        login_token = login_metrics.set(login) if login is not None else None
         started = time.perf_counter()
         response: Response
         error_class: str | None = None
@@ -148,6 +187,8 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
             )
         finally:
             duration_ms = round((time.perf_counter() - started) * 1000, 3)
+            if login_token is not None:
+                login_metrics.reset(login_token)
 
         route = request.scope.get("route")
         route_template = getattr(route, "path", None) or "unmatched"
@@ -164,6 +205,8 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
             fields["duration_bucket"] = _duration_bucket(duration_ms)
         if error_class is not None:
             fields["error_class"] = error_class
+        if login is not None:
+            fields.update(asdict(login))
         try:
             structured_event(
                 request_logger,

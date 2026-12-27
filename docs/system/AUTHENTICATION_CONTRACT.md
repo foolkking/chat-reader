@@ -2,9 +2,11 @@
 
 ## Password workspace under memory pressure
 
-Every password still requires the configured Argon2 verification, including the
-dummy verification for an unknown email. Processes with a detected memory limit
-of at most 1 GiB serialize password work and wait up to 1.5 seconds for a turn.
+For an eligible attempt, login verifies the complete stored Argon2 hash. An
+unknown email gets a full dummy verification. With a detected capacity of at
+most 1 GiB, PostgreSQL login requests wait asynchronously for one slot for up
+to eight seconds. The local password lock can wait at most 1.5 seconds and
+shares the same deadline. Already authenticated reads use their own slots.
 The check reserves room for the larger of the configured and encoded workspace
 plus a 4 MiB margin. Admission is a point-in-time measurement. Other processes
 can still consume memory, so this does not guarantee that a given host fits.
@@ -14,6 +16,15 @@ returns HTTP 503 with `Retry-After: 3` and `Cache-Control: no-store`. It does
 not issue a session, increment either login counter or replay the password.
 Existing sessions use their usual expiration, revocation and version checks.
 HTTP 401 and 429 retain their credential and throttling meanings.
+
+Login ends its read transaction before verification. The write transaction
+serializes the source and address counter, locks the user then the principal,
+and rechecks ownership, eligibility, address, credential versions, hash and
+account backoff. Session issuance, login timestamp and successful attempt
+accounting commit together before the response sets a cookie. Operational
+measurements distinguish queue, lock, memory and allocation failures without
+logging addresses, hashes, request bodies or cookies. See the
+[small-server diagnostic](../testing.md#compact-diagnostic-20261227).
 
 ## Parallel browser pages — deployed in v0.1.33, 2026-12-06
 

@@ -1,4 +1,6 @@
 """Keep database waiters out of the synchronous request thread pool."""
+import time
+
 from anyio import CapacityLimiter, fail_after
 from anyio.lowlevel import RunVar
 from fastapi import Request
@@ -6,10 +8,14 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.database import engine
 from app.core.memory import effective_total_memory_bytes
-from app.services.auth import PASSWORD_WAIT_SECONDS, PasswordBusy
+from app.core.observability import login_metrics, login_timer
+from app.services.auth import PasswordBusy, login_deadline
 
 
 _slots = RunVar("reader_database_slots", default=None)
+# Reserve time for verification, the final transaction and delivery within
+# the Web client's ten-second request deadline. Never start a second wait.
+PASSWORD_WAIT_SECONDS = 8.0
 
 
 def _limits():
@@ -56,14 +62,19 @@ async def request_slot(request: Request):
         capacity = effective_total_memory_bytes()
         if capacity is not None and capacity <= 1024**3:
             slot = limits["password"]
+            deadline = time.monotonic() + PASSWORD_WAIT_SECONDS
+            if (metrics := login_metrics.get()) is not None:
+                metrics.queue_depth = slot.statistics().tasks_waiting
             try:
-                with fail_after(PASSWORD_WAIT_SECONDS):
+                with login_timer("queue_ms"), fail_after(PASSWORD_WAIT_SECONDS):
                     await slot.acquire()
             except TimeoutError as exc:
-                raise PasswordBusy() from exc
+                raise PasswordBusy("queue_timeout") from exc
+            token = login_deadline.set(deadline)
             try:
                 yield
             finally:
+                login_deadline.reset(token)
                 slot.release()
             return
     stream = request.method == "GET" and (

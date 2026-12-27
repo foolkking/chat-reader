@@ -9,6 +9,31 @@ from app.services.assets.asset_store import get_asset_store
 from app.services.assets.scanner import scan_status_allows_use
 
 KEY = "image_geometry_v1"
+DISPLAY_KEY = "image_display_v1"
+
+
+def selected_display(attachment: Attachment) -> dict | None:
+    """Read stored display metadata without loading image decoders."""
+    value = (attachment.metadata_ or {}).get(DISPLAY_KEY)
+    if not isinstance(value, dict) or attachment.asset_object is None:
+        return None
+    if value.get("source_sha256") != attachment.asset_object.sha256:
+        return None
+    if any(type(value.get(k)) is not int or value[k] <= 0 for k in (
+        "scale_percent", "original_width", "original_height", "width", "height",
+    )) or value["scale_percent"] > 100:
+        return None
+    if any(value[k] > 1_000_000 for k in ("original_width", "original_height", "width", "height")):
+        return None
+    if any(value[k] != max(1, (value[f"original_{k}"] * value["scale_percent"] + 50) // 100)
+           for k in ("width", "height")):
+        return None
+    result = {k: value[k] for k in (
+        "source_sha256", "scale_percent", "original_width", "original_height", "width", "height",
+    )}
+    if value.get("origin") in {"import_fit", "upload_fit"}:
+        result["origin"] = value["origin"]
+    return result
 
 
 def selected_geometry(attachment: Attachment) -> dict | None:

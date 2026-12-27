@@ -45,8 +45,7 @@ from app.services.account_storage import retained_attachment
 from app.services.annotations import annotation_read, notebook_read
 from app.services.assets.asset_store import AssetStore, get_asset_store
 from app.services.assets.scanner import allowed_scan_statuses
-from app.services.assets.image_display import selected_display
-from app.services.assets.image_geometry import selected_geometry
+from app.services.assets.image_geometry import selected_display, selected_geometry
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 from app.services.exporting.export_service import _json_chunks, _source_ref_record
 from app.services.exporting.context_package import _project_context

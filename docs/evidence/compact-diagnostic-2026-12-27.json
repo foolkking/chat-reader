@@ -1,0 +1,575 @@
+{
+  "date": "2026-12-27",
+  "base": "a34c5469dfa9a83c634c7e263e6dfe45bb324b4e",
+  "type": "development diagnostics, not release qualification",
+  "limits": {
+    "cores": 1,
+    "service_swap_bytes": 0,
+    "production": false,
+    "cpu_max": "100000 100000",
+    "linux": "WSL2, PostgreSQL 16, Python 3.11.18",
+    "profiles": "Worker pair includes PostgreSQL and worker. Stack diagnostics include Web, Nginx, PostgreSQL, API, elected supervisor and children, isolated network, tmpfs database, previous Web build. Provisioning and clients separate. One run per case.",
+    "inputs": "Working API trees are identified by SHA-256 over ordered Python relative paths and contents including migrations. The two 512 MiB variants also differ in the optional offline warmup policy. Neither used a warm child."
+  },
+  "login_sql": [
+    {
+      "case": 57,
+      "source": "a34c5469dfa9a83c634c7e263e6dfe45bb324b4e",
+      "diff": null,
+      "start": "2026-12-27T17:25:52.404067+08:00",
+      "end": "2026-12-27T17:25:52.868673+08:00",
+      "counts": {
+        "login": {
+          "checkout": 3,
+          "begin": 3,
+          "sql": 16,
+          "verification_started": 1,
+          "verification_returned": 1,
+          "commit": 2,
+          "checkin": 3,
+          "rollback": 1,
+          "response": 1
+        },
+        "session": {
+          "checkout": 1,
+          "begin": 1,
+          "sql": 2,
+          "rollback": 1,
+          "checkin": 1,
+          "response": 1
+        }
+      },
+      "checked_out": 1,
+      "receipt": "a35543f8685b3ebaed5ac3f6c07532347db2f48abdac0d4e7d6e73bb17e9a8bc"
+    },
+    {
+      "case": 59,
+      "source": "a34c5469dfa9a83c634c7e263e6dfe45bb324b4e",
+      "diff": "1a576957c31568b51e83674de67c76ca41da1ed7d4d6fde41bbddd321fedb0e0",
+      "start": "2026-12-27T19:41:47.588032+08:00",
+      "end": "2026-12-27T19:41:48.058411+08:00",
+      "counts": {
+        "login": {
+          "checkout": 2,
+          "begin": 2,
+          "sql": 12,
+          "rollback": 1,
+          "checkin": 2,
+          "verification_started": 1,
+          "verification_returned": 1,
+          "commit": 1,
+          "response": 1
+        },
+        "session": {
+          "checkout": 1,
+          "begin": 1,
+          "sql": 2,
+          "rollback": 1,
+          "checkin": 1,
+          "response": 1
+        }
+      },
+      "checked_out": 0,
+      "receipt": "7fa79e9dd03eee35963d64030258ccaa75e5853bc555a7c1ae4e3fd0b5baa9b9"
+    }
+  ],
+  "cases": [
+    {
+      "start": "2026-12-27T19:54:08.975606+08:00",
+      "end": "2026-12-27T19:54:32.674589+08:00",
+      "mode": "new",
+      "python_source_sha": "d8a3019dfbb8f02dd94b916aecc82dcebc867611e76c5ac765ef3e303964587b",
+      "status": "incomplete",
+      "stage": "verify",
+      "elapsed": 8.257043200000002,
+      "peak": 238723072,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "case": 620,
+      "mib": 512,
+      "receipt": "a19a0b03d11165cddf61d2788257de16461f60cc966c547cd2253f508db457ca",
+      "scope": "pg_worker",
+      "exit": 1,
+      "note": "Harness used an invalid ownership attribute. No acceptance."
+    },
+    {
+      "start": "2026-12-27T19:55:23.087420+08:00",
+      "end": "2026-12-27T19:55:54.493786+08:00",
+      "mode": "old",
+      "python_source_sha": "9a86eb4fcd369c5e28446c19fc06abb130b4be35fd51c1cbc159805ac0a0fcc9",
+      "status": "passed",
+      "stage": "verify",
+      "checked": 10,
+      "elapsed": 21.570592921,
+      "execution_sum": 5.770759,
+      "first_claim_to_last_finish": 19.437769,
+      "peak": 185532416,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "case": 621,
+      "mib": 512,
+      "receipt": "86dee5b443327df88fa28a642c50ced81ebadb20321e11c1b93220d9e15870c9",
+      "scope": "pg_worker",
+      "exit": 0,
+      "forked": 0,
+      "note": "Previous worker"
+    },
+    {
+      "start": "2026-12-27T19:55:55.004187+08:00",
+      "end": "2026-12-27T19:56:17.783473+08:00",
+      "mode": "new",
+      "python_source_sha": "d8a3019dfbb8f02dd94b916aecc82dcebc867611e76c5ac765ef3e303964587b",
+      "status": "passed",
+      "stage": "verify",
+      "checked": 10,
+      "elapsed": 8.904108692999998,
+      "execution_sum": 3.4310090000000004,
+      "first_claim_to_last_finish": 6.493735,
+      "peak": 239304704,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "case": 622,
+      "mib": 512,
+      "receipt": "4cbed1927b292c417a9abc7779a61c1ea689a4fa60d79492f420eec53f8dfd28",
+      "scope": "pg_worker",
+      "exit": 0,
+      "forked": 9,
+      "note": "Initial warm parent"
+    },
+    {
+      "start": "2026-12-27T20:01:25.696838+08:00",
+      "end": "2026-12-27T20:02:47.097938+08:00",
+      "mode": "new",
+      "python_source_sha": "212f5ac2977b7359bae8af73b60feeb041dd519af281c96cba4f6d7c8c0daba8",
+      "status": "incomplete",
+      "stage": "worker",
+      "case": 631,
+      "mib": 512,
+      "receipt": "722e070427741ef852798c2096c4b90808637bb35eee77ab6e293d6ddab0fd5c",
+      "scope": "pg_worker",
+      "exit": 1,
+      "note": "Missing execution import. Stopped, fixed and added first-traceback stop."
+    },
+    {
+      "start": "2026-12-27T20:03:46.069517+08:00",
+      "end": "2026-12-27T20:04:07.001894+08:00",
+      "mode": "new",
+      "python_source_sha": "3a4276cdd9b0d32f78b9408422f45c0b7d89437db4480ab05231d20638395d2b",
+      "status": "passed",
+      "stage": "verify",
+      "checked": 10,
+      "elapsed": 7.096294271000005,
+      "execution_sum": 2.7319389999999997,
+      "first_claim_to_last_finish": 5.027175,
+      "peak": 216756224,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "case": 641,
+      "mib": 512,
+      "receipt": "bcb75c0e36ae4cad163fc9c6b9f5d881825aa2d754325e49d26d3a9ca51e56e5",
+      "scope": "pg_worker",
+      "exit": 0,
+      "forked": 9,
+      "note": "Explicit child cleanup, every package verified."
+    },
+    {
+      "start": "2026-12-27T20:06:32.140356+08:00",
+      "end": "2026-12-27T20:06:42.391699+08:00",
+      "mode": "compact",
+      "python_source_sha": "e21d307b52c5680f4e12dafbb53842be2b5a97edec0eeefd4c4412397703639e",
+      "status": "incomplete",
+      "stage": "network",
+      "peak": 39088128,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "case": 651,
+      "mib": 256,
+      "receipt": "428c117963ad6d11476a7e66331e6cbc6c0b95c78c0f1313a214fc229844af5a",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "Harness read host sysfs in a new namespace. Replaced with a namespace check and socket interface enumeration."
+    },
+    {
+      "start": "2026-12-27T20:07:17.805674+08:00",
+      "end": "2026-12-27T20:07:31.737048+08:00",
+      "mode": "compact",
+      "python_source_sha": "e21d307b52c5680f4e12dafbb53842be2b5a97edec0eeefd4c4412397703639e",
+      "status": "incomplete",
+      "stage": "admin",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 277\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "admin": {
+        "status": 503,
+        "post_ms": 71.26
+      },
+      "case": 661,
+      "mib": 256,
+      "receipt": "07fa7aac55e1383b638722b0a108907d81fe6c2f6c673b6a780f4aa09e2cd7c1",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "Login memory_shortfall"
+    },
+    {
+      "start": "2026-12-27T20:08:33.862052+08:00",
+      "end": "2026-12-27T20:08:59.718077+08:00",
+      "mode": "separate",
+      "python_source_sha": "e21d307b52c5680f4e12dafbb53842be2b5a97edec0eeefd4c4412397703639e",
+      "status": "incomplete",
+      "stage": "start",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 44319\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "case": 671,
+      "mib": 256,
+      "receipt": "cdcf74b14af0308968c02657bdfafad0e2d0418fc0018c4ca9f880ff9bc3996b",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "Independent services, readiness timeout"
+    },
+    {
+      "start": "2026-12-27T20:09:56.718587+08:00",
+      "end": "2026-12-27T20:10:11.070840+08:00",
+      "mode": "compact",
+      "python_source_sha": "e21d307b52c5680f4e12dafbb53842be2b5a97edec0eeefd4c4412397703639e",
+      "status": "incomplete",
+      "stage": "steady",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 161\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "case": 681,
+      "mib": 256,
+      "receipt": "9c0861b7b63f426cdf4b0611d56cbf6ce22b820aac190a81506c555abe364187",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "JIT-disabled Web trial lacked WebAssembly. Rejected before login."
+    },
+    {
+      "start": "2026-12-27T20:12:36.819067+08:00",
+      "end": "2026-12-27T20:12:52.865828+08:00",
+      "mode": "compact",
+      "python_source_sha": "8f28de0fb5d0d1578481bd6a84907117ed2d494dce221289b18d83f88559a3fc",
+      "status": "incomplete",
+      "stage": "admin",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 199\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "admin": {
+        "status": 503,
+        "post_ms": 61.57
+      },
+      "case": 691,
+      "mib": 256,
+      "receipt": "ea1d2a3c5ae3ad136780502de08223e2fd25f433f3e1bab497c93f1cd95a9220",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "Capped cold-cache estimate insufficient. No verification."
+    },
+    {
+      "start": "2026-12-27T20:13:38.307732+08:00",
+      "end": "2026-12-27T20:13:55.342674+08:00",
+      "mode": "compact",
+      "python_source_sha": "ecb0c9b3b88e1c95c55289305bc4f4aaed1a72432b12d4592c49e38706f2fb9a",
+      "status": "passed",
+      "stage": "burst",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 565\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "admin": {
+        "status": 200,
+        "post_ms": 385.08,
+        "readback": true,
+        "total_ms": 401.65
+      },
+      "burst": [
+        {
+          "status": 200,
+          "post_ms": 669.29,
+          "readback": true,
+          "total_ms": 679.13
+        },
+        {
+          "status": 200,
+          "post_ms": 464.14,
+          "readback": true,
+          "total_ms": 473.8
+        },
+        {
+          "status": 200,
+          "post_ms": 1163.14,
+          "readback": true,
+          "total_ms": 1170.89
+        },
+        {
+          "status": 200,
+          "post_ms": 953.37,
+          "readback": true,
+          "total_ms": 962.23
+        },
+        {
+          "status": 200,
+          "post_ms": 247.38,
+          "readback": true,
+          "total_ms": 259.06
+        }
+      ],
+      "case": 701,
+      "mib": 256,
+      "receipt": "827c07806e530ef3565ab06590f77d42bce6f28d5d2ec722d575adb04793bcb7",
+      "scope": "stack_diagnostic",
+      "exit": 0,
+      "note": "Six pre-provisioned users. One administrator and five synchronized users, each verified via session GET."
+    },
+    {
+      "start": "2026-12-27T20:15:16.429320+08:00",
+      "end": "2026-12-27T20:15:32.586009+08:00",
+      "mode": "compact",
+      "python_source_sha": "b7fe7a24eade8a07844f1ee79b519fe2216079670edee11dae77315562d58aff",
+      "status": "incomplete",
+      "stage": "administrator",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 490\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "phase_times": {
+        "administrator": 0.06417590000000217
+      },
+      "case": 711,
+      "mib": 256,
+      "receipt": "dd1f120fd9365b8b9e88d6b849f0e22ea914a68d557dd90a42fe1583df3918c5",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "PG CREATE DATABASE charged to tmpfs. First login 503. Subsequent fixtures provisioned during initdb."
+    },
+    {
+      "start": "2026-12-27T20:17:15.437424+08:00",
+      "end": "2026-12-27T20:17:35.413459+08:00",
+      "mode": "compact",
+      "python_source_sha": "b7fe7a24eade8a07844f1ee79b519fe2216079670edee11dae77315562d58aff",
+      "status": "incomplete",
+      "stage": "setup",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 412\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "phase_times": {
+        "administrator": 1.273563848000009,
+        "setup": 0.05087759799999958
+      },
+      "case": 721,
+      "mib": 256,
+      "receipt": "b5ad888f3a0f9efd4af8b53cf76afa84256d5df0fe492f970ca7d315ef53c5f9",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "Registration 503 after administrator configuration."
+    },
+    {
+      "start": "2026-12-27T20:19:37.288251+08:00",
+      "end": "2026-12-27T20:19:54.851757+08:00",
+      "mode": "compact",
+      "python_source_sha": "ebfdd57bc1afa413da91565029ffae4dcf143955327bcbe757b9364eca2a29e9",
+      "status": "incomplete",
+      "stage": "setup",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 268439552,
+      "events": "low 0\nhigh 0\nmax 588\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "phase_times": {
+        "administrator": 0.4880867000000002,
+        "setup": 0.9114744999999971
+      },
+      "case": 731,
+      "mib": 256,
+      "receipt": "f59b29bb78dbc72a7f6fccb086de98380851220ee281e589dcffe929613e84fa",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "note": "Targeted routes. First registration and conversation committed, second registration 503."
+    },
+    {
+      "start": "2026-12-27T20:24:28.613485+08:00",
+      "end": "2026-12-27T20:29:58.217189+08:00",
+      "mode": "separate512",
+      "python_source_sha": "d1b24ebab9bc88df8701c898a8206eb178525ced2a0c4d0d1975f5bec2fb6a30",
+      "status": "incomplete",
+      "stage": "login",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 507719680,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "verified": 100,
+      "phase_times": {
+        "administrator": 0.5790264,
+        "setup": 36.300500191,
+        "session": 2.850083686000005,
+        "mixed": 54.06583391,
+        "submit": 7.186719535999998,
+        "offline_readback": 202.698270339,
+        "login": 9.318342683000026
+      },
+      "case": 741,
+      "mib": 512,
+      "receipt": "99b55c9c78de749230851f37b7fb617ba4c05ef3aebd06e076e5dc712b139925",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "cycle_counts": {
+        "login_committed": 37,
+        "login_queue_timeout": 64,
+        "offline_cold_clean_exit": 100
+      },
+      "login_includes_admin": true,
+      "scenarios": {
+        "setup": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "register": 0.290104,
+            "create": 0.222133,
+            "journey": 0.523738
+          }
+        },
+        "session": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "session": 2.045376,
+            "foreign_denied": 2.008825,
+            "journey": 2.77464
+          }
+        },
+        "mixed": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "reader": 4.720484,
+            "search": 4.42674,
+            "save": 3.680462,
+            "readback": 3.595572,
+            "markdown": 18.501998,
+            "journey": 53.901556
+          }
+        },
+        "submit": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "submit": 6.92258,
+            "journey": 6.922695,
+            "task": 0.041836,
+            "queue": 195.032642,
+            "execution": 0.500159,
+            "package": 0.042967,
+            "download": 0.078143,
+            "submit_to_verified": 199.177536
+          }
+        },
+        "login": {
+          "outcomes": {
+            "completed": 34,
+            "failed": 64,
+            "interrupted": 2
+          },
+          "p95_seconds": {
+            "login": 8.885622,
+            "login_session": 0.083002,
+            "journey": 8.373361
+          }
+        }
+      },
+      "login_failure": "http_503_PASSWORD_BUSY",
+      "peak_mib": 484.199,
+      "note": "Separate processes, 100 users, synchronized login failed."
+    },
+    {
+      "start": "2026-12-27T20:32:12.081178+08:00",
+      "end": "2026-12-27T20:37:40.690611+08:00",
+      "mode": "compact512",
+      "python_source_sha": "a59fb5cc77b458b807ead04ea9863ffbfeffd7ccb3f5249c0d1524c4740ae504",
+      "status": "incomplete",
+      "stage": "login",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "peak": 431509504,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "verified": 100,
+      "phase_times": {
+        "administrator": 0.5056171999999997,
+        "setup": 38.84696231,
+        "session": 2.9414479280000023,
+        "mixed": 59.200917991000004,
+        "submit": 8.012583735999996,
+        "offline_readback": 194.560151326,
+        "login": 8.989291809000008
+      },
+      "case": 751,
+      "mib": 512,
+      "receipt": "b27b73a582165d19d775428faeb45429b4994cf31ddabdfcae8abbb739d38e74",
+      "scope": "stack_diagnostic",
+      "exit": 1,
+      "cycle_counts": {
+        "login_committed": 37,
+        "offline_cold_clean_exit": 100,
+        "login_queue_timeout": 64
+      },
+      "login_includes_admin": true,
+      "scenarios": {
+        "setup": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "register": 0.311061,
+            "create": 0.272391,
+            "journey": 0.578025
+          }
+        },
+        "session": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "session": 2.098231,
+            "foreign_denied": 2.045951,
+            "journey": 2.836115
+          }
+        },
+        "mixed": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "reader": 4.772927,
+            "search": 4.60788,
+            "save": 4.003993,
+            "readback": 3.821553,
+            "markdown": 19.647675,
+            "journey": 58.939556
+          }
+        },
+        "submit": {
+          "outcomes": {
+            "completed": 100
+          },
+          "p95_seconds": {
+            "submit": 7.853413,
+            "journey": 7.853499,
+            "task": 0.036675,
+            "queue": 186.725511,
+            "execution": 0.522971,
+            "package": 0.043098,
+            "download": 0.081638,
+            "submit_to_verified": 191.946974
+          }
+        },
+        "login": {
+          "outcomes": {
+            "completed": 34,
+            "failed": 64,
+            "interrupted": 2
+          },
+          "p95_seconds": {
+            "login": 8.667456,
+            "login_session": 0.081118,
+            "journey": 8.177441
+          }
+        }
+      },
+      "login_failure": "http_503_PASSWORD_BUSY",
+      "peak_mib": 411.52,
+      "note": "Shared API and supervisor, 100 users, synchronized login failed."
+    }
+  ]
+}

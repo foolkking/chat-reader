@@ -126,6 +126,27 @@ def test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables
         assert not _uses_streaming_models(source)
 
 
+def test_offline_registration_has_complete_relationships_and_can_upgrade(tmp_path):
+    result = _fresh(tmp_path, """
+        from importlib.machinery import ModuleSpec
+        sys.modules["__main__"].__spec__ = ModuleSpec("app.workers.execution_child", None)
+        from app import models
+        identity = models.BackgroundJob
+        models._register_offline_models()
+        models._register_offline_models()
+    """ + _FACTS + """
+        partial = facts()
+        models._register_all_models()
+        configure_mappers()
+        assert identity is models.BackgroundJob
+        print(json.dumps({"partial": partial, **facts()}))
+    """)
+    from app.models._loading import OFFLINE_MODULES
+    assert result["partial"]["tables"] == _declared_tables(OFFLINE_MODULES)
+    assert result["partial"]["mappers"] == 78
+    assert result["tables"] == _declared_tables()
+
+
 @pytest.mark.parametrize("name", ["ContextBinding", "EmailVerificationGrant", "ContentCleanupRulePublication"])
 def test_explicit_legacy_package_export_upgrades_worker_to_complete_registration(name, tmp_path):
     result = _fresh(tmp_path, """

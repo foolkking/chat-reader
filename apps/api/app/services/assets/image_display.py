@@ -16,11 +16,11 @@ from sqlalchemy.orm import Session
 
 from app.models.attachment import AssetDerivative, AssetObject, Attachment
 from app.services.assets.asset_store import get_asset_store
+from app.services.assets.image_geometry import DISPLAY_KEY as KEY, selected_display
 from app.services.assets.attachment_service import AttachmentAccessError, get_owner_attachment
 from app.services.assets.scanner import scan_status_allows_use
 from app.services.ownership import OwnershipScope
 
-KEY = "image_display_v1"
 TYPE = "image_display_png"
 MAX_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_PIXELS = 8_000_000
@@ -32,29 +32,6 @@ def acquire_conversion_transaction(db: Session) -> bool:
     return db.get_bind().dialect.name != "postgresql" or bool(
         db.scalar(text("SELECT pg_try_advisory_xact_lock(17011, 308)"))
     )
-
-
-def selected_display(attachment: Attachment) -> dict | None:
-    value = (attachment.metadata_ or {}).get(KEY)
-    if not isinstance(value, dict) or attachment.asset_object is None:
-        return None
-    if value.get("source_sha256") != attachment.asset_object.sha256:
-        return None
-    if any(type(value.get(k)) is not int or value[k] <= 0 for k in (
-        "scale_percent", "original_width", "original_height", "width", "height",
-    )) or value["scale_percent"] > 100:
-        return None
-    if any(value[k] > 1_000_000 for k in ("original_width", "original_height", "width", "height")):
-        return None
-    if any(value[k] != max(1, (value[f"original_{k}"] * value["scale_percent"] + 50) // 100)
-           for k in ("width", "height")):
-        return None
-    result = {k: value[k] for k in (
-        "source_sha256", "scale_percent", "original_width", "original_height", "width", "height",
-    )}
-    if value.get("origin") in {"import_fit", "upload_fit"}:
-        result["origin"] = value["origin"]
-    return result
 
 
 def dimensions(content) -> tuple[int, int]:

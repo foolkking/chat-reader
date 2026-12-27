@@ -1,9 +1,10 @@
 """One pair per fresh GitHub-hosted Linux runner. No Git, no deploy, no existing container reuse."""
 
 import argparse
-from collections import deque
+from collections import Counter, deque
 import json
 import hashlib
+import math
 import os
 import platform
 import re
@@ -160,11 +161,63 @@ def log_diagnostics(text):
     return result
 
 
+class CycleMeasurements:
+    """Fixed categories and numeric statistics only. No request or task identity."""
+
+    def __init__(self):
+        self.outcomes = Counter()
+        self.timings = {}
+
+    def observe(self, text):
+        if not text.startswith("{") or ("offline_worker_cycle" not in text and '"verify_ms"' not in text):
+            return
+        try:
+            row = json.loads(text)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(row, dict):
+            return
+        if row.get("event") == "offline_worker_cycle" and type(row.get("forked")) is bool:
+            family = "offline_fork" if row["forked"] else "offline_cold"
+            outcome = "clean_exit" if row.get("exited_cleanly") is True else "failed_exit"
+            names = ("prepare_ms", "claim_ms", "execution_exit_ms")
+        elif (row.get("event") == "api_request_completed" and row.get("route_template") == "/api/auth/login"
+              and row.get("method") == "POST"):
+            family = "login"
+            reason = row.get("busy_reason")
+            if reason in ("memory_unknown", "memory_shortfall", "allocation_failed", "queue_timeout", "lock_timeout"):
+                outcome = reason
+            elif row.get("status") == 200 and row.get("committed") is True:
+                outcome = "committed"
+            else:
+                outcome = "other"
+            names = ("queue_depth", "queue_ms", "lock_ms", "verify_ms", "lookup_ms", "finalize_ms",
+                     "duration_ms", "available_bytes", "required_bytes")
+        else:
+            return
+        key = f"{family}_{outcome}"
+        self.outcomes[key] += 1
+        for name in names:
+            value = row.get(name)
+            if type(value) in (float, int) and 0 <= value <= 2**53:
+                self.timings.setdefault((key, name), deque(maxlen=4096)).append(value)
+
+    def summary(self):
+        result = {key: {"count": count} for key, count in self.outcomes.items()}
+        for (key, name), samples in self.timings.items():
+            ordered = sorted(samples)
+            n = len(ordered)
+            result[key][name] = {"n": n, "p50": ordered[(n - 1) // 2],
+                                 "p95": ordered[math.ceil(n * .95) - 1], "max": ordered[-1]}
+        return result
+
+
 def _scan_log(stream):
     """Scan all worker rejections, retaining only counters and the usual error tail."""
     tail = deque(maxlen=128)
     pressure = deque(maxlen=256)
     refusals = deque(maxlen=256)
+    cycles = CycleMeasurements()
     admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
     count = 0
     refused = 0
@@ -181,6 +234,7 @@ def _scan_log(stream):
             tail.append(line.decode("utf8", "replace") + " [incomplete]")
             break
         text = line.decode("utf8", "replace").rstrip("\r\n")
+        cycles.observe(text)
         tail.append(text)
         if "bounded_import_pressure " in text:
             for row in log_diagnostics(text).get("pressure_bytes", ()):
@@ -191,6 +245,8 @@ def _scan_log(stream):
             refusals.append(dict(available=None if available == "None" else int(available), required=int(required)))
             refused += 1
     result = log_diagnostics("\n".join(tail))
+    if cycles.outcomes:
+        result["cycles"] = cycles.summary()
     if count:
         result.update(pressure_bytes=list(pressure), pressure_count=count)
     if refused:

@@ -36,7 +36,9 @@ def _select_model_registration(kind, task_id):
         from app.models.background_job import BackgroundJob
         with SessionLocal() as db:
             job = db.get(BackgroundJob, task_id)
-            if job is None or job.job_type != "adaptive_import_analysis":
+            if job is not None and job.job_type == "offline_package":
+                models._register_offline_models()
+            elif job is None or job.job_type != "adaptive_import_analysis":
                 models._register_all_models()
     else:
         from app.models.import_record import ImportRecord
@@ -46,22 +48,36 @@ def _select_model_registration(kind, task_id):
                 models._register_all_models()
 
 
-def main():
+def bind_to_parent(parent):
     # Docker/Linux: losing the supervisor must not orphan a second executor.
     # Set this before importing parsers; verify the parent after prctl's race.
     if sys.platform == "linux":
         import ctypes
         import signal
         if ctypes.CDLL(None).prctl(1, signal.SIGKILL) != 0:
-            return 3
-        if os.getppid() != int(os.environ["CHAT_READER_EXECUTION_PARENT"]):
-            return 3
+            return False
+        return os.getppid() == parent
+    return True
+
+
+def main():
+    if not bind_to_parent(int(os.environ.get("CHAT_READER_EXECUTION_PARENT", "0"))):
+        return 3
     kind, task_id, token = sys.argv[1:4]
     task_id, token = uuid.UUID(task_id), uuid.UUID(token)
-    from app.core.database import SessionLocal, engine
-    from app.services.execution_control import EXECUTION_LOCK, ExecutionStopped, monitor_execution, session_lease
-    from app.services.execution_reconciliation import finish_under_lease
-    if kind == "standby":
+    from app.core.database import engine
+    # Load the common handlers before reporting readiness.
+    from app.services import execution_control, execution_reconciliation  # noqa: F401
+    offline_child = kind == "offline_template"
+    if offline_child:
+        from app.workers.offline_template import prepare_offline_process
+        if not prepare_offline_process(engine, bind_to_parent):
+            return 0
+        # Only the fresh, parent-bound child reaches this point. The clean
+        # template has never read a claim, touched a database or opened a file
+        # belonging to an account.
+        engine.dispose(close=False)
+    elif kind == "standby":
         # This independent interpreter holds no database connection or lease,
         # parser contents or user File object while idle. It accepts one fenced
         # identity only, then exits exactly like the original execution child.
@@ -71,17 +87,36 @@ def main():
         # otherwise translate LF to CRLF and invalidate genuine readiness.
         sys.stdout.buffer.write(READY.encode("ascii"))
         sys.stdout.buffer.flush()
+    if offline_child or kind == "standby":
         identity = sys.stdin.readline(256)
+        sys.stdin.close()
         if not identity:
-            return 0
+            return 3 if offline_child else 0
         fields = identity.rstrip("\n").split("\t")
         if not identity.endswith("\n") or len(fields) != 3 or fields[0] not in {"import", "job"}:
             return 3
         kind = fields[0]
+        if offline_child and kind != "job":
+            return 3
         try:
             task_id, token = uuid.UUID(fields[1]), uuid.UUID(fields[2])
         except ValueError:
             return 3
+    result = _execute(kind, task_id, token, offline_child)
+    if offline_child:
+        # All task context managers (including lease and heartbeat) have
+        # exited. Avoid dirtying the shared interpreter heap on finalization.
+        engine.dispose()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(result)
+    return result
+
+
+def _execute(kind, task_id, token, offline_child):
+    from app.core.database import SessionLocal, engine
+    from app.services.execution_control import EXECUTION_LOCK, ExecutionStopped, monitor_execution, session_lease
+    from app.services.execution_reconciliation import finish_under_lease
     if kind not in {"import", "job", "maintenance", "recovery"}:
         return 3
     lock, bounded = EXECUTION_LOCK, False
@@ -97,6 +132,8 @@ def main():
                 return 3
             lock = lock_for(control.slot)
             row = db.get(ImportRecord if kind == "import" else BackgroundJob, task_id)
+            if offline_child and (row is None or row.job_type != "offline_package"):
+                return 3
             bounded = row is not None and signature(db, kind, row) is not None
     with session_lease(engine, lock) as lease:
         if lease is None:

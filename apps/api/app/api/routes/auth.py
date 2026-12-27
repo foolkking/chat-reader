@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
-from app.core.observability import structured_event
+from app.core.observability import login_metrics, login_timer, structured_event
 from app.models.user import User
 from app.models.auth import AuthPrincipal, AuthSession
 from app.services.access import access_settings, consume_invitation, consume_password_reset, invitation_for_token, registration_mode
 from app.services.access import create_password_reset_grant
-from app.services.auth_rate_limit import RateLimitExceeded, consume_auth_attempt
+from app.services.auth_rate_limit import RateLimitExceeded, consume_auth_attempt, login_limit_reached
 from app.services.password_mail import send_email_change, send_email_verification, send_password_reset
 from app.services.email_verification import confirm_registration_email, create_email_verification
 from app.services.email_change import (
@@ -30,8 +30,8 @@ from app.services.auth import (
     SESSION_COOKIE_NAME,
     SESSION_PRESENCE_COOKIE_NAME,
     LoginThrottled,
-    PasswordBusy,
-    password_workspace,
+    check_password_memory,
+    stage_session,
     authenticate_session,
     session_rejection_reason,
     change_password,
@@ -224,53 +224,68 @@ def login(input: LoginInput, request: Request, response: Response, db: Session =
     settings = get_settings()
     if not settings.auth_enabled:
         raise HTTPException(status_code=404, detail="Not found.")
-    with password_workspace():
+    check_password_memory()
+    with login_timer("lookup_ms"):
         if legacy_account_setup_required(db):
             raise HTTPException(status_code=409, detail="Administrator account setup is required.")
         if not input.email:
             raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-        _consume_or_429(db, request, "login", input.email, limit=10, window_seconds=300, defer_commit=True)
-        try:
-            principal = verify_login_for_email(db, input.email, input.password)
-        except PasswordBusy:
+        limit, window = 10, 300
+        identity = _attempt_identity(request, input.email)
+        limited = login_limit_reached(db, settings, identity, limit, window)
+
+    def record_attempt():
+        _consume_or_429(db, request, "login", input.email, limit=limit, window_seconds=window, defer_commit=True)
+
+    if limited:
+        # Re-read under the write lock before rejecting. If the window has
+        # just expired, discard this provisional charge before verification.
+        with login_timer("finalize_ms"):
+            record_attempt()
             db.rollback()
-            raise
-        except LoginThrottled as exc:
+    try:
+        principal = verify_login_for_email(db, input.email, input.password, record_attempt=record_attempt)
+    except LoginThrottled as exc:
+        with login_timer("finalize_ms"):
             db.commit()
-            structured_event(auth_logger, logging.WARNING, "login_throttled")
-            raise HTTPException(
-                status_code=429,
-                detail="Too many attempts. Try again shortly.",
-                headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
-            ) from exc
-        # Keep a successful verification and the session's credential version
-        # in the same transaction. issue_session commits the attempt with it.
-        if principal is None:
-            db.commit()
+        structured_event(auth_logger, logging.WARNING, "login_throttled")
+        raise HTTPException(
+            status_code=429,
+            detail="Too many attempts. Try again shortly.",
+            headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
+        ) from exc
     if principal is None:
+        with login_timer("finalize_ms"):
+            db.commit()
         structured_event(auth_logger, logging.WARNING, "login_failed")
         raise HTTPException(
             status_code=401,
             detail="Email or password is incorrect.",
             headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
         )
-    token, session = issue_session(db, principal, settings, device_label=describe_user_agent(request.headers.get("user-agent")))
+    with login_timer("finalize_ms"):
+        token, session = stage_session(db, principal, settings, device_label=describe_user_agent(request.headers.get("user-agent")))
+        user = principal.user
+        expires_at = session.last_activity_at + timedelta(seconds=settings.auth_inactivity_timeout_seconds)
+        policy = access_settings(db, settings)
+        result = AuthSessionRead(
+            authenticated=True,
+            principal_id=principal.id,
+            user_id=str(user.id),
+            inactivity_expires_at=expires_at.isoformat(),
+            auth_mode="multi_account",
+            email=user.normalized_email,
+            display_name=user.display_name,
+            role=user.role,
+            registration_mode=policy["registration_mode"],
+            password_reset_available=bool(settings.smtp_host and settings.smtp_from_address and policy["password_reset_enabled"]),
+        )
+        db.commit()
+        if (metrics := login_metrics.get()) is not None:
+            metrics.committed = True
     _set_cookie(response, token)
-    user = db.get(User, principal.user_id) if principal.user_id else None
     structured_event(auth_logger, logging.INFO, "login_succeeded")
-    expires_at = session.last_activity_at + timedelta(seconds=settings.auth_inactivity_timeout_seconds)
-    return AuthSessionRead(
-        authenticated=True,
-        principal_id=principal.id,
-        user_id=str(user.id) if user else None,
-        inactivity_expires_at=expires_at.isoformat(),
-        auth_mode="multi_account" if user is not None else "single_password",
-        email=user.normalized_email if user else None,
-        display_name=user.display_name if user else None,
-        role=user.role if user else "ADMIN",
-        registration_mode=registration_mode(db, settings),
-        password_reset_available=_password_reset_available(db, settings),
-    )
+    return result
 
 
 @router.post("/register", response_model=AuthSessionRead, status_code=201)
@@ -705,6 +720,11 @@ def _clear_cookie(response: Response, *, session: bool = True, presence: bool = 
     response.headers["Pragma"] = "no-cache"
 
 
+def _attempt_identity(request: Request, value: str) -> str:
+    client = request.client.host if request.client else "unknown"
+    return f"{client}:{value.strip().casefold()}"
+
+
 def _consume_or_429(
     db: Session,
     request: Request,
@@ -715,13 +735,12 @@ def _consume_or_429(
     window_seconds: int,
     defer_commit: bool = False,
 ) -> None:
-    client = request.client.host if request.client else "unknown"
     try:
         consume_auth_attempt(
             db,
             get_settings(),
             scope=scope,
-            identity=f"{client}:{value.strip().casefold()}",
+            identity=_attempt_identity(request, value),
             limit=limit,
             window_seconds=window_seconds,
         )

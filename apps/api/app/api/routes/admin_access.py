@@ -24,9 +24,7 @@ from app.services.access import (
     set_access_settings,
 )
 from app.services.auth import root_admin_user
-from app.api.routes.tasks import background_job_read
 from app.schemas.task import BackgroundTaskRead
-from app.services.user_deletion import account_deletion_impact, queue_user_account_delete, ensure_not_deleting
 from app.services.admin_users import user_rows, users_page
 
 router = APIRouter(prefix="/api/admin/access", tags=["admin-access"])
@@ -305,6 +303,7 @@ def _review_user(user_id: uuid.UUID, request: Request, db: Session, *, approved:
 
 @router.get("/users/{user_id}/deletion-impact")
 def user_deletion_impact(user_id: uuid.UUID, request: Request, db: Session = Depends(get_db)) -> dict:
+    from app.services.user_deletion import account_deletion_impact
     actor = _admin(request, db)
     user = db.get(User, user_id)
     if user is None or user.role == "ADMIN":
@@ -320,6 +319,9 @@ def delete_user_account(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", min_length=1, max_length=160),
     db: Session = Depends(get_db),
 ) -> BackgroundTaskRead:
+    from app.api.routes.tasks import background_job_read
+    from app.services.user_deletion import queue_user_account_delete
+
     actor = _admin(request, db)
     if payload.confirm_user_id != user_id:
         raise HTTPException(status_code=422, detail="User deletion confirmation does not match the target.")
@@ -364,6 +366,7 @@ def _record(
 
 
 def _check_not_deleting(db: Session, user: User) -> None:
+    from app.services.user_deletion import ensure_not_deleting
     try:
         ensure_not_deleting(db, user.id)
     except ValueError as exc:
