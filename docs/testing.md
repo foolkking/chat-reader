@@ -1,5 +1,12 @@
 # Testing
 
+<a id="api-operation-observation"></a>
+## API 操作观测
+
+四个 API 分片在原有生命周期记录和 JUnit 之外保存 `api-operations.json`。将同一修订、同一运行和尝试的制品放入 `shard-1` 至 `shard-4`，在对应修订运行 `python scripts/ci/api_operations.py ROOT OUTPUT SHA RUN ATTEMPT`。合并前仍要通过原生执行记录和 JUnit 校验。
+
+按方法和路由模板列出状态码、测试文件、2xx 次数与耗时中位数、P95（微秒）。只统计测试主体中完整返回且准备、执行、收尾均正常通过的请求。中断和失败用例单列。未进入路由的拒绝、未传递测试上下文的线程和外部进程不可见。命中接口仅能证明调用过，数据正确性、权限和受限整栈耗时还需专项验证。
+
 <a id="batch-1eed814f"></a>
 ## 附件批量下载与签名发布 — 2026-12-27
 

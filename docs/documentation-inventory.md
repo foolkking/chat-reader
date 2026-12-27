@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 更新[认证合同](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure)与[接口观测说明](testing.md#api-operation-observation)，区分资源不足、凭据错误与已有会话。
+
 2026-12-27 补充[流式提交与附件暂存](system/ADAPTIVE_IMPORT_CONTRACT.md#串行提交期间的磁盘写回)的分批写回复查、磁盘同步次数及隔离容量实验的观测范围。
 
 2026-12-27 更新[项目状态](../PROJECT_STATE.md)、[导航](index.md)、[部署](deployment.md)、[网页更新](system/ONLINE_UPDATES.md)、[支持申请额度](system/SUPPORT_REQUEST_CONTRACT.md)、[导入排错](troubleshooting.md)和[附件下载与容量实验](testing.md#batch-1eed814f)。新增 [Reader `.83` 部署回执](evidence/production-deploy-2026-12-27/reader-v0.1.83.json)和[下载读回、资格与旧版 512 MiB 失败记录](evidence/production-deploy-2026-12-27/attachment-batch-verification.json)。

@@ -77,6 +77,7 @@ jobs:
           cd apps/api
           PYTHONPATH="$GITHUB_WORKSPACE/scripts/ci${PYTHONPATH:+:$PYTHONPATH}" \
             pytest -vv --capture=tee-sys -o faulthandler_timeout=120 -p api_shard_plugin \
+            -p api_operations --api-operations="$RUNNER_TEMP/api-operations.json" \
             --ci-shard="$CI_QUALITY_SHARD" --ci-evidence="$RUNNER_TEMP/api-execution.json" \
             --junitxml="$RUNNER_TEMP/api-junit.xml"
       - name: Alembic single-head and current validation
@@ -90,6 +91,7 @@ jobs:
           name: api-quality-shard-${{ inputs.shard }}-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/api-execution.json
+            ${{ runner.temp }}/api-operations.json
             ${{ runner.temp }}/api-junit.xml
           if-no-files-found: error
           retention-days: 14
