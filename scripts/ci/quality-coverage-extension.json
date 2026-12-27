@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 27,
+      "count": 29,
       "shard": 1,
-      "source_lf_sha256": "04ee69bded9a5a02be0312567d08f52b3ef8cbf7965a83affd4a8953fb8808d4"
+      "source_lf_sha256": "693f2106d5cbc42f6c5f55b4f7218aba6c28fc4bebae3842a2d123d30c4518a6"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -407,6 +407,21 @@
       "count": 8,
       "shard": 4,
       "source_lf_sha256": "ace5826d1ec6cc0fe2fce019a82fa8296a0b4457b84bd6a6ef0379767fa238de"
+    },
+    "tests/test_compact_server.py": {
+      "count": 5,
+      "shard": 4,
+      "source_lf_sha256": "628cdfa50560b940d285cf55a16e753819eb2023964b4c98fa64c2a4d85c3c5a"
+    },
+    "tests/test_login_transactions.py": {
+      "count": 10,
+      "shard": 3,
+      "source_lf_sha256": "00478ce8d84e6faaab771dd1363b406b8d1570b9ab23c6bd644df0319e84183c"
+    },
+    "tests/test_login_transactions_postgres.py": {
+      "count": 2,
+      "shard": 4,
+      "source_lf_sha256": "086ceedbe82b449fc4774766c6f45a30534df8b7b80709966ad1f8cc5bb09ba1"
     }
   },
   "api_fixture_revisions": {
@@ -573,30 +588,6 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
       "reason": "Bind the single Alembic head to 0066 and require BIGINT import totals as well as extension_pairings; preserve every original node ID, execution, navigation, downgrade and upgrade assertion. Advance the expected sole head to 0070; keep real PostgreSQL migration and rollback checks. Advance the exact sole head to 0071 for opt-in device project permission; all previous upgrade/downgrade assertions and case identities remain unchanged."
-    },
-    "tests/test_worker_model_registration.py": {
-      "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",
-      "source_lf_sha256": "140f7995d53acb8ddf91f59fe9ebecde14b8723944b1dc1beb2cf2dc3fff23ff",
-      "nodeids": [
-        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[none]",
-        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[uvicorn.__main__]",
-        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[alembic.__main__]",
-        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[unrecognized.worker]",
-        "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.import_worker-SUPERVISOR_MODULES-36]",
-        "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.execution_child-EXECUTION_MODULES-45]",
-        "tests/test_worker_model_registration.py::test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables",
-        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[ContextBinding]",
-        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[EmailVerificationGrant]",
-        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[ContentCleanupRulePublication]",
-        "tests/test_worker_model_registration.py::test_complete_exports_keep_the_original_ninety_genuine_class_objects",
-        "tests/test_worker_model_registration.py::test_passive_maintenance_does_not_initialize_password_verification",
-        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.background_jobs-ContentCleanupScan-app.models.content_cleanup]",
-        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.background_jobs-effective_limits-app.services.feature_policies]",
-        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.exporting.archive_task_status-SystemBackupRecord-app.models.administration]",
-        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-hash_password-app.services.auth]",
-        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-verify_password-app.services.auth]"
-      ],
-      "reason": "Bind the new preference adoption mapper and retain original export identity."
     },
     "tests/test_merge_history_and_cancellation.py": {
       "previous_source_lf_sha256": "087558388abadd0481874e534c153d342430180be5550de807c8b534014b579d",
@@ -1221,7 +1212,7 @@
     },
     "tests/test_worker_optional_dependency_imports.py": {
       "previous_source_lf_sha256": "452b84d438a402ca22a31d707240c48680fa6b939df51571589c0f202414dbe1",
-      "source_lf_sha256": "f08e2248fa2e4bda06f946771e47d7d40a686b3cdda116d4955b9e9c352c3357",
+      "source_lf_sha256": "7f1b6eb312fabab2aa8ea9c3bba821030d2a9a76c940760532ae0cebeee9cb2f",
       "nodeids": [
         "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.core.observability]",
         "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.ownership]",
@@ -1253,7 +1244,7 @@
         "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[all-project]",
         "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[all-all]"
       ],
-      "reason": "Verify one real offline artifact per owned conversation and reject aggregate package requests."
+      "reason": "Verify one real offline artifact per owned conversation and reject aggregate package requests. Keep image decoding dependencies out of the offline reader process."
     },
     "tests/test_system_archive_postgres.py": {
       "previous_source_lf_sha256": "f69cbb7d7e83bc419af9d9e1dd37e75b78e7c693dbf33bde7bd67ea6198ff9cc",
@@ -4351,7 +4342,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "450e2fd973271222a0dec045166e8d537a929248db3998de9063f136f0e58c57",
+      "source_lf_sha256": "d7538cb21fdf263aea1f4d183a2cea6198991dbc87fb0c1474873c3686e29112",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -4372,6 +4363,7 @@
         "tests/test_worker_supervisor.py::test_startup_stop_never_registers_or_queries"
       ],
       "nodeids": [
+        "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory",
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
         "tests/test_worker_supervisor.py::test_completed_child_immediately_checks_empty_queue_then_backs_off",
@@ -4392,9 +4384,10 @@
         "tests/test_worker_supervisor.py::test_startup_stop_never_registers_or_queries"
       ],
       "added_nodeids": [
-        "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery"
+        "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery",
+        "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory"
       ],
-      "reason": "Verify bounded resource backoff and reset after recovery."
+      "reason": "Verify bounded resource backoff and reset after recovery. Require optional template fallback and recheck live memory before dispatch."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",
@@ -4886,6 +4879,131 @@
       "added_nodeids": [
         "tests/test_attachment_upload_api.py::test_csv_preview_reuses_bytes_but_keeps_plain_text_headers_and_scan_policy"
       ]
+    },
+    "tests/test_offline_progress_publication_postgres.py": {
+      "previous_source_lf_sha256": "a8875dd49e5084bf67a80484c63198463b60b0733400e52aab102d366e10a396",
+      "source_lf_sha256": "cae74c16fef5e73152e2b4cc44c1a453ef1d61a34c3ba52968d520ff389898a6",
+      "previous_nodeids": [
+        "tests/test_offline_progress_publication_postgres.py::test_real_short_package_coalesces_only_supervised_snapshots[supervised]",
+        "tests/test_offline_progress_publication_postgres.py::test_real_short_package_coalesces_only_supervised_snapshots[legacy]",
+        "tests/test_offline_progress_publication_postgres.py::test_phase_changes_do_not_renew_the_one_second_publication_window",
+        "tests/test_offline_progress_publication_postgres.py::test_explicit_result_is_published_even_inside_the_window[results0]",
+        "tests/test_offline_progress_publication_postgres.py::test_explicit_result_is_published_even_inside_the_window[results1]",
+        "tests/test_offline_progress_publication_postgres.py::test_late_canonical_change_is_fenced_without_a_monitor[cancel]",
+        "tests/test_offline_progress_publication_postgres.py::test_late_canonical_change_is_fenced_without_a_monitor[replace_execution]",
+        "tests/test_offline_progress_publication_postgres.py::test_monitor_fence_rejects_late_independent_control_change[stop]",
+        "tests/test_offline_progress_publication_postgres.py::test_monitor_fence_rejects_late_independent_control_change[replace_control]",
+        "tests/test_offline_progress_publication_postgres.py::test_due_snapshots_skip_the_childs_canonical_lock",
+        "tests/test_offline_progress_publication_postgres.py::test_sql_failure_does_not_replace_the_canonical_outcome[auxiliary]",
+        "tests/test_offline_progress_publication_postgres.py::test_sql_failure_does_not_replace_the_canonical_outcome[canonical]"
+      ],
+      "nodeids": [
+        "tests/test_offline_progress_publication_postgres.py::test_successive_offline_children_have_distinct_owners_and_clean_parent",
+        "tests/test_offline_progress_publication_postgres.py::test_real_short_package_coalesces_only_supervised_snapshots[supervised]",
+        "tests/test_offline_progress_publication_postgres.py::test_real_short_package_coalesces_only_supervised_snapshots[legacy]",
+        "tests/test_offline_progress_publication_postgres.py::test_phase_changes_do_not_renew_the_one_second_publication_window",
+        "tests/test_offline_progress_publication_postgres.py::test_explicit_result_is_published_even_inside_the_window[results0]",
+        "tests/test_offline_progress_publication_postgres.py::test_explicit_result_is_published_even_inside_the_window[results1]",
+        "tests/test_offline_progress_publication_postgres.py::test_late_canonical_change_is_fenced_without_a_monitor[cancel]",
+        "tests/test_offline_progress_publication_postgres.py::test_late_canonical_change_is_fenced_without_a_monitor[replace_execution]",
+        "tests/test_offline_progress_publication_postgres.py::test_monitor_fence_rejects_late_independent_control_change[stop]",
+        "tests/test_offline_progress_publication_postgres.py::test_monitor_fence_rejects_late_independent_control_change[replace_control]",
+        "tests/test_offline_progress_publication_postgres.py::test_due_snapshots_skip_the_childs_canonical_lock",
+        "tests/test_offline_progress_publication_postgres.py::test_sql_failure_does_not_replace_the_canonical_outcome[auxiliary]",
+        "tests/test_offline_progress_publication_postgres.py::test_sql_failure_does_not_replace_the_canonical_outcome[canonical]"
+      ],
+      "added_nodeids": [
+        "tests/test_offline_progress_publication_postgres.py::test_successive_offline_children_have_distinct_owners_and_clean_parent"
+      ],
+      "reason": "Prove isolated offline children and ownership with a clean parent across consecutive jobs."
+    },
+    "tests/test_prepared_worker_processes.py": {
+      "previous_source_lf_sha256": "70a9770c93153e377ca1683ee23c665bad553d9921f707430116f3a6fe29276a",
+      "source_lf_sha256": "8d97a7dbc80a01c28501539ed68c5e8b76d953bf8522f67219e310ec73765aa5",
+      "previous_nodeids": [
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[-0]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[maintenance\\t00000000000000000000000000000000\\t00000000000000000000000000000000\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[job\\tinvalid\\t00000000000000000000000000000000\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[import\\t00000000000000000000000000000000\\tinvalid\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[job\\t00000000000000000000000000000000\\t00000000000000000000000000000000-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[job\\t111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\\t00000000000000000000000000000000\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_prepared_delivery_keeps_original_claim_token_stop_and_result_fences[False]",
+        "tests/test_prepared_worker_processes.py::test_real_prepared_delivery_keeps_original_claim_token_stop_and_result_fences[True]",
+        "tests/test_prepared_worker_processes.py::test_real_pending_reconciliation_retires_standby_before_another_physical_child",
+        "tests/test_prepared_worker_processes.py::test_real_parent_death_kills_its_unassigned_interpreter",
+        "tests/test_prepared_worker_processes.py::test_real_idle_maintenance_and_shutdown_never_overlap_two_execution_children"
+      ],
+      "nodeids": [
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[-0]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[maintenance\\t00000000000000000000000000000000\\t00000000000000000000000000000000\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[job\\tinvalid\\t00000000000000000000000000000000\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[import\\t00000000000000000000000000000000\\tinvalid\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[job\\t00000000000000000000000000000000\\t00000000000000000000000000000000-3]",
+        "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[job\\t111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\\t00000000000000000000000000000000\\n-3]",
+        "tests/test_prepared_worker_processes.py::test_real_prepared_delivery_keeps_original_claim_token_stop_and_result_fences[False]",
+        "tests/test_prepared_worker_processes.py::test_real_prepared_delivery_keeps_original_claim_token_stop_and_result_fences[True]",
+        "tests/test_prepared_worker_processes.py::test_real_pending_reconciliation_retires_standby_before_another_physical_child",
+        "tests/test_prepared_worker_processes.py::test_offline_preparation_cannot_claim_or_charge_another_task",
+        "tests/test_prepared_worker_processes.py::test_offline_template_lifetime_and_platform_boundary",
+        "tests/test_prepared_worker_processes.py::test_offline_child_refuses_another_job_even_with_its_real_token",
+        "tests/test_prepared_worker_processes.py::test_real_parent_death_kills_its_unassigned_interpreter",
+        "tests/test_prepared_worker_processes.py::test_real_idle_maintenance_and_shutdown_never_overlap_two_execution_children"
+      ],
+      "added_nodeids": [
+        "tests/test_prepared_worker_processes.py::test_offline_preparation_cannot_claim_or_charge_another_task",
+        "tests/test_prepared_worker_processes.py::test_offline_template_lifetime_and_platform_boundary",
+        "tests/test_prepared_worker_processes.py::test_offline_child_refuses_another_job_even_with_its_real_token"
+      ],
+      "reason": "Verify offline process lifecycle, platform fallback and task-specific authorization."
+    },
+    "tests/test_worker_model_registration.py": {
+      "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",
+      "source_lf_sha256": "1542b02026da0a15f14cdd561c281241342598efcbe94cfcb320b9aad846f513",
+      "previous_nodeids": [
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[none]",
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[uvicorn.__main__]",
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[alembic.__main__]",
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[unrecognized.worker]",
+        "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.import_worker-SUPERVISOR_MODULES-36]",
+        "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.execution_child-EXECUTION_MODULES-45]",
+        "tests/test_worker_model_registration.py::test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables",
+        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[ContextBinding]",
+        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[EmailVerificationGrant]",
+        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[ContentCleanupRulePublication]",
+        "tests/test_worker_model_registration.py::test_complete_exports_keep_the_original_ninety_genuine_class_objects",
+        "tests/test_worker_model_registration.py::test_passive_maintenance_does_not_initialize_password_verification",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.background_jobs-ContentCleanupScan-app.models.content_cleanup]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.background_jobs-effective_limits-app.services.feature_policies]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.exporting.archive_task_status-SystemBackupRecord-app.models.administration]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-hash_password-app.services.auth]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-verify_password-app.services.auth]"
+      ],
+      "nodeids": [
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[none]",
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[uvicorn.__main__]",
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[alembic.__main__]",
+        "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[unrecognized.worker]",
+        "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.import_worker-SUPERVISOR_MODULES-36]",
+        "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.execution_child-EXECUTION_MODULES-45]",
+        "tests/test_worker_model_registration.py::test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables",
+        "tests/test_worker_model_registration.py::test_offline_registration_has_complete_relationships_and_can_upgrade",
+        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[ContextBinding]",
+        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[EmailVerificationGrant]",
+        "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[ContentCleanupRulePublication]",
+        "tests/test_worker_model_registration.py::test_complete_exports_keep_the_original_ninety_genuine_class_objects",
+        "tests/test_worker_model_registration.py::test_passive_maintenance_does_not_initialize_password_verification",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.background_jobs-ContentCleanupScan-app.models.content_cleanup]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.background_jobs-effective_limits-app.services.feature_policies]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.exporting.archive_task_status-SystemBackupRecord-app.models.administration]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-hash_password-app.services.auth]",
+        "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-verify_password-app.services.auth]"
+      ],
+      "added_nodeids": [
+        "tests/test_worker_model_registration.py::test_offline_registration_has_complete_relationships_and_can_upgrade"
+      ],
+      "reason": "Bind the new preference adoption mapper and retain original export identity. Check the complete offline mapper graph and promotion to full registration."
     }
   },
   "api_new_file_nodeids": {
@@ -5071,6 +5189,8 @@
       "tests/test_small_stack_processing.py::test_missing_account_still_verifies_once_and_always_rejects",
       "tests/test_small_stack_processing.py::test_deferred_api_has_all_eager_operations_in_original_order",
       "tests/test_small_stack_processing.py::test_cold_api_uses_auth_dependency_validation_and_method_matching",
+      "tests/test_small_stack_processing.py::test_every_registered_path_loads_all_matching_groups_before_method_selection",
+      "tests/test_small_stack_processing.py::test_small_server_loads_only_requested_routes_and_keeps_priority_and_auth",
       "tests/test_small_stack_processing.py::test_first_requests_for_overlapping_groups_do_not_duplicate_or_lose_routes",
       "tests/test_small_stack_processing.py::test_only_serial_executor_can_use_measured_anonymous_workspace",
       "tests/test_small_stack_processing.py::test_serial_streaming_rechecks_pressure_without_restarting_the_job",
@@ -5191,6 +5311,29 @@
       "tests/test_extension_diagnostics.py::test_real_upload_worker_failure_is_sanitized_and_cannot_requeue_same_package[offset]",
       "tests/test_extension_diagnostics.py::test_real_upload_worker_failure_is_sanitized_and_cannot_requeue_same_package[extra_header]",
       "tests/test_extension_diagnostics.py::test_success_and_selective_receipts_keep_existing_fields_and_null_failure"
+    ],
+    "tests/test_compact_server.py": [
+      "tests/test_compact_server.py::test_compact_cache_credit_is_limited_to_regular_clean_leaf_pages",
+      "tests/test_compact_server.py::test_compact_workspace_requires_exclusive_lock_and_honors_stored_cost",
+      "tests/test_compact_server.py::test_compact_service_tears_down_both_roles[worker]",
+      "tests/test_compact_server.py::test_compact_service_tears_down_both_roles[server]",
+      "tests/test_compact_server.py::test_compact_service_tears_down_both_roles[startup_error]"
+    ],
+    "tests/test_login_transactions.py": [
+      "tests/test_login_transactions.py::test_login_one_commit_no_connection_during_real_verification",
+      "tests/test_login_transactions.py::test_login_discards_verification_on_intervening_change[password]",
+      "tests/test_login_transactions.py::test_login_discards_verification_on_intervening_change[version]",
+      "tests/test_login_transactions.py::test_login_discards_verification_on_intervening_change[email]",
+      "tests/test_login_transactions.py::test_login_discards_verification_on_intervening_change[disabled]",
+      "tests/test_login_transactions.py::test_login_discards_verification_on_intervening_change[unapproved]",
+      "tests/test_login_transactions.py::test_login_discards_verification_on_intervening_change[principal]",
+      "tests/test_login_transactions.py::test_login_failure_before_commit_never_publishes_session",
+      "tests/test_login_transactions.py::test_login_busy_reasons_only_in_internal_metrics",
+      "tests/test_login_transactions.py::test_queue_and_lock_share_one_deadline"
+    ],
+    "tests/test_login_transactions_postgres.py": [
+      "tests/test_login_transactions_postgres.py::test_login_first_attempt_is_atomic_across_connections",
+      "tests/test_login_transactions_postgres.py::test_login_rechecks_account_throttle_after_concurrent_verification"
     ]
   }
 }
