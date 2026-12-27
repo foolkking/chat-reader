@@ -11,7 +11,10 @@ in `X-Login-Place` on the next check. The API retains up to 2,048 anonymous
 places per event loop, in arrival order, until six seconds after the next
 check is due. A rolling window of 12 includes active and queued password
 requests and the last 1.25 seconds of ready responses. These checks use no
-account lookup, database connection, password slot or login attempt.
+account lookup, database session, database connection, password slot or login attempt.
+The authentication router omits the parser dependency in both eager and
+deferred registration. Password submissions still use the global request
+slot and the login endpoint's own database transaction.
 The next delay includes the same outstanding requests as the admission
 decision. Expiry scans run when the earliest possible deadline arrives.
 Renewals never move a browser behind later arrivals.

@@ -20,7 +20,8 @@ configure_multipart_parser(settings)
 capacity = effective_total_memory_bytes()
 app = ReaderAPI(
     deferred=capacity is not None and capacity <= 1024**3,
-    dependencies=[Depends(request_slot), Depends(request_processing_policy)],
+    dependencies=[Depends(request_slot)],
+    processing_dependency=Depends(request_processing_policy),
     title="chat-reader API",
     version=API_VERSION,
     description="Canonical archive, search, editing, project, share, and export API for Chat Reader.",

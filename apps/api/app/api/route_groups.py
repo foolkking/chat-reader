@@ -113,20 +113,24 @@ def load_router(module: str, export: str) -> APIRouter:
 
 
 class ReaderAPI(FastAPI):
-    def __init__(self, *, deferred: bool, **kwargs):
+    def __init__(self, *, deferred: bool, processing_dependency=None, **kwargs):
         super().__init__(**kwargs)
         self._group_lock = Lock()
         self._pending = {}
         self._by_segment = {}
         for module, export, segments in GROUPS:
+            # Parser policy never applies to auth. Attaching it there would
+            # still enter and exit the synchronous DB dependency for every
+            # anonymous place check. Password admission stays global.
+            dependencies = [processing_dependency] if processing_dependency and module != "auth" else []
             if not deferred or module == "health":
-                self.include_router(load_router(module, export))
+                self.include_router(load_router(module, export), dependencies=dependencies)
                 continue
             # Reserve a stable slot so overlapping routes keep the same priority
             # for any order of first requests. Only the slot's contents change.
             key = module, export
             slot = self._pending[key] = APIRouter()
-            self.include_router(slot)
+            self.include_router(slot, dependencies=dependencies)
             for name in segments.split():
                 self._by_segment.setdefault(name, []).append(key)
         if deferred:

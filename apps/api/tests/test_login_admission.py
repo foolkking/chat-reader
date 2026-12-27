@@ -6,6 +6,7 @@ from sqlalchemy import event
 
 from app.api import request_slots
 from app.core import auth_middleware
+from app.core.database import get_db
 from app.models.auth import AuthLoginThrottle, AuthRateLimit, AuthSession
 from app.services.auth import PasswordBusy
 from test_auth import auth_client, owner_login  # noqa: F401
@@ -53,7 +54,13 @@ def test_anonymous_polling_uses_no_db_no_identity_and_no_login_attempt(auth_clie
     event.listen(factory.kw["bind"], "checkout", lambda *_: checkouts.append(1))
     assert c.post(url, headers={"Origin": "https://other.example"}).status_code == 403
     assert c.post(url, json={"email": "synthetic@example.test"}).status_code == 400
-    response = c.post(url)
+    # A session generator also consumes synchronous thread-pool work when
+    # it never checks out a connection. Polling must do neither.
+    sessions = []
+    with monkeypatch.context() as patch:
+        patch.setitem(c.app.dependency_overrides, get_db, lambda: sessions.append(True))
+        response = c.post(url)
+    assert not sessions
     assert response.status_code == 200 and "set-cookie" not in response.headers
     assert response.headers["cache-control"] == "no-store"
     waiting = response.json()
