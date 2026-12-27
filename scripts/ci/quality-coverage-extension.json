@@ -3708,7 +3708,7 @@
     },
     "tests/test_system_archive_tasks.py": {
       "previous_source_lf_sha256": "ded8736d00131b4e7d3c73ff68a862f31a3bd33c95d8ec809eaa0bd0d306ee34",
-      "source_lf_sha256": "ca6a3166c9479a3deadefb47e9c9542961ded17310dc49ee3519d317431f5fbf",
+      "source_lf_sha256": "9a715b25bd80eec8dd29e2e9c6bb33d63b7176413e414f2d6a7b87e0a435fee3",
       "previous_nodeids": [
         "tests/test_system_archive_tasks.py::test_system_archive_preview_restore_and_duplicate_receipt",
         "tests/test_system_archive_tasks.py::test_legacy_system_ownership_is_explicit_paginated_and_persistent",

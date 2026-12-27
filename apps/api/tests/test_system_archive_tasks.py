@@ -149,6 +149,23 @@ def test_system_archive_preview_restore_and_duplicate_receipt(auth_client, archi
         assert db.query(ArchiveRestoreReceipt).count() == 1
     assert auth_client.delete(f"/api/system/archive/previews/{task['job_id']}").status_code == 204
     assert auth_client.get(f"/api/tasks/{task['job_id']}").json()["result"]["artifact_available"] is False
+    # A new preview now offers only "retrieve previous restore result".
+    # Its fresh, unset account rows are not a second set of choices.
+    lookup = preview(auth_client, path)
+    assert lookup["result"]["already_restored"] is True
+    replay = auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, lookup))
+    assert replay.status_code == 202, replay.text
+    run_job(replay.json()["job_id"], "system_archive_restore")
+    previous = auth_client.get(f"/api/tasks/{replay.json()['job_id']}").json()
+    assert previous["status"] == "committed"
+    assert previous["result"]["restore_id"] == restored["result"]["restore_id"]
+    assert previous["result"]["already_restored"] is True
+    assert previous["result"]["restore_options_not_applied"] is False
+    assert "_ownership_revision" not in previous["result"]
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(Conversation).count() == 2
+        assert db.query(ArchiveRestoreReceipt).count() == 1
+        assert db.query(ExportArtifact).filter_by(job_id=uuid.UUID(lookup["job_id"])).count() == 0
 
 
 @pytest.mark.parametrize("status", ["DISABLED", "PENDING"])

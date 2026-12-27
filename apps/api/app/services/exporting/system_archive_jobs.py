@@ -239,8 +239,15 @@ def process_system_archive_job(db, job, report):
                 raise SystemArchiveError("Ownership choices changed. Confirm a new restore from the preview.", 409)
             result = dict(previous.result)
             prior_ownership = result.pop("_ownership_revision", None)
-            changed = (prior_ownership != payload["ownership_revision"]
-                       or result.get("system_configuration_choice") != payload.get("system_configuration_choice"))
+            # Preflight found a receipt before offering any choices. Ownership
+            # is read-only, and the UI submits the default only to look it up.
+            # Still distinguish a different choice on the original preview.
+            choice = payload.get("system_configuration_choice", "keep_target")
+            lookup_only = preview.result.get("already_restored") is True and choice == "keep_target"
+            changed = not lookup_only and (
+                prior_ownership != payload["ownership_revision"]
+                or result.get("system_configuration_choice") != choice
+            )
             request_archive_upload_release(db, preview)
             return {**result, "already_restored": True, "parent_task_id": str(preview.id),
                     "restore_options_not_applied": changed, "preferences_imported": False,
