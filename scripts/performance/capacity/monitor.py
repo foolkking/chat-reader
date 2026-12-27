@@ -199,7 +199,7 @@ def stop_reason(m, elapsed, stopped):
 def classify(reason):
     if reason in ("cgroup_oom", "cgroup_oom_kill"):
         return "oom"
-    if reason in ("disk_protection", "insufficient_disk", "host_memory", "preflight"):
+    if reason in ("disk_protection", "insufficient_disk", "host_memory", "preflight", "memory_retry_loop"):
         return "resource_blocked"
     if reason in ("observation_timeout", "TimeoutError", "socket_timeout"):
         return "observation_stopped"

@@ -61,6 +61,28 @@ def tag(s):
     return s if isinstance(s, str) and re.fullmatch("[A-Za-z0-9_-]{1,72}", s) else None
 
 
+class MemoryRetries:
+    """Detect a retry loop in the isolated benchmark, never in user queues."""
+    def __init__(self):
+        self.peak = (0, 0)
+        self.deadlines = set()
+
+    def observe(self, phase, reason, deadline, processed, progress):
+        if phase != "waiting_resources":
+            values = (processed, progress)
+            best = tuple(max(old, v) if type(v) is int else old for old, v in zip(self.peak, values))
+            if best != self.peak:
+                self.peak = best
+                self.deadlines.clear()
+        elif reason != "UPLOAD_MEMORY_PRESSURE":
+            self.deadlines.clear()
+        elif isinstance(deadline, str) and deadline:
+            # Many polls can see the same wait. A restart that only repeats
+            # the previous work (or rolls back to zero) is not new progress.
+            self.deadlines.add(deadline)
+        return len(self.deadlines)
+
+
 def error_code(data):
     if isinstance(data, dict):
         for item in ("code", "error_code", "failure_code"):
@@ -221,6 +243,7 @@ class Probe:
     def poll(self, sid, mode):
         until = time.monotonic() + 7200
         deadlines = set()
+        retries = MemoryRetries()
         last_phase = None
         last = None
         wait = 0.0
@@ -247,13 +270,17 @@ class Probe:
             need = row.get("resource_wait") or task.get("resource_wait") or {}
             if phase == "waiting_resources" and need.get("next_retry_at"):
                 deadlines.add(need["next_retry_at"])
+            processed = row.get("processed_messages", task.get("processed_items"))
+            progress = row.get("progress", task.get("progress"))
+            stalled = retries.observe(phase, need.get("reason"), need.get("next_retry_at"), processed, progress)
             self.run.log(
                 "poll",
                 state=state,
                 phase_name=phase,
                 wait_reason=tag(need.get("reason")),
-                progress=row.get("progress", task.get("progress")),
-                processed=row.get("processed_messages", task.get("processed_items")),
+                progress=progress,
+                processed=processed,
+                memory_retries_without_progress=stalled,
                 queued_s=delta(task.get("queued_at"), task.get("started_at")),
                 execution_s=delta(task.get("started_at"), task.get("completed_at")),
                 wait_observed_s=round(wait, 3),
@@ -280,6 +307,10 @@ class Probe:
                 or phase == "resource_paused"
             ):
                 raise Reject(error_code(row) or error_code(task) or state)
+            if mode in ("analysis", "commit") and stalled >= 3:
+                self.run.log("memory_retry_loop", deadlines=stalled,
+                             max_processed=retries.peak[0], max_progress=retries.peak[1])
+                raise Reject("memory_retry_loop")
             if now >= until:
                 raise TimeoutError(mode)
             time.sleep(3)

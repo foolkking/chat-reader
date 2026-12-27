@@ -347,6 +347,39 @@ class Contracts(unittest.TestCase):
         self.assertEqual(p.get.call_count, 3)
         self.assertEqual(run.log.call_args.kwargs["retry_deadlines"], 1)
 
+    def test_stalled_memory_retries_are_incomplete_even_with_changing_attempts(self):
+        for mode in ("analysis", "commit"):
+            run = Mock(work=Path("."))
+            p = probe.Probe(run, "synthetic")
+            replies = []
+            for index in range(3):
+                active = {"state": "ANALYZING", "status": "processing", "phase": "persisting",
+                          "processed_messages": 2200 - 10 * index, "progress": 35, "attempt_count": index}
+                wait = dict(active, phase="waiting_resources", processed_messages=0, progress=10,
+                            resource_wait={"reason": "UPLOAD_MEMORY_PRESSURE", "next_retry_at": f"d{index}"})
+                for row in (active, wait, wait):
+                    replies.append(row)
+                    if mode == "commit":
+                        replies.append({})
+            p.get = Mock(side_effect=replies)
+            with patch("probe.time.sleep"), self.assertRaises(Reject) as error:
+                p.poll(ident(1), mode)
+            self.assertEqual(error.exception.code, "memory_retry_loop")
+            self.assertEqual(monitor.classify(error.exception.code), "resource_blocked")
+            run.log.assert_called_with("memory_retry_loop", deadlines=3, max_processed=2200, max_progress=35)
+            self.assertEqual(p.get.call_count, 8 if mode == "analysis" else 16)
+
+    def test_advancing_memory_retries_and_ordinary_queues_keep_running(self):
+        retries = probe.MemoryRetries()
+        for i in range(10):
+            self.assertEqual(retries.observe("persisting", None, None, i + 1, 10), 0)
+            for _ in range(4):
+                self.assertEqual(retries.observe("waiting_resources", "UPLOAD_MEMORY_PRESSURE", str(i), 0, 10), 1)
+        self.assertEqual(retries.observe("analyzing", None, None, 0, 11), 0)
+        for i in range(12):
+            self.assertEqual(retries.observe("waiting_resources", "UPLOAD_QUEUE_FULL", str(i), 0, 0), 0)
+        self.assertEqual(retries.observe("waiting_resources", "UPLOAD_MEMORY_PRESSURE", None, 0, 0), 0)
+
     def test_synthetic_chain(self):
         with tempfile.TemporaryDirectory() as folder:
             r = FakeRun(Path(folder))
