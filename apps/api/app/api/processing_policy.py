@@ -8,6 +8,7 @@ from starlette.responses import JSONResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.api.request_slots import short_query
 from app.core.database import get_db
 from app.services.ownership import ownership_scope_from_request
 from app.services.processing_quotas import processing_values
@@ -48,7 +49,7 @@ class ContentRequestBudget:
         def policy():
             with short_request_db(request) as db:
                 return scoped_policy(db, ownership_scope_from_request(request).owner_user_id, initialize=False)
-        values = await run_in_threadpool(policy)
+        values = await short_query(policy)
         request.state.content_quotas = values
         maximum = values["content_request_mb"] * 1024**2
         if values.get("storage_quota_enabled") and (manifest or scope["path"].startswith("/api/append-imports")):

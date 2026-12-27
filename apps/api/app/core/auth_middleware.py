@@ -5,10 +5,10 @@ from datetime import timedelta
 
 from fastapi import Request
 from sqlalchemy.exc import SQLAlchemyError
-from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 
+from app.api.request_slots import short_query
 from app.core.config import Settings, get_settings
 from app.core.database import SessionLocal
 from app.core.web_origins import match_request_web_origin
@@ -50,7 +50,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
                     with SessionLocal() as db:
                         return authenticate_device(db, request.headers.get("authorization"), origin)
                 try:
-                    request.state.auth = await run_in_threadpool(verify)
+                    request.state.auth = await short_query(verify)
                 except HTTPException as exc:
                     return _json_error(exc.status_code, exc.detail)
                 except SQLAlchemyError:
@@ -80,7 +80,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
         token = request.cookies.get(SESSION_COOKIE_NAME)
         try:
-            authentication = await run_in_threadpool(
+            authentication = await short_query(
                 _authenticate_request, token, settings,
                 not _passive_request(request),
             )
@@ -90,7 +90,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         if authentication is None:
             response = _json_error(401, "Authentication required.")
             try:
-                reason = await run_in_threadpool(_rejection_reason, token, settings)
+                reason = await short_query(_rejection_reason, token, settings)
             except SQLAlchemyError:
                 return _json_error(503, "Authentication service unavailable.")
             response.headers["X-Chat-Reader-Auth-Reason"] = reason

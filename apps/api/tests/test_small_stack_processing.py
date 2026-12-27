@@ -34,6 +34,65 @@ controlled_analysis = _controlled_analysis
 isolated_schema = _isolated_schema
 
 
+def test_endpoint_waiters_do_not_occupy_threads_or_starve_health_and_downloads(monkeypatch):
+    from app.api import request_slots
+
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 2))
+    monkeypatch.setattr(request_slots, "engine", fake)
+
+    async def exercise():
+        release = asyncio.Event()
+        entered = []
+
+        async def endpoint(index, path="/api/search"):
+            request = SimpleNamespace(url=SimpleNamespace(path=path), method="GET")
+            async for _ in request_slots.request_slot(request):
+                entered.append(index)
+                if type(index) is int:
+                    await release.wait()
+
+        jobs = [asyncio.create_task(endpoint(i)) for i in range(100)]
+        while len(entered) < 2:
+            await asyncio.sleep(0)
+        assert entered == [0, 1]
+        jobs[2].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await jobs[2]
+        await endpoint("health", "/api/health")
+        await endpoint("download", "/api/exports/example/download")
+        assert await request_slots.short_query(lambda: 12) == 12
+        assert entered == [0, 1, "health", "download"]
+        release.set()
+        await asyncio.gather(*jobs[:2], *jobs[3:])
+        assert sorted(entered[4:]) == list(range(3, 100))
+        assert all(limit.borrowed_tokens == 0 for limit in request_slots._limits().values())
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=5))
+
+
+def test_login_admission_times_out_before_checking_out_a_connection(monkeypatch):
+    from app.api import request_slots
+    from app.services.auth import PasswordBusy
+
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 5))
+    monkeypatch.setattr(request_slots, "engine", fake)
+    monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 512 << 20)
+    monkeypatch.setattr(request_slots, "PASSWORD_WAIT_SECONDS", 0.03)
+
+    async def exercise():
+        request = SimpleNamespace(url=SimpleNamespace(path="/api/auth/login"), method="POST")
+        slot = request_slots._limits()["password"]
+        async with slot:
+            with pytest.raises(PasswordBusy):
+                await asyncio.create_task(anext(request_slots.request_slot(request)))
+            assert request_slots._limits()["request"].borrowed_tokens == 0
+        async for _ in request_slots.request_slot(request):
+            assert slot.borrowed_tokens == 1
+        assert slot.borrowed_tokens == 0
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=5))
+
+
 def test_password_pressure_preserves_sessions_and_attempts(auth_client, monkeypatch):
     from app.core import auth_middleware
     from app.models.auth import AuthLoginThrottle, AuthRateLimit, AuthSession
