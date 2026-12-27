@@ -386,7 +386,7 @@
     "tests/test_edit_copy_integrity.py": {
       "count": 8,
       "shard": 2,
-      "source_lf_sha256": "dcc1a87aa1aa7cb817c9048f8510852ff02c22dda8d30b02456616e687f73143"
+      "source_lf_sha256": "baafa2e996981f2047b019f76b58da8835a3cbf83b2f5b8afbe39c83f0578666"
     },
     "tests/test_attachment_detach_offline.py": {
       "count": 4,

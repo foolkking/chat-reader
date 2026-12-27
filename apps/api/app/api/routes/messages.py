@@ -650,7 +650,7 @@ def get_message_blocks(
         .limit(limit)
         .all()
     )
-    occurrences = _occurrences_by_block(db, message.current_version_id)
+    occurrences = _occurrences_by_block(db, message.current_version_id, indexes=[b.block_index for b in blocks])
     return [_block_read(block, occurrences.get(block.block_index, [])) for block in blocks]
 
 
@@ -817,14 +817,17 @@ def _version_read(version: MessageVersion) -> MessageVersionRead:
 def _occurrences_by_block(
     db: Session,
     message_version_id: uuid.UUID | None,
+    *,
+    indexes: list[int] | None = None,
 ) -> dict[int, list[MessageVersionAttachment]]:
-    if message_version_id is None:
+    if message_version_id is None or indexes == []:
         return {}
     grouped: dict[int, list[MessageVersionAttachment]] = {}
+    query = db.query(MessageVersionAttachment).filter(MessageVersionAttachment.message_version_id == message_version_id)
+    if indexes is not None:
+        query = query.filter(MessageVersionAttachment.block_index.in_(indexes))
     for link in (
-        db.query(MessageVersionAttachment)
-        .filter(MessageVersionAttachment.message_version_id == message_version_id)
-        .order_by(
+        query.order_by(
             MessageVersionAttachment.block_index.asc().nullslast(),
             MessageVersionAttachment.display_order.asc(),
             MessageVersionAttachment.occurrence_key.asc(),

@@ -209,25 +209,7 @@ def build_reader_turn(
         if version_ids else []
     )
     blocks_by_version: dict[uuid.UUID, list[RenderBlockRead]] = {}
-    attachment_links = (
-        db.query(MessageVersionAttachment)
-        .options(
-            joinedload(MessageVersionAttachment.attachment).joinedload(Attachment.asset_object),
-        )
-        .filter(MessageVersionAttachment.message_version_id.in_(version_ids))
-        .order_by(
-            MessageVersionAttachment.message_version_id.asc(),
-            MessageVersionAttachment.block_index.asc().nullslast(),
-            MessageVersionAttachment.display_order.asc(),
-            MessageVersionAttachment.occurrence_key.asc(),
-        )
-        .all()
-        if version_ids else []
-    )
-    occurrence_by_block: dict[tuple[uuid.UUID, int], list[MessageVersionAttachment]] = {}
-    for link in attachment_links:
-        if link.block_index is not None:
-            occurrence_by_block.setdefault((link.message_version_id, link.block_index), []).append(link)
+    occurrence_by_block = _block_occurrences(db, version_ids)
     for block in blocks:
         blocks_by_version.setdefault(block.message_version_id, []).append(
             _block_read(
@@ -309,6 +291,33 @@ def _message_item(message: Message, version: MessageVersion | None, blocks: list
         content_preview=None,
         content_truncated=False,
     )
+
+
+def _block_occurrences(db: Session, version_ids: list[uuid.UUID], *, indexes: list[int] | None = None):
+    grouped: dict[tuple[uuid.UUID, int], list[MessageVersionAttachment]] = {}
+    if not version_ids or indexes == []:
+        return grouped
+    link = MessageVersionAttachment
+    query = db.query(link).options(joinedload(link.attachment).joinedload(Attachment.asset_object)).filter(
+        link.message_version_id.in_(version_ids), link.block_index.is_not(None),
+    )
+    if indexes is not None:
+        query = query.filter(link.block_index.in_(indexes))
+    for row in query.order_by(link.message_version_id, link.block_index, link.display_order, link.occurrence_key):
+        grouped.setdefault((row.message_version_id, row.block_index), []).append(row)
+    return grouped
+
+
+def hydrate_block_page(
+    db: Session, version_id: uuid.UUID, blocks: list[RenderBlock], *, attachment_content_prefix: str,
+) -> list[RenderBlockRead]:
+    """Only load references for the authorized message version and requested page."""
+    links = _block_occurrences(db, [version_id], indexes=[block.block_index for block in blocks])
+    return [
+        _block_read(block, links.get((version_id, block.block_index)),
+                    attachment_content_prefix=attachment_content_prefix)
+        for block in blocks
+    ]
 
 
 def _block_read(

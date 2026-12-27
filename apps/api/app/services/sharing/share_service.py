@@ -37,7 +37,9 @@ from app.schemas.share import (
 from app.services.preferences import get_or_create_preferences
 from app.schemas.toc import TocItem, TocResponse
 from app.services.reader_preview import dialogue_preview
-from app.services.reader_turns import ReaderTurnHydrationError, load_reader_turn_from_query, reader_turn_ranges
+from app.services.reader_turns import (
+    ReaderTurnHydrationError, hydrate_block_page, load_reader_turn_from_query, reader_turn_ranges,
+)
 from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope, get_owned
 from app.services.feature_policies import get_feature_policy
 
@@ -586,7 +588,8 @@ def get_shared_message_blocks(
         .limit(limit)
         .all()
     )
-    return [_block_read(block) for block in blocks]
+    return hydrate_block_page(db, message.current_version_id, blocks,
+                              attachment_content_prefix=f"/api/shared/{token}/attachments")
 
 
 def get_shared_annotations(db: Session, token: str, unlock_token: str | None = None):

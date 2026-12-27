@@ -122,6 +122,13 @@ def test_organize_preserves_repeated_references_and_version_local_keys(client):
         assert [o["alt"] for o in links] == ["reference 0", "reference 1"] * 2
         assert len({o["occurrenceKey"] for o in links}) == 4
         assert [client.get(o["contentUrl"]).content for o in links] == [b"alpha", b"beta", b"beta", b"alpha"]
+    # The paged fallback must render every reference with the same share scope.
+    for block in _turn(client, shared, first)["items"][1]["render_blocks"]:
+        page = client.get(f"{shared}/messages/{first}/blocks",
+                          params={"start": block["block_index"], "limit": 1})
+        assert page.status_code == 200
+        assert page.json() == [block]
+    assert all(o["contentUrl"].startswith(shared + "/attachments/") for o in _occurrences(client, shared, first))
 
 
 @pytest.mark.parametrize("unsafe", ["open_fence", "swapped_definitions"])

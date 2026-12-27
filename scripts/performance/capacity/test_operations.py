@@ -6,10 +6,34 @@ from zipfile import ZipFile
 
 import monitor
 import preload
-from operations import Reject, digest, multipart, reader_zip, transfer, verify_copies, wait, window
+from operations import Reject, digest, multipart, reader_zip, transfer, verify_batch, verify_copies, wait, window
 
 
 class OperationContracts(unittest.TestCase):
+    def test_batch_requires_selected_order_and_complete_current_versions(self):
+        originals = [(cid, [dict(id=cid, role="user", current_version=dict(id="v", display_text=cid))])
+                     for cid in ("second", "first")]
+
+        def pack(ids=("second", "first"), *, body=None, version="v", count=3):
+            buf = BytesIO()
+            with ZipFile(buf, "w") as z:
+                for index, cid in enumerate(ids, 1):
+                    rows = [
+                        dict(record_type="manifest", format="chat-reader-canonical-jsonl", version=2,
+                             conversation=dict(id=cid)),
+                        dict(record_type="message", id=cid, role="user",
+                             current_version=dict(id=version, content_markdown=body or cid)),
+                        dict(record_type="end", message_count=1, record_count=count),
+                    ]
+                    z.writestr(f"{index:03}-fixture.canonical.jsonl", "\n".join(map(json.dumps, rows)))
+            return buf.getvalue()
+
+        verify_batch(pack(), originals)
+        for blob in (pack(["first", "second"]), pack(["second"]), pack(["second", "second"]),
+                     pack(body="wrong"), pack(version="old"), pack(count=4)):
+            with self.assertRaises(Reject):
+                verify_batch(blob, originals)
+
     def test_preload_cannot_fork_with_database_connections_threads_or_sockets(self):
         pool = Mock()
         with patch("preload.os.listdir") as threads, patch("preload.Path.iterdir") as files:

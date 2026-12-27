@@ -430,6 +430,115 @@ def extension(user, owner):
     with stage("plugin_disconnect"):
         raw(device, EXT + "/device", "DELETE", status=204, headers=headers)
         device.get(EXT + "/projects", headers=headers, status=401)
+    return ids, pid
+
+
+def verify_batch(blob, expected):
+    """The fixture consists of small, metadata-only canonical documents."""
+    with ZipFile(BytesIO(blob)) as archive:
+        entries = archive.infolist()
+        check(len(entries) == len(expected), "batch.count")
+        for index, (entry, (cid, messages)) in enumerate(zip(entries, expected), 1):
+            check(entry.filename.startswith(f"{index:03}-") and entry.filename.endswith(".canonical.jsonl")
+                  and "/" not in entry.filename and "\\" not in entry.filename, "batch.name")
+            rows = [json.loads(line) for line in archive.read(entry).splitlines()]
+            fields(rows[0], dict(record_type="manifest", format="chat-reader-canonical-jsonl", version=2),
+                   "batch.manifest")
+            check(rows[0]["conversation"]["id"] == cid, "batch.order")
+            fields(rows[-1], dict(record_type="end", message_count=len(messages), record_count=len(rows)),
+                   "batch.trailer")
+            items = [row for row in rows if row["record_type"] == "message"]
+            check(len(items) == len(messages), "batch.messages")
+            for row, original in zip(items, messages):
+                fields(row, dict(id=original["id"], role=original["role"]), "batch.message")
+                version = original["current_version"]
+                fields(row["current_version"], dict(id=version["id"], content_markdown=version["display_text"]),
+                       "batch.version")
+
+
+def batch_export(user, admin, ids):
+    # Use reverse selection order so sorting by creation would not pass.
+    with user.run.stage("batch_export"):
+        expected = [(cid, window(user, cid)) for cid in reversed(ids)]
+        data = dict(conversation_ids=[cid for cid, _ in expected])
+        route = CONVERSATIONS + "/batch-export"
+        # The browser persists the prefixed submission key and looks up its UUID.
+        request_id = str(uuid4())
+        headers = {"Idempotency-Key": "batch-export-" + request_id}
+        receipt = route + "/requests/" + request_id
+        request = user.get(route, "POST", status=202, data=data, headers=headers)
+        lookup = user.get(receipt)
+        check(lookup["found"] and lookup["task"]["job_id"] == request["job_id"], "batch.receipt")
+        check(admin.get(receipt)["found"] is False, "batch.private")
+        retry = user.get(route, "POST", status=202, data=data, headers=headers)
+        check(retry["job_id"] == request["job_id"], "batch.duplicate")
+        user.get(route, "POST", status=409, data=dict(conversation_ids=ids), headers=headers)
+        export = job(user, request)
+    with user.run.stage("batch_download"):
+        artifact = "/api/exports/" + str(uid(export["artifact_id"]))
+        admin.get(artifact, status=404)
+        viewer = dict(session_id=str(uuid4()))
+        state = user.get(artifact + "/usage", "POST", data=viewer)
+        fields(state, dict(status="available", release_on_close=True), "batch.viewer")
+        claim = user.get(artifact + "/download-claims", "POST", data=dict(session_id=str(uuid4())))
+        url = claim["download_url"]
+        check(url.startswith(artifact + "/download?claim="), "batch.claim")
+        blob = raw(user, url)
+        verify_batch(blob, expected)
+        user.run.log("verified_batch", conversations=len(expected), byte_size=len(blob), sha256=digest(blob))
+    with user.run.stage("batch_release"):
+        state = user.get(artifact + "/release", "POST", data=viewer)
+        check(state["artifact_id"] == export["artifact_id"], "batch.release")
+
+
+def verify_attachment(client, path, expected):
+    fields(client.get(path), dict(id=path.rsplit("/", 1)[1]), "attachment.metadata")
+    with client.request(path + "/content", "HEAD", timeout=10) as response:
+        check(response.getheader("Content-Length") == str(len(expected)) and not response.read(), "attachment.head")
+    check(raw(client, path + "/content") == expected, "attachment.bytes")
+
+
+def check_readers(user, admin, owner, ids, pid):
+    cid = ids[0]
+    route = f"{CONVERSATIONS}/{cid}"
+    with user.run.stage("admin_reader"):
+        messages = window(user, cid)
+        mids = [r["id"] for r in messages]
+        asset = one(user.get(route + "/attachments")["items"], "reader.asset")["id"]
+        base = "/api/admin/content/users/" + owner
+        detail = base + "/conversations/" + cid
+        user.get(detail, status=404)
+        admin.get(route, status=404)
+        projects = admin.get(base + "/projects")
+        check(any(p["id"] == pid and p["conversation_count"] == len(ids) for p in projects), "admin.project")
+        fields(admin.get(detail), dict(id=cid, message_count=2), "admin.conversation")
+        turn = admin.get(detail + "/reader-turn")
+        check([m["id"] for m in turn["items"]] == mids and turn["total_messages"] == 2, "admin.turn")
+        hit = one(admin.get(detail + "/search?q=question")["items"], "admin.search")
+        check(hit["message_id"] == mids[0], "admin.hit")
+        verify_attachment(admin, base + "/attachments/" + asset, b"report,1\n")
+    with user.run.stage("share_create"):
+        guest = Probe(user.run, None)
+        share = user.get(route + "/shares", "POST", data=dict(scope="conversation", content_mode="live"))
+        link = "/api/shared/" + share["token"]
+        revoke = "/api/shares/" + str(uid(share["id"])) + "/revoke"
+        admin.get(revoke, "POST", status=404)
+    with user.run.stage("share_read"):
+        turn = guest.get(link + "/reader-turn")
+        check([m["id"] for m in turn["items"]] == mids and turn["total_messages"] == 2, "share.turn")
+        for item in turn["items"]:
+            blocks = guest.get(link + "/messages/" + item["id"] + "/blocks")
+            check(blocks and blocks == item["render_blocks"], "share.blocks")
+        attachment = link + "/attachments/" + asset
+        verify_attachment(guest, attachment, b"report,1\n")
+        outside = one(user.get(f"{CONVERSATIONS}/{ids[1]}/attachments")["items"], "other.asset")["id"]
+        guest.get(link + "/attachments/" + outside + "/content", status=404)
+        check(not guest.session, "share.guest_session")
+    with user.run.stage("share_revoke"):
+        user.get(revoke, "POST")
+        guest.get(link + "/reader-turn", status=410)
+        guest.get(attachment + "/content", status=410)
+        check(window(user, cid) == messages, "share.modified")
 
 
 def archive(client, user, owner, *, system):
@@ -486,7 +595,9 @@ def exercise(admin, result):
     # Keep the archive small and the ownership map unambiguous.
     with admin.run.stage("admin_conversation"):
         create(admin, "Admin only", ["Private admin question", "Private admin response"])
-    extension(user, owner)
+    ids, pid = extension(user, owner)
+    check_readers(user, admin, owner, ids, pid)
+    batch_export(user, admin, ids)
     archive(user, user, owner, system=False)
     archive(admin, user, owner, system=True)
     mutations(user)
