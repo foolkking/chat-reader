@@ -31,7 +31,7 @@ import { Archive, ChevronDown, ChevronRight, Command, Folder, Import, ListTodo, 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ApiRequestError,
@@ -133,6 +133,22 @@ export function MobileSidebarTrigger({
   );
 }
 
+const SidebarMenuOrder = createContext<(() => () => void) | undefined>(undefined);
+
+// Late preferences must not replace the list query between pressing Manage
+// and choosing an action. Hold only sort arguments, never rows or permissions.
+function useSidebarMenuOrder(sorting: ReturnType<typeof useScopedSort>) {
+  const { conversationSortMode: mode, conversationSortDirection: direction } = sorting;
+  const [held, setHeld] = useState<{ mode: typeof mode; direction: typeof direction; epoch: number } | null>(null);
+  const current = held && held.epoch === authenticationGeneration() ? held : { mode, direction };
+  const hold = useCallback(() => {
+    const ticket = { mode: current.mode, direction: current.direction, epoch: authenticationGeneration() };
+    setHeld(ticket);
+    return () => setHeld(active => active === ticket ? null : active);
+  }, [current.mode, current.direction]);
+  return { conversationSortMode: current.mode, conversationSortDirection: current.direction, hold };
+}
+
 export function ProjectSidebar({
   currentProjectId,
   currentProjectDropTargetId,
@@ -152,7 +168,8 @@ export function ProjectSidebar({
   const { openImportDialog } = useImportDialog();
   const { resolvedLocale, projectSortMode, projectSortDirection, navigationSort, setProjectSort } = usePreferences();
   const { confirm } = useInteractionDialog();
-  const { conversationSortMode, conversationSortDirection, setSort: setUnclassifiedSort } = useScopedSort("unclassified");
+  const unclassified = useScopedSort("unclassified");
+  const { setSort: setUnclassifiedSort } = unclassified;
   const queryClient = useQueryClient();
   const pathname = usePathname();
   const router = useRouter();
@@ -191,6 +208,7 @@ export function ProjectSidebar({
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  const { conversationSortMode, conversationSortDirection, hold } = useSidebarMenuOrder(unclassified);
   const projectsQuery = useQuery({
     queryKey: ["projects", projectSortMode, projectSortDirection],
     queryFn: ({ signal }) => getProjects({ sort: projectSortMode, direction: projectSortDirection }, signal),
@@ -623,7 +641,7 @@ export function ProjectSidebar({
           onMobileClose={() => setShowMobileDrawer(false)}
           railExtra={currentProjectId ? <Folder className="mt-4 h-4 w-4 text-accent" aria-hidden="true" /> : null}
         >
-          {content}
+          <SidebarMenuOrder.Provider value={hold}>{content}</SidebarMenuOrder.Provider>
         </ReaderSidebarFrame>
       </SidebarMetadataHost>
       <DragOverlay adjustScale={false}>{activeDrag ? <SidebarDragPreview drag={activeDrag} size={activeDragSize} dropIntent={dropIntent} project={activeDrag.activeType === "project" ? projects.find((item) => item.id === activeDrag.id) : undefined} locale={resolvedLocale} /> : null}</DragOverlay>
@@ -843,7 +861,7 @@ function ProjectCreateForm(props: SidebarContentProps & { onCancel: () => void }
 function ProjectBranch({ project, expanded, active, pathname, toggle, closeMobile, onChanged, onProjectChanged, projectArchive, placement }: { project: ProjectRead; expanded: boolean; active: boolean; pathname: string; toggle: () => void; closeMobile: () => void; onChanged: () => Promise<void>; onProjectChanged: () => Promise<void>; projectArchive: ProjectArchiveController; placement: ConversationPlacementController }) {
   const { resolvedLocale, projectSortMode } = usePreferences();
   const sorting = useScopedSort(`project:${project.id}`, { orderVisible: expanded });
-  const { conversationSortMode, conversationSortDirection } = sorting;
+  const { conversationSortMode, conversationSortDirection, hold } = useSidebarMenuOrder(sorting);
   const zh = resolvedLocale === "zh-CN";
   const sortable = useSortable({ id: `project-order:${project.id}`, data: { activeType: "project", dropType: "project-order-slot", id: project.id, projectId: project.id, orderVersion: project.order_version } satisfies DragProject & ProjectOrderDrop });
   const { setNodeRef, isOver } = useDroppable({ id: `project-conversation-container:${project.id}`, data: { dropType: "project-conversation-container", projectId: project.id } satisfies ConversationContainerDrop });
@@ -879,7 +897,9 @@ function ProjectBranch({ project, expanded, active, pathname, toggle, closeMobil
       </div>
       {expanded ? (
         <div className="ml-6 border-l border-ui pl-1" role="group" aria-label={zh ? `项目对话：${project.name}` : `Conversations in ${project.name}`} aria-busy={conversationsQuery.isFetching}>
-          {conversations.map((conversation, index) => <div key={conversation.id}><ConversationInsertSlot projectId={project.id} beforeConversationId={conversation.id} afterConversationId={conversations[index - 1]?.id ?? null} /><DraggableConversationRow sorting={sorting} conversation={conversation} projectId={project.id} beforeConversationId={conversation.id} afterConversationId={conversations[index - 1]?.id ?? null} active={pathname === `/conversations/${conversation.id}`} closeMobile={closeMobile} onChanged={onChanged} placement={placement} /></div>)}
+          <SidebarMenuOrder.Provider value={hold}>
+            {conversations.map((conversation, index) => <div key={conversation.id}><ConversationInsertSlot projectId={project.id} beforeConversationId={conversation.id} afterConversationId={conversations[index - 1]?.id ?? null} /><DraggableConversationRow sorting={sorting} conversation={conversation} projectId={project.id} beforeConversationId={conversation.id} afterConversationId={conversations[index - 1]?.id ?? null} active={pathname === `/conversations/${conversation.id}`} closeMobile={closeMobile} onChanged={onChanged} placement={placement} /></div>)}
+          </SidebarMenuOrder.Provider>
           {conversations.length && !conversationsQuery.hasNextPage ? <ConversationInsertSlot projectId={project.id} beforeConversationId={null} afterConversationId={conversations[conversations.length - 1].id} /> : null}
           {conversationsQuery.isLoading ? <p role="status" className="px-3 py-2 text-xs text-secondary">{zh ? "正在加载项目对话…" : "Loading project conversations…"}</p> : null}
           {conversationsQuery.isError ? <SidebarReadError
@@ -946,6 +966,7 @@ function DraggableConversationRow({ sorting, conversation, projectId, beforeConv
   const title = conversation.display_title || conversation.title;
   const { resolvedLocale } = usePreferences();
   const { conversationSortMode, orderVersion } = sorting;
+  const holdListOrder = useContext(SidebarMenuOrder);
   const rowTime = conversationSortMode === "content_updated" ? conversation.content_updated_at ?? conversation.imported_at : conversationSortMode === "imported" ? conversation.imported_at : conversationSortMode === "updated" ? conversation.updated_at : conversationSortMode === "created" ? conversation.created_at : conversationSortMode === "recent_read" ? conversation.last_read_at : null;
   const [menuOpen, setMenuOpen] = useState(false);
   const projectPinned = isProjectConversation(conversation) ? conversation.project_relation.is_pinned : false;
@@ -959,7 +980,7 @@ function DraggableConversationRow({ sorting, conversation, projectId, beforeConv
     <div ref={setRowRef} data-testid={`conversation-row-${conversation.id}`} data-project-id={projectId ?? "unclassified"} data-state={draggable.isDragging ? "dragging" : droppable.isOver ? "drop-target" : active ? "current" : "hover"} aria-current={active ? "page" : undefined} style={{ transform: CSS.Translate.toString(draggable.transform) }} {...draggable.attributes} {...rowDragListeners(draggable.listeners)} className={`reader-interactive-row group flex min-h-12 touch-pan-y items-start gap-1 rounded-lg pl-1 pr-1 text-primary outline-none ${draggable.isDragging ? "cursor-grabbing" : "cursor-pointer"}`}>
       <Link href={`/conversations/${conversation.id}${projectId ? `?projectId=${projectId}` : ""}`} draggable={false} onDragStart={(event) => event.preventDefault()} onClick={closeMobile} className="min-w-0 flex-1 py-2 text-primary"><span className="block truncate text-sm font-medium">{title}</span><span className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-secondary">{conversation.description_markdown || conversation.first_user_message || "无摘要"}</span>{conversation.project_name ? <span className="mt-0.5 block truncate text-[10px] text-accent">{conversation.project_name}</span> : null}</Link>
       {rowTime ? <span className="max-w-24 shrink-0 text-[11px] text-secondary group-hover:hidden group-focus-within:hidden" title={`${sortTimeLabel(conversationSortMode, resolvedLocale, conversation.content_time_fallback)} · ${fullActivityTime(rowTime, resolvedLocale)}`}>{sortTimeLabel(conversationSortMode, resolvedLocale, conversation.content_time_fallback)}<br />{formatActivityTime(rowTime, resolvedLocale)}</span> : null}
-      <div data-no-dnd onPointerDown={(event) => event.stopPropagation()} className={active || menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}><ConversationActionMenu compact conversation={conversation} placement={placement} projectId={projectId ?? undefined} projectPinned={projectPinned} onChanged={onChanged} onOpenChange={setMenuOpen} /></div>
+      <div data-no-dnd onPointerDown={(event) => event.stopPropagation()} className={active || menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}><ConversationActionMenu compact conversation={conversation} placement={placement} projectId={projectId ?? undefined} projectPinned={projectPinned} onChanged={onChanged} onOpenChange={setMenuOpen} holdListOrder={holdListOrder} /></div>
     </div>
   );
 }

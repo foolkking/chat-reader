@@ -95,9 +95,11 @@ export function ConversationActionMenu({
   }
 
   useLayoutEffect(() => {
-    interacting.current = open || metadataField !== null;
+    // The sidebar editor outlives its row. Once it owns the draft the
+    // directory can pick up a pending sort, even if that removes this row.
+    interacting.current = open || localField !== null;
     if (!interacting.current && !press.current) releaseListOrder();
-  }, [open, metadataField]);
+  }, [open, localField]);
 
   useLayoutEffect(() => () => {
     press.current?.abort();
@@ -137,7 +139,7 @@ export function ConversationActionMenu({
     wasOpenRef.current = open;
   }, [metadataField, onOpenChange, open, placement?.state?.open]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
 
     const syncPosition = () => {

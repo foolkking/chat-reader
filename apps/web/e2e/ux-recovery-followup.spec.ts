@@ -57,6 +57,59 @@ const mutationOrigin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.
 test.use({ trace: "off", actionTimeout: 20_000, serviceWorkers: "block", extraHTTPHeaders: { Origin: mutationOrigin } });
 test.skip(process.env.E2E_MUTATION_FLOW !== "1", "Requires the isolated mutation API fixture");
 
+test("sidebar menu survives delayed sorting until the editor takes over", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  const before = await preferences(page, false);
+  const created = await createConversation(page, "Synthetic sidebar pending menu");
+  const path = "/api/conversations/" + created.conversation.id;
+  let releasePreferences = () => {}, releaseList = () => {};
+  const preferencesGate = new Promise<void>(resolve => { releasePreferences = resolve; });
+  const listGate = new Promise<void>(resolve => { releaseList = resolve; });
+  let reordered = false;
+  try {
+    expect((await page.request.patch("/api/preferences", { data: { navigation_sort: {
+      ...before.navigation_sort, unclassified: { mode: "created", direction: "asc" },
+    } } })).ok()).toBe(true);
+    await page.route(url => url.pathname === "/api/preferences", async route => {
+      if (route.request().method() === "GET") await preferencesGate;
+      await route.continue();
+    });
+    await page.route(url => url.pathname === "/api/conversations" && url.searchParams.get("scope") === "unclassified"
+      && url.searchParams.get("sort") === "created", async route => {
+      reordered = true;
+      await listGate;
+      await route.continue();
+    });
+    await page.goto(path.replace("/api", ""));
+    const sidebar = await openReaderSidebar(page);
+    const row = sidebar.getByTestId("conversation-row-" + created.conversation.id);
+    await row.getByRole("button", { name: /^(Manage |管理 )/ }).click();
+    const rename = page.getByRole("menuitem", { name: /^(Rename conversation|重命名对话)$/ });
+    await expect(rename).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    releasePreferences();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(rename).toBeVisible();
+    expect(reordered).toBe(false);
+    await rename.click();
+    await expect.poll(() => reordered).toBe(true);
+    await expect(row).toHaveCount(0);
+    const input = page.getByLabel("Conversation title", { exact: true });
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(created.conversation.title);
+    releaseList();
+    await expect(row).toHaveCount(1);
+    await input.press("Escape");
+    await expect(row.getByRole("button", { name: "Manage " + created.conversation.title, exact: true })).toBeFocused();
+  } finally {
+    releasePreferences(); releaseList();
+    await page.unrouteAll({ behavior: "wait" });
+    expect((await page.request.patch("/api/preferences", { data: { navigation_sort: before.navigation_sort } })).ok()).toBe(true);
+    expect((await page.request.delete(path)).ok()).toBe(true);
+  }
+});
+
 test("sidebar draft survives delayed sorting while the original row is absent", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const before = await preferences(page, false);
