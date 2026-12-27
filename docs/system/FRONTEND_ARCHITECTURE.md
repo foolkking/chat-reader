@@ -1191,6 +1191,7 @@ Formula rendering continues to use the shared AI Rich Markdown pipeline with loc
 - Owner Reader 的 GFM task checkbox 由 `MarkdownRenderer` 的 `interactiveTasks` 合同驱动，点击后进行局部 optimistic update 并调用稳定 task key 接口；Share、Offline 和附件 Markdown renderer 不传写回调，因此保持只读。
 - 对话导出面板将格式与附件作为一级选项；简介、批注、笔记和 CanJSON 来源引用位于折叠的二级选项。普通导出与附件 ZIP 使用同一组参数。
 - 离线导出面板的附件数量是信息性 Dexie 查询：loading、成功数量和 error 分支分别渲染；error 只重开该查询并保留导出操作，不把本地计数读失败转成零条，也不改变导出参数或离线包合同。
+- 支持文件选择器的浏览器可在“更多内容选项”中选择直接写入本地文件。`offline-file-writer.ts` 按批写入，逐个成员计算校验值并回填 ZIP 文件头，按需使用 ZIP64。文件选择前捕获账户代次，缓存复核失败、取消或失去访问权时放弃未提交写入。默认生成下载的内存路径保留 ZIP 源数据 256 MiB、批注文档 16 MiB 的保护。达到该边界时，支持直接保存的浏览器提示用户选择位置，无需重新下载对话。两条路径共用正文、历史锚点和附件映射。
 - 消息保存使用服务端返回的局部 message/version/blocks/occurrences 投影更新 TanStack Query；不重新加载整场对话，受影响消息单独重测布局，其他 MessageItem 引用保持稳定。
 # 2026-08-09 Addendum: Conversation Editing And Complex Viewers
 

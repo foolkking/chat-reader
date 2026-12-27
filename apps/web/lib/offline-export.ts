@@ -7,6 +7,7 @@ import {
   type OfflineMessageRecord,
 } from "./offline-db";
 import { assertOfflineExportSize, OfflineBlobStream, OfflineZipWriter, pushText, type ByteSink } from "./offline-export-stream";
+import type { OfflineFileWriter } from "./offline-file-writer";
 import { Sha256Accumulator } from "./offline-sha256";
 import type { AnnotationRead, MessageListItem, NotebookRead } from "./types";
 import { readOfflineContinuation } from "./offline-continuation";
@@ -21,10 +22,12 @@ export type OfflineExportOptions = {
   includeAnnotations: boolean;
   includeNotebook: boolean;
   includeContinuation?: boolean;
+  signal?: AbortSignal;
+  openFile?: (check: () => void) => Promise<OfflineFileWriter>;
 };
 
 export type OfflineExportResult = {
-  blob: Blob;
+  blob: Blob | undefined;
   filename: string;
   contextPackage: boolean;
   missingAttachmentCount: number;
@@ -44,8 +47,11 @@ async function consumeAttachment(response: Response, size: number, check: () => 
       if (done) return bytes === size;
       if (value.byteLength > size - bytes) return false;
       bytes += value.byteLength;
-      sink.push(value);
-      await sink.waitForCapacity();
+      for (let offset = 0; offset < value.length; offset += 256 * 1024) {
+        check();
+        sink.push(value.subarray(offset, offset + 256 * 1024));
+        await sink.waitForCapacity();
+      }
     }
   } finally {
     void reader.cancel().catch(() => undefined);
@@ -55,7 +61,15 @@ async function consumeAttachment(response: Response, size: number, check: () => 
 
 export async function exportOfflineConversation(conversationId: string, options: OfflineExportOptions): Promise<OfflineExportResult> {
   const access = captureOfflineAccess();
-  const check = () => assertOfflineAccess(access);
+  const check = () => {
+    options.signal?.throwIfAborted();
+    assertOfflineAccess(access);
+  };
+  // Open the picker during the original click, with the account epoch already
+  // captured. No writable file is created until the first buffered flush.
+  check();
+  const file = await options.openFile?.(check);
+  check();
   const db = offlineDb;
   const snapshot = await db.transaction("r", [db.conversations, db.messages, db.annotations, db.notebooks, db.attachments], async () => {
     const conversation = await db.conversations.get(conversationId);
@@ -69,6 +83,7 @@ export async function exportOfflineConversation(conversationId: string, options:
     return { conversation, messages, annotations, notebook, attachments };
   });
   const { conversation, messages, annotations, notebook, attachments } = snapshot;
+  check();
   const unavailableAnnotationAnchorCount = options.format !== "markdown" ? unavailableAnnotationAnchors(messages, annotations).size : 0;
   const exportedAt = new Date().toISOString();
   const safeTitle = safeFilename(conversation.display_title || conversation.title);
@@ -103,12 +118,12 @@ export async function exportOfflineConversation(conversationId: string, options:
     }
   }
 
-  assertOfflineAccess(access);
+  check();
   if (!options.includeAttachments && options.format !== "context") {
     const contentType = options.format === "canjson"
       ? "application/x-ndjson;charset=utf-8"
       : "text/markdown;charset=utf-8";
-    const plain = new OfflineBlobStream(contentType, check);
+    const plain = file ?? new OfflineBlobStream(contentType, check);
     try {
       if (options.format === "canjson") {
         await writeCanJson(plain, conversation, messages, annotations, notebook, attachments, options, exportedAt, objectPaths);
@@ -123,12 +138,12 @@ export async function exportOfflineConversation(conversationId: string, options:
         unavailableAnnotationAnchorCount,
       };
     } catch (error) {
-      plain.fail(error);
+      await plain.fail(error);
       throw error;
     }
   }
 
-  const zip = new OfflineZipWriter(check);
+  const zip = file ?? new OfflineZipWriter(check);
   const annotationRecords: AnnotationDocumentRecord[] = [];
   try {
     // Reopen each validated response instead of teeing it or retaining its bytes.
@@ -235,7 +250,7 @@ export async function exportOfflineConversation(conversationId: string, options:
       unavailableAnnotationAnchorCount,
     };
   } catch (error) {
-    zip.fail(error);
+    await zip.fail(error);
     throw error;
   }
 }
@@ -342,9 +357,9 @@ async function writeCanJson(
       based_on_version_id: null });
   }
   if (options.includeAnnotations) {
-    // Standalone CanJSON keeps the same annotation projection check as the
-    // bundled export, without retaining a second copy of its Markdown.
-    const encoder = annotationRecords ? null : new TextEncoder();
+    // Keep the legacy in-memory projection budget. Direct-to-file JSONL
+    // never creates an annotations.md member.
+    const encoder = !annotationRecords && sink instanceof OfflineBlobStream ? new TextEncoder() : null;
     let annotationBytes = encoder?.encode(annotationDocumentHeader(conversation.display_title || conversation.title,
       exportedAt, includedAnnotations.length, "export_scope", "offline_snapshot")).byteLength ?? 0;
     for (const [index, annotation] of includedAnnotations.entries()) {

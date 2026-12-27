@@ -254,3 +254,121 @@ test("offline ZIP budgets apply to uncompressed UTF-8 bytes, including the annot
   assert.throws(() => streams.assertOfflineExportSize(256 * MiB + 1), /256 MiB/);
   assert.throws(() => streams.assertOfflineExportSize(17 * MiB, 16 * MiB + 1), /16 MiB/);
 });
+
+const { OfflineFileWriter } = load("offline-file-writer", {
+  "./offline-sha256": sha, "./offline-export-stream": streams,
+});
+
+function selectedFile(afterWrite = () => {}) {
+  const state = { writes: 0, aborted: false, committed: null };
+  let offset = 0, content = new Uint8Array(), busy = false;
+  return { state, async createWritable() {
+    return {
+      async write(value) {
+        assert.equal(busy, false);
+        busy = true;
+        await Promise.resolve();
+        if (value.type === "write") offset = value.position;
+        const bytes = value.data ?? value;
+        if (offset + bytes.length > content.length) {
+          const next = new Uint8Array(offset + bytes.length);
+          next.set(content);
+          content = next;
+        }
+        content.set(bytes, offset);
+        offset += bytes.length;
+        busy = false;
+        afterWrite(++state.writes);
+      },
+      async seek(position) { offset = position; },
+      async close() { state.committed = content; },
+      async abort() { state.aborted = true; },
+    };
+  } };
+}
+
+test("direct offline ZIP patches flushed headers, compresses text and preserves Unicode and original attachments", async () => {
+  const file = selectedFile(), writer = new OfflineFileWriter(file, () => {});
+  const name = "attachments/中文 😀.bin", bytes = new Uint8Array(1400017).fill(0xaf);
+  await writer.text("标题.md", "页面 😀\n".repeat(2000));
+  const checksum = await writer.add(name, async sink => {
+    for (let i = 0; i < bytes.length; i += 65539) {
+      sink.push(bytes.subarray(i, i + 65539));
+      await sink.waitForCapacity();
+    }
+  }, true);
+  assert.deepEqual(checksum, { byte_size: bytes.length, sha256: digest(bytes) });
+  assert.ok(file.state.writes > 1);
+  assert.equal(file.state.committed, null);
+  await writer.text("结束.md", "末尾");
+  await writer.finish();
+  const result = file.state.committed, entries = unzipSync(result);
+  assert.equal(strFromU8(entries["标题.md"]), "页面 😀\n".repeat(2000));
+  assert.deepEqual(entries[name], bytes);
+  assert.equal(strFromU8(entries["结束.md"]), "末尾");
+  const opened = await archive.openOfflineArchive(new Blob([result]), 2e6, 2e6, () => {});
+  for (const [key, entry] of opened.entries) {
+    const body = await opened.body(entry, digest(entries[key]));
+    assert.deepEqual(new Uint8Array(await new Response(body).arrayBuffer()), entries[key]);
+  }
+});
+
+test("direct export checks real file writes, account changes, cancellation and a changed cache before commit", async () => {
+  const bytes = new Uint8Array(620001).fill(55);
+  const asset = { ...attachment("file"), byte_size: bytes.length, sha256: digest(bytes) };
+  const db = { transaction: (_mode, _tables, fn) => fn(), conversations: { get: async () => ({ id: "c", title: "离线" }) },
+    messages: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
+    attachments: { where: () => ({ equals: () => ({ toArray: async () => [asset] }) }) } };
+  for (const fault of ["switch", "cancel", "quota", "change", "success", "picker"]) {
+    let epoch = 1, reads = 0;
+    const abort = new AbortController();
+    const file = selectedFile(() => {
+      if (fault === "switch") epoch++;
+      if (fault === "cancel") abort.abort();
+      if (fault === "quota") throw new Error("disk full");
+    });
+    const { exportOfflineConversation } = load("offline-export", {
+      "./offline-db": { offlineDb: db, getOfflineAttachmentResponse: async () =>
+        new Response(++reads === 2 && fault === "change" ? new Uint8Array(bytes.length) : bytes) },
+      "./offline-access": { captureOfflineAccess: () => epoch, assertOfflineAccess: current => {
+        if (epoch !== current) throw new Error("account changed");
+      } },
+      "./offline-sha256": sha, "./offline-export-stream": streams, "./offline-continuation": {}, "./annotation-document": {},
+    });
+    const pending = exportOfflineConversation("c", { format: "context", includeAttachments: true, signal: abort.signal,
+      openFile: async check => {
+        if (fault === "picker") epoch++;
+        return new OfflineFileWriter(file, check);
+      } });
+    if (fault === "success") {
+      assert.equal((await pending).blob, undefined);
+      const files = unzipSync(file.state.committed);
+      const manifest = JSON.parse(strFromU8(files["manifest.json"]));
+      assert.equal(manifest.attachments.total_available_bytes, bytes.length);
+      for (const [key, checksum] of Object.entries(manifest.files)) assert.equal(digest(files[key]), checksum.sha256);
+    } else {
+      await assert.rejects(pending, /account changed|aborted|disk full|changed during export/i);
+      assert.equal(file.state.committed, null);
+      assert.equal(file.state.aborted, fault !== "picker");
+      if (fault === "picker") assert.equal(reads, 0);
+    }
+  }
+});
+
+test("direct file path can exceed the old annotation boundary and rolls the ZIP directory over at 65535 entries", async () => {
+  const file = selectedFile(), writer = new OfflineFileWriter(file, () => {});
+  await writer.add("annotations.md", async sink => {
+    const block = new Uint8Array(65536).fill(65);
+    for (let i = 0; i < 257; i++) {
+      sink.push(block);
+      await sink.waitForCapacity();
+    }
+  });
+  for (let i = 1; i < 65535; i++) await writer.text(`a/${i}`, "", true);
+  await assert.rejects(writer.text("a/1", ""), /Duplicate/);
+  await writer.finish();
+  const opened = await archive.openOfflineArchive(new Blob([file.state.committed]), 18e6, 18e6, () => {});
+  assert.equal(opened.entries.size, 65535);
+  assert.equal(opened.entries.get("annotations.md").size, 257 * 65536);
+  assert.equal(opened.entries.get("a/65534").size, 0);
+});

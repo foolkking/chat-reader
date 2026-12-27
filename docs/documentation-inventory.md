@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充[直接保存离线导出](system/FRONTEND_ARCHITECTURE.md)、[ZIP64 及断网读回](testing.md#offline-file-20261228)和[三档登录实测](testing.md#login-admission-20261228)。
+
 2026-12-28 补充 [Context 阅读范围的笔记规则](system/CONTEXT_PACKAGE_CONTRACT.md)与[千人分批回访](testing.md#login-admission-20261228)。
 
 2026-12-28 记录[匿名等候的会话边界](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)及[轮询对照](testing.md#login-admission-20261228)。
