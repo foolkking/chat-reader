@@ -93,6 +93,12 @@ def test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot(isolated_sche
                 editor.commit()
 
     monkeypatch.setattr(export_service, iterator_name, with_concurrent_commit)
+    reads = []
+    for name in ("_get_conversation", "_message_count"):
+        def observe(*args, fn=getattr(export_service, name), **kwargs):
+            reads.append(fn.__name__)
+            return fn(*args, **kwargs)
+        monkeypatch.setattr(export_service, name, observe)
     options = ExportOptions(format=format, message_ids=[], include_notebook=True, compression=compression)
     reader_engine = create_engine(engine.url, pool_size=1, max_overflow=0, pool_timeout=0.5)
     try:
@@ -101,6 +107,8 @@ def test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot(isolated_sche
             db.get(Conversation, conversation_id)
             response = direct_export_response(db, conversation_id, options)
             assert changed
+            if format in ("markdown_v2", "canjson_v2"):
+                assert reads == ["_get_conversation", "_message_count"]
             assert reader_engine.pool.checkedout() == 0, "Slow download retains a database snapshot"
             chunks = list(response.content)
             assert chunks and max(map(len, chunks)) <= 64 * 1024

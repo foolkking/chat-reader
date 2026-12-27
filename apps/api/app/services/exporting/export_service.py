@@ -64,6 +64,15 @@ def _subject_key_for_conversation(conversation: Conversation) -> str:
     return str(conversation.owner_user_id) if conversation.owner_user_id is not None else "local:default"
 
 
+def _snapshot_header(db: Session, conversation: Conversation, count: int) -> tuple[Conversation, int] | None:
+    # Only the connection-bound, read-only archive snapshot guarantees that
+    # the iterator sees the very same rows as the selection validation.
+    transaction = db.info.get("archive_read_transaction")
+    if transaction is not None and transaction is db.get_transaction() and transaction.is_active:
+        return conversation, count
+    return None
+
+
 def export_conversation_markdown_v2(
     db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True,
     object_paths: dict[uuid.UUID, str] | None = None,
@@ -82,7 +91,8 @@ def export_conversation_markdown_v2(
                 Attachment.status != "detached",
             ).yield_per(_ATTACHMENT_BATCH_SIZE)
         }
-    parts = _markdown_v2_parts(db.get_bind(), conversation.id, options, _utc_now().isoformat())
+    parts = _markdown_v2_parts(db.get_bind(), conversation.id, options, _utc_now().isoformat(),
+                               header=_snapshot_header(db, conversation, message_count))
     chunks = _markdown_attachment_chunks(parts, attachment_names, object_paths)
     return StreamingExportResult(
         content=chunks,
@@ -100,7 +110,8 @@ def export_conversation_canjson_v2(
     message_count = _validate_message_ids(db, conversation.id, options.message_ids)
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
-    chunks = _canjson_v2_chunks(db.get_bind(), conversation.id, options, _utc_now().isoformat(), object_paths)
+    chunks = _canjson_v2_chunks(db.get_bind(), conversation.id, options, _utc_now().isoformat(), object_paths,
+                               header=_snapshot_header(db, conversation, message_count))
     compressed = options.compression == "gzip"
     if compressed:
         chunks = _gzip_chunks(chunks)
@@ -118,11 +129,15 @@ def _markdown_v2_parts(
     conversation_id: uuid.UUID,
     options: ExportOptions,
     exported_at: str,
+    *,
+    header: tuple[Conversation, int] | None = None,
 ) -> Iterator[str]:
     with Session(bind=bind) as stream_db, ExitStack() as cursors:
-        conversation = _get_conversation(stream_db, conversation_id)
+        conversation, count = header or (
+            _get_conversation(stream_db, conversation_id),
+            _message_count(stream_db, conversation_id, options.message_ids),
+        )
         subject_key = _subject_key_for_conversation(conversation)
-        count = _message_count(stream_db, conversation_id, options.message_ids)
         front_matter = {
             "format": "chat-reader-markdown-export",
             "version": 2,
@@ -250,11 +265,15 @@ def _canjson_v2_chunks(
     options: ExportOptions,
     exported_at: str,
     object_paths: dict[uuid.UUID, str] | None = None,
+    *,
+    header: tuple[Conversation, int] | None = None,
 ) -> Iterator[bytes]:
     with Session(bind=bind) as stream_db, ExitStack() as cursors:
-        conversation = _get_conversation(stream_db, conversation_id)
+        conversation, message_count = header or (
+            _get_conversation(stream_db, conversation_id),
+            _message_count(stream_db, conversation_id, options.message_ids),
+        )
         subject_key = _subject_key_for_conversation(conversation)
-        message_count = _message_count(stream_db, conversation_id, options.message_ids)
         manifest = {
             "record_type": "manifest",
             "format": "chat-reader-canonical-jsonl",

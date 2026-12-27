@@ -29,6 +29,12 @@ class PreparedExportContent(Iterator[bytes]):
         self.stream = stream
         self.size = size
 
+    @property
+    def inline(self) -> bool:
+        # Only a completed, unrolled, single-chunk spool is safe on the event loop.
+        # Unknown file implementations use the normal threaded path.
+        return self.size <= _STREAM_CHUNK_BYTES and getattr(self.stream, "_rolled", True) is False
+
     def __next__(self) -> bytes:
         if self.stream.closed:
             raise StopIteration

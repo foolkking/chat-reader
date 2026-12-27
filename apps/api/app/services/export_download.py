@@ -17,8 +17,9 @@ class PreparedExportResponse(StreamingResponse):
         from app.services.exporting.export_service import content_disposition
 
         self.content = result.content
+        self.inline = getattr(self.content, "inline", False) is True
         super().__init__(
-            self.content,
+            self._inline_body() if self.inline else self.content,
             media_type=result.media_type,
             headers={
                 "Content-Disposition": content_disposition(result.filename),
@@ -26,12 +27,19 @@ class PreparedExportResponse(StreamingResponse):
             },
         )
 
+    async def _inline_body(self):
+        for chunk in self.content:
+            yield chunk
+
     async def __call__(self, scope, receive, send):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(self.content.close)
+            if self.inline:
+                self.content.close()
+            else:
+                with anyio.CancelScope(shield=True):
+                    await anyio.to_thread.run_sync(self.content.close)
 
 
 class ExportFileResponse(FileResponse):

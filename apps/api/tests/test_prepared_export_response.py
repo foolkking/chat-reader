@@ -45,11 +45,20 @@ def test_compatibility_content_closes_source_in_the_middle_of_a_large_chunk():
 
 
 @pytest.mark.parametrize("failure", [None, "headers", "body", "disconnect"])
-def test_temporary_download_is_closed_on_every_response_exit(tmp_path, failure):
-    data = b"synthetic download\n" * 9000
+def test_temporary_download_is_closed_on_every_response_exit(tmp_path, failure, monkeypatch):
+    for copies in (9000, 1):
+        with monkeypatch.context() as patch:
+            _check_response_exit(tmp_path, failure, b"synthetic download\n" * copies, patch)
+
+
+def _check_response_exit(tmp_path, failure, data, patch):
     stream = SpooledTemporaryFile(max_size=64, dir=tmp_path, mode="w+b")
     stream.write(data)
     stream.seek(0)
+    if len(data) <= 64:
+        def unexpected(*args, **kwargs):
+            pytest.fail("An in-memory response should not wait in the database thread pool")
+        patch.setattr(anyio.to_thread, "run_sync", unexpected)
     response = PreparedExportResponse(StreamingExportResult(
         content=PreparedExportContent(stream, len(data)), media_type="application/octet-stream",
         filename="Synthetic download.txt", message_count=1,

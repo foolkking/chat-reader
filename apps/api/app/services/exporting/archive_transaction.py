@@ -29,6 +29,7 @@ def archive_read_snapshot(db: Session):
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
         with Session(bind=connection) as snapshot:
             snapshot.execute(text("SET TRANSACTION READ ONLY"))
+            snapshot.info["archive_read_transaction"] = snapshot.get_transaction()
             yield snapshot
 
 
