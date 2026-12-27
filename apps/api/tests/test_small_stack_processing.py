@@ -32,6 +32,37 @@ controlled_analysis = _controlled_analysis
 isolated_schema = _isolated_schema
 
 
+def test_auth_import_does_not_allocate_a_password_workspace(monkeypatch):
+    import runpy
+    from argon2 import PasswordHasher
+    from app.services import auth
+
+    def unexpected_hash(*args, **kwargs):
+        pytest.fail("loading an API or worker must not generate a password hash")
+
+    monkeypatch.setattr(PasswordHasher, "hash", unexpected_hash)
+    imported = runpy.run_path(auth.__file__)
+    assert not imported["_password_hasher"].check_needs_rehash(imported["_dummy_password_hash"])
+    assert imported["verify_password"](imported["_dummy_password_hash"], "chat-reader-dummy-credential-check")
+
+
+def test_missing_account_still_verifies_once_and_always_rejects(monkeypatch):
+    from unittest.mock import Mock
+    from app.services import auth
+
+    verify = Mock(wraps=auth.verify_password)
+    monkeypatch.setattr(auth, "verify_password", verify)
+    db = Mock()
+    db.query.return_value.filter.return_value.one_or_none.return_value = None
+    for email in ("invalid", "unknown@example.test"):
+        verify.reset_mock()
+        candidate = "chat-reader-dummy-credential-check"
+        assert auth.verify_login_for_email(db, email, candidate) is None
+        verify.assert_called_once_with(auth._dummy_password_hash, candidate)
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
+
+
 def test_deferred_api_has_all_eager_operations_in_original_order():
     from app.api.route_groups import GROUPS, ReaderAPI, load_router, segment
 

@@ -34,7 +34,13 @@ LOGIN_BACKOFF_AFTER = 3
 LOGIN_BACKOFF_MAX_SECONDS = 30
 
 _password_hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
-_dummy_password_hash = _password_hasher.hash("chat-reader-dummy-credential-check")
+# A public, precomputed Argon2 example, never a principal's credential. The
+# missing-account paths always reject after one full verification. Generating
+# this at import time costs every API and worker process a 64 MiB peak.
+# Refresh it alongside the hasher parameters (checked in the startup tests).
+_dummy_password_hash = (
+    "$argon2id$v=19$m=65536,t=3,p=4$R+LnPybTmJ4iJY703vDJyQ$40P4BZDVxRCt8EXprHeUmVAZtsnD2SAMYTMB0Kk3V2o"
+)
 
 
 @dataclass(frozen=True)
