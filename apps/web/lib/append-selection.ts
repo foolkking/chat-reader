@@ -7,6 +7,52 @@ export type AppendSelection =
 export const LEGACY_APPEND_LIMIT = 250;
 export const APPEND_RANGE_LIMIT = 4096;
 
+// Only selection coordinates. Review receipts, permissions, message bodies and
+// the destination of a plugin excerpt must come from a fresh interaction.
+export type AppendDraft = {
+  edition:string; target:string|null; volume:number; count:number;
+  page:number; ranges:AppendRange[];
+};
+// Mirrors the append choices endpoint. A changed page size can safely reset
+// the page without changing the selected indexes.
+export const APPEND_PAGE_SIZE=40;
+
+export function appendDraftKey(owner:string,id:string) {
+  return `chat-reader:append-selection:v1:${owner}:${id}`;
+}
+
+export function discardAppendDraft(owner:string|null,id?:string) {
+  if(!owner||!id)return;
+  try { sessionStorage.removeItem(appendDraftKey(owner,id)); } catch { /* unavailable in this tab */ }
+}
+
+export function decodeAppendDraft(raw:string|null,source:{
+  edition:string|null; target:string|null; sources:{ordinal:number;count:number}[];
+  selection_capabilities?:{ranges:boolean;max_ranges:number;legacy_max_indexes:number};
+}):AppendDraft|"invalid"|null {
+  if(raw===null)return null;
+  try {
+    const d=JSON.parse(raw) as AppendDraft;
+    if(!d||!source.edition||d.edition!==source.edition||d.target!==source.target
+      ||!source.sources.some(s=>s.ordinal===d.volume&&s.count===d.count)
+      ||!Number.isSafeInteger(d.page)||d.page<0||d.page>=Math.ceil(d.count/APPEND_PAGE_SIZE)
+      ||!Array.isArray(d.ranges))return "invalid";
+    let previous=-1;
+    for(const pair of d.ranges){
+      if(!Array.isArray(pair)||pair.length!==2)return "invalid";
+      const [start,end]=pair;
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<=previous||end<=start||end>d.count)return "invalid";
+      previous=end;
+    }
+    const caps=source.selection_capabilities;
+    const {canRange,canIndex}=appendEncodings(d.ranges,!!caps?.ranges,{
+      max_ranges:caps?.max_ranges??APPEND_RANGE_LIMIT,legacy_max_indexes:caps?.legacy_max_indexes??LEGACY_APPEND_LIMIT,
+    });
+    if(d.ranges.length&&!canRange&&!canIndex)return "invalid";
+    return d;
+  } catch { return "invalid"; }
+}
+
 export function mergeAppendRanges(values:ReadonlyArray<AppendRange>):AppendRange[] {
   const merged:AppendRange[]=[];
   for(const [start,end] of [...values].sort((a,b)=>a[0]-b[0])){

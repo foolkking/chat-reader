@@ -10,6 +10,24 @@ new Function("module","exports",ts.transpileModule(
   {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(module,module.exports);
 const s=module.exports;
 
+test("a tab restores only a canonical, still encodable selection for the same preview",()=>{
+  const source={edition:"a".repeat(64),target:"target",sources:[{ordinal:2,count:15000}],
+    selection_capabilities:{ranges:true,max_ranges:1,legacy_max_indexes:2}};
+  const saved={edition:source.edition,target:source.target,volume:2,count:15000,page:374,ranges:[[0,1],[14999,15000]]};
+  const decode=(changes={})=>s.decodeAppendDraft(JSON.stringify({...saved,...changes}),source);
+  assert.deepEqual(decode(),saved);
+  assert.deepEqual(decode({ranges:[]}).ranges,[]);
+  assert.deepEqual(decode({ranges:[[0,15000]]}).ranges,[[0,15000]]);
+  assert.equal(s.decodeAppendDraft(null,source),null);
+  for(const raw of ["","null","{","true"])assert.equal(s.decodeAppendDraft(raw,source),"invalid");
+  for(const changes of [{volume:1},{target:"other"},{count:15001},{edition:"b".repeat(64)},
+    {page:375},{page:-1},{page:1.5},{ranges:[[1,3],[4,6]]},
+    {ranges:[[0,5],[5,6]]},{ranges:[[1,8],[2,7]]},{ranges:[[0,15001]]},{ranges:[[1]]},
+    {ranges:[[-1,5]]},{ranges:[[0,"5"]]},{ranges:[[1,2,3]]},{ranges:1}])assert.equal(decode(changes),"invalid");
+  assert.notEqual(s.appendDraftKey("first","session"),s.appendDraftKey("second","session"));
+  assert.notEqual(s.appendDraftKey("first","session"),s.appendDraftKey("first","other"));
+});
+
 test("249/250 keep old indexes; 251 uses one range only on an advertised server",()=>{
   for(const n of [249,250])assert.deepEqual(s.appendSelectionPayload([[0,n]],false),{indexes:Array.from({length:n},(_,i)=>i)});
   assert.deepEqual(s.appendSelectionPayload([[0,251]],true),{ranges:[[0,251]],selected_count:251});

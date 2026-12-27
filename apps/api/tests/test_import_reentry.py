@@ -1,5 +1,6 @@
 """Real HTTP reentry after analysis, a retained commit stop, or disposal."""
 from datetime import datetime, timedelta, timezone
+import gzip
 import hashlib
 from pathlib import Path
 import secrets
@@ -27,6 +28,7 @@ from test_append_create import project
 from test_append_existing_conversation import stage as native_stage, touch_source
 from test_auth import auth_client as _auth_client
 from test_bounded_zip_streaming import _attachment_zip, bounded_client as _bounded_client, queued
+from test_canjson_parser import _jsonl, _manifest, _message
 from test_extension_transfer import send_chunk
 from test_import_analysis_queue import database
 from test_import_preview_api import client as _client
@@ -262,6 +264,37 @@ def test_native_reentry_uses_owned_source_revision_without_a_file_draft(paired):
     assert c.get(f"/api/append-imports/{iid}").status_code == 404
     assert c.delete(f"{SESSIONS}/{iid}").status_code == 204
     assert len(contents(cid)) == 2
+
+
+@pytest.mark.parametrize("compressed", [False, True], ids=["json", "gzip"])
+def test_direct_commit_keeps_destination_across_queue_and_retry(paired, compressed):
+    c, _, _ = paired
+    pid = project(c)
+    source = ("input.canonical.jsonl.gz", gzip.compress(_jsonl(_manifest(), _message())), "application/gzip") if compressed else (
+        "input.json", b'{"metadata":{"powered_by":"ChatGPT Exporter","title":"Input"},'
+        b'"messages":[{"role":"Prompt","say":"Hello"}]}', "application/json",
+    )
+    preview = c.post("/api/imports/preview", files={"files": source})
+    assert preview.status_code == 200
+    iid = preview.json()["import_id"]
+    path = f"/api/imports/{iid}/commit"
+    assert c.post(path, json={"project_id": str(uuid.uuid4())}).status_code == 404
+    assert c.post(path, json={"project_id": pid}).status_code == 202
+    assert c.post(path, json={"project_id": None}).status_code == 202
+    with auth_middleware.SessionLocal() as db:
+        row = db.get(ImportRecord, uuid.UUID(iid))
+        assert row.analysis_summary["commit_options"]["project_id"] == pid
+        row.status = "failed"
+        db.commit()
+    assert c.post(path, json={}).status_code == 202
+    run(iid)
+    replay = c.post(path, json={"project_id": None})
+    assert replay.status_code == 200
+    cid, = replay.json()["conversation_ids"]
+    assert c.get(f"/api/conversations/{cid}").json()["project_id"] == pid
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(ProjectConversation).one().project_id == uuid.UUID(pid)
+        assert db.query(Conversation).count() == 1
 
 
 def ordinary_stop(c, pid, *, padded=False):

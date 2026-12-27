@@ -24,6 +24,7 @@ function setup({count=1001,ranges=true,excerpt=true,submitted,conflict=false,zh=
   let cursor=0;const hooks=[],posts=[],cache=[],effects=[],focus=[],queries=[];
   const hook=(init)=>{const i=cursor++;if(!(i in hooks))hooks[i]=init();return hooks[i];};
   const react={...React,
+    useMemo:fn=>fn(),
     useContext:()=>dialog?{done:noop,staged:noop,choose:noop}:null,
     useState:init=>{const state=hook(()=>({value:typeof init==="function"?init():init}));return[state.value,value=>{state.value=typeof value==="function"?value(state.value):value;}]},
     useRef:value=>hook(()=>({current:value})),useEffect:(fn,deps)=>{
@@ -65,6 +66,7 @@ function setup({count=1001,ranges=true,excerpt=true,submitted,conflict=false,zh=
     if(name.includes("preferences-provider"))return{usePreferences:()=>({resolvedLocale:zh?"zh-CN":"en"})};
     if(name.endsWith("/api"))return{appendImportApi:api,ApiRequestError,getConversation:noop,getProjects:noop};
     if(name.endsWith("/append-selection"))return selection.exports;
+    if(name.endsWith("/auth-client"))return{getCurrentOfflineRuntimeUserId:()=>null};
     if(name.endsWith("/offline-access"))return{authenticationGeneration:()=>1};
     throw new Error(name);
   };

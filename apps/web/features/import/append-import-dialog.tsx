@@ -7,6 +7,7 @@ import {FileInput, MessageSquareText, Search, X} from "lucide-react";
 import {usePreferences} from "../../components/preferences-provider";
 import {useDialogFocus} from "../../components/use-dialog-focus";
 import {getCurrentOfflineRuntimeUserId} from "../../lib/auth-client";
+import {discardAppendDraft} from "../../lib/append-selection";
 import {authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT} from "../../lib/offline-access";
 import {appendImportApi, getConversations} from "../../lib/api";
 import {AppendDialogContext, AppendFileEntry, AppendWorkspace, isAppendSourceRejected} from "./append-import-workspace";
@@ -113,6 +114,7 @@ function DialogContent({open,target,title,onClose,epoch,owner}:{open:boolean;tar
     if(live())remember({key,source:target,kind:"file",importId:id});
   };
   const finish=()=>{
+    discardAppendDraft(owner,pending?.importId);
     remember(null);
     // Let the Reader's existing revision/window owner reconcile new messages.
     for(const prefix of ["conversation","conversation-index","reader-turn-window","toc","conversations"])
@@ -121,6 +123,7 @@ function DialogContent({open,target,title,onClose,epoch,owner}:{open:boolean;tar
   };
   const choose=()=>{
     if(flight.current||!live())return;
+    discardAppendDraft(owner,pending?.importId);
     remember(null);setError("");select(null);
     requestAnimationFrame(()=>{
       if(document.activeElement===document.body||document.activeElement===close.current)sourceMode.current?.focus();

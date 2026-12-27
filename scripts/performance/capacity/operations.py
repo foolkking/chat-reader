@@ -301,15 +301,19 @@ def imports(client):
                 check(one(preview["files"], "source")["sha256"] == digest(body), "preview.digest")
             route = "/api/imports/" + str(uid(preview["import_id"]))
         with client.run.stage("commit_" + label):
-            client.get(route + "/commit", "POST", status=202, data={"project_id": None})
+            project = client.get("/api/projects", "POST", status=201, data={"name": "Import " + label})
+            pid = str(uid(project["id"]))
+            client.get(route + "/commit", "POST", status=202, data={"project_id": pid})
             result = wait(client, route + "/status")
             fields(result, dict(conversation_count=1, message_count=len(expected)), "import")
             fields(client.get(route), dict(status="committed", conversation_ids=result["conversation_ids"]),
                    "import.reopen")
             cid = str(uid(one(result["conversation_ids"], "import.count")))
+            fields(client.get(f"{CONVERSATIONS}/{cid}"), dict(project_id=pid), "import.project")
             window(client, cid, expected)
         with client.run.stage("cleanup_" + label):
             verify_cleanup(client, route, [cid])
+            fields(client.get(f"{CONVERSATIONS}/{cid}"), dict(project_id=pid), "cleanup.project")
             window(client, cid, expected)
     with client.run.stage("discard_preview"):
         body = json.dumps({**exported, "metadata": {**exported["metadata"], "title": "Discard this"}}).encode()

@@ -3,13 +3,15 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {useRouter} from "next/navigation";
-import {createContext, useContext, useEffect, useRef, useState, type ReactNode} from "react";
+import {createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from "react";
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {ArrowLeft, Check, FileInput} from "lucide-react";
 import {usePreferences} from "../../components/preferences-provider";
 import {ApiRequestError, appendImportApi, getAdaptiveUploadReceipt, getConversation, getProjects,
   type AppendInput, type AppendReview, type AppendStatus} from "../../lib/api";
 import {authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT} from "../../lib/offline-access";
+import {getCurrentOfflineRuntimeUserId} from "../../lib/auth-client";
+import {APPEND_PAGE_SIZE, appendDraftKey, decodeAppendDraft, discardAppendDraft, type AppendDraft} from "../../lib/append-selection";
 import {APPEND_RANGE_LIMIT, LEGACY_APPEND_LIMIT, appendEncodings, appendSelectedCount, appendSelectionHas, appendSelectionPayload,
   appendSelectionRanges, equalAppendRanges, mergeAppendRanges, removeAppendRange, type AppendRange} from "../../lib/append-selection";
 
@@ -137,16 +139,41 @@ function FileStage({target,epoch}:{target:string;epoch:number}){
 
 export function AppendWorkspace({id}:{id:string}){
   const epoch=useEpoch();
-  return <Workspace key={`${id}:${epoch}`} id={id} epoch={epoch}/>;
+  const owner=getCurrentOfflineRuntimeUserId();
+  return <Workspace key={`${id}:${epoch}:${owner}`} id={id} epoch={epoch} owner={owner}/>;
 }
 
-function Workspace({id,epoch}:{id:string;epoch:number}){
+function Workspace({id,epoch,owner}:{id:string;epoch:number;owner?:string|null}){
   const zh=usePreferences().resolvedLocale==="zh-CN",tr=(a:string,b:string)=>zh?a:b;
   const dialog=useContext(AppendDialogContext);
   const meta=useQuery({queryKey:["append-source",id,epoch],queryFn:({signal})=>api.status(id,signal),retry:false,
     refetchInterval:q=>busyState(q.state.data)?1200:false});
   const [book,setBook]=useState<number|null>(null),[prepare,setPrepare]=useState(false),[selectionLocked,setSelectionLocked]=useState(false);
-  const s=meta.data,src=s?.sources.find(x=>x.ordinal===(book??s?.submitted_selection?.volume??0))??s?.sources[0];
+  const s=meta.data;
+  const [initial,setInitial]=useState(()=>{
+    if(!owner)return null;
+    try{return sessionStorage.getItem(appendDraftKey(owner,id));}catch{return "";}
+  });
+  const saved=useMemo(()=>s&&!s.submitted_selection&&!s.result?decodeAppendDraft(initial,s):null,[s,initial]);
+  const [unsaved,setUnsaved]=useState(false);
+  const saveDraft=(draft:AppendDraft)=>{
+    if(!owner||s?.submitted_selection||epoch!==authenticationGeneration()||owner!==getCurrentOfflineRuntimeUserId())return;
+    const key=appendDraftKey(owner,id),raw=JSON.stringify(draft);
+    setInitial(raw);
+    try{
+      sessionStorage.setItem(key,raw);
+      setUnsaved(false);
+    }catch{
+      // Quota exhaustion must not resurrect an older, potentially larger selection.
+      try{sessionStorage.setItem(key,"");}catch{/* Storage access blocked. */}
+      setUnsaved(true);
+    }
+  };
+  const volume=book??s?.submitted_selection?.volume??(saved&&saved!=="invalid"?saved.volume:0);
+  const src=s?.sources.find(x=>x.ordinal===volume)??s?.sources[0];
+  useEffect(()=>{
+    if(s?.result||s?.status==="cancelled"||s?.submitted_selection)discardAppendDraft(owner??null,id);
+  },[owner,id,s?.result,s?.status,s?.submitted_selection]);
   const denied=meta.isError&&meta.error instanceof ApiRequestError&&[401,403,404].includes(meta.error.status);
   const target=denied?null:s?.result?.target??s?.target;
   const failed=s?.status==="failed"&&!!s.pending_receipt;
@@ -164,8 +191,14 @@ function Workspace({id,epoch}:{id:string;epoch:number}){
       <Link className={primary} href={`/conversations/${s.result.target}`}>{s.result.created?tr("打开新对话","Open new conversation"):tr("打开目标对话","Open destination conversation")}</Link>}</section>
     :s?.edition&&src&&(s.status==="previewed"||failed||!!s.pending_receipt)?<>
       {!denied&&s.sources.length>1&&<label className="mb-4 block text-sm">{tr("来源对话","Source conversation")}<select className={field} disabled={busyState(s)||selectionLocked||meta.isError} value={src.ordinal}
-        onChange={e=>setBook(Number(e.target.value))}>{s.sources.map(b=><option key={b.ordinal} value={b.ordinal}>{b.title} · {b.count}</option>)}</select></label>}
-      <ChooseMessages key={`${s.edition}:${src.ordinal}`} meta={s} epoch={epoch} volume={src.ordinal} count={src.count} sourceTitle={src.title} zh={zh}
+        onChange={e=>{
+          const next=s.sources.find(b=>b.ordinal===Number(e.target.value));
+          if(!next)return;
+          setBook(next.ordinal);
+          saveDraft({edition:s.edition!,target:s.target,volume:next.ordinal,count:next.count,page:0,ranges:[]});
+        }}>{s.sources.map(b=><option key={b.ordinal} value={b.ordinal}>{b.title} · {b.count}</option>)}</select></label>}
+      <ChooseMessages key={`${s.edition}:${src.ordinal}:${src.count}:${!!s.submitted_selection}`} meta={s} epoch={epoch} volume={src.ordinal} count={src.count} sourceTitle={src.title} zh={zh}
+        saved={saved} unsaved={unsaved} saveDraft={saveDraft}
         unavailable={meta.isError||meta.isFetching&&!busyState(s)} concealed={denied} onLockChange={setSelectionLocked}/>
     </>:denied?null:s?.target&&["RESOLVING","NEEDS_GROUPING","BLOCKED"].includes(s.state)?<section className="space-y-3">
       <h2 className="font-semibold">{tr(s.state==="NEEDS_GROUPING"?"先核对来源文件的分组":"先确认来源格式",s.state==="NEEDS_GROUPING"?"Check how the files are grouped":"Confirm the source format first")}</h2>
@@ -180,7 +213,8 @@ function Workspace({id,epoch}:{id:string;epoch:number}){
   </Sheet>;
 }
 
-function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=false,concealed=false,onLockChange}:{meta:AppendStatus;epoch:number;volume:number;count:number;sourceTitle:string;zh:boolean;
+function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,saved,unsaved,saveDraft,unavailable=false,concealed=false,onLockChange}:{meta:AppendStatus;epoch:number;volume:number;count:number;sourceTitle:string;zh:boolean;
+  saved?:AppendDraft|"invalid"|null;unsaved?:boolean;saveDraft?:(draft:AppendDraft)=>void;
   unavailable?:boolean;concealed?:boolean;onLockChange?:(locked:boolean)=>void}){
   const dialog=useContext(AppendDialogContext);
   const tr=(a:string,b:string)=>zh?a:b, cache=useQueryClient(),edition=meta.edition!;
@@ -189,7 +223,9 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const maxRanges=meta.selection_capabilities?.max_ranges??APPEND_RANGE_LIMIT;
   const maxIndexes=meta.selection_capabilities?.legacy_max_indexes||LEGACY_APPEND_LIMIT;
   const limits={max_ranges:maxRanges,legacy_max_indexes:maxIndexes};
-  const [page,go]=useState(0),[picked,setPicked]=useState<AppendRange[]>(()=>submitted?appendSelectionRanges(submitted)
+  const draftProblem=unsaved?"unsaved":saved==="invalid"?"invalid":null;
+  const [page,go]=useState(saved&&saved!=="invalid"?saved.page:0),[picked,setPicked]=useState<AppendRange[]>(()=>submitted?appendSelectionRanges(submitted)
+    :saved?saved==="invalid"?[]:saved.ranges
     :(dialog||meta.excerpt)&&count>0&&(supportsRanges||count<=maxIndexes)?[[0,count]]:[]);
   const pickedCount=appendSelectedCount(picked);
   const canCreate=!dialog&&!meta.target&&meta.excerpt&&meta.can_create===true;
@@ -209,7 +245,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
   const unfiled=tr("未归类","Unfiled");
   const fixed=useQuery({queryKey:["append-fixed-target",target,epoch],enabled:!unavailable&&!!target&&(!!meta.target||!chosen?.title),queryFn:({signal})=>getConversation(target!,signal),retry:false});
   const choices=useQuery({queryKey:["append-choices",meta.id,epoch,edition,volume,page],enabled:!unavailable,queryFn:({signal})=>api.choices(meta.id,edition,volume,page,signal),retry:false});
-  const pageSize=choices.data?.page_size??40;
+  const pageSize=choices.data?.page_size??APPEND_PAGE_SIZE;
   // The edition/volume/page query must yield the actual page before a default
   // whole-source selection can authorize a review or confirmation.
   const pageLoaded=!!choices.data&&!choices.isError&&!choices.isPlaceholderData
@@ -244,6 +280,10 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
     }
   },[page,pageReady]);
   const clearReview=()=>{setShare(false);setPartial(false);setChanged(false);setReview(null);dismiss(meta.pending_receipt);setNote("");};
+  const save=(ranges:AppendRange[],nextPage:number)=>saveDraft?.({
+    edition,target:meta.target,volume,count,page:pageSize===APPEND_PAGE_SIZE?nextPage:0,ranges,
+  });
+  const changePage=(next:number)=>{save(picked,next);go(next);};
   const selected=(values:AppendRange[])=>{
     if(locked||!pageLoaded)return;
     const next=mergeAppendRanges(values);
@@ -255,7 +295,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
       setNote(tr(`选择过于零散，最多支持 ${maxRanges} 个连续区间。请合并相邻选择；当前勾选未变。`,
         `Selection is too fragmented: up to ${maxRanges} continuous ranges are supported. Select adjoining messages; your selection is unchanged.`));return;
     }
-    clearReview();setPicked(next);
+    clearReview();save(next,page);setPicked(next);
   };
   const acceptReview=(r:AppendReview)=>{clearReview();setReview(r);};
   const taskKey=["append-source",meta.id,epoch];
@@ -342,6 +382,9 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
           <p role="status" aria-atomic="true" className="mt-1 text-sm text-secondary">{tr(`共 ${count} 条消息 · 已选 ${pickedCount} 条`,`${messageCount(count)} · ${pickedCount} selected`)}</p></div>
         {dialog&&meta.status==="previewed"&&canChangeSource(meta)&&!uncertain&&<button type="button" className={`${plain} shrink-0`} disabled={locked} onClick={dialog.choose}>{tr("重新选择来源","Choose another source")}</button>}
       </div>
+      {draftProblem&&<p role="status" className="text-sm text-secondary">{draftProblem==="invalid"
+        ?tr("无法核对上次的勾选，请重新选择消息。","The previous selection could not be verified. Select messages again.")
+        :tr("本页保留了勾选，刷新后可能丢失。","Your selection is available on this page but may be lost on refresh.")}</p>}
       {!supportsRanges&&count>maxIndexes&&<p className="text-sm text-secondary">{tr(`此 Reader 一次最多选择 ${maxIndexes} 条；升级后可使用范围选择，不会自动拆成多次追加。`,`This Reader supports up to ${maxIndexes} messages per selection. Upgrade to use ranges; no automatic batch appends.`)}</p>}
       {pageLoaded&&<div role="group" aria-label={tr("消息选择操作","Message selection actions")} className="flex min-h-11 flex-wrap items-center justify-end gap-2">
         {(supportsRanges||count<=maxIndexes)&&<button type="button" className={plain} disabled={locked||!count||pickedCount===count}
@@ -358,7 +401,7 @@ function ChooseMessages({meta,epoch,volume,count,sourceTitle,zh,unavailable=fals
             onChange={e=>selected(e.target.checked?[...picked,[r.index,r.index+1]]:removeAppendRange(picked,r.index,r.index+1))}/>
           <span className="min-w-0"><span className="block font-medium tabular-nums">{r.index+1} · {zhRole(r.role,zh)}{r.assets>0&&<span className="ml-2 text-xs text-secondary">{tr(`${r.assets} 个附件`,`${r.assets} attachments`)}</span>}</span>
             <span className="block [overflow-wrap:anywhere] text-secondary">{r.text||tr("无文字","No text")}</span></span></label></li>)}</ul>}
-      {count>pageSize&&<nav aria-label={tr("来源消息分页","Source message pages")} className="flex flex-wrap items-center gap-3"><button className={plain} disabled={locked||!page} onClick={()=>go(page-1)}>{tr("上一页","Previous")}</button><span aria-live="polite" className="text-xs tabular-nums">{page+1} / {Math.ceil(count/pageSize)}</span><button className={plain} disabled={locked||!pageReady||(page+1)*pageSize>=count} onClick={()=>go(page+1)}>{tr("下一页","Next")}</button></nav>}
+      {count>pageSize&&<nav aria-label={tr("来源消息分页","Source message pages")} className="flex flex-wrap items-center gap-3"><button className={plain} disabled={locked||!page} onClick={()=>changePage(page-1)}>{tr("上一页","Previous")}</button><span aria-live="polite" className="text-xs tabular-nums">{page+1} / {Math.ceil(count/pageSize)}</span><button className={plain} disabled={locked||!pageReady||(page+1)*pageSize>=count} onClick={()=>changePage(page+1)}>{tr("下一页","Next")}</button></nav>}
     </section>
     {meta.status==="failed"&&meta.pending_receipt&&!note&&<p role="alert" className="text-sm text-secondary">{failureText(meta,zh)}</p>}
     {note&&(!creating||projectId)&&<p role="alert" className="text-sm text-secondary">{note}</p>}

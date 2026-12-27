@@ -88,6 +88,10 @@ def error_code(data):
         for item in ("code", "error_code", "failure_code"):
             if tag(data.get(item)):
                 return data[item]
+        # The login endpoint deliberately uses a generic string for both
+        # workspace pressure and slot timeouts. Never log arbitrary detail.
+        if data.get("detail") == "Password verification temporarily unavailable.":
+            return "PASSWORD_BUSY"
         for item in ("detail", "failure", "error", "task", "result"):
             found = error_code(data.get(item))
             if found:

@@ -79,7 +79,11 @@ Context 导出、排队 export job、创建 artifact、暂存完整草稿或复�
 [原生追加合同与实施边界](#native-conversation-append)。
 
 <a id="native-conversation-append"></a>
-## Native conversation append — local candidate, 2026-12-14
+## 原生追加与项目归属
+
+普通 JSON、CanJSON Gzip 和自适应导入在排队前检查项目归属与归档状态，将目标写入同一个导入记录。重试省略 `project_id` 时保留已确认的选择，明确传 `null` 表示未归类。排队和执行中的重复请求不能改写目标，写入时再检查项目是否可用。
+
+追加工作区在当前标签页按账户和导入请求保存消息范围、页码和来源标识。重开时核对版本、固定目标、分卷、数量与当前选择能力，已提交的选择以服务端为准。无法核对的本地记录清空勾选并提示重选。切换来源或成功后清理旧选区。草稿不含消息内容、确认回执或授权选择，涉及分享、缺件和变更时需重新确认。
 
 The existing-conversation entry point stages a zero-byte, zero-file source book.
 `GET /api/append-imports/{id}/choices` pages current canonical rows and short

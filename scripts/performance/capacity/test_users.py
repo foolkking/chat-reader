@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from probe import error_code
 from run_users import (Participant, Reject, Scenario, TARGETS, collect_packages, distribution,
                        exercise, recoverable_error)
 
@@ -21,6 +22,12 @@ class CohortTests(unittest.TestCase):
         self.assertEqual(len({u.email for u in self.users}), 5)
         self.assertEqual(distribution(range(1, 101)),
                          dict(n=100, max_s=100, p50_s=50, p95_s=95, p99_s=99))
+
+    def test_password_pressure_is_identified_without_recording_private_detail(self):
+        detail = "Password verification temporarily unavailable."
+        self.assertEqual(error_code({"detail": detail}), "PASSWORD_BUSY")
+        self.assertIsNone(error_code({"detail": detail + " user data"}))
+        self.assertEqual(error_code({"code": "SERVER_BUSY", "detail": detail}), "SERVER_BUSY")
 
     def test_connect_failure_names_operation_preserves_fatal_status_and_never_replays(self):
         user = self.users[0]

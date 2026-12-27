@@ -1,6 +1,6 @@
 # 文档导航
 
-- [单核整栈、70 阶段核心操作与多人测试](testing.md#core-operations-20261227) · [API 观测方法](testing.md#api-operation-observation) · [小内存服务的缓存与解析准入](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)
+- [单核整栈、70 阶段核心操作与多人测试](testing.md#core-operations-20261227) · [434 个接口方法的观测范围](testing.md#api-operation-observation) · [项目归属与追加恢复](system/ADAPTIVE_IMPORT_CONTRACT.md#native-conversation-append) · [小内存服务的缓存与解析准入](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)
 
 - [2026-12-27 生产 Reader `v0.1.83/0074` 与双域回执](evidence/production-deploy-2026-12-27/reader-v0.1.83.json) · [批量下载顺序与 15,000 件实测](testing.md#batch-1eed814f) · [测试与 CI 证据](evidence/production-deploy-2026-12-27/attachment-batch-verification.json)
 

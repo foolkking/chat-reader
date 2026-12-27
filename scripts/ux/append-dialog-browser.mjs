@@ -102,15 +102,15 @@ try{
   writeFileSync(join(out,"diagram-result.json"),JSON.stringify(results,null,2));
   for(const r of results)assert.ok(Math.abs(r.delta)<=2,`${r.width}px ${r.density} density failed diagram shifted ${r.delta}px`);
  }else{
- async function openAppendPage(width,zh,theme,height=900){
+ async function openAppendPage(width,zh,theme,height=900,count=80){
   const page=await browser.newPage({viewport:{width,height}});
   page.on("pageerror",e=>errors.push(e.message));
-  await page.addInitScript(({zh,theme})=>{
+  await page.addInitScript(({zh,theme,count})=>{
    window.locale=zh?"zh-CN":"en-US";window.theme=theme;window.calls=[];window.scenario="normal";
    const target="11111111-1111-4111-8111-111111111111",source="22222222-2222-4222-8222-222222222222",iid="33333333-3333-4333-8333-333333333333",jid="44444444-4444-4444-8444-444444444444";
    const otherId="66666666-6666-4666-8666-666666666666";
    let staged=false,committed=false;
-   const status=id=>({id,target,edition:(id===otherId?"c":"a").repeat(64),state:"READY",status:committed?"committed":"previewed",excerpt:false,sources:[{ordinal:0,title:id===otherId?"Synthetic archive 1":"Synthetic source · 合成来源",count:80}],pending_receipt:null,
+   const status=id=>({id,target,edition:(id===otherId?"c":"a").repeat(64),state:"READY",status:committed?"committed":"previewed",excerpt:false,sources:[{ordinal:0,title:id===otherId?"Synthetic archive 1":"Synthetic source · 合成来源",count}],pending_receipt:null,
      selection_capabilities:{ranges:true,max_ranges:window.scenario==="sparse"?1:4096,legacy_max_indexes:250},result:committed?{target,added:80,skipped:0,partial:window.scenario==="partial"}:null});
    const task=()=>({job_id:jid,status:"committed",processed_items:80,total_items:80,result:{artifact_id:"55555555-5555-4555-8555-555555555555"}});
    window.mockApi=async(op,args)=>{
@@ -123,13 +123,13 @@ try{
     if(op==="export"||op==="task")return task();
     if(op==="from"||op==="stage"){staged=true;return{id:op==="from"&&args.source!==source?otherId:iid};}
     if(op==="status")return status(args.id);
-    if(op==="choices")return{page_size:40,items:Array.from({length:40},(_,i)=>({index:i+args.page*40,role:i%2?"assistant":"user",text:("Synthetic message 内容 "+i+" · ").repeat(3),assets:i===1?1:0}))};
-    if(op==="review")return{title:"Subject conversation",tail:{role:"assistant",text:"Existing tail remains unchanged."},receipt:"b".repeat(64),add:80,skip:0,changed:0,partial:window.scenario==="partial",missing:window.scenario==="partial"?2:0,live_share:window.scenario==="share"};
+    if(op==="choices")return{page_size:40,items:Array.from({length:Math.min(40,count-args.page*40)},(_,i)=>({index:i+args.page*40,role:i%2?"assistant":"user",text:("Synthetic message 内容 "+i+" · ").repeat(3),assets:i===1?1:0}))};
+    if(op==="review")return{title:"Subject conversation",tail:{role:"assistant",text:"Existing tail remains unchanged."},receipt:"b".repeat(64),add:args.body.selected_count??args.body.indexes.length,skip:0,changed:0,partial:window.scenario==="partial",missing:window.scenario==="partial"?2:0,live_share:window.scenario==="share"};
     if(op==="confirm"){committed=true;return status(args.id);}
     throw Error("Unexpected API "+op);
    };
    document.addEventListener("DOMContentLoaded",()=>{document.documentElement.dataset.theme=theme;});
-  },{zh,theme});
+  },{zh,theme,count});
   await page.route("https://append.synthetic/**",route=>{
    const p=new URL(route.request().url()).pathname;
    return route.fulfill({contentType:p==="/bundle.js"?"text/javascript":p==="/style.css"?"text/css":"text/html",
@@ -174,8 +174,8 @@ try{
  }
 
  // Separate sessions keep the original twelve layout records and their one-confirm counts intact.
- async function recoveryPage(){
-  const page=await openAppendPage(375,true,"light",667);
+ async function recoveryPage(count=80){
+  const page=await openAppendPage(375,true,"light",667,count);
   const dialog=page.getByRole("dialog"),radios=dialog.getByRole("radio");
   const button=name=>dialog.getByRole("button",{name,exact:true});
   const calls=()=>page.evaluate(()=>window.calls.filter(c=>["from","stage","review","confirm"].includes(c.op)));
@@ -183,6 +183,70 @@ try{
     &&!document.activeElement.closest("[data-dialog-backdrop]")),"Focus escaped the append controls");
   await expect(radios.first()).toBeVisible();
   return {page,dialog,radios,button,calls,focusInside,preview:button("预览追加内容"),append:button("追加 80 条消息")};
+ }
+
+ // A reload must never turn an edited selection into consent to append everything.
+ {
+  const {page,dialog,radios,button,calls,preview}=await recoveryPage(1002);
+  const reopen=async()=>{await page.reload();await page.locator("#opener").click();};
+  await radios.first().check();
+  await preview.click();
+  await button("清空").click();
+  await reopen();
+  await expect(button("追加 0 条消息")).toBeDisabled();
+  const checks=dialog.getByRole("checkbox");
+  await checks.first().check();
+  await button("下一页").click();
+  await expect(dialog.getByText("2 / 26")).toBeVisible();
+  await checks.nth(1).check();
+  await page.evaluate(()=>{window.scenario="share";});
+  await button("追加 2 条消息").click();
+  const consent=dialog.getByRole("checkbox",{name:/实时分享/});
+  await consent.check();
+  const saved=await page.evaluate(()=>Object.entries(sessionStorage).find(([k])=>k.startsWith("chat-reader:append-selection:"))?.[1]);
+  const coords=JSON.parse(saved);
+  assert.deepEqual(Object.keys(coords).sort(),["count","edition","page","ranges","target","volume"]);
+  assert.deepEqual(coords.ranges,[[0,1],[41,42]]);
+  assert.equal(coords.page,1);
+  await reopen();
+  await expect(button("追加 2 条消息")).toBeEnabled();
+  await expect(dialog.getByText("2 / 26")).toBeVisible();
+  await expect(checks.nth(1)).toBeChecked();
+  await expect(dialog.getByRole("checkbox",{checked:true})).toHaveCount(1);
+  assert.deepEqual(await calls(),[]);
+  await page.evaluate(()=>{window.scenario="share";});
+  await button("追加 2 条消息").click();
+  await expect(consent).not.toBeChecked();
+  await expect(button("确认追加 2 条消息")).toBeDisabled();
+  await consent.check();
+  await button("确认追加 2 条消息").click();
+  await expect(button("完成，返回阅读")).toBeVisible();
+  const writes=await calls();
+  assert.deepEqual(writes.map(c=>c.op),["review","confirm"]);
+  assert.deepEqual(writes.map(c=>c.args.body.indexes),[[0,41],[0,41]]);
+  assert.equal(writes[1].args.checks.allow_share,true);
+  await expect.poll(()=>page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith("chat-reader:append-selection:")))).toBe(false);
+  await page.close();
+ }
+ {
+  const {page,dialog,radios,button,calls,preview}=await recoveryPage();
+  await radios.first().check();
+  await preview.click();
+  await button("清空").click();
+  await page.evaluate(()=>{
+   const key=Object.keys(sessionStorage).find(k=>k.startsWith("chat-reader:append-selection:"));
+   sessionStorage.setItem(key,"{");
+  });
+  await page.reload();await page.locator("#opener").click();
+  await expect(dialog.getByText(/无法核对上次的勾选/)).toBeVisible();
+  await expect(button("追加 0 条消息")).toBeDisabled();
+  await expect(dialog.getByRole("checkbox",{checked:true})).toHaveCount(0);
+  assert.deepEqual(await calls(),[]);
+  await dialog.getByRole("checkbox").first().check();
+  await expect(button("追加 1 条消息")).toBeEnabled();
+  await button("重新选择来源").click();
+  assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith("chat-reader:append-selection:"))),false);
+  await page.close();
  }
 
  // A temporary storage error must not permanently disable preview or replay a write.

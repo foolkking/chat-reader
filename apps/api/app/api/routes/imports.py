@@ -499,10 +499,14 @@ def _commit_import(import_record: ImportRecord, response: Response, options: Imp
         except AdaptiveImportError as exc:
             raise HTTPException(status_code=409, detail={"code": exc.code, "message": str(exc)}) from exc
 
+    accepting = import_record.status not in {"queued", "processing"}
     effective_project_id = options.project_id
-    if import_record.source_profile == "adaptive_json_markdown" and "project_id" not in options.model_fields_set:
-        raw_target_project_id = (import_record.analysis_summary or {}).get("target_project_id")
-        if raw_target_project_id:
+    if accepting and "project_id" not in options.model_fields_set:
+        # Omission on retry keeps the last explicit choice, including an
+        # explicit null (Inbox) overriding the original upload destination.
+        summary = import_record.analysis_summary or {}
+        raw_target_project_id = (summary.get("commit_options") or {}).get("project_id", summary.get("target_project_id"))
+        if raw_target_project_id is not None:
             try:
                 effective_project_id = uuid.UUID(str(raw_target_project_id))
             except ValueError as exc:
@@ -510,7 +514,7 @@ def _commit_import(import_record: ImportRecord, response: Response, options: Imp
                     status_code=status.HTTP_409_CONFLICT,
                     detail={"code": "IMPORT_PROJECT_INVALID", "message": "The saved import destination is invalid. Choose an import destination again."},
                 ) from exc
-    if import_record.status not in {"queued", "processing"} and effective_project_id is not None:
+    if accepting and effective_project_id is not None:
         target_project = get_owned(db, Project, effective_project_id, ownership_scope)
         if target_project is None:
             raise HTTPException(
@@ -524,7 +528,9 @@ def _commit_import(import_record: ImportRecord, response: Response, options: Imp
             )
         if target_project.is_default:
             effective_project_id = None
-    if import_record.source_profile == "adaptive_json_markdown" and import_record.status not in {"queued", "processing"}:
+    if accepting:
+        # Canonical persistence reads the import-level snapshot for direct
+        # JSON/CanJSON as well as adaptive imports, never an individual file.
         summary = dict(import_record.analysis_summary or {})
         commit_options = dict(summary.get("commit_options") or {})
         commit_options["project_id"] = str(effective_project_id) if effective_project_id else None
@@ -542,7 +548,7 @@ def _commit_import(import_record: ImportRecord, response: Response, options: Imp
         )
         .first()
     )
-    if archive_artifact is not None and import_record.status not in {"queued", "processing"}:
+    if archive_artifact is not None and accepting:
         summary = dict(archive_artifact.parsed_summary or {})
         duplicate_id = summary.get("duplicate_conversation_id")
         duplicate_policy = "clone" if options.duplicate_policy == "copy" else options.duplicate_policy

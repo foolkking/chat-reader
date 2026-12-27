@@ -394,9 +394,9 @@
       "source_lf_sha256": "8d145c0233cb1390a6aacbb9f18f868221b44054108e50a83c15b6fefb5f15fa"
     },
     "tests/test_import_reentry.py": {
-      "count": 16,
+      "count": 18,
       "shard": 1,
-      "source_lf_sha256": "c5bccf8194f5a627ca3a1ce2037cd2408391c862bce820b75cd980e702632197"
+      "source_lf_sha256": "a4823117f4e683866b315e81a2035080310f49453e6869ac51cd8242e29061dd"
     },
     "tests/test_append_write_batches.py": {
       "count": 2,
@@ -5125,6 +5125,8 @@
       "tests/test_import_reentry.py::test_stopped_append_requires_new_tail_and_sharing_review_and_writes_once[True]",
       "tests/test_import_reentry.py::test_stopped_whole_device_commit_reopens_only_on_device",
       "tests/test_import_reentry.py::test_native_reentry_uses_owned_source_revision_without_a_file_draft",
+      "tests/test_import_reentry.py::test_direct_commit_keeps_destination_across_queue_and_retry[json]",
+      "tests/test_import_reentry.py::test_direct_commit_keeps_destination_across_queue_and_retry[gzip]",
       "tests/test_import_reentry.py::test_ordinary_retry_reuses_one_import_and_keeps_original_decisions",
       "tests/test_import_reentry.py::test_retained_retry_fails_closed_on_policy_project_source_and_expiry_changes",
       "tests/test_import_reentry.py::test_stopped_excerpt_cannot_reopen_after_expiry_or_device_revocation",
