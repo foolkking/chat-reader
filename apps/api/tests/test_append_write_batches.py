@@ -232,3 +232,80 @@ def test_first_question_updates_the_search_summary_of_a_standalone_answer(paired
         assert "New question" in before
         rebuild_search_and_toc_for_conversation(db, key)
         assert docs.one().search_text == before
+
+
+def test_native_pages_seek_once_per_gap_and_keep_the_same_question_and_occurrences(request):
+    import re
+    from types import SimpleNamespace
+    from app.services.adaptive_import import append_choices as choices, native_append_source as native
+
+    client, factory = append_client(request)
+    source = target(client)
+    messages = rows(206)
+    # One answer crosses two boundaries with no new question on the next page.
+    for i in range(37, 85):
+        messages[i] = ("assistant", f"continuation {i}")
+    iid, fields = stage(client, source, messages)
+    body = {**fields, "ranges": [[0, len(messages)]], "selected_count": len(messages)}
+    body["receipt"] = review(client, iid, body)["receipt"]
+    assert client.post(endpoint(iid, "confirm"), json=body).status_code == 202
+    run(iid)
+    with factory() as db:
+        conversation = db.get(Conversation, uuid.UUID(source))
+        record = SimpleNamespace(owner_user_id=conversation.owner_user_id)
+        book = native.create_book(db, conversation)
+        assert book["count"] == 208
+        pages = [native.read_page(db, record.owner_user_id, book, page) for page in range(6)]
+        selected = [2, 39, 40, 79, 80, 82, 161, 199, 200, 207]
+        offsets = []
+
+        def observe(_conn, _cursor, statement, parameters, *_):
+            if " OFFSET " in statement and "messages.order_key" in statement:
+                # Capture the OFFSET operand only. The SELECT also binds
+                # the preview length, which is unrelated to pagination.
+                before, operand = statement.split(" OFFSET ", 1)
+                if isinstance(parameters, dict):
+                    offsets.append(parameters[re.match(r"%\((\w+)\)s", operand).group(1)])
+                else:
+                    assert operand.startswith("?")
+                    offsets.append(parameters[before.count("?")])
+
+        conn = db.connection()
+        event.listen(conn, "before_cursor_execute", observe)
+        try:
+            actual = list(choices.selected(record, book, indexes=selected, db=db))
+        finally:
+            event.remove(conn, "before_cursor_execute", observe)
+        assert actual == [pages[i // choices.PAGE][i % choices.PAGE] for i in selected]
+        assert actual[0]["assets"] == actual[-1]["assets"] == 1
+        assert actual[1]["question"] == actual[4]["question"]
+        # SQLite also emits OFFSET 0 for LIMIT-only queries.
+        assert [value for value in offsets if value] == [choices.PAGE]
+
+
+@pytest.mark.parametrize("damage", ["foreign_version", "foreign_attachment"])
+def test_native_preview_rejects_broken_parent_relationships(request, damage):
+    from app.models.message import Message
+    from app.services.adaptive_import import native_append_source as native
+    from app.services.adaptive_import.contracts import AdaptiveImportError
+
+    client, factory = append_client(request)
+    source, other = target(client), target(client)
+    iid, fields = stage(client, source, rows(4))
+    body = {**fields, "indexes": [0, 1, 2, 3]}
+    body["receipt"] = review(client, iid, body)["receipt"]
+    assert client.post(endpoint(iid, "confirm"), json=body).status_code == 202
+    run(iid)
+    with factory() as db:
+        conversation = db.get(Conversation, uuid.UUID(source))
+        book = native.create_book(db, conversation)
+        if damage == "foreign_version":
+            message = db.query(Message).filter_by(conversation_id=conversation.id).first()
+            message.current_version_id = db.query(Message).filter_by(conversation_id=uuid.UUID(other)).first().current_version_id
+        else:
+            db.query(Attachment).filter_by(conversation_id=conversation.id).one().conversation_id = uuid.UUID(other)
+        db.flush()
+        with pytest.raises(AdaptiveImportError) as exc:
+            native.read_page(db, conversation.owner_user_id, book, 0)
+        assert exc.value.code == "APPEND_SOURCE_CHANGED"
+        db.rollback()

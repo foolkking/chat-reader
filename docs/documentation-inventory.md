@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充[原生追加的连续页与跳选规则](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#编辑后的索引)和[分页读回对照](testing.md#append-seek-20261228)。
+
 2026-12-28 核对[追加前的索引检查与修复范围](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#编辑后的索引)和[独立 worker 复测](testing.md#large-bundles-20261228)。
 
 2026-12-28 补充[大包导出、整栈对照及多账号读写](testing.md#large-bundles-20261228)，限定[独立 worker 预载条件](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)。

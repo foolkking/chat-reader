@@ -399,9 +399,9 @@
       "source_lf_sha256": "a4823117f4e683866b315e81a2035080310f49453e6869ac51cd8242e29061dd"
     },
     "tests/test_append_write_batches.py": {
-      "count": 8,
+      "count": 11,
       "shard": 1,
-      "source_lf_sha256": "9116eac4a0934c7e15c30bbed74702a2602d15fecc54e1032914f58b560f9340"
+      "source_lf_sha256": "5c9ccc91519e4541f4725fc2aad67d99b6e6d0658fd564928e5010e6f1128124"
     },
     "tests/test_import_source_spool.py": {
       "count": 8,
@@ -5354,7 +5354,10 @@
       "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[code]",
       "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[attachment]",
       "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[vector]",
-      "tests/test_append_write_batches.py::test_first_question_updates_the_search_summary_of_a_standalone_answer"
+      "tests/test_append_write_batches.py::test_first_question_updates_the_search_summary_of_a_standalone_answer",
+      "tests/test_append_write_batches.py::test_native_pages_seek_once_per_gap_and_keep_the_same_question_and_occurrences",
+      "tests/test_append_write_batches.py::test_native_preview_rejects_broken_parent_relationships[foreign_version]",
+      "tests/test_append_write_batches.py::test_native_preview_rejects_broken_parent_relationships[foreign_attachment]"
     ],
     "tests/test_import_source_spool.py": [
       "tests/test_import_source_spool.py::test_large_multipart_uses_one_owned_source_when_supported[False]",

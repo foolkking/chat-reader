@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy import func, select
 
@@ -122,32 +123,41 @@ def attachment_usable(attachment: Attachment, asset: AssetObject | None) -> bool
     return scan_status_allows_use(attachment.scan_status) and scan_status_allows_use(asset.scan_status)
 
 
-def read_page(db, owner_id, book: dict, page: int) -> list[dict]:
+@dataclass
+class SelectionCursor:
+    """Private to one traversal of a verified book, never sent by the client."""
+    next_page: int = 0
+    after: str | None = None
+    question: str | None = None
+
+
+def read_page(db, owner_id, book: dict, page: int, *, cursor: SelectionCursor | None = None) -> list[dict]:
     verify_book(db, owner_id, book)
-    if page < 0:
+    if page < 0 or page * choices.PAGE >= book["count"]:
         return []
     source_id = uuid.UUID(book["native_conversation"])
+    # (conversation_id, order_key) is unique. Seek past already-read rows
+    # and skip only the gap, before joining versions or decoding previews.
+    window = select(
+        Message.id, Message.role, Message.order_key, Message.turn_index,
+        Message.current_version_id, Message.content_hash,
+    ).where(Message.conversation_id == source_id, Message.is_deleted.is_(False))
+    if cursor is None or page < cursor.next_page:
+        cursor = SelectionCursor()
+    if cursor.after is not None:
+        window = window.where(Message.order_key > cursor.after)
+    gap = page - cursor.next_page
+    if gap:
+        window = window.offset(gap * choices.PAGE)
+    batch = window.order_by(Message.order_key).limit(choices.PAGE).subquery()
     messages = db.execute(
-        select(
-            Message.id,
-            Message.role,
-            Message.order_key,
-            Message.turn_index,
-            Message.current_version_id,
-            Message.content_hash,
-            func.substr(MessageVersion.plain_text, 1, 1024).label("plain_preview"),
-        )
-        .join(MessageVersion, MessageVersion.id == Message.current_version_id)
-        .where(
-            Message.conversation_id == source_id,
-            Message.is_deleted.is_(False),
-        )
-        .order_by(Message.order_key, Message.id)
-        .offset(page * choices.PAGE)
-        .limit(choices.PAGE)
+        select(batch, func.substr(MessageVersion.plain_text, 1, 1024).label("plain_preview"))
+        .join(MessageVersion, (MessageVersion.id == batch.c.current_version_id)
+              & (MessageVersion.message_id == batch.c.id))
+        .order_by(batch.c.order_key)
     ).all()
-    if not messages:
-        return []
+    if len(messages) != min(choices.PAGE, book["count"] - page * choices.PAGE):
+        raise AdaptiveImportError("APPEND_SOURCE_CHANGED", "Review the source conversation again.", layer="validation")
 
     version_ids = [row.current_version_id for row in messages]
     attachment_rows = db.execute(
@@ -163,6 +173,8 @@ def read_page(db, owner_id, book: dict, page: int) -> list[dict]:
     ).all()
     by_version: dict[uuid.UUID, list[dict]] = {}
     for link, attachment, asset in attachment_rows:
+        if attachment.conversation_id != source_id:
+            raise AdaptiveImportError("APPEND_SOURCE_CHANGED", "Review the source conversation again.", layer="validation")
         descriptor = attachment_descriptor(link, attachment, asset)
         by_version.setdefault(link.message_version_id, []).append({
             "descriptor": descriptor,
@@ -170,21 +182,20 @@ def read_page(db, owner_id, book: dict, page: int) -> list[dict]:
             "missing": not attachment_usable(attachment, asset),
         })
 
-    prior_question = None
-    first_order = messages[0].order_key
-    prior_id = db.scalar(
-        select(Message.id)
-        .where(
-            Message.conversation_id == source_id,
-            Message.is_deleted.is_(False),
-            Message.role == "user",
-            Message.order_key < first_order,
+    prior_question = cursor.question
+    if gap and messages[0].role != "user":
+        prior_id = db.scalar(
+            select(Message.id)
+            .where(
+                Message.conversation_id == source_id,
+                Message.is_deleted.is_(False),
+                Message.role == "user",
+                Message.order_key < messages[0].order_key,
+            )
+            .order_by(Message.order_key.desc())
+            .limit(1)
         )
-        .order_by(Message.order_key.desc(), Message.id.desc())
-        .limit(1)
-    )
-    if prior_id is not None:
-        prior_question = choices.digest(["id", str(prior_id)])
+        prior_question = choices.digest(["id", str(prior_id)]) if prior_id is not None else None
 
     rows: list[dict] = []
     for index, message in enumerate(messages, start=page * choices.PAGE):
@@ -213,4 +224,7 @@ def read_page(db, owner_id, book: dict, page: int) -> list[dict]:
             "fingerprint": signature,
         })
     verify_book(db, owner_id, book)
+    cursor.next_page = page + 1
+    cursor.after = messages[-1].order_key
+    cursor.question = prior_question
     return rows

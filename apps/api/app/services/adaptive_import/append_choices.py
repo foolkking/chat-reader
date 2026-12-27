@@ -215,12 +215,21 @@ def read_page(record, source, page, *, db=None):
 
 def selected(record, source, indexes=None, *, ranges=None, selected_count=None, db=None):
     intervals = selection_ranges(indexes, ranges=ranges, selected_count=selected_count, count=source["count"])
+    cursor = None
+    if source.get("native_conversation"):
+        if db is None:
+            invalid()
+        from app.services.adaptive_import.native_append_source import SelectionCursor, read_page as read_native_page
+        cursor = SelectionCursor()
     group, rows = -1, []
     for start, end in intervals:
         for i in range(start, end):
             if i // PAGE != group:
                 group = i // PAGE
-                rows = read_page(record, source, group, db=db) if db is not None else read_page(record, source, group)
+                if cursor is not None:
+                    rows = read_native_page(db, record.owner_user_id, source, group, cursor=cursor)
+                else:
+                    rows = read_page(record, source, group, db=db) if db is not None else read_page(record, source, group)
             if i % PAGE >= len(rows):
                 invalid()
             row = rows[i % PAGE]
