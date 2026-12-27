@@ -1,7 +1,7 @@
 name: Compact Reader low-memory checks
 
-# Supplemental experiment. The original three-tier users, operations and
-# large-archive workflows retain their own launchers and acceptance checks.
+# Keep the original compact profiles. Peer journeys and the ordinary 1 GiB
+# control each get a fresh database, cgroup and receipt.
 on:
   push:
     branches: ['codex/core-compact-*']
@@ -22,15 +22,21 @@ jobs:
             profile: users
           - mib: 512
             profile: operations
+          - mib: 512
+            profile: peers
+          - mib: 1024
+            profile: operations
+          - mib: 1024
+            profile: peers
     env:
       TIER: ${{ matrix.mib }}
       MATRIX_PROFILE: ${{ matrix.profile }}
-      MATRIX_COMPACT_WEB: '1'
+      MATRIX_COMPACT_WEB: ${{ matrix.mib == 1024 && '0' || '1' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify compact server and ${{ matrix.profile }}
+      - name: Verify ${{ matrix.mib }} MiB server and ${{ matrix.profile }}
         env:
           MATRIX_HOST_CLASS: ${{ runner.environment }}
         run: |
@@ -46,6 +52,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: reader-compact-${{ matrix.mib }}-${{ github.run_attempt }}
+          name: reader-${{ matrix.mib == 1024 && 'standard' || 'compact' }}-${{ matrix.profile == 'peers' && 'peers-' || '' }}${{ matrix.mib }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/reader-${{ matrix.profile }}-${{ matrix.mib }}/
           if-no-files-found: error

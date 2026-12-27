@@ -118,3 +118,42 @@ class CohortTests(unittest.TestCase):
         messages[0]["current_version"]["display_text"] = self.users[1].bodies[0]
         with self.assertRaises(Reject):
             user.verify_messages(messages)
+
+    def test_each_peer_performs_each_role_and_no_round_repeats_a_role(self):
+        from peer_operations import ROLES, rotate
+
+        names = ["ordinary", "plugin", "append", "edit", "mixed"]
+        self.assertEqual([r.__name__ for r in ROLES], names)
+        trace = {u.index: [] for u in self.users}
+        scenario = Mock()
+        roles = []
+        for name in names:
+            def record(user, _scenario, label=name):
+                trace[user.index].append(label)
+            record.__name__ = name
+            roles.append(record)
+        with patch("peer_operations.ROLES", roles):
+            for index in range(len(self.users)):
+                for user in self.users:
+                    rotate(user, scenario, index)
+                self.assertCountEqual([row[-1] for row in trace.values()], names)
+        for row in trace.values():
+            self.assertCountEqual(row, names)
+        self.assertEqual(scenario.observe.call_count, 25)
+
+    def test_peer_usage_requires_old_versions_exact_utf8_and_per_owner_bytes(self):
+        from peer_operations import CAPACITY, PAYLOAD, verify_usage
+
+        user = SimpleNamespace(original=["a", "b"], bodies=["a", "文"], suffix=["x", "y"],
+                               import_text=["你", "好"], plugin_text=["1", "2"])
+        # Original (2), edit (3), source (2), appended target (4), imports (6+2).
+        messages = 19
+        total = messages + len(PAYLOAD)
+        usage = dict(used_bytes=total, available_bytes=CAPACITY-total, limit_bytes=CAPACITY,
+                     breakdown=dict(messages=messages, attachments=len(PAYLOAD)))
+        verify_usage(user, usage)
+        for change in (dict(used_bytes=total+1), dict(available_bytes=CAPACITY-total+1),
+                       dict(limit_bytes=0), dict(breakdown=dict(messages=messages-1, attachments=len(PAYLOAD))),
+                       dict(breakdown=dict(messages=messages, attachments=0))):
+            with self.subTest(change=change), self.assertRaises(Reject):
+                verify_usage(user, {**usage, **change})
