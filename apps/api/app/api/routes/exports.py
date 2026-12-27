@@ -88,7 +88,6 @@ def export_markdown_v2(
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     try:
-        _require_owner(db, conversation_id, request)
         options = ExportOptions(
             format="markdown_v2",
             message_ids=_parse_message_ids(message_ids),
@@ -100,7 +99,7 @@ def export_markdown_v2(
             include_notebook=include_notebook,
             toc_mode=toc_mode,
         )
-        return direct_export_response(db, conversation_id, options)
+        return direct_export_response(db, conversation_id, options, scope=ownership_scope_from_request(request))
     except ExportError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -121,7 +120,6 @@ def export_canjson_v2(
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     try:
-        _require_owner(db, conversation_id, request)
         options = ExportOptions(
             format="canjson_v2",
             message_ids=_parse_message_ids(message_ids),
@@ -133,7 +131,7 @@ def export_canjson_v2(
             include_source_refs=include_source_refs,
             compression=compression,
         )
-        return direct_export_response(db, conversation_id, options)
+        return direct_export_response(db, conversation_id, options, scope=ownership_scope_from_request(request))
     except ExportError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -190,11 +188,11 @@ def _require_owner(db: Session, conversation_id: uuid.UUID, request: Request) ->
         raise HTTPException(status_code=404, detail="Conversation not found.")
 
 
-def direct_export_response(db: Session, conversation_id: uuid.UUID, options: ExportOptions) -> StreamingResponse:
-    # Ownership was checked above without writes. Release that read transaction
-    # before opening the snapshot, so concurrent downloads need only one pool slot.
+def direct_export_response(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, scope=None) -> StreamingResponse:
+    # Release any preliminary read before opening the snapshot. V2 GETs check
+    # ownership inside it, while legacy and POST callers have checked above.
     db.rollback()
-    result = prepare_direct_export(db, conversation_id, options)
+    result = prepare_direct_export(db, conversation_id, options, scope=scope)
     try:
         db.commit()
         return PreparedExportResponse(result)

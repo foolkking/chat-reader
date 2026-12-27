@@ -254,7 +254,7 @@
       "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
     },
     "tests/test_background_parallel_postgres.py": {
-      "count": 9,
+      "count": 10,
       "shard": 3,
       "source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2"
     },
@@ -422,6 +422,11 @@
       "count": 2,
       "shard": 4,
       "source_lf_sha256": "086ceedbe82b449fc4774766c6f45a30534df8b7b80709966ad1f8cc5bb09ba1"
+    },
+    "tests/test_account_operations.py": {
+      "count": 6,
+      "shard": 1,
+      "source_lf_sha256": "e1d5a7c4e2b9179f962293751234ec6eea1e0dea7c66a5adc744e42f88d2e94b"
     }
   },
   "api_fixture_revisions": {
@@ -4708,7 +4713,7 @@
     },
     "tests/test_direct_export_snapshot_postgres.py": {
       "previous_source_lf_sha256": "8b7691a8ceba0d5f30e4470e666204c90407ded15a53f877937670045d50ab83",
-      "source_lf_sha256": "ca9431475cd6c10650edb3de876dcd5e22fb8d5654307c6a87f4668f5629d6a8",
+      "source_lf_sha256": "54c97214c256b143af3625b6856d9f16722f34fd13c17aba0918469d7e1b242d",
       "previous_nodeids": [
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown-none]",
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown_v2-none]",
@@ -4717,6 +4722,7 @@
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canonical_json-none]"
       ],
       "nodeids": [
+        "tests/test_direct_export_snapshot_postgres.py::test_authorized_direct_export_uses_one_policy_snapshot_and_only_resolves_referenced_names",
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown-none]",
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown_v2-none]",
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canjson_v2-none]",
@@ -4726,10 +4732,11 @@
         "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction"
       ],
       "added_nodeids": [
+        "tests/test_direct_export_snapshot_postgres.py::test_authorized_direct_export_uses_one_policy_snapshot_and_only_resolves_referenced_names",
         "tests/test_direct_export_snapshot_postgres.py::test_canjson_full_attachment_cursor_bounds_work_and_restores_snapshot",
         "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction"
       ],
-      "reason": "Verify bounded cursor execution and error recovery under PostgreSQL."
+      "reason": "Verify bounded cursor execution and error recovery under PostgreSQL. Require owner, account quota, optional description and lazy name reads in a single authorized snapshot."
     },
     "tests/test_offline_revision_postgres.py": {
       "previous_source_lf_sha256": "12c9f3a5a1628787a0c7c6d6712606a7e2fef11badcdc42391495fab1e9940bc",
@@ -5037,13 +5044,14 @@
     },
     "tests/test_background_parallel_postgres.py": {
       "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",
-      "source_lf_sha256": "6981c61b9e1d682620a4114635a8a12101695edeac3e2ef3cb6fd8cf0f0c7777",
+      "source_lf_sha256": "d3ea95463717c19fe76827c98b519e910cf960590ec2fa646ef879d12dfd3204",
       "previous_nodeids": [
         "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
         "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
         "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
       ],
       "nodeids": [
+        "tests/test_background_parallel_postgres.py::test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim",
         "tests/test_background_parallel_postgres.py::test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable",
         "tests/test_background_parallel_postgres.py::test_parser_reservation_bridges_short_races_and_preserves_exclusivity",
         "tests/test_background_parallel_postgres.py::test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk",
@@ -5055,6 +5063,7 @@
         "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
       ],
       "added_nodeids": [
+        "tests/test_background_parallel_postgres.py::test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim",
         "tests/test_background_parallel_postgres.py::test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable",
         "tests/test_background_parallel_postgres.py::test_parser_reservation_bridges_short_races_and_preserves_exclusivity",
         "tests/test_background_parallel_postgres.py::test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk",
@@ -5062,7 +5071,7 @@
         "tests/test_background_parallel_postgres.py::test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work",
         "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival"
       ],
-      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout."
+      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations."
     }
   },
   "api_new_file_nodeids": {
@@ -5400,6 +5409,14 @@
     "tests/test_login_transactions_postgres.py": [
       "tests/test_login_transactions_postgres.py::test_login_first_attempt_is_atomic_across_connections",
       "tests/test_login_transactions_postgres.py::test_login_rechecks_account_throttle_after_concurrent_verification"
+    ],
+    "tests/test_account_operations.py": [
+      "tests/test_account_operations.py::test_account_parallelism_never_exceeds_live_host_cap",
+      "tests/test_account_operations.py::test_two_private_inboxes_admin_mail_retry_and_stale_decision",
+      "tests/test_account_operations.py::test_profile_archive_account_lookup_password_reset_and_revocation",
+      "tests/test_account_operations.py::test_admin_search_scopes_detail_and_attachment_bytes",
+      "tests/test_account_operations.py::test_project_and_batch_share_current_archive_limits_before_queueing",
+      "tests/test_account_operations.py::test_device_import_web_receipt_preset_and_disconnect_across_accounts"
     ]
   }
 }

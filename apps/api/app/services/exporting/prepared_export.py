@@ -1,12 +1,13 @@
 """Prepare direct downloads from one snapshot, without holding it for the client."""
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from tempfile import SpooledTemporaryFile
 from typing import BinaryIO
 from uuid import UUID
 from datetime import datetime, timezone
 
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, load_only
 
 from app.schemas.export import ExportOptions, StreamingExportResult
 from app.services.exporting.archive_transaction import archive_read_snapshot
@@ -89,7 +90,42 @@ def prepare_annotation_export(db: Session, conversation_id: UUID, *, annotation_
         raise
 
 
-def prepare_direct_export(db: Session, conversation_id: UUID, options: ExportOptions) -> StreamingExportResult:
+@contextmanager
+def _direct_snapshot(db, conversation_id, scope, options):
+    with archive_read_snapshot(db) as snapshot:
+        if scope is None:
+            yield snapshot
+            return
+        from app.models.administration import InstanceFeaturePolicy
+        from app.models.conversation import Conversation
+        from app.models.support_request import UserLimitOverride
+        from app.services.feature_policies import resolve_policy
+        from app.services.processing_quotas import processing_values
+
+        # The legacy owner can read unowned conversations. Always attach
+        # limits to the authenticated account, not to a nullable source row.
+        columns = [Conversation.id, Conversation.owner_user_id, Conversation.deleted_at,
+                   Conversation.display_title, Conversation.title, Conversation.source_type,
+                   Conversation.source_profile, Conversation.created_at, Conversation.updated_at]
+        if options.include_description:
+            columns.append(Conversation.description_markdown)
+        row = snapshot.execute(
+            select(Conversation, InstanceFeaturePolicy, UserLimitOverride)
+            .select_from(Conversation)
+            .options(load_only(*columns))
+            .outerjoin(InstanceFeaturePolicy, InstanceFeaturePolicy.id == 1)
+            .outerjoin(UserLimitOverride, UserLimitOverride.user_id == scope.owner_user_id)
+            .where(Conversation.id == conversation_id, Conversation.deleted_at.is_(None),
+                   scope.predicate(Conversation))
+        ).one_or_none()
+        if row is None:
+            raise ExportError("Conversation not found.", 404)
+        # Keep the authorized conversation in the identity map for the serializer.
+        with processing_values(resolve_policy(row[1], row[2])):
+            yield snapshot
+
+
+def prepare_direct_export(db: Session, conversation_id: UUID, options: ExportOptions, *, scope=None) -> StreamingExportResult:
     from app.services.processing_quotas import get_settings
     exporters = {
         "markdown": export_conversation_markdown_streaming,
@@ -105,11 +141,12 @@ def prepare_direct_export(db: Session, conversation_id: UUID, options: ExportOpt
     stream = None
     try:
         stream = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
-        with archive_read_snapshot(db) as snapshot:
+        with _direct_snapshot(db, conversation_id, scope, options) as snapshot:
+            maximum = get_settings().bundle_max_expanded_bytes
             result = exporter(snapshot, conversation_id, options, record_event=False)
             with closing(_iter_content_chunks(result.content)) as chunks:
                 for chunk in chunks:
-                    if stream.tell() + len(chunk) > get_settings().bundle_max_expanded_bytes:
+                    if stream.tell() + len(chunk) > maximum:
                         raise ExportError("Export exceeds the download size limit. Use a smaller selection.", 413)
                     stream.write(chunk)
         size = stream.tell()

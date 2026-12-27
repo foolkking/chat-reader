@@ -99,13 +99,16 @@ def can_defer(task):
             or task.job_type == 'toc_refresh' and payload.get('section_scope', 'current_conversation') == 'current_conversation')
 
 
-def policy_allows(db, left, right):
+def host_allows_parallel(db):
     # Query scalar columns, not the settings service's full mapper closure, in
     # the idle supervisor. A missing row uses the documented fresh default.
+    return db.scalar(text('SELECT maximum_background_tasks FROM instance_feature_policies WHERE id=1')) != 1
+
+
+def policy_allows(db, left, right):
     owners = {getattr(left, 'owner_id', left[1] if isinstance(left, tuple) else None),
               getattr(right, 'owner_id', right[1] if isinstance(right, tuple) else None)}
-    instance = db.scalar(text('SELECT maximum_background_tasks FROM instance_feature_policies WHERE id=1'))
-    if instance == 1:
+    if not host_allows_parallel(db):
         return False  # the host-wide cap applies even to two different owners
     if len(owners) > 1:
         return True

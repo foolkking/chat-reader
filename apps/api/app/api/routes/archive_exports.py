@@ -61,9 +61,11 @@ def queue_batch_export(
 ) -> BackgroundTaskRead:
     from app.services.exporting.conversation_batch import queue_conversation_batch_export
     from app.services.exporting.project_scope import ProjectExportChanged
+    from app.services.processing_quotas import get_settings as processing_settings
     try:
         job = queue_conversation_batch_export(db, conversation_ids=payload.conversation_ids,
-            idempotency_key=idempotency_key, ownership_scope=ownership_scope_from_request(request), project_scope=payload.project_scope)
+            idempotency_key=idempotency_key, ownership_scope=ownership_scope_from_request(request),
+            project_scope=payload.project_scope, entry_limit=processing_settings().bundle_max_entries)
         db.commit()
     except ProjectExportChanged as error:
         db.rollback()

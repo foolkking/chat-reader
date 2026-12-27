@@ -137,16 +137,25 @@ def deployment_bounds(db=None) -> dict[str, int]:
 def scoped_policy(db, user_id=None, *, initialize=True):
     from app.models.support_request import UserLimitOverride
     row = get_feature_policy(db) if initialize else db.get(InstanceFeaturePolicy, 1)
+    override = db.get(UserLimitOverride, user_id) if user_id else None
+    return resolve_policy(row, override)
+
+
+def resolve_policy(row, override):
+    """Resolve already-read instance and account records without starting another transaction."""
     if row is None:
         from types import SimpleNamespace
         row = SimpleNamespace(**{field: getattr(InstanceFeaturePolicy, field).property.columns[0].default.arg
                                   for field in POLICY_FIELDS})
         vars(row).update(_initial_limits())
-    override = db.get(UserLimitOverride, user_id) if user_id else None
     def value(field, global_field):
         v = getattr(override, field, None)
         return getattr(row, global_field) if v is None else v
     v = {k: value(k, spec[0]) for k, spec in EXTRA.items()}
+    # The supervisor applies the host cap even across different owners.
+    # Keep the stored preference intact when the operator temporarily serializes work.
+    if row.maximum_background_tasks == 1:
+        v["background_tasks"] = 1
     raw_file = value("import_size_mb", "maximum_import_size_mb")
     v["import_size_mb"] = raw_file
     v["merge_message_count"] = value("merge_message_count", "maximum_merge_message_count")

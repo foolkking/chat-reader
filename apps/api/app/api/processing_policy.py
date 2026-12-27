@@ -81,6 +81,13 @@ class ContentRequestBudget:
 
 async def request_processing_policy(request: Request, db: Session = Depends(get_db)):
     path = request.url.path
+    # Direct V2 downloads bind the owner and policy in the export snapshot.
+    # Do not open a separate transaction before the read-only snapshot.
+    if request.method == "GET" and path.startswith("/api/conversations/") and path.endswith(
+        ("/exports/markdown", "/exports/canjson")
+    ):
+        yield
+        return
     # Health/login/public reads must not depend on policy storage. Read-only
     # library navigation does not need an additional database lookup either.
     relevant = path.startswith(("/api/imports", "/api/adaptive-import", "/api/skills",
@@ -88,6 +95,8 @@ async def request_processing_policy(request: Request, db: Session = Depends(get_
         "/api/extension/v1/imports", "/api/extension/v1/append-imports", "/api/extension/v1/transfers"))
     relevant = relevant or (path.startswith("/api/conversations/") and any(
         part in path for part in ("/export", "/continuation/", "/append-imports")))
+    relevant = relevant or path == "/api/conversations/batch-export" or (
+        path.startswith("/api/projects/") and path.endswith("/export-preview"))
     relevant = relevant or (request.method not in {"GET", "HEAD", "OPTIONS"} and path.startswith((
         "/api/conversations", "/api/messages", "/api/projects", "/api/annotations", "/api/notebooks",
         "/api/me/requests", "/api/admin/requests", "/api/annotation-sync", "/api/content-cleanup", "/api/user-feature-entries", "/api/shares")))

@@ -3,7 +3,7 @@ import re
 import struct
 import uuid
 import zlib
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -82,8 +82,10 @@ def export_conversation_markdown_v2(
     message_count = _validate_message_ids(db, conversation.id, options.message_ids)
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
-    if not options.preserve_attachment_uris:
-        attachment_names = {
+    header = _snapshot_header(db, conversation, message_count)
+
+    def load_names():
+        return {
             row.id: row.display_name
             for row in db.query(Attachment.id, Attachment.display_name).filter(
                 Attachment.conversation_id == conversation.id,
@@ -91,9 +93,11 @@ def export_conversation_markdown_v2(
                 Attachment.status != "detached",
             ).yield_per(_ATTACHMENT_BATCH_SIZE)
         }
-    parts = _markdown_v2_parts(db.get_bind(), conversation.id, options, _utc_now().isoformat(),
-                               header=_snapshot_header(db, conversation, message_count))
-    chunks = _markdown_attachment_chunks(parts, attachment_names, object_paths)
+    # Defer the single name scan only when the serializer is consumed inside
+    # this same snapshot. Standalone iterators may outlive their DB session.
+    names = attachment_names if options.preserve_attachment_uris else load_names if header else load_names()
+    parts = _markdown_v2_parts(db.get_bind(), conversation.id, options, _utc_now().isoformat(), header=header)
+    chunks = _markdown_attachment_chunks(parts, names, object_paths)
     return StreamingExportResult(
         content=chunks,
         media_type="text/markdown; charset=utf-8",
@@ -173,7 +177,7 @@ def _markdown_v2_parts(
             yield "\n"
 
         history_for = _history_rows(cursors, stream_db, conversation_id, options) if options.include_versions else None
-        for rows in _current_message_batches(stream_db, conversation_id, options.message_ids):
+        for rows in _current_message_batches(stream_db, conversation_id, options.message_ids, markdown=True):
             for row in rows:
                 marker = {
                     "id": str(row["message_id"]),
@@ -521,12 +525,14 @@ _MARKDOWN_ATTACHMENT_RE = re.compile(
 
 
 def _markdown_attachment_chunks(
-    parts: Iterator[str], names: dict[uuid.UUID, str] | None, paths: dict[uuid.UUID, str] | None,
+    parts: Iterator[str], names: dict[uuid.UUID, str] | Callable[[], dict[uuid.UUID, str]] | None,
+    paths: dict[uuid.UUID, str] | None,
 ) -> Iterator[bytes]:
     # Match on the original field before UTF-8 chunking. Fields are separated by
     # newlines, so a link cannot cross fields. Never accumulate a whole pending
     # line or scan the body once for every attachment in the conversation.
     def rewrite():
+        nonlocal names
         with closing(parts):
             for text in parts:
                 if names is None or "cr-asset://" not in text:
@@ -534,6 +540,8 @@ def _markdown_attachment_chunks(
                     continue
                 start = 0
                 for match in _MARKDOWN_ATTACHMENT_RE.finditer(text):
+                    if callable(names):
+                        names = names()
                     identifier = _as_uuid(match["id"] or match["raw"])
                     name = names.get(identifier)
                     path = paths.get(identifier) if paths is not None else None
@@ -588,16 +596,20 @@ def _current_message_batches(
     conversation_id: uuid.UUID,
     message_ids: list[uuid.UUID],
     batch_size: int = 8,
+    *,
+    markdown: bool = False,
 ) -> Iterator[list[dict]]:
-    statement = select(
-        Message.id.label("message_id"), Message.role, Message.order_key, Message.turn_index,
-        Message.created_at.label("message_created_at"), MessageVersion.id.label("version_id"),
-        MessageVersion.version_number, MessageVersion.display_text, MessageVersion.content_hash,
+    columns = (Message.id.label("message_id"), Message.role, Message.order_key,
+               Message.created_at.label("message_created_at"), MessageVersion.display_text)
+    metadata = (
+        Message.turn_index, MessageVersion.id.label("version_id"),
+        MessageVersion.version_number, MessageVersion.content_hash,
         MessageVersion.edit_type, MessageVersion.edit_reason, MessageVersion.created_at.label("version_created_at"),
         MessageVersion.based_on_version_id, MessageVersion.normalizer_version,
         MessageVersion.markdown_parser_version, MessageVersion.block_builder_version,
         MessageVersion.search_document_version,
     )
+    statement = select(*columns) if markdown else select(*columns, *metadata)
     ordinal = 0
     for rows in _message_batches(db, conversation_id, message_ids, statement, batch_size):
         batch = []

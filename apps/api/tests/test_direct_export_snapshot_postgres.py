@@ -42,6 +42,79 @@ def add_message(db, conversation_id, index, body):
     return message
 
 
+def test_authorized_direct_export_uses_one_policy_snapshot_and_only_resolves_referenced_names(isolated_schema):
+    from app.models.support_request import UserLimitOverride
+    from app.services.exporting.prepared_export import prepare_direct_export
+    from app.services.feature_policies import get_feature_policy
+    from app.services.ownership import OwnershipScope
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    with Session(engine) as db:
+        user = User()
+        db.add(user)
+        db.flush()
+        owner = user.id
+        conversation = Conversation(owner_user_id=owner, title="Synthetic", display_title="Synthetic",
+                                    source_type="manual", source_profile="test", parser_version="test",
+                                    description_markdown="omitted" * 200_000)
+        db.add(conversation)
+        db.flush()
+        cid = conversation.id
+        get_feature_policy(db).maximum_bundle_expanded_mb = 0
+        db.add(UserLimitOverride(user_id=owner, bundle_expanded_mb=1))
+        add_message(db, cid, 1, "Synthetic text")
+        attachment = Attachment(conversation_id=cid, original_filename="a.txt", display_name="附件甲.txt")
+        db.add(attachment)
+        db.flush()
+        aid = attachment.id
+        db.commit()
+
+    def export(**kwargs):
+        with Session(engine) as db:
+            options = ExportOptions(format="markdown_v2", message_ids=[], **kwargs)
+            result = prepare_direct_export(db, cid, options, scope=OwnershipScope(owner))
+            with closing(result.content):
+                data = b"".join(result.content).decode()
+            db.commit()
+        return data
+
+    with Session(engine) as db:
+        for fmt in ("markdown_v2", "canjson_v2"):
+            options = ExportOptions(format=fmt, message_ids=[])
+            with pytest.raises(export_service.ExportError) as denied:
+                prepare_direct_export(db, cid, options, scope=OwnershipScope(uuid.uuid4()))
+            assert denied.value.status_code == 404
+    with pytest.raises(export_service.ExportError) as oversized:
+        export(include_description=True)
+    assert oversized.value.status_code == 413
+
+    statements = []
+
+    def capture(_conn, _cursor, sql, *_):
+        if sql.startswith("SELECT"):
+            statements.append(sql)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert "Synthetic text" in export()
+        assert sum("FROM conversations " in sql for sql in statements) == 1
+        assert not any("description_markdown" in sql or "FROM attachments" in sql for sql in statements)
+        with Session(engine) as db:
+            add_message(db, cid, 2, f"[file](cr-asset://{aid})\n" * 12)
+            db.commit()
+        statements.clear()
+        assert export().count("附件甲.txt") == 12
+        assert sum("FROM attachments" in sql for sql in statements) == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    with Session(engine) as db:
+        assert db.query(ConversationEvent).filter_by(conversation_id=cid).count() == 2
+        db.get(UserLimitOverride, owner).bundle_expanded_mb = None
+        db.commit()
+    assert "omitted" * 200_000 in export(include_description=True)
+
+
 @pytest.mark.parametrize("format,compression", [
     ("markdown", "none"), ("markdown_v2", "none"), ("canjson_v2", "none"),
     ("canjson_v2", "gzip"), ("canonical_json", "none"),

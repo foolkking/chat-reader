@@ -43,7 +43,8 @@ def _require_sources(db, ids, scope, *, review_missing=False):
     return available
 
 
-def queue_conversation_batch_export(db, *, conversation_ids, idempotency_key, ownership_scope, project_scope=None):
+def queue_conversation_batch_export(db, *, conversation_ids, idempotency_key, ownership_scope,
+                                    project_scope=None, entry_limit=None):
     from app.services.exporting.project_scope import check_project_scope
     existing = _existing(db, ownership_scope.owner_user_id, JOB_TYPE, idempotency_key)
     ids = [str(value) for value in conversation_ids]
@@ -59,7 +60,11 @@ def queue_conversation_batch_export(db, *, conversation_ids, idempotency_key, ow
         project_name = check_project_scope(db, ownership_scope, project_scope, conversation_ids)
     selected_project = project_scope is not None and project_scope.mode == "selected"
     original_available = _require_sources(db, conversation_ids, ownership_scope, review_missing=selected_project)
-    if project_scope and len(conversation_ids) > get_settings().bundle_max_entries:
+    # Every selected conversation becomes one ZIP member. Check new HTTP
+    # submissions after ownership and receipt lookup, before creating a job.
+    if entry_limit is None and project_scope:
+        entry_limit = get_settings().bundle_max_entries
+    if entry_limit is not None and len(conversation_ids) > entry_limit:
         raise ExportError("BATCH_EXPORT_LIMIT", 413)
     if selected_project:
         project_name = check_project_scope(db, ownership_scope, project_scope, conversation_ids,

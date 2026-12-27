@@ -23,6 +23,58 @@ from test_attachment_bundle import queue
 pytestmark = pytest.mark.skipif(os.environ.get('SETTINGS_POSTGRES_INTEGRATION') != '1', reason='requires disposable PostgreSQL')
 
 
+def test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim(bundle_state, monkeypatch):
+    from app.models.support_request import UserLimitOverride
+    from app.services import background_parallel, extension_parallel
+    from app.services.feature_policies import get_feature_policy, scoped_policy
+
+    factory = bundle_state["factory"]
+    owner = bundle_state["owners"][0]
+    monkeypatch.setattr(extension_parallel, "effective_total_memory_bytes", lambda: 1024**3)
+    monkeypatch.setattr(extension_parallel, "available_memory_bytes", lambda: 700 * 1024**2)
+    with factory() as db:
+        get_feature_policy(db).maximum_background_tasks = 2
+        db.add(UserLimitOverride(user_id=owner, background_tasks=2))
+        db.commit()
+    ids = [queue(bundle_state, "context_package") for _ in range(3)]
+    with factory() as db:
+        primary = supervisor.claim(db)
+        secondary = supervisor.claim(db, partner=primary[2])
+        assert [primary[1], secondary[1]] == ids[:2]
+
+    with factory() as settings:
+        get_feature_policy(settings).maximum_background_tasks = 1
+        settings.commit()
+    with factory() as db:
+        assert scoped_policy(db, owner)["background_tasks"] == 1
+        for slot, claim in ((SLOT, primary), (supervisor.SECONDARY, secondary)):
+            active = db.get(TaskExecutionControl, slot)
+            assert active.token == claim[2] and active.stop_requested_at is None
+            assert db.get(BackgroundJob, claim[1]).status == "processing"
+        db.get(BackgroundJob, secondary[1]).status = "committed"
+        db.get(TaskExecutionControl, supervisor.SECONDARY).finished_at = datetime.now(timezone.utc)
+        db.commit()
+    with factory() as db, monkeypatch.context() as patch:
+        patch.setattr(background_parallel, "signature", lambda *_: pytest.fail("serial mode scanned work"))
+        assert supervisor.claim(db, partner=primary[2]) is None
+        assert db.get(BackgroundJob, ids[2]).attempt_count == 0
+
+    with factory() as settings:
+        get_feature_policy(settings).maximum_background_tasks = 2
+        settings.get(UserLimitOverride, owner).background_tasks = 1
+        settings.commit()
+    with factory() as db:
+        assert supervisor.claim(db, partner=primary[2]) is None
+        assert db.get(BackgroundJob, ids[2]).status == "queued"
+    with factory() as settings:
+        settings.get(UserLimitOverride, owner).background_tasks = None
+        settings.commit()
+    with factory() as db:
+        assert scoped_policy(db, owner)["background_tasks"] == 2
+        assert supervisor.claim(db, partner=primary[2])[1] == ids[2]
+        assert db.get(BackgroundJob, ids[2]).attempt_count == 1
+
+
 def test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable(isolated_schema):
     from app.services.uploads import _database_analysis_lane
 

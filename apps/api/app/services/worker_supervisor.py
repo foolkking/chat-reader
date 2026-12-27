@@ -140,11 +140,13 @@ def claim(db, *, partner=None, offline_only=False):
     # Upgrade/restart can leave a legacy execution without a control record.
     # Let bounded stale recovery verify its own lease first. Never bypass it
     # simply because this new supervisor has a free control slot.
-    from app.services.background_parallel import signature, independent, has_headroom, policy_allows
+    from app.services.background_parallel import signature, independent, has_headroom, host_allows_parallel, policy_allows
     primary_signature = None
     primary_owner = None
     if partner:
-        if not parallel_backend_available(db):
+        # In serial mode avoid probing every queued conversation's message
+        # statistics on each poll. Keep the final locked eligibility check.
+        if not parallel_backend_available(db) or not host_allows_parallel(db):
             return None
         primary = db.get(TaskExecutionControl, SLOT)
         if not primary or primary.finished_at or primary.stop_requested_at or primary.token != partner:
