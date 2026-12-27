@@ -5,7 +5,6 @@ import uuid
 import zipfile
 from datetime import timezone
 
-from fastapi import HTTPException
 from sqlalchemy import select, func
 
 from app.models.attachment import Attachment, AssetObject
@@ -143,4 +142,5 @@ def selected(db, record, binding, path, *, lock=False):
         _, count, prefix, digest = source_summary(path, matched)
         return target, matched, prefix, count, digest
     except (ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(409, "The selected update target changed; choose again.") from exc
+        from app.services.extension_access import extension_error
+        raise extension_error(409, "The selected update target changed; choose again.") from exc

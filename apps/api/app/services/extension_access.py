@@ -6,7 +6,6 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.core.config import get_settings
@@ -18,6 +17,13 @@ from app.services.feature_policies import scoped_policy
 
 PREFIX = "/api/extension/v1/"
 SCOPES = ["catalog:read", "catalog:organize", "conversation:import", "context:export"]
+
+
+def extension_error(status_code, detail=None):
+    # Worker-side success paths share this authorization logic. Preserve the
+    # FastAPI exception caught by the HTTP middleware on actual rejections.
+    from fastapi import HTTPException
+    return HTTPException(status_code, detail)
 
 
 def digest(value):
@@ -33,7 +39,7 @@ def pkce(verifier):
 def check_client(client):
     settings = get_settings()
     if not settings.auth_enabled or not settings.auth_secret_value() or client not in settings.reader_extension_ids:
-        raise HTTPException(403, "Extension is not registered on this instance.")
+        raise extension_error(403, "Extension is not registered on this instance.")
 
 
 def alive(value, now):
@@ -42,19 +48,19 @@ def alive(value, now):
 
 def principal_for(db, grant):
     if grant is None:
-        raise HTTPException(401, "Reconnect the extension.")
+        raise extension_error(401, "Reconnect the extension.")
     check_client(grant.client)
     user = db.get(User, grant.user_id)
     principal = db.scalar(select(AuthPrincipal).where(AuthPrincipal.user_id == grant.user_id))
     if not user or not user.can_login or not principal or principal.credential_version != grant.credential_version:
-        raise HTTPException(401, "Reconnect the extension.")
+        raise extension_error(401, "Reconnect the extension.")
     return user
 
 
 def grant_inventory(db, user_id, *, include_inactive=False):
     user = db.get(User, user_id)
     if user is None:
-        raise HTTPException(404)
+        raise extension_error(404)
     principal = db.scalar(select(AuthPrincipal).where(AuthPrincipal.user_id == user_id))
     settings = get_settings()
     enabled = settings.reader_extension_ids if settings.auth_enabled and settings.auth_secret_value() else ()
@@ -93,7 +99,7 @@ def lock_authorizing_session(db, context):
             or session.credential_version != user.credential_version
             or not alive(session.last_activity_at + timedelta(
                 seconds=get_settings().auth_inactivity_timeout_seconds), now)):
-        raise HTTPException(401, "Sign in to Reader again before connecting a browser.")
+        raise extension_error(401, "Sign in to Reader again before connecting a browser.")
     return principal
 
 
@@ -108,7 +114,7 @@ def reserve_device(db, context, client, *, until, challenge=None, code_hash=None
     # until expiry/revocation, but do not make them consume a current device slot.
     if maximum and db.query(ExtensionDevice).filter_by(user_id=principal.user_id,
             credential_version=principal.credential_version).filter(ExtensionDevice.client.in_(get_settings().reader_extension_ids)).count() >= maximum:
-        raise HTTPException(409, "Disconnect an older browser first.")
+        raise extension_error(409, "Disconnect an older browser first.")
     grant = ExtensionDevice(user_id=principal.user_id, client=client, credential_version=principal.credential_version,
                             challenge=challenge, code_hash=code_hash, created_at=now, device_name=device_name,
                             access_until=until, expires_at=until)
@@ -133,7 +139,7 @@ def exchange(db, client, *, code=None, verifier=None, refresh=None):
     grant = db.scalar(query.with_for_update())
     user = principal_for(db, grant)
     if not alive(grant.expires_at, now) or (code and not hmac.compare_digest(grant.challenge or "", pkce(verifier))):
-        raise HTTPException(401, "Expired or invalid authorization.")
+        raise extension_error(401, "Expired or invalid authorization.")
     if code:
         grant.expires_at = now + timedelta(days=scoped_policy(db, user.id)["extension_grant_days"])
     result = rotate_grant(grant, user, now)
@@ -158,12 +164,12 @@ def authenticate_device(db, authorization, origin):
     import re
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", authorization or "")
     if not match:
-        raise HTTPException(401, "Extension authorization required.")
+        raise extension_error(401, "Extension authorization required.")
     grant = db.scalar(select(ExtensionDevice).where(ExtensionDevice.access_hash == digest(match[1])))
     user = principal_for(db, grant)
     now = datetime.now(timezone.utc)
     if not alive(grant.access_until, now) or not alive(grant.expires_at, now):
-        raise HTTPException(401, "Extension authorization expired.")
+        raise extension_error(401, "Extension authorization expired.")
     if origin is not None and origin != "chrome-extension://" + grant.client:
-        raise HTTPException(403, "Origin not registered.")
+        raise extension_error(403, "Origin not registered.")
     return AuthContext(principal_id="extension", session_id=grant.id, user_id=user.id, role="USER")

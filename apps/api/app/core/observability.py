@@ -9,11 +9,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+if TYPE_CHECKING:
+    from starlette.middleware.base import RequestResponseEndpoint
+    from starlette.requests import Request
+    from starlette.responses import Response
+    from starlette.types import ASGIApp, Receive, Scope, Send
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
@@ -165,8 +167,16 @@ def structured_event(logger: logging.Logger, level: int, event: str, **fields: A
         return
 
 
-class RequestObservabilityMiddleware(BaseHTTPMiddleware):
+class RequestObservabilityMiddleware:
     """Assign a server-owned request ID and emit one sanitized completion event."""
+
+    def __init__(self, app: ASGIApp):
+        # A worker imports structured_event too, but never processes ASGI requests.
+        from starlette.middleware.base import BaseHTTPMiddleware
+        self._http = BaseHTTPMiddleware(app, dispatch=self.dispatch)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self._http(scope, receive, send)
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         request_id = str(uuid.uuid4())
@@ -180,6 +190,7 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
         except Exception as exc:  # The response stays safe; raw exception text is not logged.
+            from starlette.responses import JSONResponse
             error_class = type(exc).__name__
             response = JSONResponse(
                 status_code=500,

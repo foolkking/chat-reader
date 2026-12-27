@@ -6,9 +6,9 @@ import zipfile
 import time
 from datetime import datetime, timezone
 
-from fastapi import HTTPException
 from sqlalchemy import select, or_, text
 from sqlalchemy.exc import DBAPIError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.models.attachment import Attachment
 from app.models.conversation import Conversation
@@ -17,7 +17,7 @@ from app.models.reader_extension import ExtensionDevice, ExtensionSource
 from app.models.share import Share
 from app.services.adaptive_import.reader_package import PROFILE, INDEX, package_header
 from app.services.adaptive_import.archive_sources import _artifact_path, verify_archive_sources
-from app.services.extension_access import alive, principal_for
+from app.services.extension_access import alive, extension_error, principal_for
 from app.services.extension_results import write_outcome
 
 
@@ -106,7 +106,7 @@ def inspect(db, record, *, lock=False):
         # is temporary contention, not content ambiguity or fresh user consent.
         from app.services.uploads import UploadLimitError
         raise UploadLimitError("UPLOAD_QUEUE_FULL", "The destination is busy with another write.", status_code=429)
-    raise HTTPException(409, "The destination is being edited. Check it again.")
+    raise extension_error(409, "The destination is being edited. Check it again.")
 
 
 def _inspect(db, record, *, lock=False):
@@ -116,10 +116,10 @@ def _inspect(db, record, *, lock=False):
     grant = db.scalar(stmt.with_for_update(read=True) if lock else stmt)
     owner = principal_for(db, grant)
     if owner.id != record.owner_user_id or not alive(grant.expires_at, datetime.now(timezone.utc)) or not get_feature_policy(db).allow_user_import:
-        raise HTTPException(403, "Import authorization expired.")
+        raise extension_error(403, "Import authorization expired.")
     archives = [a for a in record.artifacts if a.source_type == "adaptive_archive"]
     if len(archives) != 1 or not (archives[0].parsed_summary or {}).get("reader_profile") == PROFILE:
-        raise HTTPException(409, "Reader package was not recognized; nothing was imported.")
+        raise extension_error(409, "Reader package was not recognized; nothing was imported.")
     p = _artifact_path(record, archives[0])
     with zipfile.ZipFile(p) as z:
         key = "chatgpt:" + package_header(z)["source_id"]
@@ -162,7 +162,9 @@ def _inspect(db, record, *, lock=False):
     from app.services.extension_targets import selected
     try:
         recovery = selected(db, record, binding, p, lock=lock)
-    except HTTPException:
+    except StarletteHTTPException as exc:
+        if exc.status_code != 409:
+            raise
         # Observation must remain useful after a target is edited/deleted.
         # The write path uses the same conflict receipt: an old append fails,
         # but a NEW explicit separate-copy decision can still resolve the task.
