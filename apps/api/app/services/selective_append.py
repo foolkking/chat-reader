@@ -686,6 +686,7 @@ def _persist_native_selected(
 
 
 def persist(db, record, progress):
+    """Stage the append. The caller publishes it with the cleanup receipt."""
     mode = (record.analysis_summary or {}).get("append_only") or {}
     # Keep the existing resource policy through final hashing and index rebuild,
     # not just while the draft iterator happens to be open. A native source
@@ -699,7 +700,6 @@ def persist(db, record, progress):
             result = _persist(db, record, progress)
     # Admission's final checkpoint can still reject the work. It must precede
     # the sole canonical commit, including the import receipt and derived rows.
-    db.commit()
     return result
 
 

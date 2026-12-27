@@ -369,6 +369,7 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview
             if available is None or available < reserve - WORKSPACE_BYTES or available >= reserve + 8 * MIB:
                 break
             time.sleep(delay)
+        uploads.reserve_analysis_before_writes(db)
     elif stage == "commit" and reserve == RESERVE_BYTES and not legacy_workspace:
         from app.services.execution_control import exclusive_parser_execution
         if exclusive_parser_execution() and (getattr(record, "draft_summary", None) or {}).get("format_version") == 2:

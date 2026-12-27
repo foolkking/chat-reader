@@ -226,6 +226,9 @@ def process_import(
             if record.status != "processing" or record.committed_at is not None:
                 return None
             execution = (record.attempt_count, record.started_at)
+            if record.draft_storage_uri and record.source_profile != "native_conversation_append_v1":
+                from app.services.uploads import reserve_analysis_before_writes
+                reserve_analysis_before_writes(db)
             result = commit_import_preview(import_id, db, progress_callback=report)
             # Noise review is deliberately best-effort: a scanner outage must
             # never turn a successful canonical import into a failed import.

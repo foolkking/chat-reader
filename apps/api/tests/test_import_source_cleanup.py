@@ -105,6 +105,60 @@ def test_regular_import_can_be_abandoned_and_keeps_only_a_minimal_receipt(client
         assert protected_dir.is_dir() and any(protected_dir.iterdir())
 
 
+def test_first_committed_snapshot_includes_recoverable_cleanup_even_if_executor_stops(client, monkeypatch, tmp_path):
+    from app.services.canonical import persistence
+
+    response = client.post("/api/imports/preview", files={"files": ("source.json", source(), "application/json")})
+    assert response.status_code == 200
+    identity = uuid.UUID(response.json()["import_id"])
+    root = tmp_path / "storage" / "imports"
+    snapshots = []
+
+    def stop_before_cleanup(*args, **kwargs):
+        with database() as db:
+            record = db.get(ImportRecord, identity)
+            assert record.status == "committed" and record.committed_at is not None
+            assert db.get(Conversation, record.conversation_id) is not None
+            snapshots.append(source_cleanup.public_receipt(record))
+
+    monkeypatch.setattr(persistence, "_cleanup_committed_import_sources", stop_before_cleanup)
+    response = client.post(f"/api/imports/{identity}/commit")
+    assert response.status_code == 200
+    assert len(snapshots) == 1 and snapshots[0] and snapshots[0]["state"] == "pending"
+    pending = client.get(f"/api/tasks/{identity}").json()["result"]["source_cleanup"]
+    assert pending == snapshots[0] and (root / str(identity)).is_dir()
+    with database() as db:
+        factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    assert source_cleanup.cleanup_terminal_import_sources(factory, root)["completed"] == 1
+    completed = client.get(f"/api/tasks/{identity}").json()["result"]["source_cleanup"]
+    assert completed["revision"] == pending["revision"] and completed["state"] == "completed"
+    assert not (root / str(identity)).exists()
+
+
+def test_failed_canonical_commit_keeps_source_and_rolls_back_pending_cleanup(client, monkeypatch, tmp_path):
+    from app.services.canonical.persistence import commit_import_preview
+
+    response = client.post("/api/imports/preview", files={"files": ("source.json", source(), "application/json")})
+    assert response.status_code == 200
+    identity = uuid.UUID(response.json()["import_id"])
+    root = tmp_path / "storage" / "imports"
+    with database() as db:
+        def reject_commit():
+            assert source_cleanup.public_receipt(db.get(ImportRecord, identity))["state"] == "pending"
+            raise RuntimeError("synthetic commit rejection")
+
+        monkeypatch.setattr(db, "commit", reject_commit)
+        with pytest.raises(RuntimeError, match="synthetic commit rejection"):
+            commit_import_preview(identity, db)
+        db.rollback()
+    with database() as reader:
+        record = reader.get(ImportRecord, identity)
+        assert record.committed_at is None and source_cleanup.public_receipt(record) is None
+        assert reader.query(Conversation).count() == 0
+        assert reader.query(SourceArtifact).filter_by(import_id=identity).count() == 1
+    assert any((root / str(identity)).iterdir())
+
+
 def test_successful_import_removes_source_but_keeps_canonical_conversation(client, monkeypatch):
     payload = {
         "metadata": {"title": "Cleanup success fixture", "powered_by": "ChatGPT Exporter"},

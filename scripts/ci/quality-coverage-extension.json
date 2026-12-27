@@ -254,7 +254,7 @@
       "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
     },
     "tests/test_background_parallel_postgres.py": {
-      "count": 7,
+      "count": 9,
       "shard": 3,
       "source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2"
     },
@@ -3544,7 +3544,7 @@
     },
     "tests/test_import_source_cleanup.py": {
       "previous_source_lf_sha256": "f952e35406b2ff470e378b2aacaa87c67c82816bc2695535079ff7664ee61c84",
-      "source_lf_sha256": "ee9ba34d5fbed9237d1763eca6dbb9d72c03d472a8cf469638978d93a782403f",
+      "source_lf_sha256": "fe3da10922abdf5ee4e206a8b777d0fed8f5d0323bed3c4f16ca1052047ff0ab",
       "previous_nodeids": [
         "tests/test_import_source_cleanup.py::test_pending_cleanup_survives_process_interruption_and_private_binding_is_not_exposed",
         "tests/test_import_source_cleanup.py::test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory[False]",
@@ -3564,6 +3564,8 @@
       "nodeids": [
         "tests/test_import_source_cleanup.py::test_pending_cleanup_survives_process_interruption_and_private_binding_is_not_exposed",
         "tests/test_import_source_cleanup.py::test_regular_import_can_be_abandoned_and_keeps_only_a_minimal_receipt",
+        "tests/test_import_source_cleanup.py::test_first_committed_snapshot_includes_recoverable_cleanup_even_if_executor_stops",
+        "tests/test_import_source_cleanup.py::test_failed_canonical_commit_keeps_source_and_rolls_back_pending_cleanup",
         "tests/test_import_source_cleanup.py::test_successful_import_removes_source_but_keeps_canonical_conversation",
         "tests/test_import_source_cleanup.py::test_import_source_ttl_is_24_hours_and_active_analysis_is_protected",
         "tests/test_import_source_cleanup.py::test_expired_draft_cleanup_removes_crash_left_indexes_but_keeps_retryable_upload",
@@ -3585,13 +3587,15 @@
       ],
       "added_nodeids": [
         "tests/test_import_source_cleanup.py::test_regular_import_can_be_abandoned_and_keeps_only_a_minimal_receipt",
+        "tests/test_import_source_cleanup.py::test_first_committed_snapshot_includes_recoverable_cleanup_even_if_executor_stops",
+        "tests/test_import_source_cleanup.py::test_failed_canonical_commit_keeps_source_and_rolls_back_pending_cleanup",
         "tests/test_import_source_cleanup.py::test_successful_import_removes_source_but_keeps_canonical_conversation",
         "tests/test_import_source_cleanup.py::test_import_source_ttl_is_24_hours_and_active_analysis_is_protected",
         "tests/test_import_source_cleanup.py::test_expired_draft_cleanup_removes_crash_left_indexes_but_keeps_retryable_upload",
         "tests/test_import_source_cleanup.py::test_expired_draft_cleanup_refuses_commit_scratch_symlink",
         "tests/test_import_source_cleanup.py::test_failed_analysis_retry_does_not_reset_first_upload_deadline"
       ],
-      "reason": "Retain prior source-expiry and retry coverage; bind exact cleanup of crash-left CanJSON SQLite scratch and commit-unit directories, with link refusal and uploaded-source preservation."
+      "reason": "Retain prior source-expiry and retry coverage; bind exact cleanup of crash-left CanJSON SQLite scratch and commit-unit directories, with link refusal and uploaded-source preservation. Verify first-snapshot cleanup visibility, recovery on interruption and rollback before deletion."
     },
     "tests/test_system_archive_accounts.py": {
       "previous_source_lf_sha256": "c36643d77264a2621dcdeedeb9f75b7f081d9c8fe62cace2b0380c1120acbd10",
@@ -5025,13 +5029,15 @@
     },
     "tests/test_background_parallel_postgres.py": {
       "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",
-      "source_lf_sha256": "c19f2d217e89d9f41b87f7a3c92b8533e8745a4b4ecf738d9ca76e5564033522",
+      "source_lf_sha256": "6981c61b9e1d682620a4114635a8a12101695edeac3e2ef3cb6fd8cf0f0c7777",
       "previous_nodeids": [
         "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
         "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
         "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
       ],
       "nodeids": [
+        "tests/test_background_parallel_postgres.py::test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable",
+        "tests/test_background_parallel_postgres.py::test_parser_reservation_bridges_short_races_and_preserves_exclusivity",
         "tests/test_background_parallel_postgres.py::test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk",
         "tests/test_background_parallel_postgres.py::test_scan_age_never_overrides_row_lock_or_retry_eligibility",
         "tests/test_background_parallel_postgres.py::test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work",
@@ -5041,12 +5047,14 @@
         "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
       ],
       "added_nodeids": [
+        "tests/test_background_parallel_postgres.py::test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable",
+        "tests/test_background_parallel_postgres.py::test_parser_reservation_bridges_short_races_and_preserves_exclusivity",
         "tests/test_background_parallel_postgres.py::test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk",
         "tests/test_background_parallel_postgres.py::test_scan_age_never_overrides_row_lock_or_retry_eligibility",
         "tests/test_background_parallel_postgres.py::test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work",
         "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival"
       ],
-      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL."
+      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout."
     }
   },
   "api_new_file_nodeids": {

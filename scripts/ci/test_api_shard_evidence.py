@@ -64,10 +64,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8318)
-        self.assertEqual(plan["api"]["expected_passed"], 8315)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1191)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 117)
+        self.assertEqual(plan["api"]["collected_count"], 8322)
+        self.assertEqual(plan["api"]["expected_passed"], 8319)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1193)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 119)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 58)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 25)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
@@ -114,7 +114,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_append_capacity_quotas.py", 5, 2),
             ("test_archive_capacity_recovery.py", 13, 3),
             ("test_background_parallel.py", 12, 2),
-            ("test_background_parallel_postgres.py", 7, 3),
+            ("test_background_parallel_postgres.py", 9, 3),
             ("test_core_input_regressions.py", 19, 4),
             ("test_performance_benchmark_fixture.py", 12, 1),
             ("test_rehydrated_attachments.py", 12, 1),
@@ -140,7 +140,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_attachment_bundle.py", 21, 5, 26, 2),
             ("test_attachment_directory_api.py", 1, 1, 2, 4),
             ("test_background_parallel.py", 10, 2, 12, 2),
-            ("test_background_parallel_postgres.py", 3, 4, 7, 3),
+            ("test_background_parallel_postgres.py", 3, 6, 9, 3),
             ("test_diagnostics_safety.py", 25, 10, 35, 3),
             ("test_export_memory_bounds.py", 23, 6, 29, 3),
             ("test_plain_export_recovery.py", 17, 3, 20, 1),

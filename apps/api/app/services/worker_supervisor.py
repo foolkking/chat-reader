@@ -115,6 +115,21 @@ def _priority(kind, selected):
     return selected[1:] if kind == "job" else (False, *selected[1:])
 
 
+def _without_parser(db, previous, eligible_at):
+    """Find runnable work behind a busy parser without locking the whole backlog."""
+    candidates = []
+    for kind, model, condition in (
+        ("import", ImportRecord, ImportRecord.source_profile == "native_conversation_append_v1"),
+        ("job", BackgroundJob, BackgroundJob.job_type != "adaptive_import_analysis"),
+    ):
+        order = _turn_order(model, previous, None, eligible_at)
+        row = (db.query(model, *order).filter(model.status == "queued", eligible(model, eligible_at), condition)
+               .order_by(*order).with_for_update(skip_locked=True).first())
+        if row:
+            candidates.append((kind, row))
+    return min(candidates, key=lambda item: _priority(*item), default=None)
+
+
 def claim(db, *, partner=None, offline_only=False):
     db.info["legacy_recovery_needed"] = True
     bound_worker_transaction(db)
@@ -195,6 +210,22 @@ def claim(db, *, partner=None, offline_only=False):
     # including the locked re-read, and never starts a third slot.
     if not partner and parallel_backend_available(db):
         proof = signature(db, kind, task)
+    needs_parser = (kind == "job" and task.job_type == "adaptive_import_analysis"
+                    or kind == "import" and task.source_profile != "native_conversation_append_v1")
+    if needs_parser and parallel_backend_available(db):
+        from app.services.uploads import try_analysis_lane
+
+        # A preview in the API is invisible to the worker's local semaphore.
+        # Don't spend an attempt (or start a 15s backoff) on a known conflict.
+        if not try_analysis_lane(db, shared=isinstance(proof, tuple)):
+            # Partners must never bypass the pair's independence/headroom proof.
+            alternate = None if partner else _without_parser(db, previous, eligible_at)
+            if not alternate:
+                db.info["legacy_recovery_needed"] = False
+                return None
+            kind, selected = alternate
+            task = selected[0]
+            proof = signature(db, kind, task)
     db.info["bounded_plugin"] = isinstance(proof, tuple)
     db.info["parallel_candidate"] = proof is not None
     now = datetime.now(timezone.utc)

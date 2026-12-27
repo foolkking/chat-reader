@@ -1376,6 +1376,8 @@ def process_background_job(
                 if import_record.session_state == "CANCELED":
                     raise BackgroundJobCancelled("Import analysis was cancelled.")
 
+                from app.services.uploads import reserve_analysis_before_writes
+                reserve_analysis_before_writes(db)
                 import_record.status = "analyzing"
                 import_record.phase = "analyzing"
                 import_record.session_state = "ANALYZING"

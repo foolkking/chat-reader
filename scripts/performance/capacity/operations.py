@@ -65,7 +65,9 @@ def wait(client, path, *, headers=None, review=False, analysis=False):
                   and task["status"] not in ("failed", "cancelled", "paused"), "analysis.failed")
             row = {**task, **row}
         phase = tag(row.get("phase"))
-        code = error_code(row) or tag(row.get("error_message"))
+        waiting = row.get("wait") or row.get("resource_wait")
+        reason = tag(waiting.get("reason")) if isinstance(waiting, dict) else None
+        code = error_code(row) or reason or tag(row.get("error_message"))
         client.run.log("operation_poll", state=state, phase_name=phase,
                        failure_code=code if code in {
                            "UPLOAD_MEMORY_PRESSURE", "IMPORT_WORKSPACE_EXCEEDED", "UPLOAD_QUEUE_FULL",

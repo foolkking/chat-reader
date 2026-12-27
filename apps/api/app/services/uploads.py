@@ -215,23 +215,47 @@ def bounded_analysis_admission_sync(
             _queued_heavy_requests = max(0, _queued_heavy_requests - 1)
 
 
+def try_analysis_lane(db, *, shared: bool) -> bool:
+    """Acquire the parser lane for this transaction only, without blocking."""
+    if db is None or db.get_bind().dialect.name != "postgresql":
+        return True
+    lock_sql = "SELECT pg_try_advisory_xact_lock_shared(:key)" if shared else "SELECT pg_try_advisory_xact_lock(:key)"
+    return bool(db.scalar(text(lock_sql), {"key": _ANALYSIS_LOCK_KEY}))
+
+
+def reserve_analysis_before_writes(db) -> None:
+    """Bridge a short claim-to-execution race before taking any source row locks.
+
+    A synchronous preview may have started after the supervisor committed its
+    claim. No parser semaphore or writable source row is held here. The real
+    admission still checks the transaction lock, slot and live memory.
+    """
+    from app.services.execution_control import shared_parser_allowed
+
+    shared = shared_parser_allowed()
+    for delay in (0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.4):
+        if delay:
+            time.sleep(delay)
+        if try_analysis_lane(db, shared=shared):
+            return
+    raise _lane_busy()
+
+
+def _lane_busy() -> UploadLimitError:
+    return UploadLimitError(
+        "UPLOAD_QUEUE_FULL",
+        "The server is processing another import. Try again shortly.",
+        status_code=429,
+    )
+
+
 @contextmanager
 def _database_analysis_lane(db) -> Iterator[None]:
     """Serialize admitted parsers without waiting while holding source locks."""
-    if db is None or db.get_bind().dialect.name != "postgresql":
-        yield
-        return
     from app.services.execution_control import shared_parser_allowed
-    lock_sql = "SELECT pg_try_advisory_xact_lock_shared(:key)" if shared_parser_allowed() else "SELECT pg_try_advisory_xact_lock(:key)"
-    if not db.scalar(
-        text(lock_sql),
-        {"key": _ANALYSIS_LOCK_KEY},
-    ):
-        raise UploadLimitError(
-            "UPLOAD_QUEUE_FULL",
-            "The server is processing another import. Try again shortly.",
-            status_code=429,
-        )
+
+    if not try_analysis_lane(db, shared=shared_parser_allowed()):
+        raise _lane_busy()
     yield
 
 

@@ -198,7 +198,7 @@ def commit_import_preview(
     if (import_record.analysis_summary or {}).get("append_only"):
         from app.services.selective_append import persist
         result = persist(db, import_record, progress_callback)
-        _cleanup_committed_import_sources(db, import_record.id)
+        _publish_committed_import(db, import_record)
         return result
 
     artifacts = (
@@ -351,8 +351,7 @@ def commit_import_preview(
     db.query(Attachment).filter(Attachment.import_id == import_id).update(
         {Attachment.import_id: None}, synchronize_session=False,
     )
-    db.commit()
-    _cleanup_committed_import_sources(db, import_id)
+    _publish_committed_import(db, import_record)
 
     return CommitImportResult(
         import_id=import_id,
@@ -364,18 +363,23 @@ def commit_import_preview(
     )
 
 
-def _cleanup_committed_import_sources(db: Session, import_id: uuid.UUID) -> None:
-    """Immediately retire successful import sources after canonical COMMIT."""
+def _publish_committed_import(db: Session, record: ImportRecord) -> None:
+    """Publish the recovery receipt in the same snapshot as the conversation."""
     from app.core.config import get_settings
-    from app.services.adaptive_import.service import remove_session_files
-    from app.services.adaptive_import.source_cleanup import finish_receipt, schedule_receipt
+    from app.services.adaptive_import.source_cleanup import schedule_receipt
 
-    record = db.get(ImportRecord, import_id, populate_existing=True)
-    if record is None or record.status != "committed" or record.committed_at is None:
-        return
+    import_id = record.id
     root = Path(get_settings().import_storage_dir).resolve()
     revision = schedule_receipt(record, root, reason="committed")
     db.commit()
+    _cleanup_committed_import_sources(db, import_id, root, revision)
+
+
+def _cleanup_committed_import_sources(db: Session, import_id: uuid.UUID, root: Path, revision: str) -> None:
+    """Only remove files after commit. Maintenance can resume the same revision."""
+    from app.services.adaptive_import.service import remove_session_files
+    from app.services.adaptive_import.source_cleanup import finish_receipt
+
     finish_receipt(db.get_bind(), import_id, root, revision, remove_session_files)
 
 

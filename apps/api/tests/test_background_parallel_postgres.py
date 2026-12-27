@@ -23,6 +23,85 @@ from test_attachment_bundle import queue
 pytestmark = pytest.mark.skipif(os.environ.get('SETTINGS_POSTGRES_INTEGRATION') != '1', reason='requires disposable PostgreSQL')
 
 
+def test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable(isolated_schema):
+    from app.services.uploads import _database_analysis_lane
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        first, second = User(), User()
+        db.add_all([first, second])
+        db.flush()
+        analysis = BackgroundJob(owner_user_id=first.id, job_type="adaptive_import_analysis",
+                                 queued_at=now - timedelta(seconds=10), payload={"import_id": str(uuid.uuid4())})
+        work = ImportRecord(owner_user_id=second.id, status="queued", source_profile="adaptive_json_markdown",
+                            draft_storage_uri="pending-draft", source_fingerprint=uuid.uuid4().hex,
+                            queued_at=now - timedelta(seconds=5))
+        export = BackgroundJob(owner_user_id=second.id, job_type="offline_package", queued_at=now)
+        db.add_all([analysis, work, export])
+        db.flush()
+        analysis_id, import_id, export_id = analysis.id, work.id, export.id
+        db.commit()
+
+    with Session(engine) as preview, _database_analysis_lane(preview):
+        with Session(engine) as db:
+            assert supervisor.claim(db)[:2] == ("job", export_id)
+            db.get(BackgroundJob, export_id).status = "committed"
+            db.get(TaskExecutionControl, SLOT).finished_at = now
+            db.commit()
+        with Session(engine) as db:
+            assert supervisor.claim(db) is None
+            assert db.info["legacy_recovery_needed"] is False
+        with Session(engine) as reader:
+            job = reader.get(BackgroundJob, analysis_id)
+            for row in (job, reader.get(ImportRecord, import_id)):
+                assert row.status == "queued" and row.attempt_count == 0
+                assert row.started_at is None and row.next_run_at is None
+            assert "execution_token" not in job.payload
+            assert reader.get(TaskExecutionControl, SLOT).task_id == export_id
+    with Session(engine) as db:
+        assert supervisor.claim(db)[:2] == ("job", analysis_id)
+        assert db.get(BackgroundJob, analysis_id).attempt_count == 1
+        db.get(BackgroundJob, analysis_id).status = "committed"
+        db.get(TaskExecutionControl, SLOT).finished_at = now
+        db.commit()
+        assert supervisor.claim(db)[:2] == ("import", import_id)
+
+
+def test_parser_reservation_bridges_short_races_and_preserves_exclusivity(isolated_schema, monkeypatch):
+    from types import SimpleNamespace
+    from app.services import execution_control, uploads
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    with Session(engine) as first, Session(engine) as other, Session(engine) as observer:
+        assert uploads.try_analysis_lane(first, shared=False)
+        waits = []
+
+        def finish_preview(seconds):
+            waits.append(seconds)
+            first.commit()
+
+        monkeypatch.setattr(uploads, "time", SimpleNamespace(sleep=finish_preview))
+        monkeypatch.setattr(execution_control, "shared_parser_allowed", lambda: True)
+        uploads.reserve_analysis_before_writes(other)
+        assert len(waits) == 1
+        assert uploads.try_analysis_lane(observer, shared=True)
+        assert not uploads.try_analysis_lane(first, shared=False)
+        monkeypatch.setattr(execution_control, "shared_parser_allowed", lambda: False)
+        monkeypatch.setattr(uploads, "time", SimpleNamespace(sleep=waits.append))
+        with pytest.raises(uploads.UploadLimitError) as error:
+            uploads.reserve_analysis_before_writes(first)
+        assert error.value.code == "UPLOAD_QUEUE_FULL"
+        assert 0 < sum(waits[1:]) <= 1.1
+        other.rollback()
+        assert not uploads.try_analysis_lane(first, shared=False)
+        observer.rollback()
+        uploads.reserve_analysis_before_writes(first)
+        assert not uploads.try_analysis_lane(other, shared=True)
+
+
 def test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk(isolated_schema):
     engine, migrate = isolated_schema
     migrate("head")
