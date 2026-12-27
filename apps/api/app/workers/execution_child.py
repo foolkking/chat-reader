@@ -69,9 +69,10 @@ def main():
     # Load the common handlers before reporting readiness.
     from app.services import execution_control, execution_reconciliation  # noqa: F401
     offline_child = kind == "offline_template"
-    if offline_child:
-        from app.workers.offline_template import prepare_offline_process
-        if not prepare_offline_process(engine, bind_to_parent):
+    forked = offline_child or kind == "compact_template"
+    if forked:
+        from app.workers.offline_template import prepare_process
+        if not prepare_process(engine, bind_to_parent, offline_only=offline_child):
             return 0
         # Only the fresh, parent-bound child reaches this point. The clean
         # template has never read a claim, touched a database or opened a file
@@ -87,11 +88,11 @@ def main():
         # otherwise translate LF to CRLF and invalidate genuine readiness.
         sys.stdout.buffer.write(READY.encode("ascii"))
         sys.stdout.buffer.flush()
-    if offline_child or kind == "standby":
+    if forked or kind == "standby":
         identity = sys.stdin.readline(256)
         sys.stdin.close()
         if not identity:
-            return 3 if offline_child else 0
+            return 3 if forked else 0
         fields = identity.rstrip("\n").split("\t")
         if not identity.endswith("\n") or len(fields) != 3 or fields[0] not in {"import", "job"}:
             return 3
@@ -103,7 +104,7 @@ def main():
         except ValueError:
             return 3
     result = _execute(kind, task_id, token, offline_child)
-    if offline_child:
+    if forked:
         # All task context managers (including lease and heartbeat) have
         # exited. Avoid dirtying the shared interpreter heap on finalization.
         engine.dispose()

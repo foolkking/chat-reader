@@ -85,7 +85,8 @@ def main():
         # At this tier only Web idles out. Holding the password workspace for
         # the lifetime of a worker job can block logins during a long restore.
         with web_listener(args.web_entry, Lock(), Event()) as web:
-            return _run(uvicorn.Server(config), run_task_worker_forever, web=web)
+            supervisor = partial(run_task_worker_forever, compact_template=True)
+            return _run(uvicorn.Server(config), supervisor, web=web)
     drain = Event() if args.web_entry else None
     with compact_workspace(web_drain=drain) as guard:
         if args.web_entry:

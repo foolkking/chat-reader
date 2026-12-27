@@ -332,3 +332,116 @@ def test_startup_stop_never_registers_or_queries(monkeypatch):
     loop.shutdown.requested = True
     supervisor.run_task_worker_forever(shutdown=loop.shutdown)
     assert loop.events == []
+
+
+def _compact_loop(monkeypatch, **kwargs):
+    from app.workers import offline_template
+
+    loop = Loop(monkeypatch, **kwargs)
+    spec = SimpleNamespace(name="app.workers.compact_server")
+    monkeypatch.setattr(supervisor, "sys", SimpleNamespace(
+        platform="linux", modules={"__main__": SimpleNamespace(__spec__=spec)},
+    ))
+    monkeypatch.setattr(supervisor, "reconcile_pending", lambda **kw: loop.reconcile())
+    monkeypatch.setattr(supervisor, "_queue_state", lambda: (bool(loop.jobs), False))
+    monkeypatch.setattr(supervisor, "_room_for_standby", lambda *, running: True)
+    monkeypatch.setattr(supervisor, "_can_prepare_offline", lambda running: True)
+    monkeypatch.setattr(supervisor, "_offline_waiting", lambda *, starting: bool(loop.jobs))
+
+    def spawn(kind, ident, token):
+        assert loop.held == {"guard", "execution"} and loop.active_child is None
+        assert kind in ("offline_template", "compact_template")
+        loop.events.append(("start_template", kind))
+        return kind
+
+    class Template:
+        def __init__(self, kind):
+            self.kind = kind
+            self.offline_only = kind == "offline_template"
+            self.ready = False
+
+        def prepare(self, shutdown):
+            assert loop.held == {"guard", "execution"} and not self.ready
+            loop.events.append(("fork", self.kind))
+            self.ready = True
+            return True
+
+        def ready_for_claim(self, shutdown):
+            return self.ready or self.prepare(shutdown)
+
+        def activate(self, *identity):
+            assert self.ready
+            self.ready = False
+            return loop.spawn(*identity)
+
+        def close(self):
+            assert loop.active_child is None
+            loop.events.append(("close", self.kind, loop.clock))
+
+    monkeypatch.setattr(supervisor, "spawn", spawn)
+    monkeypatch.setattr(offline_template, "WorkerTemplate", Template)
+    monkeypatch.setattr(offline_template, "OfflineTemplate", Template)
+    return loop, Template
+
+
+def test_compact_empty_polls_neither_prepare_again_nor_extend_first_ready(monkeypatch):
+    loop, _ = _compact_loop(monkeypatch, stop_after_waits=6)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert [e for e in loop.events if e[0] in {"fork", "close", "claim", "reporter_start"}] == [
+        ("fork", "compact_template"), ("reporter_start",), ("close", "compact_template", 105.0),
+    ]
+    assert loop.wait_count == 6 and not loop.held
+
+
+def test_compact_burst_reuses_only_the_clean_parent_and_switches_offline_profile(monkeypatch):
+    loop, _ = _compact_loop(monkeypatch, jobs=4, stop_after_waits=1)
+    identities = list(loop.jobs)
+
+    def claim(db, *, offline_only=False):
+        if offline_only and loop.completed == 3:
+            # The hint is stale. The locked winner needs a regular executor.
+            db.info["needs_regular_child"] = True
+            loop.events.append(("profile_miss",))
+            return None
+        assert offline_only == (loop.completed == 2)
+        db.info["offline_package"] = loop.completed in (1, 2)
+        return loop.claim(db)
+
+    monkeypatch.setattr(supervisor, "claim", claim)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert [e[1] for e in loop.events if e[0] == "claim"] == identities
+    assert loop.events.count(("profile_miss",)) == 1
+    assert [e[1] for e in loop.events if e[0] == "fork"] == [
+        "compact_template", "compact_template", "offline_template", "offline_template", "compact_template",
+    ]
+    assert [e[:2] for e in loop.events if e[0] in {"start_template", "close"}] == [
+        ("start_template", "compact_template"), ("close", "compact_template"),
+        ("start_template", "offline_template"), ("close", "offline_template"),
+        ("start_template", "compact_template"), ("close", "compact_template"),
+    ]
+    assert loop.completed == 4 and loop.wait_count == 1 and not loop.held
+
+
+@pytest.mark.parametrize("reason", ["pressure", "broken", "shutdown"])
+def test_compact_failure_before_claim_retires_child_before_fallback(monkeypatch, reason):
+    loop, template = _compact_loop(monkeypatch, jobs=1)
+    if reason == "pressure":
+        monkeypatch.setattr(supervisor, "_room_for_standby", lambda *, running: not running)
+    else:
+        def fail(self, shutdown):
+            shutdown.requested = reason == "shutdown"
+            return False
+        monkeypatch.setattr(template, "ready_for_claim", fail)
+
+    def prepare(shutdown):
+        assert loop.events[-1][:2] == ("close", "compact_template")
+        loop.events.append(("standby",))
+        return SimpleNamespace(activate=loop.spawn)
+
+    monkeypatch.setattr(supervisor, "prepare_execution_child", prepare)
+    loop.after_child = lambda: setattr(loop.shutdown, "requested", True)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert [e[0] for e in loop.events if e[0] in {"close", "standby", "reporter_start", "claim"}] == (
+        ["close"] if reason == "shutdown" else ["close", "standby", "reporter_start", "claim"]
+    )
+    assert loop.completed == (0 if reason == "shutdown" else 1) and not loop.held

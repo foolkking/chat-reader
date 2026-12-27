@@ -1,4 +1,4 @@
-"""Linux offline bursts. Only a pristine, single-threaded interpreter forks.
+"""Linux worker bursts. Only a pristine, single-threaded interpreter forks.
 
 The supervisor keeps its normal election and claims one job at a time. The
 template reads a one-byte start command, forks *before* any task is delivered,
@@ -12,6 +12,7 @@ import select
 import subprocess
 import sys
 import time
+import uuid
 
 
 def _clean(engine):
@@ -28,18 +29,20 @@ def _clean(engine):
     return True
 
 
-def prepare_offline_process(engine, bind_to_parent):
+def prepare_process(engine, bind_to_parent, *, offline_only):
     if sys.platform != "linux":
-        raise RuntimeError("Offline process templates require Linux")
+        raise RuntimeError("Worker process templates require Linux")
     from sqlalchemy.orm import configure_mappers
-    from app import models
 
-    models._register_offline_models()
-    # These imports resolve the same handlers that a cold offline job loads.
-    # Never run them inside the supervisor or fork its heartbeat threads.
-    from app.services import background_jobs, offline_download, offline_packages  # noqa: F401
-    from app.services import extension_parallel, feature_policies  # noqa: F401
+    if offline_only:
+        from app import models
 
+        models._register_offline_models()
+        from app.services import background_jobs, offline_download, offline_packages  # noqa: F401
+        from app.services import extension_parallel, feature_policies  # noqa: F401
+
+    # General children start with exactly the standby mapper graph. They
+    # choose the parser, model profile and connection pool after forking.
     configure_mappers()
     gc.collect()
     gc.freeze()
@@ -48,7 +51,7 @@ def prepare_offline_process(engine, bind_to_parent):
         if command != b"S":
             raise RuntimeError("Invalid preparation command")
         if not _clean(engine):
-            raise RuntimeError("Unsafe offline template state")
+            raise RuntimeError("Unsafe worker template state")
         pid = os.fork()
         if pid == 0:
             if not bind_to_parent(parent):
@@ -64,8 +67,10 @@ def prepare_offline_process(engine, bind_to_parent):
     return False
 
 
-class OfflineTemplate:
+class WorkerTemplate:
     """A single-use execution handle whose clean parent can prepare another."""
+
+    offline_only = False
 
     def __init__(self, process):
         self.process = process
@@ -80,7 +85,7 @@ class OfflineTemplate:
 
     def prepare(self, shutdown):
         if self.state != "idle":
-            raise RuntimeError("Offline child still assigned")
+            raise RuntimeError("Worker child still assigned")
         self.state = "starting"
         self.returncode = None
         self.process.stdin.write(b"S")
@@ -95,13 +100,22 @@ class OfflineTemplate:
                 return True
         return False
 
+    def ready_for_claim(self, shutdown):
+        if self.state == "idle":
+            return self.prepare(shutdown)
+        # A child prepared at startup can die while the queue is empty.
+        # An unsolicited exit byte or EOF invalidates that READY.
+        return (self.state == "ready" and self.process.poll() is None
+                and self._response(0) is None)
+
     def activate(self, kind, task_id, token):
-        if self.state != "ready" or kind != "job":
-            raise RuntimeError("Invalid offline handoff")
+        if self.state != "ready" or kind not in {"job", "import"} or (self.offline_only and kind != "job"):
+            raise RuntimeError("Invalid worker handoff")
+        task_id, token = uuid.UUID(str(task_id)), uuid.UUID(str(token))
         self.state = "running"
         # A broken pipe is an uncertain handoff. The supervisor closes the
         # template and reconciles the original token before another claim.
-        self.process.stdin.write(f"job\t{task_id}\t{token}\n".encode("ascii"))
+        self.process.stdin.write(f"{kind}\t{task_id}\t{token}\n".encode("ascii"))
         self.process.stdin.flush()
         return self
 
@@ -115,7 +129,7 @@ class OfflineTemplate:
 
     def wait(self, timeout):
         if self.poll(timeout) is None:
-            raise subprocess.TimeoutExpired("offline child", timeout)
+            raise subprocess.TimeoutExpired("worker child", timeout)
         return self.returncode
 
     def terminate(self):
@@ -137,3 +151,7 @@ class OfflineTemplate:
             self.process.wait(timeout=5)
         finally:
             self.process.stdout.close()
+
+
+class OfflineTemplate(WorkerTemplate):
+    offline_only = True

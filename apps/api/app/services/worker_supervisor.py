@@ -31,6 +31,7 @@ STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
 RESOURCE_RETRY_MAX_SECONDS = 30.0
 SCAN_YIELD_TIME = timedelta(minutes=1)
+HANDOFF_SECONDS = 5
 RESOURCE_ERRORS = {errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ENOSPC}
 MIB = 1024**2
 
@@ -227,7 +228,8 @@ def spawn(kind, task_id, token, *, reconcile=False):
     command = [sys.executable, "-m", "app.workers.execution_child", kind, str(task_id), str(token)]
     if reconcile:
         command.append("--reconcile")
-    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE} if kind in {"standby", "offline_template"} else {}
+    piped = kind in {"standby", "offline_template", "compact_template"}
+    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE} if piped else {}
     return subprocess.Popen(command, cwd=Path(__file__).resolve().parents[2],
         env={**os.environ, "CHAT_READER_EXECUTION_PARENT": str(os.getpid())},
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0, **pipes)
@@ -505,7 +507,7 @@ def supervise_pair(child, token, reporter, shutdown):
             thread.join()
 
 
-def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guard=None):
+def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guard=None, compact_template=False):
     shutdown = shutdown or WorkerShutdown()
     if shutdown.requested:
         return
@@ -517,6 +519,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     }
     if adaptive:
         prepare_child = prepare_execution_child
+    reuse_standby = compact_template and adaptive and sys.platform == "linux"
     settings = get_settings()
     reporter = WorkerHeartbeatReporter(interval_seconds=settings.worker_heartbeat_interval_seconds)
     last_maintenance = time.monotonic()
@@ -527,6 +530,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     template = None
     previous_offline = False
     template_unavailable = False
+    standby_ready_at = None
     reporter_started = False
     resource_retry_seconds = 0.0
 
@@ -538,6 +542,30 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
         if prepared is not None:
             prepared.close()
             prepared = None
+
+    def prepare_compact(due):
+        """Only the first healthy election prewarms an empty queue."""
+        nonlocal template, template_unavailable, standby_ready_at
+        if not _room_for_standby(running=template is not None):
+            retire_idle()
+            return
+        if reporter_started and not due:
+            # Empty polls neither fork nor refresh the handoff window.
+            if template is not None and time.monotonic() - standby_ready_at >= HANDOFF_SECONDS:
+                retire_idle()
+            return
+        if template is None:
+            from app.workers.offline_template import WorkerTemplate
+            template = WorkerTemplate(spawn("compact_template", uuid.UUID(int=0), uuid.UUID(int=0)))
+        if not template.ready_for_claim(shutdown):
+            retire_idle()
+            template_unavailable = True
+            if not shutdown.requested:
+                logger.warning("compact_template_unavailable")
+        elif not _room_for_standby(running=True):
+            retire_idle()
+        else:
+            standby_ready_at = time.monotonic()
 
     try:
         if prepare_child is None:
@@ -601,7 +629,13 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 elif not _can_prepare_offline(running=True):
                                     retire_idle()
                                     previous_offline = False
-                        if prepare_child is not None and template is None:
+                        if reuse_standby and not template_unavailable and not previous_offline and prepared is None:
+                            due, legacy_recovery_needed = _queue_state()
+                            prepare_compact(due)
+                            defer_preparation = not due
+                        if shutdown.requested or reporter.superseded:
+                            break
+                        if not defer_preparation and prepare_child is not None and template is None:
                             if prepared is not None and prepared.process.poll() is not None:
                                 retire_idle()
                             if adaptive and not _room_for_standby(running=prepared is not None):
@@ -626,7 +660,10 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         identity = None
                         if not defer_preparation:
                             with SessionLocal() as db:
-                                identity = claim(db, offline_only=True) if template is not None else claim(db)
+                                if template is not None and template.offline_only:
+                                    identity = claim(db, offline_only=True)
+                                else:
+                                    identity = claim(db)
                                 needs_regular_child = db.info.get("needs_regular_child", False)
                                 bounded = db.info.get("bounded_plugin", False)
                                 parallel = db.info.get("parallel_candidate", bounded)
@@ -657,8 +694,10 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 prepare_ms=round(1000 * (prepared_at - preparation_start), 3),
                                 claim_ms=round(1000 * (delivery_at - prepared_at), 3),
                                 execution_exit_ms=round(1000 * (last_execution_exit_at - delivery_at), 3))
-                        if template is not None and not previous_offline:
+                        if template is not None and (child.returncode != 0 or template.offline_only != offline):
                             retire_idle()
+                        elif template is not None and not template.offline_only:
+                            standby_ready_at = last_execution_exit_at
                         # Canonical outcome and lock release are checked on
                         # the next iteration before any further admission.
                         # Do not add an idle poll after real execution; an
@@ -694,7 +733,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         if (
                             legacy_recovery_needed is False
                             and last_execution_exit_at is not None
-                            and 0 <= time.monotonic() - last_execution_exit_at < 5
+                            and 0 <= time.monotonic() - last_execution_exit_at < HANDOFF_SECONDS
                         ):
                             # A serial browser batch admits its next child only
                             # after reading/downloading the previous result.

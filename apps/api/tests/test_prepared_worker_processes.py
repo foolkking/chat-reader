@@ -389,3 +389,88 @@ def test_real_idle_maintenance_and_shutdown_never_overlap_two_execution_children
             parent.kill()
         parent.wait(timeout=5)
         log.close()
+
+
+def test_compact_template_isolates_owners_tokens_and_child_lifetimes(runtime, monkeypatch):
+    from app.workers.offline_template import WorkerTemplate
+
+    engine, factory = runtime
+    name = _connection_name(engine, monkeypatch)
+    process = supervisor.spawn("compact_template", uuid.UUID(int=0), uuid.UUID(int=0))
+    if sys.platform != "linux":
+        stdout, _ = process.communicate(input=b"S", timeout=10)
+        assert process.returncode != 0 and stdout == b""
+        _assert_disconnected(engine, name)
+        return
+    handle = WorkerTemplate(process)
+    children, owners, tokens = set(), set(), set()
+    try:
+        for stop in (False, True):
+            task_id = queued(factory)
+            with session_lease(engine, supervisor.SUPERVISION_LOCK) as guard:
+                assert guard is not None
+                with session_lease(engine, EXECUTION_LOCK) as lease:
+                    assert lease is not None and handle.ready_for_claim(WorkerShutdown())
+                    child, = _linux_executors(process.pid)
+                    assert child[1] == b"compact_template" and child[0] not in children
+                    children.add(child[0])
+                    assert _connection_count(engine, name) == 0
+                    with factory() as db:
+                        identity = supervisor.claim(db)
+                        assert identity[1] == task_id and identity[2] not in tokens
+                        tokens.add(identity[2])
+                        if stop:
+                            supervisor.request_stop(db, db.get(TaskExecutionControl, SLOT))
+                            db.commit()
+                assert handle.activate(*identity) is handle
+                with pytest.raises(RuntimeError):
+                    handle.activate(*identity)
+                assert handle.wait(15) == 0 and handle.state == "idle"
+                assert not _linux_executors(process.pid) and process.poll() is None
+                _assert_disconnected(engine, name)
+            with factory() as db:
+                task = db.get(BackgroundJob, task_id)
+                assert task.status == ("cancelled" if stop else "committed")
+                assert task.attempt_count == 1
+                owners.add(task.owner_user_id)
+                control = db.get(TaskExecutionControl, SLOT)
+                assert control.token == identity[2] and control.finished_at
+        assert len(owners) == len(children) == len(tokens) == 2
+
+        assert handle.ready_for_claim(WorkerShutdown())
+        task_id = queued(factory)
+        with factory() as db:
+            identity = supervisor.claim(db)
+        assert identity[1] == task_id
+        handle.activate("job", task_id, uuid.uuid4())
+        assert handle.wait(10) != 0 and handle.state == "failed"
+        assert not handle.ready_for_claim(WorkerShutdown())
+        with factory() as db:
+            assert db.get(BackgroundJob, task_id).status == "processing"
+            control = db.get(TaskExecutionControl, SLOT)
+            assert control.token == identity[2] and control.finished_at is None
+        _assert_disconnected(engine, name)
+    finally:
+        handle.close()
+
+
+def test_compact_template_rechecks_first_ready_and_rejects_invalid_handoffs(monkeypatch):
+    from app.workers.offline_template import WorkerTemplate
+
+    handle = WorkerTemplate(SimpleNamespace(poll=lambda: None))
+    handle.state = "ready"
+    monkeypatch.setattr(handle, "_response", lambda timeout: None)
+    assert handle.ready_for_claim(WorkerShutdown())
+    with pytest.raises(RuntimeError):
+        handle.activate("maintenance", uuid.uuid4(), uuid.uuid4())
+    with pytest.raises(ValueError):
+        handle.activate("job", "invalid\tidentity", uuid.uuid4())
+    with pytest.raises(ValueError):
+        handle.activate("import", uuid.uuid4(), "invalid\nidentity")
+    assert handle.state == "ready"
+    for reply in (b"E", b"", b"D"):
+        monkeypatch.setattr(handle, "_response", lambda timeout: reply)
+        assert not handle.ready_for_claim(WorkerShutdown())
+    handle.process.poll = lambda: 1
+    monkeypatch.setattr(handle, "_response", lambda timeout: None)
+    assert not handle.ready_for_claim(WorkerShutdown())
