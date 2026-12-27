@@ -259,6 +259,9 @@ function loginErrorMessage(cause: unknown, copy: LoginCopy): string {
       return copy.unavailable;
     }
     if (cause.status === 429) return copy.tooManyAttempts;
+    if (cause.status === 503) {
+      return cause.message === "Password verification temporarily unavailable." ? copy.passwordBusy : copy.serviceBusy;
+    }
   }
   return copy.unavailable;
 }
@@ -287,6 +290,8 @@ const enCopy = {
   register: "Create an account",
   invalidCredentials: "Email or password is incorrect.",
   tooManyAttempts: "Too many attempts. Try again shortly.",
+  passwordBusy: "The server couldn’t check your password. This attempt won’t count against you. Try again shortly. If this continues, contact the administrator.",
+  serviceBusy: "Sign-in is temporarily unavailable. Try again shortly.",
   unavailable: "Unable to sign in. Check your connection and try again.",
   upgradeComplete: "Account upgrade complete. Sign in with your email and current password.",
   resetComplete: "Password updated. Sign in with your new password.",
@@ -319,6 +324,8 @@ const zhCopy: LoginCopy = {
   register: "创建账户",
   invalidCredentials: "邮箱或密码不正确。",
   tooManyAttempts: "尝试次数过多，请稍后再试。",
+  passwordBusy: "服务器暂时无法校验密码，本次不计入错误次数。请稍后重试，若仍无法登录，请联系管理员。",
+  serviceBusy: "登录服务暂时不可用，请稍后重试。",
   unavailable: "暂时无法登录，请检查网络后重试。",
   upgradeComplete: "账户升级完成。请使用邮箱和当前密码登录。",
   resetComplete: "密码已更新，请使用新密码登录。",

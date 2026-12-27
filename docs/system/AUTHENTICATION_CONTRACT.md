@@ -1,5 +1,20 @@
 # Authentication and account contract
 
+## Password workspace under memory pressure
+
+Every password still requires the configured Argon2 verification, including the
+dummy verification for an unknown email. Processes with a detected memory limit
+of at most 1 GiB serialize password work and wait up to 1.5 seconds for a turn.
+The check reserves room for the larger of the configured and encoded workspace
+plus a 4 MiB margin. Admission is a point-in-time measurement. Other processes
+can still consume memory, so this does not guarantee that a given host fits.
+
+On contention, insufficient headroom or an Argon2 allocation failure, login
+returns HTTP 503 with `Retry-After: 3` and `Cache-Control: no-store`. It does
+not issue a session, increment either login counter or replay the password.
+Existing sessions use their usual expiration, revocation and version checks.
+HTTP 401 and 429 retain their credential and throttling meanings.
+
 ## Parallel browser pages — deployed in v0.1.33, 2026-12-06
 
 An already authenticated online page must not wait for another tab's IndexedDB

@@ -3,17 +3,21 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import threading
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHash, VerifyMismatchError, VerificationError
+from argon2 import PasswordHasher, extract_parameters
+from argon2.exceptions import HashingError, InvalidHash, VerificationError
+from argon2.low_level import error_to_str, lib
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import Settings
+from app.core.memory import available_memory_bytes, effective_total_memory_bytes
 from app.models.auth import AuthLoginThrottle, AuthPrincipal, AuthSession
 from app.models.user import User
 
@@ -34,6 +38,9 @@ LOGIN_BACKOFF_AFTER = 3
 LOGIN_BACKOFF_MAX_SECONDS = 30
 
 _password_hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
+_password_lock = threading.RLock()
+_allocation_error = error_to_str(lib.ARGON2_MEMORY_ALLOCATION_ERROR)
+PASSWORD_WAIT_SECONDS = 1.5
 # A public, precomputed Argon2 example, never a principal's credential. The
 # missing-account paths always reject after one full verification. Generating
 # this at import time costs every API and worker process a 64 MiB peak.
@@ -120,17 +127,58 @@ def validate_new_password(password: str) -> None:
         raise ValueError(f"Password must not exceed {PASSWORD_MAX_LENGTH} characters.")
 
 
+class PasswordBusy(RuntimeError):
+    """No credential decision was made. Do not count this as a mismatch."""
+
+
+@contextmanager
+def password_workspace(memory_kib: int = _password_hasher.memory_cost):
+    # Serialize on small hosts before checking headroom. A queued login must
+    # not hold a DB connection or start another 64 MiB allocation. Reentry
+    # lets the actual hash check the parameters encoded in an older credential.
+    capacity = effective_total_memory_bytes()
+    constrained = capacity is not None and capacity <= 1024**3
+    if constrained and not _password_lock.acquire(timeout=PASSWORD_WAIT_SECONDS):
+        raise PasswordBusy()
+    try:
+        available = available_memory_bytes()
+        # Leave room for thread stacks and request processing. Never reduce
+        # the parameters of a stored hash to fit a smaller workspace.
+        required = max(memory_kib, _password_hasher.memory_cost) * 1024 + 4 * 1024**2
+        if (available is None and constrained) or (available is not None and available < required):
+            raise PasswordBusy()
+        yield
+    finally:
+        if constrained:
+            _password_lock.release()
+
+
+def _hash_password(password: str) -> str:
+    with password_workspace():
+        try:
+            return _password_hasher.hash(password)
+        except HashingError as exc:
+            if str(exc) == _allocation_error:
+                raise PasswordBusy() from exc
+            raise
+
+
 def hash_password(password: str) -> str:
     validate_new_password(password)
-    return _password_hasher.hash(password)
+    return _hash_password(password)
 
 
 def verify_password(password_hash: str, candidate: str) -> bool:
     if len(candidate) > PASSWORD_MAX_LENGTH:
         return False
     try:
-        return _password_hasher.verify(password_hash, candidate)
-    except (VerifyMismatchError, VerificationError, InvalidHash, ValueError):
+        with password_workspace(extract_parameters(password_hash).memory_cost):
+            return _password_hasher.verify(password_hash, candidate)
+    except VerificationError as exc:
+        if str(exc) == _allocation_error:
+            raise PasswordBusy() from exc
+        return False
+    except (InvalidHash, ValueError):
         return False
 
 
@@ -167,7 +215,7 @@ def provision_owner(
         initial_account = owner_user.normalized_email is None
     unchanged_initial_password = principal is not None and verify_password(principal.password_hash, password)
     if allow_weak_initial and (initial_account or unchanged_initial_password) and 6 <= len(password) <= PASSWORD_MAX_LENGTH:
-        password_hash = _password_hasher.hash(password)
+        password_hash = _hash_password(password)
     else:
         password_hash = hash_password(password)
     if owner_user is None:

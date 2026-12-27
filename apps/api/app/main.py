@@ -10,6 +10,7 @@ from app.core.memory import effective_total_memory_bytes
 from app.core.observability import RequestObservabilityMiddleware
 from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.services.app_info import API_VERSION
+from app.services.auth import PasswordBusy
 from app.services.uploads import configure_multipart_parser
 
 settings = get_settings()
@@ -34,6 +35,13 @@ app.add_middleware(
 app.add_middleware(ContentRequestBudget)
 app.add_middleware(AuthenticationMiddleware)
 app.add_middleware(RequestObservabilityMiddleware)
+
+
+@app.exception_handler(PasswordBusy)
+async def password_busy(request, exc):
+    return JSONResponse({"detail": "Password verification temporarily unavailable."}, status_code=503,
+                        headers={"Cache-Control": "no-store", "Retry-After": "3"})
+
 
 @app.exception_handler(StorageExceeded)
 @app.exception_handler(StoragePolicyChanged)

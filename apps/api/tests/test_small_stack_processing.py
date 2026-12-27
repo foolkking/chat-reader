@@ -22,14 +22,116 @@ from app.services.canonical.stream_persistence import _message_units
 from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
 from app.services.worker_liveness import refresh_active_task_heartbeat
 from test_attachment_upload_api import _conversation_with_message
+from test_auth import auth_client as _auth_client, owner_login
 from test_import_analysis_postgres import controlled_analysis as _controlled_analysis
 from test_import_preview_api import client as _client
 from test_import_profile_postgres import isolated_schema as _isolated_schema
 from test_prepared_worker_execution import _prepared_loop
 
 client = _client
+auth_client = _auth_client
 controlled_analysis = _controlled_analysis
 isolated_schema = _isolated_schema
+
+
+def test_password_pressure_preserves_sessions_and_attempts(auth_client, monkeypatch):
+    from app.core import auth_middleware
+    from app.models.auth import AuthLoginThrottle, AuthRateLimit, AuthSession
+    from app.services import auth
+
+    assert owner_login(auth_client).status_code == 200
+
+    def counters():
+        with auth_middleware.SessionLocal() as db:
+            return (db.query(AuthRateLimit).one().attempt_count,
+                    db.query(AuthLoginThrottle).count(), db.query(AuthSession).count())
+
+    assert counters() == (1, 0, 1)
+    with monkeypatch.context() as patch:
+        patch.setattr(auth, "effective_total_memory_bytes", lambda: 256 << 20)
+        patch.setattr(auth, "available_memory_bytes", lambda: 63 << 20)
+        for email, password in (("admin@example.test", "correct horse battery staple"),
+                                ("admin@example.test", "wrong password"),
+                                ("missing@example.test", "unknown"), ("invalid", "unknown")):
+            response = auth_client.post("/api/auth/login", json={"email": email, "password": password})
+            assert response.status_code == 503
+            assert response.json() == {"detail": "Password verification temporarily unavailable."}
+            assert response.headers["cache-control"] == "no-store"
+            assert int(response.headers["retry-after"]) > 0
+            assert "set-cookie" not in response.headers
+        assert auth_client.get("/api/auth/session").json()["authenticated"] is True
+        assert auth_client.get("/api/auth/sessions").status_code == 200
+        assert auth_client.post("/api/auth/password", json={
+            "current_password": "correct horse battery staple",
+            "new_password": "synthetic new password",
+            "confirm_password": "synthetic new password",
+        }).status_code == 503
+        with pytest.raises(auth.PasswordBusy):
+            auth.hash_password("synthetic new password")
+        assert counters() == (1, 0, 1)
+    assert owner_login(auth_client, "wrong password").status_code == 401
+    assert counters() == (2, 1, 1)
+    assert owner_login(auth_client).status_code == 200
+    assert counters() == (3, 0, 2)
+
+
+def test_password_allocation_failure_rolls_back_attempt(auth_client, monkeypatch):
+    from argon2 import PasswordHasher
+    from argon2.exceptions import HashingError, VerificationError
+    from app.core import auth_middleware
+    from app.models.auth import AuthLoginThrottle, AuthRateLimit, AuthSession
+    from app.services import auth
+
+    def fail_verify(*args):
+        raise VerificationError("Memory allocation error")
+
+    def fail_hash(*args):
+        raise HashingError("Memory allocation error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PasswordHasher, "verify", fail_verify)
+        patch.setattr(PasswordHasher, "hash", fail_hash)
+        assert owner_login(auth_client).status_code == 503
+        with pytest.raises(auth.PasswordBusy):
+            auth.hash_password("synthetic new password")
+        with auth_middleware.SessionLocal() as db:
+            assert all(db.query(model).count() == 0 for model in (AuthLoginThrottle, AuthRateLimit, AuthSession))
+    assert owner_login(auth_client).status_code == 200
+    assert not auth.verify_password("invalid-hash", "synthetic new password")
+
+
+def test_password_workspace_bounds_parallel_hash_and_verify(monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from argon2 import PasswordHasher
+    from app.services import auth
+
+    monkeypatch.setattr(auth, "effective_total_memory_bytes", lambda: 512 << 20)
+    monkeypatch.setattr(auth, "available_memory_bytes", lambda: 128 << 20)
+    entered, release = threading.Event(), threading.Event()
+    original = PasswordHasher.hash
+
+    def hold(*args):
+        entered.set()
+        assert release.wait(5)
+        return original(*args)
+
+    monkeypatch.setattr(PasswordHasher, "hash", hold)
+    monkeypatch.setattr(auth, "PASSWORD_WAIT_SECONDS", 0.05)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        hashing = pool.submit(auth.hash_password, "synthetic new password")
+        try:
+            assert entered.wait(3)
+            with pytest.raises(auth.PasswordBusy):
+                auth.verify_password(auth._dummy_password_hash, "wrong password")
+        finally:
+            release.set()
+        stored = hashing.result(timeout=3)
+        assert auth.verify_password(stored, "synthetic new password")
+        assert not auth.verify_password(stored, "wrong password")
+        monkeypatch.setattr(auth, "available_memory_bytes", lambda: None)
+        with pytest.raises(auth.PasswordBusy):
+            auth.verify_password(stored, "synthetic new password")
 
 
 def test_auth_import_does_not_allocate_a_password_workspace(monkeypatch):

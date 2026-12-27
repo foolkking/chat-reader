@@ -30,6 +30,8 @@ from app.services.auth import (
     SESSION_COOKIE_NAME,
     SESSION_PRESENCE_COOKIE_NAME,
     LoginThrottled,
+    PasswordBusy,
+    password_workspace,
     authenticate_session,
     session_rejection_reason,
     change_password,
@@ -222,20 +224,29 @@ def login(input: LoginInput, request: Request, response: Response, db: Session =
     settings = get_settings()
     if not settings.auth_enabled:
         raise HTTPException(status_code=404, detail="Not found.")
-    if legacy_account_setup_required(db):
-        raise HTTPException(status_code=409, detail="Administrator account setup is required.")
-    if not input.email:
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-    _consume_or_429(db, request, "login", input.email or "legacy-owner", limit=10, window_seconds=300)
-    try:
-        principal = verify_login_for_email(db, input.email, input.password)
-    except LoginThrottled as exc:
-        structured_event(auth_logger, logging.WARNING, "login_throttled")
-        raise HTTPException(
-            status_code=429,
-            detail="Too many attempts. Try again shortly.",
-            headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
-        ) from exc
+    with password_workspace():
+        if legacy_account_setup_required(db):
+            raise HTTPException(status_code=409, detail="Administrator account setup is required.")
+        if not input.email:
+            raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+        _consume_or_429(db, request, "login", input.email, limit=10, window_seconds=300, defer_commit=True)
+        try:
+            principal = verify_login_for_email(db, input.email, input.password)
+        except PasswordBusy:
+            db.rollback()
+            raise
+        except LoginThrottled as exc:
+            db.commit()
+            structured_event(auth_logger, logging.WARNING, "login_throttled")
+            raise HTTPException(
+                status_code=429,
+                detail="Too many attempts. Try again shortly.",
+                headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
+            ) from exc
+        # Keep a successful verification and the session's credential version
+        # in the same transaction. issue_session commits the attempt with it.
+        if principal is None:
+            db.commit()
     if principal is None:
         structured_event(auth_logger, logging.WARNING, "login_failed")
         raise HTTPException(
@@ -702,6 +713,7 @@ def _consume_or_429(
     *,
     limit: int,
     window_seconds: int,
+    defer_commit: bool = False,
 ) -> None:
     client = request.client.host if request.client else "unknown"
     try:
@@ -713,7 +725,8 @@ def _consume_or_429(
             limit=limit,
             window_seconds=window_seconds,
         )
-        db.commit()
+        if not defer_commit:
+            db.commit()
     except RateLimitExceeded as exc:
         db.commit()
         raise HTTPException(

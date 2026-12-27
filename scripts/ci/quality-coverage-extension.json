@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 19,
+      "count": 22,
       "shard": 1,
-      "source_lf_sha256": "d0e0941fecc7f03fb9ec3939cf630f8d4e9fd285f6677e14fb27305040eb8e21"
+      "source_lf_sha256": "9fb2e11808948bbea923aec348cd6c24a7f993b220ba67a2fb564898ba96458c"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5026,6 +5026,9 @@
       "tests/test_support_limit_regressions.py::test_approval_reloads_stale_policy_and_preserves_legacy_receipts"
     ],
     "tests/test_small_stack_processing.py": [
+      "tests/test_small_stack_processing.py::test_password_pressure_preserves_sessions_and_attempts",
+      "tests/test_small_stack_processing.py::test_password_allocation_failure_rolls_back_attempt",
+      "tests/test_small_stack_processing.py::test_password_workspace_bounds_parallel_hash_and_verify",
       "tests/test_small_stack_processing.py::test_auth_import_does_not_allocate_a_password_workspace",
       "tests/test_small_stack_processing.py::test_missing_account_still_verifies_once_and_always_rejects",
       "tests/test_small_stack_processing.py::test_deferred_api_has_all_eager_operations_in_original_order",
