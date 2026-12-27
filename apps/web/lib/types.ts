@@ -918,6 +918,7 @@ export type BackgroundTaskRead = {
     missing_attachments?: number;
     preferences_imported?: boolean;
     already_restored?: boolean;
+    restore_options_not_applied?: boolean;
     can_restore?: boolean;
     storage_capacity?: { used_bytes: number; added_bytes: number; limit_bytes: number; shortage_bytes: number };
     collection_capacity?: Array<{ collection: string; current: number; incoming: number; limit: number }>;

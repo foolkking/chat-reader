@@ -176,7 +176,10 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
 
         </> : null}
         {selected.status === "committed" && selected.job_type === "system_archive_restore" ? <>
-          <p role="status" className="text-sm leading-6 text-primary">{selected.result.already_restored ? (zh ? "这份归档已恢复过，本次没有重复创建。" : "This archive was already restored. No duplicates were created.") : (zh ? `已恢复 ${selected.result.counts?.projects ?? 0} 个项目、${selected.result.counts?.conversations ?? 0} 个对话。` : `Restored ${selected.result.counts?.projects ?? 0} projects and ${selected.result.counts?.conversations ?? 0} conversations.`)}</p>
+          <p role="status" className="text-sm leading-6 text-primary">{selected.result.restore_options_not_applied
+            ? (zh ? "这份归档已恢复过。本次没有新增数据，也没有应用这次选择的账户映射或系统配置。" : "This archive was already restored. No data was added and the selected account mappings and system settings were not applied.")
+            : selected.result.already_restored ? (zh ? "这份归档已恢复过，本次没有重复创建。" : "This archive was already restored. No duplicates were created.") : (zh ? `已恢复 ${selected.result.counts?.projects ?? 0} 个项目、${selected.result.counts?.conversations ?? 0} 个对话。` : `Restored ${selected.result.counts?.projects ?? 0} projects and ${selected.result.counts?.conversations ?? 0} conversations.`)}</p>
+          {!selected.result.already_restored ? <>
           {Number(selected.result.preferences_pending_choice ?? 0) > 0 ? <p role="status" className="text-sm leading-6 text-secondary">{zh
             ? `${selected.result.preferences_pending_choice} 个已有账户可在登录后选择是否采用归档偏好；当前偏好未被覆盖。`
             : `${selected.result.preferences_pending_choice} existing accounts can choose whether to apply archived preferences after signing in; their current preferences were not overwritten.`}</p> : null}
@@ -186,6 +189,7 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
           {Number(selected.result.missing_assets) > 0 ? <p className="text-sm text-[var(--color-semantic-warning)]">{zh ? `${selected.result.missing_assets} 个附件文件仍缺失，引用已保留。` : `${selected.result.missing_assets} attachment files remain missing; references were retained.`}</p> : null}
           {selected.result.preferences_imported ? <p className="text-xs text-secondary">{zh ? "已导入账户偏好。" : "Account preferences imported."}</p> : null}
           <p className="text-xs leading-5 text-secondary">{zh ? "管理员身份和凭据保持不变；新建的普通账户需由管理员生成密码重置链接。" : "Administrator credentials are unchanged. Newly created users need an administrator-issued password reset link."}</p>
+          </> : null}
         </> : null}
         {selected.job_type === "system_archive_preflight" && !active(selected) ? <button type="button" disabled={busy || !online || active(confirmed)} className="btn-ghost min-h-11 px-3 text-sm" onClick={() => void discard(selected)}>{zh ? "移除上传文件" : "Remove uploaded file"}</button> : null}
       </> : null}

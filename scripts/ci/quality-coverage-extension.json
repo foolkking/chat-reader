@@ -3708,7 +3708,7 @@
     },
     "tests/test_system_archive_tasks.py": {
       "previous_source_lf_sha256": "ded8736d00131b4e7d3c73ff68a862f31a3bd33c95d8ec809eaa0bd0d306ee34",
-      "source_lf_sha256": "55abf84e8a9b8abeb11b7af3e74764d58714e55b139eac52e40c296b69298b53",
+      "source_lf_sha256": "ca6a3166c9479a3deadefb47e9c9542961ded17310dc49ee3519d317431f5fbf",
       "previous_nodeids": [
         "tests/test_system_archive_tasks.py::test_system_archive_preview_restore_and_duplicate_receipt",
         "tests/test_system_archive_tasks.py::test_legacy_system_ownership_is_explicit_paginated_and_persistent",
@@ -3997,7 +3997,7 @@
     },
     "tests/test_personal_archive_jobs.py": {
       "previous_source_lf_sha256": "ab15f7a5bb4f7470c61201e7ef37ded4d99cd4c52447c411ed4e6f33627b1a47",
-      "source_lf_sha256": "b1bbdeb2dbd9286c13a390b89064fa454c4d5fad251ba2d9364f1daf49cf3faa",
+      "source_lf_sha256": "0412da1b10462e6443462cafceb05da75fcce9a1d81b68aefee7b5d248a68ad3",
       "previous_nodeids": [
         "tests/test_personal_archive_jobs.py::test_personal_archive_api_requires_preview_keeps_ownership_and_reenters_tasks",
         "tests/test_personal_archive_jobs.py::test_personal_export_download_and_expiry_rebuild",

@@ -77,6 +77,11 @@ def test_personal_archive_api_requires_preview_keeps_ownership_and_reenters_task
     queued = upload(client, path, "synthetic-preview")
     assert queued.status_code == 202
     assert upload(client, path, "synthetic-preview").json()["job_id"] == queued.json()["job_id"]
+    other = bytearray(path.read_bytes())
+    other[-1] ^= 1
+    changed = client.post("/api/me/archive/previews", headers={"Idempotency-Key": "synthetic-preview"},
+                          files={"file": ("synthetic.cr", bytes(other), "application/octet-stream")})
+    assert changed.status_code == 409
     job_id = queued.json()["job_id"]
     assert client.post("/api/me/archive/restores", json={"preview_job_id": job_id, "content_digest": "a" * 64}).status_code == 409
     with Session(engine) as db:
@@ -116,6 +121,24 @@ def test_personal_archive_api_requires_preview_keeps_ownership_and_reenters_task
     assert not artifact_path.exists()
     with Session(engine) as db:
         assert db.get(ExportArtifact, artifact_id) is None
+    assert upload(client, path, "synthetic-preview").json()["job_id"] == job_id
+    assert client.post("/api/me/archive/previews", headers={"Idempotency-Key": "synthetic-preview"},
+                       files={"file": ("synthetic.cr", b"replacement", "application/octet-stream")}).status_code == 409
+    assert not artifact_path.exists()
+    replay_preview = ready_preview(client, path, engine)
+    changed_options = client.post("/api/me/archive/restores", json={
+        **payload, "preview_job_id": replay_preview["job_id"], "include_preferences": True,
+    })
+    assert changed_options.status_code == 202
+    run_job(engine, changed_options.json()["job_id"], "personal_archive_restore")
+    replay = client.get(f"/api/tasks/{changed_options.json()['job_id']}").json()
+    assert replay["status"] == "committed"
+    assert replay["result"]["already_restored"] is True
+    assert replay["result"]["restore_options_not_applied"] is True
+    assert replay["result"]["preferences_imported"] is False
+    with Session(engine) as db:
+        assert db.get(UserPreference, str(owner)).theme_mode == "light"
+        assert db.query(ArchiveRestoreReceipt).count() == 1
     assert client.delete(f"/api/me/archive/previews/{job_id}").status_code == 204
     assert client.get(f"/api/tasks/{job_id}").json()["result"]["artifact_available"] is False
     assert client.delete(f"/api/me/archive/previews/{job_id}").status_code == 204

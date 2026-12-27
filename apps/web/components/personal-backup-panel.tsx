@@ -197,9 +197,13 @@ export function DataBackupPanel({ focused = false, onDirtyChange, initialTaskId 
           </> : <><p role="status" className="text-sm text-secondary">{zh ? "预检已过期或上传文件已移除，请重新上传。" : "The preview expired or its upload was removed. Upload the file again."}</p><button type="button" disabled={busy || !online} className="btn-primary min-h-11 px-4 text-sm" onClick={replaceUpload}>{archiveUploadRecoveryLabel("upload", zh)}</button></>}
         </> : null}
         {selected.status === "committed" && selected.job_type === "personal_archive_restore" ? <>
-          <p role="status" className="text-sm leading-6 text-primary">{selected.result.already_restored ? (zh ? "这份归档已恢复过，本次没有重复创建。" : "This archive was already restored. No duplicates were created.") : (zh ? `已新增 ${selected.result.counts?.projects ?? 0} 个项目、${selected.result.counts?.conversations ?? 0} 个对话。` : `Added ${selected.result.counts?.projects ?? 0} projects and ${selected.result.counts?.conversations ?? 0} conversations.`)}</p>
+          <p role="status" className="text-sm leading-6 text-primary">{selected.result.restore_options_not_applied
+            ? (zh ? "这份归档已恢复过。本次没有新增数据，也没有应用这次选择的偏好。" : "This archive was already restored. No data was added and this preference choice was not applied.")
+            : selected.result.already_restored ? (zh ? "这份归档已恢复过，本次没有重复创建。" : "This archive was already restored. No duplicates were created.") : (zh ? `已新增 ${selected.result.counts?.projects ?? 0} 个项目、${selected.result.counts?.conversations ?? 0} 个对话。` : `Added ${selected.result.counts?.projects ?? 0} projects and ${selected.result.counts?.conversations ?? 0} conversations.`)}</p>
+          {!selected.result.already_restored ? <>
           {Number(selected.result.missing_assets) > 0 ? <p className="text-sm text-[var(--color-semantic-warning)]">{zh ? `${selected.result.missing_assets} 个附件文件仍缺失，引用已保留。` : `${selected.result.missing_assets} attachment files remain missing; references were retained.`}</p> : null}
           <p className="text-xs text-secondary">{selected.result.preferences_imported ? (zh ? "已导入账户偏好。" : "Account preferences imported.") : (zh ? "当前账户偏好已保留。" : "Current account preferences retained.")}</p>
+          </> : null}
         </> : null}
         {selected.job_type === "personal_archive_preflight" && !active(selected) ? <button type="button" disabled={busy || !online || active(confirmed)} className="btn-ghost min-h-11 px-3 text-sm" onClick={() => void discard(selected)}>{zh ? "移除上传文件" : "Remove uploaded file"}</button> : null}
       </> : null}

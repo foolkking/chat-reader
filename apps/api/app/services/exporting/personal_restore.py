@@ -27,6 +27,15 @@ from app.services.exporting.system_archive import TABLE_MODELS, SystemArchiveErr
 from app.services.preferences import update_preferences
 
 
+def prior_personal_restore(receipt, *, include_preferences):
+    # The receipt belongs to the original transaction. Replaying it cannot
+    # import preferences or undo a later edit by the account owner.
+    result = dict(receipt.result)
+    requested = result.pop("_include_preferences", None)
+    return {**result, "already_restored": True, "preferences_imported": False,
+            "restore_options_not_applied": requested != include_preferences}
+
+
 def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUID,
                              expected_digest: str, include_preferences: bool = False,
                              progress_callback=None, heartbeat=None, archive_override=None,
@@ -47,7 +56,7 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
             raise SystemArchiveError("The restore account is unavailable.", 403)
         previous = db.get(ArchiveRestoreReceipt, (owner_user_id, expected_digest), populate_existing=True) if record_restore else None
         if previous:
-            return {**previous.result, "already_restored": True}
+            return prior_personal_restore(previous, include_preferences=include_preferences)
         if record_restore:
             # System restores check all mapped accounts together before the
             # first user view. Personal restores own their account fence here.
@@ -175,7 +184,8 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                 "already_restored": False}
             if record_restore:
                 db.add(ArchiveRestoreReceipt(owner_user_id=owner_user_id, content_digest=expected_digest,
-                                            restore_id=restore_id, result=result))
+                                            restore_id=restore_id,
+                                            result={**result, "_include_preferences": include_preferences}))
             db.flush()
             _report(progress_callback, "publishing", 99, 1, 1)
         return result

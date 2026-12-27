@@ -141,6 +141,9 @@ def test_system_archive_preview_restore_and_duplicate_receipt(auth_client, archi
     run_job(repeated.json()["job_id"], "system_archive_restore")
     result = auth_client.get(f"/api/tasks/{repeated.json()['job_id']}").json()
     assert result["status"] == "committed" and result["result"]["already_restored"]
+    assert result["result"]["restore_options_not_applied"] is True
+    assert result["result"]["preferences_imported"] is False
+    assert result["result"]["preferences_pending_choice"] == 0
     with auth_middleware.SessionLocal() as db:
         assert db.query(Conversation).count() == 2
         assert db.query(ArchiveRestoreReceipt).count() == 1
@@ -287,6 +290,29 @@ def test_existing_account_archive_preferences_require_owner_choice(auth_client, 
 def test_v6_account_ownership_requires_explicit_choices_and_is_paginated(auth_client, archive_db, tmp_path):
     assert owner_login(auth_client).status_code == 200
     original, _ = configuration_source(archive_db)
+
+    def duplicate_root(files, _manifest):
+        rows = [json.loads(line) for line in files["data/users.jsonl"].splitlines()]
+        next(row for row in rows if row["role"] == "USER")["role"] = "ADMIN"
+        files["data/users.jsonl"] = b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+
+    from app.services.exporting.system_archive_preflight import inspect_system_archive, SystemArchiveError
+    duplicate = repack(original, tmp_path / "two-roots.cr", duplicate_root)
+    with pytest.raises(SystemArchiveError, match="exactly one Root Admin"):
+        inspect_system_archive(duplicate)
+    ambiguous = upload(auth_client, duplicate)
+    run_job(ambiguous["job_id"], "system_archive_preflight")
+    rejected = auth_client.get(f"/api/tasks/{ambiguous['job_id']}").json()
+    assert rejected["status"] == "failed"
+    assert auth_client.get(f"/api/system/archive/previews/{ambiguous['job_id']}/accounts").status_code == 409
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(ArchiveRestoreReceipt).count() == 0
+        artifact = db.query(ExportArtifact).filter_by(job_id=uuid.UUID(ambiguous["job_id"])).one()
+        ambiguous_path = Path(artifact.storage_uri)
+    assert ambiguous_path.is_file()
+    assert auth_client.delete(f"/api/system/archive/previews/{ambiguous['job_id']}").status_code == 204
+    assert not ambiguous_path.exists()
+
     path = system_archive_with_extra_accounts(original, tmp_path / "paged-system.cr", 21)
     task = preview(auth_client, path)
     url = f"/api/system/archive/previews/{task['job_id']}/accounts"
@@ -364,6 +390,9 @@ def test_system_archive_corruption_and_cancel_retain_no_restored_data(auth_clien
     path.write_bytes(b"not an archive")
     queued = upload(auth_client, path, "same-upload")
     assert upload(auth_client, path, "same-upload")["job_id"] == queued["job_id"]
+    changed = auth_client.post("/api/system/archive/previews", headers={"Idempotency-Key": "same-upload"},
+                               files={"file": ("corrupt.cr", b"not an archivE", "application/octet-stream")})
+    assert changed.status_code == 409
     run_job(queued["job_id"], "system_archive_preflight")
     assert auth_client.get(f"/api/tasks/{queued['job_id']}").json()["status"] == "failed"
     assert auth_client.post(f"/api/tasks/{queued['job_id']}/retry").status_code == 200

@@ -235,8 +235,16 @@ def process_system_archive_job(db, job, report):
             populate_existing=True,
         )
         if previous:
+            if ownership_revision(db, preview.id) != payload["ownership_revision"]:
+                raise SystemArchiveError("Ownership choices changed. Confirm a new restore from the preview.", 409)
+            result = dict(previous.result)
+            prior_ownership = result.pop("_ownership_revision", None)
+            changed = (prior_ownership != payload["ownership_revision"]
+                       or result.get("system_configuration_choice") != payload.get("system_configuration_choice"))
             request_archive_upload_release(db, preview)
-            return {**previous.result, "already_restored": True, "parent_task_id": str(preview.id)}
+            return {**result, "already_restored": True, "parent_task_id": str(preview.id),
+                    "restore_options_not_applied": changed, "preferences_imported": False,
+                    "preferences_pending_choice": 0}
     artifact, path = _upload(db, preview, check_expiry=job.job_type == "system_archive_preflight", lock=True)
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -269,7 +277,8 @@ def process_system_archive_job(db, job, report):
         "preferences_pending_choice": counts.get("preferences_pending_choice", 0),
         "system_configuration_choice": payload.get("system_configuration_choice", "keep_target")}
     db.add(ArchiveRestoreReceipt(owner_user_id=job.owner_user_id, content_digest=payload["content_digest"],
-        restore_id=uuid.UUID(result["restore_id"]), result=result))
+        restore_id=uuid.UUID(result["restore_id"]),
+        result={**result, "_ownership_revision": payload["ownership_revision"]}))
     db.flush()
     request_archive_upload_release(db, preview, artifact=artifact)
     return result

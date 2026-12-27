@@ -21,7 +21,7 @@ from app.services.assets.asset_store import LocalAssetStore
 from app.services.exporting.archive_preflight import open_personal_archive
 from app.services.exporting.archive_transaction import track_archive_object
 from app.services.exporting.personal_archive import create_personal_archive
-from app.services.exporting.personal_restore import restore_personal_archive
+from app.services.exporting.personal_restore import prior_personal_restore, restore_personal_archive
 from app.services.exporting.system_archive import SystemArchiveError
 from app.services.exporting.archive_task_status import PERSONAL_JOB_TYPES  # noqa: F401
 
@@ -83,6 +83,29 @@ def receive_personal_archive(db: Session, source, *, owner, key: str):
     return receive_archive(db, source, owner=owner, key=key, scope="personal")
 
 
+def _verify_repeated_upload(db, existing, source, scope):
+    """Compare the bytes, even after successful restore has reclaimed the file."""
+    payload = existing.payload or {}
+    expected = payload.get("upload_sha256")
+    size = payload.get("upload_size")
+    if expected is None or size is None:
+        # Pre-upgrade tasks only had an artifact. A missing artifact can no
+        # longer prove which file the request was for.
+        row = db.query(ExportArtifact.sha256, ExportArtifact.byte_size).filter_by(
+            job_id=existing.id, scope_type=UPLOAD_SCOPE, format=ARCHIVE_UPLOAD_FORMATS[scope],
+        ).one_or_none()
+        if row is None:
+            raise SystemArchiveError("This upload can no longer be verified. Start a new preview.", 409)
+        expected, size = row
+    digest = hashlib.sha256()
+    remaining = size
+    while remaining >= 0 and (chunk := source.read(min(1024 * 1024, remaining + 1))):
+        remaining -= len(chunk)
+        digest.update(chunk)
+    if remaining or digest.hexdigest() != expected:
+        raise SystemArchiveError("This request key was already used for another archive. Start a new preview.", 409)
+
+
 def receive_archive(db: Session, source, *, owner, key: str, scope: str):
     """Only stream bytes on the API thread; ZIP parsing belongs to the worker."""
     require_account(db, owner)
@@ -90,6 +113,7 @@ def receive_archive(db: Session, source, *, owner, key: str, scope: str):
         raise ValueError("Unsupported archive upload scope.")
     existing = _existing(db, owner, f"{scope}_archive_preflight", key)
     if existing:
+        _verify_repeated_upload(db, existing, source, scope)
         return existing
     job = _new_job(db, owner, f"{scope}_archive_preflight", key, {})
     root = Path(get_settings().export_storage_dir).resolve()
@@ -120,7 +144,7 @@ def receive_archive(db: Session, source, *, owner, key: str, scope: str):
             expires_at=datetime.now(timezone.utc) + timedelta(hours=24))
         db.add(artifact)
         db.flush()
-        job.payload = {"upload_artifact_id": str(artifact.id)}
+        job.payload = {"upload_artifact_id": str(artifact.id), "upload_sha256": artifact.sha256, "upload_size": size}
         return job
     finally:
         temporary.unlink(missing_ok=True)
@@ -304,7 +328,8 @@ def process_personal_archive_job(db, job, report):
         )
         if previous is not None:
             request_archive_upload_release(db, preview_job)
-            return {**previous.result, "already_restored": True, "parent_task_id": str(preview_job.id)}
+            replay = prior_personal_restore(previous, include_preferences=bool(payload.get("include_preferences")))
+            return {**replay, "parent_task_id": str(preview_job.id)}
     # Confirmation admits a queued restore before expiration. Its source remains
     # protected until the admitted task terminates, even across a worker restart.
     artifact, path = _upload(db, preview_job, check_expiry=job.job_type == "personal_archive_preflight", lock=True)
