@@ -6,6 +6,7 @@ archive bytes stay in memory on the test client and never enter the report.
 
 import base64
 from collections import Counter
+from datetime import datetime
 import gzip
 import hashlib
 from io import BytesIO
@@ -24,6 +25,7 @@ CONVERSATIONS = "/api/conversations"
 EXT = "/api/extension/v1"
 CLIENT = "a" * 32
 CAPACITY = 8 * 1024**3
+MIGRATING = "migrating@matrix.invalid"
 
 
 def digest(data):
@@ -199,6 +201,10 @@ def mutations(client):
         payload = dict(**decision, receipt=review["receipt"])
         client.get(base + "/confirm", "POST", status=202, data=payload)
         fields(wait(client, base)["result"], dict(added=2), "append.result")
+        replay = client.get(base + "/confirm", "POST", data=payload)
+        fields(replay["result"], dict(added=2), "append.replay")
+        changed = client.get(base + "/confirm", "POST", status=409, data={**payload, "indexes": [2, 3]})
+        check(error_code(changed) == "APPEND_ALREADY_SUBMITTED", "append.rebind")
         dest.extend(src[:2])
         window(client, target, dest)
         check(window(client, source, src) == original, "append.source_changed")
@@ -227,6 +233,33 @@ def mutations(client):
         client.get(route, status=404)
         check(cid not in {c["id"] for c in client.get(CONVERSATIONS)}, "delete.visible")
         window(client, merged, dest + src)
+
+
+def append_races(user, other):
+    """Mutate the reviewed end or source in the gap before confirmation."""
+    for side, expected in (("target", "APPEND_REVIEW_CHANGED"), ("source", "APPEND_SOURCE_CHANGED")):
+        with user.run.stage("append_changed_" + side):
+            ends = {k: create(user, k, [k + " question", k + " answer"]) for k in ("source", "target")}
+            route = f"{CONVERSATIONS}/{ends['target']}/append-imports/from-conversation"
+            opened = user.get(route, "POST", status=201, headers=key(), data=dict(source=ends["source"]))
+            base = "/api/append-imports/" + str(uid(opened["id"]))
+            other.get(base, status=404)
+            selection = dict(target=ends["target"], edition=user.get(base)["edition"], volume=0, indexes=[0, 1])
+            review = user.get(base + "/review", "POST", data=selection)
+            fields(review, dict(add=2, skip=0), "append.race_review")
+            cid = ends[side]
+            anchor = window(user, cid)[-1]["id"]
+            inserted = user.get(f"{CONVERSATIONS}/{cid}/messages/insert", "POST", status=201, data=dict(
+                anchor_message_id=anchor, position="after", mode="pair", messages=[
+                    dict(role="user", content_markdown="Later question"),
+                    dict(role="assistant", content_markdown="Later answer")]))
+            if inserted.get("derived_job_id"):
+                wait(user, "/api/tasks/" + str(uid(inserted["derived_job_id"])))
+            before = {k: window(user, v) for k, v in ends.items()}
+            check(len(before[side]) == 4, "append.race_not_applied")
+            denied = user.get(base + "/confirm", "POST", status=409, data=dict(**selection, receipt=review["receipt"]))
+            check(error_code(denied) == expected, "append.stale_review")
+            check(before == {k: window(user, v) for k, v in ends.items()}, "append.partial_write")
 
 
 def imports(client):
@@ -614,6 +647,15 @@ def check_readers(user, admin, owner, ids, pid):
         hit = one(admin.get(detail + "/search?q=question")["items"], "admin.search")
         check(hit["message_id"] == mids[0], "admin.hit")
         verify_attachment(admin, base + "/attachments/" + asset, b"report,1\n")
+    with user.run.stage("attachment_range"):
+        content = "/api/attachments/" + asset + "/content"
+        admin.get(content, status=404)
+        verify_attachment(user, "/api/attachments/" + asset, b"report,1\n")
+        for interval, bounds, body in (("0-2", "0-2", b"rep"), ("3-6", "3-6", b"ort,"), ("-2", "7-8", b"1\n")):
+            with user.request(content, status=206, headers={"Range": "bytes=" + interval}) as resp:
+                check(resp.getheader("Content-Range") == "bytes " + bounds + "/9", "attachment.range")
+                check(resp.getheader("Content-Length") == str(len(body)) and resp.read() == body, "attachment.slice")
+        raw(user, content, status=416, headers={"Range": "bytes=9-"})
     with user.run.stage("share_create"):
         guest = Probe(user.run, None)
         share = user.get(route + "/shares", "POST", data=dict(scope="conversation", content_mode="live"))
@@ -636,6 +678,87 @@ def check_readers(user, admin, owner, ids, pid):
         guest.get(link + "/reader-turn", status=410)
         guest.get(attachment + "/content", status=410)
         check(window(user, cid) == messages, "share.modified")
+
+
+def comparable_position(position):
+    # PostgreSQL may return the same instant in the deployment time zone.
+    result = dict(position)
+    for field in ("created_at", "updated_at"):
+        result[field] = datetime.fromisoformat(result[field])
+        check(result[field].utcoffset() is not None, "position.timezone")
+    return result
+
+
+def reader_state(user, admin, cid):
+    route = f"{CONVERSATIONS}/{cid}"
+    first = window(user, cid)[0]
+    with user.run.stage("reading_sync"):
+        path = route + "/reading-position"
+        admin.get(path, status=404)
+
+        def operation(revision, offset):
+            return dict(operation_id=str(uuid4()), base_revision=revision, position=dict(
+                message_id=first["id"], block_index=0, scroll_offset=offset,
+                anchor_data=dict(position_mode="block-relative-v2", character_offset=offset)))
+
+        request = operation(0, 1)
+        initial = user.get(path + "/sync", "POST", data=request)
+        fields(initial["position"], dict(revision=1, scroll_offset=1), "position.initial")
+        stale = user.get(path + "/sync", "POST", data=operation(0, 3))
+        check(stale["status"] == "conflict" and
+              comparable_position(stale["position"]) == comparable_position(initial["position"]), "position.conflict")
+        latest = user.get(path + "/sync", "POST", data=operation(1, 3))
+        fields(latest["position"], dict(revision=2, scroll_offset=3), "position.resolve")
+        check(user.get(path + "/sync", "POST", data=request) == initial, "position.receipt")
+        check(comparable_position(user.get(path)["position"]) == comparable_position(latest["position"]),
+              "position.reverted")
+    with user.run.stage("annotation_notebook"):
+        note = user.get(route + "/annotations", "POST", status=201, data=dict(
+            message_id=first["id"], message_version_id=first["current_version"]["id"], annotation_type="highlight",
+            color="yellow", start_block_index=0, start_offset=0, end_block_index=0, end_offset=6, quote="single"))
+        path = "/api/annotations/" + str(uid(note["id"]))
+        user.get(path, "PATCH", data=dict(base_revision=1, comment_markdown="Linked note"))
+        user.get(path, "PATCH", data=dict(base_revision=1, comment_markdown="stale"), status=409)
+        admin.get(route + "/annotations", status=404)
+        notebook = user.get(route + "/notebook")
+        user.get(route + "/notebook", "PUT", data=dict(
+            id=notebook["id"], base_revision=notebook["revision"], title="Reading notes", blocks=[
+                dict(id=str(uuid4()), type="annotation_reference", annotation_id=note["id"]),
+                dict(id=str(uuid4()), type="markdown", markdown="Notebook body")]))
+        return read_links(user, cid)
+
+
+def read_links(user, cid):
+    route = f"{CONVERSATIONS}/{cid}"
+    first = window(user, cid)[0]
+    position = user.get(route + "/reading-position")["position"]
+    fields(position, dict(conversation_id=cid, message_id=first["id"], block_index=0, scroll_offset=3),
+           "position.link")
+    check(position["anchor_data"]["character_offset"] == 3, "position.anchor")
+    note = one(user.get(route + "/annotations"), "notes.count")
+    fields(note, dict(message_id=first["id"], message_version_id=first["current_version"]["id"],
+                      quote="single", comment_markdown="Linked note"), "notes.link")
+    notebook = user.get(route + "/notebook")
+    check(notebook["title"] == "Reading notes" and len(notebook["blocks"]) == 2, "notebook.structure")
+    ref, text = notebook["blocks"]
+    fields(ref, dict(type="annotation_reference", annotation_id=note["id"]), "notebook.link")
+    fields(text, dict(type="markdown", markdown="Notebook body"), "notebook.body")
+    ids = [cid, first["id"], first["current_version"]["id"], position["id"], note["id"], notebook["id"],
+           ref["id"], text["id"]]
+    check(len(set(ids)) == len(ids) and all(uid(value) for value in ids), "notes.identity")
+    return tuple(ids)
+
+
+def verify_restored_links(user, original, expected_count):
+    copies = [row["id"] for row in user.get(CONVERSATIONS) if row["title"] == "Synthetic single"]
+    check(len(copies) == expected_count and original[0] in copies, "restore.link_count")
+    seen = set()
+    for cid in copies:
+        links = read_links(user, cid)
+        check(cid != original[0] or original == links, "restore.original_changed")
+        check(seen.isdisjoint(links), "restore.cross_link")
+        seen.update(links)
+    user.run.log("verified_links", conversations=len(copies), identities=len(seen))
 
 
 def verify_archive(blob, name, expected, credentials):
@@ -676,23 +799,101 @@ def verify_archive(blob, name, expected, credentials):
         check(len(seen) == len(expected) and set(seen) == set(expected), "archive.ownership")
 
 
-def archive(client, user, owner, *, system):
+def preference_choice(account, other, decision):
+    current = account.get("/api/preferences")
+    check(current["theme_mode"] == "light", "preferences.overwritten")
+    choice = one(current["archive_preference_adoptions"], "preferences.pending")
+    route = "/api/preferences/archive-adoptions/" + str(uid(choice["id"]))
+    other.get(route, "POST", data=dict(decision=decision), status=404)
+    for _ in range(2):
+        resolved = account.get(route, "POST", data=dict(decision=decision))
+        fields(resolved, dict(theme_mode="dark" if decision == "adopt" else "light",
+                              archive_preference_adoptions=[]), "preferences.choice")
+    opposite = "keep" if decision == "adopt" else "adopt"
+    account.get(route, "POST", data=dict(decision=opposite), status=409)
+    fields(account.get("/api/preferences"), dict(theme_mode=resolved["theme_mode"],
+                                                  archive_preference_adoptions=[]), "preferences.persisted")
+
+
+def migration_fixture(admin):
+    # Only this newly registered synthetic identity will leave the isolated
+    # instance after export. The original account stays for the mapping case.
+    account = Probe(admin.run, secrets.token_urlsafe(24))
+    data = dict(email=MIGRATING, password=account.password, confirm_password=account.password)
+    created = account.get("/api/auth/register", "POST", status=201, data=data)
+    fields(created, dict(authenticated=True, role="USER"), "migration.register")
+    source_id = str(uid(created["user_id"]))
+    fields(account.get("/api/auth/session"), dict(user_id=source_id, role="USER"), "migration.owner")
+    create(account, "Migrating", ["Migrated question", "Migrated answer"])
+    account.get("/api/preferences", "PATCH", data=dict(theme_mode="dark"))
+    return account, source_id, snapshot(account)
+
+
+def retire_fixture(admin, account, source_id):
+    route = "/api/admin/access/users/" + source_id
+    fields(admin.get(route + "/deletion-impact"), dict(user_id=source_id), "migration.impact")
+    headers = key()
+    request = dict(confirm_user_id=source_id)
+    queued = admin.get(route + "/delete", "POST", status=202, headers=headers, data=request)
+    job(admin, queued)
+    admin.get(route, status=404)
+    account.get(CONVERSATIONS, status=401)
+
+
+def verify_new_account(admin, other, old, source_id, expected):
+    targets = admin.get("/api/system/archive/account-targets?q=migrating")
+    target = str(uid(one(targets["items"], "migration.target")["id"]))
+    check(target != source_id, "migration.reused_identity")
+    route = "/api/admin/access/users/" + target
+    fields(admin.get(route), dict(status="ACTIVE", role="USER"), "migration.status")
+    old.get(CONVERSATIONS, status=401)
+    fresh = Probe(admin.run, secrets.token_urlsafe(24))
+    fresh.get("/api/auth/login", "POST", status=401, data=dict(email=MIGRATING, password=old.password))
+    check(not fresh.session, "migration.old_password")
+    other.get(route + "/password-reset", "POST", status=404, data={})
+    grant = admin.get(route + "/password-reset", "POST", status=201, data=dict(expires_in_minutes=30))
+    token = one(parse_qs(urlsplit(grant["reset_url"]).query)["token"], "migration.reset")
+    raw(fresh, "/api/auth/password-reset", "POST", status=204,
+        data=dict(token=token, new_password=fresh.password, confirm_password=fresh.password))
+    login = fresh.get("/api/auth/login", "POST", data=dict(email=MIGRATING, password=fresh.password))
+    fields(login, dict(authenticated=True, role="USER", user_id=target), "migration.login")
+    check(fresh.get("/api/preferences")["theme_mode"] == "dark", "migration.preferences")
+    actual = snapshot(fresh)
+    check(expected.keys().isdisjoint(actual) and Counter(actual.values()) == Counter(expected.values()),
+          "migration.content")
+    for cid in actual:
+        other.get(f"{CONVERSATIONS}/{cid}", status=404)
+
+
+def archive(client, user, owner, original, *, system):
     stage = client.run.stage
     name = "system" if system else "personal"
     base = "/api/" + ("system" if system else "me") + "/archive"
+    accounts = (client, user) if system else (user,)
+    if system:
+        with stage("system_migration_fixture"):
+            old, source_id, extra = migration_fixture(client)
     with stage(name + "_export"):
+        for account in accounts:
+            account.get("/api/preferences", "PATCH", data=dict(theme_mode="dark"))
         before = snapshot(user)
         if system:
             root_before = snapshot(client)
         receipt = client.get(base + "/exports", "POST", status=202, headers=key(), data=dict(include_archived=True))
         exported = job(client, receipt)
         blob = raw(client, exported["download_url"])
-        expected = {**before, **root_before} if system else before
-        credentials = {value.encode() for account in (client, user)
+        expected = {**before, **root_before, **extra} if system else before
+        participants = (*accounts, old) if system else accounts
+        credentials = {value.encode() for account in participants
                        for value in (account.password, account.session.partition("=")[2]) if value}
         verify_archive(blob, name, expected, credentials)
         client.run.log("archive", byte_size=len(blob), sha256=digest(blob))
+    if system:
+        with stage("admin_remove_fixture"):
+            retire_fixture(client, old, source_id)
     with stage(name + "_preview"):
+        for account in accounts:
+            account.get("/api/preferences", "PATCH", data=dict(theme_mode="light"))
         headers, stream = multipart("file", name + ".cr", blob, "application/octet-stream")
         receipt = client.get(base + "/previews", "POST", status=202, headers={**headers, **key()}, stream=stream)
         preview = job(client, receipt)
@@ -705,11 +906,18 @@ def archive(client, user, owner, *, system):
             user.get(base + "/account-targets", status=404)
             mapping = f"{base}/previews/{pid}/accounts"
             page = client.get(mapping)
-            fields(page, dict(total=2, unresolved=1), "archive.accounts")
-            source = one([r for r in page["items"] if r["decision"] == "UNSET"], "archive.unresolved")
-            check(source["role"] == "USER", "archive.source")
-            client.get(mapping + "/" + source["source_key"], "PATCH", data=dict(
+            fields(page, dict(total=3, unresolved=2), "archive.accounts")
+            pending = {r["source_key"]: r for r in page["items"] if r["decision"] == "UNSET"}
+            check(set(pending) == {owner, source_id} and all(r["role"] == "USER" for r in pending.values()),
+                  "archive.unresolved")
+            new = dict(decision="NEW", target_user_id=None, base_revision=page["revision"])
+            client.get(mapping + "/" + owner, "PATCH", status=409, data=new)
+            client.get(mapping + "/" + owner, "PATCH", data=dict(
                 decision="EXISTING", target_user_id=owner, base_revision=page["revision"]))
+            client.get(mapping + "/" + source_id, "PATCH", status=409, data=new)
+            page = client.get(mapping)
+            check(page["unresolved"] == 1, "archive.stale_mapping")
+            client.get(mapping + "/" + source_id, "PATCH", data={**new, "base_revision": page["revision"]})
             page = client.get(mapping)
             check(page["unresolved"] == 0, "archive.mapping")
             payload["ownership_revision"] = page["revision"]
@@ -720,13 +928,24 @@ def archive(client, user, owner, *, system):
         duplicate = client.get(base + "/restores", "POST", status=202, data=payload)
         check(queued["job_id"] == duplicate["job_id"], "archive.duplicate")
         restored = job(client, queued)
-        count = len(before) + (len(root_before) if system else 0)
+        count = len(expected)
         check(restored["counts"]["conversations"] == count, "archive.count")
         verify_copies(before, snapshot(user))
         if system:
             verify_copies(root_before, snapshot(client))
         check(client.get("/api/tasks/" + pid)["result"]["artifact_available"] is False, "archive.cleanup")
         client.run.log("verified_restore", conversations=count)
+    with stage(name + "_readback"):
+        verify_restored_links(user, original, 4 if system else 2)
+        check(user.get("/api/preferences")["theme_mode"] == "light", "preferences.overwrite")
+    if system:
+        with stage("system_preference_choice"):
+            fields(restored, dict(preferences_imported=True, preferences_pending_choice=2), "preferences.pending")
+            fields(restored["counts"], dict(preferences_imported=1), "preferences.new_only")
+            preference_choice(user, client, "adopt")
+            preference_choice(client, user, "keep")
+        with stage("system_new_account"):
+            verify_new_account(client, user, old, source_id, extra)
 
 
 def account_actions(user, admin, owner):
@@ -776,8 +995,10 @@ def exercise(admin, result):
     check_readers(user, admin, owner, ids, pid)
     batch_export(user, admin, ids)
     single_export(user, ids)
-    archive(user, user, owner, system=False)
-    archive(admin, user, owner, system=True)
+    original = reader_state(user, admin, ids[0])
+    archive(user, user, owner, original, system=False)
+    archive(admin, user, owner, original, system=True)
     mutations(user)
+    append_races(user, admin)
     imports(user)
     account_actions(user, admin, owner)

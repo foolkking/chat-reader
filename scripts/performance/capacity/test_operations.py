@@ -7,12 +7,35 @@ from zipfile import ZipFile
 import monitor
 import preload
 from operations import (
-    Reject, digest, multipart, reader_zip, transfer, verify_archive, verify_batch, verify_cleanup, verify_copies,
-    wait, window,
+    Reject, comparable_position, digest, multipart, reader_zip, transfer, verify_archive, verify_batch,
+    verify_cleanup, verify_copies, verify_restored_links, wait, window,
 )
 
 
 class OperationContracts(unittest.TestCase):
+    def test_reading_conflict_compares_every_field_including_instants(self):
+        row = dict(revision=1, created_at="2026-01-01T03:00:00Z", updated_at="2026-01-01T04:00:00Z")
+        local = dict(row, created_at="2026-01-01T11:00:00+08:00", updated_at="2026-01-01T12:00:00+08:00")
+        self.assertEqual(comparable_position(row), comparable_position(local))
+        for changed in (dict(revision=2), dict(created_at="2026-01-01T11:00:00.000001+08:00")):
+            self.assertNotEqual(comparable_position(row), comparable_position(dict(local, **changed)))
+        with self.assertRaises(Reject):
+            comparable_position(dict(row, updated_at="2026-01-01T04:00:00"))
+
+    def test_restore_links_must_not_alias_previous_copies_or_replace_original(self):
+        user = Mock()
+        user.get.return_value = [dict(id=i, title="Synthetic single") for i in range(4)]
+        links = [(i, i + 4, i + 8) for i in range(4)]
+        with patch("operations.read_links", side_effect=links):
+            verify_restored_links(user, links[0], 4)
+        for replaced in ((0, 4, 99), (2, 6, 8), (3, 6, 11)):
+            changed = list(links)
+            changed[replaced[0]] = replaced
+            with patch("operations.read_links", side_effect=changed), self.assertRaises(Reject):
+                verify_restored_links(user, links[0], 4)
+        with self.assertRaises(Reject):
+            verify_restored_links(user, links[0], 5)
+
     def test_archive_checks_real_members_not_only_manifest_claims(self):
         sha = digest(b"fixture")
         expected = {"owned": ((), (sha, sha))}
