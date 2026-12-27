@@ -1,0 +1,824 @@
+{
+  "compact": {
+    "workflow": {
+      "databaseId": 52119593619,
+      "attempt": 1,
+      "headSha": "eea178797436d456ec2ab0a9e92c3ca018b12648",
+      "createdAt": "2026-12-27T14:01:52Z",
+      "updatedAt": "2026-12-27T14:05:20Z",
+      "conclusion": "success",
+      "status": "completed",
+      "jobs": [
+        {
+          "name": "compact (256, users)",
+          "databaseId": 161161118923,
+          "startedAt": "2026-12-27T14:01:56Z",
+          "completedAt": "2026-12-27T14:05:04Z",
+          "conclusion": "success"
+        },
+        {
+          "name": "compact (512, operations)",
+          "databaseId": 161161119155,
+          "startedAt": "2026-12-27T14:01:55Z",
+          "completedAt": "2026-12-27T14:05:20Z",
+          "conclusion": "success"
+        }
+      ]
+    },
+    "tree_sha256": "608f9c0ef2c36e41f4ce71d2cfd30df7e1d56df4487aeb14cff457228b626651",
+    "source_files": 940,
+    "git_mismatch": [],
+    "256": {
+      "job": 161161118923,
+      "tier_mib": 256,
+      "vcpu": 1,
+      "swap": 0,
+      "start": "2026-12-27T14:02:15.863031+00:00",
+      "end": "2026-12-27T14:04:59.767885+00:00",
+      "ready_s": 8.7841,
+      "elapsed_s": 24.0036,
+      "web_return_bytes": 19056,
+      "removed_workspace": true,
+      "removed_own_container": true,
+      "group_memory_peak": 268435456,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 82,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "heartbeat_ms": [
+        1573,
+        4052,
+        4134,
+        5598,
+        834,
+        2048,
+        2075
+      ],
+      "verified_packages": 5,
+      "target_users": 5,
+      "mixed_rounds": 3,
+      "result_sha256": "e373ac7e479ebec9b668a7ba256574a0a2478432267a9d52752c960bc2219ed2",
+      "events_sha256": "39ec287beb66c438f307b74dc24ec92beb8f34682d0ef05464c7112f38c92334",
+      "stage_s": {
+        "administrator": 0.493,
+        "setup": 1.9423,
+        "session": 0.0484,
+        "mixed": 1.4294,
+        "submit": 0.1247,
+        "offline_readback": 8.5118,
+        "login": 1.1766,
+        "web_return": 1.1778
+      },
+      "http_5xx": {
+        "startup": {
+          "502": 3
+        }
+      },
+      "p95_offline_seconds": {
+        "queue": 7.180088,
+        "execution": 0.348637
+      }
+    },
+    "512": {
+      "job": 161161119155,
+      "tier_mib": 512,
+      "vcpu": 1,
+      "swap": 0,
+      "start": "2026-12-27T14:02:03.969989+00:00",
+      "end": "2026-12-27T14:05:18.060559+00:00",
+      "ready_s": 7.9777,
+      "elapsed_s": 70.8032,
+      "web_return_bytes": 19056,
+      "removed_workspace": true,
+      "removed_own_container": true,
+      "group_memory_peak": 411394048,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0,
+        "sock_throttled": 0
+      },
+      "heartbeat_ms": [
+        436,
+        1094
+      ],
+      "result_sha256": "eab5cba8815663c70dc9fd0620b0260498d5b35d5801464f879fe1e416e92d79",
+      "events_sha256": "781a738d92532ab07f5d82fcfb6d0f6f5531da57d7b76db9eb1ee35d33050fe5",
+      "stage_s": {
+        "administrator": 0.7943,
+        "capacity_boundary": 0.6527,
+        "admin_conversation": 0.0638,
+        "plugin_consent": 0.195,
+        "plugin_single_upload": 0.0839,
+        "plugin_single_review": 1.5892,
+        "plugin_single_commit": 1.5965,
+        "plugin_batch_one_upload": 0.0756,
+        "plugin_batch_one_review": 1.5731,
+        "plugin_batch_one_commit": 1.8937,
+        "plugin_batch_two_upload": 0.2153,
+        "plugin_batch_two_review": 1.3453,
+        "plugin_batch_two_commit": 1.6265,
+        "plugin_catalog": 0.2633,
+        "plugin_options": 0.1569,
+        "plugin_context_export": 1.6043,
+        "plugin_disconnect": 0.0081,
+        "admin_reader": 0.4383,
+        "attachment_range": 0.0907,
+        "attachment_preview": 1.1336,
+        "share_create": 0.1362,
+        "share_read": 0.1131,
+        "share_revoke": 0.2598,
+        "batch_export": 1.0817,
+        "batch_download": 0.0889,
+        "batch_release": 0.0116,
+        "export_recovery": 1.3708,
+        "export_compare": 0.0824,
+        "reading_sync": 0.1187,
+        "annotation_notebook": 0.3682,
+        "personal_export": 1.9521,
+        "personal_preview": 1.7161,
+        "personal_restore": 2.2954,
+        "personal_readback": 0.1206,
+        "system_migration_fixture": 0.5629,
+        "system_export": 1.9084,
+        "admin_remove_fixture": 2.9966,
+        "system_preview": 1.9468,
+        "system_restore": 3.3171,
+        "system_readback": 0.2751,
+        "system_preference_choice": 0.175,
+        "system_new_account": 1.054,
+        "conversation_create": 0.4985,
+        "edit_conflict": 0.1898,
+        "edit_index": 2.9966,
+        "append_select": 0.0851,
+        "append_commit": 1.6832,
+        "merge": 1.6654,
+        "split": 0.2655,
+        "delete": 0.1978,
+        "append_changed_target": 1.0616,
+        "append_changed_source": 0.6125,
+        "preview_json": 0.1743,
+        "commit_json": 3.2145,
+        "cleanup_json": 0.0699,
+        "preview_markdown": 1.5663,
+        "commit_markdown": 1.3914,
+        "cleanup_markdown": 0.3578,
+        "preview_gzip": 0.0302,
+        "commit_gzip": 1.6535,
+        "cleanup_gzip": 0.0733,
+        "discard_preview": 0.1818,
+        "account_profile": 0.0187,
+        "admin_request": 0.376,
+        "session_revoke": 2.8633,
+        "context_preset": 0.0119,
+        "disabled_services": 0.0829,
+        "retired_contracts": 0.2552,
+        "skill_roundtrip": 0.3166,
+        "mail_recovery": 0.2732,
+        "web_return": 1.924
+      },
+      "http_5xx": {
+        "startup": {
+          "502": 2
+        },
+        "disabled_services": {
+          "503": 1
+        },
+        "mail_recovery": {
+          "503": 1
+        }
+      }
+    }
+  },
+  "quality": {
+    "databaseId": 52119635435,
+    "attempt": 1,
+    "headSha": "eea178797436d456ec2ab0a9e92c3ca018b12648",
+    "createdAt": "2026-12-27T14:02:12Z",
+    "updatedAt": "2026-12-27T14:29:58Z",
+    "jobs": [
+      {
+        "name": "api (2) / suite",
+        "databaseId": 161161253790,
+        "startedAt": "2026-12-27T14:02:20Z",
+        "completedAt": "2026-12-27T14:20:08Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "web (3) / gates",
+        "databaseId": 161161253802,
+        "startedAt": "2026-12-27T14:02:19Z",
+        "completedAt": "2026-12-27T14:21:06Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "web (2) / gates",
+        "databaseId": 161161253846,
+        "startedAt": "2026-12-27T14:02:20Z",
+        "completedAt": "2026-12-27T14:29:58Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "api (1) / suite",
+        "databaseId": 161161253877,
+        "startedAt": "2026-12-27T14:02:19Z",
+        "completedAt": "2026-12-27T14:24:04Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "api (3) / suite",
+        "databaseId": 161161253987,
+        "startedAt": "2026-12-27T14:02:21Z",
+        "completedAt": "2026-12-27T14:18:55Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "api (4) / suite",
+        "databaseId": 161161253991,
+        "startedAt": "2026-12-27T14:02:21Z",
+        "completedAt": "2026-12-27T14:22:01Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "web (1) / gates",
+        "databaseId": 161161254100,
+        "startedAt": "2026-12-27T14:02:19Z",
+        "completedAt": "2026-12-27T14:19:52Z",
+        "conclusion": "success"
+      }
+    ],
+    "conclusion": "success",
+    "totals": {
+      "tests": 8304,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 3
+    },
+    "methods": {
+      "success_observed": 390,
+      "unobserved": 27,
+      "other_status_only": 17
+    },
+    "merged_sha256": "b786f728570e3be35e0b57f5b82453a585204112be9bb6998558c7d0ad773020",
+    "operations_sha256": "e7b0585ec1ffa4d9d918ea48907b5ecf57764f8a4f97572b5966215eebe22600"
+  },
+  "mixed_worker": {
+    "scope": "Single measured run per variant. Isolated Linux PostgreSQL 16 and elected supervisor with its executors, 512 MiB total, one core, no swap. No Web or API server. Artificial queue age, real claims and completions. Timestamps relative to first worker launch. B0 row lock and B2 retry release controlled externally. The last enqueued slot becomes eligible only after the other 11 finish.",
+    "workload": "Six 104 kB plain-text offline conversations from A, three smaller packages from B, aged and fresh two-message scans from C, one admin system v6 archive. Verified nine separate v3 package owners, bodies, digests, the archive checksum, ZIP integrity, 11 conversations and 22 messages, two READY scans, and no overlap in final intervals. Replaced the elected process after A1. Each scan has two turns including its final cursor check.",
+    "baseline_commit": "eea178797436d456ec2ab0a9e92c3ca018b12648",
+    "variants": {
+      "original": {
+        "git_object": "eea178797436d456ec2ab0a9e92c3ca018b12648",
+        "object_type": "commit",
+        "start": "2026-12-27T22:24:28.952680+08:00",
+        "end": "2026-12-27T22:25:02.553659+08:00",
+        "elapsed": 23.740311193000004,
+        "peak": 224456704,
+        "supervisor_lf_sha256": "f7aed37b6b32d8155e3d04c435cd25f48b273f4d83297a220229df064f2838db",
+        "result_sha256": "1c65471834fa75667e205870efec716d2961f6dd1d9c9e2ee8acef88c7e33a98",
+        "harness_sha256": "710c49ed4c41567d152099156fc4f5f7afb8f33757177435bdce3f1f7ae34837",
+        "restart_s": 3.1043231999999996,
+        "eligible_s": 21.85412761,
+        "unlock_s": 10.280124200000001,
+        "first_claim_s_from_launch": {
+          "p50": 14.2819345,
+          "p95": 23.208102,
+          "max": 23.208102
+        },
+        "final_completion_s": {
+          "A1": 2.55486,
+          "B1": 5.64913,
+          "D1": 10.2501,
+          "A2": 12.10798,
+          "B0": 14.05578,
+          "A3": 14.38376,
+          "A4": 14.71062,
+          "A5": 15.03695,
+          "A6": 15.34361,
+          "C1": 20.13641,
+          "C2": 21.82302,
+          "B2": 23.68447
+        },
+        "claim_timeline": [
+          {
+            "label": "A1",
+            "started_s": 2.084566,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "B1",
+            "started_s": 5.179296,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "D1",
+            "started_s": 8.689135,
+            "processed": 0,
+            "total": 11
+          },
+          {
+            "label": "A2",
+            "started_s": 11.665885,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "B0",
+            "started_s": 13.812863,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A3",
+            "started_s": 14.110741,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A4",
+            "started_s": 14.453128,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A5",
+            "started_s": 14.773781,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A6",
+            "started_s": 15.093734,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "C1",
+            "started_s": 16.400382,
+            "processed": 0,
+            "total": 2
+          },
+          {
+            "label": "C2",
+            "started_s": 18.080459,
+            "processed": 0,
+            "total": 2
+          },
+          {
+            "label": "C1",
+            "started_s": 19.780117,
+            "processed": 2,
+            "total": 2
+          },
+          {
+            "label": "C2",
+            "started_s": 21.455516,
+            "processed": 2,
+            "total": 2
+          },
+          {
+            "label": "B2",
+            "started_s": 23.208102,
+            "processed": 0,
+            "total": 1
+          }
+        ],
+        "worker_forks": 5
+      },
+      "per_chunk_age_with_final_check": {
+        "git_object": "bb7a6a50dfd979e2124bf674d2f880aa74fd09eb",
+        "object_type": "tree",
+        "start": "2026-12-27T22:25:29.437671+08:00",
+        "end": "2026-12-27T22:26:04.371547+08:00",
+        "elapsed": 25.502699500000006,
+        "peak": 224903168,
+        "supervisor_lf_sha256": "86c75a87dd623781d4e4e7236cd6fab84915bac72d281ba0e7e1a9eabca5feb4",
+        "result_sha256": "e5c89e405185318a2aabf394dddb2dd91853826b631e7fe4b899372bf63aadf3",
+        "harness_sha256": "710c49ed4c41567d152099156fc4f5f7afb8f33757177435bdce3f1f7ae34837",
+        "restart_s": 3.1270827069999996,
+        "eligible_s": 23.804295529,
+        "unlock_s": 11.406004241000005,
+        "first_claim_s_from_launch": {
+          "p50": 16.272557,
+          "p95": 25.05192,
+          "max": 25.05192
+        },
+        "final_completion_s": {
+          "A1": 2.50598,
+          "B1": 5.49828,
+          "D1": 11.3829,
+          "A2": 13.11576,
+          "B0": 15.02396,
+          "C1": 16.50595,
+          "A3": 18.1987,
+          "A4": 20.1002,
+          "A5": 20.42352,
+          "A6": 20.73753,
+          "C2": 23.76426,
+          "B2": 25.46743
+        },
+        "claim_timeline": [
+          {
+            "label": "A1",
+            "started_s": 2.031045,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "B1",
+            "started_s": 5.037629,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "C1",
+            "started_s": 8.390099,
+            "processed": 0,
+            "total": 2
+          },
+          {
+            "label": "D1",
+            "started_s": 9.988278,
+            "processed": 0,
+            "total": 11
+          },
+          {
+            "label": "A2",
+            "started_s": 12.686362,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "B0",
+            "started_s": 14.771086,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "C1",
+            "started_s": 16.137856,
+            "processed": 2,
+            "total": 2
+          },
+          {
+            "label": "A3",
+            "started_s": 17.774028,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A4",
+            "started_s": 19.852749,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A5",
+            "started_s": 20.156056,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A6",
+            "started_s": 20.480459,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "C2",
+            "started_s": 21.759599,
+            "processed": 0,
+            "total": 2
+          },
+          {
+            "label": "C2",
+            "started_s": 23.408804,
+            "processed": 2,
+            "total": 2
+          },
+          {
+            "label": "B2",
+            "started_s": 25.05192,
+            "processed": 0,
+            "total": 1
+          }
+        ],
+        "worker_forks": 4
+      },
+      "age_final_check_and_offline_hint": {
+        "git_object": "bd82c96398cd0707f7abe75418d6603e9ca6044e",
+        "object_type": "tree",
+        "start": "2026-12-27T22:34:34.797224+08:00",
+        "end": "2026-12-27T22:35:07.993044+08:00",
+        "elapsed": 23.826544321,
+        "peak": 225030144,
+        "supervisor_lf_sha256": "09453171570ae9664316a63e4aa35133dab79fc1958031779649f0f7dfcde11f",
+        "result_sha256": "63867e63a98860ba2f39f5a7c3879d5876cb9166c1a23ccec36e06ccb972a3ed",
+        "harness_sha256": "710c49ed4c41567d152099156fc4f5f7afb8f33757177435bdce3f1f7ae34837",
+        "restart_s": 2.9607553000000006,
+        "eligible_s": 22.133030281000003,
+        "unlock_s": 9.698696600000002,
+        "first_claim_s_from_launch": {
+          "p50": 14.6097965,
+          "p95": 23.351415,
+          "max": 23.351415
+        },
+        "final_completion_s": {
+          "A1": 2.4011,
+          "B1": 5.33826,
+          "D1": 9.64825,
+          "A2": 11.42129,
+          "B0": 13.36594,
+          "C1": 14.84412,
+          "A3": 16.53908,
+          "A4": 18.46095,
+          "A5": 18.76942,
+          "A6": 19.09566,
+          "C2": 22.09844,
+          "B2": 23.78515
+        },
+        "claim_timeline": [
+          {
+            "label": "A1",
+            "started_s": 1.943016,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "B1",
+            "started_s": 4.889704,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "C1",
+            "started_s": 6.651805,
+            "processed": 0,
+            "total": 2
+          },
+          {
+            "label": "D1",
+            "started_s": 8.289374,
+            "processed": 0,
+            "total": 11
+          },
+          {
+            "label": "A2",
+            "started_s": 11.002896,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "B0",
+            "started_s": 13.115834,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "C1",
+            "started_s": 14.504541,
+            "processed": 2,
+            "total": 2
+          },
+          {
+            "label": "A3",
+            "started_s": 16.103759,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A4",
+            "started_s": 18.196121,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A5",
+            "started_s": 18.516732,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "A6",
+            "started_s": 18.824163,
+            "processed": 0,
+            "total": 1
+          },
+          {
+            "label": "C2",
+            "started_s": 20.11201,
+            "processed": 0,
+            "total": 2
+          },
+          {
+            "label": "C2",
+            "started_s": 21.744204,
+            "processed": 2,
+            "total": 2
+          },
+          {
+            "label": "B2",
+            "started_s": 23.351415,
+            "processed": 0,
+            "total": 1
+          }
+        ],
+        "worker_forks": 4
+      }
+    },
+    "failed_or_incomplete": [
+      "The first PG17 claim fixture supplied an unowned job. The migrated schema rejected it. Subsequent tests used an admin account.",
+      "A separate synthetic Linux fixture created a second ADMIN and failed system export. Corrected the fixture to use the migrated root.",
+      "The first two Linux comparisons reported only the last start on requeue. A claim journal was added in the isolated database.",
+      "An intermediate Windows dual-plugin test wrote both 120-message imports but the intervals missed by 59.937 ms. An initial timing probe had an argument conflict. Both runs were stopped."
+    ],
+    "plugin_overlap_ms": {
+      "dual93b": {
+        "base": "eea178797436d456ec2ab0a9e92c3ca018b12648",
+        "worker_sha": "86c75a87dd623781d4e4e7236cd6fab84915bac72d281ba0e7e1a9eabca5feb4",
+        "exit": 0,
+        "start": "2026-12-27T14:31:04.671412+00:00",
+        "end": "2026-12-27T14:31:21.362900+00:00",
+        "overlap_ms": 48.836999999999996,
+        "observed": [
+          {
+            "label": "claim",
+            "at_ms": 227.3861,
+            "duration_ms": 30.6822,
+            "partner": false,
+            "outcome": "job",
+            "queries": 13
+          },
+          {
+            "label": "spawn",
+            "at_ms": 258.0903,
+            "duration_ms": 5.8483,
+            "job_kind": "job"
+          },
+          {
+            "label": "claim",
+            "at_ms": 398.5117,
+            "duration_ms": 37.3046,
+            "partner": true,
+            "outcome": "job",
+            "queries": 26
+          },
+          {
+            "label": "spawn",
+            "at_ms": 435.8372,
+            "duration_ms": 5.0754,
+            "job_kind": "job"
+          },
+          {
+            "label": "claim",
+            "at_ms": 3312.6775,
+            "duration_ms": 23.713,
+            "partner": false,
+            "outcome": "import",
+            "queries": 12
+          },
+          {
+            "label": "spawn",
+            "at_ms": 3336.4128,
+            "duration_ms": 5.6692,
+            "job_kind": "import"
+          },
+          {
+            "label": "claim",
+            "at_ms": 3345.5841,
+            "duration_ms": 37.4546,
+            "partner": true,
+            "outcome": "import",
+            "queries": 22
+          },
+          {
+            "label": "spawn",
+            "at_ms": 3383.0565,
+            "duration_ms": 5.2882,
+            "job_kind": "import"
+          }
+        ],
+        "commit_ms_from_first_claim": [
+          {
+            "status": "committed",
+            "count": 120,
+            "timeline": [
+              0.0,
+              2380.8,
+              2541.633,
+              2765.281
+            ]
+          },
+          {
+            "status": "committed",
+            "count": 120,
+            "timeline": [
+              49.335,
+              2492.796,
+              2683.393,
+              2990.625
+            ]
+          }
+        ]
+      },
+      "dual94": {
+        "base": "eea178797436d456ec2ab0a9e92c3ca018b12648",
+        "worker_sha": "09453171570ae9664316a63e4aa35133dab79fc1958031779649f0f7dfcde11f",
+        "exit": 0,
+        "start": "2026-12-27T14:35:28.037946+00:00",
+        "end": "2026-12-27T14:35:45.461462+00:00",
+        "overlap_ms": 168.11100000000002,
+        "observed": [
+          {
+            "label": "claim",
+            "at_ms": 241.5227,
+            "duration_ms": 27.7258,
+            "partner": false,
+            "outcome": "job",
+            "queries": 11
+          },
+          {
+            "label": "spawn",
+            "at_ms": 269.2704,
+            "duration_ms": 6.7735,
+            "job_kind": "job"
+          },
+          {
+            "label": "claim",
+            "at_ms": 276.099,
+            "duration_ms": 156.9724,
+            "partner": true,
+            "outcome": "job",
+            "queries": 22
+          },
+          {
+            "label": "spawn",
+            "at_ms": 433.1284,
+            "duration_ms": 5.292,
+            "job_kind": "job"
+          },
+          {
+            "label": "claim",
+            "at_ms": 3227.6013,
+            "duration_ms": 21.8158,
+            "partner": false,
+            "outcome": "import",
+            "queries": 11
+          },
+          {
+            "label": "spawn",
+            "at_ms": 3249.4433,
+            "duration_ms": 5.934,
+            "job_kind": "import"
+          },
+          {
+            "label": "claim",
+            "at_ms": 3255.4747,
+            "duration_ms": 52.7593,
+            "partner": true,
+            "outcome": "import",
+            "queries": 20
+          },
+          {
+            "label": "spawn",
+            "at_ms": 3308.2823,
+            "duration_ms": 7.1524,
+            "job_kind": "import"
+          }
+        ],
+        "commit_ms_from_first_claim": [
+          {
+            "status": "committed",
+            "count": 120,
+            "timeline": [
+              0.0,
+              2405.415,
+              2583.088,
+              2800.013
+            ]
+          },
+          {
+            "status": "committed",
+            "count": 120,
+            "timeline": [
+              50.011,
+              2414.977,
+              2618.688,
+              3036.88
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

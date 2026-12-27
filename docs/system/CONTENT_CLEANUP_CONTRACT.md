@@ -959,7 +959,7 @@ Source selection scans include `message_id`, `selection_start_offset` and `selec
 
 General review scans support the current conversation, a selected set of active conversations, or a one-time snapshot of all active conversations. The Rule Library can explicitly queue a low-priority scan of all active conversations, including project and unclassified conversations. Archived and deleted conversations are rejected when targets are created and again when the worker reads targets or applies a decision.
 
-Import commit is independent from review. A successful import queues a `content_noise_scan` job that yields between bounded message batches and has lower scheduling priority than imports and normal background work.
+Import commit is independent from review. A successful import queues a `content_noise_scan` job that yields between bounded message batches. In the elected supervisor, each new batch gives imports and regular background work priority for the first minute of its own queue time. It can run immediately on an idle slot. After one minute it joins normal account rotation. A scan that has processed its expected nonzero message count also enters normal rotation for a final cursor check. Counts never authorize publication. The worker still verifies the remaining source rows and cancellation state.
 
 ## Position Authority
 

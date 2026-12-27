@@ -1,6 +1,6 @@
 """One elected supervisor, two independently fenced slots when proven safe."""
 from contextlib import nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import errno
 import logging
 import os
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
 RESOURCE_RETRY_MAX_SECONDS = 30.0
+SCAN_YIELD_TIME = timedelta(minutes=1)
 RESOURCE_ERRORS = {errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ENOSPC}
 MIB = 1024**2
 
@@ -68,12 +69,30 @@ def parallel_backend_available(db):
     return db.get_bind().dialect.name == "postgresql"
 
 
-def _turn_order(model, previous, primary_owner):
+def _previous_owner(db, current):
+    # The completed slot survives restarts. Avoid loading its old payload.
+    # If cleanup already removed the task, fall back to queue time.
+    if current is None:
+        return None
+    model = ImportRecord if current.task_kind == "import" else BackgroundJob
+    return db.query(model.owner_user_id).filter(model.id == current.task_id).first()
+
+
+def _turn_order(model, previous, primary_owner, eligible_at):
     """Use the same ordering within each queue and between their two heads."""
     from sqlalchemy import case, func
 
     owner = model.owner_user_id
     order = []
+    if model is BackgroundJob:
+        # New scan chunks yield for one minute, then join owner rotation.
+        # Don't make a fully counted page wait again just to check EOF.
+        # Counts only affect scheduling. The worker must still recheck
+        # the source cursor and win the cancellation/publication race.
+        final_check = ((model.phase == "scanning") & (model.total_items > 0)
+                       & (model.processed_items == model.total_items))
+        order.append((model.job_type == "content_noise_scan") & ~final_check
+                     & (model.queued_at > eligible_at - SCAN_YIELD_TIME))
     if primary_owner is not None:
         order.append(owner.is_not_distinct_from(primary_owner))
     if previous is not None:
@@ -89,6 +108,12 @@ def _turn_order(model, previous, primary_owner):
     return [*order, func.coalesce(model.queued_at, model.created_at), model.created_at, model.id]
 
 
+def _priority(kind, selected):
+    # Use the exact database sort key for both queue heads. Imports
+    # always have normal priority, including when competing with a scan.
+    return selected[1:] if kind == "job" else (False, *selected[1:])
+
+
 def claim(db, *, partner=None, offline_only=False):
     db.info["legacy_recovery_needed"] = True
     bound_worker_transaction(db)
@@ -101,7 +126,7 @@ def claim(db, *, partner=None, offline_only=False):
     # simply because this new supervisor has a free control slot.
     from app.services.background_parallel import signature, independent, has_headroom, policy_allows
     primary_signature = None
-    primary_owner = previous = None
+    primary_owner = None
     if partner:
         if not parallel_backend_available(db):
             return None
@@ -115,14 +140,7 @@ def claim(db, *, partner=None, offline_only=False):
         if not primary_signature:
             return None
         primary_owner = row.owner_user_id
-    if current is not None:
-        # The completed slot survives supervisor restarts. Only read the
-        # previous owner, never its potentially large task payload. If the
-        # task has already expired, ordinary FIFO is the safe fallback.
-        previous_model = ImportRecord if current.task_kind == "import" else BackgroundJob
-        previous = db.query(previous_model.owner_user_id).filter(
-            previous_model.id == current.task_id
-        ).first()
+    previous = _previous_owner(db, current)
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
         active = db.query(model.id).filter(model.status.in_(("processing", "cancelling")))
         if partner and primary.task_kind == kind:
@@ -130,12 +148,12 @@ def claim(db, *, partner=None, offline_only=False):
         if active.first() is not None:
             return None
     candidates = []
+    eligible_at = datetime.now(timezone.utc)
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
-        order = _turn_order(model, previous, primary_owner)
-        query = db.query(model, *order).filter(model.status == "queued", eligible(model))
-        if kind == "job":
-            query = query.order_by((model.job_type == "content_noise_scan").asc())
-        query = query.order_by(*order)
+        order = _turn_order(model, previous, primary_owner, eligible_at)
+        query = db.query(model, *order).filter(
+            model.status == "queued", eligible(model, eligible_at),
+        ).order_by(*order)
         if partner:
             # Unsupported jobs must not hide compatible work further down the
             # queue. Do not lock every skipped row: cancellation and other
@@ -152,32 +170,32 @@ def claim(db, *, partner=None, offline_only=False):
                     if locked is not None:
                         candidate = signature(db, kind, locked[0])
                         if independent(primary_signature, candidate) and has_headroom(primary_signature, candidate) and policy_allows(db, primary_signature, candidate):
-                            candidates.append((kind, locked))
+                            candidates.append((kind, locked, candidate))
                             break
         else:
             row = query.with_for_update(skip_locked=True).first()
             if row:
-                candidates.append((kind, row))
+                candidates.append((kind, row, None))
     if not candidates:
         # Both legacy-active queries succeeded and found no recovery inputs.
         # This transaction-local proof avoids a fresh no-op recovery child;
         # unknown/control-blocked/failed reads remain conservative.
         db.info["legacy_recovery_needed"] = False
         return None
-    def priority(candidate):
-        kind, (row, *order) = candidate
-        return kind == "job" and row.job_type == "content_noise_scan", order
-
-    kind, selected = min(candidates, key=priority)
+    kind, selected, proof = min(candidates, key=lambda item: _priority(item[0], item[1]))
     task = selected[0]
     if offline_only and (kind != "job" or task.job_type != "offline_package"):
         # Keep the actual winner. Closing the caller's session drops the row
         # locks without a claim, a lease change or an incremented attempt.
         db.info["needs_regular_child"] = True
         return None
-    from app.services.extension_parallel import signature as plugin_signature
-    db.info["bounded_plugin"] = parallel_backend_available(db) and plugin_signature(db, kind, task) is not None
-    db.info["parallel_candidate"] = parallel_backend_available(db) and signature(db, kind, task) is not None
+    # signature() already checks the extension binding. Resolve it once for
+    # the selected primary. A partner has already passed both checks above,
+    # including the locked re-read, and never starts a third slot.
+    if not partner and parallel_backend_available(db):
+        proof = signature(db, kind, task)
+    db.info["bounded_plugin"] = isinstance(proof, tuple)
+    db.info["parallel_candidate"] = proof is not None
     now = datetime.now(timezone.utc)
     token = uuid.uuid4()
     finish_wait(task, "analysis_summary" if kind == "import" else "result")
@@ -314,11 +332,35 @@ def _can_prepare_offline(running):
     return (available_memory_bytes() or 0) >= needed * MIB
 
 
-def _offline_waiting():
-    """A hint only. The locked claim still decides between owners and queues."""
+def _offline_next(db):
+    """Read only sort keys before paying for a cold template.
+
+    Row locks or new arrivals can change the winner. A wrong prediction must
+    only cost setup time. The locked claim still selects the actual task.
+    """
+    previous = _previous_owner(db, db.get(TaskExecutionControl, SLOT))
+    now = datetime.now(timezone.utc)
+
+    def head(model, field):
+        order = _turn_order(model, previous, None, now)
+        return db.query(field, *order).filter(
+            model.status == "queued", eligible(model, now),
+        ).order_by(*order).first()
+
+    job = head(BackgroundJob, BackgroundJob.job_type)
+    if not job or job[0] != "offline_package":
+        return False
+    source = head(ImportRecord, ImportRecord.id)
+    return not source or _priority("job", job) < _priority("import", source)
+
+
+def _offline_waiting(*, starting):
+    """A hot template only needs to check whether any packages remain."""
     from sqlalchemy import select
     with SessionLocal() as db:
         bound_worker_transaction(db)
+        if starting:
+            return _offline_next(db)
         pending = select(BackgroundJob.id).where(
             BackgroundJob.status == "queued", BackgroundJob.job_type == "offline_package", eligible(BackgroundJob),
         )
@@ -453,6 +495,10 @@ def supervise_pair(child, token, reporter, shutdown):
         except (SQLAlchemyError, OSError):
             logger.warning("partner_admission_deferred")
     try:
+        # Begin the partner's cold start before the first monitor round trip.
+        # claim() checks the primary token, cancellation and slot policy.
+        if child.poll() is None:
+            admit()
         supervise(child, token, reporter, shutdown, on_tick=admit)
     finally:
         if thread:
@@ -539,7 +585,9 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         defer_preparation = False
                         preparation_start = time.monotonic()
                         if adaptive and previous_offline and not template_unavailable:
-                            if not _can_prepare_offline(template is not None) or not _offline_waiting():
+                            if not _can_prepare_offline(template is not None) or not _offline_waiting(
+                                starting=template is None,
+                            ):
                                 retire_idle()
                                 previous_offline = False
                             else:

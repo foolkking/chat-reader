@@ -2,19 +2,170 @@
 import os
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
+from app.models.import_record import ImportRecord
+from app.models.task_execution_control import TaskExecutionControl
+from app.models.user import User
 from app.services import worker_supervisor as supervisor
 from app.services.background_jobs import queue_conversation_derived_rebuild
+from app.services.execution_control import SLOT
 from app.services.ownership import OwnershipScope
 from test_attachment_bundle_postgres import bundle_state, isolated_schema  # noqa: F401
 from test_attachment_bundle import queue
 
 pytestmark = pytest.mark.skipif(os.environ.get('SETTINGS_POSTGRES_INTEGRATION') != '1', reason='requires disposable PostgreSQL')
+
+
+def test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk(isolated_schema):
+    engine, migrate = isolated_schema
+    migrate("head")
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        users = [User(), User()]
+        db.add_all(users)
+        db.flush()
+        first, second = sorted(u.id for u in users)
+        work = ImportRecord(owner_user_id=first, status="queued", source_profile="synthetic",
+                            source_fingerprint=uuid.uuid4().hex, queued_at=now - timedelta(minutes=4))
+        scan = BackgroundJob(owner_user_id=second, job_type="content_noise_scan",
+                             queued_at=now - timedelta(minutes=3))
+        normal = BackgroundJob(owner_user_id=first, job_type="conversation_merge", queued_at=now)
+        db.add_all([work, scan, normal])
+        db.flush()
+        expected = [work.id, scan.id, normal.id, scan.id]
+        db.commit()
+
+    # Drop the connection between turns. Only the durable cursor and queue
+    # timestamps may decide the next owner, including after a worker restart.
+    for index, task_id in enumerate(expected):
+        engine.dispose()
+        with Session(engine) as db:
+            if index == 1:
+                assert supervisor.claim(db, offline_only=True) is None
+                assert db.info["needs_regular_child"]
+                db.rollback()
+                assert db.get(BackgroundJob, task_id).attempt_count == 0
+            kind, selected, token = supervisor.claim(db)
+            assert selected == task_id
+            control = db.get(TaskExecutionControl, SLOT)
+            assert control.token == token and control.task_id == task_id
+            row = db.get(ImportRecord if kind == "import" else BackgroundJob, task_id)
+            if index == 1:
+                # A new chunk gets its own wait, even though creation was old.
+                row.status, row.phase = "queued", "scanning"
+                row.queued_at = datetime.now(timezone.utc)
+                row.started_at = None
+                row.attempt_count = 0
+            else:
+                row.status = "committed"
+            control.finished_at = datetime.now(timezone.utc)
+            db.commit()
+
+
+def test_scan_age_never_overrides_row_lock_or_retry_eligibility(isolated_schema):
+    engine, migrate = isolated_schema
+    migrate("head")
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        user = User()
+        db.add(user)
+        db.flush()
+        locked, delayed, waiting, fresh = [
+            BackgroundJob(owner_user_id=user.id, job_type="content_noise_scan",
+                          queued_at=now - timedelta(seconds=seconds))
+            for seconds in (300, 240, 120, 10)
+        ]
+        delayed.next_run_at = now + timedelta(hours=1)
+        normal = ImportRecord(owner_user_id=user.id, status="queued", source_profile="synthetic",
+                              source_fingerprint=uuid.uuid4().hex, queued_at=now)
+        db.add_all([locked, delayed, waiting, fresh, normal])
+        db.flush()
+        locked_id, delayed_id, waiting_id, normal_id = locked.id, delayed.id, waiting.id, normal.id
+        db.commit()
+    with Session(engine) as locker, Session(engine) as db:
+        locker.get(BackgroundJob, locked_id, with_for_update=True)
+        assert supervisor.claim(db)[:2] == ("job", waiting_id)
+        db.get(BackgroundJob, waiting_id).status = "committed"
+        db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+        db.commit()
+        assert supervisor.claim(db)[:2] == ("import", normal_id)
+        assert db.get(BackgroundJob, delayed_id).attempt_count == 0
+        assert db.get(BackgroundJob, locked_id).attempt_count == 0
+
+
+def test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work(isolated_schema):
+    engine, migrate = isolated_schema
+    migrate("head")
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        user = User()
+        db.add(user)
+        db.flush()
+        partial, empty, counted = [
+            BackgroundJob(owner_user_id=user.id, job_type="content_noise_scan", phase="scanning",
+                          queued_at=now - timedelta(seconds=age), processed_items=done, total_items=total)
+            for age, done, total in ((25, 250, 300), (20, 0, 0), (10, 2, 2))
+        ]
+        older, newer = [
+            BackgroundJob(owner_user_id=user.id, job_type="conversation_merge",
+                          queued_at=now - timedelta(seconds=age))
+            for age in (15, 5)
+        ]
+        db.add_all([partial, empty, counted, older, newer])
+        db.commit()
+        for job in (older, counted, newer, partial, empty):
+            assert supervisor.claim(db)[:2] == ("job", job.id)
+            assert job.status == "processing" and job.completed_at is None
+            job.status = "committed"
+            db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+            db.commit()
+
+
+def test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival(isolated_schema):
+    engine, migrate = isolated_schema
+    migrate("head")
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db:
+        users = [User(), User()]
+        db.add_all(users)
+        db.flush()
+        first, second = sorted(u.id for u in users)
+        packages = [
+            BackgroundJob(owner_user_id=first, job_type="offline_package",
+                          queued_at=now - timedelta(seconds=age)) for age in (30, 20)
+        ]
+        scan = BackgroundJob(owner_user_id=second, job_type="content_noise_scan", queued_at=now)
+        db.add_all([*packages, scan])
+        db.commit()
+        assert supervisor._offline_next(db)
+        assert db.get(TaskExecutionControl, SLOT) is None
+        assert supervisor.claim(db, offline_only=True)[1] == packages[0].id
+        packages[0].status = "committed"
+        db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+        db.commit()
+        assert supervisor._offline_next(db)
+        scan.queued_at = now - timedelta(minutes=2)
+        db.commit()
+        assert not supervisor._offline_next(db)
+        scan.next_run_at = now + timedelta(hours=1)
+        db.commit()
+        assert supervisor._offline_next(db)
+        incoming = ImportRecord(owner_user_id=second, status="queued", source_profile="synthetic",
+                                source_fingerprint=uuid.uuid4().hex, queued_at=now)
+        db.add(incoming)
+        db.commit()
+        assert not supervisor._offline_next(db)
+        assert supervisor.claim(db, offline_only=True) is None
+        db.rollback()
+        assert all(row.attempt_count == 0 for row in (packages[1], scan, incoming))
+        assert supervisor.claim(db)[:2] == ("import", incoming.id)
 
 
 def test_edit_queue_does_not_upgrade_against_active_index_deletion_fence(bundle_state):

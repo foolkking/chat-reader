@@ -254,7 +254,7 @@
       "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
     },
     "tests/test_background_parallel_postgres.py": {
-      "count": 3,
+      "count": 7,
       "shard": 3,
       "source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2"
     },
@@ -5004,6 +5004,31 @@
         "tests/test_worker_model_registration.py::test_offline_registration_has_complete_relationships_and_can_upgrade"
       ],
       "reason": "Bind the new preference adoption mapper and retain original export identity. Check the complete offline mapper graph and promotion to full registration."
+    },
+    "tests/test_background_parallel_postgres.py": {
+      "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",
+      "source_lf_sha256": "c19f2d217e89d9f41b87f7a3c92b8533e8745a4b4ecf738d9ca76e5564033522",
+      "previous_nodeids": [
+        "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
+        "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
+        "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
+      ],
+      "nodeids": [
+        "tests/test_background_parallel_postgres.py::test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk",
+        "tests/test_background_parallel_postgres.py::test_scan_age_never_overrides_row_lock_or_retry_eligibility",
+        "tests/test_background_parallel_postgres.py::test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work",
+        "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival",
+        "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
+        "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
+        "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
+      ],
+      "added_nodeids": [
+        "tests/test_background_parallel_postgres.py::test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk",
+        "tests/test_background_parallel_postgres.py::test_scan_age_never_overrides_row_lock_or_retry_eligibility",
+        "tests/test_background_parallel_postgres.py::test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work",
+        "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival"
+      ],
+      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL."
     }
   },
   "api_new_file_nodeids": {
