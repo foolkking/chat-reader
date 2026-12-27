@@ -233,6 +233,10 @@ def import_failure_from_exception(exc: Exception, *, stage: str) -> dict[str, ob
         if isinstance(current, OSError) and current.errno in {errno.ENOSPC, errno.EDQUOT}:
             return adaptive_import_failure("IMPORT_STORAGE_FULL", stage, False)
         code = getattr(current, "code", None)
+        # The shared staging guard predates ordinary imports. Its HTTP code
+        # remains valid for fixed append, but workers report import failures.
+        if code == "APPEND_STORAGE_FULL":
+            return adaptive_import_failure("IMPORT_STORAGE_FULL", stage, False)
         if isinstance(code, str) and code in _SAFE_IMPORT_FAILURE_CODES:
             return adaptive_import_failure(
                 code,

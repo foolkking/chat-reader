@@ -298,6 +298,8 @@ test("append status check is read-only even on retry, applies measured results, 
     [{status:"committed",result:{created:"true",added:1,skipped:0,partial:false}},"append-complete",false,{added:1,skipped:0,partial:false}],
     [{status:"committed",result:{added:null,skipped:0,partial:false}},"append-complete",false,null],
     [{status:"queued",phase:"waiting_resources",progress:16,wait:{reason:"UPLOAD_QUEUE_FULL",remaining_seconds:10}},"resource-wait",true,null],
+    [{status:"queued",phase:"waiting_resources",progress:16,wait:{reason:"UPLOAD_MEMORY_PRESSURE",waited_seconds:3601,
+      next_retry_at:"2026-12-27T08:30:00+08:00",private:"ignore"}},"resource-wait",true,null],
     [{status:"queued",phase:"waiting_resources",progress:150,wait:{reason:"private"}},"processing",true,null],
     [{status:"failed",failure:{code:"APPEND_REVIEW_CHANGED",stage:"commit",recovery:"review_in_reader"}},"append-attention",false,null],
   ]){
@@ -450,6 +452,43 @@ test("only a genuine other-transfer rejection queues a sealed package and the ho
   await e.command("check");assert.equal(e.job().phase,"other-transfer");assert.equal(e.job().packageReady,true);
   blocked=false;await e.tick();assert.equal(e.job().phase,"received");
   assert.equal(e.calls.filter(r=>r.route.endsWith("/finish")).length,1);
+});
+
+test("an expired upload retires stale retry offers without any write or replacement",async()=>{
+  for(const mode of ["save","append"]){
+    const e=await environment({patch:{iid,mode,phase:"received",packageReady:false,active:true},response(route){
+      assert.equal(route,"imports/"+iid);
+      return Response.json({id:iid,status:"failed",state:"FAILED",phase:"source_expired",
+        ...(mode==="append"?{mode:"selective_append"}:{}),
+        failure:{code:"IMPORT_SOURCE_EXPIRED",stage:"file",recovery:"check_source"}});
+    }});
+    await e.tick();await e.tick();await e.command("retry");
+    assert.equal(e.job().diagnostic.code,"IMPORT_SOURCE_EXPIRED");
+    assert.equal(e.job().phase,mode==="append"?"append-attention":"attention");
+    assert.ok(!e.job().active&&!e.job().recoveryAction&&!e.job().review);
+    assert.equal(e.calls.filter(r=>r.method!=="GET").length,0);
+  }
+});
+test("disk and account pressure keep the receipt and wait for a deliberate retry",async()=>{
+  for(const code of ["IMPORT_STORAGE_FULL","ACCOUNT_STORAGE_EXCEEDED"]){
+    let retries=0;
+    const e=await environment({patch:{iid,phase:"received",packageReady:false,active:true},response(route){
+      if(route==="capabilities")return Response.json({import_retry:true});
+      if(route==="imports/"+iid+"/retry"){retries++;return Response.json({id:iid,status:"analyzing"});}
+      assert.equal(route,"imports/"+iid);
+      return Response.json(retries?{id:iid,status:"analyzing"}:{id:iid,status:"failed",
+        failure:{code,stage:"commit",recovery:code==="IMPORT_STORAGE_FULL"?"free_storage":"retry_existing",
+          space:{remaining_bytes:2,shortage_bytes:3,path:"private"}}});
+    }});
+    await e.tick();await e.tick();
+    assert.equal(retries,0);assert.equal(e.job().recoveryAction,"retry");
+    assert.equal(e.job().diagnostic.stage,"commit");
+    assert.deepEqual(e.job().diagnostic.space,code==="ACCOUNT_STORAGE_EXCEEDED"?{remaining_bytes:2,shortage_bytes:3}:undefined);
+    assert.doesNotMatch(JSON.stringify(e.job()),/private/);
+    await e.command("retry");
+    assert.equal(retries,1);assert.equal(e.job().iid,iid);assert.equal(e.job().phase,"processing");
+    assert.equal(e.job().diagnostic,null);
+  }
 });
 
 test("a viable original analysis retries once across ticks; a cancelled, selective or invalid original never retries",async()=>{

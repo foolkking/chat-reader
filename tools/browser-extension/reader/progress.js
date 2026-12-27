@@ -27,7 +27,7 @@ globalThis.ReaderProgress = (() => {
   const categories = new Set(["network", "auth", "permission", "source", "cancelled", "local-storage",
     "server-storage", "limit", "conflict", "protocol", "unavailable", "server", "unknown"]);
   const failureCodes = new Set(["APPEND_REVIEW_CHANGED", "DOCUMENT_NOT_TRANSCRIPT", "IMPORT_MESSAGE_TOO_LARGE", "IMPORT_PLAN_INVALID",
-    "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "IMPORT_RESOURCE_WAIT_EXPIRED", "IMPORT_STORAGE_FULL", "IMPORT_WORKSPACE_EXCEEDED", "MANIFEST_ASSET_MISSING",
+    "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "IMPORT_RESOURCE_WAIT_EXPIRED", "IMPORT_SOURCE_EXPIRED", "IMPORT_STORAGE_FULL", "IMPORT_WORKSPACE_EXCEEDED", "MANIFEST_ASSET_MISSING",
     "MANIFEST_ASSET_PATH_INVALID", "MARKDOWN_EMPTY", "MARKDOWN_ENCODING_INVALID", "MARKDOWN_FENCE_UNCLOSED",
     "MARKDOWN_RESOURCE_MISSING", "NO_MESSAGE_STRUCTURE", "READER_PACKAGE_INVALID", "SMALL_IMPORT_BUDGET_EXCEEDED",
     "SOURCE_CHANGED", "SOURCE_MISSING", "SOURCE_PATH_INVALID", "TASK_FAILED", "UPLOAD_MEMORY_PRESSURE",
@@ -53,6 +53,12 @@ globalThis.ReaderProgress = (() => {
     if (codes.has(value.code)) result.code = value.code;
     if (recoveries.has(value.recovery)) result.recovery = value.recovery;
     if (result.code === "READER_PACKAGE_INVALID") result.recovery = "system_support";
+    if (result.code === "IMPORT_SOURCE_EXPIRED") result.recovery = "check_source";
+    if (result.category === "server" && result.code === "ACCOUNT_STORAGE_EXCEEDED") {
+      const {remaining_bytes,shortage_bytes}=value.space||{};
+      if(count(remaining_bytes)&&count(shortage_bytes)&&shortage_bytes>0)
+        result.space={remaining_bytes,shortage_bytes};
+    }
     return result;
   }
   function failure(value) {
@@ -60,7 +66,42 @@ globalThis.ReaderProgress = (() => {
     const known = failureCodes.has(value.code) && failureStages.has(value.stage);
     return diagnostic({category: "server", code: known ? value.code : "TASK_FAILED",
       stage: known ? value.stage : "analysis",
-      recovery: known && recoveries.has(value.recovery) ? value.recovery : "system_support"});
+      recovery: known && recoveries.has(value.recovery) ? value.recovery : "system_support",space:value.space});
+  }
+  function storageBlocked(d) {
+    return d?.category==="server"&&["IMPORT_STORAGE_FULL","ACCOUNT_STORAGE_EXCEEDED"].includes(d.code);
+  }
+  function failureLabel(job,zh) {
+    if(!["attention","append-attention"].includes(job?.phase)||job.receiptIssue)return "";
+    const d=diagnostic(job.diagnostic);
+    if(d?.code==="IMPORT_SOURCE_EXPIRED")return zh?"导入原件已过期":"Source upload expired";
+    if(!storageBlocked(d))return "";
+    const saving=d.stage==="commit",disk=d.code==="IMPORT_STORAGE_FULL";
+    if(zh)return (saving?"保存未完成":"分析未完成")+" · "+(disk?"服务器磁盘空间不足":"账户空间不足");
+    return (saving?"Save incomplete":"Analysis incomplete")+" · "+(disk?"Server disk full":"Account storage full");
+  }
+  function failureHelp(job,zh) {
+    if(!failureLabel(job,zh))return "";
+    const d=diagnostic(job.diagnostic),s=d.space;
+    if(d.code==="IMPORT_SOURCE_EXPIRED"){
+      return job.phase==="append-attention"?
+        (zh?"请重新选择节选，再到 Reader 核对目标对话。":"Choose the excerpt again, then check the destination in Reader."):
+        (zh?"原件只保留 24 小时。请重新选择来源并上传。":"Uploads expire after 24 hours. Choose the source again to upload it.");
+    }
+    const gap=s?(zh?`当时可用 ${size(s.remaining_bytes)}，还差 ${size(s.shortage_bytes)}。`:
+      `At the time, ${size(s.remaining_bytes)} was available. ${size(s.shortage_bytes)} more was needed. `):"";
+    const fix=d.code==="IMPORT_STORAGE_FULL"?
+      (zh?"请联系管理员清理服务器磁盘。":"Ask the administrator to free server disk space. "):
+      (zh?"请在 Reader「数据与备份」中释放空间，或申请提额。":"Free space in Reader under Data & backup or request a higher limit. ");
+    const next=job.retryRefused?(zh?"请在 Reader 核对原任务，原件已过期时需重新选择来源。":"Check the original task in Reader. Choose the source again if it expired."):
+      job.mode==="append"?(zh?"随后在 Reader 核对追加。":"Then review the append in Reader."):
+      job.recoveryAction==="retry"?(zh?"随后继续原导入。":"Then resume the original import."):"";
+    return (gap+fix+next).trim();
+  }
+  function waitReason(value) {
+    const reason=value?.wait?.reason;
+    return value?.phase==="waiting_resources"&&["queued","analyzing","processing"].includes(value.status)&&
+      ["UPLOAD_MEMORY_PRESSURE","UPLOAD_QUEUE_TIMEOUT","UPLOAD_QUEUE_FULL"].includes(reason)?reason:null;
   }
   // A source port cannot declare a server failure, resumable upload, or arbitrary diagnostic text.
   const sourceReasons={SOURCE_FORMAT_INVALID:["来源格式无法识别","Unrecognized source format"],SOURCE_PAGE_INVALID:["分页信息无效","Invalid history page"],
@@ -83,13 +124,15 @@ globalThis.ReaderProgress = (() => {
       ["done","cancelled","result-unavailable"].includes(p.phase))||job;
   }
   function watchReceipt(job){
-    return !!job&&!job.active&&!job.replacedBy&&!["cancelled","done","append-complete","result-unavailable"].includes(job.phase)&&
+    return !!job&&!job.active&&!job.replacedBy&&job.diagnostic?.code!=="IMPORT_SOURCE_EXPIRED"&&!["cancelled","done","append-complete","result-unavailable"].includes(job.phase)&&
       (job.packageReady&&job.phase==="upload-paused"&&(job.transferStarted||!job.diagnostic)||["attention","append-attention","append-ready","review","check","upload-unknown","reconnect","access-denied"].includes(job.phase)||!!job.receiptIssue);
   }
   function recoveryAction(receipt){
-    if(!receipt||receipt.mode==="selective_append"||receipt.review)return null;
+    if(!receipt||receipt.mode==="selective_append"||receipt.review||receipt.failure?.code==="IMPORT_SOURCE_EXPIRED")return null;
     if(receipt.status==="paused"&&receipt.user_paused===true)return "manual-resume";
-    if(receipt.status==="paused"||receipt.status==="failed"&&failure(receipt.failure)?.recovery==="retry_existing")return "retry";
+    const d=failure(receipt.failure);
+    if(receipt.status==="paused"||receipt.status==="failed"&&(d?.recovery==="retry_existing"||
+        d?.code==="IMPORT_STORAGE_FULL"&&d.recovery==="free_storage"))return "retry";
     const f=receipt.failure;
     return receipt.status==="failed"&&f?.code==="TASK_FAILED"&&["analysis","commit"].includes(f.stage)&&f.recovery==="system_support"?"recapture":null;
   }
@@ -119,14 +162,13 @@ globalThis.ReaderProgress = (() => {
       if(count(result?.added)&&count(result.skipped)&&typeof result.partial==="boolean")
         out.appendResult={added:result.added,skipped:result.skipped,partial:result.partial,
           ...(result.created===true?{created:true}:{})};
-    }else if(value.status==="failed"){
+    }else if(value.status==="failed"||value.status==="paused"&&value.failure?.code==="IMPORT_SOURCE_EXPIRED"){
       out.phase="append-attention";
       out.diagnostic=failure(value.failure)||{category:"server",stage:"server"};
     }else if(["canceled","cancelled"].includes(value.status)){out.phase="cancelled";}
     else if(["analyzing","queued","processing"].includes(value.status)){
-      const wait=value.wait;
-      out.phase=value.phase==="waiting_resources"&&["UPLOAD_MEMORY_PRESSURE","UPLOAD_QUEUE_FULL","UPLOAD_QUEUE_TIMEOUT"].includes(wait?.reason)&&
-        Number.isFinite(wait.remaining_seconds)&&wait.remaining_seconds>=0&&wait.remaining_seconds<=1800?"resource-wait":"processing";out.active=true;
+      out.waitReason=waitReason(value);
+      out.phase=out.waitReason?"resource-wait":"processing";out.active=true;
       if(count(value.progress)&&value.progress<=100)out.percent=value.progress;
     }else if(["previewed","resolving","needs_grouping","paused","blocked"].includes(value.status)){
       out.phase="append-ready";
@@ -192,7 +234,13 @@ globalThis.ReaderProgress = (() => {
     const {phase,step}=job,stats=accumulate(job.stats,step);
     if(phase==="upload-wait")return zh?"已排队，等待上传":"Queued for upload";
     if(["received","processing","queued","resource-wait"].includes(phase)){
-      const label=phase==="resource-wait"?(zh?"等待 Reader 可用资源":"Waiting for Reader resources"):
+      if(phase==="resource-wait"){
+        const reason=job.waitReason==="UPLOAD_MEMORY_PRESSURE"?(zh?"等待可用内存":"Waiting for memory"):
+          ["UPLOAD_QUEUE_FULL","UPLOAD_QUEUE_TIMEOUT"].includes(job.waitReason)?(zh?"正在排队":"Queued"):
+          (zh?"等待 Reader 可用资源":"Waiting for Reader resources");
+        return reason+(zh?" · 自动重试":" · Automatic retry");
+      }
+      const label=
         phase==="received"?(zh?"Reader 已接收":"Received by Reader"):(zh?"Reader 正在处理":"Reader is processing");
       return label+(count(stats.serverProgress)&&stats.serverProgress>0?` · ${stats.serverProgress}%`:"");
     }
@@ -305,5 +353,6 @@ globalThis.ReaderProgress = (() => {
     return !job||signature(job)!==signature({...job,...patch})?now:job.changedAt||job.settledAt||job.finishedAt||job.startedAt||0;
   }
   return {stateTime,snapshot, describe, throttle, accumulate, diagnostic, sourceDiagnostic, sourceReason, scheduledCheck, failure, appendReceipt,
+    storageBlocked,failureLabel,failureHelp,waitReason,
     serverUnits,batchText,holdsSource,watchReceipt,recoveryAction,canRecapture,size,currentText,sourceKey,effectiveJob,captureApproval,sourceSnapshotValid,updateTargetLabel,reviewPolicy,reviewReasons,contentWarnings};
 })();

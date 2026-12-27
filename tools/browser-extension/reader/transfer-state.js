@@ -12,7 +12,8 @@ globalThis.ReaderTransferState = s => {
     ["PAUSED","BLOCKED","FAILED","NEEDS_GROUPING","RESOLVING"].includes(s.state))
     return {phase:"attention",active:false,review:null,
       diagnostic:globalThis.ReaderProgress?.failure?.(s.failure)||{category:"server",stage:"server"}};
-  if(s.wait)return {phase:"resource-wait",active:true,percent,diagnostic:null};
+  const waitReason=globalThis.ReaderProgress?.waitReason?.(s);
+  if(waitReason)return {phase:"resource-wait",active:true,percent,waitReason,diagnostic:null};
   if(["analyzing","queued","processing"].includes(s.status)||
     ["COLLECTING","ANALYZING","IMPORTING","CANCELING"].includes(s.state))return {phase:"processing",active:true,percent,serverUnits:globalThis.ReaderProgress?.serverUnits?.(s.progress_units)||null,diagnostic:null};
   return {phase:"check",active:false,review:null,diagnostic:{category:"unknown",stage:"server"}};

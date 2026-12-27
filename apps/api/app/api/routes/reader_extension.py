@@ -507,10 +507,11 @@ def import_state(iid: UUID, request: Request, db: Session = DB, source_details: 
     summary = record.analysis_summary or {}
     pause = summary.get("pause")
     retained = bool(record.status == "paused" and record.session_state == "PAUSED" and isinstance(pause, dict) and pause.get("task_id") and pause["task_id"] == summary.get("analysis_task_id"))
-    flags = {"user_paused": True} if retained else {}
+    failure = public_failure(record)
+    flags = {"user_paused": True} if retained and not failure else {}
     if recovery_mode(record) == "selective_append":
         return {**flags, "id": iid, "state": record.session_state, "status": record.status, "mode": "selective_append",
-                "failure": public_failure(record), **public_append_status(record)}
+                "failure": failure, **public_append_status(record)}
     info = inspect(db, record)[0] if record.session_state == "READY" and (
         record.status == "previewed" or retained_review_available(record)) else None
     from app.models.conversation import Conversation
@@ -523,7 +524,7 @@ def import_state(iid: UUID, request: Request, db: Session = DB, source_details: 
             "title": (saved.display_title or saved.title) if saved and not saved.deleted_at else None,
             **({"source_digest": summary.get("extension_source_digest") if saved and not saved.deleted_at else None}
                if source_details else {}),
-            "result": public_result(db, record, saved), "failure": public_failure(record)}
+            "result": public_result(db, record, saved), "failure": failure}
 
 
 @api.post("/imports/{iid}/retry", status_code=202)

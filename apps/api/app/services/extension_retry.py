@@ -53,10 +53,9 @@ def retry(db, auth, iid):
         raise HTTPException(404)
     from app.services.extension_results import public_failure
     failure = public_failure(record)
-    if failure and failure["code"] == "READER_PACKAGE_INVALID":
-        # Retain the same receipt and failed artifact for investigation. Replaying
-        # an immutable invalid package is not recovery, even if legacy metadata
-        # incorrectly advertised it as retryable.
+    if failure and failure["code"] in {"READER_PACKAGE_INVALID", "IMPORT_SOURCE_EXPIRED"}:
+        # Replaying an invalid or expired source cannot recover it. This check
+        # is under the record lock, even when a device has a stale retry offer.
         raise HTTPException(409, detail=failure)
     if (summary.get("analysis_task_id") != str(jid)
             or (job.payload or {}).get("import_id") != str(iid)

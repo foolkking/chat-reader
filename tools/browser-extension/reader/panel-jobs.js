@@ -11,6 +11,8 @@ function jobLabel(j){
   if(j.receiptIssue?.category==="permission"||j.phase==="access-denied")return L("Reader 未允许此操作，请核对账户权限","Reader has not allowed this action. Check account permissions.");
   if(j.receiptIssue)return j.receiptIssue.category==="auth"?L("连接 Reader 后可继续","Reconnect to Reader to continue"):L("等待 Reader 确认结果","Waiting for Reader to confirm");
   if(ReaderProgress.scheduledCheck(j))return L("等待自动核对收据","Receipt check scheduled");
+  const reason=ReaderProgress.failureLabel(j,zh);
+  if(reason)return reason;
   if(j.active){const measured=j.serverUnits?ReaderProgress.batchText(j,zh):ReaderProgress.currentText(j,zh);if(measured)return measured;}
   const r=j.result;
   if(j.mode==="append"&&j.phase==="append-ready")return L("所选消息已接收 · 在 Reader 选择目标","Selected messages received · choose a destination in Reader");
@@ -78,6 +80,8 @@ function taskBox(j){
   const {box,body}=boxFor(jobLabel(j),tone==="warning"?"warning":tone==="success"?"ok":"clock",tone,j.key,j,[j.title,where].filter(Boolean).join(" · "));
   if(j.phase==="superseded"){body.append(node("p","",L("请查看原任务的处理结果。","See the original task for its result.")));return box;}
   if(j.replacedBy){body.append(node("p","",L("已另行重新读取，原任务保留在历史中。","A new capture was started. This is the original task.")));return box;}
+  const help=ReaderProgress.failureHelp(j,zh);
+  if(help)body.append(node("p","",help));
   if(j.receiptIssue){
     const auth=j.receiptIssue.category==="auth";
     body.append(btn(auth?L("核对 Reader 授权","Check Reader access"):L("重新核对","Check again"),
@@ -86,7 +90,7 @@ function taskBox(j){
     if(!ReaderProgress.scheduledCheck(j)&&!["other-transfer","source-changed"].includes(j.phase))body.append(btn(L("继续上传","Resume upload"),()=>cmd({op:"check",key:j.key})));
     body.append(btn(L("取消未接收的上传","Cancel unreceived upload"),()=>cmd({op:"discard",key:j.key})));
   }else
-  if(j.mode==="append"&&uuid(j.iid)&&["append-ready","append-attention","append-complete"].includes(j.phase)){
+  if(j.mode==="append"&&uuid(j.iid)&&["append-ready","append-attention","append-complete"].includes(j.phase)&&j.diagnostic?.code!=="IMPORT_SOURCE_EXPIRED"){
     body.append(btn(j.phase==="append-complete"?L("查看导入结果","View import result"):L("在 Reader 核对","Review in Reader"),async()=>{
       await session();const {jobs=[],device:current}=await storage.get(["jobs","device"]);
       if(current?.id!==j.device||!jobs.some(x=>x.key===j.key&&x.device===current.id&&x.mode==="append"&&x.iid===j.iid))throw Error(L("设备已切换","Device changed"));
@@ -120,10 +124,10 @@ function taskBox(j){
     }
     if(!j.approval||policy.bound)body.append(btn(separate?L("另存一份","Save separate copy"):v.partial?L("保存可用内容","Save available content"):L("确认保存","Confirm save"),
       ()=>cmd({op:"check",key:j.key,decision:{...policy.decision,accept_partial:v.partial,accept_share:v.live_share,separate}})));
-  }else if(["storage-full","capture-interrupted","upload-rejected","capture-limit","attention","cancelled"].includes(j.phase)&&!["retry","manual-resume"].includes(j.recoveryAction)){
+  }else if(j.diagnostic?.code==="IMPORT_SOURCE_EXPIRED"||
+    ["storage-full","capture-interrupted","upload-rejected","capture-limit","attention","cancelled"].includes(j.phase)&&!["retry","manual-resume"].includes(j.recoveryAction)){
     const path=j.sourcePath;
-    if(j.diagnostic?.code==="ACCOUNT_STORAGE_EXCEEDED")body.append(node("p","",L("账户空间不足。请在 Reader 的数据与备份中释放空间后重试原任务。","Free account storage under Data & backup in Reader, then retry the original task.")));
-    if(j.diagnostic?.recovery==="free_storage")body.append(node("p","",L("请先释放 Reader 空间。","Free up space in Reader first.")));
+    if(!help&&j.diagnostic?.recovery==="free_storage")body.append(node("p","",L("请先释放浏览器本机空间。","Free local browser storage first.")));
     else if(j.diagnostic?.code==="READER_PACKAGE_INVALID")body.append(node("p","",L("此包不能导入，请重新选择来源。","This package cannot be imported. Choose the source again.")));
     if(path&&/^\/(?:g\/[\w-]+\/)?c\/[\w-]{1,128}\/?$/.test(path))body.append(btn(L("返回原对话","Open original conversation"),async()=>{await session();await chrome.tabs.create({url:"https://chatgpt.com"+path});}));
     else body.append(btn(L("重新选择来源","Choose source again"),()=>chrome.runtime.sendMessage({kind:"open-center"})));

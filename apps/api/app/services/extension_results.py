@@ -1,5 +1,5 @@
 """Receipts describe a committed Reader operation, not a requested destination."""
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
@@ -45,7 +45,7 @@ def public_append_status(record):
     summary = record.analysis_summary if isinstance(record.analysis_summary, dict) else {}
     phases = {"receiving", "analyzing", "grouping", "profile_resolution", "input_recovery", "ready", "queued",
               "waiting_resources", "resource_paused", "parsing", "persisting", "paused", "canceled",
-              "analysis_failed", "failed", "completed"}
+              "analysis_failed", "failed", "source_expired", "completed"}
     phase = record.phase if isinstance(record.phase, str) and record.phase in phases else None
     progress = record.progress if type(record.progress) is int and 0 <= record.progress <= 100 else None
     wait = result = None
@@ -76,6 +76,12 @@ def public_failure(record):
     existing retry endpoint still checks ownership, retained source and task locks.
     A package integrity failure cannot be repaired by replaying the same bytes.
     """
+    if record.status in {"failed", "paused"} and isinstance(record, ImportRecord):
+        from app.services.adaptive_import.source_cleanup import _source_expired
+        # The sweeper runs in batches. The first-upload deadline also applies
+        # between sweeps, even if the file is still physically present.
+        if record.phase == "source_expired" or _source_expired(record, datetime.now(timezone.utc)):
+            return {"code": "IMPORT_SOURCE_EXPIRED", "stage": "file", "recovery": "check_source"}
     if record.status != "failed":
         return None
     summary = record.analysis_summary if isinstance(record.analysis_summary, dict) else {}
@@ -99,7 +105,17 @@ def public_failure(record):
         "MARKDOWN_FENCE_UNCLOSED", "ZIP_MARKDOWN_REQUIRED",
     }:
         recovery = "review_in_reader"
-    return {"code": code, "stage": failure["stage"], "recovery": recovery}
+    result = {"code": code, "stage": failure["stage"], "recovery": recovery}
+    if code == "ACCOUNT_STORAGE_EXCEEDED":
+        # Show the gap at the failed attempt, never raw exception metadata or
+        # the account's full usage. Old or inconsistent receipts omit numbers.
+        details = failure.get("details") or {}
+        if {"used_bytes", "added_bytes", "limit_bytes", "shortage_bytes"} <= details.keys():
+            used, added = details["used_bytes"], details["added_bytes"]
+            limit, gap = details["limit_bytes"], details["shortage_bytes"]
+            if limit and added and gap and used + added - limit == gap:
+                result["space"] = {"remaining_bytes": max(0, limit - used), "shortage_bytes": gap}
+    return result
 
 
 def project_at(db, owner_id, cid):

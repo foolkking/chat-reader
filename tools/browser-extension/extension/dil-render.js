@@ -1475,7 +1475,11 @@ a.link{color:#2964aa}a.img-link{display:contents}.cite a{color:inherit;text-deco
   // code and link markers dropped. Used to check that the HTML shows the same words.
   function markdownText(md) {
     const s = String(md).replace(/^#{1,6} /gm, '');let out = '';
+    const plain = /[^\\`*~[]+/y;
     for (let i = 0; i < s.length;) {
+      plain.lastIndex = i;
+      const runText = plain.exec(s);
+      if (runText) {out += runText[0];i = plain.lastIndex;continue;}
       const c = s[i];
       if (c === '\\' && /[!-/:-@[-`{-~]/.test(s[i + 1] || '')) {out += s[i + 1];i += 2;continue;}
       if (c === '`') {
@@ -1512,18 +1516,24 @@ a.link{color:#2964aa}a.img-link{display:contents}.cite a{color:inherit;text-deco
     if (lines.some(l => !l.trim())) return t('dil.v.blank');
     if (lines.some(l => /^( {4}|\t)/.test(l))) return t('dil.v.indent');
     const doc = new Parser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml">${block}</div>`, 'application/xml');
-    if (doc.getElementsByTagName('parsererror').length) return t('dil.v.xhtml');
     // Visit the immutable parsed tree once, in the same document order. A live
     // HTMLCollection iterator can repeatedly refresh its whole subtree (jsdom
     // in the concurrent regression suite). All element/attribute checks stay.
-    const pending = [doc.documentElement];
+    const root = doc.documentElement;
+    if (!root) return t('dil.v.xhtml');
+    const pending = [root], rows = [], list = root.firstElementChild;
     while (pending.length) {
       const el = pending.pop();
+      if (el.localName === 'parsererror') return t('dil.v.xhtml');
       if (!CARD_HTML_TAGS.has(el.localName)) return t('dil.v.tag', el.localName);
-      for (const a of el.attributes) if (!CARD_HTML_ATTRS.has(a.name) && !(el === doc.documentElement && a.name === 'xmlns')) return t('dil.v.attr', a.name);
+      // Only qualified names are needed. Avoid creating live attribute maps
+      // and Attr wrappers for every link and image.
+      if (el.hasAttributes()) {
+        for (const name of el.getAttributeNames()) if (!CARD_HTML_ATTRS.has(name) && !(el === root && name === 'xmlns')) return t('dil.v.attr', name);
+      }
+      if (el.parentElement === list) rows.push(el);
       for (let child = el.lastElementChild; child; child = child.previousElementSibling) pending.push(child);
     }
-    const rows = [...doc.documentElement.children[0]?.children || []];
     // Spacing and control characters (which the HTML drops) do not count.
     const squash = t => t.replace(/[\s\x00-\x1f\x7f\ufffd\ufffe\uffff]+/g, '');
     for (const [md, el, where] of [[header, header != null && rows.shift(), 'Above'], [footer, footer != null && rows.pop(), 'Below']]) {

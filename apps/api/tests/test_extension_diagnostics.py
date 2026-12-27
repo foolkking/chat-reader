@@ -1,6 +1,8 @@
 """Finite device diagnostics, real worker failures, and no invalid-artifact replay."""
 import io
 import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 import uuid
 import zipfile
@@ -94,11 +96,122 @@ def test_legacy_commit_fallback_and_safe_memory_message():
         "append_only": {"device": "synthetic"},
         "failure": {"code": "UPLOAD_MEMORY_PRESSURE", "stage": "analysis"},
     }))["recovery"] == "review_in_reader"
+    for invalid in (True, -1, 2**53, None, 7, PRIVATE):
+        result = public_failure(failed({
+            "code": "ACCOUNT_STORAGE_EXCEEDED", "stage": "commit",
+            "details": {"used_bytes": 47, "added_bytes": 9, "limit_bytes": 50, "shortage_bytes": invalid},
+        }))
+        assert result == {"code": "ACCOUNT_STORAGE_EXCEEDED", "stage": "commit", "recovery": "retry_existing"}
+
+
+@pytest.mark.parametrize("cause", ["account", "disk", "memory"])
+def test_device_commit_pressure_keeps_one_import_and_the_correct_recovery(paired, monkeypatch, cause):
+    from app.services.account_storage import StorageExceeded
+    from app.services.assets.asset_store import LocalAssetStore
+    from app.services.import_queue import claim_next_import, process_import
+    from app.services.uploads import UploadLimitError
+
+    c, h, _ = paired
+    iid, review = submit(c, h, ROWS)
+    path = f"{EXT}/imports/{iid}"
+    assert c.post(path + "/commit", json={"receipt": review["receipt"]}, headers=h).status_code in (200, 202)
+    factory = auth_middleware.SessionLocal
+    with factory() as db:
+        assert claim_next_import(db) == uuid.UUID(iid)
+        db.commit()
+
+    errors = {
+        "account": StorageExceeded(47, 9, 50),
+        "disk": UploadLimitError("APPEND_STORAGE_FULL", PRIVATE, status_code=507),
+        "memory": UploadLimitError("UPLOAD_MEMORY_PRESSURE", PRIVATE, status_code=429),
+    }
+    errors["account"].details["path"] = PRIVATE
+    def fail_stage(*args, **kwargs):
+        raise errors[cause]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LocalAssetStore, "stage", fail_stage)
+        process_import(uuid.UUID(iid), session_factory=factory)
+    state = c.get(path, headers=h).json()
+    assert state["id"] == iid and state["conversation_id"] is None
+    assert PRIVATE not in json.dumps(state)
+    with factory() as db:
+        record = db.get(ImportRecord, uuid.UUID(iid))
+        assert record.artifacts and db.query(Conversation).count() == 0
+        if cause == "memory":
+            assert state["status"] == "queued" and state["phase"] == "waiting_resources"
+            assert state["wait"]["reason"] == "UPLOAD_MEMORY_PRESSURE"
+            assert state["wait"]["next_retry_at"] and state["failure"] is None
+            record.next_run_at = None
+            db.commit()
+            assert claim_next_import(db) == uuid.UUID(iid)
+            db.commit()
+    if cause == "memory":
+        process_import(uuid.UUID(iid), session_factory=factory)
+    else:
+        expected = ({"code": "ACCOUNT_STORAGE_EXCEEDED", "stage": "commit", "recovery": "retry_existing",
+                     "space": {"remaining_bytes": 3, "shortage_bytes": 6}}
+                    if cause == "account" else
+                    {"code": "IMPORT_STORAGE_FULL", "stage": "commit", "recovery": "free_storage"})
+        assert state["status"] == "failed" and state["failure"] == expected
+        assert c.post(path + "/retry", headers=h).status_code == 202
+        drive_analysis()
+        commit(c, h, iid, c.get(path, headers=h).json()["review"])
+    final = c.get(path, headers=h).json()
+    assert final["status"] == "committed" and final["conversation_id"]
+    assert final["failure"] is None and final["wait"] is None
+    with factory() as db:
+        assert db.query(Conversation).count() == 1 and db.query(ImportRecord).count() == 1
 
 
 @pytest.mark.parametrize("status", ["receiving", "analyzing", "previewed", "queued", "processing", "committed", "paused"])
 def test_nonfailed_receipts_never_expose_stale_failure(status):
     assert public_failure(failed(INVALID, status=status)) is None
+
+
+@pytest.mark.parametrize("state,excerpt", [("FAILED", False), ("PAUSED", False), ("FAILED", True)])
+def test_device_source_deadline_before_and_after_retirement(paired, state, excerpt):
+    from app.core.config import get_settings
+    from app.services.adaptive_import.source_cleanup import cleanup_terminal_import_sources
+    from test_extension_retry import stage, stop_analysis
+
+    c, h, grant = paired
+    iid, _ = stage(c, h)
+    jid = stop_analysis(iid, state)
+    path = f"{EXT}/imports/{iid}"
+    factory = auth_middleware.SessionLocal
+    root = Path(get_settings().import_storage_dir).resolve()
+    source = root / iid
+    now = datetime.now(timezone.utc)
+    with factory() as db:
+        record = db.get(ImportRecord, uuid.UUID(iid))
+        if excerpt:
+            record.analysis_summary = {**record.analysis_summary, "append_only": {"device": grant["device_id"]}}
+        for artifact in record.artifacts:
+            artifact.created_at = now - timedelta(hours=23)
+        db.commit()
+    assert cleanup_terminal_import_sources(factory, root, now=now)["completed"] == 0
+    assert source.is_dir()
+    assert (c.get(path, headers=h).json()["failure"] or {}).get("code") != "IMPORT_SOURCE_EXPIRED"
+    with factory() as db:
+        for artifact in db.get(ImportRecord, uuid.UUID(iid)).artifacts:
+            artifact.created_at = now - timedelta(hours=24)
+        db.commit()
+    expected = {"code": "IMPORT_SOURCE_EXPIRED", "stage": "file", "recovery": "check_source"}
+    for retired in (False, True):
+        if retired:
+            assert cleanup_terminal_import_sources(factory, root, now=now)["completed"] == 1
+        assert source.is_dir() is not retired
+        receipt = c.get(path, headers=h).json()
+        assert receipt["failure"] == expected and receipt["id"] == iid
+        assert (receipt.get("mode") == "selective_append") is excerpt
+        assert not receipt.get("review") and not receipt.get("conversation_id")
+        assert not receipt.get("user_paused")
+        denied = c.post(path + "/retry", headers=h)
+        assert denied.status_code == 409 and denied.json()["detail"] == expected
+        with factory() as db:
+            assert db.get(BackgroundJob, jid).status == ("failed" if state == "FAILED" else "cancelled")
+            assert db.query(Conversation).count() == 0 and db.query(ImportRecord).count() == 1
 
 
 def damaged_package(kind):

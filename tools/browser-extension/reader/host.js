@@ -54,6 +54,7 @@ async function ledger(key,patch,owner){
     if("percent" in patch)Object.assign(stats,ReaderProgress.accumulate(stats,{serverProgress:patch.percent}));
     if(job?.stats||Object.keys(stats).length||patch.phase==="reading")patch.stats=stats;
     if("diagnostic" in patch)patch.diagnostic=ReaderProgress.diagnostic(patch.diagnostic);
+    if(patch.phase&&patch.phase!=="resource-wait"&&job?.waitReason)patch.waitReason=null;
     if(["reading","uploading"].includes(patch.phase)&&!Number.isSafeInteger(job?.startedAt))patch.startedAt=Date.now();
     // An inactive stop freezes elapsed time; resuming the same task keeps its
     // first start. A received package is still active, not a saved conversation.
@@ -263,7 +264,8 @@ async function advance(job,decision,resume=false,retry=false,observe=false,manua
     if(!s||typeof s.status!=="string"||s.id!==undefined&&s.id!==iid)throw Object.assign(Error("Invalid receipt"),{code:"UPLOAD_RECEIPT_INVALID"});
     let refused=false;
     const recovery=ReaderProgress.recoveryAction(s);
-    if(retry&&!observe&&job.mode!=="append"&&(recovery==="retry"||manual&&recovery==="manual-resume")){
+    if(retry&&!observe&&job.mode!=="append"&&(manual||!ReaderProgress.storageBlocked(ReaderProgress.failure(s.failure)))&&
+       (recovery==="retry"||manual&&recovery==="manual-resume")){
       const caps=await (await api(job.device,"capabilities")).json();
       if(caps.import_retry){
         try{await api(job.device,"imports/"+iid+"/retry",typed("POST",{}));}
@@ -276,7 +278,7 @@ async function advance(job,decision,resume=false,retry=false,observe=false,manua
       // A device only delivers an excerpt. It can never confirm the destination,
       // consent to a live share, or invoke the ordinary full-import commit.
       if(job.mode!=="append"||s.mode!=="selective_append"||!uuid(iid))throw Error("Source receipt mismatch");
-      await record({iid,...ReaderProgress.appendReceipt(s),review:null});return;
+      await record({iid,...ReaderProgress.appendReceipt(s),review:null,recoveryAction:null});return;
     }
     if(s.review){
       if(typeof s.review.receipt!=="string"||!s.review.receipt||!["new","append","unchanged","conflict"].includes(s.review.action))
@@ -398,7 +400,8 @@ async function tick(){
     if(j.active||ReaderProgress.scheduledCheck(j)&&j.nextCheckAt<=Date.now()){
       observedAt.set(j.key,Date.now());await progress(j,undefined,false,false,true);
     }
-    else if(j.phase==="attention"&&j.recoveryAction==="retry"&&!j.retryAttempted&&!j.receiptIssue){
+    else if(j.phase==="attention"&&j.recoveryAction==="retry"&&!j.retryAttempted&&!j.receiptIssue&&
+            !ReaderProgress.storageBlocked(j.diagnostic)){
       observedAt.set(j.key,Date.now());await progress(j,undefined,false,true,true);
     }
     else if(j.phase==="source-starting"&&(j.replacementOf||j.ticketIssuedAt)&&Date.now()-(j.ticketIssuedAt||j.startedAt)>35000)await progress(j,undefined,false,false,false,true);

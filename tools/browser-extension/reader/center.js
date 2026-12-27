@@ -1007,6 +1007,8 @@
     if(!j)return L("等待读取","Waiting to read");
     if(ReaderProgress.scheduledCheck(j))return L("等待自动核对收据","Receipt check scheduled");
     if(j.recoveryAction==="manual-resume")return L("Reader 已暂停，原文件已保留","Paused in Reader; the original file is retained");
+    const reason=ReaderProgress.failureLabel(j,zh);
+    if(reason)return reason;
   if(j.receiptIssue?.category==="permission"||j.phase==="access-denied")return L("Reader 未允许此操作，请核对账户权限","Reader has not allowed this action. Check account permissions.");
   if(j.receiptIssue)return j.receiptIssue.category==="auth"?L("连接 Reader 后可继续","Reconnect to Reader to continue"):L("等待 Reader 确认结果","Waiting for Reader to confirm");
     if(j.active){const measured=ReaderProgress.batchText(j,zh);if(measured)return measured;}
@@ -1130,6 +1132,8 @@
         const li=el("li"),copy=el("div"),actions=el("div",null,"result-actions");li.dataset.key=item.key;li._itemSignature=stamp;
         const label=ReaderRoutes.projectName(plan.projectLabels?.[item.group],item.group.slice(8));
         copy.append(el("div",item.title,"title"),el("div",[label,stateCopy(j,item)].filter(Boolean).join(" · "),"meta"));
+        const help=ReaderProgress.failureHelp(j,zh);
+        if(help&&!item.cancelled&&!item.skipped&&!item.keptInPlan)copy.append(el("div",help,"meta"));
         const actual=j?.result?.current_project;
         if(actual)copy.append(el("div",L("实际保存位置：","Saved destination: ")+(actual.state==="project"?
           ReaderRoutes.projectName(actual.name,actual.id)||L("项目名称未知","Project name unavailable"):
@@ -1147,6 +1151,9 @@
         }else if(j&&!j.review&&!j.active&&!ReaderBatch.success(j)&&!item.cancelled&&!item.skipped){
           if(["cancelled","attention","capture-interrupted","source-changed"].includes(j.phase)&&!j.receiptIssue&&j.recoveryAction!=="retry"){
             actions.append(btn(L("重新选择来源","Choose source again"),()=>newImport()));
+          }else if(help&&j.recoveryAction==="retry"&&!j.retryRefused&&!j.receiptIssue){
+            const resume=btn(L("继续原导入","Resume original import"),async()=>{await command(item.key,"retry");await renderTasks();});
+            resume.dataset.action="retry";resume.disabled=running;actions.append(resume);
           }else if(j.packageReady&&!ReaderProgress.scheduledCheck(j)&&j.phase!=="other-transfer"){
             actions.append(btn(L("继续上传","Resume upload"),async()=>{await command(item.key,"check");await renderTasks();}));
           }else if(!ReaderProgress.scheduledCheck(j)&&!isolatedSourceFailure(j.diagnostic)&&!j.packageReady){

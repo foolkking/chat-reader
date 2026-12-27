@@ -152,6 +152,56 @@ test("nullable backend failure uses finite code/stage/recovery contracts and cor
     {category:"server",code:"TASK_FAILED",stage:"analysis",recovery:"system_support"});
 });
 
+test("storage feedback uses the failed stage, safe byte counts and the available recovery",()=>{
+  const value={code:"ACCOUNT_STORAGE_EXCEEDED",stage:"commit",recovery:"retry_existing",
+    space:{remaining_bytes:12,shortage_bytes:1048576,extra:"private"}};
+  const diagnostic=ReaderProgress.failure(value),job={phase:"attention",diagnostic,recoveryAction:"retry"};
+  assert.deepEqual(diagnostic.space,{remaining_bytes:12,shortage_bytes:1048576});
+  assert.match(ReaderProgress.failureLabel(job,true),/保存.*账户空间不足/);
+  assert.match(ReaderProgress.failureHelp(job,false),/12 B.*1\.0 MiB/);
+  assert.doesNotMatch(ReaderProgress.failureHelp(job,true),/private/);
+  for(const shortage_bytes of [true,"2",-1,0,2**53,3.5]){
+    assert.equal(ReaderProgress.failure({...value,space:{remaining_bytes:3,shortage_bytes}}).space,undefined);
+  }
+  assert.match(ReaderProgress.failureHelp({...job,retryRefused:true},true),/重新选择/);
+  assert.equal(ReaderProgress.failureLabel({...job,phase:"done"},true),"");
+  assert.equal(ReaderProgress.failureHelp({...job,receiptIssue:{category:"permission"}},true),"");
+  const disk={...job,diagnostic:ReaderProgress.failure({code:"IMPORT_STORAGE_FULL",stage:"analysis",recovery:"free_storage"})};
+  assert.match(ReaderProgress.failureLabel(disk,false),/Analysis.*server disk/i);
+  assert.match(ReaderProgress.failureHelp(disk,true),/管理员/);
+  assert.doesNotMatch(ReaderProgress.failureHelp(disk,true),/账户/);
+});
+
+test("expiry blocks stale pause, retry and capture hints and keeps excerpts read-only",()=>{
+  for(const status of ["paused","failed"]){
+    const s={status,user_paused:true,failure:{code:"IMPORT_SOURCE_EXPIRED",stage:"file",recovery:"retry_existing"}};
+    const job=ReaderTransferState(s),append=ReaderProgress.appendReceipt({...s,mode:"selective_append"});
+    assert.equal(ReaderProgress.recoveryAction(s),null);
+    assert.equal(job.diagnostic.recovery,"check_source");
+    assert.equal(ReaderProgress.holdsSource(job),false);
+    assert.match(ReaderProgress.failureLabel(job,true),/原件已过期/);
+    assert.match(ReaderProgress.failureHelp(job,false),/choose.*source/i);
+    assert.equal(append.phase,"append-attention");
+    assert.match(ReaderProgress.failureHelp(append,true),/重新选择.*核对/);
+    assert.equal(ReaderProgress.watchReceipt(append),false);
+  }
+});
+
+test("resource receipts distinguish queue and memory, without inventing a deadline",()=>{
+  for(const reason of ["UPLOAD_QUEUE_FULL","UPLOAD_QUEUE_TIMEOUT","UPLOAD_MEMORY_PRESSURE"]){
+    const s={status:"queued",phase:"waiting_resources",wait:{reason,waited_seconds:9999,
+      next_retry_at:"2026-12-27T08:30:00+08:00",extra:"private"}};
+    for(const job of [ReaderTransferState(s),ReaderProgress.appendReceipt({...s,mode:"selective_append"})]){
+      assert.equal(job.phase,"resource-wait");
+      assert.equal(job.active,true);
+      assert.doesNotMatch(JSON.stringify(job),/private/);
+      assert.match(ReaderProgress.batchText(job,true),reason==="UPLOAD_MEMORY_PRESSURE"?/内存/:/排队/);
+      assert.match(ReaderProgress.currentText(job,false),/automatic/i);
+    }
+  }
+  assert.equal(ReaderTransferState({status:"processing",phase:"persisting",wait:{reason:"UPLOAD_MEMORY_PRESSURE"}}).phase,"processing");
+});
+
 function recoveryModel({lose="chunk",always=false,stopStatus,badAck=false}={}){
   const file=new Blob(["abcdef"]),binding={size:6,sha256:"a".repeat(64),project:null,excerpt:false};
   const calls=[],sent=[],steps=[],begins=[];let offset=0,accepted=false,lost=false,finishes=0,retries=0;
