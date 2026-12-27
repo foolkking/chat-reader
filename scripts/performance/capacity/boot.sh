@@ -31,7 +31,7 @@ chmod 0770 /probe/db
 stage initdb
 gosu postgres initdb -A trust -E UTF8 --locale=C.UTF-8 -D "$PGDATA" >/dev/null
 buffers=12MB
-if [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
+if [[ "${MATRIX_PRELOAD:-}" == 1 || "${MATRIX_COMPACT_WEB:-}" == 1 ]]; then
     [[ "$GROUP_BYTES" == 268435456 ]]
     buffers=4MB
 fi
@@ -93,7 +93,12 @@ if [[ "${MATRIX_OPERATIONS:-}" == 1 ]]; then
     # Synthetic PKCE client, only in the disconnected operations container.
     export READER_EXTENSION_IDS=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 fi
-if [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
+if [[ "${MATRIX_COMPACT_WEB:-}" == 1 ]]; then
+    [[ "${MATRIX_PRELOAD:-}" != 1 && "${MATRIX_MULTI_USER:-}" == 1 ]]
+    gosu chatreader python -B -m app.workers.compact_server --web-entry /front/apps/web/server.js & api=$!
+    worker=""
+    web=""
+elif [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
     gosu chatreader python -B /lab/preload.py & api=$!
     worker=""
     gosu chatreader node --optimize-for-size --max-semi-space-size=1 --max-old-space-size=48 /front/apps/web/server.js & web=$!
@@ -106,11 +111,11 @@ nginx -g 'daemon off;' & gateway=$!
 stage services
 set +e
 trap - ERR
-wait -n -p exited "$pg" "$api" ${worker:+"$worker"} "$web" "$gateway"
+wait -n -p exited "$pg" "$api" ${worker:+"$worker"} ${web:+"$web"} "$gateway"
 rc=$?
 case "${exited:-}" in
     "$pg") service=postgres ;;
-    "$api") service=api; if [[ -z "$worker" ]]; then service=preload; fi ;;
+    "$api") service=api; if [[ -z "$web" ]]; then service=compact; elif [[ -z "$worker" ]]; then service=preload; fi ;;
     "$worker") service=worker ;;
     "$web") service=web ;;
     "$gateway") service=nginx ;;

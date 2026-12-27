@@ -1,12 +1,13 @@
 """Memory accounting and lifetime of the optional shared API/supervisor."""
 import threading
 import time
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 
 from app.core import memory
 from app.services import auth
-from app.workers import compact_server
+from app.workers import compact_server, compact_web
 
 MIB = 1024**2
 
@@ -106,3 +107,96 @@ def test_compact_service_tears_down_both_roles(exit_first):
 
     assert compact_server.serve(Server(), supervisor) == (0 if exit_first == "server" else 3)
     assert stopped.is_set()
+
+
+def test_small_postgres_pool_keeps_peak_and_does_not_change_other_dialects():
+    from app.core.database import _pool_options
+
+    postgres = "postgresql+psycopg://"
+    options = _pool_options(postgres, 256 * MIB)
+    assert options["pool_size"] == 3 and options["pool_use_lifo"] is True
+    assert options["pool_size"] + options["max_overflow"] == 15
+    assert _pool_options("sqlite://", 256 * MIB) == {}
+    for capacity in (None, 0, 256 * MIB + 1, 512 * MIB):
+        assert _pool_options(postgres, capacity) == {}
+
+
+def test_compact_login_rechecks_memory_after_page_drain(monkeypatch):
+    monkeypatch.setattr(auth, "effective_total_memory_bytes", lambda: 256 * MIB)
+    drain, rendering, free = threading.Event(), threading.Event(), threading.Event()
+    monkeypatch.setattr(auth, "available_memory_bytes",
+                        lambda **kw: (68 if free.is_set() else 32) * MIB)
+    with auth.compact_workspace(web_drain=drain) as guard:
+        def render():
+            with guard:
+                rendering.set()
+                if drain.wait(2):
+                    free.set()
+
+        thread = threading.Thread(target=render)
+        thread.start()
+        try:
+            assert rendering.wait(2)
+            auth.check_login_memory()
+            assert free.is_set()
+            free.clear()
+            with pytest.raises(auth.PasswordBusy):
+                auth.check_login_memory()
+        finally:
+            thread.join(3)
+    drain.clear()
+    with pytest.raises(auth.PasswordBusy):
+        auth.check_login_memory()
+    assert not drain.is_set()
+
+
+def test_web_child_environment_and_listener_do_not_inherit_database_or_auth_secrets(monkeypatch):
+    for name in ("AUTH_SESSION_SECRET", "ADMIN_PASSWORD", "NODE_OPTIONS", "DATABASE_URL", "PGPASSWORD"):
+        monkeypatch.setenv(name, "synthetic-private-value")
+    child = compact_web._environment(9)
+    assert "synthetic-private-value" not in child.values()
+    assert child["READER_LISTENER_FD"] == "9"
+    assert child["HOSTNAME"] == "127.0.0.1"
+    assert child["API_INTERNAL_URL"] == "http://127.0.0.1:8000"
+
+
+def test_supervisor_requests_drain_and_releases_guard_on_failure():
+    lock, drain = Mock(), threading.Event()
+    lock.acquire.side_effect = [False, True]
+    with pytest.raises(RuntimeError, match="poll failure"):
+        with compact_web.SupervisorGuard(lock, drain):
+            assert drain.is_set()
+            raise RuntimeError("poll failure")
+    assert lock.acquire.call_args_list == [call(timeout=5), call()]
+    lock.release.assert_called_once_with()
+
+
+def test_web_child_failure_is_terminal_and_not_relaunched(monkeypatch):
+    child = MagicMock()
+    child.__enter__.return_value = child
+    child.returncode = child.poll.return_value = 0
+    popen = Mock(return_value=child)
+    monkeypatch.setattr(compact_web.subprocess, "Popen", popen)
+    with pytest.raises(RuntimeError, match="Unexpected standalone Web exit"):
+        compact_web._render(["node"], 11, compact_server.WorkerShutdown(), threading.Event())
+    popen.assert_called_once()
+    assert popen.call_args.kwargs["pass_fds"] == (11,)
+
+
+def test_web_listener_early_exit_stops_compact_service():
+    server = Mock(should_exit=False, started=True)
+    stopped = threading.Event()
+
+    def supervisor(*, shutdown):
+        shutdown.wait(3)
+        if shutdown.requested:
+            stopped.set()
+
+    def run():
+        end = time.monotonic() + 2
+        while not server.should_exit and time.monotonic() < end:
+            time.sleep(.01)
+
+    server.run.side_effect = run
+    assert compact_server.serve(server, supervisor, web=lambda *, shutdown: None) == 3
+    assert stopped.is_set() and server.should_exit

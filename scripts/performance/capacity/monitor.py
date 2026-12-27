@@ -48,7 +48,7 @@ def boot_diagnostics(wire):
         if value.isdecimal() and len(value) <= 6:
             data[key] = int(value)
     parts = marker(wire, "service-exit").split()
-    if (len(parts) == 2 and parts[0] in ROLES | {"unknown"}
+    if (len(parts) == 2 and parts[0] in ROLES | {"unknown", "compact", "preload"}
             and parts[1].isdecimal() and 0 <= int(parts[1]) <= 255):
         data.update(service=parts[0], exit_code=int(parts[1]))
     return data
@@ -84,6 +84,8 @@ def role(comm, cmd):
         return "postgres"
     if comm == "nginx":
         return "nginx"
+    if "app.workers.compact_server --web-entry " in cmd:
+        return "api_supervisor"
     if "uvicorn app.main:app" in cmd:
         return "api"
     if "app.workers.import_worker" in cmd:
@@ -209,12 +211,13 @@ def classify(reason):
 
 
 class Run:
-    def __init__(self, work, out, tier, storage, remove):
+    def __init__(self, work, out, tier, storage, remove, *, compact=False):
         self.work = work
         self.out = out
         self.tier = tier
         self.storage = storage
         self.remove = remove
+        self.compact = compact
         self.lock = threading.RLock()
         self.start = time.monotonic()
         self.stop = threading.Event()
@@ -301,9 +304,18 @@ class Run:
                     self.remove()
                 return
 
-    def ready(self):
+    def require_services(self, reason):
         m = self.sample()
-        check(ROLES <= set(m["roles"]), "missing_service")
+        if self.compact:
+            # The API and supervisor share one address space. Count its memory
+            # once and separately require a fresh worker heartbeat in PostgreSQL.
+            check(self.tier == 256 and {"postgres", "nginx", "api_supervisor", "web"} <= set(m["roles"]), reason)
+            check(m["roles"]["api_supervisor"]["processes"] == 1, "unexpected_compact_processes")
+        else:
+            check(ROLES <= set(m["roles"]), reason)
+
+    def ready(self):
+        self.require_services("missing_service")
         proof = json.loads((self.work / "wire" / "proof.json").read_bytes())
         check(proof["effective_memory_bytes"] == self.tier * MIB, "app_memory")
         self.log("proof", **proof)

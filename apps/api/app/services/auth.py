@@ -48,6 +48,7 @@ _allocation_error = error_to_str(lib.ARGON2_MEMORY_ALLOCATION_ERROR)
 PASSWORD_WAIT_SECONDS = 1.5
 login_deadline: ContextVar[float | None] = ContextVar("login_deadline", default=None)
 _compact_passwords = ContextVar("compact_passwords", default=False)
+_web_drain = ContextVar[threading.Event | None]("web_drain", default=None)
 # A public, precomputed Argon2 example, never a principal's credential. The
 # missing-account paths always reject after one full verification. Generating
 # this at import time costs every API and worker process a 64 MiB peak.
@@ -144,12 +145,14 @@ class PasswordBusy(RuntimeError):
 
 
 @contextmanager
-def compact_workspace():
+def compact_workspace(*, web_drain=None):
     """Opt in only when the local supervisor also uses the same lock."""
     token = _compact_passwords.set(True)
+    drain_token = _web_drain.set(web_drain)
     try:
         yield _password_lock
     finally:
+        _web_drain.reset(drain_token)
         _compact_passwords.reset(token)
 
 
@@ -169,6 +172,16 @@ def check_password_memory(memory_kib: int = _password_hasher.memory_cost, *, cap
         raise PasswordBusy("memory_shortfall")
 
 
+def check_login_memory() -> None:
+    if not _compact_passwords.get():
+        check_password_memory()
+        return
+    # The login page itself can still be draining. Check after acquiring
+    # the exclusive workspace, before touching a database connection.
+    with password_workspace():
+        pass
+
+
 @contextmanager
 def password_workspace(memory_kib: int = _password_hasher.memory_cost):
     # Recheck the actual stored cost under the shared lock, including when
@@ -179,6 +192,8 @@ def password_workspace(memory_kib: int = _password_hasher.memory_cost):
         deadline = login_deadline.get()
         remaining = PASSWORD_WAIT_SECONDS if deadline is None else deadline - time.monotonic()
         with login_timer("lock_ms"):
+            if (drain := _web_drain.get()) is not None:
+                drain.set()
             if remaining <= 0 or not _password_lock.acquire(timeout=min(remaining, PASSWORD_WAIT_SECONDS)):
                 raise PasswordBusy("lock_timeout")
     try:

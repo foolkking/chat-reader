@@ -152,6 +152,7 @@ class Probe:
         ), "pg.counters")
         self.run.log("pg_activity", **row, sample_s=round(time.monotonic() - start, 4))
         self.next_db_sample = time.monotonic() + 30
+        return row
 
     @contextmanager
     def request(self, route, method="GET", status=200, data=None, stream=None, headers=None, timeout=7200):

@@ -21,6 +21,30 @@ from truth import Reject
 
 
 class Contracts(unittest.TestCase):
+    def test_compact_proof_requires_live_web_single_supervisor_and_fresh_heartbeat(self):
+        cmd = "python -B -m app.workers.compact_server --web-entry /front/apps/web/server.js"
+        self.assertEqual(monitor.role("python", cmd), "api_supervisor")
+        roles = {role: {"processes": 1} for role in ("postgres", "nginx", "web", "api_supervisor")}
+        run = Mock(compact=True, tier=256)
+        run.sample.return_value = {"roles": roles}
+        monitor.Run.require_services(run, "service_exit")
+        for name in roles:
+            run.sample.return_value = {"roles": {k: v for k, v in roles.items() if k != name}}
+            with self.assertRaises(Reject):
+                monitor.Run.require_services(run, "service_exit")
+        run.sample.return_value = {"roles": roles}
+        run.compact = False
+        with self.assertRaises(Reject):
+            monitor.Run.require_services(run, "service_exit")
+        run.compact = True
+        roles["api_supervisor"]["processes"] = 2
+        with self.assertRaises(Reject):
+            monitor.Run.require_services(run, "service_exit")
+        run_matrix.require_heartbeat({"heartbeat_age_ms": 45_000})
+        for age in (None, False, -1, 45_001):
+            with self.assertRaises(Reject):
+                run_matrix.require_heartbeat({"heartbeat_age_ms": age})
+
     def test_limits(self):
         for tier in (256, 512, 1024):
             args = run_matrix.create_args("sha256:" + "f" * 64, Path("/tmp/isolated"), "a" * 24, tier)

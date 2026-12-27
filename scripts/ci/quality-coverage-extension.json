@@ -409,9 +409,9 @@
       "source_lf_sha256": "ace5826d1ec6cc0fe2fce019a82fa8296a0b4457b84bd6a6ef0379767fa238de"
     },
     "tests/test_compact_server.py": {
-      "count": 5,
+      "count": 11,
       "shard": 4,
-      "source_lf_sha256": "628cdfa50560b940d285cf55a16e753819eb2023964b4c98fa64c2a4d85c3c5a"
+      "source_lf_sha256": "a5a3aaba8b48773a56ce996847a32c5e68de69f258d109135f342aeafb76da12"
     },
     "tests/test_login_transactions.py": {
       "count": 10,
@@ -5317,7 +5317,13 @@
       "tests/test_compact_server.py::test_compact_workspace_requires_exclusive_lock_and_honors_stored_cost",
       "tests/test_compact_server.py::test_compact_service_tears_down_both_roles[worker]",
       "tests/test_compact_server.py::test_compact_service_tears_down_both_roles[server]",
-      "tests/test_compact_server.py::test_compact_service_tears_down_both_roles[startup_error]"
+      "tests/test_compact_server.py::test_compact_service_tears_down_both_roles[startup_error]",
+      "tests/test_compact_server.py::test_small_postgres_pool_keeps_peak_and_does_not_change_other_dialects",
+      "tests/test_compact_server.py::test_compact_login_rechecks_memory_after_page_drain",
+      "tests/test_compact_server.py::test_web_child_environment_and_listener_do_not_inherit_database_or_auth_secrets",
+      "tests/test_compact_server.py::test_supervisor_requests_drain_and_releases_guard_on_failure",
+      "tests/test_compact_server.py::test_web_child_failure_is_terminal_and_not_relaunched",
+      "tests/test_compact_server.py::test_web_listener_early_exit_stops_compact_service"
     ],
     "tests/test_login_transactions.py": [
       "tests/test_login_transactions.py::test_login_one_commit_no_connection_during_real_verification",

@@ -17,7 +17,7 @@ import traceback
 from pathlib import Path
 
 from fixture import SHA, LENGTH, verify
-from monitor import Run, classify, now, MIB, FLOOR, ROLES
+from monitor import Run, classify, now, MIB, FLOOR
 from probe import Probe
 from source_inputs import BASELINE, fingerprint, check_identity
 from truth import check, Reject
@@ -416,7 +416,13 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         result["free_after_build"] = guard_space(storage)
         pw = secrets.token_urlsafe(32)
         args = create_args(image, work, token, tier)
-        if user_workload is not None and tier == 256 and os.environ.get("MATRIX_PRELOAD") == "1":
+        compact = os.environ.get("MATRIX_COMPACT_WEB") == "1"
+        if compact:
+            check(user_workload is not None and not operations and tier == 256 and
+                  os.environ.get("MATRIX_PRELOAD") != "1", "invalid_compact_profile")
+            result["launch"] = "compact_web_pg4_old48"
+            args[-1:-1] = ["--env", "MATRIX_COMPACT_WEB=1"]
+        elif user_workload is not None and tier == 256 and os.environ.get("MATRIX_PRELOAD") == "1":
             result["launch"] = "preload_pg4_old48_thin_parent"
             args[-1:-1] = ["--env", "MATRIX_PRELOAD=1"]
         if operations:
@@ -425,21 +431,32 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             args[-1:-1] = ["--env", "MATRIX_MULTI_USER=1"]
         owned.cid = command(args, env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60)
         check(owned.inspect()[3] == "none", "network")
-        run = Run(work, out, tier, storage, owned.remove)
+        run = Run(work, out, tier, storage, owned.remove, compact=compact)
         command(["start", owned.cid], timeout=30)
         state = owned.inspect()[2]
         check(state["Running"], "container_start")
         run.attach(state["Pid"], owned.cid)
         client = Probe(run, pw)
         client.startup()
-        client.sample_database()
+        initial = client.sample_database()
+        if compact:
+            require_heartbeat(initial)
         if user_workload is None:
             client.execute()
         else:
             user_workload(client, result)
         run.guard()
-        client.sample_database()
-        check(ROLES <= set(run.sample()["roles"]), "service_exit")
+        final = client.sample_database()
+        if compact:
+            require_heartbeat(final)
+            with run.stage("web_return"):
+                with Probe(run, None).request("/login", timeout=15) as response:
+                    html = response.read()
+                    check(b"<!DOCTYPE html>" in html and b"</html>" in html, "web.return")
+                run.require_services("service_exit")
+                result["web_return_bytes"] = len(html)
+        else:
+            run.require_services("service_exit")
         result["status"] = "passed"
     except Exception as error:
         result.update(error_info(error))
@@ -464,6 +481,11 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         write(out / "result.json", result)
         print(variant, result["status"], result.get("reason", ""), result["stage"], flush=True)
     return result
+
+
+def require_heartbeat(activity):
+    age = activity["heartbeat_age_ms"]
+    check(type(age) is int and 0 <= age <= 45_000, "missing_compact_heartbeat")
 
 
 def compare(first, second):

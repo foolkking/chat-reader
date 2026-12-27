@@ -17,11 +17,22 @@ def _statement_cache_options(capacity: int | None) -> dict[str, int]:
     return {}
 
 
+def _pool_options(url: str, capacity: int | None) -> dict[str, int | bool]:
+    # PostgreSQL keeps a backend and its private buffers for each idle
+    # connection. Retain three hot connections while keeping the original
+    # peak of fifteen. Other database dialects may not use QueuePool at all.
+    if url.startswith("postgresql") and capacity is not None and 0 < capacity <= 256 << 20:
+        return {"pool_size": 3, "max_overflow": 12, "pool_use_lifo": True}
+    return {}
+
+
 settings = get_settings()
+_capacity = effective_total_memory_bytes()
 engine = create_engine(
     settings.database_url, pool_pre_ping=True,
     connect_args={"connect_timeout": 5} if settings.database_url.startswith("postgresql") else {},
-    **_statement_cache_options(effective_total_memory_bytes()),
+    **_statement_cache_options(_capacity),
+    **_pool_options(settings.database_url, _capacity),
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 

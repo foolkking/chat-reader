@@ -1,0 +1,483 @@
+{
+  "environment": "WSL Linux, one CPU in a cgroup v2, swap disabled, PostgreSQL 16, isolated fixtures. Client and setup external. One observation per variant.",
+  "offline_worker": [
+    {
+      "start": "2026-12-27T20:42:40.510815+08:00",
+      "end": "2026-12-27T20:46:04.870784+08:00",
+      "scope": "WSL Linux 1 cpu group 512 MiB swap disabled PG16 + worker only, isolated Unix socket, 100 different synthetic accounts",
+      "revision": "a34c5469dfa9a83c634c7e263e6dfe45bb324b4e",
+      "archive_sha256": "061a52f4e6d3163ceb52fdfc58c9657f611f071144da632a7a61ff720aecd929",
+      "status": "passed",
+      "checked": 100,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "elapsed_seconds": 190.378,
+      "peak_bytes": 195555328,
+      "execution_seconds": 51.5587,
+      "gap_median_seconds": 1.28145,
+      "forked_children": 0,
+      "usage_usec": 190440812,
+      "source_receipt_sha256": "4a5a98b9d0a7a7e134b0de59f84d92f23ddf4ea9cc2292f80dd715ae0eeebede"
+    },
+    {
+      "start": "2026-12-27T20:47:44.655824+08:00",
+      "end": "2026-12-27T20:48:38.770468+08:00",
+      "scope": "WSL Linux 1 cpu group 512 MiB swap disabled PG16 + worker only, isolated Unix socket, 100 different synthetic accounts",
+      "revision": "cf872bac9517460efdd70acb23f88faef948f1a5",
+      "archive_sha256": "54b0867479e2e8ced32f8853855d428f15882a31d44eff79ca02a040b29e21cb",
+      "status": "passed",
+      "checked": 100,
+      "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "elapsed_seconds": 37.5207,
+      "peak_bytes": 219889664,
+      "execution_seconds": 25.1736,
+      "gap_median_seconds": 0.05616,
+      "forked_children": 99,
+      "usage_usec": 40300394,
+      "source_receipt_sha256": "10a1b15b2bcd53148e2c66de1edbd08db8a831dd5eb38921f8283330316a2a2b"
+    }
+  ],
+  "verification_cpu": {
+    "start": "2026-12-27T20:41:47.233223+08:00",
+    "source_sha256": "85aa5c979dd446b20173b3d6a472fc8977a5b5bd48050859ef200fa9f3898c51",
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "python": "3.11.18",
+    "argon2_cffi": "21.3.0",
+    "memory_mib": 512,
+    "cpu_max": "100000 100000",
+    "swap": 0,
+    "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+    "pinned": {
+      "n": 12,
+      "mean_cpu_ms": 158.122,
+      "mean_wall_ms": 167.545
+    },
+    "scheduler": {
+      "n": 12,
+      "mean_cpu_ms": 184.929,
+      "mean_wall_ms": 179.231
+    }
+  },
+  "web_experiment": [
+    {
+      "start": "2026-12-27T20:54:02.022045+08:00",
+      "end": "2026-12-27T20:54:19.825969+08:00",
+      "python_source_sha": "5c094b37b03cfb18670f3a8481be3989bbc7fc0c2875733e787435f91b5b7f92",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "stage": "setup",
+      "phase_times": {
+        "administrator": 0.5674226860000005,
+        "setup": 1.019037709999992
+      },
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 418\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "shutdown": {
+        "compact": -15,
+        "web": 143,
+        "nginx": 0
+      },
+      "result": "failed",
+      "observation": "Rejected Node lite mode. WebAssembly error, then 503 registering second user.",
+      "source_receipt_sha256": "058b77d08535b9d57247cef36e4910a38aa78d4aa982f5b78c397ff5f2fc3210",
+      "outcomes": {
+        "setup": {
+          "completed": 1,
+          "failed": 1,
+          "interrupted": 3
+        }
+      }
+    },
+    {
+      "start": "2026-12-27T21:02:35.808998+08:00",
+      "end": "2026-12-27T21:03:07.327098+08:00",
+      "python_source_sha": "5c094b37b03cfb18670f3a8481be3989bbc7fc0c2875733e787435f91b5b7f92",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "stage": "login",
+      "phase_times": {
+        "administrator": 0.5387489000000016,
+        "setup": 2.2003032000000005,
+        "session": 0.08674279999999968,
+        "mixed": 2.518203900000003,
+        "submit": 0.23404310000000095,
+        "offline_readback": 9.563456375000001,
+        "login": 1.1093216559999988
+      },
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 535\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "shutdown": {
+        "compact": -15,
+        "nginx": 0
+      },
+      "verified": 5,
+      "result": "failed",
+      "observation": "Probe failed to read live log over mounted filesystem. Login readback interrupted.",
+      "source_receipt_sha256": "dd797b301e681cb22f45fb65d360c03a0b977b8c9a6d5340243c7550659b78c9",
+      "outcomes": {
+        "setup": {
+          "completed": 5
+        },
+        "session": {
+          "completed": 5
+        },
+        "mixed": {
+          "completed": 5
+        },
+        "submit": {
+          "completed": 5
+        },
+        "login": {
+          "failed": 1,
+          "interrupted": 4
+        }
+      }
+    },
+    {
+      "start": "2026-12-27T21:04:56.043723+08:00",
+      "end": "2026-12-27T21:05:33.086997+08:00",
+      "python_source_sha": "5c094b37b03cfb18670f3a8481be3989bbc7fc0c2875733e787435f91b5b7f92",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "stage": "web-return",
+      "phase_times": {
+        "administrator": 0.4640103999999994,
+        "setup": 2.2087474999999976,
+        "session": 0.11758719999999911,
+        "mixed": 2.6860785000000007,
+        "submit": 0.21652649999999696,
+        "offline_readback": 9.519892544999998,
+        "login": 1.131457918999999
+      },
+      "peak": 268439552,
+      "events": "low 0\nhigh 0\nmax 16416\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "web_return": {
+        "ms": 4938.0396359999995,
+        "status": 200,
+        "html_size": 17263
+      },
+      "shutdown": {
+        "compact": -15,
+        "nginx": 0
+      },
+      "verified": 5,
+      "result": "failed",
+      "observation": "Prototype business checks passed, cleanup failed with EBUSY. Not a pass.",
+      "source_receipt_sha256": "a01789f8d6c51fc267d71f71bf1752fb1698a61ccfc343834f32e737ebb34cdb",
+      "outcomes": {
+        "setup": {
+          "completed": 5
+        },
+        "session": {
+          "completed": 5
+        },
+        "mixed": {
+          "completed": 5
+        },
+        "submit": {
+          "completed": 5
+        },
+        "login": {
+          "completed": 5
+        }
+      }
+    },
+    {
+      "start": "2026-12-27T21:17:29.128885+08:00",
+      "end": "2026-12-27T21:18:13.333647+08:00",
+      "python_source_sha": "d4518a464e49c93a54b4f58c80c1da06a2d9d443b16954ba6fa893ec9aa4388d",
+      "hook_sha": "4427233a54dfded8e7f5945689f1b382b547982fc5271d05344b06c910c722a8",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "stage": "hot-login",
+      "phase_times": {
+        "administrator": 0.9632088000000003,
+        "setup": 2.0989703000000013,
+        "session": 0.07967700000000022,
+        "mixed": 2.522304199999997,
+        "submit": 0.2956392000000001,
+        "offline_readback": 9.476391205000002,
+        "login": 1.1951003650000018
+      },
+      "peak": 268439552,
+      "events": "low 0\nhigh 0\nmax 40816\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "web_return": {
+        "ms": 2200.5500490000004,
+        "status": 200,
+        "html_size": 17263
+      },
+      "web_burst": {
+        "ms": 7742.6987480000025,
+        "status": [
+          200,
+          200,
+          307,
+          200,
+          200
+        ]
+      },
+      "hot_login": {
+        "status": 503,
+        "post_ms": 1545.58
+      },
+      "shutdown": {
+        "compact": 0,
+        "nginx": 0
+      },
+      "verified": 5,
+      "result": "failed",
+      "observation": "Initial journeys passed. Immediate password login after page burst failed with 503 lock_timeout.",
+      "source_receipt_sha256": "d5a4e55ffc675e370972544d9cef5b9353189682392f589fef97a92c320c937c",
+      "outcomes": {
+        "setup": {
+          "completed": 5
+        },
+        "session": {
+          "completed": 5
+        },
+        "mixed": {
+          "completed": 5
+        },
+        "submit": {
+          "completed": 5
+        },
+        "login": {
+          "completed": 5
+        }
+      }
+    },
+    {
+      "start": "2026-12-27T21:20:38.381960+08:00",
+      "end": "2026-12-27T21:21:14.606829+08:00",
+      "python_source_sha_before_overlay": "f8f8d0490a82de7f944f193f43a04bb2698dcbf76f92c9a5c9b932b78de9fc44",
+      "pool_trial": "3+12 LIFO",
+      "hook_sha": "b38b1e120b3cd3b14d57ffd22a7cf46d3175c1d205340e4b98828ad0e1b3ffce",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "stage": "final-wake",
+      "phase_times": {
+        "administrator": 0.5114644999999989,
+        "setup": 2.1272224999999985,
+        "session": 0.07870899999999992,
+        "mixed": 2.4909521000000012,
+        "submit": 0.25232869999999963,
+        "offline_readback": 9.472937634999997,
+        "login": 1.1301335169999973
+      },
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 10851\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "web_return": {
+        "ms": 1594.065024999999,
+        "status": 200,
+        "html_size": 17263
+      },
+      "web_burst": {
+        "ms": 2064.766136000003,
+        "status": [
+          200,
+          200,
+          307,
+          200,
+          200
+        ]
+      },
+      "hot_login": {
+        "status": 200,
+        "post_ms": 413.46,
+        "readback": true,
+        "total_ms": 423.78
+      },
+      "shutdown": {
+        "compact": 0,
+        "nginx": 0
+      },
+      "drained": true,
+      "verified": 5,
+      "result": "passed",
+      "observation": "Diagnostic pool override to 3+12. Password drain and orderly teardown verified.",
+      "source_receipt_sha256": "e0f34caa1e7e6cc47d87a99d6a013f8d2b0729cec9e316c686b80d0fc21ee718",
+      "outcomes": {
+        "setup": {
+          "completed": 5
+        },
+        "session": {
+          "completed": 5
+        },
+        "mixed": {
+          "completed": 5
+        },
+        "submit": {
+          "completed": 5
+        },
+        "login": {
+          "completed": 5
+        }
+      }
+    },
+    {
+      "start": "2026-12-27T21:27:56.188067+08:00",
+      "end": "2026-12-27T21:28:28.337704+08:00",
+      "python_source_sha": "8098818135126cd923fb335603e484a593ba87ff81b74cf2da3dfe68bc9207cb",
+      "hook_sha": "5731afc184ef8dcedb1183951d378dba2aab2c679b9b11b35576cc32b55ff556",
+      "web_server_file_hash": "d974f0274936dd1b467776d62675e42914cfca1fc0cb84aa3230a60da862695a",
+      "stage": "final-wake",
+      "phase_times": {
+        "administrator": 0.5213376000000025,
+        "setup": 2.1649460000000005,
+        "session": 0.07592509999999919,
+        "mixed": 2.484848799999998,
+        "submit": 0.24114209999999758,
+        "offline_readback": 8.485074532999999,
+        "login": 1.310969048000004
+      },
+      "peak": 268435456,
+      "events": "low 0\nhigh 0\nmax 81\noom 0\noom_kill 0\noom_group_kill 0\n",
+      "web_return": {
+        "ms": 1359.0103290000002,
+        "status": 200,
+        "html_size": 17263
+      },
+      "web_burst": {
+        "ms": 294.1352069999965,
+        "status": [
+          200,
+          200,
+          307,
+          200,
+          200
+        ]
+      },
+      "hot_login": {
+        "status": 200,
+        "post_ms": 290.76,
+        "readback": true,
+        "total_ms": 298.16
+      },
+      "shutdown": {
+        "compact": 0,
+        "nginx": 0
+      },
+      "drained": true,
+      "verified": 5,
+      "result": "passed",
+      "observation": "Integrated shared launcher, pool and handoff. No pool override. Registration, session isolation, three mixed rounds, offline verification, password burst, Web reactivation, login and shutdown verified.",
+      "source_receipt_sha256": "60adf173e650e909720524ea035c889fb35a95e7fb860bd1bf415c20a979ab51",
+      "outcomes": {
+        "setup": {
+          "completed": 5
+        },
+        "session": {
+          "completed": 5
+        },
+        "mixed": {
+          "completed": 5
+        },
+        "submit": {
+          "completed": 5
+        },
+        "login": {
+          "completed": 5
+        }
+      }
+    }
+  ],
+  "quality": {
+    "52109981647": {
+      "databaseId": 52109981647,
+      "headSha": "cf872bac9517460efdd70acb23f88faef948f1a5",
+      "attempt": 1,
+      "createdAt": "2026-12-27T12:40:35Z",
+      "updatedAt": "2026-12-27T13:08:43Z",
+      "conclusion": "failure",
+      "jobs": [
+        {
+          "databaseId": 161130493913,
+          "name": "web (3) / gates",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161130494055,
+          "name": "api (2) / suite",
+          "conclusion": "failure"
+        },
+        {
+          "databaseId": 161130494089,
+          "name": "web (2) / gates",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161130494147,
+          "name": "api (4) / suite",
+          "conclusion": "failure"
+        },
+        {
+          "databaseId": 161130494238,
+          "name": "web (1) / gates",
+          "conclusion": "failure"
+        },
+        {
+          "databaseId": 161130494319,
+          "name": "api (1) / suite",
+          "conclusion": "failure"
+        },
+        {
+          "databaseId": 161130494331,
+          "name": "api (3) / suite",
+          "conclusion": "failure"
+        }
+      ],
+      "failure": "The existing API source inventory no longer matched after additional tests. API shards and Web 1 rejected the old inventory."
+    },
+    "52111133937": {
+      "databaseId": 52111133937,
+      "headSha": "e2a35b3dcc58d2ffa4f091ca6117ab1672646a58",
+      "attempt": 1,
+      "createdAt": "2026-12-27T12:50:32Z",
+      "updatedAt": "2026-12-27T13:16:04Z",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "databaseId": 161134186521,
+          "name": "web (3) / gates",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161134186656,
+          "name": "api (3) / suite",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161134186682,
+          "name": "api (1) / suite",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161134186710,
+          "name": "api (2) / suite",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161134186803,
+          "name": "web (1) / gates",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161134186890,
+          "name": "api (4) / suite",
+          "conclusion": "success"
+        },
+        {
+          "databaseId": 161134186895,
+          "name": "web (2) / gates",
+          "conclusion": "success"
+        }
+      ],
+      "collected": 8298,
+      "passed": 8295,
+      "native_junit_and_lifecycle_match": true,
+      "shard_counts": [
+        1392,
+        4365,
+        1382,
+        1159
+      ],
+      "schedule_sha256": "c1f833faff4aac5555fae9c3fb0d3aafadb0b58cb94bfe916aa3d8b0453c6769",
+      "remaining_skips": 3
+    }
+  },
+  "web_scope": "Development snapshots after e2a35b3d. One 256 MiB service group, synthetic five-user workload, loopback Nginx, existing Dec 24 Web image, PGDATA on tmpfs. Not production or an exact release qualification."
+}

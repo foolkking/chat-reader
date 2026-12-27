@@ -1,5 +1,18 @@
 # Testing
 
+<a id="compact-web-20261227"></a>
+## 256 MiB 五人流程和百包对照
+
+2026-12-27 的[隔离记录](evidence/compact-web-2026-12-27.json)按版本和测量范围分开。以下各配置仅测一次，均为 1 vCPU，禁用交换。
+
+| 场景 | 测到的结果 | 适用范围 |
+|---|---|---|
+| 256 MiB，5 个账户 | 常驻 Web 对照在第二人注册时返回 503。按需 Web 开发树通过注册、建对话、跨账户隔离、三轮读写、离线逐包下载与集中登录。5 人登录含会话回读 1.31 秒，回到网页 1.36 秒 | WSL，12 月 24 日 Web 构建。峰值达到 256 MiB，OOM 为 0。另核五个页面请求、立即再登录和退出后空资源组。未覆盖 4 GiB 与全部 70 阶段 |
+| 512 MiB，100 个账户各生成一包 | `a34c5469` 到 `cf872bac`，190.38 → 37.52 秒。峰值 186.5 → 209.7 MiB。相邻执行间隔中位数 1.282 → 0.056 秒 | 仅 PostgreSQL 16 与监督器和执行子进程。99 次预载派生。核对每包身份、正文、哈希、一次执行和任务不重叠 |
+| 512 MiB，完整验密 | 两组各 12 次，常规调度和绑定单核的平均 CPU 时间分别为 184.93、158.12 毫秒 | Linux cgroup CPU 差值。不能据此承诺单核 60 秒内完成 1,000 次新登录 |
+
+独立的 `core-compact.yml` 使用 `codex/core-compact-*` 分支或手动触发，重建当前代码，在断网容器内运行原五人测试并再次请求 Web。共享进程只计一次，启动和结束均须观测真实 Web、网关、PostgreSQL、共享进程和新鲜的 worker 心跳。Linux 下在 `scripts/performance/capacity` 执行 `python3 -B -m unittest -v test_matrix test_users test_operations test_compact_web` 可先检查资源合同、套接字交接、慢响应与父进程退出。三档标准工作流保留各自原有的入口与断言。
+
 <a id="compact-diagnostic-20261227"></a>
 ## 小内存登录和离线处理诊断
 
@@ -13,7 +26,7 @@
 | 512 MiB，独立进程 / 共用进程 | 峰值 484.2 / 411.5 MiB。100 人三轮混合操作 54.07 / 59.20 秒，离线提交至核验 209.88 / 202.57 秒 | 两组各核验 100 个包，均未启用预载。共用进程以较少内存完成，混合操作较慢 |
 | 512 MiB，集中登录 | 两组均有 36 次登录成功、34 人完成身份回读，64 次排队超时。首次错误后 2 人中断后续读取 | 登录阶段失败。未用延时重放或放宽客户端超时补齐人数 |
 
-可在 `apps/api` 配好一次性 PostgreSQL 后运行 `python -m pytest tests/test_login_transactions*.py tests/test_compact_server.py tests/test_small_stack_processing.py tests/test_prepared_worker_processes.py tests/test_offline_progress_publication_postgres.py`，数据库集成用 `SETTINGS_POSTGRES_INTEGRATION=1`。在 `scripts/performance/capacity` 运行 `python -B -m unittest test_matrix test_users test_operations test_formats` 核对采集和读回。`cycles` 仅按固定结果和数字字段聚合，分位数最多使用每组最后 4,096 个样本。原始业务成功条件以实际读回为准。
+可在 `apps/api` 配好一次性 PostgreSQL 后运行 `python -m pytest tests/test_login_transactions.py tests/test_login_transactions_postgres.py tests/test_compact_server.py tests/test_small_stack_processing.py tests/test_prepared_worker_processes.py tests/test_offline_progress_publication_postgres.py`，数据库集成用 `SETTINGS_POSTGRES_INTEGRATION=1`。在 `scripts/performance/capacity` 运行 `python -B -m unittest test_matrix test_users test_operations test_formats` 核对采集和读回。`cycles` 仅按固定结果和数字字段聚合，分位数最多使用每组最后 4,096 个样本。原始业务成功条件以实际读回为准。
 
 <a id="core-operations-20261227"></a>
 ## 单核整栈与核心操作

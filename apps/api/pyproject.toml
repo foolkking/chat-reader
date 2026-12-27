@@ -30,6 +30,7 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 "app.services" = ["extension-seed.zip"]
+"app.workers" = ["compact_web.cjs"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

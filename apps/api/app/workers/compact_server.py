@@ -5,38 +5,61 @@ leases, fresh interpreters and stop/reconciliation paths remain unchanged.
 Run one instance behind the local gateway instead of separate API and worker
 commands. A failed supervisor must take the API down with it.
 """
+import signal
 import sys
-from threading import Thread
+from threading import Event, Thread
 
 from app.workers.shutdown import WorkerShutdown
 
 
-def serve(server, supervise):
+def serve(server, supervise, *, web=None):
     shutdown = WorkerShutdown()
     failed = False
 
-    def supervise_until_stopped():
+    def run_role(role):
         nonlocal failed
         try:
-            supervise(shutdown=shutdown)
+            role(shutdown=shutdown)
         finally:
             if not shutdown.requested:
                 failed = True
                 server.should_exit = True
 
-    worker = Thread(target=supervise_until_stopped, name="reader-supervisor")
-    worker.start()
+    roles = [("reader-supervisor", supervise)]
+    if web is not None:
+        roles.append(("reader-web-listener", web))
+    threads = []
     try:
+        for name, role in roles:
+            thread = Thread(target=run_role, args=(role,), name=name)
+            thread.start()
+            threads.append(thread)
         server.run()
     finally:
         shutdown.request(0, None)
-        worker.join()
+        for thread in threads:
+            thread.join()
     return 3 if failed or not server.started else 0
+
+
+def _run(server, supervise, **kwargs):
+    # Uvicorn restores and re-raises the captured signal on return. Receive it
+    # here so serve() still gets to drain the supervisor and reap its children.
+    def stop(_signum, _frame):
+        server.should_exit = True
+
+    previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        return serve(server, supervise, **kwargs)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def main():
     if sys.platform != "linux":
         raise RuntimeError("The compact launcher requires Linux process supervision")
+    import argparse
     from functools import partial
     import uvicorn
     from sqlalchemy.orm import configure_mappers
@@ -45,14 +68,26 @@ def main():
     from app.services.auth import compact_workspace
     from app.services.worker_supervisor import run_task_worker_forever
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--web-entry", help="Optional local Next standalone server.js on a 256 MiB host")
+    args = parser.parse_args()
     # Complete registration in a single thread before either role starts.
     configure_mappers()
     config = uvicorn.Config(app, host="127.0.0.1", port=8000, workers=1, access_log=False)
     capacity = effective_total_memory_bytes()
     if capacity is None or capacity > 256 << 20:
-        return serve(uvicorn.Server(config), run_task_worker_forever)
-    with compact_workspace() as guard:
-        return serve(uvicorn.Server(config), partial(run_task_worker_forever, execution_guard=guard))
+        if args.web_entry:
+            parser.error("--web-entry requires a measured memory limit of at most 256 MiB")
+        return _run(uvicorn.Server(config), run_task_worker_forever)
+    drain = Event() if args.web_entry else None
+    with compact_workspace(web_drain=drain) as guard:
+        if args.web_entry:
+            from app.workers.compact_web import SupervisorGuard, web_listener
+
+            with web_listener(args.web_entry, guard, drain) as web:
+                supervisor = partial(run_task_worker_forever, execution_guard=SupervisorGuard(guard, drain))
+                return _run(uvicorn.Server(config), supervisor, web=web)
+        return _run(uvicorn.Server(config), partial(run_task_worker_forever, execution_guard=guard))
 
 
 if __name__ == "__main__":

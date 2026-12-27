@@ -11,6 +11,12 @@ The check reserves room for the larger of the configured and encoded workspace
 plus a 4 MiB margin. Admission is a point-in-time measurement. Other processes
 can still consume memory, so this does not guarantee that a given host fits.
 
+In the optional 256 MiB shared process the preflight also takes the workspace
+lock before opening a database connection. With socket activation enabled, a
+password request asks Web to drain existing responses. Verification checks
+the live memory again against the stored cost under the same lock. Neither
+drain nor queue contention authorizes access.
+
 On contention, insufficient headroom or an Argon2 allocation failure, login
 returns HTTP 503 with `Retry-After: 3` and `Cache-Control: no-store`. It does
 not issue a session, increment either login counter or replay the password.

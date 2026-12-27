@@ -30,7 +30,7 @@ from app.services.auth import (
     SESSION_COOKIE_NAME,
     SESSION_PRESENCE_COOKIE_NAME,
     LoginThrottled,
-    check_password_memory,
+    check_login_memory,
     stage_session,
     authenticate_session,
     session_rejection_reason,
@@ -224,7 +224,7 @@ def login(input: LoginInput, request: Request, response: Response, db: Session =
     settings = get_settings()
     if not settings.auth_enabled:
         raise HTTPException(status_code=404, detail="Not found.")
-    check_password_memory()
+    check_login_memory()
     with login_timer("lookup_ms"):
         if legacy_account_setup_required(db):
             raise HTTPException(status_code=409, detail="Administrator account setup is required.")

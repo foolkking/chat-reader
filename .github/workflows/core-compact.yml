@@ -1,0 +1,43 @@
+name: Compact Reader on 256 MiB
+
+# Supplemental experiment. The original three-tier users, operations and
+# large-archive workflows retain their own launchers and acceptance checks.
+on:
+  push:
+    branches: ['codex/core-compact-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TIER: '256'
+      MATRIX_PROFILE: users
+      MATRIX_COMPACT_WEB: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify compact server and concurrent user journeys
+        env:
+          MATRIX_HOST_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$MATRIX_HOST_CLASS" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export RUNNER_ENVIRONMENT="$MATRIX_HOST_CLASS"
+          export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
+          cd scripts/performance/capacity
+          python3 -B -m unittest -v test_matrix test_users test_operations test_compact_web
+          python3 -B -u run_users.py
+      - name: Preserve the workload, stage measurements and failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-compact-256-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reader-users-256/
+          if-no-files-found: error

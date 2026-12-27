@@ -1,6 +1,6 @@
 # 文档导航
 
-- [登录与离线处理诊断](testing.md#compact-diagnostic-20261227) · [验密与排队](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure) · [Linux 共用进程](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing) · [离线执行进程与任务租约](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)
+- [单核五人测试与离线包对照](testing.md#compact-web-20261227) · [登录与离线处理诊断](testing.md#compact-diagnostic-20261227) · [验密与排队](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure) · [Linux 共用进程](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing) · [离线执行进程与任务租约](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)
 
 - [单核整栈、70 阶段核心操作与多人测试](testing.md#core-operations-20261227) · [434 个接口方法的观测范围](testing.md#api-operation-observation) · [项目归属与追加恢复](system/ADAPTIVE_IMPORT_CONTRACT.md#native-conversation-append) · [小内存服务的缓存与解析准入](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)
 
