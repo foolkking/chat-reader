@@ -7,12 +7,14 @@ commands. A failed supervisor must take the API down with it.
 """
 import signal
 import sys
+import time
+from functools import partial
 from threading import Event, Lock, Thread
 
 from app.workers.shutdown import WorkerShutdown
 
 
-def serve(server, supervise, *, web=None):
+def serve(server, supervise, *, web=None, worker_ready=None):
     shutdown = WorkerShutdown()
     failed = False
 
@@ -34,6 +36,15 @@ def serve(server, supervise, *, web=None):
             thread = Thread(target=run_role, args=(role,), name=name)
             thread.start()
             threads.append(thread)
+        # A listening API is the gateway's readiness signal. On one CPU the
+        # HTTP routes can otherwise win the race with election and prewarming.
+        if worker_ready is not None:
+            deadline = time.monotonic() + 45
+            while not server.should_exit and not worker_ready.wait(0.1):
+                if time.monotonic() >= deadline:
+                    return 3
+            if server.should_exit:
+                return 3
         server.run()
     finally:
         shutdown.request(0, None)
@@ -50,7 +61,8 @@ def _run(server, supervise, **kwargs):
 
     previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        return serve(server, supervise, **kwargs)
+        ready = Event()
+        return serve(server, partial(supervise, ready=ready), worker_ready=ready, **kwargs)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
@@ -60,7 +72,6 @@ def main():
     if sys.platform != "linux":
         raise RuntimeError("The compact launcher requires Linux process supervision")
     import argparse
-    from functools import partial
     import uvicorn
     from sqlalchemy.orm import configure_mappers
     from app.core.memory import effective_total_memory_bytes

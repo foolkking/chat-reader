@@ -538,7 +538,8 @@ def supervise_pair(child, token, reporter, shutdown):
             thread.join()
 
 
-def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guard=None, compact_template=False):
+def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guard=None, compact_template=False,
+                            ready=None):
     shutdown = shutdown or WorkerShutdown()
     if shutdown.requested:
         return
@@ -696,6 +697,13 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                             # and holds the execution lease before it reports.
                             reporter.start()
                             reporter_started = True
+                        if ready is not None and not ready.is_set():
+                            # start() can return after a failed initial write.
+                            # Require a committed registration from this elected
+                            # process, never a prior instance's heartbeat.
+                            if not reporter.maintenance_allowed:
+                                raise OSError("Initial worker registration unavailable")
+                            ready.set()
                         # Work arriving after the hint waits one normal poll.
                         # It must never bypass preparation or the token fence.
                         identity = None

@@ -393,6 +393,52 @@ def test_compact_empty_polls_neither_prepare_again_nor_extend_first_ready(monkey
     assert loop.wait_count == 6 and not loop.held
 
 
+@pytest.mark.parametrize("registered", [True, False])
+def test_compact_readiness_requires_current_election_and_committed_heartbeat(monkeypatch, registered):
+    from threading import Event
+
+    loop, _ = _compact_loop(monkeypatch, stop_after_waits=2)
+    loop.guards.extend([False, True])
+    loop.reporter.maintenance_allowed = registered
+    ready = Event()
+    observed = []
+
+    def wait(seconds):
+        observed.append(ready.is_set())
+        loop.wait(seconds)
+
+    loop.shutdown.wait = wait
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True, ready=ready)
+    assert observed == [False, registered]
+    assert loop.events.count(("reporter_start",)) == 1
+    assert not loop.held
+
+
+@pytest.mark.parametrize("exited", [False, True])
+def test_compact_listener_cannot_report_healthy_ahead_of_supervisor(exited):
+    from threading import Event
+    from app.workers import compact_server
+
+    entered, registered = Event(), Event()
+    observed = []
+
+    class Ready:
+        def wait(self, timeout):
+            entered.set()
+            return registered.wait(timeout)
+
+    def supervisor(*, shutdown):
+        assert entered.wait(2)
+        if not exited:
+            registered.set()
+            shutdown.wait(2)
+            assert shutdown.requested
+
+    server = SimpleNamespace(started=True, should_exit=False, run=lambda: observed.append(registered.is_set()))
+    assert compact_server.serve(server, supervisor, worker_ready=Ready()) == (3 if exited else 0)
+    assert observed == ([] if exited else [True])
+
+
 @pytest.mark.parametrize("timeout", [False, True])
 def test_compact_maintenance_uses_one_fresh_child_between_leased_jobs(monkeypatch, timeout):
     loop, template = _compact_loop(monkeypatch, jobs=2)
