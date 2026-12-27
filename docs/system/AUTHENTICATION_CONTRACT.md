@@ -12,6 +12,9 @@ places per event loop, in arrival order, until six seconds after the next
 check is due. A rolling window of 12 includes active and queued password
 requests and the last 1.25 seconds of ready responses. These checks use no
 account lookup, database connection, password slot or login attempt.
+The next delay includes the same outstanding requests as the admission
+decision. Expiry scans run when the earliest possible deadline arrives.
+Renewals never move a browser behind later arrivals.
 
 Submitting before setup completes also requests an anonymous place. A server
 without a capacity constraint answers immediately. The user can cancel once

@@ -34,14 +34,19 @@ class LoginAdmission:
     def __init__(self):
         self.pending: dict[str, float] = {}
         self.issued: deque[float] = deque()
+        self.next_expiry = float("inf")
 
     def poll(self, place: str | None, active: int, now: float):
         # Keep a short allowance for the trip from ready response to POST.
         # Including the actual queue protects slower hosts and direct clients.
         while self.issued and self.issued[0] <= now:
             self.issued.popleft()
-        for key in [key for key, expiry in self.pending.items() if expiry <= now]:
-            del self.pending[key]
+        # Renewals and departures may leave an earlier alarm, never a later
+        # one. A burst of new requests need not rescan every pending place.
+        if now >= self.next_expiry:
+            for key in [key for key, expiry in self.pending.items() if expiry <= now]:
+                del self.pending[key]
+            self.next_expiry = min(self.pending.values(), default=float("inf"))
         if place is not None and place not in self.pending:
             raise PasswordBusy("admission_expired")
         if place is None:
@@ -50,17 +55,21 @@ class LoginAdmission:
             ahead = len(self.pending)
         else:
             ahead = next(i for i, key in enumerate(self.pending) if key == place)
-        if ahead + active + len(self.issued) < self.WINDOW:
+        backlog = ahead + active + len(self.issued)
+        if backlog < self.WINDOW:
             if place is not None:
                 del self.pending[place]
             self.issued.append(now + 1.25)
             return {"ready": True}
         # Preserve insertion order across polls. Clients far back sleep
         # locally. A closed tab drops out shortly after its next check is due.
-        delay = min(20_000, max(400, (ahead - self.WINDOW) * 120))
+        # Estimate checks from the same backlog used to admit. Ignoring the
+        # in-flight clients made the front of a busy queue poll every 400 ms.
+        delay = min(20_000, max(400, (backlog - self.WINDOW + 1) * 120))
         if place is None:
             place = secrets.token_urlsafe(24)
         self.pending[place] = now + delay / 1000 + 6
+        self.next_expiry = min(self.next_expiry, self.pending[place])
         return {"ready": False, "place": place, "wait_ms": delay}
 
 

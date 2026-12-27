@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from operations import (CAPACITY, CONVERSATIONS, EXT, create, digest, fields, key, multipart,
                         one, pair, raw, reader_zip, uid, verify_cleanup, wait, window)
-from run_users import Participant, Scenario
+from run_users import Participant, Scenario, TARGETS
 from truth import check
 
 
@@ -230,17 +230,21 @@ def rotate(user, scenario, index):
     scenario.observe(role.__name__, user.index, time.monotonic() - start)
 
 
-def exercise(admin, result):
-    run = admin.run
-    users = [Participant(run, i) for i in range(len(ROLES))]
-    result.update(profile="peer_operations", peer_accounts=len(users), peer_scenarios={})
-    with run.stage("peer_admin"):
+def configure(admin):
+    with admin.run.stage("peer_admin"):
         row = admin.get("/api/auth/login", "POST", data=dict(email="matrix@matrix.invalid", password=admin.password))
         fields(row, dict(authenticated=True, role="ADMIN"), "peer.admin")
         admin.get("/api/admin/access/registration", "PUT", data=dict(
             mode="OPEN", require_admin_approval=False, email_verification_enabled=False, password_reset_enabled=True))
         limits = dict(storage_quota_enabled=True, maximum_storage_bytes=CAPACITY)
         fields(admin.get("/api/admin/features", "PUT", data=limits), limits, "peer.limits")
+
+
+def exercise(admin, result):
+    run = admin.run
+    users = [Participant(run, i) for i in range(len(ROLES))]
+    result.update(profile="peer_operations", peer_accounts=len(users), peer_scenarios={})
+    configure(admin)
 
     def perform(name, operation, *, ramp=False):
         with run.stage(name):
@@ -281,3 +285,74 @@ def exercise(admin, result):
         check(raw(survivor.client, f"/api/attachments/{survivor.copy}/content") == PAYLOAD, "peer.survivor")
         verify_usage(survivor, survivor.client.get("/api/me/storage"))
         release_asset(survivor)
+
+
+def _reopen(user, scenario):
+    user.admission(scenario)
+    verify(user, scenario)
+    raw(user.device, EXT + "/device", "DELETE", headers=user.headers, status=204)
+    raw(user.device, EXT + "/catalog", headers=user.headers, status=401)
+
+
+def exercise_cohorts(admin, result):
+    """Grow one shared instance to the full population, five writers at a time.
+
+    Complete each wave before provisioning the next. Each account keeps its
+    conversations on the server. Revisit the earliest users after the last wave
+    to catch cross-wave object, ownership and indexing regressions.
+    """
+    run = admin.run
+    target, width = TARGETS[run.tier], len(ROLES)
+    check(target >= width and target % width == 0, "cohort.size")
+    result.update(profile="cohorts", target_users=target, wave_size=width, verified_users=0,
+                  completed_waves=0, role_counts={r.__name__: 0 for r in ROLES})
+    configure(admin)
+    owners, projects, conversations = set(), set(), set()
+    first = None
+
+    def perform(users, name, operation, *, ramp=False):
+        run.guard()
+        scenario = Scenario(run, name, users)
+        summary = scenario.execute(operation, ramp=ramp)
+        del summary["peak_inflight"]  # direct Probe calls are not counted
+        run.log("wave_operation", offset=users[0].index, operation=name, **summary)
+        if scenario.fatal:
+            raise scenario.fatal
+        check(not summary["first_error"] and summary["outcomes"] == {"completed": width}, "cohort.incomplete")
+        return summary
+
+    with run.stage("cohort_writes"):
+        for start in range(0, target, width):
+            users = [Participant(run, i) for i in range(start, start + width)]
+            if first is None:
+                first = users
+            perform(users, "prepare", prepare, ramp=True)
+            for user in users:
+                owners.add(user.owner)
+                projects.add(user.project)
+                conversations.update((user.cid, user.source, user.target))
+            check(len(owners) == len(projects) == start + width, "cohort.duplicate_owner")
+            for index in range(width):
+                summary = perform(users, f"round_{index}", lambda u, s, i=index: rotate(u, s, i))
+                for label in result["role_counts"]:
+                    check(summary["timings"][label]["n"] == 1, "cohort.role")
+                    result["role_counts"][label] += 1
+            for user in users:
+                conversations.update((user.imported, user.captured))
+            check(len(conversations) == 5 * (start + width), "cohort.duplicate_conversation")
+            perform(users, "reopen", _reopen)
+            result["completed_waves"] += 1
+            result["verified_users"] += width
+            run.log("wave_verified", verified=result["verified_users"])
+    with run.stage("cohort_return"):
+        check(first is not None and result["verified_users"] == target and
+              all(n == target for n in result["role_counts"].values()), "cohort.coverage")
+        for early, late in zip(first, users):
+            window(early.client, early.captured, early.plugin_text)
+            verify_usage(early, early.client.get("/api/me/storage"))
+            check(raw(early.client, f"/api/attachments/{early.asset}/content") == PAYLOAD, "cohort.bytes")
+            if early is not late:
+                raw(early.client, f"/api/attachments/{late.asset}/content", status=404)
+                raw(late.client, early.route, status=404)
+        perform(first, "return", Participant.mixed)
+        result["first_wave_rechecked"] = width

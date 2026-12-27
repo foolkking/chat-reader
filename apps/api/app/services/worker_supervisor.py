@@ -553,7 +553,16 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     }
     if adaptive:
         prepare_child = prepare_execution_child
-    reuse_standby = compact_template and adaptive and sys.platform == "linux"
+    # A standalone supervisor on a small Linux host can also amortize
+    # interpreter startup across a burst. Only the pristine helper forks.
+    # The guard on the 256 MiB combined launcher must remain exclusive.
+    reuse_standby = False
+    if adaptive and sys.platform == "linux" and execution_guard is None:
+        if compact_template:
+            reuse_standby = True
+        elif spec.name == "app.workers.import_worker":
+            capacity = effective_total_memory_bytes()
+            reuse_standby = capacity is not None and 512 * MIB <= capacity <= 1024 * MIB
     settings = get_settings()
     reporter = WorkerHeartbeatReporter(interval_seconds=settings.worker_heartbeat_interval_seconds)
     last_maintenance = time.monotonic()

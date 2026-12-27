@@ -344,7 +344,7 @@ def main():
     tier = int(os.environ["TIER"])
     check(tier in TARGETS, "unsupported_tier")
     profile = os.environ.get("MATRIX_PROFILE", "users")
-    check(profile in ("operations", "users", "peers", "admission"), "unsupported_profile")
+    check(profile in ("operations", "users", "peers", "admission", "cohorts"), "unsupported_profile")
     output = root / f"reader-{profile}-{tier}"
     output.mkdir(mode=0o700)
     source = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
@@ -355,6 +355,8 @@ def main():
         from operations import exercise as workload
     elif profile == "peers":
         from peer_operations import exercise as workload
+    elif profile == "cohorts":
+        from peer_operations import exercise_cohorts as workload
     else:
         from functools import partial
         receipt["target_users"] = TARGETS[tier]
@@ -367,7 +369,7 @@ def main():
         docker = receipt["docker"] = docker_config()
         storage = {"runner": root, "docker": Path(docker["DockerRootDir"])}
         result = case(root, output, storage, "candidate", source, sha, tier, None,
-                      user_workload=workload, operations=profile in ("operations", "peers"))
+                      user_workload=workload, operations=profile in ("operations", "peers", "cohorts"))
         receipt["status"] = result["status"]
         return int(result["status"] != "passed")
     finally:

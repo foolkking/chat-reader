@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from probe import error_code
+from probe import Probe, error_code
 from run_users import (Participant, Reject, Scenario, TARGETS, collect_packages, distribution,
                        exercise, recoverable_error)
 
@@ -194,3 +194,44 @@ class CohortTests(unittest.TestCase):
                        dict(breakdown=dict(messages=messages, attachments=0))):
             with self.subTest(change=change), self.assertRaises(Reject):
                 verify_usage(user, {**usage, **change})
+
+    def test_waves_have_unique_users_all_roles_and_an_early_account_readback(self):
+        import peer_operations as peers
+
+        def prepare(u, _s):
+            for attr in ("owner", "project", "cid", "source", "target", "imported", "captured", "asset", "route"):
+                setattr(u, attr, f"{attr}-{u.index}")
+            u.plugin_text = [u.marker]
+
+        def simulate_role(u, s, i):
+            s.observe(peers.ROLES[(u.index + i) % 5].__name__, u.index, .01)
+
+        admin = Mock(run=self.run)
+        for fail in (False, True):
+            result, seen = {}, []
+
+            def provision(u, s):
+                seen.append(u.index)
+                if fail and u.index == 6:
+                    raise Reject("invalid.identity")
+                prepare(u, s)
+
+            with (patch.dict(peers.TARGETS, {256: 15}), patch.object(peers, "configure"),
+                  patch.object(peers, "prepare", provision), patch.object(peers, "rotate", simulate_role),
+                  patch.object(peers, "_reopen") as reopen, patch.object(peers, "verify_usage"),
+                  patch.object(peers, "window"), patch.object(peers, "raw", return_value=peers.PAYLOAD) as content,
+                  patch.object(Participant, "mixed") as mixed, patch.object(Probe, "get")):
+                if fail:
+                    with self.assertRaisesRegex(Reject, "invalid.identity"):
+                        peers.exercise_cohorts(admin, result)
+                    self.assertEqual((seen, result["verified_users"]), (list(range(7)), 5))
+                    self.assertNotIn("first_wave_rechecked", result)
+                    mixed.assert_not_called()
+                    continue
+                peers.exercise_cohorts(admin, result)
+                self.assertEqual(seen, list(range(15)))
+                self.assertEqual(result["role_counts"], {r.__name__: 15 for r in peers.ROLES})
+                self.assertEqual((result["completed_waves"], result["verified_users"]), (3, 15))
+                self.assertEqual((reopen.call_count, mixed.call_count), (15, 5))
+                self.assertEqual(result["first_wave_rechecked"], 5)
+                self.assertEqual(sum(c.kwargs.get("status") == 404 for c in content.call_args_list), 10)

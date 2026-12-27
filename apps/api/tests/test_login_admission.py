@@ -79,3 +79,25 @@ def test_anonymous_polling_uses_no_db_no_identity_and_no_login_attempt(auth_clie
     monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 2 << 30)
     assert "login_admission" not in c.get("/api/auth/setup/status").json()
     assert c.post(url).json() == {"ready": True}
+
+
+def test_poll_backoff_includes_outstanding_posts_without_delaying_expiry(monkeypatch):
+    queue = request_slots.LoginAdmission()
+    monkeypatch.setattr(queue, "MAX_PENDING", 3)
+    for _ in range(queue.WINDOW):
+        assert queue.poll(None, 0, 0) == {"ready": True}
+    early, middle, late = [queue.poll(None, 8, 0) for _ in range(3)]
+    assert [row["wait_ms"] for row in (early, middle, late)] == [1080, 1200, 1320]
+    # The earliest entry renews, while a different one becomes eligible for
+    # removal. Do not revive an expired token or lose the renewed position.
+    assert queue.poll(early["place"], 12, 2)["wait_ms"] == 400
+    with pytest.raises(PasswordBusy):
+        queue.poll(None, 12, 7.19)
+    with pytest.raises(PasswordBusy):
+        queue.poll(middle["place"], 12, 7.2)
+    assert queue.poll(None, 12, 7.2)["ready"] is False
+    assert list(queue.pending)[:2] == [early["place"], late["place"]]
+    assert queue.poll(early["place"], 0, 7.21) == {"ready": True}
+    with pytest.raises(PasswordBusy):
+        queue.poll(late["place"], 0, 7.33)
+    assert queue.poll(None, 1000, 9)["wait_ms"] == 20000

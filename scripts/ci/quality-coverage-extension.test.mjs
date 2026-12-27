@@ -17,14 +17,14 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1330);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1330);
-  assert.equal(active.api.collected_count, 8340);
-  assert.equal(active.api.expected_passed, 8337);
-  assert.equal(active.api.additional_existing_cases, 124);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1332);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1332);
+  assert.equal(active.api.collected_count, 8342);
+  assert.equal(active.api.expected_passed, 8339);
+  assert.equal(active.api.additional_existing_cases, 125);
   assert.equal(Object.keys(active.api.collection_revisions).length, 58);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 28);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1206);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1207);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -55,7 +55,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_import_reentry.py", 18, 1],
     ["test_small_stack_processing.py", 30, 1],
     ["test_compact_server.py", 11, 4],
-    ["test_login_admission.py", 3, 3],
+    ["test_login_admission.py", 4, 3],
     ["test_account_resources.py", 3, 4],
     ["test_login_transactions.py", 10, 3],
     ["test_login_transactions_postgres.py", 2, 4],
@@ -111,7 +111,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_recovery_consistency_postgres.py", 2, 6, 8, 1],
     ["test_import_unit_admission.py", 5, 1, 6, 3],
     ["test_prepared_export_response.py", 7, 6, 13, 4],
-    ["test_worker_supervisor.py", 17, 13, 30, 3],
+    ["test_worker_supervisor.py", 17, 14, 31, 3],
     ["test_worker_model_registration.py", 17, 1, 18, 3],
     ["test_offline_progress_publication_postgres.py", 12, 1, 13, 3],
     ["test_prepared_worker_processes.py", 12, 5, 17, 4],

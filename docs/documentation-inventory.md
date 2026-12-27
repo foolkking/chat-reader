@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充[分批写入和同时登录](testing.md#login-admission-20261228)、[等候间隔](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)及[独立 worker 预载条件](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)。
+
 2026-12-28 补充[分享附件访问范围](system/ATTACHMENT_RENDERER_CONTRACT.md#shared-attachment-visibility)、[首次登录等待与取消](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)以及[多账号实测](testing.md#login-admission-20261228)。
 
 2026-12-28 更新[状态](../PROJECT_STATE.md)、[导航](index.md)、[登录等候](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)、[账户额度](system/ADMINISTRATIVE_QUOTAS.md)与[多账户测试](testing.md#login-admission-20261228)，区分直接登录和匿名排队两种负载。

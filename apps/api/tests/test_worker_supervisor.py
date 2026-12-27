@@ -520,3 +520,18 @@ def test_compact_failure_before_claim_retires_child_before_fallback(monkeypatch,
         ["close"] if reason == "shutdown" else ["close", "standby", "reporter_start", "claim"]
     )
     assert loop.completed == (0 if reason == "shutdown" else 1) and not loop.held
+
+
+def test_standalone_linux_worker_reuses_clean_template_only_with_measured_capacity(monkeypatch):
+    for size in (None, 256, 511, 512, 1024, 1025):
+        with monkeypatch.context() as local:
+            loop, _ = _compact_loop(local, jobs=2)
+            supervisor.sys.modules["__main__"].__spec__.name = "app.workers.import_worker"
+            local.setattr(supervisor, "effective_total_memory_bytes", lambda: size and size * supervisor.MIB)
+            local.setattr(supervisor, "prepare_execution_child", lambda _: SimpleNamespace(activate=loop.spawn))
+            loop.after_child = lambda: setattr(loop.shutdown, "requested", loop.completed == 2)
+            supervisor.run_task_worker_forever(shutdown=loop.shutdown)
+            warm = size in (512, 1024)
+            assert loop.events.count(("start_template", "compact_template")) == int(warm)
+            assert loop.events.count(("fork", "compact_template")) == 2 * int(warm)
+            assert loop.completed == 2 and not loop.held and loop.active_child is None
