@@ -266,7 +266,7 @@
     "tests/test_bounded_asset_io.py": {
       "count": 2,
       "shard": 2,
-      "source_lf_sha256": "165d5e42fe19532674be9f13caec3f164c3bb98080e7c37f2bc2c567803addba"
+      "source_lf_sha256": "5973b085f4ce97f2746bde7abd7815cf8f109a50dfaa3ba64a32344d2a2e3ed0"
     },
     "tests/test_extension_projects.py": {
       "count": 6,
@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 12,
+      "count": 14,
       "shard": 1,
-      "source_lf_sha256": "9cf7849889e9f97637bc0ad9c1a9d262c41dcebc6dfd4f081051d04a8a425cd4"
+      "source_lf_sha256": "b42c4400e1ffa684ab5e1bbbba2d120e9b525c381ee497103ae6382639e0cb29"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5029,6 +5029,8 @@
       "tests/test_small_stack_processing.py::test_only_serial_executor_can_use_measured_anonymous_workspace",
       "tests/test_small_stack_processing.py::test_serial_streaming_rechecks_pressure_without_restarting_the_job",
       "tests/test_small_stack_processing.py::test_only_serial_stream_counts_unmapped_clean_active_file_cache",
+      "tests/test_small_stack_processing.py::test_commit_writeback_can_resume_mid_transaction_without_spending_dirty_pages",
+      "tests/test_small_stack_processing.py::test_writeback_recheck_requires_serial_write_and_preserves_cancellation",
       "tests/test_small_stack_processing.py::test_linux_anonymous_pages_exclude_file_shared_and_unreadable",
       "tests/test_small_stack_processing.py::test_attachment_spool_closed_on_send_failure",
       "tests/test_small_stack_processing.py::test_analysis_unit_progress_preserves_worker_wait_across_real_claims",

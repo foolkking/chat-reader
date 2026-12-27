@@ -64,9 +64,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8245)
-        self.assertEqual(plan["api"]["expected_passed"], 8242)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1136)
+        self.assertEqual(plan["api"]["collected_count"], 8247)
+        self.assertEqual(plan["api"]["expected_passed"], 8244)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1138)
         self.assertEqual(plan["api"]["additional_existing_cases"], 99)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 53)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 21)
@@ -94,7 +94,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_edit_copy_integrity.py", 8, 2),
             ("test_attachment_detach_offline.py", 4, 4),
             ("test_import_reentry.py", 16, 1),
-            ("test_small_stack_processing.py", 12, 1),
+            ("test_small_stack_processing.py", 14, 1),
             ("test_append_write_batches.py", 2, 1),
             ("test_import_source_spool.py", 8, 4),
             ("test_extension_attachment_quotas.py", 20, 4),

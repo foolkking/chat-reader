@@ -109,6 +109,19 @@ def process_memory(proc):
         return {}
 
 
+def anonymous_rss(proc):
+    """RSS counts shared pages per process. Never fill a missing PSS with it."""
+    try:
+        for line in read(proc / "status").splitlines():
+            if line.startswith("RssAnon:"):
+                size, unit = line.partition(":")[2].split()
+                if size.isdecimal() and unit == "kB":
+                    return int(size) * 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def processes(group):
     stats = {}
     for pid in read(group / "cgroup.procs").split():
@@ -120,10 +133,15 @@ def processes(group):
             ticks = int(info[11]) + int(info[12])
         except (OSError, IndexError):
             continue
-        r = stats.setdefault(name, dict(processes=0, rss=0, cpu_ticks_live=0, pss_processes=0))
+        r = stats.setdefault(name, dict(processes=0, rss=0, cpu_ticks_live=0, pss_processes=0,
+                                        rss_anon_processes=0))
         r["processes"] += 1
         r["rss"] += rss
         r["cpu_ticks_live"] += ticks
+        anon = anonymous_rss(p)
+        if anon is not None:
+            r["rss_anon_processes"] += 1
+            r["rss_anon"] = r.get("rss_anon", 0) + anon
         mem = process_memory(p)
         if mem:
             r["pss_processes"] += 1
@@ -204,6 +222,7 @@ class Run:
         self.last = {}
         self.peak = 0
         self.rss = {}
+        self.rss_anon = {}
         self.high = {}
         self.anon_high = {}
         self.pss = {}
@@ -256,6 +275,8 @@ class Run:
                 self.anon_high[self.phase] = max(self.anon_high.get(self.phase, 0), anon)
             for k, v in m["roles"].items():
                 self.rss[k] = max(self.rss.get(k, 0), v["rss"])
+                if "rss_anon" in v and v["rss_anon_processes"] == v["processes"]:
+                    self.rss_anon[k] = max(self.rss_anon.get(k, 0), v["rss_anon"])
                 if "pss" in v and v["pss_processes"] == v["processes"]:
                     self.pss[k] = max(self.pss.get(k, 0), v["pss"])
             for k, v in m["free"].items():
@@ -331,6 +352,7 @@ class Run:
             elapsed_s=round(time.monotonic() - self.start, 4),
             group_memory_peak=self.peak or None,
             roles_rss_sampled_peak=self.rss,
+            roles_rss_anon_complete_sample_peak=self.rss_anon,
             roles_pss_complete_sample_peak=self.pss,
             sampled_anon_peak=self.anon_high,
             stage_stats=self.steps,

@@ -147,6 +147,93 @@ def test_only_serial_stream_counts_unmapped_clean_active_file_cache(tmp_path, mo
     assert memory.pending_file_write_bytes() == 0
 
 
+def test_commit_writeback_can_resume_mid_transaction_without_spending_dirty_pages(monkeypatch):
+    from app.core import memory
+    from app.services import execution_control, uploads
+    from app.services.adaptive_import import memory_budget as budget
+
+    mib = 1024**2
+    waits, checks = [], []
+    active = budget.SmallImportBudget(80 * mib, "commit", streaming=True, admitted_anon=56 * mib)
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: 80 * mib)
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 100 * mib)
+    monkeypatch.setattr(memory, "pending_file_write_bytes", lambda: 8 * mib)
+    monkeypatch.setattr(budget.time, "sleep", lambda delay: waits.append(delay))
+    monkeypatch.setattr(execution_control, "execution_checkpoint", lambda: checks.append(len(waits)))
+    token = budget._active.set(active)
+    try:
+        budget.record_stream_write()
+        # Reach the extra wait only after all short probes have failed.
+        monkeypatch.setattr(memory, "available_memory_bytes",
+                            lambda *, streaming: (104 if sum(waits) >= 5 else 100) * mib)
+        budget.checkpoint()
+        assert 5 <= sum(waits) < 6
+        assert len(checks) >= len(waits)
+        first = sum(waits)
+        waits.clear()
+        # Recording a second batch must not replenish the transaction's budget.
+        budget.record_stream_write()
+        monkeypatch.setattr(memory, "available_memory_bytes", lambda *, streaming: 100 * mib)
+        with pytest.raises(uploads.UploadLimitError) as refused:
+            budget.checkpoint()
+        assert refused.value.code == "UPLOAD_MEMORY_PRESSURE"
+        # Both normal 2.2 s retries and one shared 32 s writeback window.
+        assert first + sum(waits) == pytest.approx(36.4)
+        waits.clear()
+        budget.record_stream_write()
+        with pytest.raises(uploads.UploadLimitError):
+            budget.checkpoint()
+        assert sum(waits) < 2.5
+    finally:
+        budget._active.reset(token)
+
+
+def test_writeback_recheck_requires_serial_write_and_preserves_cancellation(monkeypatch):
+    from app.core import memory
+    from app.services import execution_control, uploads
+    from app.services.adaptive_import import memory_budget as budget
+
+    mib = 1024**2
+    waits = []
+    monkeypatch.setattr(budget, "process_anonymous_memory_bytes", lambda: 80 * mib)
+    monkeypatch.setattr(memory, "pending_file_write_bytes", lambda: 10 * mib)
+    monkeypatch.setattr(budget.time, "sleep", waits.append)
+    monkeypatch.setattr(execution_control, "execution_checkpoint", lambda: None)
+    for phase, baseline, free in (("analysis", 56, 100), ("commit", None, 100),
+                                  ("commit", 56, 63), ("commit", 56, 93)):
+        active = budget.SmallImportBudget(80 * mib, phase, streaming=True,
+                                          admitted_anon=baseline * mib if baseline else None)
+        monkeypatch.setattr(uploads, "available_memory_bytes", lambda free=free: free * mib)
+        monkeypatch.setattr(memory, "available_memory_bytes", lambda *, streaming, free=free: free * mib)
+        token = budget._active.set(active)
+        try:
+            budget.record_stream_write()
+            waits.clear()
+            with pytest.raises(uploads.UploadLimitError):
+                budget.checkpoint()
+            assert sum(waits) < 2.5
+        finally:
+            budget._active.reset(token)
+
+    waits.clear()
+    active = budget.SmallImportBudget(80 * mib, "commit", streaming=True, admitted_anon=56 * mib)
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: 100 * mib)
+    monkeypatch.setattr(memory, "available_memory_bytes", lambda *, streaming: 100 * mib)
+
+    def cancel():
+        if sum(waits) >= 3:
+            raise execution_control.ExecutionStopped()
+
+    token = budget._active.set(active)
+    try:
+        budget.record_stream_write()
+        with pytest.raises(execution_control.ExecutionStopped), budget.control_checkpoints(cancel):
+            budget.checkpoint()
+        assert 3 <= sum(waits) < 4
+    finally:
+        budget._active.reset(token)
+
+
 def test_linux_anonymous_pages_exclude_file_shared_and_unreadable(monkeypatch):
     from app.core import memory
     from io import StringIO

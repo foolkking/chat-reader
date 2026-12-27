@@ -131,6 +131,33 @@ class Contracts(unittest.TestCase):
         self.assertNotIn("unsafe-value", json.dumps(result))
         self.assertTrue(owner.removed)
 
+    def test_pressure_history_survives_busy_tail_without_persisting_log_content(self):
+        row = b"bounded_import_pressure phase=commit point=unit available=1 admitted=2 anon=3 pending=4\n"
+        data = run_matrix._scan_log(io.BytesIO(
+            b"bounded_import_admission available=None required=5\r\n"
+            b"bounded_import_admission available=2 required=3 unsafe-value\n"
+            b"bounded_import_admission available=-1 required=3\n"
+            b"unsafe-value " + row + b"x" * 8192 + row + b"unsafe-value\n" * 5000
+            + b"ValueError: unsafe-value\n"
+        ))
+        self.assertEqual(data["admission_count"], 1)
+        self.assertEqual(data["admission_bytes"], [dict(available=None, required=5)])
+        self.assertEqual(data["pressure_count"], 1)
+        self.assertEqual(data["pressure_bytes"], [
+            dict(phase="commit", point="unit", available=1, admitted=2, anon=3, pending=4),
+        ])
+        self.assertEqual(data["exceptions"], ["ValueError"])
+        self.assertNotIn("unsafe-value", json.dumps(data))
+        data = run_matrix._scan_log(io.BytesIO(300 * row + row.replace(b"unit", b"final")))
+        self.assertEqual(data["pressure_count"], 301)
+        self.assertEqual(len(data["pressure_bytes"]), 256)
+        self.assertEqual(data["pressure_bytes"][-1]["point"], "final")
+        data = run_matrix._scan_log(io.BytesIO(row[:-1]))
+        self.assertNotIn("pressure_bytes", data)
+        self.assertNotIn("pressure_count", data)
+        self.assertEqual(run_matrix._scan_log(io.BytesIO(b"RuntimeError: partial"))["exceptions"],
+                         ["RuntimeError"])
+
     def test_kernel_events(self):
         m = dict(memory_events={}, swap=0, free={"runner": monitor.FLOOR + 1})
         self.assertIsNone(monitor.stop_reason(m, 900, False))
@@ -202,6 +229,47 @@ class Contracts(unittest.TestCase):
             })
             p.write_text("Pss: 123 bytes\n")
             self.assertEqual(monitor.process_memory(root), {})
+
+    def test_anon_rss_is_independent_of_smaps_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertIsNone(monitor.anonymous_rss(root))
+            for raw in ("RssAnon: 5 MB", "RssAnon: 1", "RssAnon: -2 kB", "VmRSS: 12 kB"):
+                (root / "status").write_text(raw)
+                self.assertIsNone(monitor.anonymous_rss(root))
+            for value in (0, 7):
+                (root / "status").write_text(f"Name: postgres\nRssAnon:\t{value} kB\n")
+                self.assertEqual(monitor.anonymous_rss(root), value * 1024)
+                self.assertEqual(monitor.process_memory(root), {})
+
+    def test_activity_sample_requires_isolated_socket_and_only_numeric_counters(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Mock(work=Path(directory))
+            p = probe.Probe(run, "test-only")
+            with patch("probe.subprocess.check_output") as command:
+                with self.assertRaises(Reject):
+                    p.sample_database()
+                command.assert_not_called()
+                self.assertIsNone(p.next_db_sample)
+                row = dict(clients=4, idle=2, in_transaction=2, idle_in_transaction=0,
+                           waiting_lock=0, wal_position=723, heartbeat_age_ms=None)
+                with patch.object(Path, "is_socket", return_value=True):
+                    for bad in (dict(row, query="unsafe"), dict(row, clients=True),
+                                dict(row, wal_position=-1), dict(row, idle=None)):
+                        command.return_value = json.dumps(bad).encode()
+                        with self.assertRaises(Reject):
+                            p.sample_database()
+                    run.log.assert_not_called()
+                    command.return_value = json.dumps(row).encode()
+                    p.sample_database()
+                self.assertEqual(run.log.call_args.args, ("pg_activity",))
+                self.assertEqual(run.log.call_args.kwargs["idle"], 2)
+                self.assertIsNotNone(p.next_db_sample)
+                args = command.call_args.args[0]
+                self.assertIn("BEGIN READ ONLY", args)
+                self.assertEqual(args[args.index("-h") + 1], str(run.work / "wire" / "db"))
+                self.assertIn("pid <> pg_backend_pid()", probe.PG_ACTIVITY)
+                self.assertNotIn("PGPASSWORD", command.call_args.kwargs["env"])
 
     def test_pair(self):
         first = {

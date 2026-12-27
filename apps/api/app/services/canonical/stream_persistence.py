@@ -132,6 +132,7 @@ def _message_units(draft, rewrites):
 
 
 def persist_stream_messages(db, conversation, draft, attachment_map, report, processed_before, total):
+    from app.services.adaptive_import.memory_budget import record_stream_write
     from app.services.canonical.persistence import (
         AttachmentRewrites, _default_source_ref, _persist_canjson_private_content, _persist_messages, _report,
     )
@@ -166,6 +167,7 @@ def persist_stream_messages(db, conversation, draft, attachment_map, report, pro
             conversation.first_user_message = unit.messages[0].plain_text[:2000]
             first_user_persisted = True
         db.flush()
+        record_stream_write()
         completed += len(batch)
         _report(report, "persisting", min(75, 10 + round(65 * completed / max(total, 1))), completed, total)
         checkpoint()

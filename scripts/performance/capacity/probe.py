@@ -17,6 +17,35 @@ from truth import COUNTS, HEADER, ROWS, PROFILE, Spec, Truth, Reject, check, fie
 from wire import Count, blocks, consume, gzip_data
 
 
+PG_ACTIVITY = """
+SELECT json_build_object(
+    'clients', count(*),
+    'idle', count(*) FILTER (WHERE state = 'idle'),
+    'in_transaction', count(*) FILTER (WHERE xact_start IS NOT NULL),
+    'idle_in_transaction', count(*) FILTER (WHERE state LIKE 'idle in transaction%'),
+    'waiting_lock', count(*) FILTER (WHERE wait_event_type = 'Lock'),
+    'wal_position', pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::bigint,
+    'heartbeat_age_ms', (SELECT floor(extract(epoch FROM clock_timestamp() - max(heartbeat_at))
+                                      * 1000)::bigint FROM worker_runtime_states)
+)
+FROM pg_stat_activity
+WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()
+"""
+PG_COUNTERS = {"clients", "idle", "in_transaction", "idle_in_transaction", "waiting_lock",
+               "wal_position", "heartbeat_age_ms"}
+
+
+def database_client(work):
+    socket_dir = work / "wire" / "db"
+    check((socket_dir / ".s.PGSQL.5432").is_socket(), "isolated_db_socket")
+    return (
+        ["psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", str(socket_dir),
+         "-p", "5432", "-U", "postgres", "-d", "chat_reader"],
+        {"PATH": os.environ["PATH"], "PGCONNECT_TIMEOUT": "5",
+         "PGCLIENTENCODING": "UTF8", "LC_ALL": "C.UTF-8"},
+    )
+
+
 class Local(http.client.HTTPConnection):
     def __init__(self, path, timeout):
         super().__init__("matrix.invalid", timeout=timeout)
@@ -79,6 +108,24 @@ class Probe:
         self.password = password
         self.session = None
         self.path = run.work / "wire" / "gateway.sock"
+        self.next_db_sample = None
+
+    def sample_database(self):
+        """Read aggregate activity only, outside the service group, including on long waits."""
+        cmd, env = database_client(self.run.work)
+        start = time.monotonic()
+        raw = subprocess.check_output(
+            [*cmd, "-c", "BEGIN READ ONLY", "-c", "SET LOCAL statement_timeout='2s'",
+             "-c", PG_ACTIVITY, "-c", "COMMIT"],
+            env=env, stderr=subprocess.DEVNULL, timeout=8,
+        )
+        row = loads(raw)
+        check(isinstance(row, dict) and row.keys() == PG_COUNTERS and all(
+            (key == "heartbeat_age_ms" and value is None) or (type(value) is int and value >= 0)
+            for key, value in row.items()
+        ), "pg.counters")
+        self.run.log("pg_activity", **row, sample_s=round(time.monotonic() - start, 4))
+        self.next_db_sample = time.monotonic() + 30
 
     @contextmanager
     def request(self, route, method="GET", status=200, data=None, stream=None, headers=None, timeout=7200):
@@ -156,8 +203,11 @@ class Probe:
                 try:
                     health = self.get("/api/health", timeout=5)
                     check(health.get("status") == "ok", "health")
+                    start = time.monotonic()
                     with self.request("/login", timeout=15) as response:
-                        check(bool(response.read()), "web.empty")
+                        size = sum(len(chunk) for chunk in blocks(response))
+                        check(size > 0, "web.empty")
+                    self.run.log("login_html", elapsed_s=round(time.monotonic() - start, 4), byte_size=size)
                     self.run.ready()
                     return
                 except Reject as e:
@@ -176,6 +226,8 @@ class Probe:
         wait = 0.0
         while True:
             self.run.guard()
+            if self.next_db_sample is not None and time.monotonic() >= self.next_db_sample:
+                self.sample_database()
             if mode == "analysis":
                 row = self.get("/api/adaptive-import/sessions/" + sid)
                 jid = row.get("analysis_task_id")
@@ -324,8 +376,7 @@ class Probe:
 
     def database(self, t):
         # One read-only consistent snapshot. The installed psql client runs OUTSIDE the measured cgroup.
-        socket_dir = self.run.work / "wire" / "db"
-        check((socket_dir / ".s.PGSQL.5432").is_socket(), "isolated_db_socket")
+        cmd, env = database_client(self.run.work)
         sql = [
             "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY",
             "SET LOCAL statement_timeout='600s'",
@@ -333,30 +384,11 @@ class Probe:
             "COMMIT",
         ]
         command = [
-            "psql",
-            "-X",
-            "-w",
-            "-qAt",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-h",
-            str(socket_dir),
-            "-p",
-            "5432",
-            "-U",
-            "postgres",
-            "-d",
-            "chat_reader",
+            *cmd,
             "-v",
             "FETCH_COUNT=128",
             *(word for stmt in sql for word in ("-c", stmt)),
         ]
-        env = {
-            "PATH": os.environ["PATH"],
-            "PGCONNECT_TIMEOUT": "5",
-            "PGCLIENTENCODING": "UTF8",
-            "LC_ALL": "C.UTF-8",
-        }
         with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
             try:
                 records = (loads(line) for line in proc.stdout)

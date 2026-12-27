@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -304,7 +305,14 @@ def _memory_is_available(required_bytes: int) -> bool:
     available = available_memory_bytes()
     # Heavy parsing fails closed if this host/container cannot report
     # headroom; a missing metric must not silently disable admission.
-    return available is not None and available >= required_bytes
+    if available is not None and available >= required_bytes:
+        return True
+    from app.services.execution_control import exclusive_parser_execution
+    if exclusive_parser_execution():
+        logging.getLogger(__name__).warning(
+            "bounded_import_admission available=%s required=%s", available, required_bytes,
+        )
+    return False
 
 
 def _memory_pressure_error() -> UploadLimitError:

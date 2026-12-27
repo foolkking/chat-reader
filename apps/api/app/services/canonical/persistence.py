@@ -971,7 +971,7 @@ class _PendingAttachment:
 
 
 def _store_attachments(db, import_record, conversation, draft, verified_archives, cursor, *, mapping=None, on_batch=None):
-    from app.services.adaptive_import.memory_budget import checkpoint
+    from app.services.adaptive_import.memory_budget import checkpoint, record_stream_write
     from app.services.feature_policies import quota_bytes, scoped_policy
 
     if mapping is None:
@@ -997,6 +997,7 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
             nonlocal pending_bytes, completed
             if pending:
                 _publish_attachments(db, import_record, store, pending)
+                record_stream_write()
                 mapping.update(pending_ids)
                 cleanup.close()
                 completed += len(pending)

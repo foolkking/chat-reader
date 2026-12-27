@@ -16,7 +16,7 @@ import uuid
 import zipfile
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
 
@@ -27,6 +27,7 @@ from app.services import uploads
 MIB = 1024 * 1024
 RESERVE_BYTES = 128 * MIB
 WORKSPACE_BYTES = 64 * MIB
+WRITEBACK_PROBES = 32
 MAX_ARCHIVE_BYTES = 32 * MIB
 MAX_DIRECTORY_BYTES = 256 * 1024
 MAX_TEXT_BYTES = 256 * 1024
@@ -51,6 +52,7 @@ class SmallImportBudget:
     reserve_bytes: int = RESERVE_BYTES
     scratch_directory: Path | None = None
     admitted_anon: int | None = None
+    _batch_probes_left: int | None = field(default=None, init=False, repr=False)
 
     def has_room(self, available: int | None) -> bool:
         if available is None:
@@ -66,14 +68,15 @@ class SmallImportBudget:
         current = process_anonymous_memory_bytes()
         return current is not None and current - self.admitted_anon >= self.reserve_bytes - available
 
-    def _wait_for_final_writeback(self, available: int | None) -> int | None:
-        """Allow a nearly finished transaction one bounded disk drain."""
+    def _wait_for_writeback(self, available: int | None, *, finishing: bool) -> int | None:
+        """Recheck actual room after writes. Never count pending bytes as free."""
         from app.core.memory import available_memory_bytes, pending_file_write_bytes
         from app.services.execution_control import execution_checkpoint
 
-        # No more input is being decoded. A restart here would repeat the
-        # entire transaction, including all attachment and search writes.
-        for _ in range(32):
+        # Mid-commit stalls share a single allowance across all batches. Preserve
+        # the separate final check after the last unit has stopped decoding.
+        probes = WRITEBACK_PROBES if finishing else (self._batch_probes_left or 0)
+        for remaining in range(probes, 0, -1):
             if available is None or available < self.reserve_bytes - WORKSPACE_BYTES:
                 break
             current = process_anonymous_memory_bytes()
@@ -84,6 +87,8 @@ class SmallImportBudget:
                 return available_memory_bytes(streaming=True)
             if pending_file_write_bytes() < deficit:
                 break
+            if not finishing:
+                self._batch_probes_left = remaining - 1
             time.sleep(1)
             execution_checkpoint()
             control = _control_checkpoint.get()
@@ -120,8 +125,8 @@ class SmallImportBudget:
                     room = self.has_room(available)
                     if available is None or room:
                         break
-                if not room and finishing and self.stage == "commit":
-                    available = self._wait_for_final_writeback(available)
+                if not room and self.stage == "commit" and (finishing or self._batch_probes_left):
+                    available = self._wait_for_writeback(available, finishing=finishing)
                     room = self.has_room(available)
             else:
                 room = self.has_room(uploads.available_memory_bytes())
@@ -147,6 +152,14 @@ class SmallImportBudget:
 
 def current_budget() -> SmallImportBudget | None:
     return _active.get()
+
+
+def record_stream_write() -> None:
+    """Only a supervised serial commit that flushed a batch can wait mid-stream."""
+    budget = current_budget()
+    if (budget is not None and budget.streaming and budget.stage == "commit"
+            and budget.admitted_anon is not None and budget._batch_probes_left is None):
+        budget._batch_probes_left = WRITEBACK_PROBES
 
 
 def _workspace_baseline(reserve: int) -> int | None:

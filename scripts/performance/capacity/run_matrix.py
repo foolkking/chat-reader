@@ -1,6 +1,7 @@
 """One pair per fresh GitHub-hosted Linux runner. No Git, no deploy, no existing container reuse."""
 
 import argparse
+from collections import deque
 import json
 import hashlib
 import os
@@ -30,7 +31,9 @@ def write(path, data):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def command(args, **options):
+def command(args, *, diagnostics=False, **options):
+    if diagnostics:
+        return _container_diagnostics(args, **options)
     return subprocess.run(
         DOCKER + args, check=True, text=True, stdout=subprocess.PIPE, **options
     ).stdout.strip()
@@ -156,6 +159,60 @@ def log_diagnostics(text):
     return result
 
 
+def _scan_log(stream):
+    """Scan all worker rejections, retaining only counters and the usual error tail."""
+    tail = deque(maxlen=128)
+    pressure = deque(maxlen=256)
+    refusals = deque(maxlen=256)
+    admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
+    count = 0
+    refused = 0
+    # No whole-file read, raw log file or unbounded line allocation. Discard an
+    # oversized line in full, even if its suffix happens to match a counter.
+    while line := stream.readline(4097):
+        if len(line) > 4096:
+            while line and not line.endswith(b"\n"):
+                line = stream.readline(4097)
+            tail.append("")
+            continue
+        if not line.endswith(b"\n"):
+            # A stopped container can leave the numeric suffix incomplete.
+            tail.append(line.decode("utf8", "replace") + " [incomplete]")
+            break
+        text = line.decode("utf8", "replace").rstrip("\r\n")
+        tail.append(text)
+        if "bounded_import_pressure " in text:
+            for row in log_diagnostics(text).get("pressure_bytes", ()):
+                pressure.append(row)
+                count += 1
+        elif match := admission.search(text):
+            available, required = match.groups()
+            refusals.append(dict(available=None if available == "None" else int(available), required=int(required)))
+            refused += 1
+    result = log_diagnostics("\n".join(tail))
+    if count:
+        result.update(pressure_bytes=list(pressure), pressure_count=count)
+    if refused:
+        result.update(admission_bytes=list(refusals), admission_count=refused)
+    return result
+
+
+def _container_diagnostics(args, *, timeout):
+    """Read the owned container's finite log history outside its cgroup."""
+    with subprocess.Popen(DOCKER + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        timer = threading.Timer(timeout, proc.kill)
+        timer.start()
+        try:
+            result = _scan_log(proc.stdout)
+            if proc.wait():
+                raise subprocess.CalledProcessError(proc.returncode, proc.args)
+            return result
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+
+
 class Owned:
     def __init__(self, token, result):
         self.token = token
@@ -201,14 +258,11 @@ class Owned:
                 ),
                 "unexpected_mount",
             )
-            if self.result["status"] != "passed":
-                try:
-                    tail = command(
-                        ["logs", "--tail=128", self.cid], stderr=subprocess.STDOUT, timeout=8, errors="replace"
-                    )
-                    self.result["process_errors"] = log_diagnostics(tail)
-                except Exception as error:
-                    self.result["diagnostics_error"] = error_info(error)
+            try:
+                # A successful retry can also conceal earlier resource waits.
+                self.result["process_errors"] = command(["logs", self.cid], diagnostics=True, timeout=15)
+            except Exception as error:
+                self.result["diagnostics_error"] = error_info(error)
             command(["rm", "--force", "--volumes", self.cid], timeout=60)
             self.removed = True
             self.result["removed_own_container"] = True
@@ -309,8 +363,10 @@ def case(root, output, storage, variant, src, revision, tier, expected):
         run.attach(state["Pid"], owned.cid)
         client = Probe(run, pw)
         client.startup()
+        client.sample_database()
         client.execute()
         run.guard()
+        client.sample_database()
         check(ROLES <= set(run.sample()["roles"]), "service_exit")
         result["status"] = "passed"
     except Exception as error:

@@ -57,38 +57,46 @@ class LocalAssetStore(AssetStore):
             (self.root / name).mkdir(parents=True, exist_ok=True)
 
     def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
+        from app.services.adaptive_import.memory_budget import streaming_budget
+        from app.services.execution_control import business_progress
+        from app.services.storage.disk_admission import require_upload_space
+
+        bounded = streaming_budget()
+        if bounded:
+            from app.services.adaptive_import.bounded_io import release_file_cache
+
         directory = self.root / ("quarantine" if quarantine else "temp")
         path = directory / f"{uuid.uuid4()}.part"
         digest = hashlib.sha256()
         byte_size = 0
+        window = 1024 * 1024
+        pending = 0
         try:
             with path.open("xb") as destination:
                 while True:
-                    chunk = source.read(1024 * 1024)
+                    chunk = source.read(window - pending)
                     if not chunk:
                         break
                     byte_size += len(chunk)
                     if max_bytes is not None and byte_size > max_bytes:
                         raise ValueError("Asset exceeds the configured size limit.")
-                    from app.services.storage.disk_admission import require_upload_space
                     require_upload_space(directory, len(chunk))
                     digest.update(chunk)
                     destination.write(chunk)
-                    from app.services.execution_control import business_progress
                     business_progress(byte_count=len(chunk))
-                    # Bound dirty file-cache accumulation too: the real cgroup
-                    # budget includes it, not just Python resident allocations.
-                    if byte_size % (1024 * 1024) < len(chunk):
-                        from app.services.adaptive_import.memory_budget import streaming_budget
-                        if streaming_budget():
-                            from app.services.adaptive_import.bounded_io import release_file_cache
+                    if bounded:
+                        pending += len(chunk)
+                        if pending >= window:
                             release_file_cache(destination, written=True)
-                destination.flush()
-                os.fsync(destination.fileno())
-                from app.services.adaptive_import.memory_budget import streaming_budget
-                if streaming_budget():
-                    from app.services.adaptive_import.bounded_io import release_file_cache
-                    release_file_cache(destination, written=True)
+                            pending = 0
+                # release_file_cache(written=True) already flushes and fsyncs.
+                # Sync a final partial window or an empty file exactly once.
+                if bounded:
+                    if pending or not byte_size:
+                        release_file_cache(destination, written=True)
+                else:
+                    destination.flush()
+                    os.fsync(destination.fileno())
             os.chmod(path, 0o600)
         except BaseException:
             from app.services.artifact_lifecycle import discard_owned_temporary
