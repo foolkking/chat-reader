@@ -3,7 +3,6 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.routes.conversations import _conversation_item
 from app.core.database import get_db
 from app.models.conversation import Conversation
 from app.models.conversation_event import ConversationEvent
@@ -323,6 +322,7 @@ def _project_read(project: Project, db: Session, ownership_scope: OwnershipScope
 
 
 def _project_conversation_read(relation: ProjectConversation) -> ProjectConversationRead:
+    from app.api.routes.conversations import _conversation_item
     conversation = _conversation_item(relation.conversation)
     return ProjectConversationRead(
         **conversation.model_dump(),

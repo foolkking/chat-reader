@@ -5,14 +5,13 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
-from pydantic import BaseModel
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.conversation import Conversation
 from app.models.background_job import BackgroundJob
 from app.schemas.task import BackgroundTaskRead
-from app.schemas.export import ExportRequest, ConversationBatchExportRequest, ProjectExportScope
+from app.schemas.export import ExportRequest, ExportUsage, ConversationBatchExportRequest, ProjectExportScope
 from app.services.background_jobs import queue_conversation_auto_clean, queue_conversation_derived_rebuild, queue_conversation_export
 from app.services.editing.message_edit_service import MessageEditError
 from app.api.routes.tasks import background_job_read
@@ -230,10 +229,6 @@ def download_archive(
     return ExportFileResponse(path, media_type=media_type, filename=artifact.filename,
                               headers={"Cache-Control": "private, no-store"},
                               session_factory=factory, artifact_id=artifact.id, lease_id=lease_id)
-
-
-class ExportUsage(BaseModel):
-    session_id: uuid.UUID
 
 
 @router.post("/api/exports/{artifact_id}/download-claims")

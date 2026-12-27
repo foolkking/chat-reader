@@ -2,12 +2,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.routes.tasks import background_job_read
 from app.services.processing_quotas import get_settings
 from app.core.database import get_db
 from app.schemas.task import BackgroundTaskRead
-from app.services.background_jobs import queue_system_archive_export
-from app.services.exporting.system_archive import SystemArchiveError
 from app.services.ownership import ownership_scope_from_request
 from app.api.routes.admin_access import _admin
 from app.models.administration import SystemBackupRecord
@@ -30,6 +27,10 @@ def queue_system_archive(
     db: Session = Depends(get_db),
 ) -> BackgroundTaskRead:
     actor = _require_admin_if_enabled(request, db)
+    from app.api.routes.tasks import background_job_read
+    from app.services.background_jobs import queue_system_archive_export
+    from app.services.exporting.system_archive import SystemArchiveError
+
     try:
         job = queue_system_archive_export(
             db,

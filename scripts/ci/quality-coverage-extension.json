@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 29,
+      "count": 30,
       "shard": 1,
-      "source_lf_sha256": "693f2106d5cbc42f6c5f55b4f7218aba6c28fc4bebae3842a2d123d30c4518a6"
+      "source_lf_sha256": "0f77fe7bddbe759b36097e96ec92db56d53a0d7cc8fe46607350d2ffe1f8d5ef"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5244,7 +5244,8 @@
       "tests/test_small_stack_processing.py::test_cold_queue_hint_distinguishes_backoff_and_legacy_recovery",
       "tests/test_small_stack_processing.py::test_batched_spool_keeps_duplicate_ids_complex_messages_and_long_bodies_separate",
       "tests/test_small_stack_processing.py::test_directory_streams_across_cursor_and_spool_boundaries",
-      "tests/test_small_stack_processing.py::test_progress_shares_fk_lock_but_skips_a_writer"
+      "tests/test_small_stack_processing.py::test_progress_shares_fk_lock_but_skips_a_writer",
+      "tests/test_small_stack_processing.py::test_cold_device_and_library_requests_do_not_load_export_or_restore_handlers"
     ],
     "tests/test_attachment_recovery_integrity.py": [
       "tests/test_attachment_recovery_integrity.py::test_repair_preserves_existing_and_new_reads[manual-False]",

@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.routes.tasks import background_job_read
 from app.core.database import get_db
 from app.core.config import get_settings
 from app.models.administration import AdminAuditLog, SystemBackupRecord, SystemSkill
@@ -22,8 +21,6 @@ from app.schemas.task import BackgroundTaskRead
 from app.schemas.admin_runtime import AdminExecutionIdentity
 from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.services.administration import record_admin_audit, request_id_from, require_root_admin
-from app.services.background_jobs import queue_system_archive_export
-from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
 from app.services.feature_policies import deployment_bounds, POLICY_FIELDS, FeaturePolicyConflict, feature_policy_revision, get_feature_policy, update_feature_policy
 from app.services.ownership import ownership_scope_from_request
 from app.services.system_skills import (
@@ -514,6 +511,10 @@ def create_backup(
     db: Session = Depends(get_db),
 ) -> BackgroundTaskRead:
     actor = require_root_admin(request, db)
+    from app.api.routes.tasks import background_job_read
+    from app.services.background_jobs import queue_system_archive_export
+    from app.services.exporting.system_archive import SystemArchiveError
+
     try:
         job = queue_system_archive_export(
             db,
@@ -560,6 +561,8 @@ def restore_backup(backup_id: uuid.UUID, request: Request, db: Session = Depends
     artifact = db.query(ExportArtifact).filter(ExportArtifact.job_id == backup.background_job_id).one_or_none()
     if backup.status != "COMPLETED" or artifact is None:
         raise HTTPException(status_code=409, detail="Backup is not ready for restore.")
+    from app.services.exporting.system_archive import SystemArchiveError, restore_system_archive
+
     actor_id = actor.id
     archive_path = Path(artifact.storage_uri)
     record = SystemBackupRecord(

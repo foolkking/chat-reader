@@ -6,6 +6,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+class ExportUsage(BaseModel):
+    session_id: UUID
+
+
 @dataclass(frozen=True)
 class ExportOptions:
     format: str

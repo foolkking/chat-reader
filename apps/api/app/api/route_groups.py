@@ -75,6 +75,24 @@ _CONVERSATION_GROUPS = {
 def path_groups(path: str) -> tuple[str, ...] | None:
     """Narrow only known branches. Retain overlapping dynamic and literal routes."""
     parts = path.removeprefix("/api/").strip("/").split("/", 3)
+    if parts[0] == "extension" and len(parts) >= 3 and parts[1] == "v1":
+        if parts[2] == "distribution":
+            return ("extension_distribution",)
+        if parts[2] == "project-management":
+            return ("extension_projects",)
+        return ("reader_extension",)
+    if parts[0] == "extension-devices":
+        if len(parts) == 3 and parts[2] == "project-access":
+            return ("extension_projects",)
+        return ("reader_extension",)
+    if parts[0] == "preferences":
+        return ("reader_extension",) if parts[1:] == ["context-quick-preset"] else ("preferences",)
+    if parts[0] == "projects":
+        return ("archive_exports",) if parts[2:] == ["export-preview"] else ("projects",)
+    if parts[0] == "me" and len(parts) > 1:
+        return ("personal_archives",) if parts[1] == "archive" else ("support_requests",)
+    if parts[:2] == ["system", "archive"]:
+        return ("system_archives",) if parts[2:] == ["exports"] else ("system_archive_tasks",)
     if parts[0] == "admin" and len(parts) > 1:
         if parts[1] == "users":
             return "admin_system", "support_requests"

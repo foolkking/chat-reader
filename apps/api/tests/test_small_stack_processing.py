@@ -897,3 +897,48 @@ def test_progress_shares_fk_lock_but_skips_a_writer(isolated_schema, monkeypatch
     assert observed == [7, True, 7, False]
     with factory() as db:
         assert db.get(ImportRecord, task_id).status == "failed"
+
+
+def test_cold_device_and_library_requests_do_not_load_export_or_restore_handlers():
+    # Use a fresh interpreter. Earlier test modules import every router, which
+    # would hide an eager transitive import inside the device facade.
+    import subprocess
+    from pathlib import Path
+
+    check = """
+import sys
+from fastapi import Depends, HTTPException
+from fastapi.testclient import TestClient
+from app.api.route_groups import ReaderAPI
+
+def deny():
+    raise HTTPException(403)
+
+api = ReaderAPI(deferred=True, dependencies=[Depends(deny)])
+with TestClient(api, root_path='/reader') as client:
+    path = '/reader/api/'
+    assert client.post(path + 'extension-devices/authorize', json={}).status_code == 403
+    assert client.post(path + 'extension/v1/token', json={}).status_code == 403
+    assert client.get(path + 'extension/v1/token').status_code == 405
+    assert client.get(path + 'extension/v1/projects').status_code == 403
+    assert client.get(path + 'me/storage').status_code == 403
+    assert client.get(path + 'projects').status_code == 403
+    assert client.get(path + 'preferences').status_code == 403
+    assert client.post(path + 'system/archive/exports', json={}).status_code == 403
+    assert client.get(path + 'admin/features').status_code == 403
+    assert client.post(path + 'admin/backups', json={}).status_code == 403
+    assert 'app.services.exporting.system_archive' not in sys.modules
+    for name in ('conversations', 'attachments', 'archive_exports', 'extension_projects',
+                 'extension_distribution', 'personal_archives', 'system_archive_tasks'):
+        assert 'app.api.routes.' + name not in sys.modules, name
+    assert client.get(path + 'extension/v1/distribution/').status_code == 403
+    assert client.get(path + 'extension/v1/project-management').status_code == 403
+    assert client.put(path + 'extension-devices/test/project-access', json={}).status_code == 403
+    assert client.get(path + 'projects/test/export-preview').status_code == 403
+    assert client.get(path + 'system/archive/tasks').status_code == 403
+    assert client.get(path + 'me/archive/capabilities').status_code == 403
+    assert client.get(path + 'extension/v1/unknown').status_code == 404
+assert api.openapi() == ReaderAPI(deferred=False, dependencies=[Depends(deny)]).openapi()
+"""
+    subprocess.run([sys.executable, "-B", "-c", check], cwd=Path(__file__).resolve().parents[1],
+                   check=True, timeout=45)

@@ -17,11 +17,10 @@ from app.services import extension_access as access
 from app.services import extension_pairing as pairing
 from app.services.ownership import ownership_scope_from_request, subject_key_from_request, get_owned
 from app.services.preferences import get_or_create_preferences
-from app.api.routes import archive_exports, attachments, conversations, projects
 from app.schemas.attachment import AttachmentUpdateRequest
 from app.schemas.project import ProjectConversationPinUpdate, ConversationPinUpdate
 from app.schemas.task import ConversationProjectMoveRequest
-from app.schemas.export import ExportRequest
+from app.schemas.export import ExportRequest, ExportUsage
 
 router = APIRouter(tags=["Reader browser extension"])
 api = APIRouter(prefix="/api/extension/v1")
@@ -240,6 +239,7 @@ def source_status(body: SourceStatus, request: Request, response: Response, db: 
 
 @api.get("/projects")
 def catalog_projects(request: Request, db: Session = DB):
+    from app.api.routes import projects
     return [{"id": p.id, "name": p.name, "default": p.is_default}
             for p in projects.get_projects(request, False, "title", "asc", db)]
 
@@ -257,6 +257,7 @@ def catalog(request: Request, q: str = Query("", max_length=200), project_id: UU
 @api.get("/files")
 def files(request: Request, q: str = Query("", max_length=200), project_id: UUID | None = None,
           offset: int = Query(0, ge=0), db: Session = DB):
+    from app.api.routes import attachments
     page = attachments.list_attachment_directory(request, q, None, "all", project_id, 40, offset, db)
     return {"items": [{"id": f.id, "name": f.display_name, "conversation_id": f.conversation_id,
                        "conversation_title": f.conversation_display_title, "mime": f.detected_mime_type or f.declared_mime_type,
@@ -266,19 +267,23 @@ def files(request: Request, q: str = Query("", max_length=200), project_id: UUID
 
 @api.patch("/conversations/{cid}/files/{fid}", status_code=204)
 def rename(cid: UUID, fid: UUID, body: AttachmentUpdateRequest, request: Request, db: Session = DB):
+    from app.api.routes import attachments
     attachments.update_conversation_attachment(cid, fid, body, request, db)
 
 
 @api.put("/conversations/{cid}/project", status_code=204)
 def move(cid: UUID, body: ConversationProjectMoveRequest, request: Request, db: Session = DB):
+    from app.api.routes import conversations
     conversations.move_conversation_project(cid, body, request, db)
 
 
 @api.patch("/conversations/{cid}/pin", status_code=204)
 def pin(cid: UUID, body: ConversationPinUpdate, request: Request, project_id: UUID | None = None, db: Session = DB):
     if project_id:
+        from app.api.routes import projects
         projects.pin_project_conversation(project_id, cid, ProjectConversationPinUpdate(is_pinned=body.is_pinned), request, db)
     else:
+        from app.api.routes import conversations
         conversations.set_conversation_pin(cid, body, request, db)
 
 
@@ -377,6 +382,7 @@ def context_skill(request: Request, locale: Literal["zh-CN", "en"] = "en", db: S
 @router.post("/api/conversations/{cid}/quick-context", status_code=202)
 @api.post("/conversations/{cid}/context", status_code=202)
 def quick_context(cid: UUID, request: Request, key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
+    from app.api.routes import archive_exports
     subject = subject_key_from_request(request)
     body = preset_options(db, subject, get_or_create_preferences(db, subject).context_quick_preset)
     task = archive_exports.queue_archive_export(cid, request, body, False, False, False, True, str(key), db)
@@ -393,7 +399,8 @@ def export_status(jid: UUID, request: Request, db: Session = DB):
 
 
 @api.post("/artifacts/{aid}/claim")
-def claim(aid: UUID, body: archive_exports.ExportUsage, request: Request, db: Session = DB):
+def claim(aid: UUID, body: ExportUsage, request: Request, db: Session = DB):
+    from app.api.routes import archive_exports
     scope = ownership_scope_from_request(request)
     artifact = archive_exports.owned_export(db, aid, scope)
     if artifact.format != archive_exports.CONTEXT_PACKAGE_FORMAT:
@@ -404,6 +411,7 @@ def claim(aid: UUID, body: archive_exports.ExportUsage, request: Request, db: Se
 
 @api.get("/artifacts/{aid}/download")
 def download(aid: UUID, claim: UUID, request: Request, db: Session = DB):
+    from app.api.routes import archive_exports
     scope = ownership_scope_from_request(request)
     if archive_exports.owned_export(db, aid, scope).format != archive_exports.CONTEXT_PACKAGE_FORMAT:
         raise HTTPException(404)
@@ -420,11 +428,11 @@ def disconnect(request: Request, db: Session = DB):
 @api.post("/imports", status_code=201)
 def upload(request: Request, files: list[UploadFile] = File(...), target_project_id: UUID | None = Form(None),
            key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
-    from app.api.routes.adaptive_imports import stage_import_session
     if not get_settings().reader_extension_capture:
         raise HTTPException(403, "Chat capture is disabled on this Reader.")
     if len(files) != 1 or not (files[0].filename or "").lower().endswith(".zip"):
         raise HTTPException(422, "One Reader ZIP is required.")
+    from app.api.routes.adaptive_imports import stage_import_session
     result = stage_import_session(files, None, target_project_id, key, db, ownership_scope_from_request(request),
                                   device=request.state.auth.session_id)
     return {"id": result["import_id"], "state": result["state"]}
@@ -467,11 +475,11 @@ def transfer_discard(key: UUID, request: Request, db: Session = DB):
 @api.post("/append-imports", status_code=201)
 def upload_excerpt(request: Request, files: list[UploadFile] = File(...),
                    key: UUID = Header(alias="Idempotency-Key"), db: Session = DB):
-    from app.api.routes.adaptive_imports import stage_import_session
     if not get_settings().reader_extension_capture:
         raise HTTPException(403)
     if len(files) != 1 or not (files[0].filename or "").lower().endswith(".zip"):
         raise HTTPException(422)
+    from app.api.routes.adaptive_imports import stage_import_session
     device = str(request.state.auth.session_id)
     result = stage_import_session(files, None, None, key, db, ownership_scope_from_request(request),
                                  device=device, append_only={"device": device})

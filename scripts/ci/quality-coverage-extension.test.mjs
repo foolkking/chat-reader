@@ -17,14 +17,14 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1305);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1305);
-  assert.equal(active.api.collected_count, 8315);
-  assert.equal(active.api.expected_passed, 8312);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1306);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1306);
+  assert.equal(active.api.collected_count, 8316);
+  assert.equal(active.api.expected_passed, 8313);
   assert.equal(active.api.additional_existing_cases, 115);
   assert.equal(Object.keys(active.api.collection_revisions).length, 58);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 25);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1190);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1191);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -53,7 +53,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_edit_copy_integrity.py", 8, 2],
     ["test_attachment_detach_offline.py", 4, 4],
     ["test_import_reentry.py", 18, 1],
-    ["test_small_stack_processing.py", 29, 1],
+    ["test_small_stack_processing.py", 30, 1],
     ["test_compact_server.py", 11, 4],
     ["test_login_transactions.py", 10, 3],
     ["test_login_transactions_postgres.py", 2, 4],
