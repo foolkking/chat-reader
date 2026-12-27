@@ -1,5 +1,7 @@
 # 文档导航
 
+- [单核整栈、70 阶段核心操作与多人测试](testing.md#core-operations-20261227) · [API 观测方法](testing.md#api-operation-observation) · [小内存服务的缓存与解析准入](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)
+
 - [2026-12-27 生产 Reader `v0.1.83/0074` 与双域回执](evidence/production-deploy-2026-12-27/reader-v0.1.83.json) · [批量下载顺序与 15,000 件实测](testing.md#batch-1eed814f) · [测试与 CI 证据](evidence/production-deploy-2026-12-27/attachment-batch-verification.json)
 
 - [上一版 `v0.1.82/0074` 回执](evidence/production-deploy-2026-12-27/reader-v0.1.82.json) · [插件 `0.3.29`、4 GiB 导入及三档单核实验](testing.md#core-e8dc4879) · [测试明细](evidence/production-deploy-2026-12-27/core-verification.json)

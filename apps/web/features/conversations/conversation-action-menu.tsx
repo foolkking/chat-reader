@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useInteractionDialog } from "../../components/interaction-dialog-provider";
 import { usePreferences } from "../../components/preferences-provider";
 import {
@@ -30,7 +30,7 @@ import {
 } from "../../lib/api";
 import type { ConversationListItem, ProjectConversationRead } from "../../lib/types";
 import { createConversationUndo, type UndoAction } from "./conversation-undo";
-import { ConversationMetadataDialog } from "./conversation-metadata-dialog";
+import { ConversationMetadataDialog, SidebarMetadataContext } from "./conversation-metadata-dialog";
 import { useConversationDeletion } from "./conversation-deletion-provider";
 import type { ConversationPlacementController } from "./conversation-placement";
 
@@ -69,7 +69,14 @@ export function ConversationActionMenu({
   const zh = resolvedLocale === "zh-CN";
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [metadataField, setMetadataField] = useState<"title" | "description" | null>(null);
+  const sidebarEditor = useContext(SidebarMetadataContext);
+  const [localField, setLocalField] = useState<"title" | "description" | null>(null);
+  const metadataField = sidebarEditor?.active?.conversation.id === conversation.id ? sidebarEditor.active.field : localField;
+  function editMetadata(field: "title" | "description") {
+    if (sidebarEditor) sidebarEditor.edit({ conversation, field });
+    else setLocalField(field);
+    setOpen(false);
+  }
   const [metadataNotice, setMetadataNotice] = useState("");
   const [orderError, setOrderError] = useState(false);
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0, width: 288, maxHeight: 620 });
@@ -213,6 +220,7 @@ export function ConversationActionMenu({
       <button
         ref={buttonRef}
         type="button"
+        data-conversation-actions={conversation.id}
         disabled={metadataField !== null}
         data-no-dnd
         onPointerDown={(event) => {
@@ -239,8 +247,8 @@ export function ConversationActionMenu({
         <MoreHorizontal className="h-4 w-4" />
       </button>
       <span role="status" className="sr-only">{metadataNotice}</span>
-      {metadataField ? <ConversationMetadataDialog key={conversation.id + ":" + metadataField}
-        conversation={conversation} field={metadataField} onClose={() => setMetadataField(null)}
+      {localField ? <ConversationMetadataDialog key={conversation.id + ":" + localField}
+        conversation={conversation} field={localField} onClose={() => setLocalField(null)}
         onAccepted={setMetadataNotice} onChanged={onChanged} restoreFocus={() => buttonRef.current} /> : null}
 
       {open
@@ -277,7 +285,7 @@ export function ConversationActionMenu({
                 <MenuButton
                   icon={<Pencil className="h-4 w-4" />}
                   disabled={busy !== null}
-                  onClick={() => { setMetadataField("title"); setOpen(false); }}
+                  onClick={() => editMetadata("title")}
                 >
                   {zh ? "重命名对话" : "Rename conversation"}
                 </MenuButton>
@@ -285,7 +293,7 @@ export function ConversationActionMenu({
                 <MenuButton
                   icon={<StickyNote className="h-4 w-4" />}
                   disabled={busy !== null}
-                  onClick={() => { setMetadataField("description"); setOpen(false); }}
+                  onClick={() => editMetadata("description")}
                 >
                   {zh ? "编辑简介" : "Edit description"}
                 </MenuButton>

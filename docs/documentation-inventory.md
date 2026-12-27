@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 补充[当前状态](../PROJECT_STATE.md)、[测试入口](testing.md#core-operations-20261227)、[导航](index.md)、[归档恢复与锁](system/DATA_ARCHIVE_CONTRACT.md#current-cr)、[小内存缓存和解析准入](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)与[邮件重试条件](system/SUPPORT_REQUEST_CONTRACT.md)。区分小样本操作、4 GiB 对照、独立归档恢复及多人实验。
+
 2026-12-27 更新[认证合同](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure)与[接口观测说明](testing.md#api-operation-observation)，区分资源不足、凭据错误与已有会话。
 
 2026-12-27 补充[流式提交与附件暂存](system/ADAPTIVE_IMPORT_CONTRACT.md#串行提交期间的磁盘写回)的分批写回复查、磁盘同步次数及隔离容量实验的观测范围。

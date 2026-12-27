@@ -1,0 +1,7439 @@
+{
+  "scope": "Synthetic data only. Each capacity job shares a 1 vCPU, no-swap cgroup across the service stack. External load generators are excluded. No release or deployment.",
+  "limits": "A successful method observation is evidence of a response, not coverage of every parameter or workflow. Local probes use real PostgreSQL with isolated transport substitutes for mail, release, updater and backup control. Large ZIP, small operations, archive recovery and multi-account tests are separate workloads.",
+  "candidate": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+  "quality": {
+    "databaseId": 52068323500,
+    "attempt": 1,
+    "headSha": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+    "createdAt": "2026-12-27T06:22:25Z",
+    "updatedAt": "2026-12-27T06:46:41Z",
+    "conclusion": "failure",
+    "status": "completed",
+    "jobs": [
+      {
+        "name": "web (2) / gates",
+        "databaseId": 160997048344,
+        "startedAt": "2026-12-27T06:22:33Z",
+        "completedAt": "2026-12-27T06:45:26Z",
+        "conclusion": "failure"
+      },
+      {
+        "name": "api (2) / suite",
+        "databaseId": 160997048515,
+        "startedAt": "2026-12-27T06:22:34Z",
+        "completedAt": "2026-12-27T06:41:14Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "web (3) / gates",
+        "databaseId": 160997048640,
+        "startedAt": "2026-12-27T06:22:44Z",
+        "completedAt": "2026-12-27T06:41:34Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "api (3) / suite",
+        "databaseId": 160997048647,
+        "startedAt": "2026-12-27T06:22:33Z",
+        "completedAt": "2026-12-27T06:45:21Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "api (1) / suite",
+        "databaseId": 160997048679,
+        "startedAt": "2026-12-27T06:22:34Z",
+        "completedAt": "2026-12-27T06:46:41Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "web (1) / gates",
+        "databaseId": 160997048685,
+        "startedAt": "2026-12-27T06:22:34Z",
+        "completedAt": "2026-12-27T06:44:57Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "api (4) / suite",
+        "databaseId": 160997048747,
+        "startedAt": "2026-12-27T06:22:32Z",
+        "completedAt": "2026-12-27T06:37:34Z",
+        "conclusion": "success"
+      }
+    ],
+    "methods": {
+      "success_observed": 390,
+      "unobserved": 27,
+      "other_status_only": 17
+    },
+    "shards": [
+      {
+        "tests": 1386,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "shard": 1,
+        "time_s": 1283.503,
+        "sha256": {
+          "api-execution.json": "857767f3f4e4c013e9f0993a5eab1c7535fbfd75c89bf7e470d1116a5625b32c",
+          "api-junit.xml": "6afa53162eba196cf70dc09701c34c2de92c588944c040c711728568521d8581",
+          "api-operations.json": "f0a085c06a62b7eb8efda8c2341a687127b8c3232450e642777c722154bdfdbc"
+        },
+        "schedule_sha256": "21580f98159a130c2ac854cf8269e149c2212ac175a6bdb4dde6ad327f065cd0"
+      },
+      {
+        "tests": 4365,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 2,
+        "shard": 2,
+        "time_s": 1035.703,
+        "sha256": {
+          "api-execution.json": "320bf1a501ce107037bc43ccb4afa2639f42e9364a1d068588681009aa796203",
+          "api-junit.xml": "a9c37c52e686e1a815b6343b7c9130d041679455668fd2a8b87b481a43f8f802",
+          "api-operations.json": "54044d6674ed7ca05dd9ddf60d829e6d061a8aacdbad5ab5447bee7349587957"
+        },
+        "schedule_sha256": "21580f98159a130c2ac854cf8269e149c2212ac175a6bdb4dde6ad327f065cd0"
+      },
+      {
+        "tests": 1368,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "shard": 3,
+        "time_s": 1269.161,
+        "sha256": {
+          "api-execution.json": "eefe8e99ae7e83d6a6b1421b9ad2a58498c87f39afd75d12e757a40d016e8986",
+          "api-junit.xml": "333e5995b78644d138573d38716f708ef7cca7e27e0c345eaf8676ce084e9577",
+          "api-operations.json": "ec1ca663203e5540d1cf034593bfb18f7399a88bc2744eed359d161b4d12634b"
+        },
+        "schedule_sha256": "21580f98159a130c2ac854cf8269e149c2212ac175a6bdb4dde6ad327f065cd0"
+      },
+      {
+        "tests": 1149,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 1,
+        "shard": 4,
+        "time_s": 811.89,
+        "sha256": {
+          "api-execution.json": "7f3e910fe2821772eb823c35026cfed5b56eb9e8ceca756e7b2407baa78a48b1",
+          "api-junit.xml": "13516cc4e81caab1b6cc3100f6a7fa2133547863c962fe09200531f030dfe92b",
+          "api-operations.json": "f0d48135a84564354c3a8bd3ee2df1726d7263109d42cf13b5742e4874637038"
+        },
+        "schedule_sha256": "21580f98159a130c2ac854cf8269e149c2212ac175a6bdb4dde6ad327f065cd0"
+      }
+    ]
+  },
+  "capacity": {
+    "databaseId": 52068368628,
+    "attempt": 1,
+    "headSha": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+    "createdAt": "2026-12-27T06:22:52Z",
+    "updatedAt": "2026-12-27T06:44:50Z",
+    "conclusion": "failure",
+    "status": "completed",
+    "jobs": [
+      {
+        "name": "measure (256)",
+        "databaseId": 160997190969,
+        "startedAt": "2026-12-27T06:22:55Z",
+        "completedAt": "2026-12-27T06:28:05Z",
+        "conclusion": "failure"
+      },
+      {
+        "name": "measure (512)",
+        "databaseId": 160997191197,
+        "startedAt": "2026-12-27T06:22:55Z",
+        "completedAt": "2026-12-27T06:35:18Z",
+        "conclusion": "failure"
+      },
+      {
+        "name": "measure (1024)",
+        "databaseId": 160997191234,
+        "startedAt": "2026-12-27T06:22:55Z",
+        "completedAt": "2026-12-27T06:44:50Z",
+        "conclusion": "success"
+      }
+    ],
+    "results": {
+      "1024/baseline": {
+        "revision": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+        "variant": "baseline",
+        "start": "2026-12-27T06:23:21.935702+00:00",
+        "build_end": "2026-12-27T06:24:59.750548+00:00",
+        "end": "2026-12-27T06:37:50.612936+00:00",
+        "status": "passed",
+        "stage": "offline_unchanged_readback",
+        "tree_sha256": "1acc2f76132b33db28688f102a59b4a94522ad74504e86833bd29c9b21a1d55f",
+        "input_sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+        "input_bytes": 4300602183,
+        "ready_s": 9.0116,
+        "elapsed_s": 770.5401,
+        "group_memory_peak": 1075679232,
+        "sampled_anon_peak": {
+          "startup": 304463872,
+          "login": 316510208,
+          "upload": 328777728,
+          "analysis": 385839104,
+          "preview": 316256256,
+          "confirm": 316645376,
+          "commit": 462544896,
+          "canonical": 352776192,
+          "reader_first": 298242048,
+          "reader_locate": 307208192,
+          "search": 342630400,
+          "position": 271872000,
+          "attachments": 461070336,
+          "attachment_content_sample": 415596544,
+          "markdown": 408354816,
+          "canjson": 419201024,
+          "offline_initial_generate": 485609472,
+          "offline_initial_download": 420253696,
+          "offline_initial_readback": 420327424,
+          "offline_unchanged_generate": 421646336,
+          "offline_unchanged_download": 421646336,
+          "offline_unchanged_readback": 423858176
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 284090368,
+          "worker": 67424256,
+          "web": 123144192,
+          "worker_executor": 213002240
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 92135424,
+          "postgres": 350593024,
+          "api": 300191744,
+          "worker": 80666624,
+          "web": 126091264,
+          "nginx": 12853248,
+          "worker_executor": 229789696
+        },
+        "observed_disk_delta": {
+          "runner": 9261731840,
+          "docker": 9261731840
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997191234,
+        "result_sha256": "9cd6ef6b112f2599f6c856bfeff1897a7a91c39d934bc17c47d541a29fd8ea6a",
+        "completed_stages": 21,
+        "oom_kill": 0,
+        "cpu_usec": 711860935,
+        "io_bytes": {
+          "rbytes": 76049211392,
+          "wbytes": 29146783744
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "login": [
+            0.4629,
+            488610,
+            403759104,
+            true
+          ],
+          "upload": [
+            50.3744,
+            24938147,
+            1073741824,
+            true
+          ],
+          "analysis": [
+            51.4343,
+            50074704,
+            439676928,
+            true
+          ],
+          "preview": [
+            0.0341,
+            28421,
+            366362624,
+            true
+          ],
+          "confirm": [
+            0.019,
+            41889,
+            366567424,
+            true
+          ],
+          "commit": [
+            226.6101,
+            205713823,
+            1073745920,
+            true
+          ],
+          "canonical": [
+            2.6025,
+            2605849,
+            1016909824,
+            true
+          ],
+          "reader_first": [
+            0.1378,
+            133652,
+            933126144,
+            true
+          ],
+          "reader_locate": [
+            0.2191,
+            254125,
+            942280704,
+            true
+          ],
+          "search": [
+            1.9442,
+            1905951,
+            978923520,
+            true
+          ],
+          "position": [
+            0.0248,
+            57049,
+            906977280,
+            true
+          ],
+          "attachments": [
+            4.9563,
+            4935783,
+            1073741824,
+            true
+          ],
+          "attachment_content_sample": [
+            0.0307,
+            68239,
+            970551296,
+            true
+          ],
+          "markdown": [
+            3.3149,
+            3252170,
+            963244032,
+            true
+          ],
+          "canjson": [
+            17.227,
+            17220039,
+            985628672,
+            true
+          ],
+          "offline_initial_generate": [
+            355.4597,
+            345728282,
+            1073967104,
+            true
+          ],
+          "offline_initial_download": [
+            27.1887,
+            27184386,
+            1073864704,
+            true
+          ],
+          "offline_initial_readback": [
+            15.6129,
+            15380700,
+            1073197056,
+            true
+          ],
+          "offline_unchanged_generate": [
+            3.2171,
+            3152874,
+            1065103360,
+            true
+          ],
+          "offline_unchanged_download": [
+            0.0242,
+            29213,
+            742490112,
+            true
+          ],
+          "offline_unchanged_readback": [
+            0.0005,
+            8604,
+            742748160,
+            true
+          ]
+        },
+        "events_sha256": "f33d6283cea3916ef8166b5b12cd40ecd567505d7c2858dd62c028693732be18",
+        "verified": [
+          {
+            "stage": "upload",
+            "event": "fixture",
+            "sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+            "asset_ledger": "3882d770332191d1082ece6bed39112a51e1378a1a802821a7dc8bacb06eae07",
+            "zip_bytes": 4300602183,
+            "turns": 15000,
+            "messages": 30000,
+            "unique_assets": 15000,
+            "asset_bytes_each": 286332,
+            "asset_payload_bytes": 4294980000
+          },
+          {
+            "stage": "canonical",
+            "event": "truth",
+            "counts": {
+              "conversations": 1,
+              "messages": 30000,
+              "versions": 30000,
+              "source_refs": 30000,
+              "links": 15000,
+              "attachments": 15000,
+              "objects": 15000,
+              "project_links": 1,
+              "headings": 0
+            },
+            "business_sha256": "6b2587728571890ccced29d4fe62d15e493b3466ad4541a4d775f9c479e2c31b"
+          },
+          {
+            "stage": "offline_initial_readback",
+            "event": "verified_offline",
+            "counts": {
+              "conversations": 1,
+              "messages": 30000,
+              "revision": 1,
+              "references": 15000,
+              "objects": 15000
+            }
+          },
+          {
+            "stage": "offline_unchanged_readback",
+            "event": "verified_offline",
+            "counts": {
+              "conversations": 0,
+              "messages": 0,
+              "revision": 1,
+              "references": 0,
+              "objects": 0
+            }
+          }
+        ],
+        "postgres_samples": {
+          "n": 19,
+          "max_clients": 10,
+          "wal_position_delta_bytes": 390170976
+        },
+        "http_status_counts": {
+          "502": 8,
+          "200": 277,
+          "201": 1,
+          "202": 3
+        }
+      },
+      "1024/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:37:50.613584+00:00",
+        "build_end": "2026-12-27T06:39:10.909212+00:00",
+        "end": "2026-12-27T06:44:47.660081+00:00",
+        "status": "passed",
+        "stage": "offline_unchanged_readback",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "input_sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+        "input_bytes": 4300602183,
+        "ready_s": 7.551,
+        "elapsed_s": 336.4034,
+        "group_memory_peak": 1074032640,
+        "sampled_anon_peak": {
+          "startup": 273301504,
+          "login": 283193344,
+          "upload": 292618240,
+          "analysis": 335450112,
+          "preview": 243933184,
+          "confirm": 253321216,
+          "commit": 334741504,
+          "canonical": 341405696,
+          "reader_first": 310984704,
+          "reader_locate": 320868352,
+          "search": 332230656,
+          "position": 288395264,
+          "attachments": 341037056,
+          "attachment_content_sample": 344088576,
+          "markdown": 344088576,
+          "canjson": 345776128,
+          "offline_initial_generate": 376791040,
+          "offline_initial_download": 346525696,
+          "offline_initial_readback": 346542080,
+          "offline_unchanged_generate": 347377664,
+          "offline_unchanged_download": 340344832,
+          "offline_unchanged_readback": 340344832
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 134172672,
+          "worker": 67257344,
+          "web": 123850752,
+          "worker_executor": 109032448
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 91041792,
+          "postgres": 388444160,
+          "api": 147718144,
+          "worker": 80801792,
+          "web": 126795776,
+          "nginx": 12668928,
+          "worker_executor": 126668800
+        },
+        "observed_disk_delta": {
+          "runner": 9199468544,
+          "docker": 9199468544
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997191234,
+        "result_sha256": "dc5cee07693307cf4d8096e3374be38b9e60a63058b884634cae498a8615e0c1",
+        "completed_stages": 21,
+        "oom_kill": 0,
+        "cpu_usec": 307185778,
+        "io_bytes": {
+          "rbytes": 67013591040,
+          "wbytes": 24341856256
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "login": [
+            0.3697,
+            366157,
+            369610752,
+            true
+          ],
+          "upload": [
+            18.4028,
+            17177115,
+            384208896,
+            true
+          ],
+          "analysis": [
+            48.5845,
+            48408532,
+            426553344,
+            true
+          ],
+          "preview": [
+            0.011,
+            25976,
+            341098496,
+            true
+          ],
+          "confirm": [
+            0.1665,
+            162132,
+            350797824,
+            true
+          ],
+          "commit": [
+            141.9912,
+            123367193,
+            1073741824,
+            true
+          ],
+          "canonical": [
+            3.2894,
+            3272444,
+            1073430528,
+            true
+          ],
+          "reader_first": [
+            0.2921,
+            317912,
+            1013940224,
+            true
+          ],
+          "reader_locate": [
+            0.1705,
+            173928,
+            1024024576,
+            true
+          ],
+          "search": [
+            1.9701,
+            1967097,
+            1036132352,
+            true
+          ],
+          "position": [
+            0.0254,
+            55900,
+            991088640,
+            true
+          ],
+          "attachments": [
+            4.2056,
+            4187367,
+            1065426944,
+            true
+          ],
+          "attachment_content_sample": [
+            0.1252,
+            127191,
+            1046556672,
+            true
+          ],
+          "markdown": [
+            3.2175,
+            3214512,
+            1046556672,
+            true
+          ],
+          "canjson": [
+            11.5021,
+            11488048,
+            1056698368,
+            true
+          ],
+          "offline_initial_generate": [
+            48.4897,
+            39794701,
+            1073795072,
+            true
+          ],
+          "offline_initial_download": [
+            27.758,
+            27763996,
+            1073766400,
+            true
+          ],
+          "offline_initial_readback": [
+            14.7235,
+            14467944,
+            1073676288,
+            true
+          ],
+          "offline_unchanged_generate": [
+            3.1957,
+            3196069,
+            1072066560,
+            true
+          ],
+          "offline_unchanged_download": [
+            0.028,
+            21911,
+            768614400,
+            true
+          ],
+          "offline_unchanged_readback": [
+            0.0004,
+            6808,
+            768524288,
+            true
+          ]
+        },
+        "events_sha256": "761d3ee6f5050040f167740e5947e96e44fac37c8c2631385fb64ec242b1b56c",
+        "verified": [
+          {
+            "stage": "upload",
+            "event": "fixture",
+            "sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+            "asset_ledger": "3882d770332191d1082ece6bed39112a51e1378a1a802821a7dc8bacb06eae07",
+            "zip_bytes": 4300602183,
+            "turns": 15000,
+            "messages": 30000,
+            "unique_assets": 15000,
+            "asset_bytes_each": 286332,
+            "asset_payload_bytes": 4294980000
+          },
+          {
+            "stage": "canonical",
+            "event": "truth",
+            "counts": {
+              "conversations": 1,
+              "messages": 30000,
+              "versions": 30000,
+              "source_refs": 30000,
+              "links": 15000,
+              "attachments": 15000,
+              "objects": 15000,
+              "project_links": 1,
+              "headings": 0
+            },
+            "business_sha256": "6b2587728571890ccced29d4fe62d15e493b3466ad4541a4d775f9c479e2c31b"
+          },
+          {
+            "stage": "offline_initial_readback",
+            "event": "verified_offline",
+            "counts": {
+              "conversations": 1,
+              "messages": 30000,
+              "revision": 1,
+              "references": 15000,
+              "objects": 15000
+            }
+          },
+          {
+            "stage": "offline_unchanged_readback",
+            "event": "verified_offline",
+            "counts": {
+              "conversations": 0,
+              "messages": 0,
+              "revision": 1,
+              "references": 0,
+              "objects": 0
+            }
+          }
+        ],
+        "postgres_samples": {
+          "n": 11,
+          "max_clients": 10,
+          "wal_position_delta_bytes": 353592360
+        },
+        "http_status_counts": {
+          "502": 6,
+          "200": 176,
+          "201": 1,
+          "202": 3
+        }
+      },
+      "256/baseline": {
+        "revision": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+        "variant": "baseline",
+        "start": "2026-12-27T06:23:22.858624+00:00",
+        "build_end": "2026-12-27T06:25:46.828459+00:00",
+        "end": "2026-12-27T06:25:57.214854+00:00",
+        "status": "oom",
+        "stage": "startup",
+        "reason": "docker_oom_kill",
+        "tree_sha256": "1acc2f76132b33db28688f102a59b4a94522ad74504e86833bd29c9b21a1d55f",
+        "input_sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+        "input_bytes": 4300602183,
+        "ready_s": null,
+        "elapsed_s": 10.1912,
+        "group_memory_peak": 268435456,
+        "sampled_anon_peak": {
+          "startup": 201162752
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 76399616,
+          "worker": 68167680,
+          "web": 101332992,
+          "worker_executor": 39396352
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 91967488,
+          "postgres": 119848960,
+          "api": 90357760,
+          "worker": 78692352,
+          "web": 103956480,
+          "nginx": 12767232,
+          "worker_executor": 49864704
+        },
+        "observed_disk_delta": {
+          "runner": 53563392,
+          "docker": 53563392
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997190969,
+        "result_sha256": "ccd35959866635e1abca2fcdfa0d462acafff89ac12b096d7b00fd65a9a8a4b3",
+        "completed_stages": 0,
+        "oom_kill": 1,
+        "cpu_usec": 9172872,
+        "io_bytes": {
+          "rbytes": 0,
+          "wbytes": 61378560
+        },
+        "events_sha256": "5ebe15cbc487e763fee3cafaf163299d4cd6bea64d99d2d29ffad56742292286",
+        "last_memory_bytes": {
+          "anon": 152784896,
+          "shmem": 16908288,
+          "kernel": 8871936,
+          "file_dirty": 204800,
+          "file_writeback": 0,
+          "inactive_file": 696320,
+          "active_file": 4096
+        },
+        "http_status_counts": {
+          "502": 8
+        }
+      },
+      "256/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:25:57.215476+00:00",
+        "build_end": "2026-12-27T06:27:50.955006+00:00",
+        "end": "2026-12-27T06:28:01.244752+00:00",
+        "status": "failed",
+        "stage": "login",
+        "reason": "http_503_unclassified",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "input_sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+        "input_bytes": 4300602183,
+        "ready_s": 9.5197,
+        "elapsed_s": 9.7339,
+        "group_memory_peak": 268435456,
+        "sampled_anon_peak": {
+          "startup": 206036992,
+          "login": 214364160
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 91412480,
+          "worker": 65937408,
+          "web": 114969600
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 157691904,
+          "postgres": 161263616,
+          "api": 104689664,
+          "worker": 78868480,
+          "web": 117719040,
+          "nginx": 12763136
+        },
+        "observed_disk_delta": {
+          "runner": 53432320,
+          "docker": 53432320
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997190969,
+        "result_sha256": "1ae8f39f5b5318797e149425b4d6d6793667cc972ea1270f1506e3bf6c3b1e29",
+        "completed_stages": 0,
+        "oom_kill": 0,
+        "cpu_usec": 8870564,
+        "io_bytes": {
+          "rbytes": 0,
+          "wbytes": 61415424
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "login": [
+            0.1536,
+            155155,
+            268414976,
+            false
+          ]
+        },
+        "events_sha256": "f6c0783c9a2495ae45d43894b368bcc04197d010b2dba508a1d6af6708a93268",
+        "last_memory_bytes": {
+          "anon": 214364160,
+          "shmem": 16908288,
+          "kernel": 14516224,
+          "file_dirty": 0,
+          "file_writeback": 0,
+          "inactive_file": 22298624,
+          "active_file": 53248
+        },
+        "postgres_samples": {
+          "n": 1,
+          "max_clients": 3,
+          "wal_position_delta_bytes": 0
+        },
+        "http_status_counts": {
+          "502": 7,
+          "200": 3,
+          "503": 1
+        }
+      },
+      "512/baseline": {
+        "revision": "53a62ffafbfa21fd1f57e6dc295cb65549abf18a",
+        "variant": "baseline",
+        "start": "2026-12-27T06:23:16.658200+00:00",
+        "build_end": "2026-12-27T06:25:24.407242+00:00",
+        "end": "2026-12-27T06:26:17.056761+00:00",
+        "status": "oom",
+        "stage": "upload",
+        "reason": "docker_oom_kill",
+        "tree_sha256": "1acc2f76132b33db28688f102a59b4a94522ad74504e86833bd29c9b21a1d55f",
+        "input_sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+        "input_bytes": 4300602183,
+        "ready_s": 10.9868,
+        "elapsed_s": 52.3202,
+        "group_memory_peak": 540082176,
+        "sampled_anon_peak": {
+          "startup": 311930880,
+          "login": 323457024,
+          "upload": 326782976
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 130531328,
+          "worker": 67201024,
+          "web": 130121728,
+          "worker_executor": 66728960
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 151715840,
+          "postgres": 193892352,
+          "api": 145031168,
+          "worker": 80064512,
+          "web": 132993024,
+          "nginx": 12521472,
+          "worker_executor": 80969728
+        },
+        "observed_disk_delta": {
+          "runner": 3590492160,
+          "docker": 3590492160
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997191197,
+        "result_sha256": "26e163dca911253603358ad6f068d18198f1e6e749b6f25628b32b41ac973c70",
+        "completed_stages": 1,
+        "oom_kill": 1,
+        "cpu_usec": 31074735,
+        "io_bytes": {
+          "rbytes": 430080,
+          "wbytes": 3502227456
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "login": [
+            0.6027,
+            602100,
+            410804224,
+            true
+          ],
+          "upload": [
+            40.0612,
+            20437054,
+            539901952,
+            false
+          ]
+        },
+        "events_sha256": "5aff464992f2bfa94953a3da090aefc54990dda2810361da90b15700d8567f2b",
+        "last_memory_bytes": {
+          "anon": 204042240,
+          "shmem": 16908288,
+          "kernel": 21921792,
+          "file_dirty": 97542144,
+          "file_writeback": 33554432,
+          "inactive_file": 42463232,
+          "active_file": 126578688
+        },
+        "postgres_samples": {
+          "n": 1,
+          "max_clients": 3,
+          "wal_position_delta_bytes": 0
+        },
+        "http_status_counts": {
+          "502": 10,
+          "200": 5
+        }
+      },
+      "512/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:26:17.057425+00:00",
+        "build_end": "2026-12-27T06:27:58.671383+00:00",
+        "end": "2026-12-27T06:35:14.802878+00:00",
+        "status": "passed",
+        "stage": "offline_unchanged_readback",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "input_sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+        "input_bytes": 4300602183,
+        "ready_s": 8.5391,
+        "elapsed_s": 430.6755,
+        "group_memory_peak": 537280512,
+        "sampled_anon_peak": {
+          "startup": 267571200,
+          "login": 277217280,
+          "upload": 286519296,
+          "analysis": 336175104,
+          "preview": 287588352,
+          "confirm": 294805504,
+          "commit": 335917056,
+          "canonical": 339271680,
+          "reader_first": 328544256,
+          "reader_locate": 328642560,
+          "search": 328642560,
+          "position": 313884672,
+          "attachments": 339447808,
+          "attachment_content_sample": 287391744,
+          "markdown": 344608768,
+          "canjson": 345632768,
+          "offline_initial_generate": 378679296,
+          "offline_initial_download": 345645056,
+          "offline_initial_readback": 345636864,
+          "offline_unchanged_generate": 346624000,
+          "offline_unchanged_download": 342593536,
+          "offline_unchanged_readback": 346513408
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 134065152,
+          "worker": 66752512,
+          "web": 117915648,
+          "worker_executor": 108679168
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 92553216,
+          "postgres": 382619648,
+          "api": 147800064,
+          "worker": 80584704,
+          "web": 120934400,
+          "nginx": 12800000,
+          "worker_executor": 126214144
+        },
+        "observed_disk_delta": {
+          "runner": 9219919872,
+          "docker": 9219919872
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997191197,
+        "result_sha256": "5342c7d4aa010493b56d1fbd300f8f5e84e9eef8ea334c228d11e34519a96122",
+        "completed_stages": 21,
+        "oom_kill": 0,
+        "cpu_usec": 339544720,
+        "io_bytes": {
+          "rbytes": 34585300992,
+          "wbytes": 14878134272
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "login": [
+            0.4119,
+            413284,
+            364322816,
+            true
+          ],
+          "upload": [
+            27.6052,
+            15136816,
+            382853120,
+            true
+          ],
+          "analysis": [
+            57.6183,
+            56438373,
+            428216320,
+            true
+          ],
+          "preview": [
+            0.0111,
+            10880,
+            386215936,
+            true
+          ],
+          "confirm": [
+            0.0854,
+            84375,
+            393682944,
+            true
+          ],
+          "commit": [
+            172.5208,
+            134576262,
+            536870912,
+            true
+          ],
+          "canonical": [
+            4.1377,
+            4043106,
+            536858624,
+            true
+          ],
+          "reader_first": [
+            0.1203,
+            161809,
+            500998144,
+            true
+          ],
+          "reader_locate": [
+            0.1772,
+            189399,
+            501391360,
+            true
+          ],
+          "search": [
+            1.9742,
+            1968911,
+            501342208,
+            true
+          ],
+          "position": [
+            0.0686,
+            67253,
+            503660544,
+            true
+          ],
+          "attachments": [
+            4.7734,
+            4756271,
+            536760320,
+            true
+          ],
+          "attachment_content_sample": [
+            0.1179,
+            156018,
+            460902400,
+            true
+          ],
+          "markdown": [
+            3.9656,
+            3934921,
+            533852160,
+            true
+          ],
+          "canjson": [
+            12.9129,
+            12911665,
+            536690688,
+            true
+          ],
+          "offline_initial_generate": [
+            81.8041,
+            43307050,
+            536915968,
+            true
+          ],
+          "offline_initial_download": [
+            32.3416,
+            32304648,
+            536936448,
+            true
+          ],
+          "offline_initial_readback": [
+            17.8992,
+            17510264,
+            536788992,
+            true
+          ],
+          "offline_unchanged_generate": [
+            3.2251,
+            3198885,
+            535220224,
+            true
+          ],
+          "offline_unchanged_download": [
+            0.0245,
+            26351,
+            475439104,
+            true
+          ],
+          "offline_unchanged_readback": [
+            0.0004,
+            5823,
+            479633408,
+            true
+          ]
+        },
+        "events_sha256": "6fa32238c48bc0907d6a306faa3eb7eed0d182ec0f0c5c591a189b030278c2d1",
+        "verified": [
+          {
+            "stage": "upload",
+            "event": "fixture",
+            "sha256": "a75d93a7ad235b071db43244b8d3ed658cdc10628d48bae81e206da194504a5c",
+            "asset_ledger": "3882d770332191d1082ece6bed39112a51e1378a1a802821a7dc8bacb06eae07",
+            "zip_bytes": 4300602183,
+            "turns": 15000,
+            "messages": 30000,
+            "unique_assets": 15000,
+            "asset_bytes_each": 286332,
+            "asset_payload_bytes": 4294980000
+          },
+          {
+            "stage": "canonical",
+            "event": "truth",
+            "counts": {
+              "conversations": 1,
+              "messages": 30000,
+              "versions": 30000,
+              "source_refs": 30000,
+              "links": 15000,
+              "attachments": 15000,
+              "objects": 15000,
+              "project_links": 1,
+              "headings": 0
+            },
+            "business_sha256": "6b2587728571890ccced29d4fe62d15e493b3466ad4541a4d775f9c479e2c31b"
+          },
+          {
+            "stage": "offline_initial_readback",
+            "event": "verified_offline",
+            "counts": {
+              "conversations": 1,
+              "messages": 30000,
+              "revision": 1,
+              "references": 15000,
+              "objects": 15000
+            }
+          },
+          {
+            "stage": "offline_unchanged_readback",
+            "event": "verified_offline",
+            "counts": {
+              "conversations": 0,
+              "messages": 0,
+              "revision": 1,
+              "references": 0,
+              "objects": 0
+            }
+          }
+        ],
+        "postgres_samples": {
+          "n": 14,
+          "max_clients": 10,
+          "wal_position_delta_bytes": 359725176
+        },
+        "http_status_counts": {
+          "502": 6,
+          "200": 213,
+          "201": 1,
+          "202": 3
+        }
+      }
+    }
+  },
+  "operations": {
+    "databaseId": 52068311674,
+    "attempt": 1,
+    "headSha": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+    "createdAt": "2026-12-27T06:22:18Z",
+    "updatedAt": "2026-12-27T06:25:57Z",
+    "conclusion": "failure",
+    "status": "completed",
+    "jobs": [
+      {
+        "name": "operations (1024)",
+        "databaseId": 160997003908,
+        "startedAt": "2026-12-27T06:22:21Z",
+        "completedAt": "2026-12-27T06:25:56Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "operations (512)",
+        "databaseId": 160997004303,
+        "startedAt": "2026-12-27T06:22:21Z",
+        "completedAt": "2026-12-27T06:25:10Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "operations (256)",
+        "databaseId": 160997004306,
+        "startedAt": "2026-12-27T06:22:21Z",
+        "completedAt": "2026-12-27T06:25:05Z",
+        "conclusion": "failure"
+      }
+    ],
+    "results": {
+      "1024/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:22:27.828589+00:00",
+        "build_end": "2026-12-27T06:24:37.955454+00:00",
+        "end": "2026-12-27T06:25:53.832943+00:00",
+        "status": "passed",
+        "stage": "mail_recovery",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "ready_s": 10.0367,
+        "elapsed_s": 75.2646,
+        "group_memory_peak": 547639296,
+        "sampled_anon_peak": {
+          "startup": 271970304,
+          "administrator": 348024832,
+          "capacity_boundary": 320827392,
+          "admin_conversation": 320983040,
+          "plugin_consent": 321961984,
+          "plugin_single_upload": 322863104,
+          "plugin_single_review": 343961600,
+          "plugin_single_commit": 371126272,
+          "plugin_batch_one_upload": 371355648,
+          "plugin_batch_one_review": 371355648,
+          "plugin_batch_one_commit": 372084736,
+          "plugin_batch_two_upload": 372592640,
+          "plugin_batch_two_review": 372592640,
+          "plugin_batch_two_commit": 361553920,
+          "plugin_catalog": 366485504,
+          "plugin_options": 366755840,
+          "plugin_context_export": 366755840,
+          "plugin_disconnect": 352751616,
+          "admin_reader": 352751616,
+          "attachment_range": 344539136,
+          "attachment_preview": 352374784,
+          "share_create": 352514048,
+          "share_read": 352514048,
+          "share_revoke": 344866816,
+          "batch_export": 360992768,
+          "batch_download": 361058304,
+          "batch_release": 361058304,
+          "export_recovery": 354377728,
+          "export_compare": 354377728,
+          "reading_sync": 347021312,
+          "annotation_notebook": 289910784,
+          "personal_export": 368697344,
+          "personal_preview": 368697344,
+          "personal_restore": 363769856,
+          "personal_readback": 291078144,
+          "system_migration_fixture": 296792064,
+          "system_export": 377356288,
+          "admin_remove_fixture": 377356288,
+          "system_preview": 368439296,
+          "system_restore": 371060736,
+          "system_readback": 316080128,
+          "system_preference_choice": 325517312,
+          "system_new_account": 370688000,
+          "conversation_create": 365379584,
+          "edit_conflict": 365379584,
+          "edit_index": 391008256,
+          "append_select": 373460992,
+          "append_commit": 386011136,
+          "merge": 386011136,
+          "split": 374018048,
+          "delete": 366272512,
+          "append_changed_target": 308162560,
+          "append_changed_source": 337235968,
+          "preview_json": 342970368,
+          "commit_json": 390668288,
+          "cleanup_json": 378769408,
+          "preview_markdown": 378769408,
+          "commit_markdown": 378966016,
+          "cleanup_markdown": 379191296,
+          "preview_gzip": 379719680,
+          "commit_gzip": 382644224,
+          "cleanup_gzip": 382644224,
+          "discard_preview": 382644224,
+          "account_profile": 371617792,
+          "admin_request": 371617792,
+          "session_revoke": 378040320,
+          "context_preset": 302317568,
+          "disabled_services": 307335168,
+          "retired_contracts": 309641216,
+          "skill_roundtrip": 327581696,
+          "mail_recovery": 342990848
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 176614400,
+          "worker": 69750784,
+          "web": 122305536,
+          "worker_executor": 109794304
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 157618176,
+          "postgres": 353849344,
+          "api": 192745472,
+          "worker": 83234816,
+          "web": 125136896,
+          "nginx": 12890112,
+          "worker_executor": 138108928
+        },
+        "observed_disk_delta": {
+          "runner": 73977856,
+          "docker": 73977856
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997003908,
+        "result_sha256": "1a8aeb513a81f61f8950dea8913f9a19f918daadf07fabd5e250f567e1073889",
+        "completed_stages": 70,
+        "oom_kill": 0,
+        "cpu_usec": 71756363,
+        "io_bytes": {
+          "rbytes": 29151232,
+          "wbytes": 100982784
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "administrator": [
+            1.1461,
+            1145774,
+            435281920,
+            true
+          ],
+          "capacity_boundary": [
+            0.7879,
+            788456,
+            409272320,
+            true
+          ],
+          "admin_conversation": [
+            0.0625,
+            63301,
+            409300992,
+            true
+          ],
+          "plugin_consent": [
+            0.2559,
+            71277,
+            410611712,
+            true
+          ],
+          "plugin_single_upload": [
+            0.0423,
+            39127,
+            411123712,
+            true
+          ],
+          "plugin_single_review": [
+            1.1059,
+            912266,
+            433590272,
+            true
+          ],
+          "plugin_single_commit": [
+            1.8182,
+            1771381,
+            462008320,
+            true
+          ],
+          "plugin_batch_one_upload": [
+            0.0625,
+            62696,
+            462249984,
+            true
+          ],
+          "plugin_batch_one_review": [
+            1.6096,
+            1602100,
+            462249984,
+            true
+          ],
+          "plugin_batch_one_commit": [
+            1.6376,
+            1644396,
+            463171584,
+            true
+          ],
+          "plugin_batch_two_upload": [
+            0.2531,
+            245615,
+            463335424,
+            true
+          ],
+          "plugin_batch_two_review": [
+            1.8278,
+            1571523,
+            463335424,
+            true
+          ],
+          "plugin_batch_two_commit": [
+            2.1617,
+            1832316,
+            456486912,
+            true
+          ],
+          "plugin_catalog": [
+            0.1347,
+            143222,
+            461459456,
+            true
+          ],
+          "plugin_options": [
+            0.1636,
+            186683,
+            461721600,
+            true
+          ],
+          "plugin_context_export": [
+            2.1441,
+            1844134,
+            461721600,
+            true
+          ],
+          "plugin_disconnect": [
+            0.0095,
+            31102,
+            447905792,
+            true
+          ],
+          "admin_reader": [
+            0.3552,
+            379153,
+            447905792,
+            true
+          ],
+          "attachment_range": [
+            0.0954,
+            124493,
+            438579200,
+            true
+          ],
+          "attachment_preview": [
+            1.1595,
+            1150249,
+            447770624,
+            true
+          ],
+          "share_create": [
+            0.0744,
+            83984,
+            448290816,
+            true
+          ],
+          "share_read": [
+            0.1777,
+            193827,
+            448290816,
+            true
+          ],
+          "share_revoke": [
+            0.0722,
+            81526,
+            438980608,
+            true
+          ],
+          "batch_export": [
+            1.4752,
+            1480242,
+            456650752,
+            true
+          ],
+          "batch_download": [
+            0.0826,
+            109603,
+            456650752,
+            true
+          ],
+          "batch_release": [
+            0.0601,
+            70703,
+            457170944,
+            true
+          ],
+          "export_recovery": [
+            1.3742,
+            1343353,
+            449970176,
+            true
+          ],
+          "export_compare": [
+            0.0881,
+            133301,
+            449970176,
+            true
+          ],
+          "reading_sync": [
+            0.1131,
+            131171,
+            441622528,
+            true
+          ],
+          "annotation_notebook": [
+            0.3594,
+            373748,
+            384663552,
+            true
+          ],
+          "personal_export": [
+            1.9089,
+            1937288,
+            469323776,
+            true
+          ],
+          "personal_preview": [
+            1.7231,
+            1698350,
+            469323776,
+            true
+          ],
+          "personal_restore": [
+            2.4089,
+            2442866,
+            468987904,
+            true
+          ],
+          "personal_readback": [
+            0.1673,
+            170295,
+            390332416,
+            true
+          ],
+          "system_migration_fixture": [
+            0.494,
+            516184,
+            396201984,
+            true
+          ],
+          "system_export": [
+            2.2759,
+            2172220,
+            483110912,
+            true
+          ],
+          "admin_remove_fixture": [
+            3.2509,
+            3183674,
+            482914304,
+            true
+          ],
+          "system_preview": [
+            1.9786,
+            1946525,
+            478359552,
+            true
+          ],
+          "system_restore": [
+            3.7722,
+            3777176,
+            480956416,
+            true
+          ],
+          "system_readback": [
+            0.2808,
+            295087,
+            420798464,
+            true
+          ],
+          "system_preference_choice": [
+            0.1775,
+            187869,
+            430235648,
+            true
+          ],
+          "system_new_account": [
+            1.0715,
+            1073590,
+            475348992,
+            true
+          ],
+          "conversation_create": [
+            0.4842,
+            509989,
+            471773184,
+            true
+          ],
+          "edit_conflict": [
+            0.2522,
+            247494,
+            471773184,
+            true
+          ],
+          "edit_index": [
+            3.1155,
+            3149962,
+            497381376,
+            true
+          ],
+          "append_select": [
+            0.1473,
+            143907,
+            480202752,
+            true
+          ],
+          "append_commit": [
+            1.9738,
+            1942053,
+            492142592,
+            true
+          ],
+          "merge": [
+            1.6774,
+            1686852,
+            492142592,
+            true
+          ],
+          "split": [
+            0.1958,
+            238382,
+            480555008,
+            true
+          ],
+          "delete": [
+            0.2426,
+            224529,
+            471343104,
+            true
+          ],
+          "append_changed_target": [
+            0.6013,
+            636126,
+            427421696,
+            true
+          ],
+          "append_changed_source": [
+            0.6491,
+            629901,
+            442220544,
+            true
+          ],
+          "preview_json": [
+            0.1059,
+            138456,
+            448172032,
+            true
+          ],
+          "commit_json": [
+            3.8945,
+            3901215,
+            497451008,
+            true
+          ],
+          "cleanup_json": [
+            0.033,
+            47235,
+            484990976,
+            true
+          ],
+          "preview_markdown": [
+            1.7112,
+            1664931,
+            484990976,
+            true
+          ],
+          "commit_markdown": [
+            1.345,
+            1320044,
+            485134336,
+            true
+          ],
+          "cleanup_markdown": [
+            0.0596,
+            64649,
+            485908480,
+            true
+          ],
+          "preview_gzip": [
+            0.1659,
+            162228,
+            486309888,
+            true
+          ],
+          "commit_gzip": [
+            1.598,
+            1620272,
+            489119744,
+            true
+          ],
+          "cleanup_gzip": [
+            0.0537,
+            57318,
+            488849408,
+            true
+          ],
+          "discard_preview": [
+            0.2015,
+            238478,
+            488837120,
+            true
+          ],
+          "account_profile": [
+            0.0441,
+            36053,
+            477040640,
+            true
+          ],
+          "admin_request": [
+            0.4799,
+            486193,
+            477040640,
+            true
+          ],
+          "session_revoke": [
+            2.9726,
+            2967356,
+            484806656,
+            true
+          ],
+          "context_preset": [
+            0.0132,
+            35977,
+            407326720,
+            true
+          ],
+          "disabled_services": [
+            0.0735,
+            100940,
+            412434432,
+            true
+          ],
+          "retired_contracts": [
+            0.2541,
+            261814,
+            414998528,
+            true
+          ],
+          "skill_roundtrip": [
+            0.4034,
+            416290,
+            432836608,
+            true
+          ],
+          "mail_recovery": [
+            0.3193,
+            306215,
+            445247488,
+            true
+          ]
+        },
+        "events_sha256": "1602b6e674446b4fbdbf0aeaa9f4a0a32a59583a491f24af33f05cce463485f9",
+        "verified": [
+          {
+            "stage": "plugin_single_commit",
+            "event": "verified_asset",
+            "byte_size": 9,
+            "sha256": "3deb6a0b6ea4115301844b07646888c7a780b8dcfaac645e6c33269d0440072d"
+          },
+          {
+            "stage": "plugin_batch_one_commit",
+            "event": "verified_asset",
+            "byte_size": 9,
+            "sha256": "3deb6a0b6ea4115301844b07646888c7a780b8dcfaac645e6c33269d0440072d"
+          },
+          {
+            "stage": "plugin_batch_two_commit",
+            "event": "verified_asset",
+            "byte_size": 4230000,
+            "sha256": "3ac2a5989b4d2707575f01a88ebab964a0368ef49851c9e4abeafd9fb1e44b5b"
+          },
+          {
+            "stage": "batch_download",
+            "event": "verified_batch",
+            "byte_size": 4533,
+            "sha256": "d757c3c9cd7ffae5122e928c9f1f6e099cd524009952871bfbbcce42ecfb0c8e",
+            "conversations": 3
+          },
+          {
+            "stage": "personal_export",
+            "event": "archive",
+            "byte_size": 4246668,
+            "sha256": "1a1babe7a4c647990f1437170ed7b10bf714d208772866080a2d73eb7a4263d0"
+          },
+          {
+            "stage": "personal_restore",
+            "event": "verified_restore",
+            "conversations": 4
+          },
+          {
+            "stage": "personal_readback",
+            "event": "verified_links",
+            "conversations": 2,
+            "identities": 16
+          },
+          {
+            "stage": "system_export",
+            "event": "archive",
+            "byte_size": 4256318,
+            "sha256": "2819cb20a3b2be2f2b8c5103fa0d88bb9150e6b6c2eeddd8a389c2a79712e75d"
+          },
+          {
+            "stage": "system_restore",
+            "event": "verified_restore",
+            "conversations": 10
+          },
+          {
+            "stage": "system_readback",
+            "event": "verified_links",
+            "conversations": 4,
+            "identities": 32
+          }
+        ],
+        "last_complete_task_timings": {
+          "attachment_preview": {
+            "queued_s": 0.770686,
+            "execution_s": 0.272461
+          },
+          "batch_export": {
+            "queued_s": 0.882969,
+            "execution_s": 0.451738
+          },
+          "export_recovery": {
+            "queued_s": 0.917236,
+            "execution_s": 0.272226
+          },
+          "personal_export": {
+            "queued_s": 0.514154,
+            "execution_s": 0.949608
+          },
+          "personal_preview": {
+            "queued_s": 0.996684,
+            "execution_s": 0.43788
+          },
+          "personal_restore": {
+            "queued_s": 0.816666,
+            "execution_s": 0.863275
+          },
+          "system_export": {
+            "queued_s": 0.239382,
+            "execution_s": 1.1183
+          },
+          "admin_remove_fixture": {
+            "queued_s": 2.482439,
+            "execution_s": 0.43446
+          },
+          "system_preview": {
+            "queued_s": 0.99156,
+            "execution_s": 0.486652
+          },
+          "system_restore": {
+            "queued_s": 0.833334,
+            "execution_s": 1.388856
+          },
+          "edit_index": {
+            "queued_s": 1.038274,
+            "execution_s": 2.063845
+          },
+          "merge": {
+            "queued_s": 1.082422,
+            "execution_s": 0.481611
+          },
+          "commit_json": {
+            "queued_s": 3.228611,
+            "execution_s": 0.3375
+          },
+          "preview_markdown": {
+            "queued_s": 1.025515,
+            "execution_s": 0.380167
+          },
+          "commit_markdown": {
+            "queued_s": 0.788717,
+            "execution_s": 0.418905
+          },
+          "commit_gzip": {
+            "queued_s": 0.975646,
+            "execution_s": 0.400596
+          }
+        },
+        "postgres_samples": {
+          "n": 2,
+          "max_clients": 6,
+          "wal_position_delta_bytes": 1550472
+        },
+        "http_status_counts": {
+          "502": 7,
+          "200": 687,
+          "201": 26,
+          "404": 38,
+          "409": 15,
+          "202": 24,
+          "204": 8,
+          "401": 5,
+          "206": 4,
+          "416": 1,
+          "410": 10,
+          "503": 2,
+          "422": 1
+        }
+      },
+      "256/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:22:30.899916+00:00",
+        "build_end": "2026-12-27T06:24:53.243483+00:00",
+        "end": "2026-12-27T06:25:02.414716+00:00",
+        "status": "failed",
+        "stage": "administrator",
+        "reason": "http_503_unclassified",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "ready_s": 8.7282,
+        "elapsed_s": 8.8854,
+        "group_memory_peak": 268435456,
+        "sampled_anon_peak": {
+          "startup": 191254528,
+          "administrator": 192880640
+        },
+        "roles_pss_complete_sample_peak": {
+          "web": 113393664,
+          "worker": 51531776,
+          "api": 71150592
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 92839936,
+          "postgres": 131715072,
+          "web": 115982336,
+          "nginx": 12771328,
+          "worker": 73441280,
+          "api": 94203904
+        },
+        "observed_disk_delta": {
+          "runner": 54571008,
+          "docker": 54571008
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997004306,
+        "result_sha256": "6413d968973df4125824627cab9042cf8749a5e834b679768dda136c6d777540",
+        "completed_stages": 0,
+        "oom_kill": 0,
+        "cpu_usec": 8607264,
+        "io_bytes": {
+          "rbytes": 0,
+          "wbytes": 62758912
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "administrator": [
+            0.0534,
+            54130,
+            268161024,
+            false
+          ]
+        },
+        "events_sha256": "31e754951f0e9a6e156916126cb7ae76cd8cd3a751adfffa65cd2d1f14580659",
+        "last_memory_bytes": {
+          "anon": 192876544,
+          "shmem": 9457664,
+          "kernel": 14856192,
+          "file_dirty": 16384,
+          "file_writeback": 0,
+          "inactive_file": 50475008,
+          "active_file": 49152
+        },
+        "postgres_samples": {
+          "n": 1,
+          "max_clients": 3,
+          "wal_position_delta_bytes": 0
+        },
+        "http_status_counts": {
+          "502": 4,
+          "200": 2,
+          "503": 1
+        }
+      },
+      "512/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:22:29.143441+00:00",
+        "build_end": "2026-12-27T06:24:05.527748+00:00",
+        "end": "2026-12-27T06:25:05.804238+00:00",
+        "status": "passed",
+        "stage": "mail_recovery",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "ready_s": 7.4429,
+        "elapsed_s": 60.1308,
+        "group_memory_peak": 536870912,
+        "sampled_anon_peak": {
+          "startup": 265056256,
+          "administrator": 301600768,
+          "capacity_boundary": 301600768,
+          "admin_conversation": 255881216,
+          "plugin_consent": 256995328,
+          "plugin_single_upload": 257781760,
+          "plugin_single_review": 330551296,
+          "plugin_single_commit": 364584960,
+          "plugin_batch_one_upload": 354844672,
+          "plugin_batch_one_review": 354844672,
+          "plugin_batch_one_commit": 362098688,
+          "plugin_batch_two_upload": 362700800,
+          "plugin_batch_two_review": 362700800,
+          "plugin_batch_two_commit": 364326912,
+          "plugin_catalog": 365584384,
+          "plugin_options": 365584384,
+          "plugin_context_export": 355786752,
+          "plugin_disconnect": 281534464,
+          "admin_reader": 286781440,
+          "attachment_range": 290521088,
+          "attachment_preview": 323923968,
+          "share_create": 273539072,
+          "share_read": 280768512,
+          "share_revoke": 283389952,
+          "batch_export": 361123840,
+          "batch_download": 361123840,
+          "batch_release": 351514624,
+          "export_recovery": 352718848,
+          "export_compare": 352718848,
+          "reading_sync": 345210880,
+          "annotation_notebook": 288546816,
+          "personal_export": 367955968,
+          "personal_preview": 357261312,
+          "personal_restore": 364806144,
+          "personal_readback": 289038336,
+          "system_migration_fixture": 357097472,
+          "system_export": 373579776,
+          "admin_remove_fixture": 364470272,
+          "system_preview": 364470272,
+          "system_restore": 373739520,
+          "system_readback": 318533632,
+          "system_preference_choice": 324665344,
+          "system_new_account": 405377024,
+          "conversation_create": 356528128,
+          "edit_conflict": 357744640,
+          "edit_index": 353292288,
+          "append_select": 292765696,
+          "append_commit": 379310080,
+          "merge": 379310080,
+          "split": 295632896,
+          "delete": 303226880,
+          "append_changed_target": 332451840,
+          "append_changed_source": 355926016,
+          "preview_json": 356024320,
+          "commit_json": 368345088,
+          "cleanup_json": 368345088,
+          "preview_markdown": 358928384,
+          "commit_markdown": 369815552,
+          "cleanup_markdown": 369930240,
+          "preview_gzip": 369930240,
+          "commit_gzip": 361132032,
+          "cleanup_gzip": 353841152,
+          "discard_preview": 295661568,
+          "account_profile": 296259584,
+          "admin_request": 312082432,
+          "session_revoke": 365674496,
+          "context_preset": 312864768,
+          "disabled_services": 316968960,
+          "retired_contracts": 328159232,
+          "skill_roundtrip": 340295680,
+          "mail_recovery": 350773248
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 210042880,
+          "worker": 69450752,
+          "web": 115486720,
+          "worker_executor": 103814144
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 91287552,
+          "postgres": 356175872,
+          "api": 224612352,
+          "worker": 83001344,
+          "web": 118239232,
+          "nginx": 12771328,
+          "worker_executor": 120840192
+        },
+        "observed_disk_delta": {
+          "runner": 73940992,
+          "docker": 73940992
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997004303,
+        "result_sha256": "bf5d9831f5afdf0b0da372f8b2a7f4290405d9a802688f42ab8394703cdec9b2",
+        "completed_stages": 70,
+        "oom_kill": 0,
+        "cpu_usec": 58760324,
+        "io_bytes": {
+          "rbytes": 60301312,
+          "wbytes": 193384448
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "administrator": [
+            1.0624,
+            1055824,
+            388689920,
+            true
+          ],
+          "capacity_boundary": [
+            0.8139,
+            808210,
+            388689920,
+            true
+          ],
+          "admin_conversation": [
+            0.0565,
+            54354,
+            343179264,
+            true
+          ],
+          "plugin_consent": [
+            0.0646,
+            63315,
+            344481792,
+            true
+          ],
+          "plugin_single_upload": [
+            0.0386,
+            36370,
+            345518080,
+            true
+          ],
+          "plugin_single_review": [
+            1.8955,
+            1310798,
+            419295232,
+            true
+          ],
+          "plugin_single_commit": [
+            1.7706,
+            1591836,
+            455061504,
+            true
+          ],
+          "plugin_batch_one_upload": [
+            0.0771,
+            65807,
+            444866560,
+            true
+          ],
+          "plugin_batch_one_review": [
+            1.3066,
+            1270604,
+            444157952,
+            true
+          ],
+          "plugin_batch_one_commit": [
+            1.3915,
+            1442717,
+            452481024,
+            true
+          ],
+          "plugin_batch_two_upload": [
+            0.2454,
+            216318,
+            453398528,
+            true
+          ],
+          "plugin_batch_two_review": [
+            1.3091,
+            1314599,
+            453398528,
+            true
+          ],
+          "plugin_batch_two_commit": [
+            1.3988,
+            1427195,
+            459169792,
+            true
+          ],
+          "plugin_catalog": [
+            0.2503,
+            230609,
+            460521472,
+            true
+          ],
+          "plugin_options": [
+            0.1114,
+            137593,
+            460521472,
+            true
+          ],
+          "plugin_context_export": [
+            1.3838,
+            1379485,
+            449978368,
+            true
+          ],
+          "plugin_disconnect": [
+            0.0067,
+            19387,
+            374616064,
+            true
+          ],
+          "admin_reader": [
+            0.2993,
+            322901,
+            380268544,
+            true
+          ],
+          "attachment_range": [
+            0.0872,
+            93249,
+            384196608,
+            true
+          ],
+          "attachment_preview": [
+            0.873,
+            841130,
+            417501184,
+            true
+          ],
+          "share_create": [
+            0.0239,
+            41210,
+            367120384,
+            true
+          ],
+          "share_read": [
+            0.1515,
+            148210,
+            374624256,
+            true
+          ],
+          "share_revoke": [
+            0.0299,
+            62549,
+            377286656,
+            true
+          ],
+          "batch_export": [
+            1.1998,
+            1164554,
+            456753152,
+            true
+          ],
+          "batch_download": [
+            0.0627,
+            101326,
+            456753152,
+            true
+          ],
+          "batch_release": [
+            0.0586,
+            26439,
+            445538304,
+            true
+          ],
+          "export_recovery": [
+            1.0645,
+            1068115,
+            448167936,
+            true
+          ],
+          "export_compare": [
+            0.1102,
+            117793,
+            448167936,
+            true
+          ],
+          "reading_sync": [
+            0.1062,
+            125514,
+            439586816,
+            true
+          ],
+          "annotation_notebook": [
+            0.3038,
+            320408,
+            383262720,
+            true
+          ],
+          "personal_export": [
+            1.5941,
+            1574898,
+            468672512,
+            true
+          ],
+          "personal_preview": [
+            1.3849,
+            1376701,
+            458678272,
+            true
+          ],
+          "personal_restore": [
+            1.9641,
+            1962092,
+            469569536,
+            true
+          ],
+          "personal_readback": [
+            0.1081,
+            140332,
+            388149248,
+            true
+          ],
+          "system_migration_fixture": [
+            0.5453,
+            502272,
+            456564736,
+            true
+          ],
+          "system_export": [
+            1.8343,
+            1863523,
+            479043584,
+            true
+          ],
+          "admin_remove_fixture": [
+            1.3559,
+            1327135,
+            469487616,
+            true
+          ],
+          "system_preview": [
+            1.6028,
+            1629870,
+            469487616,
+            true
+          ],
+          "system_restore": [
+            2.9818,
+            2972795,
+            477048832,
+            true
+          ],
+          "system_readback": [
+            0.2684,
+            257632,
+            416317440,
+            true
+          ],
+          "system_preference_choice": [
+            0.1233,
+            159669,
+            422313984,
+            true
+          ],
+          "system_new_account": [
+            0.897,
+            902573,
+            504045568,
+            true
+          ],
+          "conversation_create": [
+            0.4586,
+            434720,
+            454938624,
+            true
+          ],
+          "edit_conflict": [
+            0.2084,
+            234499,
+            455970816,
+            true
+          ],
+          "edit_index": [
+            2.6768,
+            2634084,
+            451149824,
+            true
+          ],
+          "append_select": [
+            0.1061,
+            127988,
+            390512640,
+            true
+          ],
+          "append_commit": [
+            1.4108,
+            1415436,
+            478449664,
+            true
+          ],
+          "merge": [
+            1.6453,
+            1603055,
+            478449664,
+            true
+          ],
+          "split": [
+            0.195,
+            215687,
+            393715712,
+            true
+          ],
+          "delete": [
+            0.1956,
+            205871,
+            400998400,
+            true
+          ],
+          "append_changed_target": [
+            0.5954,
+            611073,
+            430755840,
+            true
+          ],
+          "append_changed_source": [
+            0.579,
+            574975,
+            454799360,
+            true
+          ],
+          "preview_json": [
+            0.5825,
+            576201,
+            454799360,
+            true
+          ],
+          "commit_json": [
+            2.4012,
+            2406394,
+            467574784,
+            true
+          ],
+          "cleanup_json": [
+            0.0661,
+            63151,
+            467574784,
+            true
+          ],
+          "preview_markdown": [
+            1.1815,
+            1172830,
+            458092544,
+            true
+          ],
+          "commit_markdown": [
+            1.3293,
+            1330149,
+            468889600,
+            true
+          ],
+          "cleanup_markdown": [
+            0.0498,
+            52930,
+            469327872,
+            true
+          ],
+          "preview_gzip": [
+            0.2908,
+            293422,
+            469327872,
+            true
+          ],
+          "commit_gzip": [
+            1.3244,
+            1327112,
+            459476992,
+            true
+          ],
+          "cleanup_gzip": [
+            0.0422,
+            31894,
+            452186112,
+            true
+          ],
+          "discard_preview": [
+            0.3114,
+            342696,
+            393785344,
+            true
+          ],
+          "account_profile": [
+            0.0576,
+            37738,
+            394145792,
+            true
+          ],
+          "admin_request": [
+            0.3272,
+            364026,
+            410386432,
+            true
+          ],
+          "session_revoke": [
+            2.5757,
+            2563648,
+            465620992,
+            true
+          ],
+          "context_preset": [
+            0.0122,
+            28237,
+            411037696,
+            true
+          ],
+          "disabled_services": [
+            0.0754,
+            69121,
+            415105024,
+            true
+          ],
+          "retired_contracts": [
+            0.2061,
+            224482,
+            426557440,
+            true
+          ],
+          "skill_roundtrip": [
+            0.3586,
+            335571,
+            439037952,
+            true
+          ],
+          "mail_recovery": [
+            0.2196,
+            258323,
+            447729664,
+            true
+          ]
+        },
+        "events_sha256": "aa23a66d26a0810a08368485e51ee79f99f13860f096d52d8aabdb984a9788cd",
+        "verified": [
+          {
+            "stage": "plugin_single_commit",
+            "event": "verified_asset",
+            "byte_size": 9,
+            "sha256": "3deb6a0b6ea4115301844b07646888c7a780b8dcfaac645e6c33269d0440072d"
+          },
+          {
+            "stage": "plugin_batch_one_commit",
+            "event": "verified_asset",
+            "byte_size": 9,
+            "sha256": "3deb6a0b6ea4115301844b07646888c7a780b8dcfaac645e6c33269d0440072d"
+          },
+          {
+            "stage": "plugin_batch_two_commit",
+            "event": "verified_asset",
+            "byte_size": 4230000,
+            "sha256": "3ac2a5989b4d2707575f01a88ebab964a0368ef49851c9e4abeafd9fb1e44b5b"
+          },
+          {
+            "stage": "batch_download",
+            "event": "verified_batch",
+            "byte_size": 4532,
+            "sha256": "d8219c1ff03fa2c7536af5419dcf051e4dc800a391a6076384d5a37b8d52f806",
+            "conversations": 3
+          },
+          {
+            "stage": "personal_export",
+            "event": "archive",
+            "byte_size": 4246665,
+            "sha256": "10ee4515b81b7710d6f795403190dca3f0559bea01bd9d502fedd6e99f1fb681"
+          },
+          {
+            "stage": "personal_restore",
+            "event": "verified_restore",
+            "conversations": 4
+          },
+          {
+            "stage": "personal_readback",
+            "event": "verified_links",
+            "conversations": 2,
+            "identities": 16
+          },
+          {
+            "stage": "system_export",
+            "event": "archive",
+            "byte_size": 4256272,
+            "sha256": "595639bd957214c8cf203067b4d2f807709fe2c4fdbf6b1c5e70538e4b2189cf"
+          },
+          {
+            "stage": "system_restore",
+            "event": "verified_restore",
+            "conversations": 10
+          },
+          {
+            "stage": "system_readback",
+            "event": "verified_links",
+            "conversations": 4,
+            "identities": 32
+          }
+        ],
+        "last_complete_task_timings": {
+          "attachment_preview": {
+            "queued_s": 0.411441,
+            "execution_s": 0.24084
+          },
+          "batch_export": {
+            "queued_s": 0.642715,
+            "execution_s": 0.40862
+          },
+          "export_recovery": {
+            "queued_s": 0.739204,
+            "execution_s": 0.246192
+          },
+          "personal_export": {
+            "queued_s": 0.420106,
+            "execution_s": 0.808449
+          },
+          "personal_preview": {
+            "queued_s": 0.789949,
+            "execution_s": 0.409074
+          },
+          "personal_restore": {
+            "queued_s": 0.719418,
+            "execution_s": 0.756581
+          },
+          "system_export": {
+            "queued_s": 0.215975,
+            "execution_s": 0.893428
+          },
+          "admin_remove_fixture": {
+            "queued_s": 0.841957,
+            "execution_s": 0.375692
+          },
+          "system_preview": {
+            "queued_s": 0.807943,
+            "execution_s": 0.421858
+          },
+          "system_restore": {
+            "queued_s": 0.674144,
+            "execution_s": 1.233911
+          },
+          "edit_index": {
+            "queued_s": 2.167125,
+            "execution_s": 0.364539
+          },
+          "merge": {
+            "queued_s": 0.859661,
+            "execution_s": 0.443966
+          },
+          "commit_json": {
+            "queued_s": 1.87244,
+            "execution_s": 0.297616
+          },
+          "preview_markdown": {
+            "queued_s": 0.773743,
+            "execution_s": 0.298076
+          },
+          "commit_markdown": {
+            "queued_s": 0.862471,
+            "execution_s": 0.297309
+          },
+          "commit_gzip": {
+            "queued_s": 0.681177,
+            "execution_s": 0.342526
+          }
+        },
+        "postgres_samples": {
+          "n": 2,
+          "max_clients": 8,
+          "wal_position_delta_bytes": 1543064
+        },
+        "http_status_counts": {
+          "502": 6,
+          "200": 651,
+          "201": 26,
+          "404": 38,
+          "409": 15,
+          "202": 24,
+          "204": 8,
+          "401": 5,
+          "206": 4,
+          "416": 1,
+          "410": 10,
+          "503": 2,
+          "422": 1
+        }
+      }
+    }
+  },
+  "users": {
+    "databaseId": 52068518519,
+    "attempt": 1,
+    "headSha": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+    "createdAt": "2026-12-27T06:24:18Z",
+    "updatedAt": "2026-12-27T07:02:31Z",
+    "conclusion": "failure",
+    "status": "completed",
+    "jobs": [
+      {
+        "name": "users (256)",
+        "databaseId": 160997682438,
+        "startedAt": "2026-12-27T06:24:22Z",
+        "completedAt": "2026-12-27T06:26:25Z",
+        "conclusion": "failure"
+      },
+      {
+        "name": "users (512)",
+        "databaseId": 160997682614,
+        "startedAt": "2026-12-27T06:24:22Z",
+        "completedAt": "2026-12-27T06:30:48Z",
+        "conclusion": "failure"
+      },
+      {
+        "name": "users (1024)",
+        "databaseId": 160997682757,
+        "startedAt": "2026-12-27T06:24:21Z",
+        "completedAt": "2026-12-27T07:02:30Z",
+        "conclusion": "failure"
+      }
+    ],
+    "results": {
+      "1024/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:24:30.956480+00:00",
+        "build_end": "2026-12-27T06:26:44.882191+00:00",
+        "end": "2026-12-27T07:02:28.128428+00:00",
+        "status": "failed",
+        "stage": "login",
+        "reason": "BlockingIOError",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "ready_s": 12.4297,
+        "elapsed_s": 2142.4699,
+        "group_memory_peak": 631513088,
+        "sampled_anon_peak": {
+          "startup": 261988352,
+          "administrator": 301830144,
+          "setup": 405622784,
+          "session": 412995584,
+          "mixed": 447913984,
+          "recovery_after_mixed": 412229632,
+          "submit": 451985408,
+          "offline_readback": 445628416,
+          "login": 447741952
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 239165440,
+          "worker": 67658752,
+          "web": 122423296,
+          "worker_executor": 84812800
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 92471296,
+          "postgres": 529674240,
+          "api": 254902272,
+          "worker": 80941056,
+          "web": 125079552,
+          "nginx": 24428544,
+          "worker_executor": 102498304
+        },
+        "observed_disk_delta": {
+          "runner": 121643008,
+          "docker": 121643008
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997682757,
+        "result_sha256": "1d592745cfb1211d55a2e9aabf3b5b39fc8c460c20e64a46352aae830abfd1d4",
+        "completed_stages": 6,
+        "oom_kill": 0,
+        "cpu_usec": 2079517979,
+        "io_bytes": {
+          "rbytes": 0,
+          "wbytes": 412454912
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "administrator": [
+            1.0255,
+            1026471,
+            388968448,
+            true
+          ],
+          "setup": [
+            299.269,
+            287197296,
+            521838592,
+            true
+          ],
+          "session": [
+            15.4017,
+            15325204,
+            551870464,
+            true
+          ],
+          "mixed": [
+            150.4323,
+            149095587,
+            599552000,
+            false
+          ],
+          "recovery_after_mixed": [
+            0.0055,
+            5773,
+            551591936,
+            true
+          ],
+          "submit": [
+            39.1809,
+            38813713,
+            603074560,
+            true
+          ],
+          "offline_readback": [
+            1618.3879,
+            1573433981,
+            589979648,
+            true
+          ],
+          "login": [
+            5.8854,
+            5820687,
+            595808256,
+            false
+          ]
+        },
+        "events_sha256": "072533645839556a704448f35684ff5bb6edd9921b5af0b0e0e5851085d010b8",
+        "last_memory_bytes": {
+          "anon": 416210944,
+          "shmem": 16986112,
+          "kernel": 20213760,
+          "file_dirty": 241664,
+          "file_writeback": 0,
+          "inactive_file": 105672704,
+          "active_file": 16384
+        },
+        "postgres_samples": {
+          "n": 4,
+          "max_clients": 10,
+          "wal_position_delta_bytes": 54136608
+        },
+        "http_status_counts": {
+          "502": 6,
+          "200": 12031,
+          "201": 2000,
+          "404": 1000,
+          "202": 1000,
+          "503": 676
+        },
+        "target_users": 1000,
+        "mixed_rounds": 3,
+        "offline_packages_verified": 1000,
+        "scenarios": {
+          "setup": {
+            "target": 1000,
+            "ramp": true,
+            "peak_inflight": 1,
+            "outcomes": {
+              "completed": 1000
+            },
+            "timings": {
+              "register": {
+                "n": 1000,
+                "max_s": 0.548128,
+                "p50_s": 0.183207,
+                "p95_s": 0.301003,
+                "p99_s": 0.401871
+              },
+              "create": {
+                "n": 1000,
+                "max_s": 0.520317,
+                "p50_s": 0.096829,
+                "p95_s": 0.183219,
+                "p99_s": 0.271175
+              },
+              "journey": {
+                "n": 1000,
+                "max_s": 0.713543,
+                "p50_s": 0.268796,
+                "p95_s": 0.477837,
+                "p99_s": 0.558271
+              }
+            },
+            "error": null
+          },
+          "session": {
+            "target": 1000,
+            "ramp": false,
+            "peak_inflight": 1000,
+            "outcomes": {
+              "completed": 1000
+            },
+            "timings": {
+              "session": {
+                "n": 1000,
+                "max_s": 10.383742,
+                "p50_s": 5.844738,
+                "p95_s": 9.959374,
+                "p99_s": 10.288765
+              },
+              "foreign_denied": {
+                "n": 1000,
+                "max_s": 10.275984,
+                "p50_s": 6.900772,
+                "p95_s": 9.894387,
+                "p99_s": 10.208848
+              },
+              "journey": {
+                "n": 1000,
+                "max_s": 15.170506,
+                "p50_s": 12.746483,
+                "p95_s": 14.852715,
+                "p99_s": 15.042123
+              }
+            },
+            "error": null
+          },
+          "mixed": {
+            "target": 1000,
+            "ramp": false,
+            "peak_inflight": 1000,
+            "outcomes": {
+              "interrupted": 841,
+              "failed": 159
+            },
+            "timings": {
+              "reader": {
+                "n": 1841,
+                "max_s": 24.431411,
+                "p50_s": 9.908903,
+                "p95_s": 22.835957,
+                "p99_s": 24.094377
+              },
+              "search": {
+                "n": 1731,
+                "max_s": 24.013265,
+                "p50_s": 16.577506,
+                "p95_s": 20.470498,
+                "p99_s": 22.715
+              },
+              "save": {
+                "n": 1626,
+                "max_s": 19.440869,
+                "p50_s": 17.284776,
+                "p95_s": 19.207461,
+                "p99_s": 19.394415
+              },
+              "readback": {
+                "n": 1530,
+                "max_s": 18.188347,
+                "p50_s": 16.589964,
+                "p95_s": 17.861828,
+                "p99_s": 18.114787
+              },
+              "markdown": {
+                "n": 1283,
+                "max_s": 60.000788,
+                "p50_s": 33.681351,
+                "p95_s": 56.313862,
+                "p99_s": 59.223873
+              }
+            },
+            "error": "TimeoutError"
+          },
+          "submit": {
+            "target": 1000,
+            "ramp": false,
+            "peak_inflight": 1000,
+            "outcomes": {
+              "completed": 1000
+            },
+            "timings": {
+              "submit": {
+                "n": 1000,
+                "max_s": 38.759247,
+                "p50_s": 24.222865,
+                "p95_s": 37.307251,
+                "p99_s": 38.428414
+              },
+              "journey": {
+                "n": 1000,
+                "max_s": 38.86152,
+                "p50_s": 24.243424,
+                "p95_s": 37.307388,
+                "p99_s": 38.450938
+              },
+              "task": {
+                "n": 1000,
+                "max_s": 0.060899,
+                "p50_s": 0.007796,
+                "p95_s": 0.021448,
+                "p99_s": 0.032577
+              },
+              "queue": {
+                "n": 1000,
+                "max_s": 1631.933085,
+                "p50_s": 818.588342,
+                "p95_s": 1555.980137,
+                "p99_s": 1612.319298
+              },
+              "execution": {
+                "n": 1000,
+                "max_s": 1.295403,
+                "p50_s": 0.372303,
+                "p95_s": 0.481674,
+                "p99_s": 0.758224
+              },
+              "package": {
+                "n": 1000,
+                "max_s": 0.286422,
+                "p50_s": 0.009371,
+                "p95_s": 0.040874,
+                "p99_s": 0.105348
+              },
+              "download": {
+                "n": 1000,
+                "max_s": 0.549979,
+                "p50_s": 0.013109,
+                "p95_s": 0.068094,
+                "p99_s": 0.189607
+              },
+              "submit_to_verified": {
+                "n": 1000,
+                "max_s": 1657.360338,
+                "p50_s": 842.974756,
+                "p95_s": 1578.790588,
+                "p99_s": 1641.510424
+              }
+            },
+            "error": null
+          },
+          "login": {
+            "target": 1000,
+            "ramp": false,
+            "peak_inflight": 693,
+            "outcomes": {
+              "interrupted": 322,
+              "failed": 678
+            },
+            "timings": {
+              "login": {
+                "n": 15,
+                "max_s": 5.634492,
+                "p50_s": 4.006975,
+                "p95_s": 5.634492,
+                "p99_s": 5.634492
+              }
+            },
+            "error": "BlockingIOError"
+          }
+        }
+      },
+      "256/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:24:35.823462+00:00",
+        "build_end": "2026-12-27T06:26:13.760508+00:00",
+        "end": "2026-12-27T06:26:21.187502+00:00",
+        "status": "failed",
+        "stage": "administrator",
+        "reason": "http_503_unclassified",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "ready_s": 6.9917,
+        "elapsed_s": 7.2904,
+        "group_memory_peak": 268435456,
+        "sampled_anon_peak": {
+          "startup": 191913984,
+          "administrator": 193687552
+        },
+        "roles_pss_complete_sample_peak": {
+          "web": 112499712,
+          "worker": 51477504,
+          "api": 71056384
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 90906624,
+          "postgres": 130949120,
+          "web": 115195904,
+          "nginx": 14540800,
+          "worker": 73187328,
+          "api": 93917184
+        },
+        "observed_disk_delta": {
+          "runner": 54575104,
+          "docker": 54575104
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997682438,
+        "result_sha256": "63ad637308b1d5a363830ad4700d46f690ed90901e6b54cc92c1082537b28e73",
+        "completed_stages": 0,
+        "oom_kill": 0,
+        "cpu_usec": 6051956,
+        "io_bytes": {
+          "rbytes": 0,
+          "wbytes": 116060160
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "administrator": [
+            0.0393,
+            39930,
+            268431360,
+            false
+          ]
+        },
+        "events_sha256": "26fa657586129616d923721bbbe63ea88497d7d39af03f4587fb2de67da55c02",
+        "last_memory_bytes": {
+          "anon": 193687552,
+          "shmem": 9457664,
+          "kernel": 14745600,
+          "file_dirty": 16384,
+          "file_writeback": 0,
+          "inactive_file": 49692672,
+          "active_file": 53248
+        },
+        "postgres_samples": {
+          "n": 1,
+          "max_clients": 3,
+          "wal_position_delta_bytes": 0
+        },
+        "http_status_counts": {
+          "502": 4,
+          "200": 2,
+          "503": 1
+        },
+        "target_users": 5,
+        "mixed_rounds": 3,
+        "offline_packages_verified": 0,
+        "scenarios": {}
+      },
+      "512/candidate": {
+        "revision": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "variant": "candidate",
+        "start": "2026-12-27T06:24:29.757713+00:00",
+        "build_end": "2026-12-27T06:26:49.649473+00:00",
+        "end": "2026-12-27T06:30:45.050209+00:00",
+        "status": "failed",
+        "stage": "login",
+        "reason": "scenario.failed",
+        "tree_sha256": "6563037b6ee893fc7d2205cb654fade8752975bdf1503c0c8bd984d3ebe93c5e",
+        "ready_s": 9.6874,
+        "elapsed_s": 234.6779,
+        "group_memory_peak": 484655104,
+        "sampled_anon_peak": {
+          "startup": 265568256,
+          "administrator": 295698432,
+          "setup": 321355776,
+          "session": 321273856,
+          "mixed": 356859904,
+          "submit": 363167744,
+          "offline_readback": 370593792,
+          "login": 350670848
+        },
+        "roles_pss_complete_sample_peak": {
+          "api": 212529152,
+          "worker": 67000320,
+          "web": 116320256,
+          "worker_executor": 84721664
+        },
+        "roles_rss_sampled_peak": {
+          "setup_and_other": 157626368,
+          "postgres": 403255296,
+          "api": 226242560,
+          "worker": 80424960,
+          "web": 119115776,
+          "nginx": 15429632,
+          "worker_executor": 102367232
+        },
+        "observed_disk_delta": {
+          "runner": 77393920,
+          "docker": 77393920
+        },
+        "removed_own_container": true,
+        "removed_workspace": true,
+        "job": 160997682614,
+        "result_sha256": "b6f3322ba8b6f4e3120ece6da9e5f6f9fd1fffb297ece1529d7364fa77c42d0c",
+        "completed_stages": 6,
+        "oom_kill": 0,
+        "cpu_usec": 228630291,
+        "io_bytes": {
+          "rbytes": 0,
+          "wbytes": 109654016
+        },
+        "stage_units": [
+          "seconds",
+          "cpu_usec",
+          "sampled_current_peak_bytes",
+          "completed"
+        ],
+        "stages": {
+          "administrator": [
+            0.9032,
+            905223,
+            382779392,
+            true
+          ],
+          "setup": [
+            28.2159,
+            27642492,
+            410820608,
+            true
+          ],
+          "session": [
+            2.3093,
+            2378092,
+            412471296,
+            true
+          ],
+          "mixed": [
+            24.8641,
+            24611285,
+            450895872,
+            true
+          ],
+          "submit": [
+            3.7069,
+            3715567,
+            458178560,
+            true
+          ],
+          "offline_readback": [
+            162.6961,
+            158380799,
+            482435072,
+            true
+          ],
+          "login": [
+            1.8302,
+            1848697,
+            462454784,
+            false
+          ]
+        },
+        "events_sha256": "8bf7cc96aa62a34d05cc0cb7b271f68d0f27574d884ca36f5befa147f3d86cbb",
+        "last_memory_bytes": {
+          "anon": 283553792,
+          "shmem": 16961536,
+          "kernel": 17813504,
+          "file_dirty": 401408,
+          "file_writeback": 0,
+          "inactive_file": 75296768,
+          "active_file": 12288
+        },
+        "postgres_samples": {
+          "n": 5,
+          "max_clients": 9,
+          "wal_position_delta_bytes": 4685856
+        },
+        "http_status_counts": {
+          "502": 6,
+          "200": 1918,
+          "201": 200,
+          "404": 100,
+          "202": 100,
+          "503": 92
+        },
+        "target_users": 100,
+        "mixed_rounds": 3,
+        "offline_packages_verified": 100,
+        "scenarios": {
+          "setup": {
+            "target": 100,
+            "ramp": true,
+            "peak_inflight": 1,
+            "outcomes": {
+              "completed": 100
+            },
+            "timings": {
+              "register": {
+                "n": 100,
+                "max_s": 0.2834,
+                "p50_s": 0.181043,
+                "p95_s": 0.214712,
+                "p99_s": 0.259131
+              },
+              "create": {
+                "n": 100,
+                "max_s": 0.758542,
+                "p50_s": 0.09054,
+                "p95_s": 0.127694,
+                "p99_s": 0.350198
+              },
+              "journey": {
+                "n": 100,
+                "max_s": 0.924691,
+                "p50_s": 0.270178,
+                "p95_s": 0.33307,
+                "p99_s": 0.519624
+              }
+            },
+            "error": null
+          },
+          "session": {
+            "target": 100,
+            "ramp": false,
+            "peak_inflight": 100,
+            "outcomes": {
+              "completed": 100
+            },
+            "timings": {
+              "session": {
+                "n": 100,
+                "max_s": 1.788057,
+                "p50_s": 0.693345,
+                "p95_s": 1.70107,
+                "p99_s": 1.77885
+              },
+              "foreign_denied": {
+                "n": 100,
+                "max_s": 1.830431,
+                "p50_s": 1.378497,
+                "p95_s": 1.803433,
+                "p99_s": 1.82679
+              },
+              "journey": {
+                "n": 100,
+                "max_s": 2.29249,
+                "p50_s": 2.079528,
+                "p95_s": 2.284521,
+                "p99_s": 2.291677
+              }
+            },
+            "error": null
+          },
+          "mixed": {
+            "target": 100,
+            "ramp": false,
+            "peak_inflight": 100,
+            "outcomes": {
+              "completed": 100
+            },
+            "timings": {
+              "reader": {
+                "n": 300,
+                "max_s": 3.295882,
+                "p50_s": 0.152099,
+                "p95_s": 2.983348,
+                "p99_s": 3.210206
+              },
+              "search": {
+                "n": 300,
+                "max_s": 2.898202,
+                "p50_s": 0.087681,
+                "p95_s": 2.493462,
+                "p99_s": 2.837556
+              },
+              "save": {
+                "n": 300,
+                "max_s": 1.744946,
+                "p50_s": 0.176902,
+                "p95_s": 1.669769,
+                "p99_s": 1.695932
+              },
+              "readback": {
+                "n": 300,
+                "max_s": 1.662572,
+                "p50_s": 0.083406,
+                "p95_s": 1.577878,
+                "p99_s": 1.627006
+              },
+              "markdown": {
+                "n": 300,
+                "max_s": 8.093339,
+                "p50_s": 6.141554,
+                "p95_s": 7.797217,
+                "p99_s": 7.918899
+              },
+              "journey": {
+                "n": 100,
+                "max_s": 24.846079,
+                "p50_s": 24.316555,
+                "p95_s": 24.806329,
+                "p99_s": 24.836491
+              }
+            },
+            "error": null
+          },
+          "submit": {
+            "target": 100,
+            "ramp": false,
+            "peak_inflight": 100,
+            "outcomes": {
+              "completed": 100
+            },
+            "timings": {
+              "submit": {
+                "n": 100,
+                "max_s": 3.686233,
+                "p50_s": 1.889962,
+                "p95_s": 3.592537,
+                "p99_s": 3.678912
+              },
+              "journey": {
+                "n": 100,
+                "max_s": 3.686372,
+                "p50_s": 1.89013,
+                "p95_s": 3.592719,
+                "p99_s": 3.679051
+              },
+              "task": {
+                "n": 100,
+                "max_s": 0.037246,
+                "p50_s": 0.007717,
+                "p95_s": 0.019021,
+                "p99_s": 0.02669
+              },
+              "queue": {
+                "n": 100,
+                "max_s": 163.61829,
+                "p50_s": 83.324738,
+                "p95_s": 155.354819,
+                "p99_s": 163.546601
+              },
+              "execution": {
+                "n": 100,
+                "max_s": 0.948847,
+                "p50_s": 0.372397,
+                "p95_s": 0.482049,
+                "p99_s": 0.61872
+              },
+              "package": {
+                "n": 100,
+                "max_s": 0.034739,
+                "p50_s": 0.005866,
+                "p95_s": 0.024054,
+                "p99_s": 0.0281
+              },
+              "download": {
+                "n": 100,
+                "max_s": 0.257839,
+                "p50_s": 0.012528,
+                "p95_s": 0.064124,
+                "p99_s": 0.105509
+              },
+              "submit_to_verified": {
+                "n": 100,
+                "max_s": 166.42213,
+                "p50_s": 86.378984,
+                "p95_s": 159.072874,
+                "p99_s": 165.37361
+              }
+            },
+            "error": null
+          },
+          "login": {
+            "target": 100,
+            "ramp": false,
+            "peak_inflight": 100,
+            "outcomes": {
+              "completed": 6,
+              "interrupted": 2,
+              "failed": 92
+            },
+            "timings": {
+              "login": {
+                "n": 8,
+                "max_s": 1.816813,
+                "p50_s": 0.914775,
+                "p95_s": 1.816813,
+                "p99_s": 1.816813
+              },
+              "login_session": {
+                "n": 6,
+                "max_s": 0.005797,
+                "p50_s": 0.004405,
+                "p95_s": 0.005797,
+                "p99_s": 0.005797
+              },
+              "journey": {
+                "n": 6,
+                "max_s": 1.332096,
+                "p50_s": 0.732853,
+                "p95_s": 1.332096,
+                "p99_s": 1.332096
+              }
+            },
+            "error": "http_503_unclassified"
+          }
+        }
+      }
+    }
+  },
+  "method_observations": {
+    "sha": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+    "ci": "52068323500",
+    "attempt": "1",
+    "merged_sha256": "5dbff8fec2231ded70cb9cc22d84b5596be4faab62adf98f22ff414553c0634b",
+    "inventory": 434,
+    "ci_only": {
+      "success_observed": 390,
+      "unobserved": 27,
+      "other_status_only": 17
+    },
+    "local": [
+      {
+        "trial": "4706",
+        "profile": "core_operations",
+        "started": "2026-12-27T14:22:03.584100+08:00",
+        "end": "2026-12-27T14:23:56.494296+08:00",
+        "stage_count": 70,
+        "stages": [
+          "administrator",
+          "capacity_boundary",
+          "admin_conversation",
+          "plugin_consent",
+          "plugin_single_upload",
+          "plugin_single_review",
+          "plugin_single_commit",
+          "plugin_batch_one_upload",
+          "plugin_batch_one_review",
+          "plugin_batch_one_commit",
+          "plugin_batch_two_upload",
+          "plugin_batch_two_review",
+          "plugin_batch_two_commit",
+          "plugin_catalog",
+          "plugin_options",
+          "plugin_context_export",
+          "plugin_disconnect",
+          "admin_reader",
+          "attachment_range",
+          "attachment_preview",
+          "share_create",
+          "share_read",
+          "share_revoke",
+          "batch_export",
+          "batch_download",
+          "batch_release",
+          "export_recovery",
+          "export_compare",
+          "reading_sync",
+          "annotation_notebook",
+          "personal_export",
+          "personal_preview",
+          "personal_restore",
+          "personal_readback",
+          "system_migration_fixture",
+          "system_export",
+          "admin_remove_fixture",
+          "system_preview",
+          "system_restore",
+          "system_readback",
+          "system_preference_choice",
+          "system_new_account",
+          "conversation_create",
+          "edit_conflict",
+          "edit_index",
+          "append_select",
+          "append_commit",
+          "merge",
+          "split",
+          "delete",
+          "append_changed_target",
+          "append_changed_source",
+          "preview_json",
+          "commit_json",
+          "cleanup_json",
+          "preview_markdown",
+          "commit_markdown",
+          "cleanup_markdown",
+          "preview_gzip",
+          "commit_gzip",
+          "cleanup_gzip",
+          "discard_preview",
+          "account_profile",
+          "admin_request",
+          "session_revoke",
+          "context_preset",
+          "disabled_services",
+          "retired_contracts",
+          "skill_roundtrip",
+          "mail_recovery"
+        ],
+        "methods": 144,
+        "succeeded": 129,
+        "hashes": {
+          "result.json": "00f56df3a5708afa369ed2ae4a27465715bca8b82945b8c2356eddcb96cb4b53",
+          "methods.jsonl": "d4c6ee87f84df8d3351055172b772bba869c0cf62a4d45865774fbbbd9d504b3",
+          "events.jsonl": "e381f9bbd0a9149a7dc58f1aa62adae8770740dd7de1869b6317df22ea567415"
+        }
+      },
+      {
+        "trial": "4805",
+        "profile": "additional_real_postgres_routes",
+        "started": "2026-12-27T14:24:22.507347+08:00",
+        "end": "2026-12-27T14:25:04.463616+08:00",
+        "stage_count": 23,
+        "stages": [
+          "administrator",
+          "capacity_boundary",
+          "updater_backup_control",
+          "credential_recovery",
+          "preset_device_release",
+          "skill_roundtrip",
+          "mail_recovery",
+          "plugin_consent",
+          "plugin_single_upload",
+          "plugin_single_review",
+          "plugin_single_commit",
+          "plugin_batch_one_upload",
+          "plugin_batch_one_review",
+          "plugin_batch_one_commit",
+          "plugin_batch_two_upload",
+          "plugin_batch_two_review",
+          "plugin_batch_two_commit",
+          "plugin_catalog",
+          "plugin_options",
+          "plugin_context_export",
+          "plugin_disconnect",
+          "retired_contracts",
+          "derivative"
+        ],
+        "methods": 69,
+        "succeeded": 58,
+        "hashes": {
+          "result.json": "e0c3c0a640450761196b2565974fdb3dce267f2798bc92cf9b6aa9eec2ae56bd",
+          "methods.jsonl": "ebb1866a85a49010fe0913d886075eb03c2330252de970e0fc0f96a05422d747",
+          "events.jsonl": "792395ed042768b65898a06dad15e5b510da2b4c4e7b1ec0846db760e9931767"
+        }
+      }
+    ],
+    "methods": [
+      [
+        "DELETE /api/adaptive-import/sessions/{import_id}",
+        25,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/adaptive-import/sessions/{import_id}/artifacts/{artifact_id}",
+        17,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/adaptive-import/sessions/{import_id}/groups/{group_id}",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/admin/access/invitations/{invitation_id}",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/admin/import-formats/{profile_id}/publication",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/admin/noise-rules/{rule_id}/publication",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/admin/system-skills/{skill_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/annotations/{annotation_id}",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/attachment-upload-sessions/{session_id}/items/{item_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/content-cleanup/exceptions/{exception_id}",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/content-cleanup/rules/{rule_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/content-cleanup/scans/{scan_id}",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/conversations/{conversation_id}",
+        8,
+        {
+          "204": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/conversations/{conversation_id}/attachments/{attachment_id}",
+        8,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/conversations/{conversation_id}/continuation/candidates",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "DELETE /api/conversations/{conversation_id}/continuation/candidates/{retired_path:path}",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "DELETE /api/conversations/{conversation_id}/projects/{project_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/extension-devices/{device_id}",
+        9,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/extension/v1/device",
+        0,
+        {
+          "204": 1
+        },
+        {
+          "204": 2
+        },
+        "operations"
+      ],
+      [
+        "DELETE /api/extension/v1/project-management/access",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/extension/v1/transfers/{key}",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/import-formats/{profile_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/imports/{import_id:uuid}",
+        2,
+        {
+          "204": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/me/archive/previews/{preview_id}",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/messages/{message_id}",
+        8,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/messages/{message_id}/versions/{version_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/projects/{project_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/projects/{project_id}/conversations/{conversation_id}",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/skills/{skill_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/system/archive/previews/{preview_id}",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "DELETE /api/user-feature-entries/{collection}/{entry_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/adaptive-import/requests/{request_id}",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/adaptive-import/sessions",
+        27,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/adaptive-import/sessions/{import_id}",
+        575,
+        {
+          "200": 8
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/adaptive-import/sessions/{import_id}/archives/{artifact_id}",
+        132,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/adaptive-import/sessions/{import_id}/groups/{group_id}/source-preview",
+        6,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/access",
+        11,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/access/invitations",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/access/invitations/page",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/access/users",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/access/users/page",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/access/users/{user_id}",
+        8,
+        {
+          "404": 1,
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/access/users/{user_id}/deletion-impact",
+        1,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/audit",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/audit/actions",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/audit/page",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/backups",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/content/search",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/attachments",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/attachments/{attachment_id}",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/attachments/{attachment_id}/content",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/conversations",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/conversations/{conversation_id}",
+        0,
+        {
+          "404": 1,
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/conversations/{conversation_id}/reader-turn",
+        3,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/conversations/{conversation_id}/search",
+        4,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/content/users/{user_id}/projects",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/admin/core-backup",
+        1,
+        {
+          "200": 1
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "GET /api/admin/features",
+        10,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/import-formats",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/noise-rules",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/noise-rules/{rule_id}",
+        10,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/noise-rules/{rule_id}/revisions",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/requests",
+        0,
+        {
+          "200": 1,
+          "404": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/admin/requests/{request_id}",
+        3,
+        {
+          "200": 4
+        },
+        {
+          "200": 15
+        },
+        "ci"
+      ],
+      [
+        "GET /api/admin/runtime-execution",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/runtime-execution/result",
+        11,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/runtime-status",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/system-skills",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/system-skills/{skill_id}",
+        0,
+        {
+          "404": 1,
+          "200": 1
+        },
+        {
+          "404": 1,
+          "200": 1
+        },
+        "operations"
+      ],
+      [
+        "GET /api/admin/system-skills/{skill_id}/revisions",
+        0,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "operations"
+      ],
+      [
+        "GET /api/admin/system-skills/{skill_id}/revisions/{number}/bundle",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/system-skills/{skill_id}/revisions/{number}/member",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/system-skills/{skill_id}/revisions/{number}/members",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/updates",
+        0,
+        {
+          "404": 1,
+          "503": 1
+        },
+        {
+          "404": 1,
+          "200": 1
+        },
+        "supplement"
+      ],
+      [
+        "GET /api/admin/users/{owner}/extension-devices",
+        9,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/admin/users/{user_id}/limit-overrides",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/annotations/inbox",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/annotations/inbox/summary",
+        13,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/app-info",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/append-imports/{iid}",
+        102,
+        {
+          "200": 13,
+          "404": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/append-imports/{iid}/choices",
+        4,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/append-imports/{iid}/targets",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/attachment-upload-sessions/{session_id}",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/attachments/directory",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/attachments/{attachment_id}",
+        7,
+        {
+          "200": 2
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "GET /api/attachments/{attachment_id}/content",
+        142,
+        {
+          "200": 56,
+          "404": 1,
+          "206": 3,
+          "416": 1
+        },
+        {
+          "200": 4
+        },
+        "ci"
+      ],
+      [
+        "GET /api/attachments/{attachment_id}/derivatives/{derivative_type}/content",
+        2,
+        {
+          "404": 1,
+          "200": 1,
+          "206": 1
+        },
+        {
+          "404": 1,
+          "200": 1,
+          "206": 1
+        },
+        "ci"
+      ],
+      [
+        "GET /api/attachments/{attachment_id}/image-display",
+        14,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/attachments/{attachment_id}/text/search",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/auth/capabilities",
+        18,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/auth/email-change",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/auth/me",
+        11,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/auth/session",
+        26,
+        {
+          "200": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/auth/sessions",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/auth/setup/status",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/capabilities",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/exceptions",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/rules",
+        33,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/rules/scan-existing/requests/{request_id}",
+        11,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/rules/{rule_id}/revisions",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/pending",
+        16,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}",
+        32,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/comparison",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/dismissal",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/groups",
+        9,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/occurrences",
+        413,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/occurrences/{occurrence_id}",
+        22,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/occurrences/{occurrence_id}/exception",
+        9,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/outcome",
+        10,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/preview",
+        255,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/rescan-requests/{request_id}",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/content-cleanup/scans/{scan_id}/review",
+        19,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversation-order",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations",
+        151,
+        {
+          "200": 14
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "GET /api/conversations/batch-delete/requests/{request_key}",
+        8,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/batch-export/requests/{key}",
+        0,
+        {
+          "200": 2
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/conversations/duplicates",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/merge/requests/{request_key}",
+        8,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}",
+        87,
+        {
+          "404": 4
+        },
+        {
+          "404": 1
+        },
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/annotations",
+        19,
+        {
+          "404": 1,
+          "200": 7
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/attachments",
+        107,
+        {
+          "200": 98
+        },
+        {
+          "200": 4
+        },
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/continuation",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/continuation/candidates",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/continuation/candidates/{retired_path:path}",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/continuation/guidance",
+        13,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/continuation/returns/by-request/{request_key:path}",
+        13,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/continuation/revisions",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/continuation/revisions/{revision_id}/members/{member}",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/dialogue-index",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/events",
+        18,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/export",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/exports/annotations",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/exports/by-request/{request_key}",
+        0,
+        {
+          "200": 3
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/exports/canjson",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/exports/markdown",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/message-window",
+        364,
+        {
+          "200": 139
+        },
+        {
+          "200": 4
+        },
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/messages",
+        54,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/new-messages",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/notebook",
+        28,
+        {
+          "200": 8
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/notebook/conflicts",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/organize",
+        9,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/reader-turn",
+        31,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/reading-position",
+        8,
+        {
+          "404": 1,
+          "200": 8
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/share-creations/{creation_key}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/shares",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/conversations/{conversation_id}/toc",
+        17,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/exports/{artifact_id}",
+        1,
+        {
+          "404": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/exports/{artifact_id}/download",
+        15,
+        {
+          "200": 4
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/extension-devices",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/artifacts/{aid}/download",
+        1,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/capabilities",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/context/options",
+        1,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/context/skill",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/conversations",
+        20,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/distribution",
+        0,
+        {},
+        {
+          "200": 1
+        },
+        "supplement"
+      ],
+      [
+        "GET /api/extension/v1/exports/{jid}",
+        1,
+        {
+          "200": 17
+        },
+        {
+          "200": 25
+        },
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/files",
+        3,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/imports/{iid}",
+        335,
+        {
+          "200": 73
+        },
+        {
+          "200": 68
+        },
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/project-management",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/projects",
+        10,
+        {
+          "200": 1
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "GET /api/extension/v1/requests/{key}",
+        146,
+        {
+          "200": 3
+        },
+        {
+          "200": 3
+        },
+        "ci"
+      ],
+      [
+        "GET /api/health",
+        6,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "GET /api/import-formats",
+        16,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/import-formats/{profile_id}/revisions",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/imports/active",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/imports/{import_id:uuid}",
+        0,
+        {
+          "200": 3
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/imports/{import_id}/source-artifacts",
+        2,
+        {
+          "200": 6
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/imports/{import_id}/status",
+        59,
+        {
+          "200": 46
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/imports/{import_id}/warnings",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/internal/diagnostics",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/me/archive/capabilities",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/me/archive/tasks",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/me/requests",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/me/requests/{request_id}",
+        6,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/me/storage",
+        16,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "GET /api/messages/{message_id}",
+        38,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/messages/{message_id}/blocks",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/messages/{message_id}/markdown-copy",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/messages/{message_id}/save-requests/{operation_id}",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/messages/{message_id}/versions",
+        11,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/offline/catalog",
+        17,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/offline/packages/{package_id}",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/offline/packages/{package_id}/download",
+        26,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/preferences",
+        28,
+        {
+          "200": 7
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/preferences/context-quick-preset",
+        1,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "GET /api/projects",
+        20,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/projects/{project_id}/conversations",
+        24,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/projects/{project_id}/export-preview",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/public-images/{token}",
+        23,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/reading-list",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/recent-items",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/search",
+        87,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/search/conversations",
+        11,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}",
+        16,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/annotations",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/attachments/{attachment_id}",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/shared/{token}/attachments/{attachment_id}/content",
+        6,
+        {
+          "200": 1,
+          "404": 1,
+          "410": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/dialogue-index",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/message-window",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/messages/{message_id}/blocks",
+        3,
+        {
+          "200": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/notebook",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/reader-turn",
+        25,
+        {
+          "200": 1,
+          "410": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shared/{token}/toc",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shares",
+        13,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/shares/{share_id}",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills",
+        16,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills/resolve",
+        40,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills/system/{system_skill_id}/bundle",
+        8,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills/system/{system_skill_id}/content",
+        0,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "operations"
+      ],
+      [
+        "GET /api/skills/{skill_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills/{skill_id}/bundle",
+        17,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills/{skill_id}/content",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills/{skill_id}/revisions",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/skills/{skill_id}/revisions/{number}/member",
+        0,
+        {
+          "200": 1,
+          "404": 1
+        },
+        {
+          "200": 1,
+          "404": 1
+        },
+        "operations"
+      ],
+      [
+        "GET /api/skills/{skill_id}/revisions/{number}/members",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/system/archive/account-targets",
+        0,
+        {
+          "200": 2,
+          "404": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "GET /api/system/archive/capabilities",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/system/archive/previews/{preview_id}/accounts",
+        21,
+        {
+          "200": 3,
+          "404": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/system/archive/tasks",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/tasks/active",
+        100,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /api/tasks/{job_id}",
+        901,
+        {
+          "200": 180
+        },
+        {
+          "200": 13
+        },
+        "ci"
+      ],
+      [
+        "GET /api/user-feature-entries/{collection}",
+        19,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "GET /health",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "HEAD /api/admin/content/users/{user_id}/attachments/{attachment_id}/content",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "HEAD /api/attachments/{attachment_id}/content",
+        0,
+        {
+          "200": 2
+        },
+        {
+          "200": 1
+        },
+        "operations"
+      ],
+      [
+        "HEAD /api/attachments/{attachment_id}/derivatives/{derivative_type}/content",
+        1,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "HEAD /api/public-images/{token}",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "HEAD /api/shared/{token}/attachments/{attachment_id}/content",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "PATCH /api/admin/access/users/{user_id}/status",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/admin/system-skills/{skill_id}",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/annotations/{annotation_id}",
+        8,
+        {
+          "200": 1,
+          "409": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/auth/me",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "PATCH /api/content-cleanup/rules/{rule_id}",
+        15,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/content-cleanup/scans/{scan_id}/decisions",
+        59,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/content-cleanup/scans/{scan_id}/decisions/filter",
+        230,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/conversations/{conversation_id}",
+        32,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/conversations/{conversation_id}/attachments/{attachment_id}",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/conversations/{conversation_id}/pin",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/extension/v1/conversations/{cid}/files/{fid}",
+        0,
+        {
+          "204": 1
+        },
+        {
+          "204": 1
+        },
+        "operations"
+      ],
+      [
+        "PATCH /api/extension/v1/conversations/{cid}/pin",
+        0,
+        {
+          "204": 2
+        },
+        {
+          "204": 2
+        },
+        "operations"
+      ],
+      [
+        "PATCH /api/extension/v1/project-management/projects/{project_id}",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/import-formats/{profile_id}",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/messages/{message_id}",
+        140,
+        {
+          "200": 1,
+          "409": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/preferences",
+        8,
+        {
+          "200": 7
+        },
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/projects/{project_id}",
+        20,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/projects/{project_id}/conversations/{conversation_id}/pin",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/shares/{share_id}",
+        10,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/skills/{skill_id}",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PATCH /api/system/archive/previews/{preview_id}/accounts/{source_key}",
+        8,
+        {
+          "409": 2,
+          "200": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/requests/{request_id}/chunks",
+        15,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions",
+        514,
+        {
+          "201": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions/{import_id}/families/{family_id}/health",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions/{import_id}/families/{family_id}/mapping",
+        106,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions/{import_id}/families/{family_id}/mapping/preview",
+        23,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions/{import_id}/families/{family_id}/profile",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions/{import_id}/reanalyze",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions/{import_id}/rebuild-preview",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/adaptive-import/sessions/{import_id}/resume",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/access/invitations",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/access/users/{user_id}/approve",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/access/users/{user_id}/delete",
+        7,
+        {
+          "202": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/access/users/{user_id}/password-reset",
+        1,
+        {
+          "404": 1,
+          "201": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/access/users/{user_id}/reject",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/access/users/{user_id}/sessions/revoke",
+        0,
+        {
+          "404": 1,
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "POST /api/admin/backups",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/backups/{backup_id}/restore",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/core-backup",
+        0,
+        {
+          "404": 1,
+          "409": 1
+        },
+        {
+          "404": 1,
+          "202": 2
+        },
+        "supplement"
+      ],
+      [
+        "POST /api/admin/requests/{request_id}/decision",
+        14,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/requests/{request_id}/messages",
+        2,
+        {
+          "200": 2
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/admin/requests/{request_id}/messages/{message_id}/retry-mail",
+        0,
+        {
+          "404": 1,
+          "503": 1
+        },
+        {
+          "404": 1,
+          "200": 2
+        },
+        "supplement"
+      ],
+      [
+        "POST /api/admin/runtime-execution/stop",
+        30,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/system-skills",
+        0,
+        {
+          "422": 1
+        },
+        {
+          "422": 1
+        },
+        "bundle_required"
+      ],
+      [
+        "POST /api/admin/system-skills/bundle",
+        4,
+        {
+          "201": 1
+        },
+        {
+          "201": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/admin/system-skills/{skill_id}/restore",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/system-skills/{skill_id}/revisions",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/updates/check",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/updates/ticket",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/admin/updates/{action}",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/annotations/sync",
+        27,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/append-imports/{iid}/confirm",
+        87,
+        {
+          "202": 1,
+          "200": 1,
+          "409": 3
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/append-imports/{iid}/review",
+        74,
+        {
+          "200": 3
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/attachment-upload-sessions/{session_id}/items",
+        111,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/attachments/{attachment_id}/derivatives/{derivative_type}",
+        1,
+        {
+          "202": 2
+        },
+        {
+          "202": 2
+        },
+        "ci"
+      ],
+      [
+        "POST /api/auth/email-change/cancel",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/email-change/confirm",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/email-change/preview",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/email-change/request",
+        11,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/email-verification/confirm",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/email-verification/request",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/login",
+        331,
+        {
+          "200": 3,
+          "401": 1
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/auth/logout",
+        9,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/password",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/password-reset",
+        1,
+        {
+          "204": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/password-reset/request",
+        0,
+        {
+          "404": 2
+        },
+        {
+          "204": 2
+        },
+        "supplement"
+      ],
+      [
+        "POST /api/auth/register",
+        51,
+        {
+          "201": 2
+        },
+        {
+          "201": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/auth/sessions/logout-others",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/auth/setup/upgrade",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/rules",
+        276,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/rules/learn",
+        13,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/rules/scan-existing",
+        24,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/rules/trial",
+        236,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/scans",
+        421,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/scans/{scan_id}/apply",
+        257,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/scans/{scan_id}/occurrences/{occurrence_id}/exception",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/scans/{scan_id}/protection-preview",
+        54,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/content-cleanup/scans/{scan_id}/rescan",
+        62,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations",
+        789,
+        {
+          "409": 1,
+          "201": 9
+        },
+        {
+          "409": 1,
+          "201": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/conversations/batch-delete",
+        33,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/batch-export",
+        0,
+        {
+          "202": 2,
+          "409": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "POST /api/conversations/merge",
+        85,
+        {
+          "202": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{cid}/append-imports",
+        36,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{cid}/append-imports/from-conversation",
+        15,
+        {
+          "201": 3
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{cid}/quick-context",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/annotations",
+        25,
+        {
+          "201": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/archive",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/attachment-downloads",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/attachment-upload-sessions",
+        107,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/attachments",
+        97,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/auto-clean",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/continuation/candidates",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/continuation/candidates/{retired_path:path}",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/continuation/returns",
+        43,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/derived-rebuild",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/exports",
+        15,
+        {
+          "202": 1,
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/exports/annotations",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/messages/insert",
+        18,
+        {
+          "201": 3
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/new-messages/baseline",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/organize",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/projects/{project_id}",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/reading-position/sync",
+        11,
+        {
+          "200": 4
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/recent",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/resolve-locator",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/shares",
+        72,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/shares/preview",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/split",
+        6,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/split-workspace",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/split-workspace/preview",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/split-workspace/requests",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/toc/refresh",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/conversations/{conversation_id}/unarchive",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/exports/{artifact_id}/download-claims",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "POST /api/exports/{artifact_id}/regenerate",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/exports/{artifact_id}/release",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "POST /api/exports/{artifact_id}/usage",
+        0,
+        {
+          "200": 1
+        },
+        {},
+        "operations"
+      ],
+      [
+        "POST /api/extension-devices/authorize",
+        4,
+        {
+          "200": 1
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension-devices/import-project",
+        2,
+        {
+          "200": 1
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension-devices/pair/approve",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension-devices/pair/preview",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension-distribution/status",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension-distribution/template",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/append-imports",
+        21,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/artifacts/{aid}/claim",
+        1,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/conversations/{cid}/context",
+        1,
+        {
+          "202": 1
+        },
+        {
+          "202": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/imports",
+        137,
+        {
+          "201": 2
+        },
+        {
+          "201": 2
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/imports/{iid}/commit",
+        132,
+        {
+          "202": 3
+        },
+        {
+          "202": 3
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/imports/{iid}/retry",
+        8,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/imports/{iid}/target",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/pair/cancel",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/pair/poll",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/pair/start",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/project-management/projects",
+        3,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/sources/status",
+        34,
+        {
+          "200": 3
+        },
+        {
+          "200": 3
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/token",
+        5,
+        {
+          "200": 1
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/transfers/{key}",
+        36,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/transfers/{key}/chunks",
+        25,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "POST /api/extension/v1/transfers/{key}/finish",
+        22,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/imports/preview",
+        480,
+        {
+          "200": 3
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/imports/{import_id}/commit",
+        642,
+        {
+          "202": 3
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/me/archive/exports",
+        10,
+        {
+          "202": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/me/archive/previews",
+        12,
+        {
+          "202": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/me/archive/restores",
+        10,
+        {
+          "409": 1,
+          "202": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/me/requests",
+        24,
+        {
+          "201": 2
+        },
+        {
+          "201": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/me/requests/{request_id}/decision",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/me/requests/{request_id}/messages",
+        0,
+        {
+          "200": 2
+        },
+        {},
+        "operations"
+      ],
+      [
+        "POST /api/me/requests/{request_id}/messages/{message_id}/retry-mail",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/messages/merge",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/messages/{message_id}/markdown-copy",
+        29,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/messages/{message_id}/restore",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/messages/{message_id}/split",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/messages/{message_id}/tasks/{task_key}/toggle",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/messages/{message_id}/versions/{version_id}/restore",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/offline/packages",
+        30,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/preferences/archive-adoptions/{adoption_id}",
+        4,
+        {
+          "404": 2,
+          "200": 4,
+          "409": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/preferences/sync",
+        8,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/projects",
+        57,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/projects/{project_id}/conversations/{conversation_id}",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/projects/{project_id}/recent",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/search/reindex",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/shared/{token}/find",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/shared/{token}/resolve-locator",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/shared/{token}/unlock",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/shares/revoke-batch",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/shares/{share_id}/revoke",
+        8,
+        {
+          "404": 1,
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/skills",
+        23,
+        {
+          "201": 1
+        },
+        {
+          "201": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/skills/{skill_id}/revisions",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/system/archive/exports",
+        3,
+        {
+          "404": 1,
+          "202": 1
+        },
+        {
+          "404": 1
+        },
+        "ci"
+      ],
+      [
+        "POST /api/system/archive/previews",
+        14,
+        {
+          "202": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/system/archive/restores",
+        10,
+        {
+          "409": 1,
+          "202": 2
+        },
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/tasks/{job_id}/cancel",
+        65,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/tasks/{job_id}/retry",
+        70,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "POST /api/user-feature-entries/conversation-tag/{source_id}/merge",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/adaptive-import/requests/{request_id}/chunks",
+        17,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/adaptive-import/sessions/{import_id}/archives/{artifact_id}",
+        43,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/adaptive-import/sessions/{import_id}/artifacts/{artifact_id}",
+        16,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/adaptive-import/sessions/{import_id}/destination",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/adaptive-import/sessions/{import_id}/groups",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/admin/access/registration",
+        65,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "ci"
+      ],
+      [
+        "PUT /api/admin/features",
+        109,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "PUT /api/admin/import-formats/{profile_id}/publication",
+        6,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/admin/noise-rules/{rule_id}/publication",
+        16,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/admin/users/{owner}/extension-devices/{device_id}",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/admin/users/{user_id}/limit-overrides",
+        20,
+        {
+          "200": 2
+        },
+        {
+          "200": 2
+        },
+        "ci"
+      ],
+      [
+        "PUT /api/attachments/{attachment_id}/image-display",
+        27,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/attachments/{attachment_id}/markdown-copy-preview",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/content-cleanup/scans/{scan_id}/occurrences/{occurrence_id}/removal-ranges",
+        17,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/conversation-order",
+        2,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/conversations/order",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/conversations/{conversation_id}/continuation/candidates",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "PUT /api/conversations/{conversation_id}/continuation/candidates/{retired_path:path}",
+        0,
+        {
+          "410": 1,
+          "404": 1
+        },
+        {
+          "410": 1,
+          "404": 1
+        },
+        "retired"
+      ],
+      [
+        "PUT /api/conversations/{conversation_id}/continuation/files",
+        20,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/conversations/{conversation_id}/notebook",
+        13,
+        {
+          "200": 1
+        },
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/conversations/{conversation_id}/placement",
+        12,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/conversations/{conversation_id}/project",
+        5,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/conversations/{conversation_id}/reading-position",
+        10,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/extension-devices/{device_id}/project-access",
+        7,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/extension/v1/context/options",
+        1,
+        {
+          "200": 2,
+          "409": 1
+        },
+        {
+          "200": 2,
+          "409": 1
+        },
+        "ci"
+      ],
+      [
+        "PUT /api/extension/v1/conversations/{cid}/project",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/messages/{message_id}/current-version",
+        4,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/preferences/context-quick-preset",
+        0,
+        {
+          "200": 1
+        },
+        {
+          "200": 1
+        },
+        "operations"
+      ],
+      [
+        "PUT /api/projects/order",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/projects/{project_id}/conversations/order",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/projects/{project_id}/placement",
+        1,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/skills/selections",
+        9,
+        {},
+        {},
+        "ci"
+      ],
+      [
+        "PUT /api/user-feature-entries/{collection}/{entry_id}",
+        60,
+        {},
+        {},
+        "ci"
+      ]
+    ],
+    "sources": [
+      "method and registered route template",
+      "CI total 2xx",
+      "70-stage local completed status counts",
+      "supplemental local completed status counts",
+      "classification"
+    ],
+    "counts": {
+      "ci": 390,
+      "retired": 8,
+      "operations": 30,
+      "supplement": 5,
+      "bundle_required": 1
+    }
+  },
+  "windows_archive": {
+    "environment": "Isolated Windows PostgreSQL 17, no cgroup. Account capacity enabled at 8 GiB. max_locks_per_transaction=64. RSS unavailable for this Windows run.",
+    "benchmark": {
+      "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+      "exit": 0,
+      "start": "2026-12-27T14:28:42.6922685+08:00",
+      "end": "2026-12-27T14:37:26.5062609+08:00"
+    },
+    "fixture": {
+      "fixture_version": "release-d-reader-capacity-v1",
+      "seed": 20260814,
+      "profile": "attachment_metadata",
+      "message_count": 30000,
+      "turn_count": 15000,
+      "attachment_count": 15000,
+      "unique_asset_content_count": 15000,
+      "attachment_bytes_each": 1024,
+      "attachment_payload_bytes": 15360000,
+      "expected_attachment_reference_count": 15000,
+      "source_bytes": 17674463,
+      "source_sha256": "6f38f4097dbf7fc176c0ae1b2981e122aa329950984bd2d337c4ddec48eb6f48",
+      "markdown_bytes": 1796670,
+      "manifest_bytes": 1785039,
+      "compression": "deflated",
+      "zip64": false
+    },
+    "steps": [
+      {
+        "peak_rss_bytes": null,
+        "disk_before_bytes": 0,
+        "disk_peak_bytes": 17674463,
+        "sample_count": 18,
+        "operation": "import_preview",
+        "elapsed_ms": 919.86,
+        "input_bytes": 17674463
+      },
+      {
+        "peak_rss_bytes": null,
+        "disk_before_bytes": 17674463,
+        "disk_peak_bytes": 93600114,
+        "sample_count": 738,
+        "operation": "import_analysis",
+        "elapsed_ms": 38196.76
+      },
+      {
+        "peak_rss_bytes": null,
+        "disk_before_bytes": 93600114,
+        "disk_peak_bytes": 95574386,
+        "sample_count": 4280,
+        "operation": "import_commit",
+        "elapsed_ms": 224727.61
+      },
+      {
+        "peak_rss_bytes": null,
+        "disk_before_bytes": 0,
+        "disk_peak_bytes": 0,
+        "sample_count": 66,
+        "operation": "canonical_attachment_verification",
+        "elapsed_ms": 3641.55,
+        "integrity": {
+          "attachment_count": 15000,
+          "unique_asset_object_count": 15000,
+          "current_reference_count": 15000,
+          "message_count": 30000,
+          "turn_count": 15000
+        }
+      },
+      {
+        "peak_rss_bytes": null,
+        "disk_before_bytes": 0,
+        "disk_peak_bytes": 0,
+        "sample_count": 66,
+        "operation": "conversation_export_markdown",
+        "elapsed_ms": 3365.92,
+        "artifact_bytes": 7253082,
+        "artifact_sha256": "c3e1210dfd15a7ae2523764fd1ce0769c6b4a2e12e97c0ededbebcb3ed0c05b2"
+      },
+      {
+        "peak_rss_bytes": null,
+        "disk_before_bytes": 0,
+        "disk_peak_bytes": 0,
+        "sample_count": 219,
+        "operation": "conversation_export_canjson",
+        "elapsed_ms": 11157.68,
+        "artifact_bytes": 7227495,
+        "artifact_sha256": "fb8660edc52c52c4d3aacb6c0a461bf45c356b42918e5f698bb9ff7bf0761b45"
+      },
+      {
+        "peak_rss_bytes": null,
+        "disk_before_bytes": 0,
+        "disk_peak_bytes": 32036688,
+        "sample_count": 4382,
+        "operation": "system_archive_export",
+        "elapsed_ms": 226244.23
+      }
+    ],
+    "failed_policy_control": {
+      "end": "2026-12-27T14:40:15.9793983+08:00",
+      "exit": 1,
+      "start": "2026-12-27T14:40:08.2936170+08:00",
+      "client": "EBC530F1A32940997640E0B86BF8A2ED8C2C7F05AD3480BD67578ABB2055586D",
+      "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb"
+    },
+    "policy_control_result": "Explicit per-item policy blocked excessive ZIP entries as expected.",
+    "failed_restore": {
+      "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+      "end": "2026-12-27T14:47:41.3682604+08:00",
+      "client": "EBC530F1A32940997640E0B86BF8A2ED8C2C7F05AD3480BD67578ABB2055586D",
+      "exit": 1,
+      "start": "2026-12-27T14:40:08.2667156+08:00"
+    },
+    "failure": "PostgreSQL shared lock table exhausted. Rolled back with zero conversations, objects and files remaining.",
+    "restore_worktree": {
+      "client": "EBC530F1A32940997640E0B86BF8A2ED8C2C7F05AD3480BD67578ABB2055586D",
+      "end": "2026-12-27T15:09:14.0718566+08:00",
+      "start": "2026-12-27T14:58:35.3998826+08:00",
+      "exit": 0,
+      "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb"
+    },
+    "restore_result": {
+      "version": 6,
+      "archive_bytes": 32036688,
+      "archive_sha256": "00ac54ea2df9f9d601f971c57267f4b8a46831c26f0ca57d73736740d531f02a",
+      "elapsed_ms": 623269.56,
+      "verification_ms": 5901.66,
+      "process_peak_rss_bytes": null,
+      "process_rss_delta_bytes": null,
+      "restored_counts": {
+        "users": 1,
+        "projects": 1,
+        "conversations": 1,
+        "project_conversations": 1,
+        "messages": 30000,
+        "message_versions": 30000,
+        "asset_objects": 15000,
+        "attachments": 15000,
+        "attachment_occurrences": 15000,
+        "annotations": 0,
+        "notebooks": 0,
+        "source_refs": 30000,
+        "reading_positions": 0,
+        "preferences": 1,
+        "profiles": 0,
+        "profile_revisions": 0,
+        "profile_grants": 0,
+        "profile_preferences": 0,
+        "profile_aliases": 0,
+        "rules": 0,
+        "rule_revisions": 0,
+        "rule_grants": 0,
+        "rule_preferences": 0,
+        "rule_aliases": 0,
+        "rule_exceptions": 0,
+        "skills": 0,
+        "skill_selections": 0,
+        "skill_bundle_revisions": 0,
+        "skill_bundle_members": 0,
+        "skill_file_objects": 0,
+        "support_requests": 0,
+        "support_messages": 0,
+        "context_member_objects": 0,
+        "context_bindings": 0,
+        "continuation_revisions": 0,
+        "continuation_states": 0,
+        "user_features": 0,
+        "reading_baselines": 0,
+        "reading_baseline_messages": 0,
+        "preferences_imported": 0,
+        "preferences_pending_choice": 1,
+        "system_skills_added": 0
+      },
+      "verified": {
+        "messages": 30000,
+        "references": 15000,
+        "objects": 15000
+      },
+      "database_url_present": true
+    },
+    "scope": "Worktree after batching and constant publication lock, before the system table lock ordering follow-up. Only the base SHA is recorded here."
+  },
+  "worktree_regressions": {
+    "tests": {
+      "lock51red": {
+        "exit": 1,
+        "tests": [
+          "tests/test_recovery_consistency_postgres.py"
+        ],
+        "start": "2026-12-27T14:55:40.6975701+08:00",
+        "end": "2026-12-27T14:55:56.1593230+08:00",
+        "tag": "lock51red",
+        "sha": "152cecaf4a2491ab82760e1cdc15884df8c836fb"
+      },
+      "lock51": {
+        "sha": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "tag": "lock51",
+        "end": "2026-12-27T15:01:04.1597533+08:00",
+        "start": "2026-12-27T14:57:17.5959471+08:00",
+        "tests": [
+          "tests/test_recovery_consistency_postgres.py",
+          "tests/test_recovery_consistency.py",
+          "tests/test_rehydrated_attachments.py",
+          "tests/test_personal_restore.py",
+          "tests/test_archive_capacity_recovery.py",
+          "tests/test_admin_system.py",
+          "tests/test_system_archive_integrity.py",
+          "tests/test_performance_benchmark_fixture.py"
+        ],
+        "exit": 0
+      },
+      "web51before": {
+        "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "cmd": "build",
+        "end": "2026-12-27T15:02:57.1221716+08:00",
+        "start": "2026-12-27T15:01:07.8891987+08:00",
+        "exit": 0
+      },
+      "web51after": {
+        "cmd": "build",
+        "end": "2026-12-27T15:07:30.5052391+08:00",
+        "exit": 0,
+        "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "start": "2026-12-27T15:06:31.2671224+08:00"
+      },
+      "web51lint": {
+        "end": "2026-12-27T15:08:14.5795560+08:00",
+        "exit": 0,
+        "cmd": "lint",
+        "start": "2026-12-27T15:07:45.4892654+08:00",
+        "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb"
+      },
+      "web51type": {
+        "end": "2026-12-27T15:07:44.8981439+08:00",
+        "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "start": "2026-12-27T15:07:31.4651237+08:00",
+        "exit": 0,
+        "cmd": "typecheck"
+      },
+      "ci51": {
+        "head": "152cecaf4a2491ab82760e1cdc15884df8c836fb",
+        "python": 0,
+        "end": "2026-12-27T15:04:18.2858541+08:00",
+        "node": 0,
+        "start": "2026-12-27T15:03:56.0849219+08:00"
+      }
+    },
+    "scope": "Local worktree, recorded SHA is parent only. Restoring 128 unique objects took 128 publication locks before the fix, one after. The PostgreSQL regression covers contention, rollback, reuse and cleanup.",
+    "browser": {
+      "prior_job": 160997048344,
+      "cause_reproduced": "Changing sort removed the row and lost a draft. The earlier CI trace does not prove which refresh unmounted the row.",
+      "before_result": "failed at toHaveValue while row absent",
+      "before_sha256": "54d42d14afa2ddffead6e52ca05c7741048bf946878235b09b9bdf4e2b6e2910",
+      "launch_error": "An intermediate Windows test selection with shell metacharacters failed before executing Playwright.",
+      "after_selection": "ux-recovery-followup.spec.ts:60,482,985",
+      "after_passed": 7,
+      "after_sha256": "747c5d54d85b8b067a22c05c9fa68fa3674d61e1ca032572c95e8ff88347a68b"
+    }
+  }
+}

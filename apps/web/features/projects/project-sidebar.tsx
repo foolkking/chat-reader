@@ -45,6 +45,7 @@ import {
 } from "../../lib/api";
 import type { ConversationCreateResponse, ConversationListItem, ProjectConversationRead, ProjectRead } from "../../lib/types";
 import { ConversationActionMenu } from "../conversations/conversation-action-menu";
+import { SidebarMetadataHost } from "../conversations/conversation-metadata-dialog";
 import { ConversationPlacementSurface, useConversationPlacement, type ConversationPlacementController } from "../conversations/conversation-placement";
 import { NewConversationDialog } from "../conversations/new-conversation-dialog";
 import { ImportTaskMonitor } from "../import/import-task-monitor";
@@ -614,15 +615,17 @@ export function ProjectSidebar({
     <DndContext sensors={sensors} autoScroll collisionDetection={sidebarCollisionDetection} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={(event) => void handleDragEnd(event)} onDragCancel={() => { setActiveDrag(null); setActiveDragSize(null); updateDropIntent(null); clearAutoExpand(); }}>
       {showMobileTrigger ? <button type="button" aria-label={t("openSidebar")} data-testid="mobile-sidebar-button" onClick={() => setShowMobileDrawer(true)} className="fixed left-3 top-3 z-50 flex h-11 w-11 items-center justify-center rounded-xl border border-ui bg-surface text-sm font-semibold text-primary shadow-sm md:hidden">CR</button> : null}
       <ImportTaskMonitor placement="mobile" />
-      <ReaderSidebarFrame
-        desktopExpanded={!readerMode || desktopExpanded}
-        onDesktopExpand={() => setReaderSidebarExpanded(true)}
-        mobileOpen={showMobileDrawer}
-        onMobileClose={() => setShowMobileDrawer(false)}
-        railExtra={currentProjectId ? <Folder className="mt-4 h-4 w-4 text-accent" aria-hidden="true" /> : null}
-      >
-        {content}
-      </ReaderSidebarFrame>
+      <SidebarMetadataHost pathname={pathname ?? ""} onChanged={refreshSidebar}>
+        <ReaderSidebarFrame
+          desktopExpanded={!readerMode || desktopExpanded}
+          onDesktopExpand={() => setReaderSidebarExpanded(true)}
+          mobileOpen={showMobileDrawer}
+          onMobileClose={() => setShowMobileDrawer(false)}
+          railExtra={currentProjectId ? <Folder className="mt-4 h-4 w-4 text-accent" aria-hidden="true" /> : null}
+        >
+          {content}
+        </ReaderSidebarFrame>
+      </SidebarMetadataHost>
       <DragOverlay adjustScale={false}>{activeDrag ? <SidebarDragPreview drag={activeDrag} size={activeDragSize} dropIntent={dropIntent} project={activeDrag.activeType === "project" ? projects.find((item) => item.id === activeDrag.id) : undefined} locale={resolvedLocale} /> : null}</DragOverlay>
       {dragError ? <DismissibleDragMessage kind="error" message={dragError} onClose={() => setDragError(null)} /> : null}
       {dragNotice ? <DismissibleDragMessage kind="notice" message={dragNotice} onClose={clearDragNotice} /> : null}

@@ -276,6 +276,37 @@ def timed(label: str, fn: Callable[[], Any], sampler: Sampler) -> tuple[Any, dic
     return value, sample
 
 
+_STOPPED = frozenset({
+    "FAILED", "ANALYSIS_FAILED", "CANCELED", "CANCELLED", "ABORTED", "EXPIRED",
+    "PAUSED", "RESOURCE_PAUSED", "WAITING_RESOURCES", "NEEDS_GROUPING", "RESOLVING",
+})
+_PUBLIC_FAILURES = frozenset({
+    "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "IMPORT_STORAGE_FULL",
+    "UPLOAD_MEMORY_PRESSURE", "UPLOAD_QUEUE_FULL", "UPLOAD_QUEUE_TIMEOUT",
+    "IMPORT_RESOURCE_WAIT_EXPIRED", "IMPORT_WORKSPACE_EXCEEDED", "SMALL_IMPORT_BUDGET_EXCEEDED",
+    "ZIP_ENTRY_LIMIT", "ZIP_EXPANDED_LIMIT", "ZIP_METADATA_LIMIT", "ZIP_MEMBER_TOO_LARGE",
+    "ZIP_COMPRESSION_UNSAFE", "ZIP_INVALID", "ZIP_MANIFEST_INVALID", "ZIP_PATH_UNSAFE",
+    "IMPORT_MESSAGE_TOO_LARGE", "IMPORT_ATTACHMENT_TOO_LARGE",
+})
+
+
+def _check_progress(payload: dict[str, Any], failure: set[str] | None = None) -> None:
+    """Stop this sample at its first failure. Never print arbitrary errors or identifiers."""
+    states = (str(payload.get(k, "")).upper() for k in ("state", "status", "phase"))
+    stopped = next((value for value in states if value in _STOPPED), None)
+    reason = payload.get("failure")
+    waiting = payload.get("resource_wait")
+    if stopped or reason or waiting or (failure and payload.get("status") in failure):
+        for code in (reason.get("code") if isinstance(reason, dict) else None,
+                     waiting.get("reason") if isinstance(waiting, dict) else None,
+                     payload.get("error_message")):
+            if isinstance(code, str) and code in _PUBLIC_FAILURES:
+                raise RuntimeError(code)
+        raise RuntimeError(stopped or "FAILED")
+    if (payload.get("attempt_count") or 0) > 1:
+        raise RuntimeError("RETRIED")
+
+
 def wait_for(
     client: httpx.Client, url: str, terminal: set[str], failure: set[str], *, timeout: int = 1800,
 ) -> dict[str, Any]:
@@ -284,12 +315,11 @@ def wait_for(
         response = client.get(url)
         response.raise_for_status()
         payload = response.json()
+        _check_progress(payload, failure)
         if payload.get("status") in terminal:
-            if payload.get("status") in failure:
-                raise RuntimeError(payload.get("error_message") or f"task failed: {payload.get('status')}")
             return payload
         time.sleep(0.25)
-    raise TimeoutError(f"timed out waiting for {url}")
+    raise TimeoutError("Timed out waiting for the benchmark task.")
 
 
 def wait_for_adaptive_preview(client: httpx.Client, import_id: str, *, timeout: int = 1800) -> dict[str, Any]:
@@ -298,13 +328,11 @@ def wait_for_adaptive_preview(client: httpx.Client, import_id: str, *, timeout: 
         response = client.get(f"/api/adaptive-import/sessions/{import_id}")
         response.raise_for_status()
         payload = response.json()
-        state = payload.get("state")
-        if state == "READY":
+        _check_progress(payload)
+        if payload.get("state") == "READY":
             return payload
-        if state in {"FAILED", "CANCELED"}:
-            raise RuntimeError(payload.get("error_message") or f"adaptive import failed: {state}")
         time.sleep(0.25)
-    raise TimeoutError(f"timed out waiting for adaptive import {import_id}")
+    raise TimeoutError("Timed out waiting for the benchmark import preview.")
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:

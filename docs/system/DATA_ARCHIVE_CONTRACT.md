@@ -120,7 +120,7 @@ history, deleted/detached attachment identities and available object bytes.
 Tombstoned annotations remain available for conflict references. Derived
 search/heading/render data is rebuilt from canonical content.
 
-System restore is additive to a populated instance and always uses the
+System archive uploads merge into a populated instance through the
 asynchronous upload → full preflight → explicit account mapping → confirmation
 flow. The old synchronous `/api/system/archive/restore` endpoint is removed.
 Root maps to the current Root Admin; each ordinary source account must be
@@ -145,6 +145,22 @@ A policy revision mismatch aborts the transaction. Only newly created accounts
 can receive archived quota overrides, and only when adopting feature settings.
 Existing account overrides, sign-in policy and credentials remain unchanged. Canonical rows, configuration, assets and the restore
 receipt commit or roll back together.
+
+The separate administrator action `POST /api/admin/backups/{backup_id}/restore`
+uses a ready server artifact and the authenticated administrator's destination
+policy after recording the audit attempt. The isolated restore benchmark uses
+the destination root administrator's policy. Both honor explicit per-item
+limits in that mode and avoid falling back to environment ZIP limits when the
+administrator has selected account storage quotas. They do not bypass owner
+mapping requirements for ordinary accounts.
+
+Personal and system merges share a PostgreSQL transaction lock for publishing
+archive objects. System merges take it before locking the data tables. The
+number of publication locks stays constant as the attachment count increases.
+Object lookups lock at most 200 candidate identities per query. Each published
+object still requires bytes, digest and scanner checks. Rollback cleans up new
+objects and preserves previously stored bytes. The current version of each
+message is validated against its owner during preflight and remapped at insert.
 
 An existing mapped account's current display/reading/sorting preferences are
 not overwritten during restore. The user receives a persistent in-app choice

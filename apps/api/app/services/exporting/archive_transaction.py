@@ -1,5 +1,6 @@
 """Remove only archive-created objects when their owning DB transaction rolls back."""
 from contextlib import contextmanager
+import hashlib
 import logging
 
 from sqlalchemy import event, text
@@ -16,6 +17,13 @@ _XIDS = "asset_commit_xids"
 _PREPARED = "asset_prepared_commit_sessions"
 _CONNECTIONS = "asset_prepared_connection_info"
 logger = logging.getLogger(__name__)
+
+
+def lock_archive_publication(db: Session) -> None:
+    """Use the same transaction key across personal and system archive writes."""
+    if db.get_bind().dialect.name == "postgresql":
+        key = int.from_bytes(hashlib.sha256(b"archive-object-publication").digest()[:8], "big", signed=True)
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
 
 @contextmanager

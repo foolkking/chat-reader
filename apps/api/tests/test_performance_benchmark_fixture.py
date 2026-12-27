@@ -35,6 +35,49 @@ def _benchmark_module():
     return module
 
 
+def test_benchmark_stops_on_failed_or_blocked_jobs_and_keeps_public_reasons(monkeypatch):
+    from unittest.mock import Mock
+
+    benchmark = _benchmark_module()
+    monkeypatch.setattr(benchmark, "time", SimpleNamespace(monotonic=lambda: 1, sleep=Mock()))
+    client = Mock()
+    for payload, expected in (
+        ({"state": "FAILED", "failure": {"code": "ZIP_ENTRY_LIMIT"}, "error_message": "IMPORT_FAILED"},
+         "ZIP_ENTRY_LIMIT"),
+        ({"state": "ANALYZING", "phase": "waiting_resources",
+          "resource_wait": {"reason": "UPLOAD_MEMORY_PRESSURE"}}, "UPLOAD_MEMORY_PRESSURE"),
+        ({"state": "NEEDS_GROUPING"}, "NEEDS_GROUPING"),
+        ({"status": "processing", "phase": "resource_paused"}, "RESOURCE_PAUSED"),
+        ({"status": "cancelled"}, "CANCELLED"),
+        ({"status": "committed", "attempt_count": 2}, "RETRIED"),
+        ({"status": "failed", "error_message": "private details", "failure": {"code": "private details"}},
+         "FAILED"),
+    ):
+        client.reset_mock()
+        response = Mock()
+        response.json.return_value = payload
+        client.get.side_effect = [response, AssertionError("polled a stopped job")]
+        with pytest.raises(RuntimeError) as stopped:
+            if "state" in payload:
+                benchmark.wait_for_adaptive_preview(client, "private-id")
+            else:
+                benchmark.wait_for(client, "/private-id", {"committed", "failed"}, {"failed"})
+        assert str(stopped.value) == expected
+        assert client.get.call_count == 1
+    benchmark.time.sleep.assert_not_called()
+    for preview in (True, False):
+        done = {"state": "READY"} if preview else {"status": "committed", "attempt_count": 1}
+        first, second = Mock(), Mock()
+        first.json.return_value = {"state": "ANALYZING"} if preview else {"status": "queued"}
+        second.json.return_value = done
+        client.get.side_effect = [first, second]
+        if preview:
+            assert benchmark.wait_for_adaptive_preview(client, "private-id") == done
+        else:
+            assert benchmark.wait_for(client, "/private-id", {"committed", "failed"}, {"failed"}) == done
+    assert benchmark.time.sleep.call_count == 2
+
+
 @pytest.mark.parametrize("compression", ["stored", "deflated"])
 def test_attachment_fixture_is_reproducible_and_bounds_large_member_writes(tmp_path, monkeypatch, compression):
     benchmark = _benchmark_module()

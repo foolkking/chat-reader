@@ -339,9 +339,9 @@
       "source_lf_sha256": "8e475b4e5cb02f6c337b3190265b684b0cb303f0daeaf671d1253cd1a5166cff"
     },
     "tests/test_archive_capacity_recovery.py": {
-      "count": 12,
+      "count": 13,
       "shard": 3,
-      "source_lf_sha256": "53f8661b19bae6b647a6d8f697b997cc5b3511bbec86d81d03db75d6232ce393"
+      "source_lf_sha256": "03f231ec5c804d7ceaab6659a4b71290403c3d9fb62c26db90d160f4d8f3f140"
     },
     "tests/test_core_input_regressions.py": {
       "count": 19,
@@ -349,9 +349,9 @@
       "source_lf_sha256": "1fad1bd01360c3a61a771e2943f60e478e3b43a5b1c8652a5df5fe25d88c1496"
     },
     "tests/test_performance_benchmark_fixture.py": {
-      "count": 11,
+      "count": 12,
       "shard": 1,
-      "source_lf_sha256": "17be7d5bc5396512a3780dfb56f9616ab305bc4cba2a783f19196e2b4ad1eea6"
+      "source_lf_sha256": "3479006426758a3bb2b3265774b7c8b9c64fb58eefc75d34e795bd3b60714a6a"
     },
     "tests/test_rehydrated_attachments.py": {
       "count": 12,
@@ -4807,12 +4807,13 @@
     },
     "tests/test_recovery_consistency_postgres.py": {
       "previous_source_lf_sha256": "db8455212eb2724c15b7720b1164f31a1b8bcf2372ae047a7589ccec4b7ec303",
-      "source_lf_sha256": "ef58902eb17ace125f727ea792c341ce784bceaa999a3861dad2382783ecc89f",
+      "source_lf_sha256": "fa3ce99027a6516f98bb5cb241070cef0d79f50ef8b5e7660ef2f8b527f0e0fb",
       "previous_nodeids": [
         "tests/test_recovery_consistency_postgres.py::test_postgres_download_intent_is_serialized_and_payload_bound",
         "tests/test_recovery_consistency_postgres.py::test_postgres_capacity_rechecks_against_concurrent_collection_write"
       ],
       "nodeids": [
+        "tests/test_recovery_consistency_postgres.py::test_archive_object_locks_are_bounded_and_released_on_rollback",
         "tests/test_recovery_consistency_postgres.py::test_postgres_download_intent_is_serialized_and_payload_bound",
         "tests/test_recovery_consistency_postgres.py::test_postgres_capacity_rechecks_against_concurrent_collection_write",
         "tests/test_recovery_consistency_postgres.py::test_zip_names_reserve_literal_suffixes_and_keep_input_case",
@@ -4822,13 +4823,14 @@
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[cancel]"
       ],
       "added_nodeids": [
+        "tests/test_recovery_consistency_postgres.py::test_archive_object_locks_are_bounded_and_released_on_rollback",
         "tests/test_recovery_consistency_postgres.py::test_zip_names_reserve_literal_suffixes_and_keep_input_case",
         "tests/test_recovery_consistency_postgres.py::test_supervised_batch_checks_every_file_and_bounds_progress_writes",
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[scan]",
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[detach]",
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[cancel]"
       ],
-      "reason": "Keep both PostgreSQL recovery cases. Add collision naming, supervised progress and SQL bounds for 501 files, scan revocation, detach and cancellation before publication. Verify first-request order across batches and reordered retries, and revoke the next selected file during replay."
+      "reason": "Keep both PostgreSQL recovery cases. Add collision naming, supervised progress and SQL bounds for 501 files, scan revocation, detach and cancellation before publication. Verify first-request order across batches and reordered retries, and revoke the next selected file during replay. Bound archive publication locks independently of attachment count and verify contention, rollback and reuse."
     },
     "tests/test_attachment_upload_api.py": {
       "previous_source_lf_sha256": "6e4128877b9769f6ebea2143d946c8238cce608b2db6f9f6d3ff8d292621bd5b",
@@ -4974,6 +4976,7 @@
       "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[references]",
       "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[dir\\\\file]",
       "tests/test_archive_capacity_recovery.py::test_skill_paths_checked_even_with_consistent_digest[a\\x00b]",
+      "tests/test_archive_capacity_recovery.py::test_direct_admin_restore_uses_destination_policy_in_both_modes",
       "tests/test_archive_capacity_recovery.py::test_new_account_capacity_failure_is_terminal_rollback_and_retry[worker]",
       "tests/test_archive_capacity_recovery.py::test_new_account_capacity_failure_is_terminal_rollback_and_retry[legacy]",
       "tests/test_archive_capacity_recovery.py::test_personal_worker_preserves_capacity_code_and_source",
@@ -5001,6 +5004,7 @@
       "tests/test_core_input_regressions.py::test_excerpt_worker_indexes_only_new_messages_and_preserves_old_entries"
     ],
     "tests/test_performance_benchmark_fixture.py": [
+      "tests/test_performance_benchmark_fixture.py::test_benchmark_stops_on_failed_or_blocked_jobs_and_keeps_public_reasons",
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_is_reproducible_and_bounds_large_member_writes[stored]",
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_is_reproducible_and_bounds_large_member_writes[deflated]",
       "tests/test_performance_benchmark_fixture.py::test_benchmark_closes_partial_fixture_after_generation_failure",

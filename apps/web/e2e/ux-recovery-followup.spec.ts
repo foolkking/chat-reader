@@ -8,6 +8,8 @@ const test = base.extend<{ readerPlacementTrace: void }>({
     // timing-sensitive flows on failure. Trace options are worker-scoped.
     if (!info.title.endsWith("px: sidebar placement acknowledges before held reads and preserves the Reader")
       && !info.title.endsWith("px: sidebar rename confirms the live Reader before held refreshes finish")
+      && !info.title.includes("recent-open response preserves a renamed Reader")
+      && !info.title.includes("sidebar draft survives delayed sorting")
       && !info.title.endsWith("project deletion stops when archive membership changes during confirmation")
       && !info.title.startsWith("mixed-type search pagination retains the selected document and actual Enter destination")) {
       await use(); return;
@@ -54,6 +56,71 @@ const test = base.extend<{ readerPlacementTrace: void }>({
 const mutationOrigin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3107").origin;
 test.use({ trace: "off", actionTimeout: 20_000, serviceWorkers: "block", extraHTTPHeaders: { Origin: mutationOrigin } });
 test.skip(process.env.E2E_MUTATION_FLOW !== "1", "Requires the isolated mutation API fixture");
+
+test("sidebar draft survives delayed sorting while the original row is absent", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const before = await preferences(page, false);
+  const created = await createConversation(page, "Synthetic sidebar sort race");
+  const path = "/api/conversations/" + created.conversation.id;
+  const draft = "Synthetic preserved sidebar title";
+  let releasePreferences = () => {}, releaseList = () => {};
+  const preferencesGate = new Promise<void>(resolve => { releasePreferences = resolve; });
+  const listGate = new Promise<void>(resolve => { releaseList = resolve; });
+  let pendingList = false, writes = 0;
+  try {
+    expect((await page.request.patch("/api/preferences", { data: { navigation_sort: {
+      ...before.navigation_sort, unclassified: { mode: "created", direction: "asc" },
+    } } })).ok()).toBe(true);
+    await page.route(url => url.pathname === "/api/preferences", async route => {
+      if (route.request().method() === "GET") await preferencesGate;
+      await route.continue();
+    });
+    await page.route(url => url.pathname === "/api/conversations" && url.searchParams.get("scope") === "unclassified"
+      && url.searchParams.get("sort") === "created", async route => {
+      pendingList = true;
+      await listGate;
+      await route.continue();
+    });
+    page.on("request", request => {
+      if (request.method() === "PATCH" && new URL(request.url()).pathname === path) writes++;
+    });
+    await page.goto("/conversations/" + created.conversation.id);
+    const sidebar = await openReaderSidebar(page);
+    const row = sidebar.getByTestId("conversation-row-" + created.conversation.id);
+    await row.getByRole("button", { name: /^(Manage |管理 )/ }).click();
+    await page.getByRole("menuitem", { name: /^(Rename conversation|重命名对话)$/ }).click();
+    const editor = page.getByRole("dialog", { name: /^(Rename conversation|重命名对话)$/ });
+    const input = editor.getByLabel(/^(Conversation title|对话标题)$/);
+    await input.fill(draft);
+    releasePreferences();
+    await expect.poll(() => pendingList).toBe(true);
+    await expect(row).toHaveCount(0);
+    await expect(input).toHaveValue(draft);
+    await expect(input).toBeFocused();
+    expect(writes).toBe(0);
+    releaseList();
+    await expect(row).toHaveCount(1);
+    await expect(input).toHaveValue(draft);
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(page).toHaveTitle(new RegExp(draft));
+    await expect(row.getByRole("button", { name: "Manage " + draft, exact: true })).toBeFocused();
+    expect(writes).toBe(1);
+    expect((await (await page.request.get(path)).json()).title).toBe(draft);
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Edit description", exact: true }).click();
+    const description = page.getByRole("dialog", { name: "Edit description", exact: true });
+    await description.getByRole("textbox").fill("Synthetic private unsaved draft");
+    await page.evaluate(() => window.dispatchEvent(new Event("chat-reader:auth-generation-changed")));
+    await expect(description).toHaveCount(0);
+    expect(writes).toBe(1);
+  } finally {
+    releasePreferences(); releaseList();
+    await page.unrouteAll({ behavior: "wait" });
+    expect((await page.request.patch("/api/preferences", { data: { navigation_sort: before.navigation_sort } })).ok()).toBe(true);
+    expect((await page.request.delete(path)).ok()).toBe(true);
+  }
+});
 
 for (const [width, zh] of [[375, true], [1440, false]] as const) {
   test(width + "px: routine autosave stays silent and does not resize the reading viewport", async ({ page }, info) => {

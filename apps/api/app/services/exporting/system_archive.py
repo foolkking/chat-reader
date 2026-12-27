@@ -32,7 +32,7 @@ from app.services.account_storage import watch_restore_accounts
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
 from app.services.derived_rebuild import rebuild_conversation_derived_data
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path, discard_owned_temporary
-from app.services.exporting.archive_transaction import archive_read_snapshot, track_archive_object
+from app.services.exporting.archive_transaction import archive_read_snapshot, lock_archive_publication, track_archive_object
 from app.services.exporting.archive_accounts import (
     IDENTITY_FIELDS, ArchiveOwnershipError, remap_account_payload, restore_account_mapping,
 )
@@ -406,6 +406,10 @@ def restore_system_archive(
                 from app.services.preferences import _lock as lock_preferences
                 for target in sorted(targets):
                     lock_preferences(db, str(target))
+                # Personal restores publish objects before writing graph rows.
+                # Take the same lock before the table locks, never in reverse.
+                if checked.counts.get("asset_objects"):
+                    lock_archive_publication(db)
                 tables = {model.__tablename__ for model in checked.table_models.values()}
                 tables.update(model.__tablename__ for model in CONFIGURATION_MODELS.values())
                 # Serialize additive graph writes against concurrent imports and

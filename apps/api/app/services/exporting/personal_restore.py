@@ -4,16 +4,15 @@ from __future__ import annotations
 import hashlib
 import uuid
 from contextlib import nullcontext
+from itertools import islice
 from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import text, tuple_
 from sqlalchemy.orm import Session
 
 from app.services.processing_quotas import get_settings
 from app.models.archive_restore import ArchiveRestoreReceipt
-from app.models.attachment import AssetObject, Attachment
-from app.models.conversation import Conversation
-from app.models.message import Message
+from app.models.attachment import AssetObject
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.preferences import UserPreferenceUpdate
@@ -23,7 +22,7 @@ from app.services.derived_rebuild import rebuild_conversation_derived_data
 from app.services.editing.attachment_reference_rewriter import rewrite_attachment_markdown
 from app.services.exporting.archive_configuration_restore import restore_configurations
 from app.services.exporting.archive_preflight import EMBEDDED_COLUMNS, EMBEDDED_REFERENCES, open_personal_archive, references_for
-from app.services.exporting.archive_transaction import track_archive_object
+from app.services.exporting.archive_transaction import lock_archive_publication, track_archive_object
 from app.services.exporting.system_archive import TABLE_MODELS, SystemArchiveError, _decode_payload
 from app.services.preferences import update_preferences
 
@@ -74,9 +73,9 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                         if value.get(key) is not None: output[key] = str(target(name, value[key]))
                     return output
                 return value
-            assets, missing = _restore_assets(db, archive, progress_callback)
+            asset_metadata = {}
+            assets, missing = _restore_assets(db, archive, progress_callback, asset_metadata)
             names = {name for name, in db.query(Project.name).filter_by(owner_user_id=owner_user_id)}
-            pending_current = []
             pending_conflicts = []
             first_projects, first_conversations, restored_project_ids = [], [], []
             order = ("projects", "conversations", "messages", "message_versions", "attachments",
@@ -113,9 +112,9 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                     if name == "conversations":
                         decoded["offline_revision"] = 1
                         if len(first_conversations) < 20: first_conversations.append(str(decoded["id"]))
-                    if name == "messages":
-                        pending_current.append((decoded["id"], decoded.get("current_version_id")))
-                        decoded["current_version_id"] = None
+                    # Preflight checked that current_version_id belongs to this
+                    # message. It is a remapped UUID without an immediate FK, so
+                    # insert it in this same transaction instead of a second pass.
                     if name == "message_versions": decoded["blocks"] = []
                     if name == "attachments":
                         decoded["import_id"] = None
@@ -124,9 +123,7 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                             decoded["status"] = "missing"
                             decoded["resolution_status"] = "missing"
                         elif decoded.get("asset_object_id"):
-                            asset = db.get(AssetObject, decoded["asset_object_id"])
-                            decoded["scan_status"] = asset.scan_status
-                            decoded["detected_mime_type"] = asset.detected_mime_type
+                            decoded["scan_status"], decoded["detected_mime_type"] = asset_metadata[decoded["asset_object_id"]]
                     if name in {"annotations", "notebooks"} and decoded.get("conflict_of_id"):
                         pending_conflicts.append((model, decoded["id"], decoded["conflict_of_id"]))
                         decoded["conflict_of_id"] = None
@@ -140,9 +137,6 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                         db.flush()
                         _report(progress_callback, "restoring", 15 + round(step * 55 / len(order)), index, archive.counts[name])
                 db.flush()
-            for index, (message_id, version_id) in enumerate(pending_current, start=1):
-                db.get(Message, message_id).current_version_id = version_id
-                if index % 250 == 0: db.flush()
             for model, row_id, conflict_id in pending_conflicts:
                 db.get(model, row_id).conflict_of_id = conflict_id
             db.flush()
@@ -184,19 +178,38 @@ def _report(callback, phase, progress, done, total):
     if callback: callback(phase, progress, done, total)
 
 
-def _restore_assets(db, archive, callback):
+def _locked_asset_rows(db, rows):
+    # Serialize archive publication only. A transaction lock per digest exhausts
+    # the PostgreSQL shared lock table before large archives can be committed.
+    lock_needed = db.get_bind().dialect.name == "postgresql"
+    source = iter(rows)
+    while batch := list(islice(source, 200)):
+        keys = {(r["sha256"], r["byte_size"]) for r in batch if r.get("archive_path")}
+        existing = {}
+        if keys:
+            if lock_needed:
+                lock_archive_publication(db)
+                lock_needed = False
+            objects = (db.query(AssetObject)
+                       .filter(tuple_(AssetObject.sha256, AssetObject.byte_size).in_(keys))
+                       .order_by(AssetObject.id).populate_existing().with_for_update())
+            existing = {(obj.sha256, obj.byte_size): obj for obj in objects}
+        for row in batch:
+            yield row, existing
+        db.flush()
+
+
+def _restore_assets(db, archive, callback, metadata=None):
     store, mapped, missing = get_asset_store(), {}, set()
-    for index, row in enumerate(archive.rows("asset_objects"), start=1):
+    rows = _locked_asset_rows(db, archive.rows("asset_objects"))
+    for index, (row, objects) in enumerate(rows, start=1):
         entry = row.get("archive_path")
         if not entry:
             # A digest without bytes is not proof of possession of another
             # account's deduplicated object. Keep this reference missing.
             mapped[row["id"]] = None; missing.add(row["id"]); continue
-        if db.get_bind().dialect.name == "postgresql":
-            key = int.from_bytes(hashlib.sha256(f"archive-object:{row['sha256']}:{row['byte_size']}".encode()).digest()[:8], "big", signed=True)
-            db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
-        existing = (db.query(AssetObject).filter_by(sha256=row["sha256"], byte_size=row["byte_size"])
-                    .populate_existing().with_for_update().one_or_none())
+        identity = row["sha256"], row["byte_size"]
+        existing = objects.get(identity)
         if existing is not None:
             from app.services.assets.lifecycle import can_rehydrate_deleted_asset
             if existing.status == "deleted":
@@ -215,6 +228,8 @@ def _restore_assets(db, archive, callback):
         if reusable:
             existing.storage_deleted_at = None
             mapped[row["id"]] = existing.id
+            if metadata is not None:
+                metadata[existing.id] = existing.scan_status, existing.detected_mime_type
             continue
         with archive.archive.open(entry) as source:
             staged = store.stage(source, max_bytes=get_settings().bundle_max_object_bytes, quarantine=True)
@@ -229,16 +244,19 @@ def _restore_assets(db, archive, callback):
             track_archive_object(db, store, key)
             store.promote(staged.path, key)
             if existing is None:
-                existing = AssetObject(sha256=row["sha256"], byte_size=row["byte_size"], detected_mime_type=mime,
+                existing = AssetObject(id=uuid.uuid4(), sha256=row["sha256"], byte_size=row["byte_size"], detected_mime_type=mime,
                     detected_extension=extension, storage_backend=store.backend, storage_key=key,
                     scan_status=scan.status, status="available")
                 db.add(existing)
+                objects[identity] = existing
             else:
                 existing.storage_backend, existing.storage_key = store.backend, key
                 existing.detected_mime_type, existing.detected_extension = mime, extension
                 existing.scan_status, existing.status = scan.status, "available"
                 existing.deleted_at = existing.storage_deleted_at = None
-            db.flush(); mapped[row["id"]] = existing.id
+            mapped[row["id"]] = existing.id
+            if metadata is not None:
+                metadata[existing.id] = existing.scan_status, existing.detected_mime_type
         finally:
             staged.path.unlink(missing_ok=True)
         _report(callback, "restoring_assets", min(14, round(14 * index / max(1, archive.counts["asset_objects"]))), index, archive.counts["asset_objects"])

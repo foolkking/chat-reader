@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -23,6 +24,7 @@ from app.services.background_jobs import queue_attachment_download
 from app.services.editing.message_edit_service import MessageEditError
 from app.services.exporting import attachment_download as downloads
 from app.services.exporting.archive_user_features import personal_collection_capacity, require_collection_capacity
+from app.services.exporting.personal_restore import _restore_assets
 from app.services.exporting.system_archive import SystemArchiveError
 from app.services.ownership import OwnershipScope
 from app.services.user_feature_entries import write_entry
@@ -32,6 +34,42 @@ from test_selective_append_postgres import pg_client, target  # noqa: F401
 from test_system_archive_integrity import seed_archive_source
 
 pytestmark = pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1", reason="requires disposable PostgreSQL")
+
+
+def test_archive_object_locks_are_bounded_and_released_on_rollback(isolated_schema, tmp_path, monkeypatch):
+    engine, migrate = isolated_schema
+    migrate("head")
+    root = tmp_path / "assets"
+    monkeypatch.setenv("ASSET_STORAGE_DIR", str(root))
+    get_settings.cache_clear()
+    bodies = {str(i): f"Synthetic attachment {i}".encode() for i in range(128)}
+    rows = [{"id": name, "archive_path": name, "sha256": hashlib.sha256(data).hexdigest(),
+             "byte_size": len(data)} for name, data in bodies.items()]
+    archive = SimpleNamespace(rows=lambda _: iter(rows), counts={"asset_objects": len(rows)},
+                              archive=SimpleNamespace(open=lambda name: io.BytesIO(bodies[name])))
+    lock_count = text("SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'")
+    try:
+        with Session(engine) as writer, Session(engine) as other:
+            first, missing = _restore_assets(writer, archive, None)
+            assert not missing and len(set(first.values())) == len(rows)
+            assert writer.scalar(lock_count) == 1
+            other.execute(text("SET LOCAL lock_timeout = '250ms'"))
+            with pytest.raises(OperationalError) as failure:
+                _restore_assets(other, archive, None)
+            assert failure.value.orig.sqlstate == "55P03"
+            other.rollback()
+            writer.rollback()
+            assert writer.scalar(lock_count) == 0
+            assert not any(item.is_file() for item in root.rglob("*"))
+            second, missing = _restore_assets(other, archive, None)
+            assert not missing and len(second) == len(rows)
+            other.commit()
+            assert _restore_assets(writer, archive, None) == (second, set())
+            assert writer.query(AssetObject).count() == len(rows)
+            writer.rollback()
+            assert sum(item.is_file() for item in root.rglob("*")) == len(rows)
+    finally:
+        get_settings.cache_clear()
 
 
 def test_postgres_download_intent_is_serialized_and_payload_bound(isolated_schema, tmp_path, monkeypatch):

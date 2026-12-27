@@ -65,6 +65,10 @@ UNKNOWN. ACCEPTED means SMTP acceptance, not inbox arrival. An explicit SMTP
 rejection may be retried by its author at most three attempts. UNKNOWN is not
 automatically resent. Crash recovery preserves uncertain send status. Email
 failure never rolls back a previously saved request or claims the request vanished.
+When mail is unavailable, request details keep the saved message and return
+`can_retry_mail=false`. A direct retry returns `503 MAIL_UNAVAILABLE` without
+adding an attempt. After configuration is restored, refreshing the request
+recomputes eligibility for its author under the same state and attempt limits.
 Worker tasks are internal and are excluded from the ordinary task list/retry API;
 the request owns their user-facing state.
 

@@ -64,10 +64,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8268)
-        self.assertEqual(plan["api"]["expected_passed"], 8265)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1157)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 101)
+        self.assertEqual(plan["api"]["collected_count"], 8271)
+        self.assertEqual(plan["api"]["expected_passed"], 8268)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1159)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 102)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 54)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 22)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
@@ -109,10 +109,10 @@ class ApiShardTests(unittest.TestCase):
             ("test_updater_backup_config.py", 4, 1),
             ("test_web_import_chunks.py", 15, 3),
             ("test_append_capacity_quotas.py", 5, 2),
-            ("test_archive_capacity_recovery.py", 12, 3),
+            ("test_archive_capacity_recovery.py", 13, 3),
             ("test_background_parallel.py", 12, 2),
             ("test_core_input_regressions.py", 19, 4),
-            ("test_performance_benchmark_fixture.py", 11, 1),
+            ("test_performance_benchmark_fixture.py", 12, 1),
             ("test_rehydrated_attachments.py", 12, 1),
             ("test_source_lifecycle_regressions.py", 7, 2),
             ("test_storage_merge_regressions.py", 7, 4),
@@ -140,7 +140,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_export_memory_bounds.py", 23, 6, 29, 3),
             ("test_plain_export_recovery.py", 17, 3, 20, 1),
             ("test_system_archive_tasks.py", 6, 5, 10, 3),
-            ("test_recovery_consistency_postgres.py", 2, 5, 7, 1),
+            ("test_recovery_consistency_postgres.py", 2, 6, 8, 1),
             ("test_import_unit_admission.py", 5, 1, 6, 3),
             ("test_prepared_export_response.py", 7, 6, 13, 4),
             ("test_worker_supervisor.py", 17, 1, 18, 3),

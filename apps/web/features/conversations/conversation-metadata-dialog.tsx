@@ -2,17 +2,55 @@
 
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useInteractionDialog } from "../../components/interaction-dialog-provider";
 import { usePreferences } from "../../components/preferences-provider";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { ApiRequestError, getConversation, updateConversation } from "../../lib/api";
-import { authenticationGeneration } from "../../lib/offline-access";
+import { AUTH_GENERATION_CHANGED_EVENT, authenticationGeneration } from "../../lib/offline-access";
 import type { ConversationDetail, ConversationListItem, ConversationUpdateInput, RecentItemRead } from "../../lib/types";
 
 type MetadataField = "title" | "description";
 type Phase = "editing" | "saving" | "unknown" | "checking" | "different" | "unavailable" | "confirmed";
+
+type SidebarEdit = { conversation: ConversationListItem; field: MetadataField };
+export const SidebarMetadataContext = createContext<{
+  active: SidebarEdit | null;
+  edit: (request: SidebarEdit) => void;
+} | null>(null);
+
+/** A different sort query can unmount every row while a draft is open. */
+export function SidebarMetadataHost({ children, pathname, onChanged }: {
+  children: ReactNode;
+  pathname: string;
+  onChanged: () => Promise<void>;
+}) {
+  const [request, setRequest] = useState<(SidebarEdit & { pathname: string; epoch: number }) | null>(null);
+  const [notice, setNotice] = useState("");
+  const active = request?.pathname === pathname && request.epoch === authenticationGeneration() ? request : null;
+  useLayoutEffect(() => {
+    const clear = () => { setRequest(null); setNotice(""); };
+    clear();
+    window.addEventListener(AUTH_GENERATION_CHANGED_EVENT, clear);
+    return () => window.removeEventListener(AUTH_GENERATION_CHANGED_EVENT, clear);
+  }, [pathname]);
+  return (
+    <SidebarMetadataContext.Provider value={{ active, edit: next => {
+      setNotice("");
+      setRequest({ ...next, pathname, epoch: authenticationGeneration() });
+    } }}>
+      {children}
+      <span role="status" className="sr-only">{notice}</span>
+      {active ? <ConversationMetadataDialog key={`${active.conversation.id}:${active.field}`}
+        conversation={active.conversation} field={active.field} onAccepted={setNotice}
+        onChanged={onChanged} onClose={() => setRequest(null)}
+        restoreFocus={() => active.epoch === authenticationGeneration()
+          ? document.querySelector<HTMLButtonElement>(`[data-reader-primary-sidebar] [data-conversation-actions="${CSS.escape(active.conversation.id)}"]`)
+          : null} /> : null}
+    </SidebarMetadataContext.Provider>
+  );
+}
 
 function fieldValue(conversation: ConversationListItem, field: MetadataField): string {
   return field === "title" ? conversation.display_title || conversation.title : conversation.description_markdown ?? "";

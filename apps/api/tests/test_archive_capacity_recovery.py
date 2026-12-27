@@ -174,6 +174,34 @@ def _legacy_backup(path):
         return f"/api/admin/backups/{record.id}/restore"
 
 
+def test_direct_admin_restore_uses_destination_policy_in_both_modes(
+    auth_client, archive_db, tmp_path, monkeypatch,
+):  # noqa: F811
+    from app.core.config import get_settings
+
+    assert owner_login(auth_client).status_code == 200
+    path = _legacy_backup(_source(tmp_path))
+    # A stricter administrator choice must win even on a permissive host.
+    assert auth_client.put("/api/admin/features", json={
+        "storage_quota_enabled": False, "maximum_bundle_entries": 1,
+    }).status_code == 200
+    rejected = auth_client.post(path)
+    assert rejected.status_code == 400 and rejected.json()["detail"] == "System archive contains too many files."
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(Conversation).count() == db.query(AssetObject).count() == 0
+        assert db.query(SystemBackupRecord).filter_by(operation="RESTORE", status="FAILED").count() == 1
+    # Conversely, an old environment seed must not override account mode.
+    monkeypatch.setattr(get_settings(), "bundle_max_entries", 1)
+    assert auth_client.put("/api/admin/features", json={
+        "storage_quota_enabled": True, "maximum_storage_bytes": 7,
+    }).status_code == 200
+    restored = auth_client.post(path)
+    assert restored.status_code == 200 and restored.json()["status"] == "COMPLETED"
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(Conversation).one().description_markdown == "文"
+        assert db.query(AssetObject).one().byte_size == 4
+
+
 @pytest.mark.parametrize("mode", ["worker", "legacy"])
 def test_new_account_capacity_failure_is_terminal_rollback_and_retry(auth_client, archive_db, tmp_path, mode):  # noqa: F811
     client = auth_client

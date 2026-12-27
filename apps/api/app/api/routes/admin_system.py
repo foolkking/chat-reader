@@ -550,6 +550,8 @@ def create_backup(
 
 @router.post("/backups/{backup_id}/restore")
 def restore_backup(backup_id: uuid.UUID, request: Request, db: Session = Depends(get_db)) -> dict:
+    from app.services.processing_quotas import processing_policy
+
     actor = require_root_admin(request, db)
     backup = db.get(SystemBackupRecord, backup_id)
     if backup is None or backup.operation != "BACKUP" or backup.background_job_id is None:
@@ -574,7 +576,10 @@ def restore_backup(backup_id: uuid.UUID, request: Request, db: Session = Depends
     record_id = record.id
     db.commit()
     try:
-        restored = restore_system_archive(db, archive_path, target_root_id=actor_id)
+        # Direct restores have no job wrapper. Read the target policy in the
+        # restore transaction, after the audit record has been persisted.
+        with processing_policy(db, actor_id):
+            restored = restore_system_archive(db, archive_path, target_root_id=actor_id)
         record = db.get(SystemBackupRecord, record_id)
         assert record is not None
         record.status = "COMPLETED"

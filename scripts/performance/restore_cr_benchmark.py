@@ -107,6 +107,7 @@ def main() -> None:
     from app.models.user import User
     from app.services.auth import ROOT_ADMIN_USER_ID
     from app.services.exporting.system_archive import SYSTEM_ARCHIVE_VERSION, restore_system_archive
+    from app.services.processing_quotas import processing_policy
 
     if metadata["version"] != SYSTEM_ARCHIVE_VERSION:
         raise RuntimeError("Benchmark archive format is out of date.")
@@ -117,8 +118,11 @@ def main() -> None:
                 or db.scalar(select(Conversation.id).limit(1)) is not None):
             raise RuntimeError("Expected a fresh migration with only the seeded root administrator.")
         started = time.perf_counter()
-        restored = restore_system_archive(db, args.archive, target_root_id=ROOT_ADMIN_USER_ID)
-        db.commit()
+        # This standalone client has neither the HTTP policy dependency nor
+        # the job wrapper. Resolve the destination's policy before preflight.
+        with processing_policy(db, ROOT_ADMIN_USER_ID):
+            restored = restore_system_archive(db, args.archive, target_root_id=ROOT_ADMIN_USER_ID)
+            db.commit()
     duration = time.perf_counter() - started
     after = peak_bytes()
     with SessionLocal() as db:
