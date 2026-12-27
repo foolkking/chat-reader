@@ -17,7 +17,7 @@ globals().update(load_modules(
 
 
 def _register_all_models():
-    """Default/API/Alembic registration, also used before non-ZIP execution."""
+    """Default/API/Alembic registration and tasks outside the bounded worker profiles."""
     global _complete
     with _registration_lock:
         if not _complete:

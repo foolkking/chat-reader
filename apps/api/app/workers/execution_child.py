@@ -6,6 +6,23 @@ import uuid
 READY = "chat-reader-executor-ready-v1\n"
 
 
+def _uses_streaming_models(record):
+    if record is None:
+        return False
+    originals = [item for item in record.artifacts if item.source_type != "adaptive_archive_document"]
+    if not originals:
+        return False
+    if all(item.source_type == "adaptive_archive" for item in originals):
+        return True
+    # A v2 ordinary draft goes through the same message-at-a-time canonical
+    # writer as an indexed archive. Do not load unrelated models before its
+    # memory check. Keep legacy drafts and selective append on the full graph.
+    if (record.draft_summary or {}).get("format_version") != 2 or (record.analysis_summary or {}).get("append_only"):
+        return False
+    from app.services.adaptive_import.memory_budget import streaming_document
+    return all(map(streaming_document, originals))
+
+
 def _select_model_registration(kind, task_id):
     """Read-only selection before any business work or heartbeat thread."""
     from app import models
@@ -25,9 +42,7 @@ def _select_model_registration(kind, task_id):
         from app.models.import_record import ImportRecord
         with SessionLocal() as db:
             record = db.get(ImportRecord, task_id)
-            originals = [item.source_type for item in record.artifacts
-                         if item.source_type != "adaptive_archive_document"] if record else []
-            if not originals or any(source != "adaptive_archive" for source in originals):
+            if not _uses_streaming_models(record):
                 models._register_all_models()
 
 

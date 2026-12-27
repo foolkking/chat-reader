@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 from zipfile import ZipFile
 
-from probe import Probe, delta, tag
+from probe import Probe, delta, error_code, tag
 from truth import Reject, check, fields, one, uid
 
 CONVERSATIONS = "/api/conversations"
@@ -63,7 +63,12 @@ def wait(client, path, *, headers=None, review=False, analysis=False):
                   and task["status"] not in ("failed", "cancelled", "paused"), "analysis.failed")
             row = {**task, **row}
         phase = tag(row.get("phase"))
+        code = error_code(row) or tag(row.get("error_message"))
         client.run.log("operation_poll", state=state, phase_name=phase,
+                       failure_code=code if code in {
+                           "UPLOAD_MEMORY_PRESSURE", "IMPORT_WORKSPACE_EXCEEDED", "UPLOAD_QUEUE_FULL",
+                           "UPLOAD_QUEUE_TIMEOUT", "IMPORT_FAILED", "ACCOUNT_STORAGE_EXCEEDED",
+                       } else None,
                        queued_s=delta(row.get("queued_at"), row.get("started_at")),
                        execution_s=delta(row.get("started_at"), row.get("completed_at")))
         check(phase not in ("waiting_resources", "resource_paused") and

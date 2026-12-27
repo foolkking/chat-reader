@@ -576,7 +576,7 @@
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",
-      "source_lf_sha256": "9cb3f134cd23641706edbe898ba479e8626c903e0afe4d92aaef6d01d0b96d1c",
+      "source_lf_sha256": "140f7995d53acb8ddf91f59fe9ebecde14b8723944b1dc1beb2cf2dc3fff23ff",
       "nodeids": [
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[none]",
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[uvicorn.__main__]",

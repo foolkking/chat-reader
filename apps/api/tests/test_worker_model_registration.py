@@ -109,6 +109,22 @@ def test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables
     assert result["tables"] == _declared_tables()
     assert result["mappers"] == 97
 
+    # Disk-indexed ordinary imports persist the same canonical model graph as
+    # ZIP commits. Legacy, unknown, and append work still need the full graph.
+    from types import SimpleNamespace
+    from app.workers.execution_child import _uses_streaming_models
+
+    def record(kind="chatgpt_exporter_json", suffix=".json", version=2, append=False):
+        return SimpleNamespace(artifacts=[SimpleNamespace(source_type=kind, file_extension=suffix)],
+                               analysis_summary={"append_only": append}, draft_summary={"format_version": version})
+
+    for source in (record(), record("adaptive_source", ".md"), record("chat_reader_canjson_v2", ".gz"),
+                   record("adaptive_archive", ".zip", 1)):
+        assert _uses_streaming_models(source)
+    for source in (None, record(version=1), record(append=True), record("unknown"), record(suffix=".bin"),
+                   SimpleNamespace(artifacts=[])):
+        assert not _uses_streaming_models(source)
+
 
 @pytest.mark.parametrize("name", ["ContextBinding", "EmailVerificationGrant", "ContentCleanupRulePublication"])
 def test_explicit_legacy_package_export_upgrades_worker_to_complete_registration(name, tmp_path):
