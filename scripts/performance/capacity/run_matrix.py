@@ -123,7 +123,7 @@ def log_diagnostics(text):
     """Return only allowlisted classifications. Never persist log lines or exception messages."""
     errors = (
         "ModuleNotFoundError", "ImportError", "SyntaxError", "PermissionError", "FileNotFoundError",
-        "OperationalError", "ProgrammingError", "IntegrityError", "ValidationError", "RuntimeError",
+        "OperationalError", "ProgrammingError", "IntegrityError", "ValidationError", "RuntimeError", "TimeoutError",
         "MemoryError", "OSError", "TypeError", "ValueError", "AttributeError", "KeyError", "AssertionError",
     )
     observed = set(re.findall(r"(?m)^(?:[\w.]+\.)?(\w+Error):", text))
@@ -134,6 +134,7 @@ def log_diagnostics(text):
         "out_of_space": "No space left on device",
         "permission_denied": "Permission denied",
         "postgres_fatal": "FATAL:",
+        "database_pool_timeout": "QueuePool limit of size",
         "nginx_emergency": "[emerg]",
         "node_heap": "JavaScript heap out of memory",
         "asgi_load_failed": "Error loading ASGI app",

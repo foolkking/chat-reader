@@ -242,6 +242,14 @@ def collect_packages(s):
             time.sleep(1)
 
 
+def check_recovery(admin, failed):
+    # A cheap liveness endpoint can return 200 even when all DB connections
+    # are blocked. Require an authenticated round trip before the next burst.
+    with admin.run.stage("recovery_after_" + failed):
+        row = admin.get("/api/auth/session", timeout=4)
+        check(row.get("authenticated") is True and row.get("role") == "ADMIN", "admin.unavailable")
+
+
 def exercise(admin, result):
     run = admin.run
     target = TARGETS[run.tier]
@@ -282,12 +290,15 @@ def exercise(admin, result):
                         summary["timings"] = {k: distribution(v) for k, v in scenario.timings.items()}
                     check(summary["timings"]["submit_to_verified"]["n"] == target, "offline.incomplete")
         except ScenarioFailed:
+            if name != "login":
+                check_recovery(admin, name)
             continue
         except Exception as exc:
             if name != "submit" or not recoverable_error(exc):
                 raise
             scenarios[name]["first_error"] = error_info(exc)
             run.log("readback_error", **scenarios[name]["first_error"])
+            check_recovery(admin, name)
             continue
         admin.sample_database()
     check(all(not row["first_error"] for row in scenarios.values()), "scenario.failed")

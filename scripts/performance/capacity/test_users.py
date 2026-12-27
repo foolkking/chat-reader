@@ -40,7 +40,8 @@ class CohortTests(unittest.TestCase):
             user.cid = user.owner = user.client.session = str(user.index)
 
         admin = Mock(run=self.run)
-        admin.get.side_effect = [{"authenticated": True}, {"registration_mode": "OPEN"}]
+        admin.get.side_effect = [{"authenticated": True}, {"registration_mode": "OPEN"},
+                                 *[{"authenticated": True, "role": "ADMIN"}] * 2]
         result = {}
         with (patch.object(Participant, "setup", setup),
               patch.object(Participant, "session", side_effect=Reject("http_503_unclassified")),
@@ -55,6 +56,22 @@ class CohortTests(unittest.TestCase):
         download.assert_not_called()
         self.assertEqual(result["scenarios"]["session"]["first_error"]["reason"], "http_503_unclassified")
         self.assertNotIn("matrix.invalid", json.dumps(result))
+
+    def test_unhealthy_stack_aborts_before_starting_another_burst(self):
+        def setup(user, scenario):
+            user.cid = user.owner = user.client.session = str(user.index)
+
+        admin = Mock(run=self.run)
+        admin.get.side_effect = [{"authenticated": True}, {"registration_mode": "OPEN"}, TimeoutError()]
+        result = {}
+        with (patch.object(Participant, "setup", setup),
+              patch.object(Participant, "session", side_effect=TimeoutError()),
+              patch.object(Participant, "mixed") as mixed):
+            with self.assertRaises(TimeoutError):
+                exercise(admin, result)
+        mixed.assert_not_called()
+        admin.get.assert_called_with("/api/auth/session", timeout=4)
+        self.assertEqual(result["scenarios"]["session"]["first_error"]["reason"], "TimeoutError")
 
     def test_no_second_poll_for_failed_or_waiting_offline_job(self):
         user = self.users[0]
