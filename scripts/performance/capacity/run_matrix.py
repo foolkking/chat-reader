@@ -390,8 +390,16 @@ def require_compact_profile(tier, user_workload, operations):
           and os.environ.get("MATRIX_PRELOAD") != "1", "invalid_compact_profile")
 
 
+def require_compact_archive(variant, tier, user_workload, operations):
+    # The pinned historical release has no compact launcher. Keep this
+    # candidate-only experiment separate from the unchanged paired control.
+    check(variant == "candidate" and tier in (256, 512) and user_workload is None
+          and not operations and os.environ.get("MATRIX_PRELOAD") != "1"
+          and os.environ.get("MATRIX_COMPACT_WEB") != "1", "invalid_archive_experiment")
+
+
 def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
-         operations=False):
+         operations=False, compact_archive=False, measure_sql=False):
     out = output / variant
     out.mkdir()
     token = secrets.token_hex(12)
@@ -418,8 +426,10 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
     owned = Owned(token, result)
     run = None
     try:
-        compact = os.environ.get("MATRIX_COMPACT_WEB") == "1"
-        if compact:
+        compact = compact_archive or os.environ.get("MATRIX_COMPACT_WEB") == "1"
+        if compact_archive:
+            require_compact_archive(variant, tier, user_workload, operations)
+        elif compact:
             require_compact_profile(tier, user_workload, operations)
         result["initial_free"] = guard_space(storage)
         for name in ("wire", "data"):
@@ -431,6 +441,10 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         result["free_after_build"] = guard_space(storage)
         pw = secrets.token_urlsafe(32)
         args = create_args(image, work, token, tier)
+        if measure_sql:
+            args[-1:-1] = ["--env", "MATRIX_SQL=1"]
+        if compact_archive:
+            args[-1:-1] = ["--env", "MATRIX_ARCHIVE=1"]
         if compact:
             result["launch"] = "compact_web_pg4_old48"
             args[-1:-1] = ["--env", "MATRIX_COMPACT_WEB=1"]
@@ -444,6 +458,7 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         owned.cid = command(args, env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60)
         check(owned.inspect()[3] == "none", "network")
         run = Run(work, out, tier, storage, owned.remove, compact=compact)
+        run.measure_sql = measure_sql
         command(["start", owned.cid], timeout=30)
         state = owned.inspect()[2]
         check(state["Running"], "container_start")
@@ -459,6 +474,14 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             user_workload(client, result)
         run.guard()
         final = client.sample_database()
+        result["wal_bytes"] = final["wal_position"] - initial["wal_position"]
+        if measure_sql:
+            result["sql_including_probes"] = dict(
+                initial=initial["statement_calls"], final=final["statement_calls"],
+                evictions=final["statement_evictions"],
+                calls=(final["statement_calls"] - initial["statement_calls"]
+                       if not final["statement_evictions"] else None),
+            )
         if compact:
             require_heartbeat(final)
             with run.stage("web_return"):
@@ -534,12 +557,16 @@ def main():
         parser.add_argument("--" + name + "-sha", required=True)
         parser.add_argument("--" + name + "-tree")
     parser.add_argument("--mib", type=int, choices=[256, 512, 1024], required=True)
+    parser.add_argument("--compact-archive", action="store_true")
+    parser.add_argument("--measure-sql", action="store_true")
     a = parser.parse_args()
     root = check_host()
     output = root / ("reader-matrix-" + str(a.mib))
     output.mkdir(mode=0o700, exist_ok=False)
     receipt = dict(
         started=now(),
+        profile="compact_archive" if a.compact_archive else "standard_pair",
+        measure_sql=a.measure_sql,
         tier=a.mib,
         platform=platform.platform(),
         python=platform.python_version(),
@@ -581,7 +608,9 @@ def main():
         )
         storage = {"runner": root, "docker": Path(receipt["docker"]["DockerRootDir"])}
         records = []
-        for variant in ("baseline", "candidate"):
+        if a.compact_archive:
+            require_compact_archive("candidate", a.mib, None, False)
+        for variant in (("candidate",) if a.compact_archive else ("baseline", "candidate")):
             try:
                 records.append(
                     case(
@@ -593,6 +622,8 @@ def main():
                         getattr(a, variant + "_sha"),
                         a.mib,
                         getattr(a, variant + "_tree"),
+                        compact_archive=a.compact_archive,
+                        measure_sql=a.measure_sql,
                     )
                 )
             except Exception as error:
@@ -603,6 +634,9 @@ def main():
             {k: r.get(k) for k in ("variant", "status", "reason", "tree_sha256", "revision", "stage")}
             for r in records
         ]
+        if a.compact_archive:
+            receipt["comparison"] = {"comparable": False, "reason": "compact_candidate_only"}
+            return int(records[0]["status"] != "passed")
         receipt["comparison"] = compare(*records)
         return 0 if receipt["comparison"]["comparable"] else 1
     except Exception as error:

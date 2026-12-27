@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import stat
 import threading
 import time
 from contextlib import contextmanager
@@ -126,8 +127,25 @@ def anonymous_rss(proc):
     return None
 
 
-def processes(group):
+def unlinked_files(proc, objects):
+    """Deduplicate live regular files by inode. Never read or log filenames."""
+    try:
+        with os.scandir(proc / "fd") as entries:
+            for entry in entries:
+                try:
+                    info = entry.stat()
+                except FileNotFoundError:
+                    continue  # Closed between listing and stat.
+                if info.st_nlink == 0 and stat.S_ISREG(info.st_mode):
+                    objects[info.st_dev, info.st_ino] = info.st_blocks * 512
+    except OSError:
+        return False
+    return True
+
+
+def processes(group, descriptors=None):
     stats = {}
+    objects = {}
     for pid in read(group / "cgroup.procs").split():
         p = Path("/proc") / pid
         try:
@@ -137,6 +155,8 @@ def processes(group):
             ticks = int(info[11]) + int(info[12])
         except (OSError, IndexError):
             continue
+        if descriptors is not None and not unlinked_files(p, objects):
+            descriptors["unreadable_processes"] += 1
         r = stats.setdefault(name, dict(processes=0, rss=0, cpu_ticks_live=0, pss_processes=0,
                                         rss_anon_processes=0))
         r["processes"] += 1
@@ -151,6 +171,8 @@ def processes(group):
             r["pss_processes"] += 1
             for key, value in mem.items():
                 r[key] = r.get(key, 0) + value
+    if descriptors is not None:
+        descriptors.update(files=len(objects), allocated_bytes=sum(objects.values()))
     return stats
 
 
@@ -166,6 +188,7 @@ def snapshot(group, storage):
         for pair in line.split()[1:]:
             key, value = pair.split("=")
             io[key] = io.get(key, 0) + int(value)
+    descriptors = {"unreadable_processes": 0}
     return dict(
         current=int(read(group / "memory.current")),
         peak=int(read(group / "memory.peak")),
@@ -178,7 +201,8 @@ def snapshot(group, storage):
         )},
         cpu=pairs(read(group / "cpu.stat")),
         io=io,
-        roles=processes(group),
+        roles=processes(group, descriptors),
+        unlinked=descriptors,
         host_available=available,
         free={k: shutil.disk_usage(v).free for k, v in storage.items()},
     )
@@ -230,6 +254,7 @@ class Run:
         self.rss_anon = {}
         self.high = {}
         self.anon_high = {}
+        self.unlinked_high = {}
         self.pss = {}
         self.steps = {}
         self.thread = None
@@ -278,6 +303,9 @@ class Run:
             anon = m.get("memory", {}).get("anon")
             if anon is not None:
                 self.anon_high[self.phase] = max(self.anon_high.get(self.phase, 0), anon)
+            if (open_files := m.get("unlinked")) is not None:
+                self.unlinked_high[self.phase] = max(
+                    self.unlinked_high.get(self.phase, 0), open_files["allocated_bytes"])
             for k, v in m["roles"].items():
                 self.rss[k] = max(self.rss.get(k, 0), v["rss"])
                 if "rss_anon" in v and v["rss_anon_processes"] == v["processes"]:
@@ -370,6 +398,7 @@ class Run:
             roles_rss_anon_complete_sample_peak=self.rss_anon,
             roles_pss_complete_sample_peak=self.pss,
             sampled_anon_peak=self.anon_high,
+            sampled_visible_unlinked_allocated_bytes=self.unlinked_high,
             stage_stats=self.steps,
             sampled_current_peak=self.high,
             final_sample=self.last,

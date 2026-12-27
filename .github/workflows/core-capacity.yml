@@ -4,6 +4,11 @@ on:
   push:
     branches: ['codex/core-capacity-*']
   workflow_dispatch:
+    inputs:
+      stack_measurement:
+        type: boolean
+        default: false
+        description: Measure the 4 GiB fixture with compact 256/512 MiB and the standard 1 GiB pair, including SQL counters
 
 permissions:
   contents: read
@@ -38,10 +43,17 @@ jobs:
           export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
           cd scripts/performance/capacity
           python3 -B -m unittest -v test_formats test_matrix
+          options=()
+          if [[ "${{ inputs.stack_measurement }}" == true ]]; then
+            options+=(--measure-sql)
+            if [[ "$TIER" != 1024 ]]; then
+              options+=(--compact-archive)
+            fi
+          fi
           python3 -B -u run_matrix.py \
             --baseline "$RUNNER_TEMP/reader-base" --baseline-sha "$BASELINE_SHA" \
             --candidate "$GITHUB_WORKSPACE" --candidate-sha "$GITHUB_SHA" \
-            --mib "$TIER"
+            --mib "$TIER" "${options[@]}"
       - name: Preserve all results including incomplete runs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

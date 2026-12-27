@@ -140,13 +140,24 @@ class Probe:
         """Read aggregate activity only, outside the service group, including on long waits."""
         cmd, env = database_client(self.run.work)
         start = time.monotonic()
+        query = PG_ACTIVITY
+        expected = PG_COUNTERS
+        if getattr(self.run, "measure_sql", False) is True:
+            # Do not retrieve SQL text. Expose eviction so a partial count can
+            # never be mistaken for a complete total. Include the probes.
+            query = query.replace("SELECT json_build_object(", """SELECT json_build_object(
+                'statement_calls', (SELECT coalesce(sum(calls), 0)::bigint
+                    FROM pg_stat_statements(false)
+                    WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())),
+                'statement_evictions', (SELECT dealloc FROM pg_stat_statements_info),""")
+            expected = expected | {"statement_calls", "statement_evictions"}
         raw = subprocess.check_output(
             [*cmd, "-c", "BEGIN READ ONLY", "-c", "SET LOCAL statement_timeout='2s'",
-             "-c", PG_ACTIVITY, "-c", "COMMIT"],
+             "-c", query, "-c", "COMMIT"],
             env=env, stderr=subprocess.DEVNULL, timeout=8,
         )
         row = loads(raw)
-        check(isinstance(row, dict) and row.keys() == PG_COUNTERS and all(
+        check(isinstance(row, dict) and row.keys() == expected and all(
             (key == "heartbeat_age_ms" and value is None) or (type(value) is int and value >= 0)
             for key, value in row.items()
         ), "pg.counters")

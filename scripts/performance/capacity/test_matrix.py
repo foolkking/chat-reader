@@ -5,6 +5,7 @@ from contextlib import contextmanager, nullcontext
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -94,6 +95,47 @@ class Contracts(unittest.TestCase):
                     )
                     allowed = (tier, users, operations) in {(256, 1, 0), (256, 0, 1), (512, 0, 1)}
                     self.assertEqual(check.returncode, 0 if allowed else 2, check.stderr)
+
+    def test_compact_archive_is_a_separate_candidate_experiment(self):
+        script = Path(__file__).with_name("boot.sh").read_text(encoding="utf-8")
+        preflight = script[script.index("buffers=12MB"):script.index("gosu postgres postgres -h")]
+        with patch.dict("os.environ", {}, clear=True):
+            for tier in (256, 512):
+                run_matrix.require_compact_archive("candidate", tier, None, False)
+                for variant, mib, workload, operations in (
+                    ("baseline", tier, None, False), ("candidate", 1024, None, False),
+                    ("candidate", tier, Mock(), False), ("candidate", tier, None, True),
+                ):
+                    with self.assertRaises(Reject):
+                        run_matrix.require_compact_archive(variant, mib, workload, operations)
+                for flags in ({}, {"MATRIX_OPERATIONS": "1"}, {"MATRIX_MULTI_USER": "1"}):
+                    result = subprocess.run(
+                        ["bash", "-eu", "-c", preflight + '\ntest "$buffers" = 4MB'],
+                        env={"MATRIX_COMPACT_WEB": "1", "MATRIX_ARCHIVE": "1", "MATRIX_SQL": "1",
+                             "GROUP_BYTES": str(tier << 20), **flags}, capture_output=True,
+                    )
+                    self.assertEqual(result.returncode, 2 if flags else 0, result.stderr)
+
+    def test_open_unlinked_regular_files_are_counted_once_until_last_close(self):
+        objects = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "allocated"
+            with path.open("wb") as handle, os.fdopen(os.dup(handle.fileno()), "wb") as duplicate:
+                handle.write(b"b" * 16384)
+                handle.flush()
+                size = os.fstat(duplicate.fileno())
+                key = size.st_dev, size.st_ino
+                path.unlink()
+                self.assertTrue(monitor.unlinked_files(Path("/proc/self"), objects))
+                self.assertEqual(objects[key], size.st_blocks * 512)
+                handle.close()
+                single = {}
+                self.assertTrue(monitor.unlinked_files(Path("/proc/self"), single))
+                self.assertEqual(single[key], objects[key])
+            closed = {}
+            self.assertTrue(monitor.unlinked_files(Path("/proc/self"), closed))
+            self.assertNotIn(key, closed)
+            self.assertFalse(monitor.unlinked_files(Path(tmp), {}))
 
     def test_limits(self):
         for tier in (256, 512, 1024):
@@ -359,6 +401,13 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(args[args.index("-h") + 1], str(run.work / "wire" / "db"))
                 self.assertIn("pid <> pg_backend_pid()", probe.PG_ACTIVITY)
                 self.assertNotIn("PGPASSWORD", command.call_args.kwargs["env"])
+                run.measure_sql = True
+                with patch.object(Path, "is_socket", return_value=True):
+                    with self.assertRaises(Reject):
+                        p.sample_database()
+                    command.return_value = json.dumps(dict(row, statement_calls=10, statement_evictions=0)).encode()
+                    self.assertEqual(p.sample_database()["statement_calls"], 10)
+                    self.assertIn("pg_stat_statements(false)", " ".join(command.call_args.args[0]))
 
     def test_pair(self):
         first = {

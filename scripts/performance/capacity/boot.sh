@@ -33,17 +33,25 @@ gosu postgres initdb -A trust -E UTF8 --locale=C.UTF-8 -D "$PGDATA" >/dev/null
 buffers=12MB
 if [[ "${MATRIX_COMPACT_WEB:-}" == 1 ]]; then
     [[ "${MATRIX_PRELOAD:-}" != 1 ]]
-    case "$GROUP_BYTES:${MATRIX_MULTI_USER:-0}:${MATRIX_OPERATIONS:-0}" in
-        268435456:1:0|268435456:0:1|536870912:0:1) buffers=4MB ;;
+    case "$GROUP_BYTES:${MATRIX_MULTI_USER:-0}:${MATRIX_OPERATIONS:-0}:${MATRIX_ARCHIVE:-0}" in
+        268435456:1:0:0|268435456:0:1:0|536870912:0:1:0) buffers=4MB ;;
+        268435456:0:0:1|536870912:0:0:1) buffers=4MB ;;
         *) echo "invalid compact profile" >&2; exit 2 ;;
     esac
 elif [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
     [[ "$GROUP_BYTES" == 268435456 ]]
     buffers=4MB
 fi
-gosu postgres postgres -h 127.0.0.1 -k /probe/db -c max_connections=24 -c shared_buffers="$buffers" -c work_mem=1MB -c maintenance_work_mem=8MB -c jit=off -c max_parallel_workers_per_gather=0 -c wal_buffers=512kB -c log_min_messages=warning & pg=$!
+pg_options=()
+if [[ "${MATRIX_SQL:-}" == 1 ]]; then
+    pg_options+=(-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=2000)
+fi
+gosu postgres postgres -h 127.0.0.1 -k /probe/db -c max_connections=24 -c shared_buffers="$buffers" -c work_mem=1MB -c maintenance_work_mem=8MB -c jit=off -c max_parallel_workers_per_gather=0 -c wal_buffers=512kB -c log_min_messages=warning "${pg_options[@]}" & pg=$!
 until pg_isready -h 127.0.0.1 -U postgres -q; do kill -0 "$pg"; sleep .2; done
 gosu postgres createdb -h 127.0.0.1 chat_reader
+if [[ "${MATRIX_SQL:-}" == 1 ]]; then
+    gosu postgres psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d chat_reader -c 'CREATE EXTENSION pg_stat_statements'
+fi
 stage migration
 gosu chatreader python -B -m alembic upgrade head
 stage account
@@ -84,6 +92,9 @@ with SessionLocal() as db:
     with open('/data/imports/matrix-proof.tmp','x') as f: json.dump(doc,f)
 PY
 mv /data/imports/matrix-proof.tmp /probe/proof.json
+if [[ "${MATRIX_SQL:-}" == 1 ]]; then
+    gosu postgres psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d chat_reader -c 'SELECT pg_stat_statements_reset()'
+fi
 stage start
 if [[ "${MATRIX_MULTI_USER:-}" == 1 ]]; then
     # The Unix listener must be able to queue the whole synchronized burst.
