@@ -107,6 +107,19 @@ test("Reader ZIP: every indexed message resolves, originals survive, gallery, CS
   assert.deepEqual(interpreter.map(r=>new URL(r.url).searchParams.get("sandbox_path")),
     ["/mnt/data/结果 #1 (2).csv","/mnt/data/%E7%BB%93%E6%9E%9C%20%231%20(2).csv"]);
 });
+test("a batch recapture with a later same-name file preserves every prior Reader message and asset fingerprint",async()=>{
+  const previous=await reader((await archive()).run);
+  const next=await reader((await archive({continued:true,batch:true})).run);
+  assert.equal(next.rows.length,previous.rows.length+1);
+  assert.deepEqual(next.rows.slice(0,-1),previous.rows);
+  assert.equal(next.rows.at(-1).parent,previous.rows.at(-1).id);
+  assert.ok(next.bodies.next.includes("新增的消息"));
+  assert.equal(next.refs.next.length,1);
+  const [path]=next.refs.next;
+  assert.ok(!previous.paths.includes(path));
+  assert.equal(next.files[path].toString(),"new file");
+  assert.deepEqual(next.manifest.assets.filter(a=>a.path!==path),previous.manifest.assets);
+});
 test("ordinary JSZip export: portable attachment names, full CSV, repeated local references, failure warnings",async()=>{
   const {zip}=await ordinary(),{files,md,manifest,paths}=await extract(zip);
   common(md,files);

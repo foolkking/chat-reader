@@ -196,7 +196,7 @@
     "tests/test_extension_parallel.py": {
       "count": 5,
       "shard": 4,
-      "source_lf_sha256": "3d404834d99afe807ab71b194ab5adb90d50c73cf4cf30185f1def57d6373990"
+      "source_lf_sha256": "5c60de565a51e500c90eb34a09880cef8c80d31b7119fcd2c576e9fe390fdfce"
     },
     "tests/test_reading_presets.py": {
       "count": 7,

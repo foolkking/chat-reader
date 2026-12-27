@@ -33,7 +33,7 @@ const group={type:"image_group",matched_text:"\uE200gallery\uE201",layout:"bento
 const slide={type:"carousel",layout:"carousel",matched_text:"\uE200carousel\uE201",
   images:[{image_result:{title:"轮播末尾",content_url:origin+"carousel?x=(tide)"}}]};
 const code="PRIVATE_DIL_PROGRAM_DO_NOT_ARCHIVE";
-function fixture(){
+function fixture(continued=false){
   const messages=[
     {author:{role:"user"},content:{content_type:"multimodal_text",parts:[message,{asset_pointer:"file-service://picture"}]},
       metadata:{attachments:[{id:"first",name:"报告 [中文] #1.csv"},{id:"second",name:"报告 [中文] #1.csv"},
@@ -57,15 +57,22 @@ function fixture(){
     source.mapping["n"+i]={parent:i?"n"+(i-1):null,children:i+1<messages.length?["n"+(i+1)]:[],
       message:{...m,id:["u","a","table","card","broken","unknown"][i],create_time:1700000000+i}};
   });
+  if(continued){
+    source.mapping.n5.children=["n6"];
+    source.current_node="n6";
+    source.mapping.n6={parent:"n5",children:[],message:{id:"next",create_time:1700000006,
+      author:{role:"user"},content:{content_type:"text",parts:["新增的消息"]},
+      metadata:{attachments:[{id:"later",name:"报告 [中文] #1.csv"}]}}};
+  }
   return source;
 }
-async function archive(options={}){
+async function archive({continued=false,...options}={}){
   const requests=[];
-  const payloads={first:"first file",second:"second file",unicode:"portable",picture:large,plot:tiny,
+  const payloads={first:"first file",second:"second file",later:"new file",unicode:"portable",picture:large,plot:tiny,
     dataframe:"city,n\n上海,42\n",generated:"answer,2\n"};
   const run=await capture({image:false,deviceMemory:8,...options,media:async (url,opts,side)=>{
     const u=new URL(url);
-    if(u.pathname==="/backend-api/conversation/synthetic-image")return Response.json(fixture());
+    if(u.pathname==="/backend-api/conversation/synthetic-image")return Response.json(fixture(continued));
     if(u.pathname==="/api/auth/session")return;
     requests.push({url,side});
     if(u.origin==="https://images.openai.com"){

@@ -106,7 +106,12 @@ def test_same_device_commits_and_canonical_write_intervals(grants, monkeypatch, 
     ids = []
     keys = []
     count = 5 if mode == "five_selected" else 2
-    n = 120
+    # The old 120-row write window could be shorter than the skew between
+    # two cold interpreters. Exercise the same longer queue in all three
+    # scheduling modes, then require a full 120 writes from *each* writer
+    # within the common interval. No sleeps or barriers in either worker.
+    window_rows = 120
+    n = window_rows if mode == "five_selected" else 8 * window_rows
     picker_keys = os.environ.get("READER_SYNTHETIC_FIVE_KEYS") if count == 5 else None
     inputs = [uuid.UUID(value) for value in json.loads(picker_keys)] if picker_keys else [uuid.uuid4() for _ in range(count)]
     assert len(set(inputs)) == len(inputs) == count
@@ -135,6 +140,7 @@ def test_same_device_commits_and_canonical_write_intervals(grants, monkeypatch, 
                     ).encode()
                 dst.writestr(name, raw)
         data = output.getvalue()
+        assert len(data) <= policy.MAX_FILE
         digest = hashlib.sha256(data).hexdigest()
         keys.append(key)
         with factory() as db:
@@ -233,3 +239,13 @@ def test_same_device_commits_and_canonical_write_intervals(grants, monkeypatch, 
             flush=True,
         )
         assert (overlap > 0) == (mode == "dual"), (mode, overlap)
+        if mode == "dual":
+            simultaneous = db.execute(
+                text(
+                    "SELECT count(*) FROM measured_writes "
+                    "WHERE at BETWEEN :start AND :end GROUP BY cid"
+                ),
+                {"start": max(s[0] for s in spans), "end": min(s[1] for s in spans)},
+            ).scalars().all()
+            print("Canonical inserts in common interval:", simultaneous, flush=True)
+            assert len(simultaneous) == count and min(simultaneous) >= window_rows
