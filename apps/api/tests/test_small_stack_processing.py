@@ -117,6 +117,23 @@ def test_endpoint_waiters_do_not_occupy_threads_or_starve_health_and_downloads(m
 
     asyncio.run(asyncio.wait_for(exercise(), timeout=5))
 
+    async def check_stream_budget(capacity, expected):
+        fake.pool.size = lambda: 5
+        monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: capacity)
+        limits = request_slots._limits()
+        assert limits["stream"].total_tokens == expected
+        assert limits["file"].total_tokens == 2
+        request = SimpleNamespace(url=SimpleNamespace(path="/api/conversations/example/exports/markdown"), method="GET")
+        async for _ in request_slots.request_slot(request):
+            assert limits["stream"].borrowed_tokens == 1 and limits["file"].borrowed_tokens == 0
+        request.url.path = "/api/attachments/example/content"
+        async for _ in request_slots.request_slot(request):
+            assert limits["stream"].borrowed_tokens == limits["file"].borrowed_tokens == 1
+        assert all(limit.borrowed_tokens == 0 for limit in limits.values())
+
+    for capacity, expected in ((None, 2), (256 << 20, 2), (512 << 20, 2), (1024 << 20, 3)):
+        asyncio.run(check_stream_budget(capacity, expected))
+
 
 def test_login_admission_times_out_before_checking_out_a_connection(monkeypatch):
     from app.api import request_slots

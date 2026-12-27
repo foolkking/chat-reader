@@ -18,10 +18,17 @@ def _limits():
         # QueuePool normally keeps five connections and permits ten temporary
         # ones. Leave spare connections for independent snapshots and cleanup.
         size = max(1, engine.pool.size())
+        streams = max(1, size // 2)
+        capacity = effective_total_memory_bytes()
+        # One extra prepared download on the measured 1 GiB+ configuration.
+        # The default pool can still serve 5 lookups, 5 requests, 3 streams
+        # and a password check with one connection left over.
+        extra = int(size == 5 and capacity is not None and capacity >= 1024**3)
         limits = {
             "lookup": CapacityLimiter(size),
             "request": CapacityLimiter(size),
-            "stream": CapacityLimiter(max(1, size // 2)),
+            "stream": CapacityLimiter(streams + extra),
+            "file": CapacityLimiter(streams),
             "password": CapacityLimiter(1),
         }
         _slots.set(limits)
@@ -62,5 +69,12 @@ async def request_slot(request: Request):
     stream = request.method == "GET" and (
         path.endswith(("/download", "/content")) or "/exports/" in path
     )
-    async with limits["stream" if stream else "request"]:
-        yield
+    if stream and not (path.startswith("/api/conversations/") and
+                       path.endswith(("/exports/markdown", "/exports/canjson"))):
+        # Keep long-lived file transfers at their existing limit. Waiting for
+        # either permit is asynchronous and happens before DB acquisition.
+        async with limits["file"], limits["stream"]:
+            yield
+    else:
+        async with limits["stream" if stream else "request"]:
+            yield
