@@ -332,6 +332,52 @@ def test_attachment_upload_enforces_its_own_configured_limit_and_cleans_rejected
     assert list((storage_dir / "quarantine").glob("*.part")) == []
 
 
+def test_csv_preview_reuses_bytes_but_keeps_plain_text_headers_and_scan_policy(client, tmp_path, monkeypatch):
+    from test_cr_archive import _run_job
+
+    monkeypatch.setenv("ASSET_STORAGE_DIR", str(tmp_path / "assets"))
+    monkeypatch.setenv("ATTACHMENT_SCANNER", "disabled")
+    monkeypatch.setenv("ALLOW_UNSCANNED_ATTACHMENTS", "true")
+    get_settings.cache_clear()
+    cid, _ = _conversation_with_message(client)
+    data = b"column,count\nentry,42\n"
+    upload = _upload(client, _create_session(client, cid)["id"], "report.csv", data)
+    finalized = client.post(f"/api/conversations/{cid}/attachments", json={"upload_item_ids": [upload["id"]]})
+    assert finalized.status_code == 201
+    fid = finalized.json()["items"][0]["id"]
+    route = f"/api/attachments/{fid}/derivatives/text_extract"
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        asset = db.get(Attachment, uuid.UUID(fid)).asset_object
+        asset.detected_mime_type = "application/vnd.ms-excel"
+        db.commit()
+        queued = client.post(route, headers={"Idempotency-Key": "csv-preview"})
+        assert queued.status_code == 202
+        _run_job(queued.json()["job_id"])
+        assert client.get("/api/tasks/" + queued.json()["job_id"]).json()["status"] == "committed"
+        content = route + "/content"
+        for method in ("HEAD", "GET"):
+            response = client.request(method, content)
+            assert response.status_code == 200
+            assert response.headers["content-type"].split(";")[0] == "text/plain"
+            assert int(response.headers["content-length"]) == len(data)
+            assert response.content == (data if method == "GET" else b"")
+        partial = client.get(content, headers={"Range": "bytes=0-5"})
+        assert partial.status_code == 206 and partial.content == b"column"
+        db.refresh(asset)
+        assert asset.detected_mime_type == "application/vnd.ms-excel"
+        assert db.query(AssetObject).filter_by(sha256=asset.sha256).count() == 1
+        asset.scan_status = "infected"
+        db.commit()
+        assert client.get(content).status_code == 423
+        assert client.head(content).status_code == 423
+    finally:
+        db.close()
+        generator.close()
+        get_settings.cache_clear()
+
+
 def test_disabled_scanner_upload_finalize_then_fast_message_save_and_unplaced_file(client, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("ASSET_STORAGE_DIR", str(tmp_path / "assets"))
     monkeypatch.setenv("ASSET_STORAGE_BACKEND", "local")

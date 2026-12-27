@@ -46,6 +46,7 @@ from app.schemas.task import BackgroundTaskRead
 from app.api.routes.tasks import background_job_read
 from app.services.background_jobs import queue_attachment_derivative, queue_attachment_download
 from app.services.exporting.attachment_download import AttachmentDownloadError
+from app.services.assets.scanner import scan_status_allows_use
 from app.services.assets.attachment_service import (
     AttachmentAccessError,
     attachment_content,
@@ -600,7 +601,7 @@ def queue_attachment_derivative_route(
         raise HTTPException(status_code=422, detail="Unsupported attachment derivative type.")
     try:
         ownership_scope = ownership_scope_from_request(request)
-        get_owner_attachment(db, attachment_id, ownership_scope)
+        attachment_content(get_owner_attachment(db, attachment_id, ownership_scope))
         job = queue_attachment_derivative(
             db,
             attachment_id=attachment_id,
@@ -633,6 +634,7 @@ def get_attachment_derivative_content(
 ) -> Response:
     try:
         attachment = get_owner_attachment(db, attachment_id, ownership_scope_from_request(request))
+        attachment_content(attachment)
         derivative = db.query(AssetDerivative).join(
             AssetObject,
             AssetObject.id == AssetDerivative.source_asset_object_id,
@@ -644,14 +646,17 @@ def get_attachment_derivative_content(
         if derivative is None:
             raise AttachmentAccessError("Attachment derivative not found.")
         asset = db.get(AssetObject, derivative.derivative_asset_object_id)
-        if asset is None or asset.status != "available":
+        if (asset is None or asset.status != "available" or asset.deleted_at is not None
+                or not scan_status_allows_use(asset.scan_status)):
             raise AttachmentAccessError("Attachment derivative is unavailable.", 423)
         try:
             path = get_asset_store().resolve_key(asset.storage_key)
         except (ValueError, FileNotFoundError):
             raise AttachmentAccessError("Attachment derivative is missing.")
-        suffix = ".txt" if derivative_type == "text_extract" else ".png"
-        return _content_response(path, asset.detected_mime_type, f"{attachment.display_name}.{derivative_type}{suffix}", request.method, disposition, range_header)
+        # Deduplication can return the original CSV object for a text extract.
+        # Its stored MIME belongs to the source, not the generated projection.
+        mime, suffix = ("text/plain", ".txt") if derivative_type == "text_extract" else (asset.detected_mime_type, ".png")
+        return _content_response(path, mime, f"{attachment.display_name}.{derivative_type}{suffix}", request.method, disposition, range_header)
     except AttachmentAccessError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

@@ -269,3 +269,27 @@ def test_batch_mime_detector_only_caches_failed_library_discovery(tmp_path, monk
     assert len(probes) == 1
     assert detect_mime_type(b)[0] == "image/gif"
     assert len(probes) == 2
+
+
+def test_csv_text_does_not_depend_on_windows_excel_registration(tmp_path, monkeypatch):
+    from app.services.assets.derivatives import AssetDerivativeError, _text_payload
+
+    monkeypatch.setitem(sys.modules, "magic", None)
+    excel = "application/vnd.ms-excel"
+    monkeypatch.setattr(scanner_module.mimetypes, "guess_type", lambda name: (excel, None))
+    source = tmp_path / "object"
+    text = ("a" * 4095 + "中,2\n").encode()
+    source.write_bytes(text)
+    assert detect_mime_type(source, "data.CSV") == ("text/csv", ".csv")
+    assert detect_mime_type(source, "data.xls")[0] == excel
+    legacy = SimpleNamespace(detected_mime_type=excel, byte_size=len(text))
+    assert _text_payload(legacy, source, filename="data.csv")[:2] == (text, "text/plain")
+    with pytest.raises(AssetDerivativeError):
+        _text_payload(legacy, source, filename="renamed.xls")
+    for binary in (b"PK\x03\x04payload", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"col,1\n\x00\x01", b"row,\xff\n"):
+        source.write_bytes(binary)
+        assert detect_mime_type(source, "data.csv")[0] != "text/csv"
+        with pytest.raises(AssetDerivativeError):
+            _text_payload(legacy, source, filename="data.csv")
+    source.write_bytes(b"%PDF-1.7\n")
+    assert detect_mime_type(source, "data.csv")[0] == "application/pdf"

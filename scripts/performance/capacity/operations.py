@@ -656,6 +656,21 @@ def check_readers(user, admin, owner, ids, pid):
                 check(resp.getheader("Content-Range") == "bytes " + bounds + "/9", "attachment.range")
                 check(resp.getheader("Content-Length") == str(len(body)) and resp.read() == body, "attachment.slice")
         raw(user, content, status=416, headers={"Range": "bytes=9-"})
+    with user.run.stage("attachment_preview"):
+        path = "/api/attachments/" + asset + "/derivatives/text_extract"
+        headers = key()
+        queued = user.get(path, "POST", headers=headers, status=202)
+        replay = user.get(path, "POST", headers=headers, status=202)
+        check(queued["job_id"] == replay["job_id"], "preview.idempotency")
+        job(user, queued)
+        content = path + "/content"
+        admin.get(content, status=404)
+        for method in ("HEAD", "GET"):
+            with user.request(content, method, timeout=10) as response:
+                check(response.getheader("Content-Type").split(";")[0] == "text/plain", "preview.mime")
+                check(response.getheader("Content-Length") == "9", "preview.length")
+                check(response.read() == (b"" if method == "HEAD" else b"report,1\n"), "preview.bytes")
+        check(raw(user, content, status=206, headers={"Range": "bytes=1-3"}) == b"epo", "preview.range")
     with user.run.stage("share_create"):
         guest = Probe(user.run, None)
         share = user.get(route + "/shares", "POST", data=dict(scope="conversation", content_mode="live"))

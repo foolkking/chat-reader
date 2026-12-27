@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import mimetypes
 import socket
 import struct
@@ -198,13 +199,31 @@ class MimeDetector:
                     except (ImportError, OSError):
                         pass
         if detected is None:
-            detected = _signature_mime(path) or mimetypes.guess_type(filename or path.name)[0] or "application/octet-stream"
+            name = filename or path.name
+            detected = _signature_mime(path) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+            if detected == "application/vnd.ms-excel" and name.lower().endswith(".csv"):
+                # Windows can register all .csv files as Excel workbooks.
+                # Do not let a filename overrule a signature or binary bytes.
+                with path.open("rb") as source:
+                    prefix = source.read(4097)
+                if csv_text_bytes(prefix[:4096], truncated=len(prefix) > 4096):
+                    return "text/csv", ".csv"
         extension = mimetypes.guess_extension(detected, strict=False)
         return detected.lower(), extension.lower() if extension else None
 
 
 def detect_mime_type(path: Path, filename: str | None = None) -> tuple[str, str | None]:
     return MimeDetector().detect(path, filename)
+
+
+def csv_text_bytes(data: bytes, *, truncated: bool) -> bool:
+    if b"\0" in data or data.startswith((b"PK\x03\x04", b"%PDF-", b"\xd0\xcf\x11\xe0")):
+        return False
+    try:
+        codecs.utf_8_decode(data, "strict", not truncated)
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 def _signature_mime(path: Path) -> str | None:

@@ -833,34 +833,6 @@
       ],
       "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
     },
-    "tests/test_attachment_upload_api.py": {
-      "previous_source_lf_sha256": "6e4128877b9769f6ebea2143d946c8238cce608b2db6f9f6d3ff8d292621bd5b",
-      "source_lf_sha256": "befe62837d75dc832eb9ba7f54f7a323ea849937060d8a9f93020ae14ad83f3d",
-      "nodeids": [
-        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[False]",
-        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[True]",
-        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[False]",
-        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[True]",
-        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[True]",
-        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[43]",
-        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[8193]",
-        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500.5]",
-        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500]",
-        "tests/test_attachment_upload_api.py::test_large_attachment_returns_retryable_queue_capacity_response",
-        "tests/test_attachment_upload_api.py::test_large_attachment_disk_staging_does_not_require_parser_memory_reserve",
-        "tests/test_attachment_upload_api.py::test_attachment_upload_enforces_its_own_configured_limit_and_cleans_rejected_stage",
-        "tests/test_attachment_upload_api.py::test_disabled_scanner_upload_finalize_then_fast_message_save_and_unplaced_file",
-        "tests/test_attachment_upload_api.py::test_upload_rolls_back_when_base_version_is_stale",
-        "tests/test_attachment_upload_api.py::test_message_save_rejects_unresolved_upload_references_with_line_number",
-        "tests/test_attachment_upload_api.py::test_manual_conversation_create_rejects_active_transient_reference_without_writes",
-        "tests/test_attachment_upload_api.py::test_manual_message_insert_rejects_active_transient_reference_without_writes",
-        "tests/test_attachment_upload_api.py::test_message_save_allows_inline_code_fenced_code_and_bare_transient_uri_literals",
-        "tests/test_attachment_upload_api.py::test_message_save_rejects_legacy_implicit_upload_finalize",
-        "tests/test_attachment_upload_api.py::test_message_save_occurrence_contract_detach_and_lightweight_rebuild",
-        "tests/test_attachment_upload_api.py::test_hard_delete_preserves_asset_object_shared_by_another_conversation"
-      ],
-      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
-    },
     "tests/test_reading_tools_tags.py": {
       "previous_source_lf_sha256": "7ee293ab6b0afeb52d8763e2e8ea814b9fa993ebe86fe36c9cd89e076b010de8",
       "source_lf_sha256": "5b18f89fc9a80774206a82c689c661a9c116f1a5826c30b64a1bd54c75d22efb",
@@ -2454,7 +2426,7 @@
     },
     "tests/test_attachment_scanner.py": {
       "previous_source_lf_sha256": "ae5a7aaf2fb1619a7ffa1cf40e9a79e1a6f48d52a0a556f75db9b65af628075e",
-      "source_lf_sha256": "b6a2c0d9d4a436b7deec69ea2506136caf923ac068e845bd38173df06f0ad839",
+      "source_lf_sha256": "324c7cb3b1a1f8ce5e7d79c3d769abbf1c2c5b0720daa1e9c8148090dea700da",
       "previous_nodeids": [
         "tests/test_attachment_scanner.py::test_disabled_scanner_reports_policy_status_without_claiming_clean",
         "tests/test_attachment_scanner.py::test_clamav_scanner_parses_stream_result[stream: OK\\x00-clean-True]",
@@ -2482,12 +2454,14 @@
         "tests/test_attachment_scanner.py::test_remote_scanner_does_not_allow_infected_or_unknown_response[unknown]",
         "tests/test_attachment_scanner.py::test_invalid_scanner_provider_is_rejected",
         "tests/test_attachment_scanner.py::test_detect_mime_type_serializes_python_magic_first_use",
-        "tests/test_attachment_scanner.py::test_batch_mime_detector_only_caches_failed_library_discovery"
+        "tests/test_attachment_scanner.py::test_batch_mime_detector_only_caches_failed_library_discovery",
+        "tests/test_attachment_scanner.py::test_csv_text_does_not_depend_on_windows_excel_registration"
       ],
       "added_nodeids": [
-        "tests/test_attachment_scanner.py::test_batch_mime_detector_only_caches_failed_library_discovery"
+        "tests/test_attachment_scanner.py::test_batch_mime_detector_only_caches_failed_library_discovery",
+        "tests/test_attachment_scanner.py::test_csv_text_does_not_depend_on_windows_excel_registration"
       ],
-      "reason": "Add failed library-discovery cache regression; preserve every prior node ID and order."
+      "reason": "Add failed library-discovery cache regression; preserve every prior node ID and order. Check CSV text detection and safe derivative delivery across operating systems."
     },
     "tests/test_bounded_zip_streaming.py": {
       "previous_source_lf_sha256": "0be1c4aea5254fc3156b89d44411293f9b8e121ad1c19d44d45145b54e620643",
@@ -4855,6 +4829,61 @@
         "tests/test_recovery_consistency_postgres.py::test_change_during_replay_cannot_publish[cancel]"
       ],
       "reason": "Keep both PostgreSQL recovery cases. Add collision naming, supervised progress and SQL bounds for 501 files, scan revocation, detach and cancellation before publication. Verify first-request order across batches and reordered retries, and revoke the next selected file during replay."
+    },
+    "tests/test_attachment_upload_api.py": {
+      "previous_source_lf_sha256": "6e4128877b9769f6ebea2143d946c8238cce608b2db6f9f6d3ff8d292621bd5b",
+      "source_lf_sha256": "a23ec6e8f8262f843203ed2d529359e1113a4cf4a50be24118eaf2ea5aa8a8ac",
+      "nodeids": [
+        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[False]",
+        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[True]",
+        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[False]",
+        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[True]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[True]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[43]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[8193]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500.5]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500]",
+        "tests/test_attachment_upload_api.py::test_large_attachment_returns_retryable_queue_capacity_response",
+        "tests/test_attachment_upload_api.py::test_large_attachment_disk_staging_does_not_require_parser_memory_reserve",
+        "tests/test_attachment_upload_api.py::test_attachment_upload_enforces_its_own_configured_limit_and_cleans_rejected_stage",
+        "tests/test_attachment_upload_api.py::test_csv_preview_reuses_bytes_but_keeps_plain_text_headers_and_scan_policy",
+        "tests/test_attachment_upload_api.py::test_disabled_scanner_upload_finalize_then_fast_message_save_and_unplaced_file",
+        "tests/test_attachment_upload_api.py::test_upload_rolls_back_when_base_version_is_stale",
+        "tests/test_attachment_upload_api.py::test_message_save_rejects_unresolved_upload_references_with_line_number",
+        "tests/test_attachment_upload_api.py::test_manual_conversation_create_rejects_active_transient_reference_without_writes",
+        "tests/test_attachment_upload_api.py::test_manual_message_insert_rejects_active_transient_reference_without_writes",
+        "tests/test_attachment_upload_api.py::test_message_save_allows_inline_code_fenced_code_and_bare_transient_uri_literals",
+        "tests/test_attachment_upload_api.py::test_message_save_rejects_legacy_implicit_upload_finalize",
+        "tests/test_attachment_upload_api.py::test_message_save_occurrence_contract_detach_and_lightweight_rebuild",
+        "tests/test_attachment_upload_api.py::test_hard_delete_preserves_asset_object_shared_by_another_conversation"
+      ],
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling. Check CSV text detection and safe derivative delivery across operating systems.",
+      "previous_nodeids": [
+        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[False]",
+        "tests/test_attachment_upload_api.py::test_attachment_rename_refreshes_search_and_offline_revision_atomically[True]",
+        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[False]",
+        "tests/test_attachment_upload_api.py::test_new_manual_image_gets_fit_once_without_publishing_or_changing_original[True]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[True]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[43]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[8193]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500.5]",
+        "tests/test_attachment_upload_api.py::test_upload_fit_rejects_unbounded_or_noninteger_lanes[500]",
+        "tests/test_attachment_upload_api.py::test_large_attachment_returns_retryable_queue_capacity_response",
+        "tests/test_attachment_upload_api.py::test_large_attachment_disk_staging_does_not_require_parser_memory_reserve",
+        "tests/test_attachment_upload_api.py::test_attachment_upload_enforces_its_own_configured_limit_and_cleans_rejected_stage",
+        "tests/test_attachment_upload_api.py::test_disabled_scanner_upload_finalize_then_fast_message_save_and_unplaced_file",
+        "tests/test_attachment_upload_api.py::test_upload_rolls_back_when_base_version_is_stale",
+        "tests/test_attachment_upload_api.py::test_message_save_rejects_unresolved_upload_references_with_line_number",
+        "tests/test_attachment_upload_api.py::test_manual_conversation_create_rejects_active_transient_reference_without_writes",
+        "tests/test_attachment_upload_api.py::test_manual_message_insert_rejects_active_transient_reference_without_writes",
+        "tests/test_attachment_upload_api.py::test_message_save_allows_inline_code_fenced_code_and_bare_transient_uri_literals",
+        "tests/test_attachment_upload_api.py::test_message_save_rejects_legacy_implicit_upload_finalize",
+        "tests/test_attachment_upload_api.py::test_message_save_occurrence_contract_detach_and_lightweight_rebuild",
+        "tests/test_attachment_upload_api.py::test_hard_delete_preserves_asset_object_shared_by_another_conversation"
+      ],
+      "added_nodeids": [
+        "tests/test_attachment_upload_api.py::test_csv_preview_reuses_bytes_but_keeps_plain_text_headers_and_scan_policy"
+      ]
     }
   },
   "api_new_file_nodeids": {

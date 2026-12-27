@@ -10,7 +10,7 @@ from app.models.attachment import AssetDerivative, AssetObject, Attachment, Mess
 from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.services.assets.asset_store import get_asset_store
-from app.services.assets.scanner import scan_status_allows_use
+from app.services.assets.scanner import csv_text_bytes, scan_status_allows_use
 
 
 class AssetDerivativeError(ValueError):
@@ -29,8 +29,13 @@ CPU_DEADLINE_SECONDS = 10.0
 def build_asset_derivative(db: Session, *, attachment_id: uuid.UUID, derivative_type: str) -> AssetDerivative:
     if derivative_type not in {"text_extract", "image_thumbnail", "image_preview"}:
         raise AssetDerivativeError("Unsupported attachment derivative type.")
-    source = db.query(AssetObject).join(Attachment, Attachment.asset_object_id == AssetObject.id).filter(Attachment.id == attachment_id).first()
-    if source is None or source.status != "available" or not scan_status_allows_use(source.scan_status):
+    row = db.query(AssetObject, Attachment.original_filename).join(
+        Attachment, Attachment.asset_object_id == AssetObject.id,
+    ).filter(Attachment.id == attachment_id, Attachment.deleted_at.is_(None)).first()
+    if row is None:
+        raise AssetDerivativeError("Attachment object is not available for derivative generation.")
+    source, filename = row
+    if source.status != "available" or source.deleted_at is not None or not scan_status_allows_use(source.scan_status):
         raise AssetDerivativeError("Attachment object is not available for derivative generation.")
     existing = db.query(AssetDerivative).filter(
         AssetDerivative.source_asset_object_id == source.id,
@@ -43,7 +48,7 @@ def build_asset_derivative(db: Session, *, attachment_id: uuid.UUID, derivative_
         return existing
     source_path = get_asset_store().resolve_key(source.storage_key)
     if derivative_type == "text_extract":
-        payload, output_mime, output_extension, metadata = _text_payload(source, source_path)
+        payload, output_mime, output_extension, metadata = _text_payload(source, source_path, filename=filename)
     else:
         payload, output_mime, output_extension, metadata = _image_payload(source, source_path, derivative_type)
     store = get_asset_store()
@@ -95,12 +100,17 @@ def build_asset_derivative(db: Session, *, attachment_id: uuid.UUID, derivative_
     return derivative
 
 
-def _text_payload(source: AssetObject, source_path) -> tuple[bytes, str, str, dict]:
-    if source.detected_mime_type not in TEXT_TYPES and not source.detected_mime_type.startswith("text/"):
+def _text_payload(source: AssetObject, source_path, *, filename: str = "") -> tuple[bytes, str, str, dict]:
+    # Existing objects can predate the CSV fallback. Only interpret the
+    # original CSV link as text, never a renamed workbook or a different link.
+    legacy_csv = source.detected_mime_type == "application/vnd.ms-excel" and filename.lower().endswith(".csv")
+    if not legacy_csv and source.detected_mime_type not in TEXT_TYPES and not source.detected_mime_type.startswith("text/"):
         raise AssetDerivativeError("Text extraction is not supported for this MIME type.")
     with source_path.open("rb") as source_file:
         content = source_file.read(2 * 1024 * 1024)
     truncated = source.byte_size > len(content)
+    if legacy_csv and not csv_text_bytes(content, truncated=truncated):
+        raise AssetDerivativeError("Text extraction is not supported for this MIME type.")
     if truncated:
         content += b"\n[truncated by preview limit]\n"
     text = content.decode("utf-8", errors="replace")
