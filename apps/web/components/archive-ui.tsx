@@ -1,5 +1,5 @@
 import type { BackgroundTaskRead } from "../lib/types";
-import { storageSize } from "./account-storage";
+import { storageSize } from "../lib/storage-size";
 
 const active = (task: BackgroundTaskRead) => ["queued", "processing", "cancelling"].includes(task.status);
 

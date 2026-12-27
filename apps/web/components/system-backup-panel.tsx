@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react
 import { cancelTask, confirmSystemArchiveRestore, discardSystemArchiveUpload, getSystemArchiveCapabilities, getSystemArchiveTasks, getTask, queueSystemArchiveExport, retryTask, uploadSystemArchive } from "../lib/api";
 import type { BackgroundTaskRead } from "../lib/types";
 import { authenticationGeneration } from "../lib/offline-access";
-import { storageSize as bytes } from "./account-storage";
+import { archiveSize as bytes } from "../lib/storage-size";
 import { ArchivePreview, ArchiveProgress, archiveError, archiveStatus, archiveTaskLabel } from "./archive-ui";
 import { SystemArchiveOwnership } from "./system-archive-ownership";
 import { usePreferences } from "./preferences-provider";

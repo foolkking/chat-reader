@@ -179,6 +179,11 @@ def test_reading_scope_limit_counts_selected_messages_and_preserves_sequence(bun
         assert manifest["attachments"]["reference_count"] == manifest["attachments"]["record_count"] == 0
         assert [row["seq"] for row in records if row["record_type"] == "message"] == [2]
         assert records[-1]["record_count"] == len(records)
+        assert not any(row["record_type"] == "notebook" for row in records)
+        assert manifest["included_content"]["notebook"] is False
+        for name in archive.namelist():
+            data = archive.read(name)
+            assert b"BEFORE-NOTE" not in data and b"BEFORE-COMMENT" not in data
 
 
 @pytest.mark.parametrize("cancel", [False, True])

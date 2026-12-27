@@ -813,7 +813,7 @@
     },
     "tests/test_context_export_integrity.py": {
       "previous_source_lf_sha256": "2142132d5e0e72f8351a5c6d58504da67042a9abe3aecf915c36c241531ee586",
-      "source_lf_sha256": "0ef9dbcad86a1543ef83d16e7a9ab76989af0767f5c70e0d1e7f8acf5332115f",
+      "source_lf_sha256": "962be2d536b46c795ef67c983e369de9a8cc61665515e42f0ed6fa69995f217e",
       "nodeids": [
         "tests/test_context_export_integrity.py::test_context_worker_delivers_actual_checksums_and_source",
         "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[same_size]",
@@ -3358,7 +3358,7 @@
     },
     "tests/test_context_package_import.py": {
       "previous_source_lf_sha256": "c709f22567c9f1d06321ad16790cc3797a316145f557297eeebd2ae0a0068598",
-      "source_lf_sha256": "5b7bcf6017fe17c4b2225bc0e39d1bd349e3b77c71fcafe7484aa726eb72f090",
+      "source_lf_sha256": "2a87bfb898776530a678c4dc660f91591b31ec1225d8a4fdf96ab99093a54074",
       "previous_nodeids": [
         "tests/test_context_package_import.py::test_context_import_restores_messages_not_annotation_projection",
         "tests/test_context_package_import.py::test_context_restores_private_content_files_and_missing_state[full-False]",

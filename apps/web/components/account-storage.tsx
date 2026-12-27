@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { authenticationGeneration } from "../lib/offline-access";
+import { storageSize, storageUnits as units } from "../lib/storage-size";
 import { supportFetch } from "../lib/support-client";
 import { usePreferences } from "./preferences-provider";
 
@@ -15,11 +16,6 @@ type StoragePage = StorageSummary & { has_more: boolean; items: {
   name: string; size: number; references: number;
   conversations: { id: string; title: string; deleting: boolean }[];
 }[] };
-const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-export function storageSize(bytes: number) {
-  const unit = Math.max(0, Math.min(4, Math.floor(Math.log2(bytes || 1) / 10)));
-  return `${Number((bytes / 1024 ** unit).toFixed(2))} ${units[unit]}`;
-}
 
 export function StorageLimit({ value, onChange, zh, inherited, disabled }: {
   value: number | null; onChange: (amount: number | null) => void; zh: boolean; inherited?: number; disabled?: boolean;

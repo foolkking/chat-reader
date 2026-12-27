@@ -20,14 +20,28 @@ function compile(path) {
   }).outputText;
 }
 const compiled = compile("../../apps/web/components/personal-backup-panel.tsx");
-function pureModule(path) {
+function pureModule(path, imports = {}) {
   const module = { exports: {} };
-  new Function("require", "exports", compile(path))(require, module.exports);
+  new Function("require", "exports", compile(path))(name => imports[name] ?? require(name), module.exports);
   return module.exports;
 }
 const archiveState = pureModule("../../apps/web/lib/archive-task-state.ts");
 const archiveRecovery = pureModule("../../apps/web/lib/archive-recovery.ts");
-const archiveUi = pureModule("../../apps/web/components/archive-ui.tsx");
+const storage = pureModule("../../apps/web/lib/storage-size.ts");
+const archiveUi = pureModule("../../apps/web/components/archive-ui.tsx", { "../lib/storage-size": storage });
+for (const zh of [true, false]) test(`archive capacity exposes a one-byte shortfall only for a live preview (${zh})`, () => {
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const storage_capacity = { limit_bytes: 399, used_bytes: 200, added_bytes: 200, shortage_bytes: 1 };
+  const render = artifact_available => renderToStaticMarkup(React.createElement(archiveUi.ArchivePreview, {
+    task: { result: { artifact_available, storage_capacity } }, zh,
+  }));
+  const notice = zh ? /还差 1 B/ : /1 B more space needed/;
+  const html = render(true);
+  assert.match(html, /199 B/);
+  assert.match(html, /200 B/);
+  assert.match(html, notice);
+  assert.doesNotMatch(render(false), notice);
+});
 const task = (kind = "export", status = "queued", extra = {}) => ({
   job_id: `synthetic-${kind}`, job_type: `personal_archive_${kind}`, status, phase: "", progress: 0,
   queued_at: "2026-10-14T00:00:00Z", started_at: null, heartbeat_at: null, completed_at: null,
@@ -109,6 +123,7 @@ function fixture({ selected, locale = "en-US", caps = true } = {}) {
     "../lib/api": api,
     "../lib/offline-access": { authenticationGeneration: () => generation },
     "../lib/archive-task-state": archiveState, "../lib/archive-recovery": archiveRecovery,
+    "../lib/storage-size": storage,
     "./account-storage": { AccountStorage: "AccountStorage" },
     "./archive-ui": archiveUi,
     "./preferences-provider": { usePreferences: () => ({ resolvedLocale: locale, retryPreferenceSync: noop }) },

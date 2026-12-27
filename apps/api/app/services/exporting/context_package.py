@@ -46,6 +46,25 @@ class ContextPackageError(ValueError):
     pass
 
 
+def _notebook_blocks(notebook, annotation_ids, *, partial):
+    """Free-form notes have no message anchor, even beside a selected quote."""
+    if notebook is None:
+        return []
+    blocks = []
+    has_reference = False
+    for block in notebook.blocks:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "markdown":
+            # Keep paragraph positions for in-range references, without
+            # copying private text or arbitrary extra fields into a partial ZIP.
+            blocks.append({"id": block.get("id"), "type": "markdown", "markdown": ""} if partial else block)
+        elif block.get("type") == "annotation_reference" and str(block.get("annotation_id")) in annotation_ids:
+            has_reference = True
+            blocks.append({key: block.get(key) for key in ("id", "type", "annotation_id")} if partial else block)
+    return blocks if not partial or has_reference else []
+
+
 def create_context_package(
     db: Session,
     *,
@@ -327,7 +346,8 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             if document.tell() + len(chunk) > get_settings().bundle_max_expanded_bytes:
                 raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
             document.write(chunk)
-    notebook = (
+    partial_notes = scope_kind == "reading_scope"
+    notebook = None if partial_notes and not annotation_ids else (
         db.query(ConversationNotebook)
         .filter(
             ConversationNotebook.conversation_id == conversation.id,
@@ -337,12 +357,8 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
         .order_by(ConversationNotebook.created_at.asc())
         .first()
     )
-    if notebook is not None:
-        blocks = [block for block in notebook.blocks if isinstance(block, dict) and (
-            block.get("type") == "markdown" or (
-                block.get("type") == "annotation_reference" and str(block.get("annotation_id")) in annotation_ids
-            )
-        )]
+    blocks = _notebook_blocks(notebook, annotation_ids, partial=partial_notes)
+    if notebook is not None and (not partial_notes or blocks):
         markdown = "\n\n".join(
             str(block.get("markdown") or "")
             for block in blocks
@@ -351,7 +367,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
         records.append({
             "record_type": "notebook",
             "id": str(notebook.id),
-            "title": notebook.title,
+            "title": None if partial_notes else notebook.title,
             "content_markdown": markdown,
             "blocks": blocks,
             "created_at": _dt(notebook.created_at),
@@ -389,7 +405,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             "conversation_description": True,
             "annotations": True,
             "annotation_document": True,
-            "notebook": True,
+            "notebook": not partial_notes or bool(blocks),
             "attachment_metadata": True,
             "attachment_binary_objects": bool(asset_entries),
             "source_refs": True,

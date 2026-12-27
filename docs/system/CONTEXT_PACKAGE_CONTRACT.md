@@ -119,6 +119,12 @@ Dedicated full exports include all current-account, non-deleted annotations,
 including orphaned or otherwise unlocatable annotations. Partial exports only
 include annotations whose message identity is proven inside the selected
 message range; an unbound annotation is not guessed into a partial range.
+For `reading_scope`, notebook prose and the notebook title have no message
+anchor and are excluded. If any saved annotation references remain in scope,
+the notebook keeps those links and empty paragraph positions for editing.
+Otherwise the package omits the notebook and declares `included_content.notebook`
+false. Full exports retain the original notebook. The conversation title and
+description are still conversation metadata in both scopes.
 The Markdown projection preserves saved quote/comment content and marks
 `valid`, `remapped`, `needs_review` and `orphaned` states. It uses a dynamic
 fence when a quote or comment contains backticks. It is generated from the

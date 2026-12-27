@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充 [Context 阅读范围的笔记规则](system/CONTEXT_PACKAGE_CONTRACT.md)与[千人分批回访](testing.md#login-admission-20261228)。
+
 2026-12-28 记录[匿名等候的会话边界](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)及[轮询对照](testing.md#login-admission-20261228)。
 
 2026-12-28 同步[个人与系统归档的恢复顺序](system/DATA_ARCHIVE_CONTRACT.md)、[额度与重试](system/ADMINISTRATIVE_QUOTAS.md#account-storage)、[归档浏览器验收与十万项追加](testing.md#archive-capacity-20261228)。

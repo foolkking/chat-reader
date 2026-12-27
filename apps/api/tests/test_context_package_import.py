@@ -165,6 +165,15 @@ def test_context_with_large_archive_size_is_admitted_by_canjson_working_set(clie
 def test_context_restores_private_content_files_and_missing_state(client, tmp_path, monkeypatch, bounded, mode):
     original_id, package = _export(client, tmp_path, rich=True, reading=mode == "reading",
         missing=mode == "missing", include_attachments=mode != "metadata")
+    members = _entries(package)
+    if mode == "reading":
+        for data in members.values():
+            assert b"Synthetic notebook" not in data and b"Synthetic notes" not in data
+            assert b"Unbound note" not in data
+        assert b"Synthetic comment" in members["annotations.md"]
+    else:
+        assert b"Synthetic notebook" in members["conversation.canjsonl"]
+        assert b"Synthetic notes" in members["conversation.canjsonl"]
     monkeypatch.setenv("IMPORT_BOUNDED_ZIP_ENABLED", str(bounded).lower())
     get_settings.cache_clear()
     session = _create(client, [("renamed.zip", package, "application/zip")])
@@ -199,6 +208,12 @@ def test_context_restores_private_content_files_and_missing_state(client, tmp_pa
         assert anchor.comment_markdown == "Synthetic comment"
         assert anchor.metadata_["reading_anchor"]["block_offset"] == 0.5
         assert note.blocks[1]["annotation_id"] == str(anchor.id)
+        if mode == "reading":
+            assert note.blocks[0]["markdown"] == ""
+            assert note.title != "Synthetic notes"
+        else:
+            assert note.blocks[0]["markdown"] == "Synthetic notebook"
+            assert note.title == "Synthetic notes"
         if mode != "reading":
             unbound = next(a for a in annotations if a.message_id is None)
             assert unbound.anchor_status == "orphaned" and unbound.comment_markdown == "Unbound note"

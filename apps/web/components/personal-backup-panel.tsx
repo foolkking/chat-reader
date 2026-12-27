@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react
 import { cancelTask, confirmPersonalArchiveRestore, discardPersonalArchiveUpload, getPersonalArchiveCapabilities, getPersonalArchiveTasks, getTask, queuePersonalArchiveExport, retryTask, uploadPersonalArchive } from "../lib/api";
 import type { BackgroundTaskRead } from "../lib/types";
 import { authenticationGeneration } from "../lib/offline-access";
-import { storageSize as bytes } from "./account-storage";
+import { archiveSize as bytes } from "../lib/storage-size";
 import { ArchivePreview, ArchiveProgress, archiveError, archiveStatus, archiveTaskLabel } from "./archive-ui";
 import { usePreferences } from "./preferences-provider";
 import { useInteractionDialog } from "./interaction-dialog-provider";
