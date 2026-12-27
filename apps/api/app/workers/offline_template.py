@@ -48,7 +48,7 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
     gc.freeze()
     parent = os.getpid()
     while command := os.read(0, 1):
-        if command != b"S":
+        if command != b"S" and (offline_only or command != b"M"):
             raise RuntimeError("Invalid preparation command")
         if not _clean(engine):
             raise RuntimeError("Unsafe worker template state")
@@ -56,15 +56,16 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
         if pid == 0:
             if not bind_to_parent(parent):
                 os._exit(3)
-            os.write(1, b"R")
+            if command == b"S":
+                os.write(1, b"R")
             os.dup2(2, 1)  # only the template can report completion
-            return True
+            return command
         _, status = os.waitpid(pid, 0)
         if status != 0:
             os.write(1, b"E")
             break
         os.write(1, b"D")
-    return False
+    return None
 
 
 class WorkerTemplate:
@@ -116,6 +117,20 @@ class WorkerTemplate:
         # A broken pipe is an uncertain handoff. The supervisor closes the
         # template and reconciles the original token before another claim.
         self.process.stdin.write(f"{kind}\t{task_id}\t{token}\n".encode("ascii"))
+        self.process.stdin.flush()
+        return self
+
+    def start_maintenance(self, lane):
+        """Use one fresh child, with no task identity or claim in the pipe."""
+        from app.services.worker_maintenance import MAINTENANCE_LANE_COUNT
+
+        if self.offline_only or self.state != "idle" or type(lane) is not int or not 0 <= lane < MAINTENANCE_LANE_COUNT:
+            raise RuntimeError("Invalid maintenance handoff")
+        self.state = "running"
+        self.returncode = None
+        # The parent consumes only M and waits. Its child consumes exactly
+        # one lane byte. The caller's existing five-second limit covers both.
+        self.process.stdin.write(b"M" + bytes([lane]))
         self.process.stdin.flush()
         return self
 

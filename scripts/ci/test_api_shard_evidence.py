@@ -64,10 +64,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8316)
-        self.assertEqual(plan["api"]["expected_passed"], 8313)
+        self.assertEqual(plan["api"]["collected_count"], 8318)
+        self.assertEqual(plan["api"]["expected_passed"], 8315)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1191)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 115)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 117)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 58)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 25)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
@@ -148,7 +148,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_recovery_consistency_postgres.py", 2, 6, 8, 1),
             ("test_import_unit_admission.py", 5, 1, 6, 3),
             ("test_prepared_export_response.py", 7, 6, 13, 4),
-            ("test_worker_supervisor.py", 17, 7, 24, 3),
+            ("test_worker_supervisor.py", 17, 9, 26, 3),
             ("test_worker_model_registration.py", 17, 1, 18, 3),
             ("test_offline_progress_publication_postgres.py", 12, 1, 13, 3),
             ("test_prepared_worker_processes.py", 12, 5, 17, 4),

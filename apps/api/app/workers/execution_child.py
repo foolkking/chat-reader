@@ -72,7 +72,8 @@ def main():
     forked = offline_child or kind == "compact_template"
     if forked:
         from app.workers.offline_template import prepare_process
-        if not prepare_process(engine, bind_to_parent, offline_only=offline_child):
+        command = prepare_process(engine, bind_to_parent, offline_only=offline_child)
+        if command is None:
             return 0
         # Only the fresh, parent-bound child reaches this point. The clean
         # template has never read a claim, touched a database or opened a file
@@ -88,7 +89,14 @@ def main():
         # otherwise translate LF to CRLF and invalidate genuine readiness.
         sys.stdout.buffer.write(READY.encode("ascii"))
         sys.stdout.buffer.flush()
-    if forked or kind == "standby":
+    if forked and command == b"M":
+        from app.services.worker_maintenance import MAINTENANCE_LANE_COUNT
+        lane = os.read(0, 1)
+        sys.stdin.close()
+        if offline_child or not lane or lane[0] >= MAINTENANCE_LANE_COUNT:
+            return 3
+        kind, task_id, token = "maintenance", uuid.UUID(int=lane[0]), uuid.UUID(int=0)
+    elif forked or kind == "standby":
         identity = sys.stdin.readline(256)
         sys.stdin.close()
         if not identity:

@@ -393,6 +393,35 @@ def test_compact_empty_polls_neither_prepare_again_nor_extend_first_ready(monkey
     assert loop.wait_count == 6 and not loop.held
 
 
+@pytest.mark.parametrize("timeout", [False, True])
+def test_compact_maintenance_uses_one_fresh_child_between_leased_jobs(monkeypatch, timeout):
+    loop, template = _compact_loop(monkeypatch, jobs=2)
+    loop.maintenance_timeout = timeout
+
+    def after_child():
+        if loop.completed == 1:
+            loop.clock += 31
+        else:
+            loop.shutdown.requested = True
+
+    def start_maintenance(self, lane):
+        assert not self.ready and not self.offline_only and loop.completed == 1
+        assert loop.held == {"guard"} and lane == 0
+        return loop.spawn("maintenance", uuid.UUID(int=lane), uuid.UUID(int=0))
+
+    monkeypatch.setattr(template, "state", "idle", raising=False)
+    monkeypatch.setattr(template, "start_maintenance", start_maintenance, raising=False)
+    loop.after_child = after_child
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert not loop.held and loop.active_child is None and loop.completed == 2
+    assert [e[1] for e in loop.events if e[0] == "spawn"] == ["job", "maintenance", "job"]
+    assert [e[0] for e in loop.events if e[0] in {"child_wait", "child_kill"}] == (
+        ["child_wait", "child_kill", "child_wait"] if timeout else ["child_wait"])
+    assert loop.events.count(("start_template", "compact_template")) == (2 if timeout else 1)
+    assert [e for e in loop.events if e[0] == "lease_enter" and e[1] == "execution"] == [
+        ("lease_enter", "execution", True), ("lease_enter", "execution", True)]
+
+
 def test_compact_burst_reuses_only_the_clean_parent_and_switches_offline_profile(monkeypatch):
     loop, _ = _compact_loop(monkeypatch, jobs=4, stop_after_waits=1)
     identities = list(loop.jobs)

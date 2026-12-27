@@ -376,7 +376,7 @@
     "tests/test_small_stack_processing.py": {
       "count": 30,
       "shard": 1,
-      "source_lf_sha256": "0f77fe7bddbe759b36097e96ec92db56d53a0d7cc8fe46607350d2ffe1f8d5ef"
+      "source_lf_sha256": "936ef3301f4769aa98835291d6f59edb097381ac9f341de1809ffa787fc03ffd"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -4342,7 +4342,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "785a2d83c0c826fabeacde3dec7218e4fab71292af39e35c4a0dd0172d1466ee",
+      "source_lf_sha256": "5199748ea7934f38fe993fc440871a919276a9e96564b9a11a17c96279a43212",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -4383,6 +4383,8 @@
         "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery",
         "tests/test_worker_supervisor.py::test_startup_stop_never_registers_or_queries",
         "tests/test_worker_supervisor.py::test_compact_empty_polls_neither_prepare_again_nor_extend_first_ready",
+        "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[False]",
+        "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[True]",
         "tests/test_worker_supervisor.py::test_compact_burst_reuses_only_the_clean_parent_and_switches_offline_profile",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[pressure]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[broken]",
@@ -4392,12 +4394,14 @@
         "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory",
         "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery",
         "tests/test_worker_supervisor.py::test_compact_empty_polls_neither_prepare_again_nor_extend_first_ready",
+        "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[False]",
+        "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[True]",
         "tests/test_worker_supervisor.py::test_compact_burst_reuses_only_the_clean_parent_and_switches_offline_profile",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[pressure]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[broken]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[shutdown]"
       ],
-      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks."
+      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",
@@ -4929,7 +4933,7 @@
     },
     "tests/test_prepared_worker_processes.py": {
       "previous_source_lf_sha256": "70a9770c93153e377ca1683ee23c665bad553d9921f707430116f3a6fe29276a",
-      "source_lf_sha256": "cc3e8aa67b3f68676864f29717b931af2ab855c891c8c3a4de16e2a42c6422d7",
+      "source_lf_sha256": "368d45f921d3510bc8fff7599c4d47af488c059bb9b44506550e095303d1b513",
       "previous_nodeids": [
         "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[-0]",
         "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[\\n-3]",
@@ -4970,7 +4974,7 @@
         "tests/test_prepared_worker_processes.py::test_compact_template_isolates_owners_tokens_and_child_lifetimes",
         "tests/test_prepared_worker_processes.py::test_compact_template_rechecks_first_ready_and_rejects_invalid_handoffs"
       ],
-      "reason": "Verify clean parent reuse across owners, distinct child lifetimes, cancellation, invalid tokens, corrupt handoff and stale readiness."
+      "reason": "Verify clean parent reuse across owners, distinct child lifetimes, cancellation, invalid tokens, corrupt handoff and stale readiness. Verify a separate cleanup child and reject unsupported lanes and offline or busy parents."
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",

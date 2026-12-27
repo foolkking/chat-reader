@@ -437,6 +437,15 @@ def test_compact_template_isolates_owners_tokens_and_child_lifetimes(runtime, mo
                 assert control.token == identity[2] and control.finished_at
         assert len(owners) == len(children) == len(tokens) == 2
 
+        with session_lease(engine, supervisor.SUPERVISION_LOCK) as guard:
+            assert guard is not None
+            assert handle.start_maintenance(0).wait(5) == 0
+            assert handle.state == "idle" and not _linux_executors(process.pid)
+            _assert_disconnected(engine, name)
+            with factory() as db:
+                control = db.get(TaskExecutionControl, SLOT)
+                assert control.finished_at and control.token == identity[2]
+
         assert handle.ready_for_claim(WorkerShutdown())
         task_id = queued(factory)
         with factory() as db:
@@ -455,10 +464,17 @@ def test_compact_template_isolates_owners_tokens_and_child_lifetimes(runtime, mo
 
 
 def test_compact_template_rechecks_first_ready_and_rejects_invalid_handoffs(monkeypatch):
-    from app.workers.offline_template import WorkerTemplate
+    from app.workers.offline_template import OfflineTemplate, WorkerTemplate
 
     handle = WorkerTemplate(SimpleNamespace(poll=lambda: None))
+    for invalid in (-1, supervisor.MAINTENANCE_LANE_COUNT, True, "0"):
+        with pytest.raises(RuntimeError):
+            handle.start_maintenance(invalid)
+    with pytest.raises(RuntimeError):
+        OfflineTemplate(handle.process).start_maintenance(0)
     handle.state = "ready"
+    with pytest.raises(RuntimeError):
+        handle.start_maintenance(0)
     monkeypatch.setattr(handle, "_response", lambda timeout: None)
     assert handle.ready_for_claim(WorkerShutdown())
     with pytest.raises(RuntimeError):

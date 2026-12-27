@@ -591,8 +591,17 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                     # staging cleanup. One bounded helper between executions,
                     # never alongside one, keeps the same resource/slot budget.
                     if time.monotonic() - last_maintenance >= 30:
-                        retire_idle()
-                        helper = spawn("maintenance", uuid.UUID(int=maintenance_pass), uuid.UUID(int=0))
+                        # A warm general template has no database connection or
+                        # task state. Its cleanup child takes the same execution
+                        # lock as a standalone helper. Never prewarm for cleanup
+                        # or extend the user handoff window for an empty queue.
+                        if (reuse_standby and template is not None and not template.offline_only
+                                and template.state == "idle" and _room_for_standby(running=True)
+                                and time.monotonic() - standby_ready_at < HANDOFF_SECONDS):
+                            helper = template.start_maintenance(maintenance_pass)
+                        else:
+                            retire_idle()
+                            helper = spawn("maintenance", uuid.UUID(int=maintenance_pass), uuid.UUID(int=0))
                         maintenance_pass = (maintenance_pass + 1) % MAINTENANCE_LANE_COUNT
                         try:
                             helper.wait(timeout=5)
@@ -602,6 +611,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         finally:
                             last_maintenance = time.monotonic()
                         if helper.returncode != 0:
+                            retire_idle()
                             logger.warning("worker_maintenance_deferred")
                     # OS process exit does not immediately release PostgreSQL's
                     # backend lease. This also fences a just-terminated helper.
