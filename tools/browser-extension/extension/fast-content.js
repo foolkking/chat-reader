@@ -122,14 +122,14 @@
     g.fillStyle='rgba(255,255,255,.85)';g.fillRect(out.width-cw,out.height-16*S,cw,16*S);g.fillStyle='#555';g.textAlign='right';g.fillText(credit,out.width-5*S,out.height-8*S);}
   // Downloads a message's UI images once (kept for the ZIP) and returns small copies to draw into cards.
   async function pictures(m){
-    const urls=uiImageUrls(m),charts=cardSandboxPaths(m).filter(p=>/\.(?:png|jpe?g|gif|webp)$/i.test(p)),drawn={};m.smallImages=new Map();
+    const urls=uiImageUrls(m),charts=cardSandboxPaths(m).filter(p=>/\.(?:png|jpe?g|gif|webp|svg|avif)$/i.test(p)),drawn={};m.smallImages=new Map();
     // Charts the code interpreter wrote and a card shows (src "sandbox:/mnt/data/a.png") are drawn
     // in too; the ZIP saves these same downloads as code files.
     const [ui,files]=await Promise.all([urls.length?api.downloadUrls({urls,fetch:window.fetch.bind(window),fetchImage,signal:controller.signal,prefix:`assets/ui-${safeName(m.id)}-`}):[],
-      charts.length&&state?.conversationId?api.downloadSandboxFiles({items:charts.map(path=>({messageId:m.id,path})),conversationId:state.conversationId,fetch:window.fetch.bind(window),signal:controller.signal}):[]]);
+      charts.length&&state?.conversationId?api.downloadSandboxFiles({items:charts.map(written=>({messageId:m.id,path:decodedPath(written),written})),conversationId:state.conversationId,fetch:window.fetch.bind(window),signal:controller.signal}):[]]);
     if(urls.length)m.uiImages=ui;m.cardFiles=files.filter(f=>f.blob);
     // The small copies are kept too: table thumbnails are cut from them instead of decoding the originals again.
-    await Promise.all([...ui.filter(i=>i.blob).map(i=>[i.url,i.blob,400]),...m.cardFiles.map(f=>['sandbox:'+f.path,f.blob,900])].map(async([url,blob,max])=>{try{const small=await thumbnail(blob,max);m.smallImages.set(url,small);drawn[url]=await dataUrl(small);}catch{}}));
+    await Promise.all([...ui.filter(i=>i.blob).map(i=>[i.url,i.blob,400]),...files.flatMap((f,i)=>f.blob?[['sandbox:'+charts[i],f.blob,900]]:[])].map(async([url,blob,max])=>{try{const small=await thumbnail(blob,max);m.smallImages.set(url,small);drawn[url]=await dataUrl(small);}catch{}}));
     // Search images drawn in the card leave the card's text; charts stay there at full size.
     m.drawnImages=new Set(Object.keys(drawn).filter(u=>!u.startsWith('sandbox:')));return drawn;}
   async function thumbnail(blob,max=400){
@@ -213,7 +213,7 @@
     cards.push({messageId:m.id,card:n+1,layout:'png',fallback});
     const path=`assets/card-${safeName(m.id)}-${++n}.png`;
     assets.push({path,blob:new Blob([s.png],{type:'image/png'}),messageId:m.id,width:s.width,height:s.height,kind:'card-image'});
-    const words=s.md.replace(/!\[[^\]]*\]\(([^)\s]+)\) ?/g,(x,u)=>m.drawnImages?.has(u)?'':x).replace(/\n{3,}/g,'\n\n').trim();
+    const words=localLinks(s.md,link=>link.image&&m.drawnImages?.has(link.target)?{text:''}:undefined).replace(/\n{3,}/g,'\n\n').trim();
     const text=words?`\n\n> [!note]- ${t('md.cardText')}\n${words.split('\n').map(l=>l?`> ${l}`:'>').join('\n')}`:'';
     return `![${t('md.card')}](${path})${text}`;
   })());return parts.filter(Boolean).join('\n\n');}
@@ -222,28 +222,76 @@
   function withVariants(m,md){if(!m.variants?.length)return md;const titles=new Map(blocksOf(m).map(b=>[b.invocationId,b.title]));
     const body=m.variants.map(v=>`**${v.label}**\n\n${v.md.replace(I18n.pattern('dil.appToken','g'),(x,id)=>t('md.appNamed',titles.get(id)||id))}`).join('\n\n');
     return `${md}\n\n> [!note]- ${t('md.variants')}\n${body.split('\n').map(l=>l?`> ${l}`:'>').join('\n')}`;}
-  const widgetToken=/\u0000APPBLOCK:([^\u0000]*)\u0000/g,sandboxLink=/\]\((sandbox:\/[^)\s]+)\)/g;
+  const widgetToken=/\u0000APPBLOCK:([^\u0000]*)\u0000/g;
+  // A file link can be repeated in prose and also appear literally in code.
+  function localLinks(md,resolve){
+    const parts=[];let pos=0;
+    for(const link of api.resourceLinks(md)){
+      const path=resolve(link);if(path===undefined)continue;
+      const label=api.archiveLabel(md.slice(link.open+(link.image?2:1),link.start));
+      const text=path?.text??(path?`${link.image?'!':''}[${label}](${path})`:t('md.notDownloaded',label));
+      parts.push(md.slice(pos,link.open),text);
+      pos=link.end;
+    }
+    parts.push(md.slice(pos));return parts.join('');
+  }
   // A card can name files only in its data ({url:"sandbox:/mnt/data/…"}), with no link in the text.
   // In the source the same path also sits in Markdown links, "(sandbox:/mnt/data/a.csv)": an
   // unmatched ")" ends the path, while "report (1).csv" keeps its own parentheses.
   // A path built in the card's code ("图表%20${i}.png") names no file of its own.
-  const cardSandboxPaths=m=>m.dil?[...new Set([...`${m.dilSource||''}\n${JSON.stringify(m.dil.constants||{})}`.matchAll(/sandbox:(\/mnt\/data\/(?:[^"'`\n\\()\]<>]|\([^()"'`\n\\]*\))+)/g)].map(x=>x[1].trim()))].filter(p=>!p.includes('${')):[];
+  const cardSandboxPaths=m=>api.cardResources(m).filter(info=>info.sandbox).map(info=>info.src.slice(8));
   // Card paths keep the card's URL encoding ("all%20files.zip"); links in the text are decoded.
   const decodedPath=p=>{try{return decodeURIComponent(p);}catch{return p;}};
   // The panel is injected from the files on disk at every click, but the background worker and
   // permissions only change when the extension is reloaded; a version mismatch means it was not.
   function staleNotice(){let loaded=null;try{loaded=chrome.runtime.getManifest?.().version;}catch{}return loaded&&loaded!==version?`\n⚠ ${t('status.stale',loaded,version)}`:'';}
   // Search images (images.openai.com) are fetched by the background worker, which may cross origins.
-  async function fetchImage(url){const r=await send({type:'archive:image',url});const bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0));return new Blob([bytes],{type:r.type});}
+  async function fetchImage(url){
+    const signal=controller.signal;
+    signal.throwIfAborted();
+    return new Promise((resolve,reject)=>{
+      const port=chrome.runtime.connect({name:'archive:image'}),parts=[];
+      let received=0,settled=false,timer;
+      function finish(error,blob){
+        if(settled)return;
+        settled=true;clearTimeout(timer);signal.removeEventListener('abort',abort);
+        try{port.disconnect();}catch{}
+        if(error)reject(error);else resolve(blob);
+      }
+      const abort=()=>finish(signal.reason||new DOMException('Aborted','AbortError'));
+      const incomplete=()=>finish(Error(t('bg.imageIncomplete')));
+      function pull(request){
+        clearTimeout(timer);
+        timer=setTimeout(incomplete,20000);
+        try{port.postMessage(request);}catch{incomplete();}
+      }
+      signal.addEventListener('abort',abort,{once:true});
+      port.onDisconnect.addListener(incomplete);
+      port.onMessage.addListener(reply=>{
+        if(settled)return;
+        if(reply.error)return finish(Error(reply.error));
+        try{
+          if(received&&reply.done===received)return finish(null,new Blob(parts,{type:reply.type}));
+          if(!reply.data||reply.data.length>262144)return incomplete();
+          const raw=atob(reply.data),bytes=new Uint8Array(raw.length);
+          for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+          parts.push(new Blob([bytes]));received+=bytes.length;
+          pull({next:received});
+        }catch{incomplete();}
+      });
+      pull({url});
+    });
+  }
   async function send(message){const response=await chrome.runtime.sendMessage(message);if(response?.error)throw Error(response.error);return response;}
   // Recorded in the manifest so an export shows whether the tab went to the background.
   let hiddenDuringExport=false;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hiddenDuringExport=true;});
   async function build(zip,mode){const html=mode==='html',pdf=mode==='pdf';assertCurrent();const selected=ids();if(!selected.length)throw Error(t('err.selectOne'));hiddenDuringExport=document.visibilityState==='hidden';const started=performance.now(),messages=[],assets=[],warnings=[],cards=[];
-    for(const original of state.messages){if(!selected.includes(original.id))continue;
+    const selectedIds=new Set(selected);
+    for(const original of state.messages){if(!selectedIds.has(original.id))continue;
       // The PDF uses the cards as the ZIP does (picture lists as their stable table, never as HTML) and shows prose HTML as text, as the page does.
       const md=original.staticMd?(zip&&original.segments?(html?htmlSegments(original):await cardMarkdown(original,assets,warnings,cards,pdf)):original.staticMd):escapeProseHtml()||pdf?original.mdEscaped??original.md:original.md;
       if(original.dil?.code&&!original.staticMd&&original.renderError)warnings.push(`${original.id}: ${t('warn.renderFailed',original.renderError)}`);
-      messages.push({...original,md:withVariants(original,md).replace(/!\[[^\]]*\]\(assets\/(?!card-)[^)]+\)/g,'')});
+      messages.push({...original,md:withVariants(original,md)});
     }
     if(zip)await attachData(messages,assets,warnings,html);
     // Only the text: what the ZIP would hold is named where it was.
@@ -257,53 +305,106 @@
   // data as stored on the message, all in parallel and without the page.
   async function attachData(messages,assets,warnings,html=false){
     const signal=controller.signal,request=window.fetch.bind(window),safe=id=>String(id).replace(/[^\w-]/g,'_');
-    const fileIds=messages.flatMap(m=>(m.images||[]).map(i=>i.fileId));
+    const owners=new Map();
+    for(const m of messages)for(const {fileId} of m.images||[])if(!owners.has(fileId))owners.set(fileId,m.id);
+    const fileIds=[...owners.keys()];
     if(fileIds.length)$('status').textContent=t('status.downloadingImages',fileIds.length);
     const conversationId=state.conversationId;
     // Files the code interpreter wrote, linked as sandbox:/mnt/data/... in the answer.
-    const linkedItems=conversationId?messages.flatMap(m=>[...new Set([...m.md.matchAll(sandboxLink)].map(x=>x[1]))].map(link=>({messageId:m.id,link,path:decodeURIComponent(link.slice(8))}))):[];
-    const cardItems=conversationId?messages.filter(m=>m.dil).flatMap(m=>cardSandboxPaths(m)
-      .filter(path=>!linkedItems.some(x=>x.messageId===m.id&&x.path===decodedPath(path))).map(path=>({messageId:m.id,path,name:decodedPath(path).split('/').pop(),card:true}))):[];
-    const sandboxItems=[...linkedItems,...cardItems];
+    const sandboxItems=[],plainImages=new Map();
+    for(const m of messages){
+      const refs=new Map();
+      if(conversationId){
+        for(const {ref,written} of api.sandboxLinks(m.md))refs.set(ref,{messageId:m.id,path:ref,written});
+        for(const written of cardSandboxPaths(m)){
+          const path=decodedPath(written);
+          if(!refs.has(path))refs.set(path,{messageId:m.id,path,written,name:path.split('/').pop(),card:true});
+        }
+        for(const item of refs.values())sandboxItems.push(item);
+      }
+      if(!m.dil)for(const {target,image} of api.resourceLinks(m.md)){
+        const url=image&&api.pictureUrl(target);
+        if(url&&!plainImages.has(url))plainImages.set(url,m.id);
+      }
+    }
     const attachmentIds=messages.flatMap(m=>[...(m.attachments||[]),...(m.tables||[])].map(a=>a.fileId));
-    const [files,uiData,codeFiles,attached]=await Promise.all([
-      api.downloadFiles({ids:fileIds,conversationId,fetch:request,signal,onProgress:p=>$('status').textContent=t('status.downloadingProgress',p.done,p.total)}),
+    const [files,uiData,codeFiles,attached,groups]=await Promise.all([
+      api.downloadFiles({ids:fileIds,conversationId,fetch:request,signal,imagesOnly:true,onProgress:p=>$('status').textContent=t('status.downloadingProgress',p.done,p.total)}),
       Promise.all(messages.filter(m=>m.dil).map(async m=>({m,images:m.uiImages||await api.downloadUrls({urls:uiImageUrls(m),fetch:request,fetchImage,signal,prefix:`assets/ui-${safe(m.id)}-`})}))),
       api.downloadSandboxFiles({items:sandboxItems,conversationId,fetch:request,signal,cached:new Map(messages.flatMap(m=>(m.cardFiles||[]).map(f=>[`${m.id}\n${f.path}`,f.blob])))}),
-      api.downloadFiles({ids:attachmentIds,conversationId,fetch:request,signal})
+      api.downloadFiles({ids:attachmentIds,conversationId,fetch:request,signal}),
+      api.downloadUrls({urls:[...plainImages.keys()],fetch:request,fetchImage,signal,prefix:'assets/group-'})
     ]);
+    const groupPaths=new Map(),takenAssets=new Set(assets.map(a=>a.path.toLowerCase()));
+    for(const {images} of uiData)for(const f of images)if(f.path)takenAssets.add(f.path.toLowerCase());
+    function addImage(image,messageId){
+      const original=image.path;
+      let n=1;
+      while(takenAssets.has(image.path.toLowerCase()))image.path=original.replace(/(\.[^.]*)$/,`-${++n}$1`);
+      takenAssets.add(image.path.toLowerCase());
+      assets.push({path:image.path,blob:image.blob,messageId,kind:'original-image'});
+    }
+    for(const [index,image] of groups.entries()){
+      const messageId=plainImages.get(image.url);
+      if(image.blob)addImage(image,messageId);
+      else warnings.push(`${messageId}: ${t('warn.imageFailed',index+1,image.error)}`);
+      groupPaths.set(image.url,image.path||null);
+    }
     // Attachments keep the name the user gave them, beside the code files.
-    const taken=new Set(codeFiles.filter(f=>f.blob).map(f=>f.localPath)),attachedById=new Map(attached.map(f=>[f.fileId,f]));
-    for(const m of messages)for(const a of m.attachments||[]){const f=attachedById.get(a.fileId),link=`](attachment:${a.fileId})`;
-      if(!f?.blob){warnings.push(`${m.id}: ${t('warn.attachmentFailed',a.name,f?.error||t('err.unknown'))}`);m.md=m.md.replace(/\[((?:\\.|[^\]\\])*)\]\(attachment:([\w-]+)\)/g,(x,text,id)=>id===a.fileId?t('md.notDownloaded',text):x);continue;}
+    const member=api.fileMembers(new Set(codeFiles.filter(f=>f.blob).map(f=>f.localPath.toLowerCase()))),attachedById=new Map(attached.map(f=>[f.fileId,f]));
+    const replacements=new Map(messages.map(m=>[m,new Map()]));
+    for(const m of messages)for(const a of m.attachments||[]){const f=attachedById.get(a.fileId),link=`attachment:${a.fileId}`;
+      if(!f?.blob){warnings.push(`${m.id}: ${t('warn.attachmentFailed',a.name,f?.error||t('err.unknown'))}`);replacements.get(m).set(link,null);continue;}
       // Named like code files, so the link needs no escaping ("#2" would read as a heading link).
       // Letters and digits of every script are kept (Cyrillic, kana, Hangul as well as Chinese).
-      let name=a.name.replace(/[^\p{L}\p{N}_.\-]/gu,'_')||'attachment',n=1,path=`files/${name}`;
-      while(taken.has(path))path=`files/${name.replace(/(\.[^.]*)?$/,x=>`-${++n}${x}`)}`;
-      if(!f.localPath){f.localPath=path;taken.add(path);assets.push({path,blob:f.blob,messageId:m.id,kind:'attachment'});}
-      m.md=m.md.split(link).join(`](${f.localPath})`);}
+      if(!f.localPath){const path=member(a.name||'attachment');f.localPath=path;assets.push({path,blob:f.blob,messageId:m.id,kind:'attachment'});}
+      replacements.get(m).set(link,f.localPath);}
     // A scrollable DataFrame: the whole CSV is saved, its first rows shown as a table.
-    for(const m of messages)for(const table of m.tables||[]){const f=attachedById.get(table.fileId),label=t('md.dataTable',table.title),token=`[${label}](datatable:${table.fileId})`;
-      if(!f?.blob){warnings.push(`${m.id}: ${t('warn.tableFailed',table.title,f?.error||t('err.unknown'))}`);m.md=m.md.split(token).join(t('md.tableNotDownloaded',label));continue;}
-      let name=`${table.title.replace(/[^\p{L}\p{N}_.\-]/gu,'_').replace(/_+/g,'_').replace(/^_|_$/g,'')||'table'}.csv`,n=1,path=`files/${name}`;
-      while(taken.has(path))path=`files/${name.replace(/(\.[^.]*)?$/,x=>`-${++n}${x}`)}`;
-      taken.add(path);assets.push({path,blob:f.blob,messageId:m.id,kind:'data-table'});
+    for(const m of messages)for(const table of m.tables||[]){const f=attachedById.get(table.fileId),label=t('md.dataTable',table.title),token=`datatable:${table.fileId}`;
+      if(!f?.blob){warnings.push(`${m.id}: ${t('warn.tableFailed',table.title,f?.error||t('err.unknown'))}`);replacements.get(m).set(token,{text:t('md.tableNotDownloaded',label)});continue;}
+      const path=member(`${table.title.replace(/[^\p{L}\p{N}_.\-]/gu,'_').replace(/_+/g,'_').replace(/^_|_$/g,'')||'table'}.csv`);
+      assets.push({path,blob:f.blob,messageId:m.id,kind:'data-table'});
       const preview=api.csvTable(await f.blob.text(),10);
-      m.md=m.md.split(token).join(`**${label}**${t('md.tableLinks',`[${t('md.fullCsv')}](${path})${preview.rows?t('md.tableSize',I18n.number(preview.rows),preview.cols)+(preview.rows>10?t('md.tableFirstRows'):''):''}`)}${preview.md?`\n\n${preview.md}`:''}`);}
-    const cardLinks=new Map();
-    for(const f of codeFiles){const m=messages.find(x=>x.id===f.messageId),item=sandboxItems.find(x=>x.messageId===f.messageId&&x.path===f.path);
-      if(f.blob)assets.push({path:f.localPath,blob:f.blob,messageId:f.messageId,kind:'code-file'});else warnings.push(`${f.messageId}: ${t(item.card?'warn.cardCodeFileFailed':'warn.codeFileFailed',f.path,f.error)}`);
+      replacements.get(m).set(token,{text:`**${label}**${t('md.tableLinks',`[${t('md.fullCsv')}](${path})${preview.rows?t('md.tableSize',I18n.number(preview.rows),preview.cols)+(preview.rows>10?t('md.tableFirstRows'):''):''}`)}${preview.md?`\n\n${preview.md}`:''}`});}
+    const cardLinks=new Map(),byMessage=new Map(messages.map(m=>[m.id,m]));
+    for(const [index,f] of codeFiles.entries()){const m=byMessage.get(f.messageId),item=sandboxItems[index];
+      if(f.blob)assets.push({path:f.localPath,blob:f.blob,messageId:f.messageId,kind:'code-file'});else warnings.push(`${f.messageId}: ${t(item.card?'warn.cardCodeFileFailed':'warn.codeFileFailed',f.path.split('/').pop(),f.error)}`);
+      if(!item.card){replacements.get(m).set('sandbox:'+f.path,f.localPath||null);continue;}
       if(!f.blob)continue;
-      if(!item.card){m.md=m.md.split(`](${item.link})`).join(`](${f.localPath})`);continue;}
       const name=(item.name||f.path.split('/').pop()||'file').replace(/[\\`*_[\]<&#$]/g,'\\$&');
       cardLinks.set(m,[...(cardLinks.get(m)||[]),`- [${name}](${f.localPath})`]);}
-    for(const [m,links] of cardLinks)m.md+=`\n\n**${t('md.codeFiles')}**\n\n${links.join('\n')}`;
     const byId=new Map(files.map(f=>[f.fileId,f]));
-    for(const f of files)if(f.blob)assets.push({path:f.path,blob:f.blob,messageId:messages.find(m=>(m.images||[]).some(i=>i.fileId===f.fileId))?.id,kind:'original-image'});
-    for(const m of messages)m.md=m.md.replace(/!\[([^\]]*)\]\(asset:([\w-]+)\)/g,(_,alt,id)=>{const f=byId.get(id);if(f?.blob)return `![${alt}](${f.path})`;warnings.push(`${m.id}: ${t('warn.imageFailed',id,f?.error||t('err.unknown'))}`);return t('md.imageFailed',id);});
+    for(const f of files)if(f.blob)addImage(f,owners.get(f.fileId));
+    for(const m of messages){
+      const local=replacements.get(m);
+      for(const {fileId} of m.images||[]){
+        const f=byId.get(fileId);
+        if(!f?.blob)warnings.push(`${m.id}: ${t('warn.imageFailed',fileId,f?.error||t('err.unknown'))}`);
+        local.set('asset:'+fileId,f?.path||{text:t('md.imageFailed',fileId)});
+      }
+      m.md=localLinks(m.md,({target,image})=>{
+        const key=target.startsWith('sandbox:')?'sandbox:'+api.sandboxPath(target.slice(8)):target;
+        if(local.has(key))return local.get(key);
+        if(image&&!m.dil){
+          const url=api.pictureUrl(target);
+          if(url)return groupPaths.get(url);
+        }
+        if(api.archiveTarget(target)&&!takenAssets.has(target.toLowerCase())){
+          warnings.push(`${m.id}: ${t('warn.attachmentFailed',target.split(/[:/]/,1)[0],t('err.unknown'))}`);
+          return null;
+        }
+      });
+    }
+    for(const [m,links] of cardLinks)m.md+=`\n\n**${t('md.codeFiles')}**\n\n${links.join('\n')}`;
     for(const {m,images} of uiData){
       const path=`ui/msg-${safe(m.id)}.json`,localAssets={};
-      for(const image of images){if(image.blob){localAssets[image.url]=image.path;assets.push({path:image.path,blob:image.blob,messageId:m.id,kind:'ui-image'});m.md=m.md.split(`](${image.url})`).join(`](${image.path})`);}else warnings.push(`${m.id}: ${t('warn.uiImageFailed',image.error)}`);}
+      const uiPaths=new Map();
+      for(const image of images){
+        if(image.blob){localAssets[image.url]=image.path;assets.push({path:image.path,blob:image.blob,messageId:m.id,kind:'ui-image'});}
+        else warnings.push(`${m.id}: ${t('warn.uiImageFailed',image.error)}`);
+        uiPaths.set(image.url,image.path||null);
+      }
+      m.md=localLinks(m.md,({target})=>uiPaths.get(target));
       if(!html)await stripGalleries(m,images,assets);await captureMaps(m,assets,warnings,html);
       const blocks=blocksOf(m).map(b=>({...b,path:`ui/appblock-${safe(m.id)}-${safe(b.id)}.html`})),linked=new Set();
       for(const b of blocks)assets.push({path:b.path,blob:new Blob([dilRender.standaloneHtml(b)],{type:'text/html'}),messageId:m.id,kind:'appblock'});
@@ -343,10 +444,12 @@
     const result=await build(mode==='zip'||mode==='html'||mode==='pdf'||mode==='obsidian',mode);if(mode!=='html'){$('output').value=result.md;if(mode==='preview')$('output').hidden=false;}
     if(mode==='pdf'||mode==='obsidian'){assertCurrent();await deliver(result);}
     else if(mode!=='preview'){let blob;if(mode==='html')blob=await htmlBlob(result);else if(mode==='zip'){
-      const zip=new JSZip();zip.file('conversation.md',result.md);for(const asset of result.assets)zip.file(asset.path,asset.blob);
+      const zip=new JSZip(),textOptions={compression:'DEFLATE',compressionOptions:{level:3}};
+      zip.file('conversation.md',result.md,textOptions);
+      for(const asset of result.assets)zip.file(asset.path,asset.blob,/\.(?:json|csv|md|txt|html|svg)$/i.test(asset.path)?textOptions:{});
       const manifest={version,loadedVersion:(()=>{try{return chrome.runtime.getManifest?.().version??null;}catch{return null;}})(),source:state.url,exportProfile:{profile:cfg().profile,htmlCards:htmlCards(),proseHtml:cfg().proseHtml,yaml:cfg().yaml,uiFolder:cfg().uiFolder},visibility:{hiddenDuringExport,atEnd:document.visibilityState},messages:result.messages,warnings:result.warnings,cards:result.cards,timings:{...state.timings,exportPrepareMs:performance.now()-started},assets:result.assets.map(({path,messageId,width,height,tiles,kind})=>({path,messageId,width,height,tiles,kind})),exportedAt:new Date().toISOString()};
       // The export record is for developers, like ui/: only with 高级 → 附带调试数据 (what went wrong is also at the end of the Markdown).
-      if(cfg().uiFolder)zip.file('manifest.json',JSON.stringify(manifest,null,2));blob=await zip.generateAsync({type:'blob'});
+      if(cfg().uiFolder)zip.file('manifest.json',JSON.stringify(manifest,null,2),textOptions);blob=await zip.generateAsync({type:'blob'});
     }else blob=new Blob([result.md],{type:'text/markdown;charset=utf-8'});
     assertCurrent();const url=URL.createObjectURL(blob);try{await send({type:'archive:download',url,filename:filename(extOf(mode)),saveAs:cfg().saveAs});}finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}}
     const list=items=>items.filter(Boolean).join(t('list.sep')),notes=result.warnings.length;lastWarn='';
@@ -536,7 +639,8 @@
   // Pictures and files the export would carry: originals, attachments, tables, the code
   // interpreter's files and the pictures inside cards.
   function fileCount(messages){return messages.reduce((n,m)=>n+(m.images||[]).length+(m.attachments||[]).length+(m.tables||[]).length
-    +new Set([...String(m.md||'').matchAll(sandboxLink)].map(x=>x[1])).size+(m.dil?uiImageUrls(m).length:0),0);}
+    +new Set([...api.sandboxLinks(m.md)].map(x=>x.ref)).size+(m.dil?uiImageUrls(m).length:
+      new Set([...api.resourceLinks(m.md)].filter(x=>x.image).map(x=>api.pictureUrl(x.target)).filter(Boolean)).size),0);}
   const chosen=()=>{const pick=new Set(ids());return (state?.messages||[]).filter(m=>pick.has(m.id));};
   // The line under 导出 shows the file name. When one HTML file would carry many pictures and files,
   // it shows instead the suggestion to use ZIP, which switches when clicked: the same one line, so

@@ -15,13 +15,44 @@ const root = path.join(__dirname, '..');
 const render = require('../extension/dil-render');
 const exec = (code, scope) => vm.runInNewContext(code, {...scope}, {timeout:3000});
 
+// Run the actual MV3 image handler. Only browser message delivery and HTTP
+// responses are synthetic, including the large-image and disconnect cases.
+function imageConnector(fetch, sender = {id:'fixture', tab:{id:1}, url:'https://chatgpt.com/c/fixture'}) {
+  let listen;
+  const ignored = {addListener() {}};
+  const runtime = {id:'fixture', onMessage:ignored, onInstalled:ignored, onConnect:{addListener(fn){listen=fn;}}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'extension/background.js'),'utf8'), {
+    chrome:{runtime, commands:{onCommand:ignored}}, importScripts(){}, ChatExportI18n:env.I18n,
+    fetch, URL, btoa, AbortController, setTimeout, clearTimeout,
+  });
+  return ({name}) => {
+    let closed=false;
+    const ends=[{},{}];
+    const listeners=ends.map(()=>({}));
+    for (const [index,port] of ends.entries()) {
+      const peer=listeners[1-index];
+      Object.assign(port,{name,sender,
+        onMessage:{addListener(fn){listeners[index].message=fn;}},
+        onDisconnect:{addListener(fn){listeners[index].close=fn;}},
+        postMessage(msg){
+          if(closed)throw Error('closed');
+          queueMicrotask(()=>{if(!closed)peer.message(structuredClone(msg));});
+        },
+        disconnect(){if(!closed){closed=true;queueMicrotask(()=>peer.close?.());}},
+      });
+    }
+    listen(ends[1]);
+    return ends[0];
+  };
+}
+
 // html: 'folder' | 'single' clicks the HTML export in that form instead (maps: the map option).
 // locale: the language to export in (the one the tests run in when not given).
 async function runExport(raw, {locale, ...options} = {}) {
   const before = env.locale;if (locale) env.use(locale);
   try {return await exportIn(raw, options);} finally {env.use(before);}
 }
-async function exportIn(raw, {respond, storage = {}, fault, searchImages = false, html = null, maps = true, mode = 'zip', snapshot, appPreview, message} = {}) {
+async function exportIn(raw, {respond, storage = {}, fault, searchImages = false, realZip = false, html = null, maps = true, mode = 'zip', snapshot, appPreview, message} = {}) {
   const id = raw.conversation_id || 'chat';
   const dom = new JSDOM('<div></div>', {url:`https://chatgpt.com/c/${id}`, runScripts:'outside-only'}), w = dom.window;
   // ChatGPT titles the tab after the chat.
@@ -64,8 +95,20 @@ async function exportIn(raw, {respond, storage = {}, fault, searchImages = false
     // With searchImages, the background worker hands back image bytes for search images, as in Chrome.
     if (searchImages && m?.type === 'archive:image') return {data:'iVBORw0KGgo=', type:'image/png'};
     return (await message?.(m)) ?? {id:1};}, getManifest:() => JSON.parse(fs.readFileSync(path.join(root, 'extension/manifest.json'), 'utf8')), getURL:p => 'chrome-extension://x/' + p}};
+  let imagePort;
+  w.chrome.runtime.connect = options => (imagePort ??= imageConnector(async (url,opts)=>{
+    const result=await w.chrome.runtime.sendMessage({type:'archive:image',url:url.href,opts});
+    if(result instanceof Response)return result;
+    if(!result?.data)throw Error(result?.error||'Missing image');
+    return new Response(Buffer.from(result.data,'base64'),{headers:{'Content-Type':result.type}});
+  }))(options);
   const blobs = [];w.URL.createObjectURL = b => {blobs.push(b);return 'blob:https://chatgpt.com/t';};w.URL.revokeObjectURL = () => {};
-  w.JSZip = class {file(name, data) {files.push({name, data});}async generateAsync() {return new w.Blob(['zip']);}};
+  if(realZip){
+    // JSDOM doesn't populate postMessage.source for JSZip's timer shim.
+    Object.assign(w,{setImmediate,clearImmediate});
+    w.eval(fs.readFileSync(path.join(root,'extension/jszip.min.js'),'utf8'));
+  }
+  else w.JSZip = class {file(name, data) {files.push({name, data});}async generateAsync() {return new w.Blob(['zip']);}};
   w.addEventListener('error', e => errors.push('window error: ' + e.message));
   // Panel settings (e.g. chatExportHtmlCards) as the page's localStorage holds them.
   // 高级 → 附带调试数据 on, so the checks can read manifest.json (a test can pass 'false').
@@ -87,11 +130,14 @@ async function exportIn(raw, {respond, storage = {}, fault, searchImages = false
   for (const f of files) out.set(f.name, /\.(md|json|html|txt|csv)$/.test(f.name) ? await read(f.data) : f.data);
   const manifest = out.has('manifest.json') ? JSON.parse(out.get('manifest.json')) : {};
   const page = html === 'single' ? (blobs.length ? await read(blobs.at(-1)) : '') : out.get('conversation.html') || '';
+  const zip=realZip&&blobs.length?await new Promise((resolve,reject)=>{
+    const f=new w.FileReader();f.onload=()=>resolve(Buffer.from(f.result));f.onerror=()=>reject(f.error);f.readAsArrayBuffer(blobs.at(-1));
+  }):null;
   dom.window.close();
-  return {pdf:printed?.data, pdfOrigin:printed?.origin, pdfTitles:titles, opened, files:out, html:page, filename:sent.find(m => m?.type === 'archive:download')?.filename, md:out.get('conversation.md') || '', manifest, warnings:manifest.warnings || [], errors, status:status(), requests, drawn};
+  return {zip,pdf:printed?.data, pdfOrigin:printed?.origin, pdfTitles:titles, opened, files:out, html:page, filename:sent.find(m => m?.type === 'archive:download')?.filename, md:out.get('conversation.md') || '', manifest, warnings:manifest.warnings || [], errors, status:status(), requests, drawn};
 }
 
-module.exports = {runExport};
+module.exports = {runExport,imageConnector};
 
 if (require.main === module) (async () => {
   const [rawPath, outDir] = process.argv.slice(2);

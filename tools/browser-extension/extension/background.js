@@ -16,6 +16,73 @@ chrome.commands.onCommand.addListener(async command => {
   const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
   if (tab && allowed(tab.url)) chrome.tabs.sendMessage(tab.id, {type: 'panel:toggle'}).catch(() => {});
 });
+// Only the search image host needs the extension's cross-origin permission.
+// Each request from the panel pulls at most one JSON-safe chunk. No giant
+// base64 reply, and a closed tab cancels the network read immediately.
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'archive:image') return;
+  if (!port.sender?.tab || !allowed(port.sender.url) || port.sender.id !== chrome.runtime.id) {
+    port.disconnect();
+    return;
+  }
+  const controller = new AbortController();
+  let reader, pending, expected, type, timer, busy = false, closed = false, sent = 0;
+  function close() {
+    closed = true;
+    clearTimeout(timer);
+    controller.abort();
+    reader?.cancel().catch(() => {});
+    pending = null;
+  }
+  function fail(error) {
+    if (closed) return;
+    close();
+    try {port.postMessage({error});} catch {}
+  }
+  function watch() {
+    clearTimeout(timer);
+    timer = setTimeout(() => fail(t('bg.imageIncomplete')), 15000);
+  }
+  port.onDisconnect.addListener(close);
+  port.onMessage.addListener(async message => {
+    if (closed) return;
+    if (busy) return fail(t('bg.imageIncomplete'));
+    busy = true;
+    watch();
+    try {
+      if (!reader) {
+        const url = new URL(message.url);
+        if (url.origin !== 'https://images.openai.com' || url.username || url.password || url.hash)
+          throw Error(t('bg.badImage'));
+        const response = await fetch(url, {credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+          cache:'no-store', signal:controller.signal});
+        if (!response.ok || !response.body) throw Error(`HTTP ${response.status}`);
+        type = response.headers.get('Content-Type') || '';
+        expected = response.headers.has('Content-Encoding') ? null : response.headers.get('Content-Length');
+        reader = response.body.getReader();
+      } else if (message.next !== sent) throw Error(t('bg.imageIncomplete'));
+      while (!pending?.length) {
+        const part = await reader.read();
+        if (closed) return;
+        if (part.done) {
+          if (!sent || (expected !== null && Number(expected) !== sent)) throw Error(t('bg.imageIncomplete'));
+          port.postMessage({done:sent, type});
+          close();
+          return;
+        }
+        pending = part.value;
+      }
+      const bytes = pending.subarray(0, 192 * 1024);
+      pending = pending.subarray(bytes.length);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      sent += bytes.length;
+      port.postMessage({data:btoa(binary)});
+      watch();
+    } catch (error) {fail(error.message || t('bg.imageIncomplete'));}
+    finally {busy = false;}
+  });
+});
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (!sender.tab || !allowed(sender.url)) return;
   (async () => {
@@ -24,19 +91,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (!message.url?.startsWith('blob:' + new URL(sender.url).origin + '/')) throw Error(t('bg.badDownload'));
       const filename=typeof message.filename==='string' && !/[\\/<>:"|?*\x00-\x1f]/.test(message.filename) && /\.(zip|md|json|html)$/.test(message.filename) ? message.filename : 'conversation-archive.zip';
       return {id: await chrome.downloads.download({url: message.url, filename, saveAs: message.saveAs === true})};
-    }
-    // Images the server resolved for search results live on images.openai.com,
-    // which the page cannot fetch cross-origin; only that host is allowed here.
-    if (message.type === 'archive:image') {
-      const url = new URL(message.url);
-      if (url.protocol !== 'https:' || url.hostname !== 'images.openai.com') throw Error(t('bg.badImage'));
-      const response = await fetch(url, {credentials: 'omit'});
-      if (!response.ok) throw Error(`HTTP ${response.status}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.length > 8 * 1024 * 1024) throw Error(t('bg.imageTooLarge'));
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return {type: response.headers.get('content-type') || '', data: btoa(binary)};
     }
     if (message.type === 'open:shortcuts') return {tab: (await chrome.tabs.create({url: 'chrome://extensions/shortcuts'})).id};
     // The keys Chrome really bound (a page script cannot ask chrome.commands itself).

@@ -258,7 +258,7 @@
   'err.downloadHttp': 'Download HTTP {0}',
   'bg.badDownload': 'Invalid download address',
   'bg.badImage': 'Unsupported image address',
-  'bg.imageTooLarge': 'Image too large',
+  'bg.imageIncomplete': 'Image transfer interrupted',
   'bg.unknown': 'Unknown action',
 
   // Picture cards (why one fell back to a table or an image)
@@ -285,10 +285,10 @@
   'warn.renderFailed': 'Rendering the interactive view failed ({0}); ChatGPT\'s fallback text is used',
   'warn.attachmentFailed': 'Attachment {0} failed to download ({1}); only its name is kept',
   'warn.tableFailed': 'Interactive data table {0} failed to download ({1})',
-  'warn.codeFileFailed': 'Code file {0} failed to download ({1}); the original link is kept',
+  'warn.codeFileFailed': 'Code file {0} failed to download ({1})',
   'warn.cardCodeFileFailed': 'Code file {0} in a card failed to download ({1})',
   'warn.imageFailed': 'Original image {0} failed to download ({1})',
-  'warn.uiImageFailed': 'An interface image was not downloaded ({0}); its address is kept',
+  'warn.uiImageFailed': 'An interface image was not downloaded ({0})',
   'warn.appPreviewFailed': 'No preview for the embedded app "{0}" ({1}); its standalone HTML is kept',
 
   // Fixed words in the exported Markdown

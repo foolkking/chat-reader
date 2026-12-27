@@ -68,18 +68,24 @@ globalThis.ReaderLocalArchive=(()=>{
       }
     }
     const index=new Map(rows.map(r=>[r.id,r]));
+    // Build this once per local catalogue. Looking up N assets in N members
+    // must not traverse the entire ZIP for every selected message.
+    const basenames=new Map();
+    if(zip)for(const member of zip.members.values()){
+      const base=member.name.split("/").pop();
+      if(base)basenames.set(base,basenames.has(base)?null:member);
+    }
     function memberFor(ref,filename){
       if(!zip)return null;
-      const exact=zip.members.get(ref);if(exact&&!exact.name.endsWith("/"))return exact;
       // A ZIP cannot have absolute members. This is the exact interpreter
       // namespace, not a guess from the display name or a matching basename.
       if(ref.startsWith("/mnt/data/")||ref.startsWith("/workspace/")){const entry=zip.members.get(ref.slice(1));return entry&&!entry.name.endsWith("/")?entry:null;}
       // Never resolve by display name alone or guess a sandbox file's basename.
-      const matches=[...zip.members.values()].filter(m=>{
-        const b=m.name.split("/").at(-1);
-        return b===ref||filename&&b===ref+"-"+filename;
-      });
-      return matches.length===1?matches[0]:null;
+      if(!/^[\w-]+$/.test(ref))return null;
+      const exact=zip.members.get(ref);if(exact)return exact;
+      const named=filename&&ref+"-"+filename;
+      if(basenames.has(ref)&&named&&basenames.has(named))return null;
+      return basenames.get(ref)??(!basenames.has(ref)&&named?basenames.get(named):null);
     }
     async function build(id,output,{attachments=true,check:guard=check,report:progress=report}={}){
       const row=index.get(id);if(!row)fail();guard();
@@ -90,7 +96,7 @@ globalThis.ReaderLocalArchive=(()=>{
       async function stage(a){
         const member=memberFor(a.ref,a.name);let path=member&&seen.get(member.name);
         if(member&&!path){
-          path="assets/"+(++fileCount)+"-"+member.name.split("/").at(-1).replace(/[^\p{L}\p{N}_.-]/gu,"_").slice(-100);
+          path="assets/"+(++fileCount)+"-"+FastTextExporter.archiveName(member.name.split("/").at(-1));
           const handle=await output.getFileHandle("asset-"+fileCount,{create:true});
           try{await zip.extract(member,handle,p=>progress({stage:"asset",files:fileCount,done:p.done,total:p.total}));}
           catch(e){
@@ -133,7 +139,7 @@ globalThis.ReaderLocalArchive=(()=>{
           for(const a of m.images||[])refs.set("asset:"+a.fileId,{ref:a.fileId,image:true});
           for(const a of m.attachments||[])refs.set("attachment:"+a.fileId,{ref:a.fileId,name:a.name});
           for(const a of m.tables||[])refs.set("datatable:"+a.fileId,{ref:a.fileId,name:(a.title||"table")+".csv"});
-          const plan=ReaderVisible.assetPlan(body,refs,FastTextExporter);
+          const plan=ReaderVisible.assetPlan(body,refs,FastTextExporter,paths);
           if(attachments)for(const a of refs.values()){
             const path=await stage(a);
             plan.set(a,path);
@@ -144,11 +150,9 @@ globalThis.ReaderLocalArchive=(()=>{
               if(!missing.has(key)){missing.add(key);losses.files++;}
             }
           }
-          body=plan.render(!attachments);
+          body=plan.render(!attachments,losses);
           if(visible.missing||m.needsUI&&!m.dil)losses.interactions++;
           if(m.needsAssets&&attachments&&(m.dil?FastTextExporter.unidentifiedAssets(m,cards):m.unidentifiedAsset!==false)){losses.files++;unidentified=true;}
-          body=body.replace(/!\[([^\]]*)\]\(https?:\/\/[^)\s]+\)/gi,(_,alt)=>{if(!attachments)return `[${alt||"Image"}: text only]`;losses.links++;return `[${alt||"Image"} unavailable]`;})
-            .replace(/https?:\/\/[^\s)<>]*(?:[?&](?:x-amz-signature|x-goog-signature|sig|access_token)=)[^\s)<>]*/gi,()=>{losses.links++;return "[temporary link omitted]";});
           await writer.begin({id:m.id,role:m.role,sourcePath:m.sourcePath,assets:[...paths],
             at:Number.isFinite(m.createTime)?new Date(m.createTime*1000).toISOString():null});
           for(let p=0;p<body.length;){guard();let end=Math.min(body.length,p+65536);

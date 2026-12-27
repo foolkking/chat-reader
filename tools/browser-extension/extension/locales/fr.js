@@ -250,7 +250,7 @@
   'err.downloadHttp': 'Téléchargement HTTP {0}',
   'bg.badDownload': 'Adresse de téléchargement non valide',
   'bg.badImage': 'Adresse d’image non prise en charge',
-  'bg.imageTooLarge': 'Image trop grande',
+  'bg.imageIncomplete': 'Transfert de l’image interrompu',
   'bg.unknown': 'Action inconnue',
 
   'card.imagesMissing': {one:'{0} image non téléchargée', other:'{0} images non téléchargées'},
@@ -275,10 +275,10 @@
   'warn.renderFailed': 'Le rendu de la vue interactive a échoué ({0}) ; le texte de repli de ChatGPT est utilisé',
   'warn.attachmentFailed': 'Le téléchargement de la pièce jointe {0} a échoué ({1}) ; seul son nom est conservé',
   'warn.tableFailed': 'Le téléchargement du tableau de données interactif {0} a échoué ({1})',
-  'warn.codeFileFailed': 'Le téléchargement du fichier de code {0} a échoué ({1}) ; le lien d’origine est conservé',
+  'warn.codeFileFailed': 'Le téléchargement du fichier de code {0} a échoué ({1})',
   'warn.cardCodeFileFailed': 'Le téléchargement du fichier de code {0} d’une carte a échoué ({1})',
   'warn.imageFailed': 'Le téléchargement de l’image originale {0} a échoué ({1})',
-  'warn.uiImageFailed': 'Une image de l’interface n’a pas été téléchargée ({0}) ; son adresse est conservée',
+  'warn.uiImageFailed': 'Une image de l’interface n’a pas été téléchargée ({0})',
   'warn.appPreviewFailed': 'Pas d’aperçu pour l’appli intégrée « {0} » ({1}) ; son HTML autonome est conservé',
 
   'md.roleUser': 'Vous',

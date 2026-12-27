@@ -250,7 +250,7 @@
   'err.downloadHttp': 'Download HTTP {0}',
   'bg.badDownload': 'Ungültige Downloadadresse',
   'bg.badImage': 'Nicht unterstützte Bildadresse',
-  'bg.imageTooLarge': 'Bild zu groß',
+  'bg.imageIncomplete': 'Bildübertragung unterbrochen',
   'bg.unknown': 'Unbekannte Aktion',
 
   'card.imagesMissing': {one:'{0} Bild nicht heruntergeladen', other:'{0} Bilder nicht heruntergeladen'},
@@ -275,10 +275,10 @@
   'warn.renderFailed': 'Das Zeichnen der interaktiven Ansicht ist fehlgeschlagen ({0}); der Ersatztext von ChatGPT wird genutzt',
   'warn.attachmentFailed': 'Anhang {0} konnte nicht heruntergeladen werden ({1}); nur der Name bleibt erhalten',
   'warn.tableFailed': 'Die interaktive Datentabelle {0} konnte nicht heruntergeladen werden ({1})',
-  'warn.codeFileFailed': 'Codedatei {0} konnte nicht heruntergeladen werden ({1}); der ursprüngliche Link bleibt erhalten',
+  'warn.codeFileFailed': 'Codedatei {0} konnte nicht heruntergeladen werden ({1})',
   'warn.cardCodeFileFailed': 'Codedatei {0} in einer Karte konnte nicht heruntergeladen werden ({1})',
   'warn.imageFailed': 'Originalbild {0} konnte nicht heruntergeladen werden ({1})',
-  'warn.uiImageFailed': 'Ein Oberflächenbild wurde nicht heruntergeladen ({0}); seine Adresse bleibt erhalten',
+  'warn.uiImageFailed': 'Ein Oberflächenbild wurde nicht heruntergeladen ({0})',
   'warn.appPreviewFailed': 'Keine Vorschau für die eingebettete App „{0}“ ({1}); ihr eigenständiges HTML bleibt erhalten',
 
   'md.roleUser': 'Du',

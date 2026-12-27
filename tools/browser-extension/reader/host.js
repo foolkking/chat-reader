@@ -493,23 +493,29 @@ chrome.runtime.onConnect.addListener(port=>{
         try{let file;
         try{file=await fetch(url.href,{credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:net.signal});}
         catch{staticAbort.signal.throwIfAborted();}
-        if(!file?.ok||!file.body){await file?.body?.cancel().catch(()=>{});response={image:{missing:true}};}
+        const mime=file?.headers?.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+        if(!file?.ok||!file.body||/^(?:text\/html|application\/(?:json|xhtml))/.test(mime)){await file?.body?.cancel().catch(()=>{});response={image:{missing:true}};}
         else{
           const digest=new ReaderSHA256();digest.update(new TextEncoder().encode(m.id+":"+url.href));
-          const ext=({"image/png":"png","image/jpeg":"jpg","image/webp":"webp","image/gif":"gif"})[file.headers.get("Content-Type")?.split(";")[0]]||"bin";
-          const path="assets/"+digest.hex().slice(0,20)+"-ui-image."+ext;
-          if(assets.has(path)){await file.body.cancel();throw Error("Duplicate card image");}
+          const head=new Uint8Array(1024);
           const handle=await dir.getFileHandle("asset-"+assetIndex++,{create:true}),w=await handle.createWritable(),reader=file.body.getReader(),before=report.assetBytes;let bytes=0,failed=false;
           try{
             for(;;){let chunk;
               try{chunk=await reader.read();}catch{staticAbort.signal.throwIfAborted();failed=true;break;}
-              if(chunk.done)break;deadline();await w.write(chunk.value);bytes+=chunk.value.length;
+              if(chunk.done)break;deadline();
+              if(bytes<head.length)head.set(chunk.value.subarray(0,head.length-bytes),bytes);
+              await w.write(chunk.value);bytes+=chunk.value.length;
               report.update({stage:"asset",done:bytes,assetBytes:before+bytes});staticAbort.signal.throwIfAborted();
             }
             const size=file.headers.get("Content-Encoding")?null:file.headers.get("Content-Length");
-            if(size!==null&&Number(size)!==bytes)failed=true;
+            const ext=pictureType(head.subarray(0,Math.min(bytes,head.length)),mime);
+            if(!ext||!bytes||size!==null&&Number(size)!==bytes)failed=true;
             if(failed){await w.abort();await dir.removeEntry(handle.name);response={image:{missing:true,bytes}};}
-            else{await w.close();assets.set(path,handle);assetOwners.set(path,m.id);response={image:{path,bytes}};}
+            else{
+              const path="assets/"+digest.hex().slice(0,20)+"-ui-image."+ext;
+              if(assets.has(path))throw Error("Duplicate card image");
+              await w.close();assets.set(path,handle);assetOwners.set(path,m.id);response={image:{path,bytes}};
+            }
           }catch(e){await w.abort().catch(()=>{});throw e;}
           finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
         }
@@ -600,6 +606,19 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
   }
   return handleHostMessage(m,s,reply);
 });
+// Look only at a bounded prefix. The original object is never decoded into
+// a canvas here, so an animated GIF or vector remains the source file.
+function pictureType(head,mime){
+  const prefix=new TextDecoder().decode(head).trimStart();
+  if(/^<(?:!doctype\s+html|html|head|body|script)\b|^[{\[]/i.test(prefix))return null;
+  if(/^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg(?:\s|>)/i.test(prefix))return "svg";
+  if(head[0]===137&&head[1]===80&&head[2]===78&&head[3]===71)return "png";
+  if(head[0]===255&&head[1]===216&&head[2]===255)return "jpg";
+  if(prefix.startsWith("GIF8"))return "gif";
+  if(prefix.startsWith("RIFF")&&String.fromCharCode(...head.slice(8,12))==="WEBP")return "webp";
+  if(/^ftyp(?:avif|avis)/.test(String.fromCharCode(...head.slice(4,12))))return "avif";
+  return ({"image/png":"png","image/jpeg":"jpg","image/webp":"webp","image/gif":"gif","image/svg+xml":"svg","image/avif":"avif"})[mime]||"bin";
+}
 function handleHostMessage(m,s,reply){
   if(m.kind==="reader-device-changed"&&s.id===chrome.runtime.id&&!s.tab){
     forgetDetachedDevice().catch(()=>{});return;

@@ -143,3 +143,21 @@ test("workspace ZIP lookup uses the exact decoded member, never a same-name file
     else assert.equal(Buffer.from(files["conversation.md"]).toString().split(" [unavailable]").length,3);
   }
 });
+
+test("local ZIP resolves unique attachment IDs once and never guesses between duplicate basenames or remote images",async()=>{
+  const c=chat("local-index","![gallery](https://images.openai.com/never-fetch) `![sample](assets/ghost.png)`");
+  c.mapping.n1.message.metadata={attachments:[
+    {id:"file-one",name:"one.txt"},{id:"file-two",name:"two.txt"},{id:"file-three",name:"three.txt"}]};
+  const source=await ReaderLocalArchive.open(zip({"conversations.json":JSON.stringify([c]),
+    "a/file-one-one.txt":"first","a/file-two-two.txt":"ambiguous","b/file-two-two.txt":"ambiguous again",
+    "a/file-three":"by ID","b/file-three-three.txt":"by name"}),folder());
+  const result=await source.build(c.id,folder()),files=fflate.unzipSync(new Uint8Array(await result.file.arrayBuffer()));
+  const rows=Buffer.from(files["reader/source.jsonl"]).toString().trim().split("\n").map(JSON.parse);
+  assert.equal(rows[0].assets.length,1);
+  assert.equal(Buffer.from(files[rows[0].assets[0]]).toString(),"first");
+  assert.deepEqual(rows[1].assets,[]);
+  assert.equal(result.partial,true);assert.equal(result.losses.files,3);
+  const body=Buffer.from(files["conversation.md"]).toString();
+  assert.doesNotMatch(body,/never-fetch|attachment:|ambiguous/);
+  assert.match(body,/`\!\[sample\]\(assets\/ghost\.png\)`/);
+});

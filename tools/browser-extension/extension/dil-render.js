@@ -100,7 +100,8 @@
     }
     // Search images: the server resolved them to content URLs.
     function images(props, max) {
-      const list = (Array.isArray(resolved(props.__resolutionId).images) ? resolved(props.__resolutionId).images : []).filter(i => typeof i?.content_url === 'string').slice(0, max);
+      const list = (Array.isArray(resolved(props.__resolutionId).images) ? resolved(props.__resolutionId).images : [])
+        .map(i=>i?.image_result||i).filter(i => typeof i?.content_url === 'string').slice(0, max);
       const s = resolved(props.__resolutionId), ratio = String(s.frame_aspect_ratio || s.aspect_ratio || props.aspectRatio || '4:3'), width = s.frame_max_width || s.item_width || props.maxWidth || '180px';
       const nodes = list.map(i => ({type:'image', props:{src:i.content_url, href:typeof i.url === 'string' ? i.url : '', alt:String(i.title || props.query || props.alt || t('dil.image')), width, ratio}, children:[]}));
       // A group is a row of thumbnails in ChatGPT, not a stack of full-width pictures.

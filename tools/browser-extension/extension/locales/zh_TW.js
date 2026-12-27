@@ -250,7 +250,7 @@
   'err.downloadHttp': '下載 HTTP {0}',
   'bg.badDownload': '無效的下載網址',
   'bg.badImage': '不支援的圖片網址',
-  'bg.imageTooLarge': '圖片過大',
+  'bg.imageIncomplete': '圖片傳輸中斷',
   'bg.unknown': '未知操作',
 
   'card.imagesMissing': '{0} 張圖片未下載',
@@ -275,10 +275,10 @@
   'warn.renderFailed': '互動介面靜態算繪失敗（{0}），已使用官方備用文字',
   'warn.attachmentFailed': '附件 {0} 下載失敗（{1}），只保留了檔名',
   'warn.tableFailed': '互動資料表 {0} 下載失敗（{1}）',
-  'warn.codeFileFailed': '程式碼檔案 {0} 下載失敗（{1}），已保留原連結',
+  'warn.codeFileFailed': '程式碼檔案 {0} 下載失敗（{1}）',
   'warn.cardCodeFileFailed': '卡片裡的程式碼檔案 {0} 下載失敗（{1}）',
   'warn.imageFailed': '原圖 {0} 下載失敗（{1}）',
-  'warn.uiImageFailed': '介面圖片未下載（{0}），已保留原網址',
+  'warn.uiImageFailed': '介面圖片未下載（{0}）',
   'warn.appPreviewFailed': '嵌入應用程式「{0}」的預覽未產生（{1}），已保留獨立 HTML',
 
   'md.roleUser': '我',

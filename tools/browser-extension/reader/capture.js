@@ -141,11 +141,15 @@
       const discovered=new Set(),encoder=new TextEncoder();
       const counters=()=>({messageCount,textBytes,assetBytes,filesStarted,filesSucceeded,filesFailed,filesDiscovered:discovered.size});
       const observe=value=>reporter.update({...counters(),...value});
+      // The offscreen host hashes URL.href. Use that same identity here for
+      // equivalent spellings of a URL without discarding the original labels.
+      const resourceKey=(m,info)=>info.url?m.id+":"+(api.pictureUrl(info.ref)||info.ref):info.sandbox?m.id+":"+info.ref:info.ref;
       async function prepareResource(ref,info,m){
-        const identity=info.sandbox||info.url?m.id+":"+ref:ref;
+        const identity=resourceKey(m,info);
         if(paths.has(identity))return {identity};
         if(!discovered.has(identity)){discovered.add(identity);filesStarted++;}
         observe({stage:"asset",files:filesStarted,done:0});
+        if(info.url&&!api.pictureUrl(ref))return {identity};
         if(info.url&&new URL(ref).origin==="https://images.openai.com"){
           const value=(await port.send({op:"card-image",id:m.id,url:ref})).image;check();
           assetBytes+=value?.bytes||0;
@@ -157,10 +161,13 @@
         let file;
         if(info.url){
           try{const response=await request(ref,{credentials:"omit"});if(response.ok)file={fileId:"ui-image",ext:"bin",stream:response.body,headers:response.headers};}
-          catch(e){controller.signal.throwIfAborted();if(e.code==="NETWORK_UNAVAILABLE")throw e;}
-        }else file=info.sandbox?(await api.downloadSandboxFiles({...options,items:[{messageId:m.id,path:ref}]}))[0]:
+          catch{check();}
+        }else file=info.sandbox?(await api.downloadSandboxFiles({...options,items:[{messageId:m.id,path:ref,written:info.written||info.src?.slice(8)}]}))[0]:
           (await api.downloadFiles({...options,ids:[ref]}))[0];
         if(!file?.stream)return {identity};
+        if(info.image&&/^(?:text\/html|application\/(?:json|xhtml))/i.test(file.headers.get("Content-Type")||"")){
+          await file.stream.cancel().catch(()=>{});return {identity};
+        }
         const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(identity));
         const prefix=[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("").slice(0,20);
         return {identity,prefix,file};
@@ -176,10 +183,15 @@
         try{
           let prefixSize=0,part;
           do{part=await next();if(!part)return null;if(!part.done){first.push(part.value);prefixSize+=part.value.length;}}
-          while(!part.done&&prefixSize<12);
+          while(!part.done&&prefixSize<(info.image?1024:12));
           let ext=file.ext||"bin";
-          if(!info.name&&ext==="bin")ext=await api.sniffImage(new Blob(first.map(x=>x.subarray(0,12))).slice(0,12));
-          const rawname=(info.name||`${file.fileId}.${ext}`).replace(/[^\p{L}\p{N}_.-]/gu,"_").slice(-100);
+          if(info.image){
+            const prefix=new Blob(first.map(x=>x.subarray(0,1024))).slice(0,1024);
+            const actual=await api.imageExtension(prefix,file.headers.get("Content-Type"));
+            if(!actual){failed();return null;}
+            if(actual!=="bin")ext=actual;
+          }
+          const rawname=api.archiveName(info.name||`${file.fileId}.${ext}`);
           const path="assets/"+prefix+"-"+rawname;await port.send({op:"asset",path,...(info.owner?{id:info.owner}:{})});opened=true;
           async function write(chunk){for(let pos=0;pos<chunk.length;pos+=196608){
             check();const bytes=chunk.subarray(pos,pos+196608);
@@ -254,12 +266,15 @@
         for(const a of m.images||[])jobs.set("asset:"+a.fileId,{ref:a.fileId,image:true});
         for(const a of m.attachments||[])jobs.set("attachment:"+a.fileId,{ref:a.fileId,name:a.name});
         for(const a of m.tables||[])jobs.set("datatable:"+a.fileId,{ref:a.fileId,name:(a.title||"table")+".csv"});
-        const plan=ReaderVisible.assetPlan(body,jobs,api);
+        const plan=ReaderVisible.assetPlan(body,jobs,api,assets);
         const entries=[...jobs];
-        for(let i=0;i<entries.length;i+=slots){
+        for(let i=0;!textOnly&&i<entries.length;){
+          // The offscreen host has one request/ack channel. Images from a
+          // plain carousel use it too. Only source HTTP reads may overlap.
           const group=entries.slice(i,i+slots);
-          if(textOnly)continue;
-          if(group.some(([,v])=>!paths.has(v.sandbox||v.url?m.id+":"+v.ref:v.ref)))
+          if(group.length>1&&group.some(([,v])=>v.url))group.length=1;
+          i+=group.length;
+          if(group.some(([,v])=>!paths.has(resourceKey(m,v))))
             observe({stage:"asset",files:fileCount+1,done:0});
           const files=await Promise.all(group.map(([,v])=>prepareResource(v.ref,v,m))).catch(e=>{
             controller.signal.throwIfAborted();if(e.code==="NETWORK_UNAVAILABLE")throw e;
@@ -271,12 +286,10 @@
             if(target)assets.add(target);
           }
         }
-        body=plan.render(textOnly);
+        body=plan.render(textOnly,losses);
+        partial||=losses.links>0;
         if(!textOnly&&m.needsAssets&&(m.dil?api.unidentifiedAssets(m,cards):m.unidentifiedAsset!==false)){partial=true;unidentified=true;losses.files++;}
         if(visible.missing||m.needsUI&&!m.dil){partial=true;losses.interactions++;}
-        // Do not persist expiring media links or cause Reader clients to load external pixels.
-        body=body.replace(/!\[([^\]]*)\]\(https?:\/\/[^)\s]+\)/gi,(_,alt)=>{if(textOnly)return `[${alt||"Image"}: text only]`;partial=true;losses.links++;return `[${alt||"Image"} unavailable]`;})
-          .replace(/https?:\/\/[^\s)<>]*(?:[?&](?:x-amz-signature|x-goog-signature|sig|access_token)=)[^\s)<>]*/gi,()=>{partial=true;losses.links++;return "[temporary link omitted]";});
         const row={id:m.id,...(!excerpt?{sourcePath:m.sourcePath}:entry.question?{question:entry.question}:{}),role:m.role,at:Number.isFinite(m.createTime)?new Date(m.createTime*1000).toISOString():null,assets:[...assets]};
         await port.send({op:"message-start",row});
         for(let pos=0;pos<body.length;){

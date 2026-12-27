@@ -250,7 +250,7 @@
   'err.downloadHttp': 'ダウンロード HTTP {0}',
   'bg.badDownload': '無効なダウンロード URL',
   'bg.badImage': '対応していない画像 URL',
-  'bg.imageTooLarge': '画像が大きすぎます',
+  'bg.imageIncomplete': '画像の転送が中断されました',
   'bg.unknown': '不明な操作',
 
   'card.imagesMissing': '{0} 枚の画像がダウンロードされていません',
@@ -275,10 +275,10 @@
   'warn.renderFailed': '対話型ビューの静的描画に失敗しました（{0}）。ChatGPT の代替テキストを使っています',
   'warn.attachmentFailed': '添付ファイル {0} のダウンロードに失敗しました（{1}）。ファイル名だけを残しています',
   'warn.tableFailed': '対話型データ表 {0} のダウンロードに失敗しました（{1}）',
-  'warn.codeFileFailed': 'コードファイル {0} のダウンロードに失敗しました（{1}）。元のリンクを残しています',
+  'warn.codeFileFailed': 'コードファイル {0} のダウンロードに失敗しました（{1}）',
   'warn.cardCodeFileFailed': 'カード内のコードファイル {0} のダウンロードに失敗しました（{1}）',
   'warn.imageFailed': '元画像 {0} のダウンロードに失敗しました（{1}）',
-  'warn.uiImageFailed': 'インターフェース画像をダウンロードできませんでした（{0}）。元の URL を残しています',
+  'warn.uiImageFailed': 'インターフェース画像をダウンロードできませんでした（{0}）',
   'warn.appPreviewFailed': '埋め込みアプリ「{0}」のプレビューを作れませんでした（{1}）。単体 HTML は残しています',
 
   'md.roleUser': 'あなた',

@@ -250,7 +250,7 @@
   'err.downloadHttp': '下载 HTTP {0}',
   'bg.badDownload': '无效的下载地址',
   'bg.badImage': '不支持的图片地址',
-  'bg.imageTooLarge': '图片过大',
+  'bg.imageIncomplete': '图片传输中断',
   'bg.unknown': '未知操作',
 
   'card.imagesMissing': '{0} 张图片未下载',
@@ -275,10 +275,10 @@
   'warn.renderFailed': '交互界面静态渲染失败（{0}），已使用官方降级文字',
   'warn.attachmentFailed': '附件 {0} 下载失败（{1}），只保留了文件名',
   'warn.tableFailed': '交互式数据表 {0} 下载失败（{1}）',
-  'warn.codeFileFailed': '代码文件 {0} 下载失败（{1}），已保留原链接',
+  'warn.codeFileFailed': '代码文件 {0} 下载失败（{1}）',
   'warn.cardCodeFileFailed': '卡片里的代码文件 {0} 下载失败（{1}）',
   'warn.imageFailed': '原图 {0} 下载失败（{1}）',
-  'warn.uiImageFailed': '界面图片未下载（{0}），已保留原地址',
+  'warn.uiImageFailed': '界面图片未下载（{0}）',
   'warn.appPreviewFailed': '嵌入应用「{0}」预览未生成（{1}），已保留独立 HTML',
 
   'md.roleUser': '我',

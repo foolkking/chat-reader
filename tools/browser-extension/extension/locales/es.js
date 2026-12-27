@@ -250,7 +250,7 @@
   'err.downloadHttp': 'Descarga HTTP {0}',
   'bg.badDownload': 'Dirección de descarga no válida',
   'bg.badImage': 'Dirección de imagen no compatible',
-  'bg.imageTooLarge': 'Imagen demasiado grande',
+  'bg.imageIncomplete': 'Transferencia de imagen interrumpida',
   'bg.unknown': 'Acción desconocida',
 
   'card.imagesMissing': {one:'{0} imagen sin descargar', other:'{0} imágenes sin descargar'},
@@ -275,10 +275,10 @@
   'warn.renderFailed': 'Falló el dibujo de la vista interactiva ({0}); se usa el texto alternativo de ChatGPT',
   'warn.attachmentFailed': 'No se pudo descargar el adjunto {0} ({1}); solo se conserva su nombre',
   'warn.tableFailed': 'No se pudo descargar la tabla de datos interactiva {0} ({1})',
-  'warn.codeFileFailed': 'No se pudo descargar el archivo de código {0} ({1}); se conserva el enlace original',
+  'warn.codeFileFailed': 'No se pudo descargar el archivo de código {0} ({1})',
   'warn.cardCodeFileFailed': 'No se pudo descargar el archivo de código {0} de una tarjeta ({1})',
   'warn.imageFailed': 'No se pudo descargar la imagen original {0} ({1})',
-  'warn.uiImageFailed': 'No se descargó una imagen de la interfaz ({0}); se conserva su dirección',
+  'warn.uiImageFailed': 'No se descargó una imagen de la interfaz ({0})',
   'warn.appPreviewFailed': 'No hay vista previa de la app incrustada «{0}» ({1}); se conserva su HTML independiente',
 
   'md.roleUser': 'Tú',

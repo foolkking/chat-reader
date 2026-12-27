@@ -167,12 +167,14 @@
       }else missing=true;
     }
     for(const block of blocks){
-      const part={kind:"app",md:""};
+      const title=String(block.title||"").replace(/[\r\n[\]<>]/g," ").trim();
+      const part={kind:"app",md:title?`[Interactive app: ${title}]`:"[Interactive app]"};
       if(!textOnly)progress({stage:"card-render",done,total});
-      if(textOnly){part.md="[Interactive app: "+String(block.title).replace(/[\r\n]/g," ")+"]";part.missing=true;}
+      if(textOnly)part.missing=true;
       else try{
         const safe=staticApp(block),shot=await raster({kind:"app",html:appMarkup(safe.block)});Object.assign(part,shot);
-        part.md=shot.text||"";part.missing=!!(safe.missing||shot.cropped||shot.incomplete);
+        if(shot.text?.trim())part.md=shot.text;
+        part.missing=!!(safe.missing||shot.cropped||shot.incomplete);
       }catch{part.missing=true;}
       missing||=part.missing;publish(part);
       if(!textOnly)progress({stage:"card-render",done:++done,total});

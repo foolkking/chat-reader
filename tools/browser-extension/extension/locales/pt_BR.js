@@ -250,7 +250,7 @@
   'err.downloadHttp': 'Download HTTP {0}',
   'bg.badDownload': 'Endereço de download inválido',
   'bg.badImage': 'Endereço de imagem não suportado',
-  'bg.imageTooLarge': 'Imagem grande demais',
+  'bg.imageIncomplete': 'Transferência de imagem interrompida',
   'bg.unknown': 'Ação desconhecida',
 
   'card.imagesMissing': {one:'{0} imagem não baixada', other:'{0} imagens não baixadas'},
@@ -275,10 +275,10 @@
   'warn.renderFailed': 'Falha ao desenhar a visualização interativa ({0}); foi usado o texto alternativo do ChatGPT',
   'warn.attachmentFailed': 'Falha ao baixar o anexo {0} ({1}); só o nome foi mantido',
   'warn.tableFailed': 'Falha ao baixar a tabela de dados interativa {0} ({1})',
-  'warn.codeFileFailed': 'Falha ao baixar o arquivo de código {0} ({1}); o link original foi mantido',
+  'warn.codeFileFailed': 'Falha ao baixar o arquivo de código {0} ({1})',
   'warn.cardCodeFileFailed': 'Falha ao baixar o arquivo de código {0} de um cartão ({1})',
   'warn.imageFailed': 'Falha ao baixar a imagem original {0} ({1})',
-  'warn.uiImageFailed': 'Uma imagem da interface não foi baixada ({0}); o endereço foi mantido',
+  'warn.uiImageFailed': 'Uma imagem da interface não foi baixada ({0})',
   'warn.appPreviewFailed': 'Sem prévia do app incorporado "{0}" ({1}); o HTML independente foi mantido',
 
   'md.roleUser': 'Você',

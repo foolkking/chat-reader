@@ -250,7 +250,7 @@
   'err.downloadHttp': '다운로드 HTTP {0}',
   'bg.badDownload': '잘못된 다운로드 주소',
   'bg.badImage': '지원하지 않는 이미지 주소',
-  'bg.imageTooLarge': '이미지가 너무 큽니다',
+  'bg.imageIncomplete': '이미지 전송이 중단되었습니다',
   'bg.unknown': '알 수 없는 작업',
 
   'card.imagesMissing': '이미지 {0}장을 다운로드하지 못했습니다',
@@ -275,10 +275,10 @@
   'warn.renderFailed': '대화형 화면의 정적 렌더링에 실패했습니다({0}). ChatGPT의 대체 텍스트를 썼습니다',
   'warn.attachmentFailed': '첨부 파일 {0} 다운로드에 실패했습니다({1}). 파일 이름만 남겼습니다',
   'warn.tableFailed': '대화형 데이터 표 {0} 다운로드에 실패했습니다({1})',
-  'warn.codeFileFailed': '코드 파일 {0} 다운로드에 실패했습니다({1}). 원래 링크를 남겼습니다',
+  'warn.codeFileFailed': '코드 파일 {0} 다운로드에 실패했습니다({1})',
   'warn.cardCodeFileFailed': '카드 안의 코드 파일 {0} 다운로드에 실패했습니다({1})',
   'warn.imageFailed': '원본 이미지 {0} 다운로드에 실패했습니다({1})',
-  'warn.uiImageFailed': '인터페이스 이미지를 다운로드하지 못했습니다({0}). 원래 주소를 남겼습니다',
+  'warn.uiImageFailed': '인터페이스 이미지를 다운로드하지 못했습니다({0})',
   'warn.appPreviewFailed': '임베디드 앱 "{0}"의 미리보기를 만들지 못했습니다({1}). 단독 HTML은 남겼습니다',
 
   'md.roleUser': '나',

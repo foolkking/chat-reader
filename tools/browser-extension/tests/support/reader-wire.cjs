@@ -32,7 +32,7 @@ function locks(){
   }};
 }
 async function capture({image=true,text="",nodeIDs=false,excerptCount=0,hostExtended=false,packageDir=null,card=null,renderStatic,textOnly=false,cancelDuringStatic=false,
-  nativeRefs=[],nativeCapture,answerText,batch=false,media}={}){
+  nativeRefs=[],nativeCapture,answerText,batch=false,media,deviceMemory}={}){
   // Only execute reviewed, locally built packages. The caller pins the complete ZIP first.
   const modules={};
   const resolveProduct=file=>packageDir?path.join(packageDir,file.replace(/^(?:reader|extension)\//,"")):path.join(root,file);
@@ -129,6 +129,7 @@ async function capture({image=true,text="",nodeIDs=false,excerptCount=0,hostExte
     `<article data-testid="conversation-turn-1"><div data-message-id="${nodeIDs?"n1":"a"}" data-message-author-role="assistant"><div class="markdown">Synthetic answer</div></div></article></main>`,
     {url:"https://chatgpt.com/c/"+sourceId,pretendToBeVisual:true,runScripts:"outside-only"});
   const w=dom.window;
+  if(deviceMemory!==undefined)Object.defineProperty(w.navigator,"deviceMemory",{value:deviceMemory});
   Object.assign(w,{TextEncoder,TextDecoder,Blob,Response,Headers,ReadableStream,TransformStream,AbortController,
     ...(nativeCapture?{ReaderStaticDOM:{session(_source,opts){trace.push("native-open");return {
       capture:async row=>{opts.check();trace.push("native-capture");return nativeCapture(row);},close:async()=>{trace.push("native-restore");}};}}}:{}),
