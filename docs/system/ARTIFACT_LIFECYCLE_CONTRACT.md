@@ -164,6 +164,15 @@ source IDs against current ownership/data. ZIP entries remain CanJSON without
 binary attachments, notes, annotations or Continuation; no schema migration.
 See [stage evidence](../execution/BATCH_EXPORT_RECOVERY_2026-10-06.md).
 
+## Attachment bundle progress
+
+Supervised Markdown and CanJSON ZIP exports on PostgreSQL keep per-object
+checks and publish optional task progress at most once a second. They check
+the current claim before publishing the staged file, then validate ownership
+of the execution again when committing the artifact. Cancellation and a
+replacement execution both prevent the old claim from delivering a package.
+The final task count describes one package, even when it contains many files.
+
 ## Direct downloads — 2026-10-06 (deployed)
 
 Owner-only Markdown/CanJSON GET downloads, legacy `/export`, and the equivalent

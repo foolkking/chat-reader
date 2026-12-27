@@ -988,9 +988,13 @@ def process_background_job(
                 include_legacy_unowned=job.owner_user_id is None,
             )
             is_sqlite = db.get_bind().dialect.name == "sqlite"
+            attachment_bundle_job = (
+                job.job_type == "conversation_export"
+                and payload.get("export_format") in {"markdown_bundle", "canjson_bundle"}
+            )
             coalesce_package_progress = (
                 db.get_bind().dialect.name == "postgresql"
-                and job.job_type in {"offline_package", "attachment_batch_download"}
+                and (job.job_type in {"offline_package", "attachment_batch_download"} or attachment_bundle_job)
                 and expected_execution is not None
             )
             package_progress_published_at: float | None = None
@@ -1039,6 +1043,14 @@ def process_background_job(
                             return
                         merge_progress_published_at = now
                     if coalesce_package_progress:
+                        if attachment_bundle_job and phase == "publishing" and progress == 98:
+                            # The staged archive is complete. Even when its
+                            # progress snapshot is sampled out, check current
+                            # ownership before publishing the file. The final
+                            # transaction still fences the canonical result.
+                            db.refresh(job)
+                            if job.status != "processing" or not owns_execution(job):
+                                raise BackgroundJobCancelled("Attachment export claim changed.")
                         now = time.monotonic()
                         if (
                             result is None
