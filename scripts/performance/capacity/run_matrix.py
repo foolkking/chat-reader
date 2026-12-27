@@ -322,7 +322,8 @@ def remove_workspace(work, root, token):
     shutil.rmtree(work)
 
 
-def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None):
+def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
+         operations=False):
     out = output / variant
     out.mkdir()
     token = secrets.token_hex(12)
@@ -339,7 +340,10 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         status="not_run",
         stage="preflight",
     )
-    if user_workload is None:
+    if operations:
+        check(user_workload is not None, "missing_operations")
+        result["profile"] = "core_operations"
+    elif user_workload is None:
         result.update(input_sha256=SHA, input_bytes=LENGTH)
     else:
         result["profile"] = "concurrent_users"
@@ -356,7 +360,9 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         result["free_after_build"] = guard_space(storage)
         pw = secrets.token_urlsafe(32)
         args = create_args(image, work, token, tier)
-        if user_workload is not None:
+        if operations:
+            args[-1:-1] = ["--env", "MATRIX_OPERATIONS=1"]
+        elif user_workload is not None:
             args[-1:-1] = ["--env", "MATRIX_MULTI_USER=1"]
         owned.cid = command(args, env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60)
         check(owned.inspect()[3] == "none", "network")

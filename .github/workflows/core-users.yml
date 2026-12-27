@@ -2,7 +2,7 @@ name: Concurrent Reader users
 
 on:
   push:
-    branches: ['codex/core-users-*']
+    branches: ['codex/core-users-*', 'codex/core-ops-*']
   workflow_dispatch:
 
 permissions:
@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   users:
+    name: ${{ startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }} (${{ matrix.mib }})
     runs-on: ubuntu-24.04
     timeout-minutes: 175
     strategy:
@@ -18,11 +19,12 @@ jobs:
         mib: [256, 512, 1024]
     env:
       TIER: ${{ matrix.mib }}
+      MATRIX_PROFILE: ${{ startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Measure independent accounts against the isolated stack
+      - name: Measure the selected workload against the isolated stack
         env:
           MATRIX_HOST_CLASS: ${{ runner.environment }}
         run: |
@@ -32,12 +34,12 @@ jobs:
           export RUNNER_ENVIRONMENT="$MATRIX_HOST_CLASS"
           export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
           cd scripts/performance/capacity
-          python3 -B -m unittest -v test_matrix test_users
+          python3 -B -m unittest -v test_matrix test_users test_operations
           python3 -B -u run_users.py
       - name: Preserve partial and failed scenarios
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: reader-users-${{ matrix.mib }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/reader-users-${{ matrix.mib }}/
+          name: reader-${{ env.MATRIX_PROFILE }}-${{ matrix.mib }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reader-${{ env.MATRIX_PROFILE }}-${{ matrix.mib }}/
           if-no-files-found: error

@@ -80,6 +80,10 @@ if [[ "${MATRIX_MULTI_USER:-}" == 1 ]]; then
     sed -i 's/worker_connections 256;/worker_connections 4096;/' /etc/nginx/nginx.conf
     nginx -t
 fi
+if [[ "${MATRIX_OPERATIONS:-}" == 1 ]]; then
+    # Synthetic PKCE client, only in the disconnected operations container.
+    export READER_EXTENSION_IDS=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fi
 gosu chatreader python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log & api=$!
 gosu chatreader python -B -m app.workers.import_worker & worker=$!
 gosu chatreader node /front/apps/web/server.js & web=$!
