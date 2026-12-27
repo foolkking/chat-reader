@@ -276,7 +276,7 @@ def build(source, work, out, variant, revision, expected, token, result):
     digest = f["tree_sha256"]
     result.update(tree_sha256=digest, source_files=f["files"])
     check_identity(variant, revision, digest, expected)
-    for filename in ("Matrix.Dockerfile", "boot.sh", "matrix.nginx.conf"):
+    for filename in ("Matrix.Dockerfile", "boot.sh", "matrix.nginx.conf", "preload.py"):
         (stage / filename).write_bytes((HERE / filename).read_text(encoding="utf-8-sig").encode("utf-8"))
     actual_rev = revision if variant == "baseline" or revision not in (BASELINE, "workspace") else ""
     cmd = [
@@ -360,6 +360,9 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         result["free_after_build"] = guard_space(storage)
         pw = secrets.token_urlsafe(32)
         args = create_args(image, work, token, tier)
+        if user_workload is not None and tier == 256 and os.environ.get("MATRIX_PRELOAD") == "1":
+            result["launch"] = "preload_pg4_small_heap"
+            args[-1:-1] = ["--env", "MATRIX_PRELOAD=1"]
         if operations:
             args[-1:-1] = ["--env", "MATRIX_OPERATIONS=1"]
         elif user_workload is not None:

@@ -4,10 +4,34 @@ import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+import monitor
+import preload
 from operations import Reject, digest, multipart, reader_zip, transfer, verify_copies, wait, window
 
 
 class OperationContracts(unittest.TestCase):
+    def test_preload_cannot_fork_with_database_connections_threads_or_sockets(self):
+        pool = Mock()
+        with patch("preload.os.listdir") as threads, patch("preload.Path.iterdir") as files:
+            for idle, used, count, socket in ((1, 0, 1, False), (0, 1, 1, False),
+                                              (0, 0, 2, False), (0, 0, 1, True)):
+                pool.checkedin.return_value, pool.checkedout.return_value = idle, used
+                threads.return_value = list(range(count))
+                handle = Mock()
+                handle.is_socket.return_value = socket
+                files.return_value = [handle]
+                with self.assertRaises(RuntimeError):
+                    preload.ensure_clean(pool)
+            files.return_value = []
+            preload.ensure_clean(pool)
+
+    def test_preload_coordinator_is_not_a_running_api_or_worker(self):
+        cmd = "python -B /lab/preload.py"
+        self.assertEqual(monitor.role("python", cmd), "setup_and_other")
+        self.assertEqual(monitor.role("reader-worker", cmd), "worker")
+        self.assertEqual(monitor.role("reader-api", cmd), "api")
+        self.assertEqual(monitor.role("reader-api", "other"), "setup_and_other")
+
     def test_restore_requires_every_original_and_exact_multiplicity(self):
         a = ((("user", "question"),), ("asset-a",))
         b = ((("user", "question"),), ("asset-b",))

@@ -30,7 +30,12 @@ chown chatreader:postgres /probe/db
 chmod 0770 /probe/db
 stage initdb
 gosu postgres initdb -A trust -E UTF8 --locale=C.UTF-8 -D "$PGDATA" >/dev/null
-gosu postgres postgres -h 127.0.0.1 -k /probe/db -c max_connections=24 -c shared_buffers=12MB -c work_mem=1MB -c maintenance_work_mem=8MB -c jit=off -c max_parallel_workers_per_gather=0 -c wal_buffers=512kB -c log_min_messages=warning & pg=$!
+buffers=12MB
+if [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
+    [[ "$GROUP_BYTES" == 268435456 ]]
+    buffers=4MB
+fi
+gosu postgres postgres -h 127.0.0.1 -k /probe/db -c max_connections=24 -c shared_buffers="$buffers" -c work_mem=1MB -c maintenance_work_mem=8MB -c jit=off -c max_parallel_workers_per_gather=0 -c wal_buffers=512kB -c log_min_messages=warning & pg=$!
 until pg_isready -h 127.0.0.1 -U postgres -q; do kill -0 "$pg"; sleep .2; done
 gosu postgres createdb -h 127.0.0.1 chat_reader
 stage migration
@@ -84,18 +89,24 @@ if [[ "${MATRIX_OPERATIONS:-}" == 1 ]]; then
     # Synthetic PKCE client, only in the disconnected operations container.
     export READER_EXTENSION_IDS=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 fi
-gosu chatreader python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log & api=$!
-gosu chatreader python -B -m app.workers.import_worker & worker=$!
-gosu chatreader node /front/apps/web/server.js & web=$!
+if [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
+    gosu chatreader python -B /lab/preload.py & api=$!
+    worker=""
+    gosu chatreader node --optimize-for-size --max-semi-space-size=1 /front/apps/web/server.js & web=$!
+else
+    gosu chatreader python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log & api=$!
+    gosu chatreader python -B -m app.workers.import_worker & worker=$!
+    gosu chatreader node /front/apps/web/server.js & web=$!
+fi
 nginx -g 'daemon off;' & gateway=$!
 stage services
 set +e
 trap - ERR
-wait -n -p exited "$pg" "$api" "$worker" "$web" "$gateway"
+wait -n -p exited "$pg" "$api" ${worker:+"$worker"} "$web" "$gateway"
 rc=$?
 case "${exited:-}" in
     "$pg") service=postgres ;;
-    "$api") service=api ;;
+    "$api") service=api; if [[ -z "$worker" ]]; then service=preload; fi ;;
     "$worker") service=worker ;;
     "$web") service=web ;;
     "$gateway") service=nginx ;;

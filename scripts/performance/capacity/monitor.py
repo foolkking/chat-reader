@@ -78,6 +78,8 @@ def group_for(pid, cid, tier):
 
 
 def role(comm, cmd):
+    if "/lab/preload.py" in cmd and comm in ("reader-api", "reader-worker"):
+        return comm.removeprefix("reader-")
     if comm.startswith("postgres"):
         return "postgres"
     if comm == "nginx":
