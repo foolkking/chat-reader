@@ -14,7 +14,7 @@ from app.services.execution_control import execution_fields, request_stop
 from app.services.worker_maintenance import bound_worker_transaction
 from app.schemas.task import BackgroundTaskRead, OfflineDownloadTarget, TaskCancellationRequest
 from app.services.adaptive_import.contracts import AdaptiveImportError
-from app.services.editing.message_edit_service import MessageEditError
+from app.services.editing.errors import MessageEditError
 from app.services.background_jobs import (
     ACTIVE_JOB_STATUSES,
     CANCELLABLE_JOB_TYPES,

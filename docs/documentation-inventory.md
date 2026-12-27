@@ -10,7 +10,7 @@
 
 2026-12-27 更新[CanJSON 下载文件名和 Gzip 写出规则](system/ADAPTIVE_IMPORT_CONTRACT.md#canjson-gzip-round-trips)、[导出接口](api-reference.md)和[长行、重复正文与异常文件实测](testing.md#gzip-replay-20261227)。
 
-2026-12-27 开发版本补充[插件的空间提示、等待、过期与重试](system/BROWSER_EXTENSION.md#device-import-recovery)。线上版本仍以部署回执为准。
+2026-12-27 开发版本补充[小内存路由加载与独立压测停滞判定](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)和[插件的空间提示、等待、过期与重试](system/BROWSER_EXTENSION.md#device-import-recovery)。线上版本仍以部署回执为准。
 
 2026-12-27 补充[插件整包重试](system/BROWSER_EXTENSION.md#整包上传的重试)及[完成、放弃后重复提交的边界](testing.md#excerpt-replay-20261227)。
 

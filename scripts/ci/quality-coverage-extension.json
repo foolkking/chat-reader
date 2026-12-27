@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 14,
+      "count": 17,
       "shard": 1,
-      "source_lf_sha256": "b42c4400e1ffa684ab5e1bbbba2d120e9b525c381ee497103ae6382639e0cb29"
+      "source_lf_sha256": "830ef6f981c30e4df64a59ab4d630dca7199d39e5bc0cf6aa8579647da50d085"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5026,6 +5026,9 @@
       "tests/test_support_limit_regressions.py::test_approval_reloads_stale_policy_and_preserves_legacy_receipts"
     ],
     "tests/test_small_stack_processing.py": [
+      "tests/test_small_stack_processing.py::test_deferred_api_has_all_eager_operations_in_original_order",
+      "tests/test_small_stack_processing.py::test_cold_api_uses_auth_dependency_validation_and_method_matching",
+      "tests/test_small_stack_processing.py::test_first_requests_for_overlapping_groups_do_not_duplicate_or_lose_routes",
       "tests/test_small_stack_processing.py::test_only_serial_executor_can_use_measured_anonymous_workspace",
       "tests/test_small_stack_processing.py::test_serial_streaming_rechecks_pressure_without_restarting_the_job",
       "tests/test_small_stack_processing.py::test_only_serial_stream_counts_unmapped_clean_active_file_cache",

@@ -32,6 +32,76 @@ controlled_analysis = _controlled_analysis
 isolated_schema = _isolated_schema
 
 
+def test_deferred_api_has_all_eager_operations_in_original_order():
+    from app.api.route_groups import GROUPS, ReaderAPI, load_router, segment
+
+    eager = ReaderAPI(deferred=False)
+    lazy = ReaderAPI(deferred=True)
+    for module, export, names in reversed(GROUPS):
+        router = load_router(module, export)
+        assert not router.on_startup and not router.on_shutdown
+        assert {segment(route.path) for route in router.routes} == set(names.split())
+        for name in names.split():
+            lazy.load(name)
+    assert not lazy._pending
+    expected = eager.openapi()
+    assert lazy.openapi() == expected
+    assert list(lazy.openapi()["paths"]) == list(expected["paths"])
+    # Documentation and reverse lookups must also work before any HTTP call.
+    assert ReaderAPI(deferred=True).openapi() == expected
+    assert ReaderAPI(deferred=True).url_path_for("api_health") == eager.url_path_for("api_health")
+
+
+def test_cold_api_uses_auth_dependency_validation_and_method_matching():
+    from fastapi import Depends, HTTPException
+    from fastapi.testclient import TestClient
+    from app.api.route_groups import ReaderAPI
+
+    def deny():
+        raise HTTPException(403, "synthetic")
+
+    api = ReaderAPI(deferred=True, dependencies=[Depends(deny)])
+    with TestClient(api, root_path="/reader") as client:
+        assert client.get("/reader/api/tasks/not-a-uuid").status_code == 403
+        assert ("tasks", "router") not in api._pending
+        assert ("admin_system", "router") in api._pending
+        assert client.put("/reader/api/tasks/not-a-uuid").status_code == 405
+        assert client.get("/reader/api/no-such-endpoint").status_code == 404
+        api.dependency_overrides[deny] = lambda: None
+        api.dependency_overrides[get_db] = lambda: None
+        invalid = client.get("/reader/api/tasks/not-a-uuid")
+        assert invalid.status_code == 422
+        assert any(item["loc"] == ["path", "job_id"] for item in invalid.json()["detail"])
+
+
+def test_first_requests_for_overlapping_groups_do_not_duplicate_or_lose_routes(monkeypatch):
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+    from app.api import route_groups
+
+    expected = route_groups.ReaderAPI(deferred=False).openapi()
+    api = route_groups.ReaderAPI(deferred=True)
+    calls = Counter()
+    load = route_groups.load_router
+
+    def observed(module, export):
+        calls[module, export] += 1
+        if module == "attachments" and calls[module, export] == 1:
+            raise ImportError("synthetic cold import failure")
+        return load(module, export)
+
+    monkeypatch.setattr(route_groups, "load_router", observed)
+    with pytest.raises(ImportError):
+        api.load("attachments")
+    assert ("attachments", "router") in api._pending
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(api.load, ["attachments", "conversations", "shared", "messages"] * 3))
+    assert calls.pop(("attachments", "router")) == 2
+    assert calls and set(calls.values()) == {1}
+    assert ("admin_updates", "router") in api._pending
+    assert api.openapi() == expected
+
+
 def test_only_serial_executor_can_use_measured_anonymous_workspace(monkeypatch):
     from app.services import execution_control, uploads
     from app.services.adaptive_import import memory_budget as budget
