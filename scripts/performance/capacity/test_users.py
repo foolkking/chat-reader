@@ -1,0 +1,78 @@
+from contextlib import nullcontext
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from run_users import (Participant, Reject, Scenario, TARGETS, collect_packages, distribution,
+                       exercise, recoverable_error)
+
+
+class CohortTests(unittest.TestCase):
+    def setUp(self):
+        self.run = SimpleNamespace(work=Path("unused"), tier=256, guard=Mock(), log=Mock(),
+                                   stage=lambda _: nullcontext())
+        self.users = [Participant(self.run, i) for i in range(5)]
+
+    def test_targets_distinct_clients_and_nearest_rank(self):
+        self.assertEqual(TARGETS, {256: 5, 512: 100, 1024: 1000})
+        self.assertEqual(len({u.client.password for u in self.users}), 5)
+        self.assertEqual(len({u.email for u in self.users}), 5)
+        self.assertEqual(distribution(range(1, 101)),
+                         dict(n=100, max_s=100, p50_s=50, p95_s=95, p99_s=99))
+
+    def test_critical_data_failures_are_terminal_and_never_retried(self):
+        for code in ("http_200_unclassified", "http_401_", "offline.hash", "message.content",
+                     "cgroup_oom_kill", "offline.no_progress"):
+            self.assertFalse(recoverable_error(Reject(code)))
+        self.assertTrue(recoverable_error(Reject("http_503_unclassified")))
+        self.assertTrue(recoverable_error(TimeoutError()))
+        scenario = Scenario(self.run, "setup", self.users)
+        attempt = Mock(side_effect=Reject("message.content"))
+        summary = scenario.execute(attempt, ramp=True)
+        self.assertEqual(attempt.call_count, 1)
+        self.assertEqual(summary["outcomes"], {"failed": 1, "interrupted": 4})
+        self.assertIsInstance(scenario.fatal, Reject)
+
+    def test_independent_scenarios_continue_but_result_remains_failed(self):
+        def setup(user, scenario):
+            user.cid = user.owner = user.client.session = str(user.index)
+
+        admin = Mock(run=self.run)
+        admin.get.side_effect = [{"authenticated": True}, {"registration_mode": "OPEN"}]
+        result = {}
+        with (patch.object(Participant, "setup", setup),
+              patch.object(Participant, "session", side_effect=Reject("http_503_unclassified")),
+              patch.object(Participant, "mixed") as mixed,
+              patch.object(Participant, "submit", side_effect=TimeoutError()),
+              patch.object(Participant, "login") as login,
+              patch("run_users.collect_packages") as download):
+            with self.assertRaises(Reject) as raised:
+                exercise(admin, result)
+        self.assertEqual(raised.exception.code, "scenario.failed")
+        self.assertEqual((mixed.call_count, login.call_count), (5, 5))
+        download.assert_not_called()
+        self.assertEqual(result["scenarios"]["session"]["first_error"]["reason"], "http_503_unclassified")
+        self.assertNotIn("matrix.invalid", json.dumps(result))
+
+    def test_no_second_poll_for_failed_or_waiting_offline_job(self):
+        user = self.users[0]
+        user.job = "synthetic"
+        for status, phase in (("failed", "failed"), ("queued", "waiting_resources")):
+            with (patch("run_users.database_client", return_value=([], {})),
+                  patch("run_users.subprocess.check_output", return_value=f"synthetic|{status}|{phase}|1|1") as query):
+                with self.assertRaises(Reject):
+                    collect_packages(Scenario(self.run, "submit", [user]))
+                self.assertEqual(query.call_count, 1)
+
+    def test_body_or_owner_drift_cannot_count_as_success(self):
+        user = self.users[0]
+        user.ids = ["first", "second"]
+        messages = [dict(id=m, current_version=dict(display_text=b)) for m, b in zip(user.ids, user.bodies)]
+        user.verify_messages(messages)
+        with self.assertRaises(Reject):
+            user.verify_messages(messages[::-1])
+        messages[0]["current_version"]["display_text"] = self.users[1].bodies[0]
+        with self.assertRaises(Reject):
+            user.verify_messages(messages)

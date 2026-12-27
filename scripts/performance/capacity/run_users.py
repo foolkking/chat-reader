@@ -1,0 +1,321 @@
+"""Separate, disposable multi-account measurement. No external HTTP or DB target."""
+
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+from io import BytesIO
+import math
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import threading
+import time
+from urllib.parse import urlencode
+from uuid import uuid4
+from zipfile import ZipFile
+
+from probe import Probe, database_client, delta
+from run_matrix import case, check_host, docker_config, error_info, now, write
+from truth import Reject, check, fields, loads, one, uid
+
+
+TARGETS = {256: 5, 512: 100, 1024: 1000}
+ROUNDS = 3
+
+
+def distribution(samples):
+    values = sorted(samples)
+    if not values:
+        return {"n": 0}
+    return dict(n=len(values), max_s=values[-1],
+                **{f"p{p}_s": values[math.ceil(len(values) * p / 100) - 1] for p in (50, 95, 99)})
+
+
+class Stopped(Exception):
+    """Another participant has already failed this scenario."""
+
+
+class ScenarioFailed(Exception):
+    """End this stage and retain its failure before testing an independent one."""
+
+
+class Scenario:
+    def __init__(self, run, name, users):
+        self.run, self.name, self.users = run, name, users
+        self.stop = threading.Event()
+        self.lock = threading.Lock()
+        self.timings = defaultdict(list)
+        self.outcomes = Counter()
+        self.failure = self.fatal = None
+        self.active = self.peak = 0
+
+    def observe(self, label, index, elapsed):
+        with self.lock:
+            self.timings[label].append(round(elapsed, 6))
+        self.run.log("user_time", participant=index, operation=label, elapsed_s=round(elapsed, 6))
+
+    def perform(self, user, operation, barrier):
+        if barrier:
+            barrier.wait(timeout=30)
+        started = time.monotonic()
+        outcome = "interrupted"
+        try:
+            if self.stop.is_set():
+                return
+            operation(user, self)
+            outcome = "completed"
+            self.observe("journey", user.index, time.monotonic() - started)
+        except Stopped:
+            return
+        except Exception as exc:
+            self.stop.set()
+            info = error_info(exc)
+            # Only explicit backpressure or an isolated transport timeout can
+            # leave unrelated scenarios eligible. Never retry a mutation.
+            recoverable = recoverable_error(exc)
+            self.run.log("user_error", participant=user.index, recoverable=recoverable, **info)
+            with self.lock:
+                self.failure = self.failure or info
+                if not recoverable:
+                    self.fatal = self.fatal or exc
+            outcome = "failed"
+        finally:
+            with self.lock:
+                self.outcomes[outcome] += 1
+
+    def execute(self, operation, *, ramp=False):
+        n = len(self.users)
+        # Provisioning is intentionally paced. All measured bursts begin from
+        # a barrier, with one client per account outside the service cgroup.
+        barrier = None if ramp else threading.Barrier(n)
+        with ThreadPoolExecutor(max_workers=1 if ramp else n) as pool:
+            try:
+                futures = [pool.submit(self.perform, u, operation, barrier) for u in self.users]
+                for future in futures:
+                    future.result()
+            except BaseException:
+                self.stop.set()
+                if barrier:
+                    barrier.abort()
+                raise
+        return dict(target=n, ramp=ramp, peak_inflight=self.peak, outcomes=dict(self.outcomes),
+                    first_error=self.failure, timings={k: distribution(v) for k, v in self.timings.items()})
+
+
+def recoverable_error(exc):
+    return isinstance(exc, TimeoutError) or (
+        isinstance(exc, Reject) and exc.code.startswith(("http_429_", "http_503_")))
+
+
+class Participant:
+    def __init__(self, run, index):
+        self.index = index
+        self.email = f"reader{index}@matrix.invalid"
+        self.client = Probe(run, secrets.token_urlsafe(24))
+        self.marker = f"workload{index:06d}"
+        self.bodies = [self.marker + " question", self.marker + " answer"]
+
+    def call(self, scenario, label, route, method="GET", *, raw=False, **kwargs):
+        if scenario.stop.is_set():
+            raise Stopped()
+        with scenario.lock:
+            scenario.active += 1
+            scenario.peak = max(scenario.peak, scenario.active)
+        start = time.monotonic()
+        try:
+            with self.client.request(route, method, timeout=60, **kwargs) as response:
+                data = response.read()
+        finally:
+            with scenario.lock:
+                scenario.active -= 1
+        scenario.observe(label, self.index, time.monotonic() - start)
+        return data if raw else loads(data)
+
+    def setup(self, s):
+        password = self.client.password
+        row = self.call(s, "register", "/api/auth/register", "POST", status=201,
+                        data=dict(email=self.email, password=password, confirm_password=password))
+        check(row["authenticated"] and row["role"] == "USER" and self.client.session, "register")
+        self.owner = str(uid(row["user_id"]))
+        created = self.call(s, "create", "/api/conversations", "POST", status=201,
+                            data=dict(title=f"Synthetic {self.index}", messages=[
+                                dict(role=role, content_markdown=body)
+                                for role, body in zip(("user", "assistant"), self.bodies)]))
+        self.cid = str(uid(created["conversation"]["id"]))
+        self.route = "/api/conversations/" + self.cid
+        self.ids = [str(uid(m["id"])) for m in created["messages"]]
+        check(len(set(self.ids)) == len(self.ids) == 2, "create.messages")
+
+    def session(self, s):
+        fields(self.call(s, "session", "/api/auth/session"), dict(authenticated=True, user_id=self.owner), "owner")
+        other = s.users[(self.index + 1) % len(s.users)]
+        self.call(s, "foreign_denied", other.route, status=404)
+
+    def verify_messages(self, messages):
+        check([m["id"] for m in messages] == self.ids, "message.order")
+        check([m["current_version"]["display_text"] for m in messages] == self.bodies, "message.content")
+
+    def mixed(self, s):
+        for step in range(ROUNDS):
+            turn = self.call(s, "reader", self.route + "/reader-turn")
+            self.verify_messages(turn["items"])
+            query = urlencode(dict(q=self.marker, conversation_id=self.cid, document_type="message",
+                                   reader_find="true"))
+            hits = self.call(s, "search", "/api/search?" + query)["items"]
+            check(len(hits) == 2 and {h["message_id"] for h in hits} == set(self.ids)
+                  and all(h["conversation_id"] == self.cid for h in hits), "search.results")
+            pos = dict(message_id=self.ids[step % 2], block_index=0, scroll_offset=step + 1, anchor_data={})
+            route = self.route + "/reading-position"
+            saved = self.call(s, "save", route, "PUT", data=pos)
+            fields(self.call(s, "readback", route)["position"],
+                   dict(**pos, conversation_id=self.cid, revision=saved["revision"]), "position")
+            content = self.call(s, "markdown", self.route + "/exports/markdown", raw=True)
+            check(all(body.encode() in content for body in self.bodies), "export.content")
+
+    def login(self, s):
+        self.client.session = None
+        row = self.call(s, "login", "/api/auth/login", "POST",
+                        data=dict(email=self.email, password=self.client.password))
+        check(self.client.session and row["authenticated"] and row["user_id"] == self.owner, "login.identity")
+        fields(self.call(s, "login_session", "/api/auth/session"),
+               dict(authenticated=True, user_id=self.owner), "login.session")
+
+    def submit(self, s):
+        self.submitted = time.monotonic()
+        row = self.call(s, "submit", "/api/offline/packages", "POST", status=202,
+                        data=dict(scope="conversation", conversation_id=self.cid,
+                                  include_assets="all", known_revisions={}),
+                        headers={"Idempotency-Key": str(uuid4())})
+        self.job = str(uid(row["job_id"]))
+        self.package = "/api/offline/packages/" + str(uid(row["package_id"]))
+
+    def download(self, s):
+        task = self.call(s, "task", "/api/tasks/" + self.job)
+        check(task["status"] == "committed", "offline.terminal")
+        for label, a, b in (("queue", "queued_at", "started_at"), ("execution", "started_at", "completed_at")):
+            elapsed = delta(task[a], task[b])
+            check(elapsed is not None and elapsed >= 0, "offline.clock")
+            s.observe(label, self.index, elapsed)
+        meta = self.call(s, "package", self.package)
+        fields(meta, dict(scope="conversation", scope_id=self.cid, job_id=self.job, conversation_count=1),
+               "offline.owner")
+        data = self.call(s, "download", self.package + "/download", raw=True)
+        check(len(data) == meta["byte_size"] and hashlib.sha256(data).hexdigest() == meta["sha256"], "offline.hash")
+        with ZipFile(BytesIO(data)) as archive:
+            conversation = one(loads(archive.read("package.json"))["conversations"], "offline.count")
+            check(conversation["id"] == self.cid, "offline.identity")
+            self.verify_messages(conversation["messages"])
+        s.observe("submit_to_verified", self.index, time.monotonic() - self.submitted)
+
+
+def collect_packages(s):
+    """One read-only progress probe per interval, not N task polls each second."""
+    cmd, env = database_client(s.run.work)
+    pending = {u.job: u for u in s.users}
+    check(len(pending) == len(s.users), "offline.duplicate")
+    query = """SELECT id, status, phase, progress, attempt_count FROM background_jobs
+               WHERE job_type='offline_package'"""
+    last_progress = time.monotonic()
+    previous = {}
+    while pending:
+        s.run.guard()
+        rows = subprocess.check_output([*cmd, "-c", "BEGIN READ ONLY", "-c", query, "-c", "COMMIT"],
+                                       text=True, env=env, stderr=subprocess.DEVNULL, timeout=8)
+        for row in rows.splitlines():
+            job, status, phase, progress, attempts = row.split("|")
+            if job not in pending:
+                continue
+            check(status in ("queued", "processing", "committed"), "offline.job_failed")
+            check(phase not in ("resource_paused", "waiting_resources") and int(attempts) <= 1,
+                  "offline.resource_retry")
+            if int(progress) > previous.get(job, -1):
+                previous[job] = int(progress)
+                last_progress = time.monotonic()
+            if status == "committed":
+                user = pending.pop(job)
+                user.download(s)
+                last_progress = time.monotonic()
+                s.run.log("package_verified", participant=user.index, remaining=len(pending))
+        if pending:
+            check(time.monotonic() - last_progress < 60, "offline.no_progress")
+            time.sleep(1)
+
+
+def exercise(admin, result):
+    run = admin.run
+    target = TARGETS[run.tier]
+    users = [Participant(run, i) for i in range(target)]
+    result.update(target_users=target, mixed_rounds=ROUNDS, scenarios={})
+    scenarios = result["scenarios"]
+    with run.stage("administrator"):
+        auth = admin.get("/api/auth/login", "POST", data=dict(
+            email="matrix@matrix.invalid", password=admin.password))
+        check(auth["authenticated"] and admin.session, "admin.login")
+        config = admin.get("/api/admin/access/registration", "PUT", data=dict(
+            mode="OPEN", require_admin_approval=False, email_verification_enabled=False, password_reset_enabled=True))
+        check(config["registration_mode"] == "OPEN", "registration")
+
+    for name in ("setup", "session", "mixed", "submit", "login"):
+        scenario = Scenario(run, name, users)
+        try:
+            with run.stage(name):
+                summary = scenarios[name] = scenario.execute(getattr(Participant, name), ramp=name == "setup")
+                run.log("scenario", **summary)
+                if scenario.fatal:
+                    raise scenario.fatal
+                if summary["first_error"]:
+                    # The controlled cohort and its private data are prerequisites.
+                    if name == "setup":
+                        raise Reject("setup.incomplete")
+                    raise ScenarioFailed()
+                check(summary["outcomes"] == {"completed": target}, "incomplete.cohort")
+                if name == "setup":
+                    for attr in ("owner", "cid"):
+                        check(len({getattr(u, attr) for u in users}) == target, "setup.duplicate")
+                    check(len({u.client.session for u in users}) == target, "session.duplicate")
+            if name == "submit":
+                with run.stage("offline_readback"):
+                    try:
+                        collect_packages(scenario)
+                    finally:
+                        summary["timings"] = {k: distribution(v) for k, v in scenario.timings.items()}
+                    check(summary["timings"]["submit_to_verified"]["n"] == target, "offline.incomplete")
+        except ScenarioFailed:
+            continue
+        except Exception as exc:
+            if name != "submit" or not recoverable_error(exc):
+                raise
+            scenarios[name]["first_error"] = error_info(exc)
+            run.log("readback_error", **scenarios[name]["first_error"])
+            continue
+        admin.sample_database()
+    check(all(not row["first_error"] for row in scenarios.values()), "scenario.failed")
+
+
+def main():
+    root = check_host()
+    tier = int(os.environ["TIER"])
+    check(tier in TARGETS, "unsupported_tier")
+    output = root / f"reader-users-{tier}"
+    output.mkdir(mode=0o700)
+    source = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+    sha = os.environ["GITHUB_SHA"]
+    receipt = dict(start=now(), source=sha, run=os.environ["GITHUB_RUN_ID"],
+                   attempt=os.environ["GITHUB_RUN_ATTEMPT"], tier=tier, target_users=TARGETS[tier])
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if soft < 2048:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
+        docker = receipt["docker"] = docker_config()
+        storage = {"runner": root, "docker": Path(docker["DockerRootDir"])}
+        result = case(root, output, storage, "candidate", source, sha, tier, None, user_workload=exercise)
+        receipt["status"] = result["status"]
+        return int(result["status"] != "passed")
+    finally:
+        write(output / "run.json", dict(receipt, end=now()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -321,7 +321,7 @@ def remove_workspace(work, root, token):
     shutil.rmtree(work)
 
 
-def case(root, output, storage, variant, src, revision, tier, expected):
+def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None):
     out = output / variant
     out.mkdir()
     token = secrets.token_hex(12)
@@ -337,9 +337,11 @@ def case(root, output, storage, variant, src, revision, tier, expected):
         swap=0,
         status="not_run",
         stage="preflight",
-        input_sha256=SHA,
-        input_bytes=LENGTH,
     )
+    if user_workload is None:
+        result.update(input_sha256=SHA, input_bytes=LENGTH)
+    else:
+        result["profile"] = "concurrent_users"
     owned = Owned(token, result)
     run = None
     try:
@@ -352,9 +354,10 @@ def case(root, output, storage, variant, src, revision, tier, expected):
         result.update(image=image, build_end=now(), stage="create")
         result["free_after_build"] = guard_space(storage)
         pw = secrets.token_urlsafe(32)
-        owned.cid = command(
-            create_args(image, work, token, tier), env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60
-        )
+        args = create_args(image, work, token, tier)
+        if user_workload is not None:
+            args[-1:-1] = ["--env", "MATRIX_MULTI_USER=1"]
+        owned.cid = command(args, env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60)
         check(owned.inspect()[3] == "none", "network")
         run = Run(work, out, tier, storage, owned.remove)
         command(["start", owned.cid], timeout=30)
@@ -364,7 +367,10 @@ def case(root, output, storage, variant, src, revision, tier, expected):
         client = Probe(run, pw)
         client.startup()
         client.sample_database()
-        client.execute()
+        if user_workload is None:
+            client.execute()
+        else:
+            user_workload(client, result)
         run.guard()
         client.sample_database()
         check(ROLES <= set(run.sample()["roles"]), "service_exit")

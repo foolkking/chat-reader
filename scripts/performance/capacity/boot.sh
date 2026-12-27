@@ -74,6 +74,12 @@ with SessionLocal() as db:
 PY
 mv /data/imports/matrix-proof.tmp /probe/proof.json
 stage start
+if [[ "${MATRIX_MULTI_USER:-}" == 1 ]]; then
+    # Up to 1,000 simultaneous clients, each with a proxy and upstream socket.
+    # Keep the single-archive comparison on its original gateway settings.
+    sed -i 's/worker_connections 256;/worker_connections 4096;/' /etc/nginx/nginx.conf
+    nginx -t
+fi
 gosu chatreader python -B -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log & api=$!
 gosu chatreader python -B -m app.workers.import_worker & worker=$!
 gosu chatreader node /front/apps/web/server.js & web=$!
