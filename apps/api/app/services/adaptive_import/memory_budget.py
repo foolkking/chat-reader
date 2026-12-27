@@ -333,7 +333,7 @@ def prefer_bounded_markdown(record) -> bool:
 
 
 @contextmanager
-def bounded_unit_admission(db, record, *, stage, legacy_workspace=False):
+def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview=False):
     """For callers that actually enforce bounded message records and disk IO.
 
     Use the adaptive live reserve and database serialization. Only the old
@@ -345,6 +345,15 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False):
         yield
         return
     reserve = adaptive_reserve_bytes()
+    if preview and not legacy_workspace and stage == "analysis":
+        # A just-committed job is visible before its interpreter has exited.
+        # Sample marginal headroom before taking either parser lock. Never
+        # count a future release, replay analysis or wait on a missing probe.
+        for delay in (0.04, 0.10, 0.20, 0.40):
+            available = uploads.available_memory_bytes()
+            if available is None or available < reserve - WORKSPACE_BYTES or available >= reserve + 8 * MIB:
+                break
+            time.sleep(delay)
     baseline = process_resident_memory_bytes() or 0
     with uploads.bounded_analysis_admission_sync(
         [0], force_memory_check=True, db=db, wait_for_slot=False,

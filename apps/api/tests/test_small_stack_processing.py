@@ -34,6 +34,54 @@ controlled_analysis = _controlled_analysis
 isolated_schema = _isolated_schema
 
 
+def test_preview_can_follow_a_commit_before_its_executor_exits(client, monkeypatch):
+    from app.services import uploads
+    from app.services.adaptive_import import memory_budget as budget
+
+    mib = 1024**2
+    monkeypatch.setattr(budget, "effective_total_memory_bytes", lambda: 512 * mib)
+    remaining = [125 * mib]
+    probes = []
+
+    def release_child(delay):
+        assert budget.current_budget() is None
+        probes.append(delay)
+        remaining[0] = 194 * mib
+
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: remaining[0])
+    monkeypatch.setattr(budget, "time", SimpleNamespace(sleep=release_child))
+    data = b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[{"role":"Prompt","say":"next"}]}'
+    response = client.post("/api/imports/preview", files={"files": ("next.json", data, "application/json")})
+    assert response.status_code == 200
+    assert response.json()["status"] == "previewed"
+    assert len(probes) == 1
+    sources = client.get(f"/api/imports/{response.json()['import_id']}/source-artifacts")
+    assert sources.status_code == 200 and len(sources.json()) == 1
+
+
+def test_preview_grace_preserves_the_full_reserve_and_stops_on_missing_metrics(monkeypatch):
+    from app.services import uploads
+    from app.services.adaptive_import import memory_budget as budget
+
+    mib = 1024**2
+    monkeypatch.setattr(budget, "effective_total_memory_bytes", lambda: 512 * mib)
+    delays = []
+    monkeypatch.setattr(budget, "time", SimpleNamespace(sleep=delays.append))
+    for value in (None, 0, 127 * mib):
+        delays.clear()
+        monkeypatch.setattr(uploads, "available_memory_bytes", lambda: value)
+        with pytest.raises(uploads.UploadLimitError) as failure:
+            with budget.bounded_unit_admission(None, SimpleNamespace(id=uuid.uuid4()), stage="analysis",
+                                               preview=True):
+                pytest.fail("An incomplete workspace cannot be used.")
+        assert failure.value.code == "UPLOAD_MEMORY_PRESSURE"
+        if not value:
+            assert delays == []
+        else:
+            assert 0 < sum(delays) <= 1
+        assert budget.current_budget() is None
+
+
 def test_endpoint_waiters_do_not_occupy_threads_or_starve_health_and_downloads(monkeypatch):
     from app.api import request_slots
 

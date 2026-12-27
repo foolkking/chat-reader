@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 24,
+      "count": 26,
       "shard": 1,
-      "source_lf_sha256": "537fb3f2d2afcc41b4a0f8c7fc42e9e1c72135379122e8bf7133df8ac68d6f18"
+      "source_lf_sha256": "6b8aa0707d0e2a3db17486bf7709fa8ee4690d7107dfe7ead9ac4259947451e8"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5026,6 +5026,8 @@
       "tests/test_support_limit_regressions.py::test_approval_reloads_stale_policy_and_preserves_legacy_receipts"
     ],
     "tests/test_small_stack_processing.py": [
+      "tests/test_small_stack_processing.py::test_preview_can_follow_a_commit_before_its_executor_exits",
+      "tests/test_small_stack_processing.py::test_preview_grace_preserves_the_full_reserve_and_stops_on_missing_metrics",
       "tests/test_small_stack_processing.py::test_endpoint_waiters_do_not_occupy_threads_or_starve_health_and_downloads",
       "tests/test_small_stack_processing.py::test_login_admission_times_out_before_checking_out_a_connection",
       "tests/test_small_stack_processing.py::test_password_pressure_preserves_sessions_and_attempts",

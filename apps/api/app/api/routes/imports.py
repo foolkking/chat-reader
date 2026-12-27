@@ -141,7 +141,7 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
         from app.services.adaptive_import.memory_budget import bounded_unit_admission
         from app.services.adaptive_import.profiles import match_builtin, normalize_builtin
 
-        with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis"):
+        with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis", preview=True):
             try:
                 if not json_docs:
                     from app.services.import_pipeline.exporter_pair_stream import check_markdown_only
