@@ -39,6 +39,9 @@ SESSION_COOKIE_NAME = "chat_reader_session"
 SESSION_PRESENCE_COOKIE_NAME = "chat_reader_session_present"
 PASSWORD_MIN_LENGTH = 12
 PASSWORD_MAX_LENGTH = 1024
+# Not an encoded credential. Only a completed password reset may replace this
+# marker for a new account created by system archive restore.
+RESET_REQUIRED = "!reset-required"
 LOGIN_BACKOFF_AFTER = 3
 LOGIN_BACKOFF_MAX_SECONDS = 30
 
@@ -222,10 +225,15 @@ def hash_password(password: str) -> str:
 def verify_password(password_hash: str, candidate: str) -> bool:
     if len(candidate) > PASSWORD_MAX_LENGTH:
         return False
+    # Keep the cost and admission checks of a missing account. Even a match
+    # against the public dummy example must never authenticate a reset-only user.
+    reset_only = password_hash == RESET_REQUIRED
+    encoded = _dummy_password_hash if reset_only else password_hash
     try:
-        with password_workspace(extract_parameters(password_hash).memory_cost):
+        with password_workspace(extract_parameters(encoded).memory_cost):
             with login_timer("verify_ms"):
-                return _password_hasher.verify(password_hash, candidate)
+                matched = _password_hasher.verify(encoded, candidate)
+                return matched and not reset_only
     except VerificationError as exc:
         if str(exc) == _allocation_error:
             raise PasswordBusy("allocation_failed") from exc

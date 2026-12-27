@@ -1,7 +1,6 @@
 """System archive identities contain no authentication material."""
 from __future__ import annotations
 
-import secrets
 import uuid
 from datetime import datetime
 
@@ -9,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.auth import AuthPrincipal
 from app.models.user import User
-from app.services.auth import hash_password, normalize_email
+from app.services.auth import RESET_REQUIRED, normalize_email
 
 
 IDENTITY_FIELDS = {
@@ -92,10 +91,10 @@ def restore_account_mapping(
             email_verified_at=(datetime.fromisoformat(row["email_verified_at"].replace("Z", "+00:00")) if row.get("email_verified_at") else None),
         )
         db.add(user); db.flush()
-        # No source password hash, reset grant or session is ever imported.
-        # A fresh unknown password forces the normal one-use reset flow.
+        # No source credential or reset grant is imported. There is no password
+        # to hash while the worker holds the archive transaction.
         db.add(AuthPrincipal(id=f"user:{user.id}", user_id=user.id,
-                             password_hash=hash_password(secrets.token_urlsafe(48)), credential_version=1))
+                             password_hash=RESET_REQUIRED, credential_version=1))
         db.flush()
         result[source] = user.id
     if "unowned" in referenced_owners:

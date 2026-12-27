@@ -6,7 +6,7 @@
 
 2026-12-28 记录[匿名等候的会话边界](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)及[轮询对照](testing.md#login-admission-20261228)。
 
-2026-12-28 同步[个人与系统归档的恢复顺序](system/DATA_ARCHIVE_CONTRACT.md)、[额度与重试](system/ADMINISTRATIVE_QUOTAS.md#account-storage)、[归档浏览器验收与十万项追加](testing.md#archive-capacity-20261228)。
+2026-12-28 同步[个人与系统归档的恢复顺序、重传校验、重复恢复与新账户重设密码](system/DATA_ARCHIVE_CONTRACT.md)、[额度与重试](system/ADMINISTRATIVE_QUOTAS.md#account-storage)、[归档浏览器验收与十万项追加](testing.md#archive-capacity-20261228)。
 
 2026-12-28 补充[原生追加的连续页与跳选规则](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#编辑后的索引)和[分页读回对照](testing.md#append-seek-20261228)。
 

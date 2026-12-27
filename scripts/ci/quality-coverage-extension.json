@@ -1268,7 +1268,7 @@
     },
     "tests/test_system_archive_postgres.py": {
       "previous_source_lf_sha256": "f69cbb7d7e83bc419af9d9e1dd37e75b78e7c693dbf33bde7bd67ea6198ff9cc",
-      "source_lf_sha256": "8322936ac196b0c0bce8605181fae3367c29447fd318385465461b6a611a8ac0",
+      "source_lf_sha256": "638489db34707351ba588ab6e7fdcaa4a7e8a8851471c4d6b7bc380ed6f9b138",
       "nodeids": [
         "tests/test_system_archive_postgres.py::test_system_v5_restores_new_account_ownership_and_requires_password_reset",
         "tests/test_system_archive_postgres.py::test_personal_export_executes_scoped_subqueries_on_postgresql",

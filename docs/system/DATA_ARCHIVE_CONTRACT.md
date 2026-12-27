@@ -127,8 +127,11 @@ Root maps to the current Root Admin; each ordinary source account must be
 explicitly mapped to an existing account or a new account. Email is only a
 suggestion and never grants automatic identity merging. New accounts retain
 portable source data but have no source password and must set one through the
-existing reset flow. Approval, disabled state and verification requirements
-remain effective.
+existing reset flow. The restore transaction stores a reset-only marker for a
+new principal. A login attempt still runs the usual Argon2id verification
+against the missing-account example and always fails, even on a match. A
+successful one-use reset replaces the marker with the new password hash.
+Approval, disabled state and verification requirements remain effective.
 
 The system restore worker can populate an inactive account's preferences,
 reading list and manual project order within the mapped account transaction.
@@ -284,8 +287,9 @@ and content digest independently of task retention. PostgreSQL locks serialize
 duplicate confirmations/restores. Imported data, configuration, optional
 preference updates, file ownership and the receipt commit with final job status
 in one transaction. Cancellation winning the final publish comparison rolls
-back the import. Repeating an already-restored archive returns its prior result
-and does not reapply preferences.
+back the import. Repeating an already-restored archive identifies the prior
+restore and does not reapply preferences. A changed preference choice sets
+`restore_options_not_applied` in the task result.
 
 Restore creates distinct projects/conversations and remaps messages, versions,
 attachments/URIs, notebook annotation references, reading anchors and conflict
@@ -297,8 +301,11 @@ promotion. Skills retain their existing content/selection model; paused
 stage-five version editing is not implemented. Missing attachment bytes cannot
 establish possession of another user's object.
 
-Settings and Task Center reopen the same durable task. Failed upload retries
-reuse the request key and preserve input. Retryable task failures use the existing
+Settings and Task Center reopen the same durable task. Both personal and system
+preview retries with the original key must match the upload length and SHA-256.
+The task retains these two values after file cleanup. Different bytes or an
+unverifiable legacy upload return 409 and require a fresh preview.
+Retryable task failures use the existing
 retry endpoint; known invalid input offers replacement as described above.
 Offline mode explains the connection requirement and existing Library
 snapshot capability. No reminders or automatic backup scheduling are added.
@@ -327,8 +334,10 @@ PostgreSQL restore locking and model-defined table locks serialize competing
 restore/business writes without requiring an empty target. Existing account
 preference locks precede table locks to avoid lock inversion with normal
 preference saves. Canonical rows, configuration, files, preference-adoption
-choices, receipt and final task status commit together. A re-uploaded restored
-archive returns the prior result.
+choices, receipt and final task status commit together. Replaying a restored
+archive creates no additional accounts, content or preference requests. The
+task indicates when its ownership or configuration choices differ from the
+original receipt or cannot be verified against it.
 
 Migration `20261218_0073` records a pending preference-adoption choice for each
 existing mapped account with portable preferences. `GET /api/preferences` and

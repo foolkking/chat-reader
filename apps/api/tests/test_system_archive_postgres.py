@@ -4,12 +4,14 @@ import os
 import uuid
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.services import auth
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.auth import AuthPrincipal, AuthSession
@@ -68,7 +70,10 @@ def test_system_v5_restores_new_account_ownership_and_requires_password_reset(ar
             principal = AuthPrincipal(id="owner", user_id=root_id, password_hash=hash_password("synthetic target administrator password"))
             db.add(principal); db.commit()
         root_hash = principal.password_hash
-        result = restore_system_archive(db, Path(artifact.storage_uri), target_root_id=root_id)
+        # Creating a reset-only account must not allocate an Argon2 workspace
+        # per user inside the restore transaction.
+        with patch.object(auth, "_hash_password", side_effect=AssertionError("unexpected password")):
+            result = restore_system_archive(db, Path(artifact.storage_uri), target_root_id=root_id)
         db.commit()
         assert result["users"] == 2 and result["conversations"] == 2
         restored_user = db.query(User).filter(User.normalized_email == users[0].normalized_email).one()
@@ -89,11 +94,16 @@ def test_system_v5_restores_new_account_ownership_and_requires_password_reset(ar
         assert db.query(UserFeatureEntry).one().value["conversation_id"] == str(user_copy.id)
         assert db.query(AuthSession).count() == 0
         new_principal = db.query(AuthPrincipal).filter(AuthPrincipal.user_id == restored_user.id).one()
+        assert new_principal.password_hash == auth.RESET_REQUIRED
         assert not verify_password(new_principal.password_hash, original_password)
+        with patch.object(type(auth._password_hasher), "verify", return_value=True) as check:
+            assert not verify_password(new_principal.password_hash, "synthetic matching dummy")
+            check.assert_called_once_with(auth._dummy_password_hash, "synthetic matching dummy")
         token, _ = create_password_reset_grant(db, get_settings(), restored_user.id, actor_user_id=root_id)
         consume_password_reset(db, get_settings(), token, "synthetic recovered backup password")
         db.commit()
         assert verify_password(new_principal.password_hash, "synthetic recovered backup password")
+        assert new_principal.password_hash.startswith("$argon2id$")
         assert db.query(Message).count() == 1
         assert db.query(MessageVersion).count() == 2
         assert db.query(MessageVersionAttachment).count() == 1
