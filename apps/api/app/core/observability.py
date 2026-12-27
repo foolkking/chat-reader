@@ -17,6 +17,16 @@ if TYPE_CHECKING:
     from starlette.responses import Response
     from starlette.types import ASGIApp, Receive, Scope, Send
 
+
+def __getattr__(name: str) -> Any:
+    # Preserve the public Request alias without starting the HTTP stack in
+    # execution children that only emit structured events.
+    if name == "Request":
+        from starlette.requests import Request
+        return Request
+    raise AttributeError(name)
+
+
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 
