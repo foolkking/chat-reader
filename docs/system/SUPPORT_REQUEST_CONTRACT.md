@@ -27,20 +27,19 @@ subject-account fence serialize writes and coexist with account deletion.
 
 ## Limits
 
-Effective value is `min(hard bound, max(global default, personal increase))`.
-Import file bound is the minimum of `MAX_IMPORT_FILE_SIZE_MB`,
-`IMPORT_GATEWAY_FILE_LIMIT_MB` and `MAX_ADAPTIVE_IMPORT_TOTAL_MB`. Aggregate request
-size is separately bounded by the latter two. `IMPORT_GATEWAY_FILE_LIMIT_MB`
-defaults to 500 MiB, leaving multipart overhead under supplied 520 MiB routes;
-operators must align every relevant Nginx route before raising this declaration.
-The API does not probe or modify the reverse proxy. The merge hard ceiling is
-100,000 messages. None of these overrides enable a globally disabled feature.
+Under schema 0074 a missing account override inherits the instance value. An
+explicit account value takes precedence even after a default changes. Zero
+means unlimited. The integer fields `import_size_mb` (MiB) and
+`merge_message_count` accept up to 2,147,483,647. The `storage_bytes` field
+accepts up to 9,007,199,254,740,991 bytes. In [account storage mode](ADMINISTRATIVE_QUOTAS.md#account-storage)
+the transfer limits are inactive. Merge limits remain independent. An external
+proxy can still reject a request before it reaches the API.
 
-Approval may grant no more than requested or supported. Changing the request and
-its override is atomic. Root can explicitly reset either override with revision
-checks and a private change reason. A larger future global default still wins.
-Capabilities and upload/merge admission share this resolver. Merge jobs pin their
-accepted ceiling; a subsequent policy change does not reinterpret accepted work.
+An increase requires an active finite limit. Approval must cover the requested
+fields, may grant less than requested and must still increase each current
+limit. A stale approval returns `LIMIT_CHANGED` (409). The decision and override
+are atomic. Root can explicitly reset an override with a revision check and a
+private change reason. No approval enables a globally disabled feature.
 
 Import and merge surface the applicable limit before submission. A contextual
 request opens above the existing operation, retaining selected File objects,
@@ -77,9 +76,9 @@ retain the existing minimal privileged metadata, excluding bodies/reasons.
 
 Optional `.cr` extension `support_requests_version: 1` contains request history.
 Personal additive restore remaps request IDs, sets IMPORTED/read-only and disables
-notification replay. It never restores overrides. System archives preserve and
-remap overrides but cap values at current deployment bounds and clear mail replay
-state. Existing archives without the extension remain accepted. Temporary uploads,
+notification replay. It never restores overrides. In the [system merge](DATA_ARCHIVE_CONTRACT.md#current-cr),
+existing destination accounts retain their overrides. Importing source feature
+settings can bring overrides for newly created accounts only. Temporary uploads,
 mail jobs, sessions and credentials are not archive members.
 
 ## Help, replies and local drafts

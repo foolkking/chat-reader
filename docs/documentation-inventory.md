@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-27 更新[项目状态](../PROJECT_STATE.md)、[导航](index.md)、[部署](deployment.md)、[网页更新](system/ONLINE_UPDATES.md)、[支持申请额度](system/SUPPORT_REQUEST_CONTRACT.md)、[导入排错](troubleshooting.md)和[附件下载与容量实验](testing.md#batch-1eed814f)。新增 [Reader `.83` 部署回执](evidence/production-deploy-2026-12-27/reader-v0.1.83.json)和[下载读回、资格与旧版 512 MiB 失败记录](evidence/production-deploy-2026-12-27/attachment-batch-verification.json)。
+
 2026-12-27 补充[附件批量下载](api-reference.md#attachment-batch-delivery)的勾选顺序、同名处理、重试、进度写入和发布前检查。
 
 2026-12-27 更新[项目状态](../PROJECT_STATE.md)、[导航](index.md)、[部署](deployment.md)、[网页更新](system/ONLINE_UPDATES.md)、[归档恢复](system/DATA_ARCHIVE_CONTRACT.md)和[核心流程实测](testing.md#core-e8dc4879)。新增 [Reader `.82` 上线回执](evidence/production-deploy-2026-12-27/reader-v0.1.82.json)与[门禁、插件和业务读回记录](evidence/production-deploy-2026-12-27/core-verification.json)。
@@ -77,7 +79,7 @@
 
 2026-12-10 16:31（北京时间）：追加[Candidate差异核对](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-candidate-recheck-2026-12-10)。只读确认新版v0.1.41缓存及其余顶层字段不变，具体写入请求仍未识别；更新当前入口和同一JSON，保留15:55尚未完成字段核对的历史检查点。未修改状态或重放归档。
 
-2026-12-10 15:55（北京时间）：新增[更新认证恢复诊断](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-recovery-2026-12-10)及[脱敏回执](evidence/domain-plugin-2026-12-09/update-auth-recovery-2026-12-10.json)，同步状态、部署和导航。区分现役源码、未修复的签名候选、截图与独立生产状态；state摘要变化原因未核对，不重放归档或改写守卫。更正13:41检查点中的UTC标签为05:41 UTC，原失败保留。未修改应用、测试、生产配置或认证期限。
+2026-12-10 15:55（北京时间）：新增[更新认证恢复诊断](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#update-auth-recovery-2026-12-10)（旧回执 `update-auth-recovery-2026-12-10.json` 未随当前仓库保留），同步状态、部署和导航。区分现役源码、未修复的签名候选、截图与独立生产状态；state摘要变化原因未核对，不重放归档或改写守卫。更正13:41检查点中的UTC标签为05:41 UTC，原失败保留。未修改应用、测试、生产配置或认证期限。
 
 2026-12-10 13:41（北京时间）：[继续执行正常网关审计仍被拒绝](evidence/domain-plugin-2026-12-09/offhost-rollback-2026-12-10.md#gateway-recheck-2026-12-10)，新增脱敏回执及协调器恢复后的独立状态核验。没有接纳、授权、准备或切换；未额外查询或修改DNS，原失败保留。
 

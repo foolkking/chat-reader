@@ -1,5 +1,24 @@
 # Testing
 
+<a id="batch-1eed814f"></a>
+## 附件批量下载与签名发布 — 2026-12-27
+
+`1eed814f767a0ae2d2511f7256eb8d6715bd9f92` 对应 `v0.1.83`。[测试证据](evidence/production-deploy-2026-12-27/attachment-batch-verification.json)包含失败、重跑、各作业和输入摘要。[部署回执](evidence/production-deploy-2026-12-27/reader-v0.1.83.json)单列生产检查。
+
+在 Windows、隔离 PostgreSQL 17 上，按相反顺序选择 15,000 个同名小附件。旧版网页和服务各自按内部标识排序，首件名称与正文对应错误。优化打包后的 `0cc2273e` 仍复现。最终版逐件读回 ZIP，15,000 项名称和内容均与首次请求顺序相符，含 8 次短摘要重名。同键反向重试复用原结果，隔离后再次下载返回 423。详见[接口合同](api-reference.md#attachment-batch-delivery)。
+
+| 后台打包阶段 | `.82` | `.83` | 耗时降幅 |
+| --- | ---: | ---: | ---: |
+| 15,000 件，账户容量模式 | 322.560 秒，90,082 条 SQL | 145.576 秒，15,579 条 SQL | 54.87% |
+| 501 件，分项模式 | 3.534 秒，3,032 条 SQL | 1.659 秒，532 条 SQL | 53.07% |
+| 501 件，账户容量模式 | 3.616 秒，3,032 条 SQL | 1.641 秒，532 条 SQL | 54.60% |
+
+表中只对照后台执行时间，每端一次，旧版部分时间有其他测试并行。旧版 15,000 件输出未通过顺序校验。新版 ZIP 为 2,403,793 字节，另用 9.636 秒下载和核对。测试进程包含客户端与 SQL 观察器，不能据此估算整栈内存。前端 48 组文件边界使用合成尺寸，未执行 4 GiB 浏览器上传。PostgreSQL 业务测试可在 API 目录用隔离数据库运行 `python -m pytest -q tests/test_recovery_consistency_postgres.py`。扩展规模、生命周期及表单探针在任务目录运行。另在同一提交用隔离数据库运行 `python -m pytest -q tests/test_support_requests.py tests/test_support_limit_regressions.py tests/test_support_archives.py tests/test_support_postgres.py`，启用 `SETTINGS_POSTGRES_INTEGRATION=1`，28 项通过，用时 82.69 秒，涵盖并发审批与个人和系统历史。
+
+`52018230380/1` 有 5 项失败、4 项跳过。加强顺序断言后未同步测试文件摘要，四个 API 分片和 Web 第一片拒绝了清单。修正摘要后，分支 `52018758161/1` 用时 31 分 09 秒，标签 `52022456252/1` 用时 25 分 58 秒，均为 19/19。两次 API 收集的 8,245 个测试标识一致，8,242 通过，3 项缺少私有配对样本。Web 14 道门禁通过，汇总 801 过、892 跳过，设置与恢复另有 471 过。两轮耗时最长的 Web 第二片分别运行 1,744 和 1,448 秒。
+
+签名发布 `52022422785/1` 用时 48 分 56 秒，12/12 通过。程序验收作业 `160859346079` 中的合成切换用时 1,240 秒。创建新标签时 GitHub 报告创建规则豁免，未修改规则或替换已有标签。
+
 <a id="core-e8dc4879"></a>
 ## 归档、配额与离线回导复测 — 2026-12-27
 
@@ -83,6 +102,8 @@
 单次对照节省 247.418 秒（39.31%），其中离线生成、提交和上传合计节省约 235 秒。匿名内存采样峰值从 463.2 降至 375.4 MiB。两侧 cgroup 总内存峰值均贴近 1 GiB，包含页缓存，均无 OOM。观察到的额外磁盘峰值从 9,268,891,648 降到 9,215,217,664 字节，仍需要容纳上传暂存和持久对象。预览在这一轮慢了约 29 毫秒，单轮不足以推断尾延迟。
 
 256 MiB 作业 `160785296151` 两版均在启动时被内核终止。候选运行 10.135 秒，cgroup 峰值 268,435,456 字节，`oom_kill=1`。没有进入上传阶段。进程各自的峰值来自不同采样时刻，不能相加估算所需内存。
+
+512 MiB 作业 `160785296231` 中，`.80` 在上传时 OOM。`.82` 上传 24.140 秒，分析 57.549 秒，提交观察 7,201.684 秒后超时，没有 OOM。2,386 次轮询中有 1,701 次等待 `UPLOAD_MEMORY_PRESSURE`，已报告的进度最高为 2,925 条，末次回到 0。此前 `51988693782/1` 与 `52000056976/1` 的候选也在提交阶段超时。现有日志仅保留尾部，未捕获拒绝点的精确计数。未完成的读回和导出阶段无计时。这些作业均未运行 `.83` 或批量附件下载。见[补录的 512 MiB 观测和失败证据](evidence/production-deploy-2026-12-27/attachment-batch-verification.json)。
 
 <a id="gzip-replay-20261227"></a>
 ## CanJSON 直接下载和后台导出复测 — 2026-12-27
@@ -727,6 +748,7 @@ a fresh, fully qualified signed release and a passing production admission.
 [All three attempts, job/log/artifact identities, measurements and production
 boundary](evidence/domain-plugin-2026-12-09/ci-release-2026-12-11.json).
 
+<a id="admin-update-exact-ci-2026-12-11"></a>
 ## Admin update exact CI — 2026-12-11
 
 The root-admin update and signed-candidate recovery change is at code commit
@@ -786,6 +808,7 @@ branch CI, not a signed release or production deployment. `v0.1.42` remains a
 failed, unpublished tag; a new tag's exact qualification, signed publication,
 and production admission are still required.
 
+<a id="reader-escape-focus-handoff-and-v0143-release-2026-12-11"></a>
 ## Reader Escape focus handoff and v0.1.43 release — 2026-12-11
 
 Immutable tag `v0.1.43` points to exact commit

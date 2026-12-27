@@ -1,0 +1,328 @@
+{
+  "recorded_at": "2026-12-27T08:05:08+08:00",
+  "environment": "production",
+  "release": {
+    "tag": "v0.1.83",
+    "revision": "1eed814f767a0ae2d2511f7256eb8d6715bd9f92",
+    "schema": "20261219_0074",
+    "published_at": "2026-12-26T23:54:52Z",
+    "branch_qualification": {
+      "run": 52018758161,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 19,
+      "jobs_total": 19,
+      "elapsed_s": 1869
+    },
+    "release_qualification": {
+      "run": 52022456252,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 19,
+      "jobs_total": 19,
+      "elapsed_s": 1558
+    },
+    "publish": {
+      "run": 52022422785,
+      "attempt": 1,
+      "conclusion": "success",
+      "jobs_passed": 12,
+      "jobs_total": 12,
+      "elapsed_s": 2936
+    },
+    "asset_sha256": {
+      "chat-reader-images.tar.gz": "sha256:b2135f90e01a00b9db1ed54fdaa0ea137f57cc299279ebaeb076fde87aa8ad5f",
+      "chat-reader-updater-linux-amd64.tar.gz": "sha256:5eda13a163ba1f5de6bbfebe1202de6e6b135609d57130249c68ac2125a3b1bd",
+      "program-evidence.json": "sha256:6bc46a860813b200eca750898557c8242f92b4bbe4f0641a9dcf9bd9be96d4dd",
+      "update-v1.json": "sha256:589b8ff3dc919e33d848c46464714bc674be51518c51806aaae5b8efb79a2e61",
+      "update-v1.json.sig": "sha256:50a51b0bfb73541328052442fa173155fad5cf273ca2b55b836716823b220eef",
+      "updater-kit.sha256": "sha256:31577d710b28b9a5f1f91f5ee3042f2d09679b9bfb20638b9842df8143ae1d0b",
+      "updater-kit.sha256.sig": "sha256:bfa4f07f3b3e92e2d683e3205ba5b6ec5ce2faf391ff8446a030168922e4df7a"
+    },
+    "image_archive_bytes": 181932974,
+    "signature_checks": [
+      "update-v1.json",
+      "updater-kit.sha256",
+      "previous update-v1.json"
+    ],
+    "platform": "linux/amd64",
+    "identity_checks": [
+      "revision",
+      "config",
+      "rootfs layer order",
+      "engine ID",
+      "provider and job ABI"
+    ],
+    "image_config_ids": {
+      "api": "sha256:aa4cd5a98c0f506fe8b70df764866948e90658e3979df1ea4d661a0b12604d22",
+      "import-worker": "sha256:aa4cd5a98c0f506fe8b70df764866948e90658e3979df1ea4d661a0b12604d22",
+      "migrate": "sha256:aa4cd5a98c0f506fe8b70df764866948e90658e3979df1ea4d661a0b12604d22",
+      "web": "sha256:fc4e07324ed003cf7e2e5903e631387d53a8f831ecb350e7d14a23a2cd5c7832"
+    },
+    "program_evidence": {
+      "mode": "full",
+      "reason": "unproven_changes"
+    },
+    "tag_creation": "SSH tag creation accepted. GitHub reported a creation-rule bypass for the configured identity. No rules changed or tags replaced."
+  },
+  "deployment": {
+    "method": "Controlled same-schema signed image replacement over SSH",
+    "status": "accepted",
+    "previous": "v0.1.82",
+    "previous_revision": "e8dc48795493bce58fa59913291e978be13bb6e7",
+    "live": "v0.1.83",
+    "live_revision": "1eed814f767a0ae2d2511f7256eb8d6715bd9f92",
+    "accepted_at": "2026-12-27T00:04:27.772Z",
+    "gate_on": "2026-12-27T00:03:10.178Z",
+    "gate_off": "2026-12-27T00:04:26.808Z",
+    "seconds_to_reopen": 76.633,
+    "offline_storage_audit_seconds": 48.981,
+    "changed_roles": [
+      "api",
+      "import-worker",
+      "web"
+    ],
+    "api_healthy_before_web": true,
+    "unchanged_volumes": 5,
+    "unchanged_business_table_counts": 10,
+    "postgres_restarted": false,
+    "database_migration": false,
+    "production_env_changed": false,
+    "ingress_changed": false,
+    "new_data_backup_created": false,
+    "data_rollback_performed": false,
+    "web_updater_used": false,
+    "gc_run": false,
+    "authenticated_write_tested": false
+  },
+  "attachment_verification": {
+    "before_switch": {
+      "applicable": true,
+      "clean": true,
+      "complete": true,
+      "issue_count": 0,
+      "issue_counts": {},
+      "orphan_classification_safe": true,
+      "read_only": true,
+      "scanned_active_attachment_count": 10332,
+      "scanned_asset_object_count": 9801,
+      "scanned_context_object_count": 26,
+      "scanned_file_count": 9827,
+      "scanned_skill_object_count": 0,
+      "sha256_verified_count": 9827,
+      "storage_backend": "local"
+    },
+    "after_switch": {
+      "applicable": true,
+      "clean": true,
+      "complete": true,
+      "issue_count": 0,
+      "issue_counts": {},
+      "orphan_classification_safe": true,
+      "read_only": true,
+      "scanned_active_attachment_count": 10332,
+      "scanned_asset_object_count": 9801,
+      "scanned_context_object_count": 26,
+      "scanned_file_count": 9827,
+      "scanned_skill_object_count": 0,
+      "sha256_verified_count": 0,
+      "storage_backend": "local"
+    }
+  },
+  "external_public_checks": {
+    "time": "2026-12-27T08:05:08.793104+08:00",
+    "expected": "1eed814f767a0ae2d2511f7256eb8d6715bd9f92",
+    "checks": [
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/",
+        "expected": 307,
+        "passed": true,
+        "status": 307,
+        "elapsed_s": 0.573,
+        "same_origin_redirect": true
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/login",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 0.733,
+        "expected_build": "7c0090b2905efb5d7e88013f9565ace138a62ea4b86ab8ef97c40b5ee4023b42"
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/api/health",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 0.491,
+        "expected_build": "b96c42b2cc847bfc39c5bc7cdaa1f197e6ccca5cf0b5d5ca90b5fc1066dd1569"
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/api/admin/updates",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 0.522
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/api/admin/runtime-status",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 0.517
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "https",
+        "path": "/__updates/status",
+        "expected": 404,
+        "passed": true,
+        "status": 404,
+        "elapsed_s": 0.518
+      },
+      {
+        "host": "chat.king.2bd.net",
+        "scheme": "http",
+        "path": "/",
+        "expected": 301,
+        "passed": true,
+        "status": 301,
+        "elapsed_s": 0.371,
+        "same_origin_redirect": true
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/",
+        "expected": 307,
+        "passed": true,
+        "status": 307,
+        "elapsed_s": 16.799,
+        "same_origin_redirect": true
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/login",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 14.192,
+        "expected_build": "7c0090b2905efb5d7e88013f9565ace138a62ea4b86ab8ef97c40b5ee4023b42"
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/api/health",
+        "expected": 200,
+        "passed": true,
+        "status": 200,
+        "elapsed_s": 11.538,
+        "expected_build": "b96c42b2cc847bfc39c5bc7cdaa1f197e6ccca5cf0b5d5ca90b5fc1066dd1569"
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/api/admin/updates",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 1.563
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/api/admin/runtime-status",
+        "expected": 401,
+        "passed": true,
+        "status": 401,
+        "elapsed_s": 10.359
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "https",
+        "path": "/__updates/status",
+        "expected": 404,
+        "passed": true,
+        "status": 404,
+        "elapsed_s": 3.38
+      },
+      {
+        "host": "foolkkk.cv",
+        "scheme": "http",
+        "path": "/",
+        "expected": 301,
+        "passed": true,
+        "status": 301,
+        "elapsed_s": 0.446,
+        "same_origin_redirect": true
+      }
+    ],
+    "ok": true
+  },
+  "program_rollback": {
+    "tag": "v0.1.82",
+    "revision": "e8dc48795493bce58fa59913291e978be13bb6e7",
+    "images_and_signed_manifest_verified": true,
+    "fallback_pointer_verified": true,
+    "same_schema": true,
+    "rollback_exercised_this_deployment": false,
+    "prior_candidate_retained": "The legacy updater still refers to v0.1.80 in Candidate. Its artifacts were left in place."
+  },
+  "data_recovery": {
+    "schema": "20261215_0072",
+    "r2_mount_read_only": true,
+    "verified_bytes": 4847134720,
+    "verified_sha256": "3391dbdb31d5b97473e183e962bfbd5bdab9ed7179f7100904ad60ad9dc48347",
+    "verified_at": "2026-12-26T22:18:14,287104514+00:00",
+    "prior_restore_drill": "../production-deploy-2026-12-26/reader-v0.1.79.json",
+    "snapshot_changed": false,
+    "requires_separate_upgrade_to_0074": true,
+    "production_logical_backup_active": false
+  },
+  "follow_up": {
+    "time": "2026-12-27T00:05:26.879970Z",
+    "db": "20261219_0074|2026-11-09 16:27:59.938138+00|f",
+    "logical_and_long": "replica|0|0",
+    "heartbeat_seconds": 7,
+    "state": "idle",
+    "idle": true,
+    "registered": {
+      "Current": {
+        "version": "v0.1.51",
+        "schema": "20261208_0071"
+      },
+      "Previous": {
+        "version": "v0.1.50",
+        "schema": "20261208_0071"
+      }
+    },
+    "identity_unmodified": true,
+    "maintenance": false,
+    "all_healthy": true,
+    "current": "1eed814f767a0ae2d2511f7256eb8d6715bd9f92",
+    "rollback": "e8dc48795493bce58fa59913291e978be13bb6e7",
+    "restarts_and_oom": 0,
+    "compose": "2.27.0",
+    "retained_signed_release_dirs": 3
+  },
+  "source_log_sha256": {
+    "preload": "844af297832fca6817825f7ed43d78fee0898b8d0cc65e993a017211c576e9f5",
+    "dry": "52dbf92002641ec5310b7e0d4ef771d74fc99106a767f635502cab558884965f",
+    "cutover": "375c9ec93ba3e72ed9225196f36e38dfaea9377348c5345c6624fa92bc2cf264",
+    "post": "4838a4686e4318d93b42eef6e592614522cd006d582c0bdff2a10a4888803e62",
+    "external_before": "d622fe13ee9a92c9312b7ccaed9dfff4e3ffd0dddc44c7f6fd10112a33134715",
+    "external_after": "521e20db4f9fb824729e71a51e15d7fcbcd491f17f47f4d63ab367a361d5b734",
+    "backup_verification": "d363c42eea12e54b38ff1bf5f483d7e2552419fc3d3461878227ede37c953b16"
+  }
+}

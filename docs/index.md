@@ -1,6 +1,8 @@
 # 文档导航
 
-- [2026-12-27 生产 Reader `v0.1.82/0074` 与双域回执](evidence/production-deploy-2026-12-27/reader-v0.1.82.json) · [签名发布、插件 `0.3.29`、4 GiB 导入及单核实验](testing.md#core-e8dc4879) · [测试明细](evidence/production-deploy-2026-12-27/core-verification.json)
+- [2026-12-27 生产 Reader `v0.1.83/0074` 与双域回执](evidence/production-deploy-2026-12-27/reader-v0.1.83.json) · [批量下载顺序与 15,000 件实测](testing.md#batch-1eed814f) · [测试与 CI 证据](evidence/production-deploy-2026-12-27/attachment-batch-verification.json)
+
+- [上一版 `v0.1.82/0074` 回执](evidence/production-deploy-2026-12-27/reader-v0.1.82.json) · [插件 `0.3.29`、4 GiB 导入及三档单核实验](testing.md#core-e8dc4879) · [测试明细](evidence/production-deploy-2026-12-27/core-verification.json)
 
 - [2026-12-27 插件单次查找和流式提交复测](testing.md#source-lookup-20261227) · [设备隐私与打开旧版本](system/BROWSER_EXTENSION.md#one-time-lookup)
 
@@ -95,7 +97,7 @@
 
 - [历史 v0.1.5：固定内存导入、完整维护实测与快路径边界](deployment.md#v015-production) · [签名发布与生产回执](evidence/import-units-2026-11-21/v0.1.5-production.json)。
 - [固定内存下的消息级导入](system/ADAPTIVE_IMPORT_CONTRACT.md#message-sized-work-under-fixed-memory--candidate-2026-11-21) · [640 MiB 与 1280 MiB 对照](evidence/import-units-2026-11-21/README.md)。原始 JSON／混合分析仍有原内存门槛。
-- [Context CanJSON 磁盘索引与 `.cr` 流式预览候选（2026-12-14）](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#context-jsonl-on-disk--local-candidate-2026-12-14) · [简化现有对话追加的路径](system/ADAPTIVE_IMPORT_CONTRACT.md)。
+- [Context CanJSON 磁盘索引与 `.cr` 流式预览候选（2026-12-15）](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#context-jsonl-on-disk--local-candidate-2026-12-15) · [简化现有对话追加的路径](system/ADAPTIVE_IMPORT_CONTRACT.md)。
 - [历史 v0.1.4：搜索与阅读修复、实测时间及当时的容量门槛](deployment.md#v014-production) · [精确 CI、签名、备份与生产回执](evidence/search-reading-2026-11-20/v0.1.4-production.json)。
 - [v0.1.3 标签资格失败与修复](evidence/search-reading-2026-11-20/ci-44757335968-saved-search-placement.json)：该标签未发布；冷态检查修复和折叠的已保存搜索晚到造成的 32px 位移修复随后进入 v0.1.4。[浏览器前后对照](evidence/search-reading-2026-11-20/saved-search-late-read-before-after.png)。
 - [v0.1.2 已发布、生产停服前准入拒绝与修复候选](evidence/search-reading-2026-11-20/v0.1.2-publication-and-host-admission.json)：精确完整 CI、签名/GHCR、阅读证据、6.346 秒生产下载及冷态 Docker 扫描的原失败。当前生产仍以 `PROJECT_STATE.md` 为准。

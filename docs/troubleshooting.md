@@ -53,14 +53,19 @@ PWA service worker 只在 secure context 注册。普通 LAN HTTP 作为响应�
 
 使用同源代理时浏览器不会直接跨域请求 FastAPI，通常无需为每个 LAN IP 添加 CORS。只有绕过 Web 直接请求 8000 时才检查 `CORS_ORIGINS`、Origin 和 OPTIONS response。不要在 `allow_credentials=true` 时使用不受控的 wildcard origin。
 
-## Import 失败
+## 导入被拒或长时间等待
 
-- 检查单文件是否低于 `MAX_IMPORT_FILE_SIZE_MB`，Adaptive batch 是否低于 `MAX_ADAPTIVE_IMPORT_TOTAL_MB`，以及精确 Nginx route 的 `client_max_body_size`。
-- 确认 `IMPORT_STORAGE_DIR` 或 Docker `import-storage` 可写且磁盘有空间。
-- 先查看 preview warnings，再 commit。
-- JSON/Markdown 数量不一致时，检查是否选择了不匹配的会话文件。
-- 兼容 JSON 必须存在，Markdown只能作为可选一致性校验；`.cr` 使用完整归档入口。
-- 官方 OpenAI 图/ZIP、CSV、TXT 和 Markdown 单文件按产品边界返回 `422 unsupported_source_profile`。
+在任务详情核对阶段和错误码。上传受理后可重新打开任务查看进展，避免重复提交。
+
+| 症状 | 处理 |
+| --- | --- |
+| `ACCOUNT_STORAGE_EXCEEDED` | 从账户存储查看净增量与差额。释放空间或调整容量后重试。需要提高上限时可按[支持申请流程](system/SUPPORT_REQUEST_CONTRACT.md)处理。 |
+| 页面显示不限却收到 413 | 先区分[按账户存储和分项额度](system/ADMINISTRATIVE_QUOTAS.md#account-storage)，核对该账户实际生效的设置。无业务错误码时检查命中路径的代理请求体上限。插件分块大小和账户容量分开判断。 |
+| `waiting_resources` | `UPLOAD_MEMORY_PRESSURE` 表示内存余量不足，队列满或等待超时另有错误码。自适应任务依次在 15、30、60 秒后重试，此后每次间隔 60 秒。若同一阶段反复回到起点，检查 worker 心跳、容器 OOM 和内存记录。参见[单核实测](testing.md#core-e8dc4879)。 |
+| 文件写入失败 | 核对导入卷、临时目录和对象卷的可写性与实际可用空间。重试前查看[原件保留时间](system/RETENTION_CONTRACT.md)。 |
+| 预览不匹配或 422 | 检查检测出的格式、配对文件和归档成员提示。参见[自适应导入](system/ADAPTIVE_IMPORT_CONTRACT.md)。个人与系统 `.cr` 走[归档预检及恢复](system/DATA_ARCHIVE_CONTRACT.md#current-cr)。 |
+
+插件传输中断时，先核对[已授权的实例和设备](system/BROWSER_EXTENSION.md)，沿用原请求查找已接收的位置。权限被撤销时须先恢复授权。
 
 ## 长会话或 TOC 跳转问题
 
