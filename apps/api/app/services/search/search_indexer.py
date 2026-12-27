@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select, update, or_
+from sqlalchemy import func, select, update, or_
 from sqlalchemy.orm import Session, aliased
 
 from app.models.conversation import Conversation
@@ -15,7 +15,7 @@ from app.models.attachment import Attachment, AssetDerivative, AssetObject, Mess
 from app.services.database.bulk_insert import insert_rows
 from app.services.execution_control import business_progress
 from app.services.assets.asset_store import get_asset_store
-from app.services.toc.toc_builder import appended_suffix, rebuild_headings_for_all, rebuild_headings_for_conversation
+from app.services.toc.toc_builder import _heading_text, appended_suffix, rebuild_headings_for_all, rebuild_headings_for_conversation
 from app.services.search.annotation_indexer import sync_annotations_for_conversation
 from app.services.search.personal_content_indexer import sync_personal_content
 from app.services.adaptive_import.memory_budget import streaming_budget
@@ -203,7 +203,7 @@ def rebuild_search_documents_for_conversation(
         code_rows = code_rows.filter(message_filter)
     for row in code_rows:
         block_data = row.data if isinstance(row.data, dict) else {}
-        code_text = (row.plain_text or str(block_data.get("text") or "")).strip()
+        code_text = _code_text(block_data, row.plain_text)
         if not code_text:
             continue
         language = str(block_data.get("language") or "text")
@@ -300,7 +300,65 @@ def rebuild_search_documents_for_all(db: Session) -> SearchIndexResult:
     )
 
 
+def _code_text(data, plain_text):
+    return (plain_text or str(data.get("text") or "")).strip()
+
+
+def _prefix_is_complete(db: Session, conversation_id: uuid.UUID, after: str) -> bool:
+    """Check structural gaps without transferring old messages or object bytes."""
+    if not after:
+        return True
+    prefix = (Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+              Message.order_key <= after)
+    headings, first, last = db.query(
+        func.count(), func.min(Heading.heading_index), func.max(Heading.heading_index),
+    ).filter(Heading.conversation_id == conversation_id).one()
+    if headings and (first != 0 or last != headings - 1):
+        return False
+    documents = db.query(
+        SearchDocument.document_type, func.count(), func.count(SearchDocument.search_tsv),
+    ).filter(SearchDocument.conversation_id == conversation_id,
+             SearchDocument.document_type.in_(("message", "heading", "code", "attachment"))
+             ).group_by(SearchDocument.document_type)
+    indexed = {}
+    for kind, count, vectors in documents:
+        if db.get_bind().dialect.name == "postgresql" and count != vectors:
+            return False
+        indexed[kind] = count
+    if indexed.get("heading", 0) != headings:
+        return False
+    if indexed.get("message", 0) != db.query(Message.id).filter(*prefix).count():
+        return False
+    blocks = db.query(RenderBlock.block_type, func.count()).select_from(Message).join(
+        RenderBlock, RenderBlock.message_version_id == Message.current_version_id,
+    ).filter(*prefix, RenderBlock.block_type.in_(("heading", "code")))
+    counts = dict(blocks.group_by(RenderBlock.block_type).all())
+    for kind in ("heading", "code"):
+        count = counts.get(kind, 0)
+        if indexed.get(kind, 0) == count:
+            continue
+        if indexed.get(kind, 0) > count:
+            return False
+        # A blank heading or empty fenced block legitimately has no document.
+        # Consult block text only for the affected kind, one row at a time.
+        rows = blocks.with_entities(RenderBlock.data, RenderBlock.plain_text).filter(RenderBlock.block_type == kind)
+        text = _heading_text if kind == "heading" else _code_text
+        expected = sum(bool(text(data if isinstance(data, dict) else {}, plain))
+                       for data, plain in rows.yield_per(1))
+        if expected != indexed.get(kind, 0):
+            return False
+    links = (_attachment_sources(db.query(func.count()), conversation_id)
+             .filter(Message.order_key <= after).scalar())
+    return indexed.get("attachment", 0) == links
+
+
 def rebuild_search_and_toc_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> SearchIndexResult:
+    suffix = appended_suffix(message_ids)
+    if suffix is not None and not _prefix_is_complete(
+        db, conversation_id, suffix.get_execution_options()["reader_append_after"],
+    ):
+        # The append and repair share the destination lock and transaction.
+        message_ids = None
     toc_result = rebuild_headings_for_conversation(db, conversation_id, message_ids=message_ids)
     search_result = rebuild_search_documents_for_conversation(db, conversation_id, message_ids=message_ids)
     return SearchIndexResult(
@@ -365,6 +423,18 @@ def _message_version_rows(db: Session, conversation_id: uuid.UUID):
     )
 
 
+def _attachment_sources(query, conversation_id):
+    # A current-version pointer alone does not prove ownership. Both the
+    # indexer and the append integrity probe must check these joins.
+    return (query.select_from(MessageVersionAttachment)
+            .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+            .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
+            .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
+            .join(Message, (Message.id == MessageVersion.message_id) & (Message.current_version_id == MessageVersion.id))
+            .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+                    Attachment.conversation_id == conversation_id, Attachment.deleted_at.is_(None)))
+
+
 def _attachment_rows(db: Session, conversation_id: uuid.UUID):
     # Attachment metadata and occurrence captions can be as large as source
     # text. They are not indexed: project only required fields and do not hold
@@ -383,7 +453,7 @@ def _attachment_rows(db: Session, conversation_id: uuid.UUID):
         .scalar_subquery()
     )
     return (
-        db.query(
+        _attachment_sources(db.query(
             Message.id.label("message_id"),
             Message.role,
             Message.order_key,
@@ -396,21 +466,8 @@ def _attachment_rows(db: Session, conversation_id: uuid.UUID):
             AssetObject.detected_mime_type.label("mime_type"),
             extract.storage_key.label("extract_storage_key"),
             extract.status.label("extract_status"),
-        )
-        .select_from(MessageVersionAttachment)
-        .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
-        .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
-        # A current-version pointer alone does not prove ownership. Check
-        # both the version's parent and the attachment's conversation.
-        .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
-        .join(Message, (Message.id == MessageVersion.message_id) & (Message.current_version_id == MessageVersion.id))
+        ), conversation_id)
         .outerjoin(extract, extract.id == latest_extract_id)
-        .filter(
-            Message.conversation_id == conversation_id,
-            Message.is_deleted.is_(False),
-            Attachment.conversation_id == conversation_id,
-            Attachment.deleted_at.is_(None),
-        )
         .order_by(Message.order_key.asc(), MessageVersionAttachment.display_order.asc(),
             MessageVersionAttachment.id.asc())
         .yield_per(_read_batch())

@@ -4,6 +4,7 @@ import json
 import os
 import uuid
 
+import pytest
 from sqlalchemy import event
 
 from app.core import auth_middleware
@@ -129,3 +130,105 @@ def test_successive_suffixes_match_full_heading_search_and_navigation(request):
             rebuild_search_and_toc_for_conversation(db, conversation)
             assert snapshot(db) == before
             db.rollback()
+
+
+@pytest.mark.parametrize("gap", ["heading", "message", "code", "attachment", "vector"])
+def test_append_recovers_partial_index_without_moving_the_reading_anchor(request, gap):
+    client, factory = append_client(request)
+    created = client.post("/api/conversations", json={
+        "title": "Append index fixture", "messages": [
+            {"role": "user", "content_markdown": "Firsteverquestion"},
+            {"role": "assistant", "content_markdown": "# Repeated\n\n## Earlier\n\n```python\nprint('before')\n```"},
+        ],
+    })
+    assert created.status_code == 201, created.text
+    cid = created.json()["conversation"]["id"]
+    key = uuid.UUID(cid)
+    path = f"/api/conversations/{cid}"
+
+    messages = [("user", "Second question [report](assets/report.csv)"), ("assistant", "# Repeated\n\nanswer"),
+                ("user", "Later question"), ("assistant", "# Repeated\n\nnew answer")]
+
+    def add(start):
+        iid, fields = stage(client, cid, messages)
+        body = {**fields, "indexes": [start, start + 1]}
+        approved = review(client, iid, body)
+        assert approved["add"] == 2
+        confirmed = {**body, "receipt": approved["receipt"]}
+        assert client.post(endpoint(iid, "confirm"), json=confirmed).status_code == 202
+        run(iid)
+        receipt = client.post(endpoint(iid, "confirm"), json=confirmed)
+        assert receipt.status_code == 200 and receipt.json()["result"]["added"] == 2
+
+    add(0)
+    anchor = client.get(path + "/toc").json()["items"][0]
+    assert client.put(path + "/reading-position", json={
+        "message_id": anchor["message_id"], "block_index": anchor["block_index"],
+        "scroll_offset": 17, "anchor_data": {"turn_index": 0},
+    }).status_code == 200
+    position = client.get(path + "/reading-position").json()
+    with factory() as db:
+        assert db.get(Conversation, key).first_user_message.startswith("Firsteverquestion")
+        docs = db.query(SearchDocument).filter_by(conversation_id=key)
+        assert "Firsteverquestion" in docs.filter_by(document_type="conversation").one().search_text
+        if gap == "heading":
+            db.delete(db.get(Heading, uuid.UUID(anchor["id"])))
+        elif gap == "vector" and db.get_bind().dialect.name == "postgresql":
+            docs.filter_by(document_type="message").first().search_tsv = None
+        else:
+            db.delete(docs.filter_by(document_type="heading" if gap == "vector" else gap).first())
+        db.commit()
+
+    add(2)
+    assert client.get(path + "/reading-position").json() == position
+    toc = client.get(path + "/toc").json()["items"]
+    assert [item["slug"] for item in toc] == ["repeated", "earlier", "repeated-2", "repeated-3"]
+    for item in toc:
+        locator = {k: item[k] for k in ("message_id", "message_version_id", "render_block_id", "block_index")}
+        located = client.post(path + "/resolve-locator", json=locator).json()
+        assert located["status"] == "EXACT" and all(located[k] == v for k, v in locator.items())
+        turn = client.get(path + "/reader-turn", params={"anchor_message_id": item["message_id"]}).json()
+        message = next(row for row in turn["items"] if row["id"] == item["message_id"])
+        assert item["text"] in message["current_version"]["display_text"]
+
+    def projection(db):
+        return Counter((d.document_type, d.message_id, d.message_version_id, d.order_key, d.turn_index,
+                        d.plain_text, d.search_text, d.search_tsv, json.dumps(d.metadata_, sort_keys=True))
+                       for d in db.query(SearchDocument).filter_by(conversation_id=key))
+
+    with factory() as db:
+        current = projection(db)
+        rebuild_search_and_toc_for_conversation(db, key)
+        assert projection(db) == current
+        db.rollback()
+
+
+def test_first_question_updates_the_search_summary_of_a_standalone_answer(paired):
+    from test_append_create import project, selection
+
+    client, device, _ = paired
+    iid, body = selection(client, device, project(client))
+    body["receipt"] = review(client, iid, body)["receipt"]
+    assert client.post(endpoint(iid, "confirm"), json=body).status_code == 202
+    run(iid)
+    cid = client.post(endpoint(iid, "confirm"), json=body).json()["result"]["target"]
+    key = uuid.UUID(cid)
+    with auth_middleware.SessionLocal() as db:
+        assert not db.get(Conversation, key).first_user_message
+    from test_reader_extension import ROWS
+    iid, fields = stage(client, cid, ROWS + [("user", "New question"),
+                                          ("assistant", "# Next heading\n\n```\n\n```")])
+    body = {**fields, "indexes": [len(ROWS), len(ROWS) + 1]}
+    approval = review(client, iid, body)
+    assert approval["add"] == 2 and approval["skip"] == 0
+    body["receipt"] = approval["receipt"]
+    assert client.post(endpoint(iid, "confirm"), json=body).status_code == 202
+    run(iid)
+    assert len(contents(cid)) == 3
+    with auth_middleware.SessionLocal() as db:
+        assert db.get(Conversation, key).first_user_message.startswith("New question")
+        docs = db.query(SearchDocument).filter_by(conversation_id=key, document_type="conversation")
+        before = docs.one().search_text
+        assert "New question" in before
+        rebuild_search_and_toc_for_conversation(db, key)
+        assert docs.one().search_text == before

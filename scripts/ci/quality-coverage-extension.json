@@ -399,9 +399,9 @@
       "source_lf_sha256": "a4823117f4e683866b315e81a2035080310f49453e6869ac51cd8242e29061dd"
     },
     "tests/test_append_write_batches.py": {
-      "count": 2,
+      "count": 8,
       "shard": 1,
-      "source_lf_sha256": "f711f33c8e8218b6dadf52e28e181ca098ca4688900fd5f6184f6aa8fca1c911"
+      "source_lf_sha256": "9116eac4a0934c7e15c30bbed74702a2602d15fecc54e1032914f58b560f9340"
     },
     "tests/test_import_source_spool.py": {
       "count": 8,
@@ -5348,7 +5348,13 @@
     ],
     "tests/test_append_write_batches.py": [
       "tests/test_append_write_batches.py::test_selected_short_and_oversized_messages_use_bounded_writes_and_reads",
-      "tests/test_append_write_batches.py::test_successive_suffixes_match_full_heading_search_and_navigation"
+      "tests/test_append_write_batches.py::test_successive_suffixes_match_full_heading_search_and_navigation",
+      "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[heading]",
+      "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[message]",
+      "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[code]",
+      "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[attachment]",
+      "tests/test_append_write_batches.py::test_append_recovers_partial_index_without_moving_the_reading_anchor[vector]",
+      "tests/test_append_write_batches.py::test_first_question_updates_the_search_summary_of_a_standalone_answer"
     ],
     "tests/test_import_source_spool.py": [
       "tests/test_import_source_spool.py::test_large_multipart_uses_one_owned_source_when_supported[False]",
