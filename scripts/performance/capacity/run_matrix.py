@@ -361,7 +361,7 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         pw = secrets.token_urlsafe(32)
         args = create_args(image, work, token, tier)
         if user_workload is not None and tier == 256 and os.environ.get("MATRIX_PRELOAD") == "1":
-            result["launch"] = "preload_pg4_small_heap"
+            result["launch"] = "preload_pg4_old48_thin_parent"
             args[-1:-1] = ["--env", "MATRIX_PRELOAD=1"]
         if operations:
             args[-1:-1] = ["--env", "MATRIX_OPERATIONS=1"]

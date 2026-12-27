@@ -266,7 +266,40 @@ def imports(client):
             client.get(route + "/commit", "POST", status=202, data={"project_id": None})
             result = wait(client, route + "/status")
             fields(result, dict(conversation_count=1, message_count=len(expected)), "import")
-            window(client, str(uid(one(result["conversation_ids"], "import.count"))), expected)
+            fields(client.get(route), dict(status="committed", conversation_ids=result["conversation_ids"]),
+                   "import.reopen")
+            cid = str(uid(one(result["conversation_ids"], "import.count")))
+            window(client, cid, expected)
+        with client.run.stage("cleanup_" + label):
+            verify_cleanup(client, route, [cid])
+            window(client, cid, expected)
+    with client.run.stage("discard_preview"):
+        body = json.dumps({**exported, "metadata": {**exported["metadata"], "title": "Discard this"}}).encode()
+        headers, stream = multipart("files", "discard.json", body, "application/json")
+        preview = client.get("/api/imports/preview", "POST", headers=headers, stream=stream)
+        route = "/api/imports/" + str(uid(preview["import_id"]))
+        source = one(client.get(route + "/source-artifacts"), "discard.source")
+        check(source["sha256"] == digest(body), "discard.digest")
+        raw(client, route, "DELETE", status=204)
+        receipt = verify_cleanup(client, route, [])
+        raw(client, route, "DELETE", status=204)
+        check(verify_cleanup(client, route, []) == receipt, "discard.duplicate")
+
+
+def verify_cleanup(client, route, conversations):
+    task = "/api/tasks/" + route.rsplit("/", 1)[1]
+    start = time.monotonic()
+    while True:
+        row = client.get(task, timeout=5)
+        check(row["status"] == ("committed" if conversations else "cancelled"), "cleanup.state")
+        fields(row["result"], dict(conversation_ids=conversations), "cleanup.conversations")
+        receipt = row["result"].get("source_cleanup")
+        if receipt and receipt["state"] == "completed":
+            check(not receipt["retryable"] and not client.get(route + "/source-artifacts"), "cleanup.remaining")
+            return receipt
+        check(receipt and receipt["state"] in ("pending", "running"), "cleanup.failed")
+        check(time.monotonic() - start < 10, "cleanup.stalled")
+        time.sleep(0.25)
 
 
 def snapshot(client):
@@ -402,6 +435,25 @@ def extension(user, owner):
             occurrence = one(item["occurrences"], "plugin.reference")
             check(occurrence["message_id"] == messages[1]["id"], "plugin.reference.owner")
             device.run.log("verified_asset", byte_size=len(content), sha256=digest(actual))
+    with stage("plugin_catalog"):
+        conversations = EXT + "/conversations"
+        selected = conversations + "/" + ids[0]
+        listing = conversations + "?view=pinned&project_id=" + pid
+        for pinned in (True, False):
+            raw(device, selected + "/pin?project_id=" + pid, "PATCH", headers=headers, status=204,
+                data=dict(is_pinned=pinned))
+            items = device.get(listing, headers=headers)["items"]
+            check([r["id"] for r in items] == ([ids[0]] if pinned else []), "plugin.pin")
+        files = EXT + "/files?project_id=" + pid
+        rows = device.get(files, headers=headers)["items"]
+        check(Counter(f["conversation_id"] for f in rows) == Counter(ids), "plugin.files")
+        file = one([f for f in rows if f["conversation_id"] == ids[0]], "plugin.file")
+        fid = str(uid(file["id"]))
+        raw(device, selected + "/files/" + fid, "PATCH", headers=headers, status=204,
+            data=dict(display_name="updated.csv"))
+        found = one([f for f in device.get(files, headers=headers)["items"] if f["id"] == fid], "plugin.renamed")
+        fields(found, dict(name="updated.csv", conversation_id=ids[0], bytes=len(b"report,1\n")), "plugin.rename")
+        verify_attachment(user, "/api/attachments/" + fid, b"report,1\n")
     with stage("plugin_options"):
         url = EXT + "/context/options"
         before = device.get(url, headers=headers)
@@ -491,6 +543,40 @@ def batch_export(user, admin, ids):
         check(state["artifact_id"] == export["artifact_id"], "batch.release")
 
 
+def single_export(user, ids):
+    with user.run.stage("export_recovery"):
+        route = f"{CONVERSATIONS}/{ids[0]}/exports"
+        headers = key()
+        suffix = "/by-request/" + headers["Idempotency-Key"]
+        check(user.get(route + suffix)["task"] is None, "export.stale")
+        options = dict(format="canjson_v2", include_source_refs=False)
+        queued = user.get(route + "?background=true", "POST", data=options, headers=headers, status=202)
+        check(user.get(route + suffix)["task"]["job_id"] == queued["job_id"], "export.lookup")
+        check(user.get(f"{CONVERSATIONS}/{ids[1]}/exports" + suffix)["task"] is None, "export.wrong_owner")
+        result = job(user, queued)
+    with user.run.stage("export_compare"):
+        with ZipFile(BytesIO(raw(user, result["download_url"]))) as archive:
+            name = one(archive.namelist(), "export.file")
+            check(name.endswith(".canonical.jsonl"), "export.format")
+            saved = archive.read(name)
+        direct = raw(user, route, "POST", data=options)
+        expected = window(user, ids[0])
+        documents = []
+        for data in (saved, direct):
+            rows = [json.loads(line) for line in data.splitlines()]
+            fields(rows[0], dict(record_type="manifest", format="chat-reader-canonical-jsonl", version=2),
+                   "export.manifest")
+            check(rows[0]["conversation"]["id"] == ids[0], "export.conversation")
+            fields(rows[-1], dict(record_type="end", message_count=len(expected), record_count=len(rows)),
+                   "export.end")
+            messages = [row for row in rows if row["record_type"] == "message"]
+            check([(r["id"], r["current_version"]["content_markdown"]) for r in messages] ==
+                  [(m["id"], m["current_version"]["display_text"]) for m in expected], "export.content")
+            check(bool(rows[0].pop("exported_at")), "export.timestamp")
+            documents.append(rows)
+        check(documents[0] == documents[1], "export.mismatch")
+
+
 def verify_attachment(client, path, expected):
     fields(client.get(path), dict(id=path.rsplit("/", 1)[1]), "attachment.metadata")
     with client.request(path + "/content", "HEAD", timeout=10) as response:
@@ -511,6 +597,12 @@ def check_readers(user, admin, owner, ids, pid):
         admin.get(route, status=404)
         projects = admin.get(base + "/projects")
         check(any(p["id"] == pid and p["conversation_count"] == len(ids) for p in projects), "admin.project")
+        query = urlencode(dict(user_id=owner, project_id=pid, conversation_id=cid, q="question"))
+        hit = one(admin.get("/api/admin/content/search?" + query)["items"], "admin.content")
+        fields(hit, dict(conversation_id=cid, user_id=owner), "admin.scope")
+        preview = user.get("/api/projects/" + pid + "/export-preview")
+        check(len(preview["active_ids"]) == preview["count"] == len(ids) and
+              set(preview["active_ids"]) == set(ids), "project.export_preview")
         fields(admin.get(detail), dict(id=cid, message_count=2), "admin.conversation")
         turn = admin.get(detail + "/reader-turn")
         check([m["id"] for m in turn["items"]] == mids and turn["total_messages"] == 2, "admin.turn")
@@ -541,6 +633,44 @@ def check_readers(user, admin, owner, ids, pid):
         check(window(user, cid) == messages, "share.modified")
 
 
+def verify_archive(blob, name, expected, credentials):
+    """Independently verify the synthetic archive before asking Reader to import it."""
+    with ZipFile(BytesIO(blob)) as pack:
+        names = set(pack.namelist())
+        check(pack.testzip() is None and len(names) > 1, "archive.invalid")
+        check(len(names) == len(pack.infolist()), "archive.duplicate_path")
+        header = pack.read("manifest.json")
+        check(not any(secret in header for secret in credentials), "archive.manifest_credentials")
+        manifest = json.loads(header)
+        fields(manifest, dict(format=f"chat-reader-{name}-archive", version=6 if name == "system" else 1),
+               "archive.format")
+        objects = {sha for _, hashes in expected.values() for sha in hashes}
+        fields(manifest["assets"], dict(complete=True, included_objects=len(objects)), "archive.assets")
+        paths = {f"assets/objects/{sha[:2]}/{sha}" for sha in objects}
+        entries = manifest["canonical_entries"]
+        check(names == paths | {"manifest.json"} | {entry["path"] for entry in entries}
+              and len(entries) + len(paths) + 1 == len(names), "archive.members")
+        for path in paths:
+            check(digest(pack.read(path)) == path.rsplit("/", 1)[1], "archive.object")
+        excluded = {"auth_principals", "auth_sessions", "source_artifacts", "import_records",
+                    "background_jobs", "export_artifacts", "offline_packages", "extension_devices"}
+        check(not names.intersection(f"data/{table}.jsonl" for table in excluded), "archive.nonportable")
+        seen = []
+        for entry in entries:
+            path = entry["path"]
+            check(re.fullmatch(r"data/[a-z0-9_]+\.jsonl", path), "archive.path")
+            payload = pack.read(path)
+            rows = payload.splitlines()
+            fields(entry, dict(byte_size=len(payload), sha256=digest(payload), record_count=len(rows)),
+                   "archive.entry")
+            check(not any(secret in payload for secret in credentials) and b"$argon2" not in payload
+                  and not re.search(rb'"(?:password_hash|access_token|token_digest|session_secret)"\s*:', payload),
+                  "archive.credentials")
+            if path == "data/conversations.jsonl":
+                seen = [json.loads(row)["id"] for row in rows]
+        check(len(seen) == len(expected) and set(seen) == set(expected), "archive.ownership")
+
+
 def archive(client, user, owner, *, system):
     stage = client.run.stage
     name = "system" if system else "personal"
@@ -552,8 +682,10 @@ def archive(client, user, owner, *, system):
         receipt = client.get(base + "/exports", "POST", status=202, headers=key(), data=dict(include_archived=True))
         exported = job(client, receipt)
         blob = raw(client, exported["download_url"])
-        with ZipFile(BytesIO(blob)) as pack:
-            check(pack.testzip() is None and len(pack.namelist()) > 1, "archive.invalid")
+        expected = {**before, **root_before} if system else before
+        credentials = {value.encode() for account in (client, user)
+                       for value in (account.password, account.session.partition("=")[2]) if value}
+        verify_archive(blob, name, expected, credentials)
         client.run.log("archive", byte_size=len(blob), sha256=digest(blob))
     with stage(name + "_preview"):
         headers, stream = multipart("file", name + ".cr", blob, "application/octet-stream")
@@ -563,6 +695,9 @@ def archive(client, user, owner, *, system):
         payload = dict(preview_job_id=pid, content_digest=preview["content_digest"])
         check(preview["artifact_available"] is True, "archive.unavailable")
         if system:
+            targets = client.get(base + "/account-targets?q=journeys")
+            check(one(targets["items"], "archive.targets")["id"] == owner, "archive.target")
+            user.get(base + "/account-targets", status=404)
             mapping = f"{base}/previews/{pid}/accounts"
             page = client.get(mapping)
             fields(page, dict(total=2, unresolved=1), "archive.accounts")
@@ -589,6 +724,43 @@ def archive(client, user, owner, *, system):
         client.run.log("verified_restore", conversations=count)
 
 
+def account_actions(user, admin, owner):
+    with user.run.stage("account_profile"):
+        profile = dict(display_name="Synthetic reader")
+        fields(user.get("/api/auth/me", "PATCH", data=profile), profile, "profile.update")
+        fields(user.get("/api/auth/session"), dict(**profile, user_id=owner), "profile.session")
+    with user.run.stage("admin_request"):
+        mine, inbox = "/api/me/requests", "/api/admin/requests"
+        issue = dict(kind="ISSUE", title="Synthetic support", body="Verify export", notify_replies=False)
+        opened = user.get(mine, "POST", headers=key(), data=issue, status=201)
+        suffix = "/" + str(uid(opened["id"]))
+        check(any(r["id"] == opened["id"] for r in admin.get(inbox)["items"]), "request.list")
+        user.get(inbox, status=404)
+        reply = admin.get(inbox + suffix + "/messages", "POST", headers=key(),
+                          data=dict(base_revision=opened["revision"], body="Which format?"))
+        fields(reply, dict(status="WAITING", message_total=2), "request.reply")
+        headers = key()
+        data = dict(base_revision=reply["revision"], body="Canonical JSONL")
+        for _ in range(2):
+            ack = user.get(mine + suffix + "/messages", "POST", headers=headers, data=data)
+            fields(ack, dict(status="OPEN", message_total=3), "request.retry")
+        saved = admin.get(inbox + suffix)
+        check(saved["owner"]["id"] == owner and saved["messages"][-1]["body"] == data["body"], "request.read")
+        resolved = admin.get(inbox + suffix + "/decision", "POST", headers=key(),
+                             data=dict(base_revision=saved["revision"], action="RESOLVE", body="Verified"))
+        check(resolved["status"] == user.get(mine + suffix)["status"] == "RESOLVED", "request.resolve")
+    with user.run.stage("session_revoke"):
+        route = "/api/admin/access/users/" + owner + "/sessions/revoke"
+        user.get(route, "POST", status=404)
+        before = snapshot(user)
+        check(admin.get(route, "POST")["revoked_sessions"] >= 1, "session.revoke")
+        user.get(CONVERSATIONS, status=401)
+        auth = user.get("/api/auth/login", "POST",
+                        data=dict(email="journeys@matrix.invalid", password=user.password))
+        fields(auth, dict(authenticated=True, user_id=owner), "session.login")
+        check(before == snapshot(user), "session.lost_data")
+
+
 def exercise(admin, result):
     result["profile"] = "core_operations"
     user, owner = accounts(admin)
@@ -598,7 +770,9 @@ def exercise(admin, result):
     ids, pid = extension(user, owner)
     check_readers(user, admin, owner, ids, pid)
     batch_export(user, admin, ids)
+    single_export(user, ids)
     archive(user, user, owner, system=False)
     archive(admin, user, owner, system=True)
     mutations(user)
     imports(user)
+    account_actions(user, admin, owner)

@@ -6,10 +6,60 @@ from zipfile import ZipFile
 
 import monitor
 import preload
-from operations import Reject, digest, multipart, reader_zip, transfer, verify_batch, verify_copies, wait, window
+from operations import (
+    Reject, digest, multipart, reader_zip, transfer, verify_archive, verify_batch, verify_cleanup, verify_copies,
+    wait, window,
+)
 
 
 class OperationContracts(unittest.TestCase):
+    def test_archive_checks_real_members_not_only_manifest_claims(self):
+        sha = digest(b"fixture")
+        expected = {"owned": ((), (sha, sha))}
+
+        def pack(*, cid="owned", value="", attachment=b"fixture", extra=False, wrong_hash=False):
+            data = json.dumps(dict(id=cid, title=value)).encode()
+            entry = dict(path="data/conversations.jsonl", byte_size=len(data), record_count=1,
+                         sha256="0" * 64 if wrong_hash else digest(data))
+            manifest = dict(format="chat-reader-personal-archive", version=1, canonical_entries=[entry],
+                            assets=dict(complete=True, included_objects=1))
+            buf = BytesIO()
+            with ZipFile(buf, "w") as z:
+                z.writestr("manifest.json", json.dumps(manifest))
+                z.writestr(entry["path"], data)
+                z.writestr(f"assets/objects/{sha[:2]}/{sha}", attachment)
+                if extra:
+                    z.writestr("data/source_artifacts.jsonl", b"")
+            return buf.getvalue()
+
+        verify_archive(pack(), "personal", expected, {b"private"})
+        for blob in (pack(cid="other"), pack(value="private"), pack(value="$argon2id$"),
+                     pack(attachment=b"altered"), pack(extra=True), pack(wrong_hash=True)):
+            with self.assertRaises(Reject):
+                verify_archive(blob, "personal", expected, {b"private"})
+
+    def test_cleanup_stops_on_failure_and_requires_source_retirement_and_owned_result(self):
+        def task(state, ids):
+            return dict(status="committed", result=dict(conversation_ids=ids,
+                        source_cleanup=dict(state=state, retryable=state != "completed")))
+
+        client = Mock()
+        for state in ("failed", "blocked"):
+            client.get.reset_mock()
+            client.get.return_value = task(state, ["kept"])
+            with self.assertRaises(Reject):
+                verify_cleanup(client, "/api/imports/example", ["kept"])
+            client.get.assert_called_once()
+        for ids, sources in (([], []), (["kept"], ["input"])):
+            client.get.side_effect = [task("completed", ids), sources]
+            with self.assertRaises(Reject):
+                verify_cleanup(client, "/api/imports/example", ["kept"])
+        done = task("completed", ["kept"])
+        client.get.side_effect = [task("pending", ["kept"]), done, []]
+        with patch("operations.time.sleep"):
+            result = verify_cleanup(client, "/api/imports/example", ["kept"])
+        self.assertEqual(result, done["result"]["source_cleanup"])
+
     def test_batch_requires_selected_order_and_complete_current_versions(self):
         originals = [(cid, [dict(id=cid, role="user", current_version=dict(id="v", display_text=cid))])
                      for cid in ("second", "first")]
@@ -55,6 +105,26 @@ class OperationContracts(unittest.TestCase):
         self.assertEqual(monitor.role("reader-worker", cmd), "worker")
         self.assertEqual(monitor.role("reader-api", cmd), "api")
         self.assertEqual(monitor.role("reader-api", "other"), "setup_and_other")
+
+    def test_thin_parent_fences_service_exit_before_and_after_exec(self):
+        with (patch("preload.os.WNOHANG", 1, create=True), patch("preload.os.waitpid") as check_pid,
+              patch("preload.os.wait", create=True, return_value=(41, 0)) as wait_child,
+              patch("preload.os.kill") as kill, patch("preload.signal.signal")):
+            self.assertEqual(preload.watch_services({1, 42}), 3)
+            check_pid.assert_not_called()
+            check_pid.side_effect = ChildProcessError
+            with self.assertRaises(ChildProcessError):
+                preload.watch_services({41, 42})
+            kill.assert_not_called()
+            check_pid.side_effect = lambda pid, _: (pid if pid == 41 else 0, 0)
+            self.assertEqual(preload.watch_services({41, 42}), 3)
+            kill.assert_called_once_with(42, preload.signal.SIGTERM)
+            wait_child.assert_not_called()
+            kill.reset_mock()
+            check_pid.side_effect = None
+            check_pid.return_value = (0, 0)
+            self.assertEqual(preload.watch_services({41, 42}), 3)
+            kill.assert_called_once_with(42, preload.signal.SIGTERM)
 
     def test_restore_requires_every_original_and_exact_multiplicity(self):
         a = ((("user", "question"),), ("asset-a",))

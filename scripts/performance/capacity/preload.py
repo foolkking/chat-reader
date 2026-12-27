@@ -18,10 +18,38 @@ def ensure_clean(pool):
         raise RuntimeError("Unsafe preload boundary")
 
 
+def watch_services(children):
+    # The interpreter has been replaced, but the two servers still have this
+    # PID as their parent. Only signal children verified by the kernel.
+    if len(children) != 2 or min(children) <= 1:
+        return 3
+    exited = {pid for pid in children if os.waitpid(pid, os.WNOHANG)[0]}
+    children.difference_update(exited)
+
+    def stop(*_):
+        for pid in children:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+    if exited:
+        stop()
+        return 3
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    pid, status = os.wait()
+    children.remove(pid)
+    stop()
+    return os.waitstatus_to_exitcode(status) or 3
+
+
 def main():
     if (sys.platform != "linux" or os.getenv("APP_ENV") != "test"
             or os.getenv("MATRIX_PRELOAD") != "1" or os.getenv("GROUP_BYTES") != str(256 << 20)):
         raise RuntimeError("Only available in the disposable small-stack laboratory")
+    if sys.argv[1:2] == ["--watch"]:
+        return watch_services({int(value) for value in sys.argv[2:]})
     sys.path.insert(0, "/app")
     gc.disable()
     from sqlalchemy.orm import configure_mappers
@@ -32,13 +60,6 @@ def main():
     ensure_clean(engine.pool)
     gc.freeze()
     children = set()
-
-    def stop(*_):
-        for pid in children:
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
 
     for service in ("worker", "api"):
         pid = os.fork()
@@ -53,12 +74,9 @@ def main():
                 uvicorn.run("app.main:app", host="127.0.0.1", port=8000, access_log=False)
             return 0
         children.add(pid)
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    pid, status = os.wait()
-    children.remove(pid)
-    stop()
-    return os.waitstatus_to_exitcode(status) or 3
+    # Drop the coordinator's copy of the ORM and import machinery. Replacing
+    # this same process preserves supervision and full cgroup accounting.
+    os.execv(sys.executable, [sys.executable, "-I", "-S", "-B", __file__, "--watch", *map(str, children)])
 
 
 if __name__ == "__main__":
