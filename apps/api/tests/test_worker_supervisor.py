@@ -527,6 +527,7 @@ def test_standalone_linux_worker_reuses_clean_template_only_with_measured_capaci
         with monkeypatch.context() as local:
             loop, _ = _compact_loop(local, jobs=2)
             supervisor.sys.modules["__main__"].__spec__.name = "app.workers.import_worker"
+            local.setattr(supervisor, "_standalone_backlog", lambda: len(loop.jobs) >= 2)
             local.setattr(supervisor, "effective_total_memory_bytes", lambda: size and size * supervisor.MIB)
             local.setattr(supervisor, "prepare_execution_child", lambda _: SimpleNamespace(activate=loop.spawn))
             loop.after_child = lambda: setattr(loop.shutdown, "requested", loop.completed == 2)
@@ -535,3 +536,36 @@ def test_standalone_linux_worker_reuses_clean_template_only_with_measured_capaci
             assert loop.events.count(("start_template", "compact_template")) == int(warm)
             assert loop.events.count(("fork", "compact_template")) == 2 * int(warm)
             assert loop.completed == 2 and not loop.held and loop.active_child is None
+
+
+def test_standalone_lone_job_uses_prepared_child_without_template(monkeypatch):
+    loop, _ = _compact_loop(monkeypatch, jobs=1)
+    supervisor.sys.modules["__main__"].__spec__.name = "app.workers.import_worker"
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 640 * supervisor.MIB)
+    monkeypatch.setattr(supervisor, "_standalone_backlog", lambda: False, raising=False)
+    monkeypatch.setattr(supervisor, "prepare_execution_child", lambda _: SimpleNamespace(activate=loop.spawn))
+    loop.after_child = lambda: setattr(loop.shutdown, "requested", True)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown)
+    assert loop.completed == 1 and not loop.held and loop.active_child is None
+    assert not any(event[0] in {"start_template", "fork"} for event in loop.events)
+
+
+def test_standalone_backlog_includes_only_due_rows_across_both_queues(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine("sqlite://")
+    monkeypatch.setattr(supervisor, "SessionLocal", sessionmaker(engine))
+    with engine.begin() as db:
+        for name in ("imports", "background_jobs"):
+            db.exec_driver_sql(f"CREATE TABLE {name} (id int, status text, next_run_at datetime)")
+            db.exec_driver_sql(f"INSERT INTO {name} VALUES (1, 'queued', '2999-01-01'), (2, 'processing', NULL)")
+        db.exec_driver_sql("INSERT INTO imports VALUES (3, 'queued', NULL)")
+    assert not supervisor._standalone_backlog()
+    with engine.begin() as db:
+        db.exec_driver_sql("INSERT INTO background_jobs VALUES (3, 'queued', '2000-01-01')")
+    assert supervisor._standalone_backlog()
+    with engine.begin() as db:
+        db.exec_driver_sql("DELETE FROM imports")
+        db.exec_driver_sql("INSERT INTO background_jobs VALUES (4, 'queued', NULL)")
+    assert supervisor._standalone_backlog()

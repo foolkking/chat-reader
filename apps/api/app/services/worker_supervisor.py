@@ -66,6 +66,20 @@ def _queue_state():
         return db.execute(select(due, active)).one()
 
 
+def _standalone_backlog():
+    """Look for a second eligible row without counting or loading the queue."""
+    from sqlalchemy import select, union_all
+
+    now = datetime.now(timezone.utc)
+    pending = union_all(*(
+        select(model.id).where(model.status == "queued", eligible(model, now))
+        for model in (ImportRecord, BackgroundJob)
+    )).subquery()
+    with SessionLocal() as db:
+        bound_worker_transaction(db)
+        return db.scalar(select(select(pending.c.id).offset(1).exists()))
+
+
 def parallel_backend_available(db):
     return db.get_bind().dialect.name == "postgresql"
 
@@ -682,7 +696,13 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 elif not _can_prepare_offline(running=True):
                                     retire_idle()
                                     previous_offline = False
-                        if reuse_standby and not template_unavailable and not previous_offline and prepared is None:
+                        # A dedicated worker can run an isolated task directly
+                        # in its prepared process. Keeping a fork parent as well
+                        # adds copy-on-write pages with no startup time to save.
+                        # Switch only between jobs, never discard a ready child.
+                        if (reuse_standby and not template_unavailable and not previous_offline
+                                and prepared is None
+                                and (compact_template or template is not None or _standalone_backlog())):
                             due, legacy_recovery_needed = _queue_state()
                             prepare_compact(due)
                             defer_preparation = not due

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充[大包导出、整栈对照及多账号读写](testing.md#large-bundles-20261228)，限定[独立 worker 预载条件](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)。
+
 2026-12-28 记录 [Markdown 和 CanJSON 附件导出的进度频率与取消检查](system/ARTIFACT_LIFECYCLE_CONTRACT.md#attachment-bundle-progress)。
 
 2026-12-28 补充[分批写入和同时登录](testing.md#login-admission-20261228)、[等候间隔](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)及[独立 worker 预载条件](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)。
