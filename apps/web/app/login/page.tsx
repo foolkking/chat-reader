@@ -28,7 +28,7 @@ function LoginForm() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const admissionEnabled = useRef(false);
+  const admissionEnabled = useRef<boolean | null>(null);
   const admission = useRef<AbortController | null>(null);
   const [passwordResetAvailable, setPasswordResetAvailable] = useState(false);
   const [cleanup, setCleanup] = useState<LoginCleanup>({ status: "checking" });
@@ -124,6 +124,7 @@ function LoginForm() {
     if (!ready) return;
     let active = true;
     const version = requestVersion.current;
+    admissionEnabled.current = null;
     const setupRequest = readAuthSetup().then(setup => {
       if (active) admissionEnabled.current = setup.login_admission === true;
       return setup;
@@ -160,9 +161,19 @@ function LoginForm() {
     setError("");
     try {
       if (!(await canContinue())) return;
-      if (admissionEnabled.current) {
-        await waitForLoginAdmission(controller.signal, () => setWaiting(true));
+      // Autofill can submit before setup finishes. An unknown policy can
+      // safely ask for a place. Unconstrained servers answer immediately.
+      if (admissionEnabled.current !== false) {
+        const showWait = () => setWaiting(true);
+        const timer = window.setTimeout(showWait, 500);
+        let assertCurrent;
+        try {
+          assertCurrent = await waitForLoginAdmission(controller.signal, showWait);
+        } finally {
+          window.clearTimeout(timer);
+        }
         if (!(await canContinue())) return;
+        assertCurrent();
       }
       controller.signal.throwIfAborted();
       admission.current = null;

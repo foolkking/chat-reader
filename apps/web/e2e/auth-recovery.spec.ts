@@ -737,3 +737,36 @@ for (const action of ["cancel", "release", "cleanup", "account", "expired"] as c
     expect(passwords).toBe(action === "release" ? 1 : 0);
   });
 }
+
+for (const action of ["cancel", "timeout"] as const) {
+  test(`a slow first admission check before setup completes · ${action}`, async ({ page }) => {
+    let checks = 0, passwords = 0;
+    await page.route("**/api/auth/setup/status", () => undefined);
+    await page.route("**/api/auth/login/admission", route => {
+      expect(route.request().postData()).toBeFalsy();
+      checks++;
+    });
+    await page.route("**/api/auth/login", route => {
+      passwords++;
+      return route.fulfill({ status: 401, json: {} });
+    });
+    await page.goto("/login?reauth=1");
+    await page.locator("#login-email").fill("one@example.test");
+    const password = page.locator("#login-password");
+    await password.fill("temporary test value");
+    await password.press("Enter");
+    const cancel = page.getByRole("button", { name: "Cancel wait" });
+    await expect(cancel).toBeVisible();
+    if (action === "cancel") {
+      await cancel.press("Enter");
+      await expect(password).toBeFocused();
+    } else {
+      await expect(page.locator("form").getByRole("alert")).toContainText(
+        "before your password was sent", { timeout: 15_000 });
+    }
+    await expect(password).toBeEnabled();
+    await expect(password).toHaveValue("");
+    expect(checks).toBe(1);
+    expect(passwords).toBe(0);
+  });
+}

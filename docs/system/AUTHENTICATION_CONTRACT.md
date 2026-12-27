@@ -13,12 +13,16 @@ check is due. A rolling window of 12 includes active and queued password
 requests and the last 1.25 seconds of ready responses. These checks use no
 account lookup, database connection, password slot or login attempt.
 
-The user can cancel while waiting. The browser stops on an account change,
+Submitting before setup completes also requests an anonymous place. A server
+without a capacity constraint answers immediately. The user can cancel once
+the first check takes 500 ms or the server returns a waiting response.
+The browser stops on an account change,
 page exit, failed check or six-minute deadline. An expired place, restart or
 switch to a different API process can end the wait. The user must initiate a
 new attempt. A ready response only advises when to submit. The browser checks
-local cleanup again before sending the password once. Existing direct clients
-and older servers retain the ordinary login path. All submissions still use
+local cleanup and the session generation again before sending the password
+once. Existing direct clients and completed setup responses without the flag
+retain the ordinary login path. All submissions still use
 the verification, throttling and transaction rules below.
 
 ## Password workspace under memory pressure

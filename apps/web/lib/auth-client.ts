@@ -114,7 +114,7 @@ function delayLoginPoll(ms: number, signal: AbortSignal) {
 
 // This advisory queue carries no account, password or session. Only the
 // existing, single password POST can create a session or count an attempt.
-export async function waitForLoginAdmission(signal: AbortSignal, onWait: () => void): Promise<void> {
+export async function waitForLoginAdmission(signal: AbortSignal, onWait: () => void): Promise<() => void> {
   const until = Date.now() + 6 * 60_000;
   const version = sessionVersion;
   let place: string | undefined;
@@ -132,7 +132,9 @@ export async function waitForLoginAdmission(signal: AbortSignal, onWait: () => v
     if (!response.ok) throw new AuthRequestError("Login wait unavailable.", response.status);
     const state = await response.json();
     check();
-    if (state?.ready === true) return;
+    // The final local cleanup check also yields to other tabs. Revalidate
+    // the same generation after it, immediately before sending credentials.
+    if (state?.ready === true) return check;
     if (state?.ready !== false || typeof state.place !== "string" || !/^[\w-]{32}$/.test(state.place)
       || (place && state.place !== place) || !Number.isInteger(state.wait_ms)
       || state.wait_ms < 400 || state.wait_ms > 20_000) {

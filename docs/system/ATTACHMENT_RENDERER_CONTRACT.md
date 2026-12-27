@@ -1,5 +1,15 @@
 # Attachment Renderer Contract
 
+## Shared attachment visibility
+
+A live share serves files linked to the current versions of its visible
+messages. The file must belong to that conversation and remain attached.
+Frozen snapshots contain text only and never gain access to later uploads.
+Both the shared Reader and the attachment detail endpoint use the display
+name and omit the upload identifier and private source metadata. Only
+validated, source-bound image sizing fields can pass through the metadata
+object. Owner access to retained message versions is unchanged.
+
 ## Online preview startup (local candidate, December 3, 2026)
 
 Opening a known PDF starts loading the public PDF.js module while the Viewer reads its scoped metadata. Only the final attachment capability and content URL permit reading the PDF. Opening a different format or mounting the provider does not warm PDF.js. HTTP content remains on 64 KiB demand ranges.

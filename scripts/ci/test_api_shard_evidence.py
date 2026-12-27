@@ -64,12 +64,12 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8337)
-        self.assertEqual(plan["api"]["expected_passed"], 8334)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1203)
+        self.assertEqual(plan["api"]["collected_count"], 8340)
+        self.assertEqual(plan["api"]["expected_passed"], 8337)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1206)
         self.assertEqual(plan["api"]["additional_existing_cases"], 124)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 58)
-        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 27)
+        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 28)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
@@ -97,6 +97,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_small_stack_processing.py", 30, 1),
             ("test_compact_server.py", 11, 4),
             ("test_login_admission.py", 3, 3),
+            ("test_account_resources.py", 3, 4),
             ("test_login_transactions.py", 10, 3),
             ("test_login_transactions_postgres.py", 2, 4),
             ("test_append_write_batches.py", 2, 1),
@@ -125,7 +126,7 @@ class ApiShardTests(unittest.TestCase):
         ):
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
             self.assertEqual(plan["api"]["assignment"]["tests/" + file], shard)
-        self.assertEqual(len(plan["api"]["assignment"]), 387)
+        self.assertEqual(len(plan["api"]["assignment"]), 388)
         for file, prior_count, added, count, shard in (
             ("test_bounded_zip_streaming.py", 51, 9, 60, 3),
             ("test_import_analysis_postgres.py", 23, 1, 24, 2),

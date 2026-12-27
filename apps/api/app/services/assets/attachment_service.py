@@ -50,13 +50,19 @@ def get_owner_attachment(
 
 
 def get_share_attachment(db: Session, share: Share, attachment_id: uuid.UUID) -> Attachment:
+    # Frozen shares are text-only. A newer version of a message cannot grant
+    # that snapshot access to a file added after publication.
+    if share.content_mode != "live":
+        raise AttachmentAccessError("Attachment not found.")
     query = (
         db.query(Attachment)
         .join(MessageVersionAttachment, MessageVersionAttachment.attachment_id == Attachment.id)
         .join(Message, Message.current_version_id == MessageVersionAttachment.message_version_id)
         .filter(
             Attachment.id == attachment_id,
+            Attachment.conversation_id == share.conversation_id,
             Attachment.deleted_at.is_(None),
+            Attachment.status != "detached",
             Message.conversation_id == share.conversation_id,
             Message.is_deleted.is_(False),
         )
@@ -89,9 +95,20 @@ def attachment_content(attachment: Attachment) -> AttachmentContent:
 
 def attachment_read(attachment: Attachment, *, content_prefix: str = "/api/attachments") -> AttachmentRead:
     asset = attachment.asset_object
+    shared = content_prefix.startswith("/api/shared/")
+    metadata = attachment.metadata_ or {}
+    if shared:
+        # Both embedded Reader blocks and single-file responses use this
+        # projection. Never forward arbitrary import metadata or upload IDs.
+        from app.services.assets.image_geometry import DISPLAY_KEY, KEY, selected_display, selected_geometry
+        metadata = {}
+        if geometry := selected_geometry(attachment):
+            metadata[KEY] = geometry
+        if display := selected_display(attachment):
+            metadata[DISPLAY_KEY] = display
     content_available = bool(
         attachment.deleted_at is None
-        and attachment.status in {"available", "detached"}
+        and (attachment.status == "available" or (not shared and attachment.status == "detached"))
         and attachment.resolution_status == "resolved"
         and asset is not None
         and asset.status == "available"
@@ -112,15 +129,15 @@ def attachment_read(attachment: Attachment, *, content_prefix: str = "/api/attac
         id=attachment.id,
         conversation_id=attachment.conversation_id,
         asset_object=asset_read,
-        original_filename=attachment.original_filename,
+        original_filename=attachment.display_name if shared else attachment.original_filename,
         display_name=attachment.display_name,
         declared_mime_type=attachment.declared_mime_type,
         detected_mime_type=attachment.detected_mime_type or (asset.detected_mime_type if asset else None),
         status=attachment.status,
         scan_status=attachment.scan_status,
         source_type=attachment.source_type,
-        source_attachment_id=attachment.source_attachment_id,
-        metadata=attachment.metadata_ or {},
+        source_attachment_id=None if shared else attachment.source_attachment_id,
+        metadata=metadata,
         resolution_status=attachment.resolution_status,
         created_at=attachment.created_at,
         content_url=f"{base}?disposition=inline" if content_available else None,
