@@ -48,6 +48,13 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
         previous = db.get(ArchiveRestoreReceipt, (owner_user_id, expected_digest), populate_existing=True) if record_restore else None
         if previous:
             return {**previous.result, "already_restored": True}
+        if record_restore:
+            # System restores check all mapped accounts together before the
+            # first user view. Personal restores own their account fence here.
+            from app.services.account_storage import watch_restore_accounts
+            from app.services.exporting.archive_capacity import require_restore_capacity
+            watch_restore_accounts(db, [owner_user_id])
+            require_restore_capacity(db, archive, personal=owner_user_id)
         from app.services.exporting.archive_user_features import (
             archive_collection_counts, personal_collection_capacity, require_collection_capacity,
         )

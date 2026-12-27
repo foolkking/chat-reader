@@ -582,7 +582,7 @@ def restore_backup(backup_id: uuid.UUID, request: Request, db: Session = Depends
         # Direct restores have no job wrapper. Read the target policy in the
         # restore transaction, after the audit record has been persisted.
         with processing_policy(db, actor_id):
-            restored = restore_system_archive(db, archive_path, target_root_id=actor_id)
+            restored = restore_system_archive(db, archive_path, target_root_id=actor_id, preflight_storage=True)
         record = db.get(SystemBackupRecord, record_id)
         assert record is not None
         record.status = "COMPLETED"

@@ -285,3 +285,116 @@ def test_archive_failure_only_exposes_exact_capacity_codes():
         assert public_task_error(archive_job_error(exc)) == exc.code
         assert public_task_error(exc.code + " private") == "TASK_FAILED"
         assert archive_job_error(RuntimeError(exc.code + " private")) == ARCHIVE_FAILURE_MESSAGE
+
+
+def test_system_checks_all_recipients_before_any_asset_is_published(auth_client, archive_db, tmp_path, monkeypatch):
+    from app.services.exporting import personal_restore
+
+    assert owner_login(auth_client).status_code == 200
+    assert auth_client.put("/api/admin/features", json={
+        "storage_quota_enabled": True, "maximum_storage_bytes": 6,
+    }).status_code == 200
+    task = preview(auth_client, _source(tmp_path))
+    choose_all_unmapped_as_new(auth_client, task)
+    job_id = auth_client.post("/api/system/archive/restores", json=confirmation(auth_client, task)).json()["job_id"]
+    published = []
+    original = personal_restore._restore_assets
+
+    def trace(*args, **kwargs):
+        published.append(args[1].counts["asset_objects"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(personal_restore, "_restore_assets", trace)
+    run_job(job_id, "system_archive_restore")
+    failed = auth_client.get(f"/api/tasks/{job_id}").json()
+    assert failed["status"] == "failed" and failed["error_message"] == StorageExceeded.code
+    assert published == []
+    assert auth_client.put("/api/admin/features", json={"maximum_storage_bytes": 7}).status_code == 200
+    assert auth_client.post(f"/api/tasks/{job_id}/retry").status_code == 200
+    run_job(job_id, "system_archive_restore")
+    assert auth_client.get(f"/api/tasks/{job_id}").json()["status"] == "committed"
+    assert sorted(published) == [0, 1]
+
+
+def test_personal_capacity_preview_matches_history_notes_and_account_local_dedup(archive_client, monkeypatch):
+    from app.services.account_storage import summary
+    from app.services.exporting import personal_restore
+
+    client, path, owner, _, engine = archive_client
+    with Session(engine) as db:
+        db.add(InstanceFeaturePolicy(id=1, storage_quota_enabled=True, maximum_storage_bytes=1))
+        db.commit()
+    task = ready_preview(client, path, engine)
+    projected = task["result"]["storage_capacity"]
+    assert projected["used_bytes"] == 0 and projected["limit_bytes"] == 1
+    assert projected["shortage_bytes"] == projected["added_bytes"] - 1 > 0
+    job_id = client.post("/api/me/archive/restores", json={
+        "preview_job_id": task["job_id"], "content_digest": task["result"]["content_digest"],
+    }).json()["job_id"]
+    with monkeypatch.context() as patch:
+        patch.setattr(personal_restore, "_restore_assets", lambda *_: pytest.fail("capacity checked too late"))
+        run_personal(engine, job_id, "personal_archive_restore")
+    assert client.get(f"/api/tasks/{job_id}").json()["error_message"] == StorageExceeded.code
+    with Session(engine) as db:
+        db.get(InstanceFeaturePolicy, 1).maximum_storage_bytes = projected["added_bytes"]
+        db.commit()
+    assert client.post(f"/api/tasks/{job_id}/retry").status_code == 200
+    run_personal(engine, job_id, "personal_archive_restore")
+    assert client.get(f"/api/tasks/{job_id}").json()["status"] == "committed"
+    with Session(engine) as db:
+        actual = summary(db, owner)
+        assert actual["used_bytes"] == projected["added_bytes"]
+        assert all(actual["breakdown"][k] > 0 for k in ("messages", "notes", "attachments"))
+    replay = ready_preview(client, path, engine)["result"]["storage_capacity"]
+    assert replay["added_bytes"] == replay["shortage_bytes"] == 0
+
+
+@pytest.mark.parametrize("quota_mode,configured,expected", [(False, 0, 0), (True, 1, 0), (False, 2, 2 * 1024**2)])
+def test_archive_upload_capabilities_report_user_limit_not_parser_sentinel(auth_client, quota_mode, configured, expected):
+    assert owner_login(auth_client).status_code == 200
+    assert auth_client.put("/api/admin/features", json={
+        "storage_quota_enabled": quota_mode, "maximum_bundle_compressed_mb": configured,
+    }).status_code == 200
+    for scope in ("me", "system"):
+        response = auth_client.get(f"/api/{scope}/archive/capabilities")
+        assert response.status_code == 200 and response.json()["maximum_upload_bytes"] == expected
+
+
+@pytest.mark.parametrize("target_limit,imported_limit,override,success", [
+    (0, 1, 2, False), (0, 1, 3, True), (1, 3, None, True), (1, 1, 0, True),
+])
+def test_system_worker_prechecks_adopted_limits_and_new_account_overrides(
+        auth_client, archive_db, tmp_path, monkeypatch, target_limit, imported_limit, override, success):
+    from app.services import account_storage
+    from app.services.exporting import personal_restore
+    from app.services.feature_policies import POLICY_FIELDS, get_feature_policy
+    from test_storage_merge_regressions import SOURCE_USER, _archive
+
+    assert owner_login(auth_client).status_code == 200
+    assert auth_client.put("/api/admin/features", json={
+        "storage_quota_enabled": bool(target_limit), "maximum_storage_bytes": target_limit,
+    }).status_code == 200
+    with auth_middleware.SessionLocal() as db:
+        policy = get_feature_policy(db)
+        incoming = {field: getattr(policy, field) for field in POLICY_FIELDS}
+    incoming.update(id=1, storage_quota_enabled=True, maximum_storage_bytes=imported_limit)
+    grants = [] if override is None else [{"user_id": SOURCE_USER, "storage_bytes": override, "revision": 1}]
+    task = preview(auth_client, _archive(tmp_path, features=incoming, overrides=grants))
+    choose_all_unmapped_as_new(auth_client, task)
+    payload = {**confirmation(auth_client, task), "system_configuration_choice": "adopt_features"}
+    job_id = auth_client.post("/api/system/archive/restores", json=payload).json()["job_id"]
+    if not success:
+        monkeypatch.setattr(personal_restore, "_restore_assets", lambda *_: pytest.fail("started restoring content"))
+    run_job(job_id, "system_archive_restore")
+    result = auth_client.get(f"/api/tasks/{job_id}").json()
+    with auth_middleware.SessionLocal() as db:
+        if not success:
+            assert result["status"] == "failed" and result["error_message"] == StorageExceeded.code
+            assert not get_feature_policy(db).storage_quota_enabled
+            assert db.query(User).count() == 1 and db.query(Conversation).count() == 0
+            return
+        assert result["status"] == "committed"
+        owner = db.query(User).filter_by(role="USER").one().id
+        actual = account_storage.summary(db, owner)
+        assert actual["used_bytes"] == 3
+        assert actual["limit_bytes"] == (imported_limit if override is None else override)

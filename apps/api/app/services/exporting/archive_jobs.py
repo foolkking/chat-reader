@@ -12,13 +12,13 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.services.processing_quotas import get_settings
+from app.services.processing_quotas import capacity_mode, get_settings, processing_quota
 from app.models.background_job import BackgroundJob
 from app.models.export_artifact import ExportArtifact
 from app.models.user import User
 from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.services.assets.asset_store import LocalAssetStore
-from app.services.exporting.archive_preflight import inspect_personal_archive
+from app.services.exporting.archive_preflight import open_personal_archive
 from app.services.exporting.archive_transaction import track_archive_object
 from app.services.exporting.personal_archive import create_personal_archive
 from app.services.exporting.personal_restore import restore_personal_archive
@@ -30,6 +30,13 @@ ACTIVE = ("queued", "processing", "cancelling")
 UPLOAD_SCOPE = "archive_upload"
 ARCHIVE_UPLOAD_FORMATS = {"personal": "personal-archive-upload", "system": "system-archive-upload"}
 logger = logging.getLogger(__name__)
+
+
+def archive_upload_limit():
+    """Expose the product setting, not the parser's positive integer sentinel."""
+    if capacity_mode() or not processing_quota("bundle_compressed_mb"):
+        return 0
+    return get_settings().bundle_max_compressed_bytes
 
 
 def _utc(value):
@@ -309,8 +316,10 @@ def process_personal_archive_job(db, job, report):
     if digest.hexdigest() != artifact.sha256:
         raise SystemArchiveError("The uploaded archive changed. Upload it again.", 409)
     if job.job_type == "personal_archive_preflight":
-        preview = inspect_personal_archive(path, heartbeat=heartbeat)
+        from app.services.exporting.archive_capacity import preview_capacity
         from app.services.exporting.archive_user_features import personal_collection_capacity
+        with open_personal_archive(path, heartbeat=heartbeat) as archive:
+            preview = {**archive.preview(), **preview_capacity(db, archive, job.owner_user_id)}
         return {**preview, **personal_collection_capacity(
             db, job.owner_user_id, preview["personal_collection_counts"], preview["content_digest"],
         ), "expires_at": _utc(artifact.expires_at).isoformat()}

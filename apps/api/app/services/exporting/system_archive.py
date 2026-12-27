@@ -381,7 +381,7 @@ def restore_system_archive(
     db: Session, archive_path: Path, *, target_root_id: uuid.UUID | None = None,
     owner_mapping: dict[str, str] | None = None, expected_digest: str | None = None,
     system_configuration_choice: str = "keep_target", feature_revision: str | None = None,
-    progress_callback=None, heartbeat=None,
+    progress_callback=None, heartbeat=None, preflight_storage: bool = False,
 ) -> dict[str, int]:
     from app.services.exporting.system_archive_preflight import open_system_archive
     from app.services.exporting.system_archive_configuration import CONFIGURATION_MODELS
@@ -436,6 +436,35 @@ def restore_system_archive(
                            if target is not None and str(target) not in existing_user_ids}
             watch_restore_accounts(db, new_targets, new=True)
             merged_counts: dict[str, int] = {"users": len(mapped_user_targets)}
+            # Stage the administrator's choice in the same transaction before
+            # evaluating any destination. Existing overrides always take precedence.
+            if adopt_features:
+                from app.services.feature_policies import POLICY_FIELDS, FeaturePolicyConflict, update_feature_policy
+                from app.models.support_request import UserLimitOverride
+                source_policy = next(iter(checked.rows("feature_policy")), None)
+                if not source_policy or not feature_revision or not target_root_id:
+                    raise SystemArchiveError("Preview feature changes before adopting them.", 409)
+                try:
+                    _, changes = update_feature_policy(
+                        db, actor_user_id=target_root_id, base_revision=feature_revision,
+                        values={key: source_policy[key] for key in POLICY_FIELDS},
+                    )
+                except FeaturePolicyConflict as exc:
+                    raise SystemArchiveError("Feature settings changed. Preview the archive again.", 409) from exc
+                merged_counts["feature_changes"] = len(changes)
+                # Never replace the quota of an account already on this instance.
+                for grant in checked.rows("user_limit_overrides"):
+                    target_id = mapping[grant["user_id"]]
+                    if target_id is None or str(target_id) in existing_user_ids:
+                        continue
+                    payload = _decode_payload(UserLimitOverride, grant)
+                    payload.update(user_id=target_id, updated_by_user_id=mapping.get(grant.get("updated_by_user_id")),
+                                   last_operation_key=None, last_operation_digest=None)
+                    db.add(UserLimitOverride(**payload))
+                db.flush()
+            if preflight_storage:
+                from app.services.exporting.archive_capacity import require_restore_capacity
+                require_restore_capacity(db, checked, mapping=mapping)
             shared_sources = {name: set() for name in ("profiles", "profile_revisions", "rules", "rule_revisions")}
             # Restore owners of shared learned configuration before accounts
             # that merely hold grants. Otherwise an arbitrary UUID sort can
@@ -513,29 +542,6 @@ def restore_system_archive(
                     db, checked, mapping, checked.content_digest,
                 )
             merged_counts["system_skills_added"] = system_skills_added
-            if adopt_features:
-                from app.services.feature_policies import POLICY_FIELDS, FeaturePolicyConflict, update_feature_policy
-                from app.models.support_request import UserLimitOverride
-                source_policy = next(iter(checked.rows("feature_policy")), None)
-                if not source_policy or not feature_revision or not target_root_id:
-                    raise SystemArchiveError("Preview feature changes before adopting them.", 409)
-                try:
-                    _, changes = update_feature_policy(
-                        db, actor_user_id=target_root_id, base_revision=feature_revision,
-                        values={key: source_policy[key] for key in POLICY_FIELDS},
-                    )
-                except FeaturePolicyConflict as exc:
-                    raise SystemArchiveError("Feature settings changed. Preview the archive again.", 409) from exc
-                merged_counts["feature_changes"] = len(changes)
-                # Never replace the quota of an account already on this instance.
-                for grant in checked.rows("user_limit_overrides"):
-                    target_id = mapping[grant["user_id"]]
-                    if target_id is None or str(target_id) in existing_user_ids:
-                        continue
-                    payload = _decode_payload(UserLimitOverride, grant)
-                    payload.update(user_id=target_id, updated_by_user_id=mapping.get(grant.get("updated_by_user_id")),
-                                   last_operation_key=None, last_operation_digest=None)
-                    db.add(UserLimitOverride(**payload))
             # Access and registration policy always stay with the destination.
             db.flush()
             return merged_counts

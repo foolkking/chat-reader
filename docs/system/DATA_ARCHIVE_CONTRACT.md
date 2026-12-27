@@ -146,6 +146,20 @@ can receive archived quota overrides, and only when adopting feature settings.
 Existing account overrides, sign-in policy and credentials remain unchanged. Canonical rows, configuration, assets and the restore
 receipt commit or roll back together.
 
+In account storage mode, personal preview returns `storage_capacity` for a
+finite limit. The snapshot contains `used_bytes`, `added_bytes`, `limit_bytes`
+and `shortage_bytes`. It reserves no space. The worker rechecks the destination
+under the account lock before publishing objects and settles the actual change
+at commit. An already restored archive adds zero. Freeing space or changing the
+limit allows retry from the retained source while it is still available.
+
+The administrator restore endpoints check all mapped destinations before the
+first account publishes files. An adopted feature policy and new-account
+overrides are staged inside the restore transaction first. Attachment reuse
+reduces the charge only for an account that already references the object.
+The upload capabilities field `maximum_upload_bytes` returns `0` when the
+product limit is disabled. A missing capabilities response is a read failure.
+
 The separate administrator action `POST /api/admin/backups/{backup_id}/restore`
 uses a ready server artifact and the authenticated administrator's destination
 policy after recording the audit attempt. The isolated restore benchmark uses

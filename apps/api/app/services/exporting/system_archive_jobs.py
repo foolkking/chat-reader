@@ -261,7 +261,7 @@ def process_system_archive_job(db, job, report):
         expected_digest=payload["content_digest"],
         system_configuration_choice=payload.get("system_configuration_choice", "keep_target"),
         feature_revision=preview.result.get("system_configuration_conflicts", {}).get("feature_revision"),
-        progress_callback=progress, heartbeat=heartbeat)
+        progress_callback=progress, heartbeat=heartbeat, preflight_storage=True)
     result = {"restore_id": str(uuid.uuid5(job.owner_user_id, f"system-archive:{payload['content_digest']}")),
         "counts": counts, "parent_task_id": str(preview.id), "already_restored": False,
         "missing_assets": preview.result.get("missing_assets", 0),

@@ -6,11 +6,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.routes.tasks import background_job_read
 from app.core.database import get_db
-from app.services.processing_quotas import get_settings
 from app.models.background_job import BackgroundJob
 from app.schemas.task import BackgroundTaskRead
 from app.services.exporting.archive_jobs import (
-    PERSONAL_JOB_TYPES, archive_task_result, discard_personal_upload,
+    PERSONAL_JOB_TYPES, archive_task_result, archive_upload_limit, discard_personal_upload,
     queue_personal_export, queue_personal_restore, receive_personal_archive,
     reclaim_archive_upload_now, require_account,
 )
@@ -34,7 +33,7 @@ class PersonalRestoreRequest(BaseModel):
 def archive_capabilities(db: Session = Depends(get_db), scope: OwnershipScope = Depends(ownership_scope_from_request)):
     try:
         require_account(db, scope.owner_user_id)
-        return {"maximum_upload_bytes": get_settings().bundle_max_compressed_bytes, "upload_lifetime_hours": 24}
+        return {"maximum_upload_bytes": archive_upload_limit(), "upload_lifetime_hours": 24}
     except SystemArchiveError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
 

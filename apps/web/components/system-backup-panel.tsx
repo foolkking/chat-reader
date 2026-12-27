@@ -10,13 +10,14 @@ import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react
 import { cancelTask, confirmSystemArchiveRestore, discardSystemArchiveUpload, getSystemArchiveCapabilities, getSystemArchiveTasks, getTask, queueSystemArchiveExport, retryTask, uploadSystemArchive } from "../lib/api";
 import type { BackgroundTaskRead } from "../lib/types";
 import { authenticationGeneration } from "../lib/offline-access";
+import { storageSize as bytes } from "./account-storage";
 import { ArchivePreview, ArchiveProgress, archiveError, archiveStatus, archiveTaskLabel } from "./archive-ui";
 import { SystemArchiveOwnership } from "./system-archive-ownership";
 import { usePreferences } from "./preferences-provider";
 import { useInteractionDialog } from "./interaction-dialog-provider";
 
 const active = (task?: BackgroundTaskRead) => !!task && ["queued", "processing", "cancelling"].includes(task.status);
-const bytes = (size: number) => `${(size / 1024 / 1024).toFixed(size >= 1024 * 1024 ? 1 : 2)} MB`;
+
 const button = "btn-secondary min-h-11 px-3 text-sm";
 
 export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChange?: (dirty: boolean) => void; initialTaskId?: string }) {
@@ -100,8 +101,8 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
     });
   }
   async function upload() {
-    if (!file) return;
-    if (limit && file.size > limit) { setError(zh ? `文件超过 ${bytes(limit)} 的上传上限。` : `The file exceeds the ${bytes(limit)} upload limit.`); return; }
+    if (!file || limit == null) return;
+    if (limit > 0 && file.size > limit) { setError(zh ? `文件超过 ${bytes(limit)} 的上传上限。` : `The file exceeds the ${bytes(limit)} upload limit.`); return; }
     await perform(async () => {
       requestKeys.current.upload ||= crypto.randomUUID();
       setUploadProgress(0); const handle = uploadSystemArchive(file, requestKeys.current.upload, progress => { if (current()) setUploadProgress(progress); }); uploadHandle.current = handle;
@@ -153,8 +154,8 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
       </> : null}
       {!selectedId && mode === "restore" ? <>
         <p className="text-sm leading-6 text-secondary">{zh ? "系统归档会追加到当前实例，不覆盖现有对话。预检后逐一核对账户归属；新建账户需重设密码。系统配置默认保留当前值，确认时可选择合并不冲突的项目。" : "A system archive adds data to this instance without replacing existing conversations. Review each account mapping after preview; new accounts must reset their passwords. Current system settings are kept unless you choose to merge non-conflicting items."}</p>
-        <div className="grid gap-3 rounded-lg border border-dashed border-ui bg-surface p-4"><label htmlFor="system-archive-file" className="text-sm font-medium text-primary">{zh ? "系统归档文件 (.cr)" : "System archive file (.cr)"}</label><input ref={fileInput} id="system-archive-file" type="file" accept=".cr" disabled={busy || !online} className="min-h-11 max-w-full text-sm text-secondary file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:px-3" onChange={(event) => { setFile(event.target.files?.[0] ?? null); requestKeys.current.upload = ""; setError(""); }} /><p role={!limit && capabilities.isError && online && !capabilities.isFetching ? "alert" : undefined} className="text-xs leading-5 text-secondary">{limit ? (zh ? `上传上限 ${bytes(limit)}。预检结果保留 24 小时。` : `Upload limit ${bytes(limit)}. The preview remains available for 24 hours.`) : !online ? (zh ? "联网后可读取上传限制。" : "Reconnect to load upload limits.") : capabilities.isError && !capabilities.isFetching ? (zh ? "无法读取上传限制，请重试。文件选择会保留。" : "Unable to load upload limits. Retry; your file selection is retained.") : (zh ? "正在读取上传限制…" : "Loading upload limits…")}</p></div>
-        {uploadProgress !== null ? <div role="status" className="grid gap-2 text-sm text-secondary"><p>{uploadProgress === 100 ? (zh ? "上传完成，正在登记预检任务…" : "Upload complete. Registering preview task…") : (zh ? `正在上传 ${uploadProgress}%` : `Uploading ${uploadProgress}%`)}</p><progress max={100} value={uploadProgress} className="h-2 w-full accent-[var(--accent)]" /><button type="button" className={button} onClick={() => uploadHandle.current?.cancel()}>{zh ? "取消上传" : "Cancel upload"}</button></div> : <button type="button" disabled={busy || !online || !file || !limit} onClick={() => void upload()} className="btn-primary flex min-h-11 items-center justify-center gap-2 px-4 text-sm"><Upload aria-hidden="true" className="h-4 w-4" />{zh ? "上传并预检" : "Upload & preview"}</button>}
+        <div className="grid gap-3 rounded-lg border border-dashed border-ui bg-surface p-4"><label htmlFor="system-archive-file" className="text-sm font-medium text-primary">{zh ? "系统归档文件 (.cr)" : "System archive file (.cr)"}</label><input ref={fileInput} id="system-archive-file" type="file" accept=".cr" disabled={busy || !online} className="min-h-11 max-w-full text-sm text-secondary file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:px-3" onChange={(event) => { setFile(event.target.files?.[0] ?? null); requestKeys.current.upload = ""; setError(""); }} /><p role={limit == null && capabilities.isError && online && !capabilities.isFetching ? "alert" : undefined} className="text-xs leading-5 text-secondary">{limit != null ? (zh ? `上传上限 ${limit ? bytes(limit) : "不限"}。预检结果保留 24 小时。` : `Upload limit ${limit ? bytes(limit) : "unlimited"}. The preview remains available for 24 hours.`) : !online ? (zh ? "联网后可读取上传限制。" : "Reconnect to load upload limits.") : capabilities.isError && !capabilities.isFetching ? (zh ? "无法读取上传限制，请重试。文件选择会保留。" : "Unable to load upload limits. Retry; your file selection is retained.") : (zh ? "正在读取上传限制…" : "Loading upload limits…")}</p></div>
+        {uploadProgress !== null ? <div role="status" className="grid gap-2 text-sm text-secondary"><p>{uploadProgress === 100 ? (zh ? "上传完成，正在登记预检任务…" : "Upload complete. Registering preview task…") : (zh ? `正在上传 ${uploadProgress}%` : `Uploading ${uploadProgress}%`)}</p><progress max={100} value={uploadProgress} className="h-2 w-full accent-[var(--accent)]" /><button type="button" className={button} onClick={() => uploadHandle.current?.cancel()}>{zh ? "取消上传" : "Cancel upload"}</button></div> : <button type="button" disabled={busy || !online || !file || limit == null} onClick={() => void upload()} className="btn-primary flex min-h-11 items-center justify-center gap-2 px-4 text-sm"><Upload aria-hidden="true" className="h-4 w-4" />{zh ? "上传并预检" : "Upload & preview"}</button>}
       </> : null}
       {selectedId && !selected ? <><p role={selectedQuery.isError ? "alert" : "status"} className="text-sm text-secondary">{selectedQuery.isError ? (zh ? "无法读取任务，请刷新重试。" : "Unable to load this task. Refresh to retry.") : (zh ? "正在读取任务…" : "Loading task…")}</p><button type="button" className={button} onClick={() => void refresh()}>{zh ? "刷新任务" : "Refresh task"}</button></> : null}
       {selected ? <>
@@ -165,7 +166,7 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
         {selected.status === "failed" ? <><p role="alert" className="break-words text-sm text-[var(--danger)]">{archiveError(selected.error_message ?? "", zh)}</p>{recovery ? <button type="button" disabled={busy || !online || mappingBusy} className="btn-primary min-h-11 px-4 text-sm" onClick={replaceUpload}>{archiveUploadRecoveryLabel(recovery, zh)}</button> : <button type="button" disabled={busy || !online} className={button} onClick={() => void perform(async () => { const task = await retryTask(selected.job_id, archiveRequestSignal()); client.setQueryData(["task", task.job_id], task); })}>{zh ? "重试任务" : "Retry task"}</button>}</> : null}
         {selected.status === "failed" && selected.job_type === "system_archive_restore" && typeof selected.result.parent_task_id === "string" ? <button type="button" disabled={busy || !online} className={button} onClick={() => setSelectedId(String(selected.result.parent_task_id))}>{zh ? "返回预检，调整账户归属" : "Review preview and account ownership"}</button> : null}
         {selected.status === "committed" && selected.job_type === "system_archive_export" ? <>
-          {Number(selected.result.missing_attachments) > 0 ? <p role="status" className="text-sm text-[var(--warning)]">{zh ? `有 ${selected.result.missing_attachments} 个附件缺少文件，这份归档不完整。` : `${selected.result.missing_attachments} attachments have no file. This archive is incomplete.`}</p> : null}
+          {Number(selected.result.missing_attachments) > 0 ? <p role="status" className="text-sm text-[var(--color-semantic-warning)]">{zh ? `有 ${selected.result.missing_attachments} 个附件缺少文件，这份归档不完整。` : `${selected.result.missing_attachments} attachments have no file. This archive is incomplete.`}</p> : null}
           <p className="text-xs text-secondary">{bytes(Number(selected.result.byte_size))}</p>
           {selected.result.artifact_id ? <ExportArtifactDelivery artifactId={selected.result.artifact_id} scope="backup:system" label={zh ? "下载系统归档 (.cr)" : "Download system archive (.cr)"} onRegenerated={task => { openTask(task); void refresh(); }} /> : null}
         </> : null}
@@ -182,7 +183,7 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
           {Number(selected.result.counts?.system_skills_added ?? 0) > 0 ? <p className="text-sm leading-6 text-secondary">{zh
             ? `已添加 ${Number(selected.result.counts?.system_skills_added ?? 0)} 个不冲突的系统 Skill。`
             : `Added ${Number(selected.result.counts?.system_skills_added ?? 0)} non-conflicting system Skills.`}</p> : null}
-          {Number(selected.result.missing_assets) > 0 ? <p className="text-sm text-[var(--warning)]">{zh ? `${selected.result.missing_assets} 个附件文件仍缺失，引用已保留。` : `${selected.result.missing_assets} attachment files remain missing; references were retained.`}</p> : null}
+          {Number(selected.result.missing_assets) > 0 ? <p className="text-sm text-[var(--color-semantic-warning)]">{zh ? `${selected.result.missing_assets} 个附件文件仍缺失，引用已保留。` : `${selected.result.missing_assets} attachment files remain missing; references were retained.`}</p> : null}
           {selected.result.preferences_imported ? <p className="text-xs text-secondary">{zh ? "已导入账户偏好。" : "Account preferences imported."}</p> : null}
           <p className="text-xs leading-5 text-secondary">{zh ? "管理员身份和凭据保持不变；新建的普通账户需由管理员生成密码重置链接。" : "Administrator credentials are unchanged. Newly created users need an administrator-issued password reset link."}</p>
         </> : null}

@@ -14,7 +14,7 @@ from app.models.user import User
 from app.api.routes.tasks import background_job_read
 from app.schemas.task import BackgroundTaskRead
 from app.services.administration import require_root_admin, record_admin_audit, request_id_from
-from app.services.exporting.archive_jobs import archive_task_result, reclaim_archive_upload_now
+from app.services.exporting.archive_jobs import archive_task_result, archive_upload_limit, reclaim_archive_upload_now
 from app.services.exporting.system_archive import SystemArchiveError
 from app.services.exporting.system_archive_jobs import (
     SYSTEM_JOB_TYPES, account_rows, discard_system_upload, ownership_revision, queue_system_restore,
@@ -46,7 +46,7 @@ def capabilities(request: Request, db: Session = Depends(get_db)):
     # Informational only: populated instances are equally eligible for additive restore.
     empty = not (db.query(Conversation.id).first() or db.query(Project.id).filter_by(is_default=False).first()
                  or db.query(User.id).filter(User.role != "ADMIN").first())
-    return {"empty_instance": empty, "maximum_upload_bytes": settings.bundle_max_compressed_bytes, "upload_lifetime_hours": 24,
+    return {"empty_instance": empty, "maximum_upload_bytes": archive_upload_limit(), "upload_lifetime_hours": 24,
             "additive_restore": True,
             "smtp_configured": bool(settings.smtp_host and settings.smtp_from_address)}
 

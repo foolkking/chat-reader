@@ -70,6 +70,17 @@ def attachment_usage(db, owners):
             .join(AssetObject, AssetObject.id == refs.c.asset).group_by(refs.c.owner))}
 
 
+def context_hashes(owned):
+    return select(ContinuationRevision.current_sha256).where(ContinuationRevision.conversation_id.in_(owned)).union(
+        select(ContinuationRevision.index_sha256).where(ContinuationRevision.conversation_id.in_(owned)))
+
+
+def skill_hashes(owner):
+    skills = select(UserSkill.id).where(UserSkill.subject_key == str(owner))
+    revisions = select(SkillBundleRevision.id).where(SkillBundleRevision.user_skill_id.in_(skills))
+    return select(SkillBundleMember.object_sha256).where(SkillBundleMember.revision_id.in_(revisions))
+
+
 def usage(db, owner):
     def size(col):
         if db.get_bind().dialect.name == "sqlite":
@@ -88,13 +99,8 @@ def usage(db, owner):
     for title, blocks in db.execute(select(ConversationNotebook.title, ConversationNotebook.blocks).where(
             ConversationNotebook.conversation_id.in_(owned)).execution_options(yield_per=20)):
         notes += len((title or "").encode()) + sum(len((b.get("markdown") or "").encode()) for b in blocks)
-    members = select(ContinuationRevision.current_sha256).where(ContinuationRevision.conversation_id.in_(owned)).union(
-        select(ContinuationRevision.index_sha256).where(ContinuationRevision.conversation_id.in_(owned)))
-    context = total(select(func.sum(ContextMemberObject.byte_size)).where(ContextMemberObject.sha256.in_(members)))
-    skills = select(UserSkill.id).where(UserSkill.subject_key == str(owner))
-    revisions = select(SkillBundleRevision.id).where(SkillBundleRevision.user_skill_id.in_(skills))
-    objects = select(SkillBundleMember.object_sha256).where(SkillBundleMember.revision_id.in_(revisions))
-    skill = total(select(func.sum(SkillFileObject.byte_size)).where(SkillFileObject.sha256.in_(objects)))
+    context = total(select(func.sum(ContextMemberObject.byte_size)).where(ContextMemberObject.sha256.in_(context_hashes(owned))))
+    skill = total(select(func.sum(SkillFileObject.byte_size)).where(SkillFileObject.sha256.in_(skill_hashes(owner))))
     skill += total(select(func.sum(UserSkill.byte_size)).where(UserSkill.subject_key == str(owner), UserSkill.bundle_revision == 0))
     return {"attachments": attachment_usage(db, [owner]).get(owner, 0), "messages": messages,
             "notes": notes, "context": context, "skills": skill}
@@ -208,6 +214,22 @@ def watch_restore_accounts(db, owners, *, new=False, adopt_features=False):
         measure = adopt_features or _instance_policy(db)[0]
         for owner in pending:
             before[owner] = sum(usage(db, owner).values()) if measure else None
+
+
+def restore_budgets(db, owners):
+    """Use the locked, pre-write baselines with the policy chosen for this restore."""
+    enabled, default = _instance_policy(db)
+    if not enabled:
+        return {}
+    budgets = {}
+    for owner in sorted(owners):
+        limit = _owner_policy(db, owner, enabled, default)["limit_bytes"]
+        if limit:
+            before = db.info.get(_BEFORE, {}).get(owner)
+            if before is None:
+                raise StoragePolicyChanged()
+            budgets[owner] = (before, limit)
+    return budgets
 
 
 def _start(db):

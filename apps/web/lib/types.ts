@@ -919,6 +919,7 @@ export type BackgroundTaskRead = {
     preferences_imported?: boolean;
     already_restored?: boolean;
     can_restore?: boolean;
+    storage_capacity?: { used_bytes: number; added_bytes: number; limit_bytes: number; shortage_bytes: number };
     collection_capacity?: Array<{ collection: string; current: number; incoming: number; limit: number }>;
     system_configuration_conflicts?: {
       system_skill_keys: number;
