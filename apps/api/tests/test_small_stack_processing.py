@@ -42,6 +42,7 @@ def test_preview_can_follow_a_commit_before_its_executor_exits(client, monkeypat
     monkeypatch.setattr(budget, "effective_total_memory_bytes", lambda: 512 * mib)
     remaining = [125 * mib]
     probes = []
+    releases = []
 
     def release_child(delay):
         assert budget.current_budget() is None
@@ -50,11 +51,13 @@ def test_preview_can_follow_a_commit_before_its_executor_exits(client, monkeypat
 
     monkeypatch.setattr(uploads, "available_memory_bytes", lambda: remaining[0])
     monkeypatch.setattr(budget, "time", SimpleNamespace(sleep=release_child))
+    monkeypatch.setattr(budget, "_release_idle_heap", lambda: releases.append(budget.current_budget()))
     data = b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[{"role":"Prompt","say":"next"}]}'
     response = client.post("/api/imports/preview", files={"files": ("next.json", data, "application/json")})
     assert response.status_code == 200
     assert response.json()["status"] == "previewed"
     assert len(probes) == 1
+    assert releases == [None]
     sources = client.get(f"/api/imports/{response.json()['import_id']}/source-artifacts")
     assert sources.status_code == 200 and len(sources.json()) == 1
 
@@ -389,6 +392,34 @@ def test_only_serial_executor_can_use_measured_anonymous_workspace(monkeypatch):
     with pytest.raises(uploads.UploadLimitError) as rejected:
         active.checkpoint()
     assert rejected.value.code == "UPLOAD_MEMORY_PRESSURE"
+
+    # Returning memory is a hint only. The normal admission must independently
+    # observe the entire reserve even if the allocator says it trimmed pages.
+    record = SimpleNamespace(id=uuid.uuid4(), draft_summary={"format_version": 2})
+    monkeypatch.setattr(budget, "effective_total_memory_bytes", lambda: 512 * mib)
+    released = []
+    remaining = [127 * mib]
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: remaining[0])
+    monkeypatch.setattr(budget, "_release_idle_heap", lambda: released.append(budget.current_budget()))
+    checkpoints = []
+    control = SimpleNamespace(bounded_plugin=False, check=lambda: checkpoints.append(remaining[0]))
+    for monitor, value in ((None, 127 * mib), (SimpleNamespace(bounded_plugin=True), 127 * mib),
+                           (control, None), (control, 0)):
+        monkeypatch.setattr(execution_control, "_monitor", monitor)
+        remaining[0] = value
+        with pytest.raises(uploads.UploadLimitError):
+            with budget.bounded_unit_admission(None, record, stage="commit"):
+                pytest.fail("An incomplete workspace cannot be used.")
+    assert not released
+    remaining[0] = 127 * mib
+    with pytest.raises(uploads.UploadLimitError):
+        with budget.bounded_unit_admission(None, record, stage="commit"):
+            pytest.fail("An allocator hint is not admission.")
+    assert released == [None]
+    monkeypatch.setattr(budget, "_release_idle_heap", lambda: remaining.__setitem__(0, 128 * mib))
+    with budget.bounded_unit_admission(None, record, stage="commit"):
+        assert budget.current_budget().reserve_bytes == remaining[0] == 128 * mib
+    assert checkpoints and all(size == 128 * mib for size in checkpoints)
 
 
 def test_serial_streaming_rechecks_pressure_without_restarting_the_job(monkeypatch):

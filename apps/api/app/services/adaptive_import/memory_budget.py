@@ -332,6 +332,21 @@ def prefer_bounded_markdown(record) -> bool:
     return available is not None and available < required
 
 
+def _release_idle_heap() -> None:
+    """Return unused allocator pages, without assigning them any admission credit."""
+    import sys
+    if not sys.platform.startswith("linux"):
+        return
+    import gc
+    gc.collect()
+    try:
+        import ctypes
+        trim = ctypes.CDLL(None).malloc_trim
+    except (AttributeError, ImportError, OSError):
+        return  # No compatible libc trim hook. Keep the normal live checks.
+    trim(ctypes.c_size_t(0))
+
+
 @contextmanager
 def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview=False):
     """For callers that actually enforce bounded message records and disk IO.
@@ -354,6 +369,12 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview
             if available is None or available < reserve - WORKSPACE_BYTES or available >= reserve + 8 * MIB:
                 break
             time.sleep(delay)
+    elif stage == "commit" and reserve == RESERVE_BYTES and not legacy_workspace:
+        from app.services.execution_control import exclusive_parser_execution
+        if exclusive_parser_execution() and (getattr(record, "draft_summary", None) or {}).get("format_version") == 2:
+            available = uploads.available_memory_bytes()
+            if available is not None and reserve - WORKSPACE_BYTES <= available < reserve:
+                _release_idle_heap()
     baseline = process_resident_memory_bytes() or 0
     with uploads.bounded_analysis_admission_sync(
         [0], force_memory_check=True, db=db, wait_for_slot=False,
@@ -370,6 +391,12 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview
             checkpoint(finishing=True)
         finally:
             _active.reset(token)
+    if preview and not legacy_workspace and stage == "analysis" and reserve == RESERVE_BYTES:
+        # A long-lived API may retain staging and prior download buffers.
+        # Hand them back before starting the separate commit interpreter.
+        available = uploads.available_memory_bytes()
+        if available is not None and available < reserve + 2 * WORKSPACE_BYTES:
+            _release_idle_heap()
 
 
 @contextmanager

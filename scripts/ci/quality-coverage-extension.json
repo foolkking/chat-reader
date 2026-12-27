@@ -376,7 +376,7 @@
     "tests/test_small_stack_processing.py": {
       "count": 26,
       "shard": 1,
-      "source_lf_sha256": "c2f52c9205bdc5355a0005b113420ccf40310268277ce84b1a9c7d31f719e980"
+      "source_lf_sha256": "541c2e69e9be72a0f76ffac22584da494d69ca9224a0dde5b872c5c9262e590f"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
