@@ -17,11 +17,11 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1365);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1365);
-  assert.equal(active.api.collected_count, 8375);
-  assert.equal(active.api.expected_passed, 8372);
-  assert.equal(active.api.additional_existing_cases, 127);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1366);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1366);
+  assert.equal(active.api.collected_count, 8376);
+  assert.equal(active.api.expected_passed, 8373);
+  assert.equal(active.api.additional_existing_cases, 128);
   assert.equal(Object.keys(active.api.collection_revisions).length, 58);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 29);
   assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1238);

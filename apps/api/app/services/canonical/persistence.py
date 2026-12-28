@@ -1058,7 +1058,7 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
                     if item.staged.byte_size != size:
                         raise CommitImportError("A ZIP attachment does not match its declared size.")
                     checkpoint()
-                    attachment.detected_mime_type, item.extension = detector.detect(item.staged.path, original_filename)
+                    attachment.detected_mime_type, item.extension = detector.detect_staged(item.staged, original_filename)
                     scan = scan_attachment(item.staged.path)
                     checkpoint()
                     if not scan.allowed_by_policy:

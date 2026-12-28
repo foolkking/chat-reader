@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import codecs
 import mimetypes
+import os
 import socket
 import struct
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
+from typing import TYPE_CHECKING
 
 from app.core.config import get_settings
+
+if TYPE_CHECKING:
+    from app.services.assets.asset_store import StagedAsset
 
 
 _MAGIC_DETECTION_LOCK = Lock()
@@ -182,6 +187,24 @@ class MimeDetector:
     """Only cache an unavailable native library within this import, never a file result."""
     def __init__(self) -> None:
         self._unavailable = False
+
+    def detect_staged(self, staged: StagedAsset, filename: str) -> tuple[str, str | None]:
+        """Let libmagic inspect the full file, then retire its private staging pages."""
+        try:
+            return self.detect(staged.path, filename)
+        finally:
+            # libmagic opens the path independently after the staging writer
+            # has synced and evicted it. Its reads bypass CacheBoundedReader.
+            # Do not reopen tiny files or evict shared, published objects.
+            if staged.byte_size >= 1024 * 1024 and hasattr(os, "posix_fadvise"):
+                from app.services.adaptive_import.memory_budget import streaming_budget
+                if streaming_budget():
+                    from app.services.adaptive_import.bounded_io import release_file_cache
+                    try:
+                        with staged.path.open("rb") as source:
+                            release_file_cache(source)
+                    except OSError:
+                        pass  # Advisory only. Scanner and publication still validate the file.
 
     def detect(self, path: Path, filename: str | None = None) -> tuple[str, str | None]:
         detected = None

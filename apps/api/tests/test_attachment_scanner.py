@@ -271,6 +271,47 @@ def test_batch_mime_detector_only_caches_failed_library_discovery(tmp_path, monk
     assert len(probes) == 2
 
 
+def test_staged_mime_probe_releases_native_reads_between_large_assets(tmp_path, monkeypatch):
+    import os
+
+    from app.services.adaptive_import import memory_budget
+    from app.services.assets.asset_store import StagedAsset
+
+    active = True
+    events = []
+
+    def from_file(path, *, mime):
+        assert mime
+        with Path(path).open("rb") as handle:
+            handle.seek(-1, 2)
+            assert handle.read() == b"x"
+        events.append("inspected")
+        if Path(path).name == "fallback":
+            raise OSError("probe unavailable")
+        return "text/plain"
+
+    def advise(fd, offset, size, mode):
+        assert (offset, size, mode) == (0, 0, os.POSIX_FADV_DONTNEED)
+        events.append(os.fstat(fd).st_size)
+        raise OSError("advice not supported by this volume")
+
+    monkeypatch.setitem(sys.modules, "magic", SimpleNamespace(from_file=from_file))
+    monkeypatch.setattr(memory_budget, "streaming_budget", lambda: active)
+    monkeypatch.setattr(os, "POSIX_FADV_DONTNEED", 4, raising=False)
+    monkeypatch.setattr(os, "posix_fadvise", advise, raising=False)
+    detector = scanner_module.MimeDetector()
+    for name, size, active in (
+        ("first", 2**20, True), ("small", 100, True), ("fallback", 2**21, True), ("ordinary", 2**20, False),
+    ):
+        path = tmp_path / name
+        with path.open("wb") as handle:
+            handle.seek(size - 1)
+            handle.write(b"x")
+        assert detector.detect_staged(StagedAsset(path, "unused", size), "data.txt")[0] == "text/plain"
+        assert path.stat().st_size == size
+    assert events == ["inspected", 2**20, "inspected", "inspected", 2**21, "inspected"]
+
+
 def test_csv_text_does_not_depend_on_windows_excel_registration(tmp_path, monkeypatch):
     from app.services.assets.derivatives import AssetDerivativeError, _text_payload
 

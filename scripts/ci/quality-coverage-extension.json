@@ -2446,7 +2446,7 @@
     },
     "tests/test_attachment_scanner.py": {
       "previous_source_lf_sha256": "ae5a7aaf2fb1619a7ffa1cf40e9a79e1a6f48d52a0a556f75db9b65af628075e",
-      "source_lf_sha256": "324c7cb3b1a1f8ce5e7d79c3d769abbf1c2c5b0720daa1e9c8148090dea700da",
+      "source_lf_sha256": "e2d7ba152220c2916e1756ec23d0e1bb149bf3214b13ad6268aab4dfb74e2916",
       "previous_nodeids": [
         "tests/test_attachment_scanner.py::test_disabled_scanner_reports_policy_status_without_claiming_clean",
         "tests/test_attachment_scanner.py::test_clamav_scanner_parses_stream_result[stream: OK\\x00-clean-True]",
@@ -2475,13 +2475,15 @@
         "tests/test_attachment_scanner.py::test_invalid_scanner_provider_is_rejected",
         "tests/test_attachment_scanner.py::test_detect_mime_type_serializes_python_magic_first_use",
         "tests/test_attachment_scanner.py::test_batch_mime_detector_only_caches_failed_library_discovery",
+        "tests/test_attachment_scanner.py::test_staged_mime_probe_releases_native_reads_between_large_assets",
         "tests/test_attachment_scanner.py::test_csv_text_does_not_depend_on_windows_excel_registration"
       ],
       "added_nodeids": [
         "tests/test_attachment_scanner.py::test_batch_mime_detector_only_caches_failed_library_discovery",
+        "tests/test_attachment_scanner.py::test_staged_mime_probe_releases_native_reads_between_large_assets",
         "tests/test_attachment_scanner.py::test_csv_text_does_not_depend_on_windows_excel_registration"
       ],
-      "reason": "Add failed library-discovery cache regression; preserve every prior node ID and order. Check CSV text detection and safe derivative delivery across operating systems."
+      "reason": "Add failed library-discovery cache regression; preserve every prior node ID and order. Check CSV text detection and safe derivative delivery across operating systems. Check native MIME reads on staged large files, including fallback and unsupported cache advice."
     },
     "tests/test_bounded_zip_streaming.py": {
       "previous_source_lf_sha256": "0be1c4aea5254fc3156b89d44411293f9b8e121ad1c19d44d45145b54e620643",

@@ -382,7 +382,19 @@ try {
       await page.getByRole("button", { name: "Toggle tasks" }).click();
       await expect(b.getByRole("button", { name: /^重试$|^Retry$/ })).toBeDisabled();
       const check = b.getByRole("button", { name: /核对状态|Check status/ });
-      await check.focus(); await page.keyboard.press("Enter");
+      await check.focus();
+      await expect(check).toBeFocused();
+      // The previous error is already visible before Enter. Wait for this
+      // row's actual read, then for the control to leave its checking state.
+      const beforeCheck = taskReads;
+      const [checked] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === "GET"
+          && new URL(response.url()).pathname === "/api/tasks/other"),
+        page.keyboard.press("Enter"),
+      ]);
+      assert.equal(checked.status(), 200);
+      assert.ok(taskReads > beforeCheck);
+      await expect(check).toBeEnabled();
       await expect(b).toContainText(locale === "zh-CN" ? "操作结果尚未确认" : "The result is unconfirmed");
       assert.equal(writes.length, 2);
       assert.ok(taskReads > 0);
