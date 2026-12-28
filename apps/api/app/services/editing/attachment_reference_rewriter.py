@@ -313,7 +313,9 @@ def rewrite_attachment_markdown(
 
 
 def assert_attachment_ids_mapped(ids: set[uuid.UUID], attachment_id_map: dict[uuid.UUID, uuid.UUID]) -> None:
-    if ids - attachment_id_map.keys():
+    # A message usually references just one of many thousands of attachments.
+    # Subtracting a dict view walks the entire conversation for every block.
+    if any(identity not in attachment_id_map for identity in ids):
         raise ValueError("Attachment reference cannot be mapped during merge.")
 
 

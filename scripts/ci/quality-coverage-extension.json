@@ -29,9 +29,9 @@
       "source_lf_sha256": "bc4da1e14a55e25b1f887630b7b8aac2f64c9cd79b7f1418e2f5717058f64cdf"
     },
     "tests/test_merge_search_publication_postgres.py": {
-      "count": 2,
+      "count": 5,
       "shard": 2,
-      "source_lf_sha256": "dc016c6cfc3cd63bd383bb0a9e15416d9d855570263a3b05f489f673e74070e4"
+      "source_lf_sha256": "6e2141ba3d6ebb2238d4a12c8c109cc490ccdc1746321f1be56acdacebfd693f"
     },
     "tests/test_fixed_append_and_organize.py": {
       "count": 6,

@@ -92,6 +92,23 @@ def find_conversation_merge_request(
     )
 
 
+def _merge_source_count(db: Session, ids: list[uuid.UUID], scope: OwnershipScope) -> int:
+    """Check every source without loading its content or exceeding driver bind limits."""
+    total = 0
+    for start in range(0, len(ids), 500):
+        batch = ids[start:start + 500]
+        matched = db.query(Conversation.id).filter(
+            Conversation.id.in_(batch), scope.predicate(Conversation),
+            Conversation.deleted_at.is_(None), Conversation.status == "active",
+        ).count()
+        if matched != len(batch):
+            raise MessageEditError("One or more conversations were not found.")
+        total += db.query(func.count(Message.id)).filter(
+            Message.conversation_id.in_(batch), Message.is_deleted.is_(False),
+        ).scalar() or 0
+    return total
+
+
 def queue_conversation_merge(
     db: Session,
     *,
@@ -128,32 +145,12 @@ def queue_conversation_merge(
                     409, code="MERGE_REQUEST_CONFLICT",
                 )
             return existing
-    conversations = (
-        db.query(Conversation)
-        .filter(
-            Conversation.id.in_(conversation_ids),
-            ownership_scope.predicate(Conversation),
-            Conversation.deleted_at.is_(None),
-            Conversation.status == "active",
-        )
-        .all()
-    )
-    if len(conversations) != len(conversation_ids):
-        raise MessageEditError("One or more conversations were not found.")
+    total_items = _merge_source_count(db, conversation_ids, ownership_scope)
     if project_id is not None:
         project = get_owned(db, Project, project_id, ownership_scope)
         if project is None or project.is_archived:
             raise MessageEditError("Project not found.")
 
-    total_items = int(
-        db.query(func.count(Message.id))
-        .filter(
-            Message.conversation_id.in_(conversation_ids),
-            Message.is_deleted.is_(False),
-        )
-        .scalar()
-        or 0
-    )
     from app.services.feature_policies import effective_limits
 
     maximum_message_count = effective_limits(db, ownership_scope.owner_user_id)["merge_message_count"]
@@ -175,6 +172,7 @@ def queue_conversation_merge(
         payload={
             **request_payload,
             "accepted_message_limit": maximum_message_count or None,
+            "include_legacy_unowned": ownership_scope.include_legacy_unowned,
         },
         result={},
         idempotency_key=idempotency_key,
@@ -1107,9 +1105,11 @@ def process_background_job(
                 project_value = payload.get("project_id")
                 project_id = uuid.UUID(project_value) if project_value else None
                 accepted_limit = payload.get("accepted_message_limit")
+                merge_scope = job_scope
+                if payload.get("include_legacy_unowned") is True:
+                    merge_scope = OwnershipScope(job.owner_user_id, include_legacy_unowned=True)
                 if accepted_limit is not None:
-                    current_count = db.query(func.count(Message.id)).filter(
-                        Message.conversation_id.in_(conversation_ids), Message.is_deleted.is_(False)).scalar() or 0
+                    current_count = _merge_source_count(db, conversation_ids, merge_scope)
                     if current_count > accepted_limit:
                         raise MessageEditError("Merge sources grew beyond the limit accepted at submission; submit again.", 422)
                 # Counts are search documents, not more messages copied. Publish
@@ -1132,6 +1132,7 @@ def process_background_job(
                     project_id=project_id,
                     progress_callback=merge_report,
                     index_progress=index_progress,
+                    ownership_scope=merge_scope,
                 )
                 if accepted_limit is not None and result.message_count > accepted_limit:
                     raise MessageEditError("Merge sources grew beyond the accepted limit; submit again.", 422)

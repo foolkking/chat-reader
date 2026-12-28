@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.models.conversation import Conversation
 from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
@@ -487,6 +487,30 @@ def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=Fa
     )
 
 
+def _merge_sources(
+    db: Session, ids: list[uuid.UUID], scope: OwnershipScope | None, *, publishing: bool = False,
+) -> list[Conversation]:
+    """Read only headers. Take short, consistently ordered locks at publication."""
+    found = {}
+    ordered = sorted(ids)
+    for start in range(0, len(ordered), 500):
+        batch = ordered[start:start + 500]
+        query = db.query(Conversation).options(load_only(
+            Conversation.id, Conversation.owner_user_id, Conversation.display_title, Conversation.offline_revision,
+        )).filter(
+            Conversation.id.in_(batch), Conversation.status == "active", Conversation.deleted_at.is_(None),
+        )
+        if scope is not None:
+            query = query.filter(scope.predicate(Conversation))
+        if publishing:
+            query = query.with_for_update(read=True)
+        for source in query.order_by(Conversation.id).populate_existing():
+            found[source.id] = source
+    if len(found) != len(ids):
+        raise MessageEditError("One or more conversations are no longer available.", HTTPStatus.NOT_FOUND)
+    return [found[identity] for identity in ids]
+
+
 def merge_conversations(
     db: Session,
     conversation_ids: list[uuid.UUID],
@@ -495,16 +519,25 @@ def merge_conversations(
     progress_callback: MergeProgressCallback | None = None,
     *,
     index_progress: Callable[[int], None] | None = None,
+    ownership_scope: OwnershipScope | None = None,
 ) -> ConversationTransformResult:
     if len(conversation_ids) < 2:
         raise MessageEditError("At least two conversations are required for merge.")
     unique_ids = list(dict.fromkeys(conversation_ids))
     if len(unique_ids) != len(conversation_ids):
         raise MessageEditError("Duplicate conversation ids are not allowed.")
-    conversations = [_get_active_conversation(db, conversation_id) for conversation_id in unique_ids]
+    conversations = _merge_sources(db, unique_ids, ownership_scope)
+    revisions = [(source.owner_user_id, source.offline_revision) for source in conversations]
     owner_user_ids = {conversation.owner_user_id for conversation in conversations}
     if len(owner_user_ids) != 1:
         raise MessageEditError("Every conversation must belong to the same account.", HTTPStatus.NOT_FOUND)
+    if project_id is not None:
+        owner = conversations[0].owner_user_id
+        destination = db.query(Project).filter(
+            Project.id == project_id, Project.owner_user_id == owner, Project.is_archived.is_(False),
+        )
+        if destination.with_entities(Project.id).scalar() is None:
+            raise MessageEditError("Project not found.", HTTPStatus.NOT_FOUND)
     merged_title = (title or " / ".join(conversation.display_title for conversation in conversations[:2])).strip()
     if not merged_title:
         merged_title = "Merged conversation"
@@ -525,7 +558,20 @@ def merge_conversations(
         index_progress=index_progress,
     )
     copied_count = copy_result.message_count
+    if project_id is not None:
+        from app.services.navigation_order_lock import lock_navigation_order
+
+        # Follow placement's lock order. The project may have been archived
+        # or reassigned while the source history was being copied.
+        lock_navigation_order(db.connection(), owner)
+        if destination.populate_existing().with_for_update(read=True).one_or_none() is None:
+            raise MessageEditError("Project not found.", HTTPStatus.NOT_FOUND)
     _attach_conversation_to_project(db, new_conversation.id, project_id)
+    # A source can change between batches. Roll back the whole target instead
+    # of publishing a mix of revisions or blocking edits for the entire copy.
+    current = _merge_sources(db, unique_ids, ownership_scope, publishing=True)
+    if revisions != [(source.owner_user_id, source.offline_revision) for source in current]:
+        raise MessageEditError("Merge sources changed. Review the conversations and retry.", HTTPStatus.CONFLICT)
     db.add(
         ConversationEvent(
             id=uuid.uuid4(),
@@ -545,16 +591,16 @@ def merge_conversations(
             created_by="user",
         )
     )
-    for conversation in conversations:
-        db.add(
-            ConversationEvent(
-                id=uuid.uuid4(),
-                conversation_id=conversation.id,
-                event_type="conversation_merged_into",
-                payload={"target_conversation_id": str(new_conversation.id)},
-                created_by="user",
-            )
-        )
+    now = utc_now()
+    for start in range(0, len(unique_ids), 500):
+        insert_rows(db, ConversationEvent, [{
+            "id": uuid.uuid4(),
+            "conversation_id": identity,
+            "event_type": "conversation_merged_into",
+            "payload": {"target_conversation_id": str(new_conversation.id)},
+            "created_at": now,
+            "created_by": "user",
+        } for identity in unique_ids[start:start + 500]])
     new_conversation.status = "active"
     db.flush()
     return ConversationTransformResult(

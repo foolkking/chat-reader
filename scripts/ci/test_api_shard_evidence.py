@@ -83,9 +83,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8408)
-        self.assertEqual(plan["api"]["expected_passed"], 8405)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1252)
+        self.assertEqual(plan["api"]["collected_count"], 8411)
+        self.assertEqual(plan["api"]["expected_passed"], 8408)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1255)
         self.assertEqual(plan["api"]["additional_existing_cases"], 146)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 61)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -108,7 +108,7 @@ class ApiShardTests(unittest.TestCase):
             "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
             "test_append_recovery.py": 7, "test_derived_rebuild_delete_postgres.py": 6,
             "test_extension_batch_recovery.py": 5, "test_extension_parallel.py": 5,
-            "test_merge_search_publication_postgres.py": 2, "test_fixed_append_and_organize.py": 6, "test_scoped_quotas_and_grants.py": 11,
+            "test_merge_search_publication_postgres.py": 5, "test_fixed_append_and_organize.py": 6, "test_scoped_quotas_and_grants.py": 11,
         }.items():
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_program_update_confirmation.py"], 1)

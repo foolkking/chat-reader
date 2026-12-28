@@ -8,7 +8,7 @@ All writes belong to the caller's transaction; exceptions must roll it back.
 
 import uuid
 from bisect import bisect_left, bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
@@ -56,7 +56,7 @@ class MergeAttachmentRecovery:
         source, even when another authorized merge source owns the same ID.
         """
         mapping = self.mapping_for(source_conv_id)
-        unmapped = sorted(ids - mapping.keys(), key=str)
+        unmapped = sorted((identity for identity in ids if identity not in mapping), key=str)
         for offset in range(0, len(unmapped), _QUERY_BATCH_SIZE):
             rows = []
             additions = {}
@@ -117,36 +117,89 @@ def recover_occurrences(
     create a new target and recovery object; they must not replay this helper
     against an already published version.
     """
-    source_conv_id = (
-        db.query(Message.conversation_id)
-        .join(MessageVersion, MessageVersion.message_id == Message.id)
-        .filter(MessageVersion.id == source_version_id)
-        .scalar()
+    return recover_occurrence_batch(db, recovery, [(source_version_id, target_version_id, attachment_id_map)])
+
+
+def recover_occurrence_batch(
+    db: Session,
+    recovery: MergeAttachmentRecovery,
+    pairs: list[tuple[uuid.UUID, uuid.UUID, dict[uuid.UUID, uuid.UUID]]],
+) -> int:
+    """Validate both ends and prepare occurrences in one bounded version batch."""
+    if not pairs:
+        return 0
+    source_ids = [source for source, _, _ in pairs]
+    target_ids = [target for _, target, _ in pairs]
+    if len(set(target_ids)) != len(target_ids):
+        raise ValueError("Merge occurrence target version is duplicated.")
+    owners = dict(
+        db.query(MessageVersion.id, Message.conversation_id)
+        .select_from(MessageVersion).join(Message, MessageVersion.message_id == Message.id)
+        .filter(MessageVersion.id.in_(source_ids)).all()
     )
-    if source_conv_id is None or attachment_id_map != recovery.mapping_for(source_conv_id):
-        raise ValueError("Merge occurrence source mapping is inconsistent.")
-    version = (
-        db.query(MessageVersion)
-        .join(Message, Message.id == MessageVersion.message_id)
-        .filter(
-            MessageVersion.id == target_version_id,
-            Message.conversation_id == recovery.target_id,
+    allowed_by_source = {}
+    for source, _, mapping in pairs:
+        owner = owners.get(source)
+        if owner is None:
+            raise ValueError("Merge occurrence source mapping is inconsistent.")
+        expected = recovery.mapping_for(owner)
+        if mapping is not expected and mapping != expected:
+            raise ValueError("Merge occurrence source mapping is inconsistent.")
+        if owner not in allowed_by_source:
+            allowed_by_source[owner] = set(mapping.values())
+    versions = {
+        version.id: version for version in db.query(
+            MessageVersion.id, MessageVersion.display_text, MessageVersion.blocks,
         )
-        .one_or_none()
-    )
-    if version is None:
+        .join(Message, Message.id == MessageVersion.message_id)
+        .filter(MessageVersion.id.in_(target_ids), Message.conversation_id == recovery.target_id)
+    }
+    if len(versions) != len(target_ids):
         raise ValueError("Merge occurrence target version is outside the target conversation.")
     if db.query(MessageVersionAttachment.id).filter(
-        MessageVersionAttachment.message_version_id == target_version_id,
+        MessageVersionAttachment.message_version_id.in_(target_ids),
     ).first() is not None:
         raise ValueError("Merge occurrence target version already has attachment links.")
 
-    blocks = (
-        db.query(RenderBlock)
-        .filter(RenderBlock.message_version_id == target_version_id)
-        .order_by(RenderBlock.block_index)
-        .all()
-    )
+    blocks = defaultdict(list)
+    for block in db.query(RenderBlock).filter(RenderBlock.message_version_id.in_(target_ids)).order_by(
+        RenderBlock.message_version_id, RenderBlock.block_index,
+    ):
+        blocks[block.message_version_id].append(block)
+    links = defaultdict(list)
+    for link in db.query(MessageVersionAttachment).filter(
+        MessageVersionAttachment.message_version_id.in_(source_ids),
+    ).order_by(
+        MessageVersionAttachment.message_version_id, MessageVersionAttachment.display_order, MessageVersionAttachment.id,
+    ):
+        links[link.message_version_id].append(link)
+
+    rows = []
+    required = set()
+    repaired = unlocated = 0
+    for source, target, mapping in pairs:
+        additions, required_ids, fixes, missing = _occurrence_rows(
+            versions[target], blocks[target], links[source], mapping,
+        )
+        if not required_ids.issubset(allowed_by_source[owners[source]]):
+            raise ValueError("Merge occurrence references are outside their source mapping.")
+        required.update(required_ids)
+        rows.extend(additions)
+        repaired += fixes
+        unlocated += missing
+    _verify_target_attachments(db, recovery.target_id, required)
+    for offset in range(0, len(rows), _QUERY_BATCH_SIZE):
+        insert_rows(db, MessageVersionAttachment, rows[offset:offset + _QUERY_BATCH_SIZE])
+    recovery.repaired_occurrences += repaired
+    recovery.unlocated_occurrences += unlocated
+    return len(rows)
+
+
+def _occurrence_rows(
+    version, blocks: list[RenderBlock], source_links: list[MessageVersionAttachment],
+    attachment_id_map: dict[uuid.UUID, uuid.UUID],
+) -> tuple[list[dict], set[uuid.UUID], int, int]:
+    target_version_id = version.id
     projections = [{
         name: getattr(block, name)
         for name in ("block_index", "block_type", "plain_text", "data", "sanitized_html")
@@ -168,20 +221,11 @@ def recover_occurrences(
         for attachment_id in identities:
             candidate_blocks.setdefault(attachment_id, []).append(block_index)
 
-    source_links = (
-        db.query(MessageVersionAttachment)
-        .filter(MessageVersionAttachment.message_version_id == source_version_id)
-        .order_by(MessageVersionAttachment.display_order, MessageVersionAttachment.id)
-        .all()
-    )
     if any(link.attachment_id not in attachment_id_map for link in source_links):
         raise ValueError("Merge occurrence references were not prepared in their source scope.")
     referenced_ids = version_references | set().union(*projected_references.values())
     linked_ids = {attachment_id_map[link.attachment_id] for link in source_links}
     required_ids = referenced_ids | linked_ids
-    if not required_ids.issubset(set(attachment_id_map.values())):
-        raise ValueError("Merge occurrence references are outside their source mapping.")
-    _verify_target_attachments(db, recovery.target_id, required_ids)
 
     rows = []
     covered: Counter[tuple[uuid.UUID, int]] = Counter()
@@ -238,11 +282,7 @@ def recover_occurrences(
             repaired += 1
             unlocated += 1
 
-    for offset in range(0, len(rows), _QUERY_BATCH_SIZE):
-        insert_rows(db, MessageVersionAttachment, rows[offset:offset + _QUERY_BATCH_SIZE])
-    recovery.repaired_occurrences += repaired
-    recovery.unlocated_occurrences += unlocated
-    return len(rows)
+    return rows, required_ids, repaired, unlocated
 
 
 def _occurrence_counts(
