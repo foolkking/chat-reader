@@ -27,7 +27,7 @@ const record = {
 
 // Execute the shipped worker with an in-memory Cache Storage double. These
 // checks are not browser acceptance; the negative Playwright gate owns that.
-async function workerFixture() {
+async function workerFixture(documentHtml = "synthetic:/library") {
   const stores = new Map();
   const fetched = [];
   const failures = new Set();
@@ -52,7 +52,7 @@ async function workerFixture() {
     fetch: async (request) => {
       const pathname = new URL(request.url).pathname;
       fetched.push(pathname);
-      const response = new Response(`synthetic:${pathname}`, {
+      const response = new Response(pathname === "/library" ? documentHtml : `synthetic:${pathname}`, {
         status: failures.has(pathname) ? 503 : 200,
         headers: { "Content-Type": pathname === "/library" ? "text/html" : "application/octet-stream" },
       });
@@ -74,11 +74,13 @@ async function workerFixture() {
     shell, metadata, untouched, fetched, failures, redirected,
     navigate: () => context.libraryNavigation(new Request(`${origin}/library`)),
     status: () => context.inspectActiveShell(),
-    prepare: async () => {
+    prepare: async (overrides = {}) => {
       const messages = [];
-      await context.prepareLibraryShell({ ...record, assets }, { postMessage: (value) => messages.push(value) });
+      await context.prepareLibraryShell({ ...record, assets, ...overrides }, { postMessage: (value) => messages.push(value) });
       return messages.at(-1);
     },
+    active: async () => (await metadata.match("/__chat_reader_library_active__")).json(),
+    cache: (name) => caches.open(name),
   };
 }
 
@@ -102,6 +104,57 @@ test("a redirected login response cannot replace the Library shell", async () =>
   fixture.redirected.add("/library");
   assert.equal((await fixture.prepare()).ok, false);
   assert.equal(await fixture.shell.match("/library"), undefined);
+});
+
+const libraryEntry = "/_next/static/chunks/app/library/page.js?build=1&lang=zh";
+const libraryCss = "/_next/static/css/library.css";
+const libraryHtml = `<link rel="stylesheet" href='${libraryCss}'>
+  <script async src="${libraryEntry.replace("&", "&amp;")}"></script>
+  <link rel="preload" as="script" href="${libraryEntry}">
+  <script src="https://external.example/_next/static/external.js"></script>
+  <script src="/api/private.js"></script><link href="/api/account">
+  <script>self.__next_f = ["/_next/static/inline.js"]</script>`;
+
+test("after a client transition the cached Library HTML supplies the missing entry scripts and styles", async () => {
+  const fixture = await workerFixture(libraryHtml);
+  const result = await fixture.prepare({ revision: "client-transition" });
+  assert.equal(result.status.ready, true);
+  const active = await fixture.active();
+  const cache = await fixture.cache(active.cacheName);
+  assert.equal(await (await cache.match("/library")).text(), libraryHtml);
+  for (const path of [libraryEntry, libraryCss]) {
+    assert.ok(active.assets.includes(path));
+    assert.ok(active.criticalAssets.includes(path));
+    assert.ok(await cache.match(path));
+  }
+  assert.deepEqual(fixture.fetched.sort(), ["/library", ...assets, libraryEntry.split("?")[0], libraryCss].sort());
+  await cache.delete(libraryEntry);
+  assert.equal((await fixture.status()).ready, false);
+  assert.equal((await fixture.prepare({ revision: active.revision })).status.ready, true);
+  assert.ok(await cache.match(libraryEntry));
+  await cache.delete("/library");
+  assert.equal((await fixture.status()).ready, false);
+});
+
+test("a failed HTML dependency cannot replace the previous readable revision", async () => {
+  const fixture = await workerFixture(libraryHtml);
+  fixture.failures.add(libraryCss);
+  assert.equal((await fixture.prepare({ revision: "incomplete-transition" })).ok, false);
+  assert.deepEqual(await fixture.active(), record);
+  assert.equal(await (await fixture.navigate()).text(), "original:/library");
+  assert.equal(await (await fixture.untouched.match("/untouched")).text(), "other-account");
+});
+
+test("legacy DOM-only manifests discover missing entries and repair them without replacing intact bytes", async () => {
+  const fixture = await workerFixture();
+  await fixture.shell.put("/library", new Response(libraryHtml));
+  const status = await fixture.status();
+  assert.equal(status.ready, false);
+  assert.deepEqual(Array.from(status.missing).sort(), [libraryCss, libraryEntry].sort());
+  assert.equal((await fixture.prepare()).status.ready, true);
+  assert.deepEqual(fixture.fetched.sort(), [libraryCss, libraryEntry.split("?")[0]].sort());
+  assert.equal(await (await fixture.shell.match(script)).text(), `original:${script}`);
+  assert.equal(await (await fixture.shell.match("/library")).text(), libraryHtml);
 });
 
 test("same-revision optional misses are repaired without refetching the complete shell", async () => {
@@ -146,7 +199,7 @@ test("same-revision critical and navigation misses are repaired without discardi
   assert.deepEqual(await (await fixture.metadata.match("/__chat_reader_library_active__")).json(), record);
 });
 
-function clientFixture() {
+function clientFixture({ lazyScript } = {}) {
   const webRequire = createRequire(new URL("../../apps/web/package.json", import.meta.url));
   const ts = webRequire("typescript");
   const source = ts.transpileModule(readFileSync(new URL("../../apps/web/lib/offline-shell.ts", import.meta.url), "utf8"), {
@@ -155,14 +208,20 @@ function clientFixture() {
   const sent = [];
   const resourceEntries = [];
   const pdfWorker = "/_next/static/media/synthetic-pdf-worker.mjs";
-  class ScriptElement { src = `${origin}${script}`; }
+  class ScriptElement { constructor(src = `${origin}${script}`) { this.src = src; } }
+  let observing = false;
+  class ScriptObserver {
+    observe() { observing = true; }
+    takeRecords() { return lazyScript ? [{ addedNodes: [new ScriptElement(lazyScript)] }] : []; }
+    disconnect() { observing = false; }
+  }
   class Channel {
     port1 = { close() {}, onmessage: null };
     port2 = { postMessage: (data) => this.port1.onmessage?.({ data }) };
   }
   const exports = {};
   const context = vm.createContext({
-    exports, URL, TextEncoder, crypto: webcrypto, MessageChannel: Channel, HTMLScriptElement: ScriptElement,
+    exports, URL, TextEncoder, crypto: webcrypto, MessageChannel: Channel, HTMLScriptElement: ScriptElement, MutationObserver: ScriptObserver,
     window: { location: { origin, pathname: "/library" }, setTimeout, clearTimeout },
     document: { querySelectorAll: () => [new ScriptElement(), { href: `${origin}${stylesheet}` }], styleSheets: [] },
     performance: { getEntriesByType: () => resourceEntries.map((name) => ({ name })) },
@@ -177,6 +236,7 @@ function clientFixture() {
   return {
     sent,
     resourceEntries,
+    observing: () => observing,
     inventory: async (extra = []) => {
       const assets = exports.probe.collectLibraryShellAssets([pdfWorker, searchWorker, ...extra]);
       return { assets: Array.from(assets), revision: await exports.probe.createRevision(assets) };
@@ -192,6 +252,15 @@ function clientFixture() {
     },
   };
 }
+
+test("lazy viewer scripts survive tag removal when Resource Timing is empty", async () => {
+  const lazyScript = "/_next/static/chunks/synthetic-viewer.js";
+  const fixture = clientFixture({ lazyScript });
+  await fixture.reconcile([]);
+  assert.equal(fixture.sent.length, 1);
+  assert.ok(fixture.sent[0].criticalAssets.includes(lazyScript));
+  assert.equal(fixture.observing(), false);
+});
 
 test("client reconciliation requests same-revision optional repair while keeping reading available", async () => {
   const fixture = clientFixture();

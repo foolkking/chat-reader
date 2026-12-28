@@ -69,8 +69,9 @@ async function sendStatus(port) {
 
 async function prepareLibraryShell(data, port) {
   let targetCacheName = null;
+  let namespace;
   try {
-    const namespace = await readActiveNamespace();
+    namespace = await readActiveNamespace();
     const requestedRevision = typeof data.revision === "string" ? data.revision : "";
     if (!/^[a-z0-9_-]{6,80}$/i.test(requestedRevision)) {
       throw new Error("Invalid offline shell revision.");
@@ -88,38 +89,53 @@ async function prepareLibraryShell(data, port) {
       throw new Error("The offline shell has no stylesheet entry.");
     }
 
-    const active = await readActiveRecord();
+    const active = await readActiveRecord(namespace);
     let repairAssets = null;
     if (active?.revision === requestedRevision) {
-      const status = await inspectActiveShell();
+      const status = await inspectActiveShell(active);
       if (status.ready && status.missing.length === 0) {
         port.postMessage({ type: "RESULT", ok: true, protocolVersion: PROTOCOL_VERSION, status });
         return;
       }
       // Readiness excludes optional assets. A same-version repair must still
       // fetch missing resources, without overwriting intact active-shell bytes.
-      if (status.missing.some((asset) => asset !== "/library" && !assets.includes(asset))) {
-        throw new Error("The active offline shell does not match the requested manifest.");
-      }
       repairAssets = status.missing;
     }
 
     targetCacheName = repairAssets ? active.cacheName : shellCacheName(namespace, requestedRevision);
     if (targetCacheName !== active?.cacheName) await caches.delete(targetCacheName);
     const targetCache = await caches.open(targetCacheName);
-    const required = ["/library", ...assets];
-    const pendingAssets = repairAssets ?? required;
+    // A client-side sign-in or route transition can leave the previous page's
+    // script tags in the DOM. The HTML we actually serve on a cold start is
+    // authoritative. Do not publish it before all its entry points are cached.
+    const needDocument = !repairAssets || repairAssets.includes("/library");
+    const documentResponse = needDocument
+      ? await fetchShellAsset("/library")
+      : await targetCache.match("/library");
+    if (!documentResponse) throw new Error("The offline library shell is missing.");
+    const documentAssets = await shellDocumentAssets(documentResponse.clone());
+    const declared = repairAssets ? active.assets : assets;
+    const required = ["/library", ...normalizeAssets([...declared, ...documentAssets])];
+    const critical = repairAssets ? active.criticalAssets ?? declared.filter((asset) => !asset.startsWith("/skills/")) : criticalAssets;
+    const requiredCritical = Array.from(new Set([...critical, ...documentAssets]));
+    const pendingAssets = repairAssets
+      ? required.filter((asset) => asset !== "/library" && (repairAssets.includes(asset) || !declared.includes(asset)))
+      : required.slice(1);
+    if (repairAssets?.some((asset) => !required.includes(asset))) {
+      throw new Error("The active offline shell does not match the requested manifest.");
+    }
     let cursor = 0;
     let completed = 0;
+    const total = pendingAssets.length + Number(needDocument);
 
     async function cacheNext() {
       while (cursor < pendingAssets.length) {
         const index = cursor;
         cursor += 1;
         const asset = pendingAssets[index];
-        await cacheRequiredAsset(targetCache, asset);
+        await targetCache.put(asset, await fetchShellAsset(asset));
         completed += 1;
-        port.postMessage({ type: "PROGRESS", completed, total: pendingAssets.length });
+        port.postMessage({ type: "PROGRESS", completed, total });
       }
     }
 
@@ -128,8 +144,15 @@ async function prepareLibraryShell(data, port) {
       () => cacheNext(),
     ));
 
-    if (repairAssets) {
-      port.postMessage({ type: "RESULT", ok: true, protocolVersion: PROTOCOL_VERSION, status: await inspectActiveShell() });
+    if (namespace !== await readActiveNamespace()) throw new Error("The offline identity changed during preparation.");
+    const current = await readActiveRecord(namespace);
+    if (current?.cacheName !== active?.cacheName) throw new Error("The active offline shell changed during preparation.");
+    if (needDocument) {
+      await targetCache.put("/library", documentResponse);
+      port.postMessage({ type: "PROGRESS", completed: total, total });
+    }
+    if (repairAssets && documentAssets.every((asset) => declared.includes(asset) && critical.includes(asset))) {
+      port.postMessage({ type: "RESULT", ok: true, protocolVersion: PROTOCOL_VERSION, status: await inspectActiveShell(active) });
       return;
     }
 
@@ -137,7 +160,8 @@ async function prepareLibraryShell(data, port) {
       revision: requestedRevision,
       cacheName: targetCacheName,
       assets: required,
-      criticalAssets,
+      criticalAssets: requiredCritical,
+      documentAssets,
       workerUrl,
       resourceCount: required.length,
       preparedAt: new Date().toISOString(),
@@ -147,9 +171,9 @@ async function prepareLibraryShell(data, port) {
       headers: { "Content-Type": "application/json" },
     }));
     await cleanupSupersededCaches(namespace, targetCacheName);
-    port.postMessage({ type: "RESULT", ok: true, protocolVersion: PROTOCOL_VERSION, status: await inspectActiveShell() });
+    port.postMessage({ type: "RESULT", ok: true, protocolVersion: PROTOCOL_VERSION, status: await inspectActiveShell(record) });
   } catch (error) {
-    const active = await readActiveRecord().catch(() => null);
+    const active = await readActiveRecord(namespace).catch(() => null);
     if (targetCacheName && targetCacheName !== active?.cacheName) {
       await caches.delete(targetCacheName).catch(() => false);
     }
@@ -157,7 +181,7 @@ async function prepareLibraryShell(data, port) {
   }
 }
 
-async function cacheRequiredAsset(cache, asset) {
+async function fetchShellAsset(asset) {
   const url = new URL(asset, self.location.origin);
   const request = new Request(url.href, {
     cache: "reload",
@@ -169,14 +193,27 @@ async function cacheRequiredAsset(cache, asset) {
     if (response.redirected || new URL(response.url).pathname !== "/library") throw new Error("Refusing a redirected offline shell.");
     const contentType = response.headers.get("Content-Type") || "";
     if (!contentType.includes("text/html")) throw new Error("The offline library shell is not HTML.");
-    await cache.put("/library", response);
-    return;
   }
-  await cache.put(`${url.pathname}${url.search}`, response);
+  return response;
 }
 
-async function inspectActiveShell() {
-  const record = await readActiveRecord();
+async function shellDocumentAssets(response) {
+  // Workers have no DOMParser. Read only Next's quoted, same-origin static
+  // script and stylesheet URLs. Never follow navigation links or inline data.
+  const assets = new Set();
+  for (const [tag, element] of (await response.text()).matchAll(/<(script|link)\b[^>]*>/gi)) {
+    const isScript = element.toLowerCase() === "script";
+    const attribute = isScript ? /\ssrc\s*=\s*(["'])(.*?)\1/i : /\shref\s*=\s*(["'])(.*?)\1/i;
+    const value = tag.match(attribute)?.[2];
+    if (!value) continue;
+    const asset = normalizeAsset(value.replace(/&amp;/gi, "&"));
+    if (asset && /^\/(?:library\/)?_next\/static\/[^?]+\.(?:m?js|css)(?:\?|$)/i.test(asset)) assets.add(asset);
+  }
+  return Array.from(assets);
+}
+
+async function inspectActiveShell(record) {
+  if (record === undefined) record = await readActiveRecord();
   if (!record) return { ready: false, revision: null, resourceCount: 0, missing: [] };
   const cacheNames = await caches.keys();
   if (!cacheNames.includes(record.cacheName)) {
@@ -188,26 +225,28 @@ async function inspectActiveShell() {
     };
   }
   const cache = await caches.open(record.cacheName);
-  const matches = await Promise.all(record.assets.map((asset) => cache.match(asset)));
-  const missing = record.assets.filter((_, index) => !matches[index]);
   // Older shell records did not persist criticalAssets. Treat only known
   // optional resources as non-critical when reading those records so an
   // optional cache miss cannot make an otherwise usable shell unavailable.
   const criticalAssets = Array.isArray(record.criticalAssets)
     ? record.criticalAssets
     : record.assets.filter((asset) => !asset.startsWith("/skills/"));
-  const criticalMatches = await Promise.all(criticalAssets.map((asset) => cache.match(asset)));
-  const criticalMissing = criticalAssets.filter((_, index) => !criticalMatches[index]);
+  const documentResponse = await cache.match("/library");
+  const documentAssets = record.documentAssets ?? (documentResponse ? await shellDocumentAssets(documentResponse) : []);
+  const critical = new Set(["/library", ...criticalAssets, ...documentAssets]);
+  const inventory = Array.from(new Set([...record.assets, ...critical]));
+  const matches = await Promise.all(inventory.map((asset) => asset === "/library" ? documentResponse : cache.match(asset)));
+  const missing = inventory.filter((_, index) => !matches[index]);
   return {
-    ready: criticalMissing.length === 0,
+    ready: !missing.some((asset) => critical.has(asset)),
     revision: record.revision,
     resourceCount: record.resourceCount,
     missing,
   };
 }
 
-async function readActiveRecord() {
-  const namespace = await readActiveNamespace();
+async function readActiveRecord(namespace) {
+  if (namespace === undefined) namespace = await readActiveNamespace();
   const meta = await caches.open(META_CACHE);
   const response = await meta.match(activeRecordKey(namespace));
   if (!response) return null;

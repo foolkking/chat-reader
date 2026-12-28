@@ -1,5 +1,7 @@
 # 文档导航
 
+- [切换账户后断网启动](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#offline-shell-dependencies) · [离线冷启动的读回验证](testing.md#shell-return-20261229)
+
 - [接口与用例核对](testing.md#api-operation-cases) · [归档对象限额和重试](system/ADMINISTRATIVE_QUOTAS.md#archive-object-limits) · [4 GiB 三档整栈、目录恢复与导入批次翻页](testing.md#catalog-recovery-20261229)
 
 - [按消息范围导出](system/USER_FLOWS.md#exact-export-selection) · [批量来源的分片续传和额度复核](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)

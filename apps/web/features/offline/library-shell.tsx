@@ -366,7 +366,10 @@ export function LibraryShell() {
   }, [conversations, requestedId, selectedId]);
   useEffect(() => {
     setOnline(navigator.onLine);
-    const onOnline = () => setOnline(true);
+    const onOnline = () => {
+      setOnline(true);
+      void prepareOfflineShell().catch(() => undefined);
+    };
     const onOffline = () => setOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);

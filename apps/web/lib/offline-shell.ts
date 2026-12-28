@@ -263,7 +263,7 @@ async function prepareOfflineShellInternal(force: boolean): Promise<OfflineShell
   const cachedStatus = await inspectCachedShellFromWindow();
   if (cachedStatus?.availability === "ready" && !force) {
     setStatus(cachedStatus);
-    void reconcileCachedShellInBackground(cachedStatus).catch(() => undefined);
+    if (navigator.onLine !== false) void reconcileCachedShellInBackground(cachedStatus).catch(() => undefined);
     return cachedStatus;
   }
   setStatus({
@@ -315,14 +315,17 @@ async function reconcileCachedShellInBackground(fallback: OfflineShellStatus): P
     const serviceWorker = registration.active;
     if (!serviceWorker) return;
     const existing = await postMessage(serviceWorker, { type: "GET_LIBRARY_SHELL_STATUS" });
-    if (!existing.ok || !existing.status?.ready) return;
+    if (!existing.ok || !existing.status) return;
+    // A worker can discover an entry missing from an older, DOM-only
+    // inventory. Repair it even if the page initially saw a cache hit.
+    if (!existing.status.ready) applyWorkerStatus(existing);
     await startOfflineShellReconciliation(serviceWorker, existing);
   } catch (error) {
     // The previously verified cache remains readable. Surface a truthful
     // update failure rather than changing a ready shell into an indeterminate
     // checking state.
     setStatus({
-      ...fallback,
+      ...(currentStatus.availability === "unavailable" ? currentStatus : fallback),
       updatePhase: "failed",
       message: error instanceof Error ? error.message : "Offline shell update failed.",
     });
@@ -343,8 +346,9 @@ async function inspectCachedShellFromWindow(): Promise<OfflineShellStatus | null
       ? record.criticalAssets
       : record.assets.filter((asset) => !isOptionalShellAsset(asset));
     const shell = await caches.open(record.cacheName);
-    const matches = await Promise.all(criticalAssets.map((asset) => shell.match(asset)));
-    const missing = criticalAssets.filter((_, index) => !matches[index]);
+    const critical = Array.from(new Set(["/library", ...criticalAssets]));
+    const matches = await Promise.all(critical.map((asset) => shell.match(asset)));
+    const missing = critical.filter((_, index) => !matches[index]);
     if (missing.length) {
       return {
         availability: "unavailable",
@@ -439,25 +443,38 @@ function isOptionalShellAsset(asset: string): boolean {
 }
 
 async function warmAttachmentViewerRuntime(): Promise<string[]> {
-  // Offline preparation is explicit. Load dynamic viewer chunks now so the
-  // shell asset inventory includes them instead of discovering a missing
-  // renderer only after connectivity has been lost.
-  const pdfRuntime = await import("../features/attachments/pdfjs-runtime");
-  const results = await Promise.allSettled([
-    pdfRuntime.loadPdfJs(),
-    import("react-zoom-pan-pinch"),
-  ]);
-  const failed = results.filter((result) => result.status === "rejected");
-  if (failed.length) {
-    throw new Error("部分附件预览组件未能缓存，请联网后重试。");
+  // Webpack removes lazy script tags on load. Resource Timing may have
+  // stopped recording by the time a long-lived tab enters the Library.
+  const urls = new Set<string>();
+  const captureScripts = (records: MutationRecord[]) => {
+    for (const record of records) {
+      for (const node of Array.from(record.addedNodes)) {
+        if (node instanceof HTMLScriptElement && node.src) urls.add(node.src);
+      }
+    }
+  };
+  const observer = typeof MutationObserver !== "undefined" ? new MutationObserver(captureScripts) : null;
+  observer?.observe(document.head, { childList: true });
+  try {
+    const pdfRuntime = await import("../features/attachments/pdfjs-runtime");
+    const results = await Promise.allSettled([
+      pdfRuntime.loadPdfJs(),
+      import("react-zoom-pan-pinch"),
+    ]);
+    if (results.some((result) => result.status === "rejected")) {
+      throw new Error("部分附件预览组件未能缓存，请联网后重试。");
+    }
+    urls.add(pdfRuntime.getPdfJsWorkerUrl());
+    performance.getEntriesByType("resource").forEach((entry) => urls.add(entry.name));
+  } finally {
+    if (observer) {
+      captureScripts(observer.takeRecords());
+      observer.disconnect();
+    }
   }
-  const loadedAssets = performance.getEntriesByType("resource")
-    .map((entry) => entry.name)
+  return Array.from(urls)
     .map(normalizeShellAsset)
     .filter((value): value is string => Boolean(value));
-  const workerAsset = normalizeShellAsset(pdfRuntime.getPdfJsWorkerUrl());
-  if (workerAsset) loadedAssets.push(workerAsset);
-  return Array.from(new Set(loadedAssets));
 }
 
 function collectLibraryShellAssets(runtimeAssets: string[] = []): string[] {
