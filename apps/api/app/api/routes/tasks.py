@@ -30,7 +30,7 @@ from app.services.task_errors import ARCHIVE_FAILURE_MESSAGE, public_import_fail
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 from app.services.adaptive_import.source_cleanup import KEY as SOURCE_CLEANUP_KEY, UNFINISHED, public_receipt
 from app.services.adaptive_import.reentry import (
-    recovery_mode, require_standard, retain_waiting_commit, verify_retained_commit,
+    recovery_mode, require_standard, retain_stopped_commit, verify_retained_commit,
 )
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -288,7 +288,7 @@ def cancel_task(
                 record.session_state = "READY"
                 record.next_run_at = None
                 record.completed_at = datetime.now(timezone.utc)
-                retain_waiting_commit(record)
+                retain_stopped_commit(record)
                 db.commit()
                 return _import_task(record, db)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Import tasks cannot be cancelled here.")

@@ -107,6 +107,36 @@ def stop_wait(c, iid):
     assert stopped.status_code == 200 and stopped.json()["status"] == "cancelled"
 
 
+def stop_running(c, iid):
+    from app.models.task_execution_control import TaskExecutionControl
+    from app.services.execution_control import EXECUTION_LOCK, SLOT, session_lease
+    from app.services.execution_reconciliation import finish_under_lease
+    from app.services.worker_supervisor import claim
+
+    factory = auth_middleware.SessionLocal
+    with factory() as db:
+        engine = db.get_bind()
+        identity = claim(db)
+        assert identity[:2] == ("import", uuid.UUID(iid))
+        row = db.get(ImportRecord, identity[1])
+        original = row.draft_sha256, row.draft_expires_at, row.source_fingerprint
+    with session_lease(engine, EXECUTION_LOCK) as lease:
+        assert lease is not None
+        stop = c.post(f"/api/tasks/{iid}/cancel")
+        assert stop.status_code == 200 and stop.json()["execution_state"] == "stopping"
+        with factory() as db:
+            assert claim(db) is None
+            assert db.get(ImportRecord, identity[1]).status == "processing"
+        assert finish_under_lease(*identity, factory)
+        assert finish_under_lease(*identity, factory)
+    with factory() as db:
+        row = db.get(ImportRecord, identity[1])
+        assert db.get(TaskExecutionControl, SLOT).finished_at is not None
+        assert (row.status, row.session_state) == ("cancelled", "READY")
+        assert (row.draft_sha256, row.draft_expires_at, row.source_fingerprint) == original
+        assert claim_next_import(db) is None
+
+
 @pytest.mark.parametrize("chunked", [False, True])
 def test_public_commit_never_approves_device_import_or_consumes_its_receipt(paired, chunked):
     c, headers, grant = paired
@@ -297,7 +327,7 @@ def test_direct_commit_keeps_destination_across_queue_and_retry(paired, compress
         assert db.query(Conversation).count() == 1
 
 
-def ordinary_stop(c, pid, *, padded=False):
+def ordinary_stop(c, pid, *, padded=False, stop=stop_wait):
     source = ("input.md",
               b'---\nformat: "chat-reader-markdown-export"\nversion: 2\n---\n'
               b'<!-- chat-reader-message\nrole: "user"\norder_key: "0001"\n-->'
@@ -314,8 +344,44 @@ def ordinary_stop(c, pid, *, padded=False):
     assert c.post(f"/api/imports/{iid}/commit", json={
         "project_id": pid, "image_lane_width": 612, "duplicate_policy": "reject",
     }).status_code == 202
-    stop_wait(c, iid)
+    stop(c, iid)
     return iid
+
+
+def test_running_import_stops_without_losing_draft_or_duplicating_on_retry(paired):
+    c, _, _ = paired
+    pid = project(c)
+    iid = ordinary_stop(c, pid, stop=stop_running)
+    session = check_mode(c, iid, "standard")
+    assert session["draft_status"] == "ready" and session["target_project_id"] == pid
+    assert "_retained_commit" not in session["analysis_summary"]
+    path = f"/api/tasks/{iid}/retry"
+    for _ in range(2):
+        assert c.post(path).json()["status"] == "queued"
+    run(iid)
+    assert c.post(path).json()["status"] == "committed"
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(Conversation).count() == 1 and claim_next_import(db) is None
+        assert db.query(ProjectConversation).one().project_id == uuid.UUID(pid)
+
+
+def test_running_device_import_requires_fresh_review_after_stop(paired):
+    c, headers, _ = paired
+    iid, _ = device_source(c, headers, excerpt=False, chunked=True)
+    path = f"{EXT}/imports/{iid}"
+    old = c.get(path, headers=headers).json()["review"]["receipt"]
+    decision = {"receipt": old, "accept_partial": True}
+    assert c.post(path + "/commit", headers=headers, json=decision).status_code == 202
+    stop_running(c, iid)
+    assert c.post(f"/api/tasks/{iid}/retry").status_code == 409
+    assert c.post(f"/api/imports/{iid}/commit").status_code == 409
+    assert c.post(path + "/commit", headers=headers, json=decision).status_code == 409
+    fresh = c.get(path, headers=headers).json()["review"]["receipt"]
+    assert fresh != old
+    assert c.post(path + "/commit", headers=headers, json={**decision, "receipt": fresh}).status_code == 202
+    run(iid)
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(Conversation).count() == 1 and claim_next_import(db) is None
 
 
 def test_ordinary_retry_reuses_one_import_and_keeps_original_decisions(paired):

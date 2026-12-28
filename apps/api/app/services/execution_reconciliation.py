@@ -61,6 +61,13 @@ def reconcile(kind, task_id, token, factory):
             row.error_message = None if cancelled else ("TASK_STALLED" if control.stop_reason == "stalled" else "TASK_EXECUTION_INTERRUPTED")
             if kind == "import":
                 row.session_state = "READY" if cancelled else "FAILED"
+                if (cancelled and control.stop_reason == "user" and control.source_disposition == "retain"
+                        and row.source_profile == "adaptive_json_markdown" and row.committed_at is None
+                        and row.conversation_id is None and not (row.analysis_summary or {}).get("_source_cleanup")):
+                    # The in-flight transaction is gone. Bind the original draft
+                    # just as for a stop before claim, without renewing its TTL.
+                    from app.services.adaptive_import.reentry import retain_stopped_commit
+                    retain_stopped_commit(row)
             else:
                 from app.services.background_jobs import _sync_adaptive_import_record_after_job
                 if row.job_type == "support_notification":

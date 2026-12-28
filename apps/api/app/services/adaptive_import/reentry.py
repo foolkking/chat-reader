@@ -110,8 +110,12 @@ def _binding(record):
     return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def retain_waiting_commit(record):
-    """Called under the claim lock, only for a queued commit waiting on resources."""
+def retain_stopped_commit(record):
+    """Bind the unchanged draft under the claim lock after a user stop.
+
+    A running writer must have rolled back and released its lease (or be
+    reconciling under that lease) before this snapshot can authorize a retry.
+    """
     summary = dict(record.analysis_summary or {})
     summary.pop("resource_wait", None)
     if recovery_mode(record) != "standard":
