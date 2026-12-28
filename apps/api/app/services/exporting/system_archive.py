@@ -753,8 +753,9 @@ def _validate_members(archive: zipfile.ZipFile) -> None:
     infos = archive.infolist()
     if len(infos) > settings.bundle_max_entries:
         raise SystemArchiveError("System archive contains too many files.")
-    if sum(info.filename.startswith("assets/objects/") and not info.is_dir() for info in infos) > settings.bundle_max_objects:
-        raise SystemArchiveError("System archive exceeds the object count limit.")
+    # Match the exporter's physical entries, not the number of references to
+    # them. Streamed JSONL tables are governed by the record and total limits.
+    objects = 0
     expanded = 0
     names: set[str] = set()
     for info in infos:
@@ -775,6 +776,12 @@ def _validate_members(archive: zipfile.ZipFile) -> None:
         expanded += info.file_size
         if expanded > settings.bundle_max_expanded_bytes:
             raise SystemArchiveError("System archive exceeds the expanded size limit.")
+        if info.filename.startswith(("assets/objects/", "skills/objects/", "context/objects/")) and not info.is_dir():
+            objects += 1
+            if objects > settings.bundle_max_objects:
+                raise SystemArchiveError("System archive exceeds the object count limit.")
+            if info.file_size > settings.bundle_max_object_bytes:
+                raise SystemArchiveError("System archive exceeds the object size limit.")
         if info.compress_size and info.file_size / info.compress_size > settings.bundle_max_compression_ratio:
             raise SystemArchiveError("System archive contains an unsafe compression ratio.")
 

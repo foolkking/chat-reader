@@ -28,7 +28,35 @@ function pureModule(path, imports = {}) {
 const archiveState = pureModule("../../apps/web/lib/archive-task-state.ts");
 const archiveRecovery = pureModule("../../apps/web/lib/archive-recovery.ts");
 const storage = pureModule("../../apps/web/lib/storage-size.ts");
-const archiveUi = pureModule("../../apps/web/components/archive-ui.tsx", { "../lib/storage-size": storage });
+const archiveUi = pureModule("../../apps/web/components/archive-ui.tsx", {
+  "../lib/storage-size": storage, "../lib/archive-recovery": archiveRecovery,
+});
+test("archive limits identify the setting and retry the same live upload in both scopes", () => {
+  for (const [setting, reason, zh, en] of [
+    ["BUNDLE_MAX_COMPRESSED_BYTES", "exceeds the upload size limit.", /压缩文件大小/, /compressed archive size/],
+    ["BUNDLE_MAX_OBJECT_BYTES", "exceeds the object size limit.", /单个文件大小/, /size of an archived file/],
+    ["BUNDLE_MAX_OBJECTS", "exceeds the object count limit.", /附件对象数/, /number of archived objects/],
+    ["BUNDLE_MAX_ENTRIES", "contains too many files.", /条目数/, /number of archive entries/],
+    ["BUNDLE_MAX_EXPANDED_BYTES", "exceeds the expanded size limit.", /解压后总量/, /expanded archive size/],
+    ["CANJSON_MAX_LINE_BYTES", "contains an oversized JSONL record.", /单条记录/, /single record/],
+  ]) {
+    const exported = `Backup exceeds the configured restore limit (${setting}). Ask an administrator to review archive capacity before retrying.`;
+    for (const message of [exported, `Archive ${reason}`, `System archive ${reason}`]) {
+      assert.match(archiveUi.archiveError(message, true), zh);
+      assert.match(archiveUi.archiveError(message, false), en);
+      assert.doesNotMatch(archiveUi.archiveError(message, false), /System archive|out of space|BUNDLE_MAX/);
+    }
+    for (const scope of ["personal", "system"]) {
+      const task = { job_type: `${scope}_archive_preflight`, status: "failed",
+        error_message: `Archive ${reason}`, result: { artifact_available: true } };
+      assert.equal(archiveRecovery.archiveUploadRecovery(task), null);
+      assert.equal(archiveRecovery.archiveUploadRecovery({ ...task, result: { artifact_available: false } }), "upload");
+      assert.equal(archiveRecovery.archiveUploadRecovery({ ...task, error_message: "Archive contains an unsafe path." }), "choose");
+    }
+  }
+  assert.match(archiveUi.archiveError("Archive manifest is too large.", true), /归档清单/);
+  assert.match(archiveUi.archiveError("ACCOUNT_STORAGE_EXCEEDED", false), /out of space/);
+});
 for (const zh of [true, false]) test(`archive capacity exposes a one-byte shortfall only for a live preview (${zh})`, () => {
   const { renderToStaticMarkup } = require("react-dom/server");
   const storage_capacity = { limit_bytes: 399, used_bytes: 200, added_bytes: 200, shortage_bytes: 1 };

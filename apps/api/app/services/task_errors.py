@@ -7,6 +7,17 @@ ARCHIVE_FAILURE_MESSAGE = (
     "Archive operation failed. Your current data was preserved; retry the task or upload the archive again."
 )
 
+# Personal and system preflights use the same validator. Project only these
+# complete, server-authored messages, including those persisted by old workers.
+_ARCHIVE_LIMIT_MESSAGES = {
+    f"System archive {reason}": f"Archive {reason}"
+    for reason in (
+        "exceeds the upload size limit.", "contains too many files.", "exceeds the object count limit.",
+        "exceeds the object size limit.", "exceeds the expanded size limit.",
+        "contains an oversized JSONL record.", "manifest is too large.",
+    )
+}
+
 # These are exact public contracts, not a prefix/uppercase-code exemption:
 # an arbitrary code-looking value may itself contain private information.
 _SAFE_PERSISTED_ERROR_CODES = {
@@ -119,8 +130,7 @@ _SAFE_PERSISTED_MESSAGES = {
     "System restore requires an instance without personal or learned configuration.",
     "Select a personal data archive for additive restore.",
     "Select a non-empty archive.",
-    "Archive exceeds the upload size limit.",
-    "System archive exceeds the upload size limit.",
+    *_ARCHIVE_LIMIT_MESSAGES.values(),
     "Personal archive is malformed or incomplete.",
     "System archive is malformed or incomplete.",
     "Archive attachment was rejected by the configured scanner.",
@@ -277,6 +287,8 @@ def public_task_error(value: str | None, *, fallback: str = "TASK_FAILED") -> st
     if not isinstance(value, str) or len(value) > 2000:
         return fallback
     normalized = value.strip()
+    if normalized in _ARCHIVE_LIMIT_MESSAGES:
+        return _ARCHIVE_LIMIT_MESSAGES[normalized]
     if normalized in _SAFE_PERSISTED_ERROR_CODES or normalized in _SAFE_PERSISTED_MESSAGES:
         return normalized
     if any(pattern.fullmatch(normalized) for pattern in _SAFE_NUMERIC_MESSAGES):

@@ -13,6 +13,8 @@ import { dispositionOutcome, restoreDisposition, type ImportDispositionControl }
 import type { AdaptiveImportSession } from "../../lib/types";
 import { getCurrentOfflineRuntimeUserId } from "../../lib/auth-client";
 
+const pageSize = 20;
+
 export function ImportBatchManager({ onSessions, renderStages }: {
   onSessions?: (items: UnfinishedImport[], total: number) => void;
   renderStages?: (item: UnfinishedImport) => ReactNode;
@@ -25,12 +27,20 @@ export function ImportBatchManager({ onSessions, renderStages }: {
   const query = useQuery({
     queryKey: ["unfinished-imports", authenticationGeneration(), offset],
     queryFn: ({ signal }) => getUnfinishedImports(offset, signal),
-    refetchInterval: 5000, retry: false,
+    staleTime: 0, refetchInterval: 5000, retry: false,
   });
   // Keep the batch and its independently refreshed task controls together on
   // transient errors. Never display the old account's rows after access is lost.
   const denied = query.error instanceof ApiRequestError && [401, 403].includes(query.error.status);
-  const batches = denied ? undefined : query.data;
+  // A different page can still contain cached actions for completed imports.
+  // Recheck it on entry, but keep showing live rows during background polls.
+  const entering = query.isFetching && !query.isFetchedAfterMount;
+  const batches = denied || entering ? undefined : query.data;
+  const lastOffset = Math.floor(Math.max(0, (batches?.total ?? offset) - 1) / pageSize) * pageSize;
+  const outOfRange = query.isSuccess && batches?.items.length === 0 && offset > lastOffset;
+  useEffect(() => {
+    if (outOfRange) setOffset(lastOffset);
+  }, [outOfRange, lastOffset]);
   useEffect(() => { onSessions?.(batches?.items ?? [], batches?.total ?? 0); }, [onSessions, batches]);
   useEffect(() => {
     // A confirmed discard can remove its focused row. Recover only lost focus,
@@ -49,12 +59,12 @@ export function ImportBatchManager({ onSessions, renderStages }: {
       <button type="button" className="min-h-11 font-medium text-accent" disabled={query.isFetching}
         onClick={() => void query.refetch({ cancelRefetch: false })}>{zh ? "重新核对" : "Check again"}</button>
     </div> : null}
-    {query.isPending ? <p role="status" className="text-sm text-secondary">{zh ? "正在读取…" : "Loading…"}</p>
+    {query.isPending || entering || outOfRange ? <p role="status" className="text-sm text-secondary">{zh ? "正在读取…" : "Loading…"}</p>
       : batches?.items.length ? <div className="divide-y divide-ui">{batches.items.map(item => <BatchRow key={item.import_id} item={item}
         stages={renderStages?.(item)} stale={query.isError} checking={query.isFetching} onCheck={() => void query.refetch({ cancelRefetch: false })} />)}</div>
         : !query.isError ? <p className="text-sm text-secondary">{zh ? "没有待处理导入。" : "No pending imports."}</p> : null}
-    <div className="flex gap-3">{offset > 0 ? <button className="min-h-11 text-sm text-accent" onClick={() => setOffset(value => Math.max(0, value - 20))}>{zh ? "上一页" : "Previous"}</button> : null}
-      {batches?.has_more ? <button className="min-h-11 text-sm text-accent" onClick={() => setOffset(value => value + 20)}>{zh ? "下一页" : "Next"}</button> : null}</div>
+    <div className="flex gap-3">{offset > 0 ? <button className="min-h-11 text-sm text-accent" onClick={() => setOffset(value => Math.max(0, value - pageSize))}>{zh ? "上一页" : "Previous"}</button> : null}
+      {batches?.has_more ? <button className="min-h-11 text-sm text-accent" onClick={() => setOffset(value => value + pageSize)}>{zh ? "下一页" : "Next"}</button> : null}</div>
   </section>;
 }
 

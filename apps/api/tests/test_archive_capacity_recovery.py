@@ -26,14 +26,14 @@ from app.services.exporting.archive_jobs import archive_job_error
 from app.services.exporting.archive_preflight import inspect_personal_archive
 from app.services.exporting.personal_archive import create_personal_archive
 from app.services.exporting.personal_restore import restore_personal_archive
-from app.services.exporting.system_archive import SystemArchiveError, create_system_archive
+from app.services.exporting.system_archive import SystemArchiveError, _validate_members, create_system_archive
 from app.services.exporting.system_archive_preflight import inspect_system_archive
 from app.services.processing_quotas import processing_policy
 from app.services.skill_bundles import Bundle, encode_bundle, parse_bundle, save_revision
 from app.services.skills import create_skill
 from app.services.task_errors import ARCHIVE_FAILURE_MESSAGE, public_task_error
 from test_auth import auth_client, owner_login  # noqa: F401
-from test_personal_archive_jobs import archive_client, ready_preview, run_job as run_personal  # noqa: F401
+from test_personal_archive_jobs import archive_client, ready_preview, run_job as run_personal, upload  # noqa: F401
 from test_personal_restore import repack
 from test_skill_bundle_archives import add_skill
 from test_system_archive_integrity import archive_bytes, archive_db, seed_archive_source  # noqa: F401
@@ -285,6 +285,66 @@ def test_archive_failure_only_exposes_exact_capacity_codes():
         assert public_task_error(archive_job_error(exc)) == exc.code
         assert public_task_error(exc.code + " private") == "TASK_FAILED"
         assert archive_job_error(RuntimeError(exc.code + " private")) == ARCHIVE_FAILURE_MESSAGE
+    for reason in (
+        "contains too many files.", "exceeds the object count limit.", "exceeds the expanded size limit.",
+        "contains an oversized JSONL record.", "manifest is too large.", "exceeds the object size limit.",
+        "exceeds the upload size limit.",
+    ):
+        message = f"System archive {reason}"
+        assert public_task_error(archive_job_error(SystemArchiveError(message))) == f"Archive {reason}"
+        assert public_task_error(message + " private", fallback=ARCHIVE_FAILURE_MESSAGE) == ARCHIVE_FAILURE_MESSAGE
+
+
+def test_archive_member_limits_count_the_same_objects_as_export(tmp_path, monkeypatch):
+    from app.core.config import get_settings
+
+    path = tmp_path / "mixed.cr"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("manifest.json", b"longer than the individual object limit")
+        archive.writestr("skills/objects/", b"")
+        for namespace in ("assets", "skills", "context"):
+            archive.writestr(f"{namespace}/objects/aa/" + "a" * 64, namespace.encode())
+    settings = get_settings()
+    monkeypatch.setattr(settings, "bundle_max_objects", 3)
+    monkeypatch.setattr(settings, "bundle_max_object_bytes", 7)
+    with zipfile.ZipFile(path) as archive:
+        _validate_members(archive)
+        monkeypatch.setattr(settings, "bundle_max_objects", 2)
+        with pytest.raises(SystemArchiveError, match="object count limit"):
+            _validate_members(archive)
+        monkeypatch.setattr(settings, "bundle_max_objects", 0)
+        monkeypatch.setattr(settings, "bundle_max_object_bytes", 6)
+        with pytest.raises(SystemArchiveError, match="object size limit"):
+            _validate_members(archive)
+        monkeypatch.setattr(settings, "bundle_max_object_bytes", 0)
+        _validate_members(archive)
+
+
+def test_personal_archive_limit_keeps_upload_for_retry_after_policy_change(archive_client):
+    client, path, _, _, engine = archive_client
+    with zipfile.ZipFile(path) as archive:
+        entries = len(archive.infolist())
+    with Session(engine) as db:
+        db.merge(InstanceFeaturePolicy(id=1, storage_quota_enabled=False, maximum_bundle_entries=entries - 1))
+        db.commit()
+    queued = upload(client, path)
+    assert queued.status_code == 202
+    job_id = queued.json()["job_id"]
+    run_personal(engine, job_id, "personal_archive_preflight")
+    failed = client.get(f"/api/tasks/{job_id}").json()
+    assert failed["status"] == "failed" and failed["result"]["artifact_available"]
+    assert failed["error_message"] == "Archive contains too many files."
+    tasks = client.get("/api/me/archive/tasks").json()
+    assert next(t for t in tasks if t["job_id"] == job_id)["error_message"] == failed["error_message"]
+    with Session(engine) as db:
+        assert not db.query(ArchiveRestoreReceipt).count()
+        db.get(InstanceFeaturePolicy, 1).maximum_bundle_entries = entries
+        db.commit()
+    assert client.post(f"/api/tasks/{job_id}/retry").json()["status"] == "queued"
+    run_personal(engine, job_id, "personal_archive_preflight")
+    done = client.get(f"/api/tasks/{job_id}").json()
+    assert done["status"] == "committed" and done["error_message"] is None
+    assert done["result"]["restore_mode"] == "additive"
 
 
 def test_system_checks_all_recipients_before_any_asset_is_published(auth_client, archive_db, tmp_path, monkeypatch):

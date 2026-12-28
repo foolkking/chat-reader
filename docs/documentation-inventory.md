@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 同步[归档对象计数与重试](system/ADMINISTRATIVE_QUOTAS.md#archive-object-limits)、[整栈对照与末页刷新验证](testing.md#catalog-recovery-20261229)、项目状态和导航。
+
 2026-12-28 补充[分析等待与恢复](system/ADAPTIVE_IMPORT_CONTRACT.md#analysis-recovery)和[附件目录筛选与归属](api-reference.md)。
 
 2026-12-28 更新[部分消息导出、历史目录和笔记引用](system/USER_FLOWS.md#exact-export-selection)、[直下与后台请求](api-reference.md)及[分片偏移、来源顺序和降额后核对](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)。

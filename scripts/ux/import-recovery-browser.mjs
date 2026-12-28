@@ -39,7 +39,7 @@ const request=(url,init={})=>withRequestDeadline(async signal=>{
   return response.json();
 },init.signal);
 export const getActiveTasks=signal=>request("/api/tasks/active",{signal});
-export const getUnfinishedImports=(_offset,signal)=>request("/api/adaptive-import/sessions",{signal});
+export const getUnfinishedImports=(offset,signal)=>request("/api/adaptive-import/sessions?limit=20&offset="+offset,{signal});
 export const getPendingCleanupScans=async()=>[];
 export const getTask=(id,signal)=>request("/api/tasks/"+id,{signal});
 export const getCleanupScan=(id,signal)=>request("/api/content-cleanup/scans/"+id,{signal});
@@ -218,9 +218,12 @@ try {
       if (path === "/api/tasks/new-export") { exportReads++; return route.fulfill({ json: generated }); }
       if (path === "/api/exports/new/download-claims") return route.fulfill({ json: { download_url: "data:text/plain;charset=utf-8,synthetic%20file" } });
       if (path === "/api/tasks/active") return route.fulfill({ json: rows });
-      if (path === "/api/adaptive-import/sessions") return route.fulfill(batchReadFailure
-        ? { status: 503, json: {} }
-        : { json: { items: batches, total: batches.length, has_more: false } });
+      if (path === "/api/adaptive-import/sessions") {
+        const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+        return route.fulfill(batchReadFailure
+          ? { status: 503, json: {} }
+          : { json: { items: batches.slice(offset, offset + 20), total: batches.length, has_more: offset + 20 < batches.length } });
+      }
       if (path === "/api/content-cleanup/scans/synthetic-scan") return route.fulfill(scanReadFailed
         ? { status: 503, json: {} } : { json: scan });
       if (path === "/api/content-cleanup/scans/pending") return route.fulfill({ json: [scan] });
@@ -346,6 +349,26 @@ try {
         .toHaveAttribute("href", "/");
       assert.equal(writes.length, 0, "Reading recovery hints must not replay uploads");
       const stop = a.getByRole("button", { name: /停止并保留|Stop and retain/ });
+      // Another device finishes enough imports to remove two pages at once.
+      for (let index = 0; index < 41; index++) batches.push({
+        import_id: `paged-${index}`, title: `Pending ${index}`, updated_at: now, status: "previewed",
+        state: "READY", source_available: true, allowed_actions: ["discard"],
+      });
+      await page.evaluate(() => window.refreshBatches());
+      const batchList = page.getByRole("region", { name: /导入批次|Import batches/ });
+      const nextBatch = batchList.getByRole("button", { name: /^(下一页|Next)$/ });
+      await nextBatch.press("Enter");
+      await expect(batchList.locator('[data-import-session-id="paged-20"]')).toBeVisible();
+      await nextBatch.press("Enter");
+      await expect(batchList.locator('[data-import-session-id="paged-40"]')).toBeVisible();
+      batches.splice(17);
+      await page.evaluate(() => window.refreshBatches());
+      await expect(batchList.locator("[data-import-session-id]")).toHaveCount(17);
+      await expect(batchList.locator('[data-import-session-id="paged-16"]')).toBeVisible();
+      await expect(batchList.getByRole("button", { name: /^(上一页|Previous)$/ })).toHaveCount(0);
+      await expect(nextBatch).toHaveCount(0);
+      assert.equal(writes.length, 0, "Paging after a refresh must not change any import");
+      batches.length = 0;
       batches.push({ import_id: "synthetic-import", analysis_task_id: analysis.job_id, title: "Synthetic batch",
         updated_at: now, status: "processing", state: "ANALYZING", phase: "analyzing", source_available: true,
         allowed_actions: ["stop_retain", "discard"] });

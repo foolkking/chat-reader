@@ -1,5 +1,7 @@
 # 文档导航
 
+- [归档对象限额和重试](system/ADMINISTRATIVE_QUOTAS.md#archive-object-limits) · [4 GiB 三档整栈、目录恢复与导入批次翻页](testing.md#catalog-recovery-20261229)
+
 - [按消息范围导出](system/USER_FLOWS.md#exact-export-selection) · [批量来源的分片续传和额度复核](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)
 
 - [离线包的项目范围与版本](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#package-scope) · [单对话下载、大包进度与千人排队](testing.md#offline-scope-20261228)

@@ -1,4 +1,5 @@
 import type { BackgroundTaskRead } from "../lib/types";
+import { archiveLimitLabel } from "../lib/archive-recovery";
 import { storageSize } from "../lib/storage-size";
 
 const active = (task: BackgroundTaskRead) => ["queued", "processing", "cancelling"].includes(task.status);
@@ -11,6 +12,10 @@ export function archiveError(message: string, zh: boolean) {
   if (message === "STORAGE_POLICY_CHANGED") return zh
     ? "恢复期间存储额度已变更，未写入任何资料。请核对新额度后重试。"
     : "Storage limits changed during restore. Nothing was restored. Check the new limits and retry.";
+  const limit = archiveLimitLabel(message, zh);
+  if (limit) return zh
+    ? `${limit}超过上限，现有资料未更改。请联系管理员调整该上限后重试。`
+    : `The ${limit} exceeds the configured limit. Your data is unchanged. Ask an administrator to adjust this limit, then retry.`;
   if (!zh) return message || "The archive operation failed. Refresh and retry.";
   if (/PERSONAL_COLLECTION_CAPACITY/i.test(message)) return "恢复后个人集合将超过上限，尚未恢复任何数据。请先整理下方超限的集合，再刷新预检。";
   if (/ownership choices changed/i.test(message)) return "另一处操作已更改归属选择，清单已刷新。请重新核对后确认。";

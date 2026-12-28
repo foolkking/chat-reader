@@ -339,9 +339,9 @@
       "source_lf_sha256": "8e475b4e5cb02f6c337b3190265b684b0cb303f0daeaf671d1253cd1a5166cff"
     },
     "tests/test_archive_capacity_recovery.py": {
-      "count": 22,
+      "count": 24,
       "shard": 3,
-      "source_lf_sha256": "07ad57b66cc66a0f299b77953868eabed2c373d20e5d8700b6f2654626747939"
+      "source_lf_sha256": "6c088a09627bfd0a95208f062ff2d044fb2ba42ed7975bb4a2798a1b2e426de8"
     },
     "tests/test_core_input_regressions.py": {
       "count": 19,
@@ -5371,6 +5371,8 @@
       "tests/test_archive_capacity_recovery.py::test_new_account_capacity_failure_is_terminal_rollback_and_retry[legacy]",
       "tests/test_archive_capacity_recovery.py::test_personal_worker_preserves_capacity_code_and_source",
       "tests/test_archive_capacity_recovery.py::test_archive_failure_only_exposes_exact_capacity_codes",
+      "tests/test_archive_capacity_recovery.py::test_archive_member_limits_count_the_same_objects_as_export",
+      "tests/test_archive_capacity_recovery.py::test_personal_archive_limit_keeps_upload_for_retry_after_policy_change",
       "tests/test_archive_capacity_recovery.py::test_system_checks_all_recipients_before_any_asset_is_published",
       "tests/test_archive_capacity_recovery.py::test_personal_capacity_preview_matches_history_notes_and_account_local_dedup",
       "tests/test_archive_capacity_recovery.py::test_archive_upload_capabilities_report_user_limit_not_parser_sentinel[False-0-0]",

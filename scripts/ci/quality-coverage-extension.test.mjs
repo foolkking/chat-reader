@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1407);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1407);
-  assert.equal(active.api.collected_count, 8417);
-  assert.equal(active.api.expected_passed, 8414);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1409);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1409);
+  assert.equal(active.api.collected_count, 8419);
+  assert.equal(active.api.expected_passed, 8416);
   assert.equal(active.api.additional_existing_cases, 146);
   assert.equal(Object.keys(active.api.collection_revisions).length, 61);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 30);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1261);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1263);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -78,7 +78,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_web_import_chunks.py", 15, 3],
     ["test_export_selection_requests.py", 7, 2],
     ["test_append_capacity_quotas.py", 5, 2],
-    ["test_archive_capacity_recovery.py", 22, 3],
+    ["test_archive_capacity_recovery.py", 24, 3],
     ["test_background_parallel.py", 12, 2],
     ["test_background_parallel_postgres.py", 10, 3],
     ["test_core_input_regressions.py", 19, 4],
