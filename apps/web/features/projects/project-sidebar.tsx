@@ -63,7 +63,7 @@ import { ProjectActionMenu, ProjectArchiveFeedback, useProjectArchive, type Proj
 import { projectMutationError } from "./project-error-copy";
 import { flattenPages, type ListPage } from "../../lib/list-pagination";
 
-type DragConversation = { activeType: "conversation"; id: string; title: string; description?: string; projectName?: string | null; projectId: string | null; projectPinned: boolean; offlineRevision: number; orderVersion?: string };
+type DragConversation = { activeType: "conversation"; id: string; title: string; description?: string; projectName?: string | null; projectId: string | null; projectPinned: boolean; globalPinned: boolean; offlineRevision: number; orderVersion?: string };
 type DragProject = { activeType: "project"; id: string; orderVersion?: string | null };
 type ProjectOrderDrop = { dropType: "project-order-slot"; projectId: string };
 type ConversationContainerDrop = { dropType: "project-conversation-container" | "unclassified-container"; projectId: string | null };
@@ -73,6 +73,16 @@ type DropData = ProjectOrderDrop | ConversationContainerDrop | ConversationInser
 type DropIntent =
   | { kind: "project-order"; projectId: string }
   | { kind: "conversation-placement"; projectId: string | null; beforeId: string | null; afterId: string | null };
+
+type ConversationMove = {
+  conversationId: string;
+  projectId: string | null;
+  sourceProjectId: string | null;
+  offlineRevision: number;
+  beforeId?: string;
+  afterId?: string;
+  reversed?: boolean;
+};
 
 const sidebarCollisionDetection: CollisionDetection = (args) => {
   const activeType = (args.active.data.current as DragConversation | DragProject | undefined)?.activeType;
@@ -135,18 +145,27 @@ export function MobileSidebarTrigger({
 
 const SidebarMenuOrder = createContext<(() => () => void) | undefined>(undefined);
 
-// Late preferences must not replace the list query between pressing Manage
-// and choosing an action. Hold only sort arguments, never rows or permissions.
+// A late preference response must not unmount a focused row or its parent
+// branch mid-gesture. Hold only sort arguments, never rows or permissions.
 function useSidebarMenuOrder(sorting: ReturnType<typeof useScopedSort>) {
   const { conversationSortMode: mode, conversationSortDirection: direction } = sorting;
-  const [held, setHeld] = useState<{ mode: typeof mode; direction: typeof direction; epoch: number } | null>(null);
-  const current = held && held.epoch === authenticationGeneration() ? held : { mode, direction };
+  const { projectSortMode, projectSortDirection } = usePreferences();
+  const holdParent = useContext(SidebarMenuOrder);
+  const order = useMemo(() => ({ mode, direction, projectSortMode, projectSortDirection }),
+    [mode, direction, projectSortMode, projectSortDirection]);
+  const [held, setHeld] = useState<(typeof order & { epoch: number }) | null>(null);
+  const current = held && held.epoch === authenticationGeneration() ? held : order;
   const hold = useCallback(() => {
-    const ticket = { mode: current.mode, direction: current.direction, epoch: authenticationGeneration() };
+    const releaseParent = holdParent?.();
+    const ticket = { ...current, epoch: authenticationGeneration() };
     setHeld(ticket);
-    return () => setHeld(active => active === ticket ? null : active);
-  }, [current.mode, current.direction]);
-  return { conversationSortMode: current.mode, conversationSortDirection: current.direction, hold };
+    return () => {
+      releaseParent?.();
+      setHeld(active => active === ticket ? null : active);
+    };
+  }, [current, holdParent]);
+  return { conversationSortMode: current.mode, conversationSortDirection: current.direction,
+    projectSortMode: current.projectSortMode, projectSortDirection: current.projectSortDirection, hold };
 }
 
 export function ProjectSidebar({
@@ -166,7 +185,7 @@ export function ProjectSidebar({
 }) {
   const t = useTranslations();
   const { openImportDialog } = useImportDialog();
-  const { resolvedLocale, projectSortMode, projectSortDirection, navigationSort, setProjectSort } = usePreferences();
+  const { resolvedLocale, navigationSort, setProjectSort } = usePreferences();
   const { confirm } = useInteractionDialog();
   const unclassified = useScopedSort("unclassified");
   const { setSort: setUnclassifiedSort } = unclassified;
@@ -208,7 +227,7 @@ export function ProjectSidebar({
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const { conversationSortMode, conversationSortDirection, hold } = useSidebarMenuOrder(unclassified);
+  const { conversationSortMode, conversationSortDirection, projectSortMode, projectSortDirection, hold } = useSidebarMenuOrder(unclassified);
   const projectsQuery = useQuery({
     queryKey: ["projects", projectSortMode, projectSortDirection],
     queryFn: ({ signal }) => getProjects({ sort: projectSortMode, direction: projectSortDirection }, signal),
@@ -242,12 +261,13 @@ export function ProjectSidebar({
     },
   });
   const moveMutation = useMutation({
-    mutationFn: ({ conversationId, projectId, beforeId, afterId, offlineRevision }: { conversationId: string; projectId: string | null; sourceProjectId: string | null; beforeId?: string; afterId?: string; offlineRevision: number }) =>
+    mutationFn: ({ conversationId, projectId, beforeId, afterId, reversed, offlineRevision }: ConversationMove) =>
       placeConversation(conversationId, {
         target_project_id: projectId,
         target_section: "normal",
-        before_conversation_id: beforeId ?? null,
-        after_conversation_id: afterId ?? null,
+        // Keep screen order in the optimistic pages. Only the API uses ascending ranks.
+        before_conversation_id: (reversed ? afterId : beforeId) ?? null,
+        after_conversation_id: (reversed ? beforeId : afterId) ?? null,
         expected_offline_revision: offlineRevision,
       }),
     onMutate: async (variables) => {
@@ -404,6 +424,7 @@ export function ProjectSidebar({
       queryClient.invalidateQueries({ queryKey: ["conversations"] }),
       queryClient.invalidateQueries({ queryKey: ["projects"] }),
       queryClient.invalidateQueries({ queryKey: ["project-conversations"] }),
+      queryClient.invalidateQueries({ queryKey: ["conversation-order"] }),
     ]);
   }
 
@@ -472,13 +493,33 @@ export function ProjectSidebar({
         }
         return;
       }
+      const target = projectId
+        ? queryClient.getQueryData<InfiniteData<ListPage<ProjectConversationRead>>>(["project-conversations", projectId, projectSort.mode, projectSort.direction])
+        : conversationsQuery.data;
+      const rows = flattenPages<ConversationListItem>(target?.pages);
+      if ([intent.beforeId, intent.afterId].some(id => id && !rows.some(row => row.id === id))) {
+        setDragError(resolvedLocale === "zh-CN" ? "顺序已变化，请刷新后重试。" : "Order changed. Refresh and retry.");
+        return;
+      }
+      const pinned = projectId ? projectId === data.projectId && data.projectPinned : data.globalPinned;
+      const anchor = (id: string | null) => {
+        const row = rows.find(item => item.id === id);
+        if (!row || row.id === data.id) return undefined;
+        const rowPinned = projectId && isProjectConversation(row) ? row.project_relation.is_pinned : row.is_global_pinned;
+        return rowPinned === pinned ? row.id : undefined;
+      };
+      const before = anchor(intent.beforeId);
+      const after = anchor(intent.afterId);
+      if (!before && !after) {
+        if (intent.beforeId === data.id || intent.afterId === data.id) return;
+        setDragError(resolvedLocale === "zh-CN" ? "请在同一置顶分组内选择有效位置，或拖到目录标题。" : "Choose a position in the same pin group or drop on the directory heading.");
+        return;
+      }
       if (projectId === data.projectId) {
         if (!data.orderVersion) { setDragError(resolvedLocale === "zh-CN" ? "顺序状态未确认，请刷新。" : "Order unconfirmed. Refresh first."); return; }
         try {
-          const before = intent.beforeId === data.id ? null : intent.beforeId;
-          const after = intent.afterId === data.id ? null : intent.afterId;
           await changeConversationOrder({ scope: projectId ? "project" : "unclassified", ...(projectId ? { project_id: projectId } : {}), expected_version: data.orderVersion, conversation_id: data.id,
-            before_id: projectSort.direction === "desc" ? after : before, after_id: projectSort.direction === "desc" ? before : after });
+            before_id: (projectSort.direction === "desc" ? after : before) ?? null, after_id: (projectSort.direction === "desc" ? before : after) ?? null });
           await queryClient.invalidateQueries({ queryKey: ["conversation-order"] });
           await queryClient.invalidateQueries({ queryKey: ["project-conversations"] });
           await queryClient.invalidateQueries({ queryKey: ["conversations"] });
@@ -489,8 +530,10 @@ export function ProjectSidebar({
         conversationId: data.id,
         projectId,
         sourceProjectId: data.projectId,
-        beforeId: undefined,
-        afterId: undefined,
+        beforeId: before,
+        // Automatic views can display neighbors that are unrelated in saved manual order.
+        afterId: projectSort.mode === "custom" || !before ? after : undefined,
+        reversed: projectSort.mode === "custom" && projectSort.direction === "desc",
         offlineRevision: data.offlineRevision,
       });
       return;
@@ -967,17 +1010,26 @@ function DraggableConversationRow({ sorting, conversation, projectId, beforeConv
   const { resolvedLocale } = usePreferences();
   const { conversationSortMode, orderVersion } = sorting;
   const holdListOrder = useContext(SidebarMenuOrder);
+  const releaseRowOrder = useRef<(() => void) | undefined>(undefined);
+  const releaseFocus = useCallback(() => {
+    releaseRowOrder.current?.();
+    releaseRowOrder.current = undefined;
+  }, []);
+  useEffect(() => releaseFocus, [releaseFocus]);
   const rowTime = conversationSortMode === "content_updated" ? conversation.content_updated_at ?? conversation.imported_at : conversationSortMode === "imported" ? conversation.imported_at : conversationSortMode === "updated" ? conversation.updated_at : conversationSortMode === "created" ? conversation.created_at : conversationSortMode === "recent_read" ? conversation.last_read_at : null;
   const [menuOpen, setMenuOpen] = useState(false);
   const projectPinned = isProjectConversation(conversation) ? conversation.project_relation.is_pinned : false;
-  const draggable = useDraggable({ id: `conversation:${conversation.id}`, data: { activeType: "conversation", id: conversation.id, title, description: conversation.description_markdown || conversation.first_user_message || "无摘要", projectName: conversation.project_name, projectId, projectPinned, offlineRevision: conversation.offline_revision, orderVersion } satisfies DragConversation });
+  const draggable = useDraggable({ id: `conversation:${conversation.id}`, data: { activeType: "conversation", id: conversation.id, title, description: conversation.description_markdown || conversation.first_user_message || "无摘要", projectName: conversation.project_name, projectId, projectPinned, globalPinned: conversation.is_global_pinned, offlineRevision: conversation.offline_revision, orderVersion } satisfies DragConversation });
   const droppable = useDroppable({ id: `conversation-row:${conversation.id}`, data: { dropType: "conversation-row", projectId, conversationId: conversation.id, beforeConversationId, afterConversationId } satisfies ConversationRowDrop });
   const setRowRef = (node: HTMLDivElement | null) => {
     draggable.setNodeRef(node);
     droppable.setNodeRef(node);
   };
   return (
-    <div ref={setRowRef} data-testid={`conversation-row-${conversation.id}`} data-project-id={projectId ?? "unclassified"} data-state={draggable.isDragging ? "dragging" : droppable.isOver ? "drop-target" : active ? "current" : "hover"} aria-current={active ? "page" : undefined} style={{ transform: CSS.Translate.toString(draggable.transform) }} {...draggable.attributes} {...rowDragListeners(draggable.listeners)} className={`reader-interactive-row group flex min-h-12 touch-pan-y items-start gap-1 rounded-lg pl-1 pr-1 text-primary outline-none ${draggable.isDragging ? "cursor-grabbing" : "cursor-pointer"}`}>
+    <div ref={setRowRef} data-testid={`conversation-row-${conversation.id}`} data-project-id={projectId ?? "unclassified"} data-state={draggable.isDragging ? "dragging" : droppable.isOver ? "drop-target" : active ? "current" : "hover"} aria-current={active ? "page" : undefined} style={{ transform: CSS.Translate.toString(draggable.transform) }} {...draggable.attributes} {...rowDragListeners(draggable.listeners)}
+      onFocus={event => { if (event.target === event.currentTarget) releaseRowOrder.current ??= holdListOrder?.(); }}
+      onBlur={event => { if (event.target === event.currentTarget) releaseFocus(); }}
+      className={`reader-interactive-row group flex min-h-12 touch-pan-y items-start gap-1 rounded-lg pl-1 pr-1 text-primary outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] ${draggable.isDragging ? "cursor-grabbing" : "cursor-pointer"}`}>
       <Link href={`/conversations/${conversation.id}${projectId ? `?projectId=${projectId}` : ""}`} draggable={false} onDragStart={(event) => event.preventDefault()} onClick={closeMobile} className="min-w-0 flex-1 py-2 text-primary"><span className="block truncate text-sm font-medium">{title}</span><span className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-secondary">{conversation.description_markdown || conversation.first_user_message || "无摘要"}</span>{conversation.project_name ? <span className="mt-0.5 block truncate text-[10px] text-accent">{conversation.project_name}</span> : null}</Link>
       {rowTime ? <span className="max-w-24 shrink-0 text-[11px] text-secondary group-hover:hidden group-focus-within:hidden" title={`${sortTimeLabel(conversationSortMode, resolvedLocale, conversation.content_time_fallback)} · ${fullActivityTime(rowTime, resolvedLocale)}`}>{sortTimeLabel(conversationSortMode, resolvedLocale, conversation.content_time_fallback)}<br />{formatActivityTime(rowTime, resolvedLocale)}</span> : null}
       <div data-no-dnd onPointerDown={(event) => event.stopPropagation()} className={active || menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}><ConversationActionMenu compact conversation={conversation} placement={placement} projectId={projectId ?? undefined} projectPinned={projectPinned} onChanged={onChanged} onOpenChange={setMenuOpen} holdListOrder={holdListOrder} /></div>

@@ -265,3 +265,73 @@ def test_atomic_conversation_placement_reorders_moves_and_detects_stale_revision
 
 def project_id_path(project_id: str) -> str:
     return f"/api/projects/{project_id}"
+
+
+def test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors(client: TestClient) -> None:
+    first, middle, last, moving = [_commit_conversation(client, f"Rank {i}") for i in range(4)]
+    project = client.post("/api/projects", json={"name": "Manual placement"}).json()["id"]
+
+    def order():
+        response = client.get("/api/conversations", params={
+            "scope": "unclassified", "sort": "custom", "direction": "asc",
+        })
+        assert response.status_code == 200, response.text
+        return [row["id"] for row in response.json()]
+
+    url = f"/api/conversations/{moving}"
+    revision = client.get(url).json()["offline_revision"]
+    moved = client.put(f"{url}/placement", json={
+        "target_project_id": project, "expected_offline_revision": revision,
+    })
+    assert moved.status_code == 200, moved.text
+    revision = moved.json()["placement"]["offline_revision"]
+    assert order() == [first, middle, last]
+
+    def move_back(before=None, after=None):
+        return client.put(f"{url}/placement", json={
+            "target_project_id": None, "before_conversation_id": before, "after_conversation_id": after,
+            "expected_offline_revision": revision,
+        })
+
+    assert move_back(last, first).status_code == 422  # Another row now separates these anchors.
+    assert move_back(moving).status_code == 422
+    assert client.patch(f"/api/conversations/{first}/pin", json={"is_pinned": True}).status_code == 200
+    assert move_back(first).status_code == 422
+    current = client.get(url).json()
+    assert current["project_id"] == project
+    assert current["offline_revision"] == revision
+    result = move_back(last, middle)
+    assert result.status_code == 200, result.text
+    assert order() == [first, middle, moving, last]
+    assert result.json()["placement"]["offline_revision"] == revision + 1
+
+
+def test_placement_checks_project_neighbors_and_preserves_manual_order(client: TestClient) -> None:
+    first, second, third, incoming = [_commit_conversation(client, f"Neighbor {i}") for i in range(4)]
+    project = client.post("/api/projects", json={"name": "Neighbors"}).json()["id"]
+
+    def insert(row, before=None, after=None):
+        url = f"/api/conversations/{row}"
+        revision = client.get(url).json()["offline_revision"]
+        return client.put(f"{url}/placement", json={
+            "target_project_id": project, "before_conversation_id": before, "after_conversation_id": after,
+            "expected_offline_revision": revision,
+        })
+
+    for item in (first, second, third):
+        assert insert(item).status_code == 200
+    assert insert(incoming, third, first).status_code == 422
+    assert insert(incoming, first, third).status_code == 422
+    assert insert(incoming, after=second).status_code == 200
+    response = client.get(f"/api/projects/{project}/conversations?sort=custom&direction=desc")
+    assert [item["id"] for item in response.json()] == [third, incoming, second, first]
+    # Repeated bisection consumes the original 1024-wide gap. Keep the same
+    # visual slot across normalization without changing any other neighbor.
+    nested = []
+    for index in range(11):
+        row = _commit_conversation(client, f"Dense {index}")
+        placed = insert(row, before=second, after=nested[-1] if nested else first)
+        assert placed.status_code == 200, placed.text
+        nested.append(row)
+    response = client.get(f"/api/projects/{project}/conversations?sort=custom&direction=asc")
+    assert [item["id"] for item in response.json()] == [first, *nested, second, incoming, third]

@@ -22,11 +22,14 @@ export function projectMutationError(error: unknown, zh: boolean, operation: Pro
   }
   if (status === 409 || raw.includes("revision conflict") || raw.includes("其他操作中更新")) {
     if (operation === "save") return zh ? "项目刚刚发生了变化，请刷新后重试；你的修改仍保留。" : "The project changed just now. Refresh and retry; your changes are retained.";
-    if (operation === "move") return zh ? "对话或项目刚刚发生了变化，请刷新后重试。" : "The conversation or project changed just now. Refresh and retry.";
+    if (operation === "move") return zh ? "移动失败。对话刚刚发生了变化，请刷新后重试。" : "Move failed. The conversation changed. Refresh and retry.";
     if (operation === "reorder") return zh ? "项目顺序刚刚发生了变化，请刷新后重试。" : "The project order changed just now. Refresh and retry.";
     return zh ? "项目状态刚刚发生了变化，请刷新后重试。" : "The project state changed just now. Refresh and retry.";
   }
   if (status === 400 || status === 422) {
+    if (operation === "move" && raw.includes("anchor")) return zh
+      ? "移动失败。目标位置已变化，请刷新列表后重新选择。"
+      : "Move failed. The destination changed. Refresh the list and choose a position again.";
     if (operation === "save") return zh ? "项目设置未保存，请检查内容后重试；你的修改仍保留。" : "Project settings were not saved. Check the values and retry; your changes are retained.";
     if (operation === "move" || operation === "reorder") return zh ? "这次项目操作未被接受，请刷新列表后重试。" : "This project operation was not accepted. Refresh the list and retry.";
     return zh ? "项目未创建，请检查名称后重试。" : "The project was not created. Check the name and retry.";

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 同步[目录移动和键盘焦点](system/USER_FLOWS.md#sidebar-drop-placement)及[离线重复定位、同机大包和多人等待](testing.md#placement-search-replay-20261228)。
+
 2026-12-28 同步[搜索返回与我的分享跨页撤销](system/USER_FLOWS.md#reader-find-return)和[单核轮转、真实浏览器回归](testing.md#find-shares-20261228)。
 
 2026-12-28 同步[自动扫描与追加轮转](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)和[五人超时、三档归档与集中访问](testing.md#scan-turns-20261228)。

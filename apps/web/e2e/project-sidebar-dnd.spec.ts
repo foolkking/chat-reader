@@ -135,6 +135,46 @@ test("conversation drop targets do not collide with project sorting targets", as
   }
 });
 
+test("cross-project slots respect descending manual order and returning to unclassified", async ({ page }) => {
+  const name = `Descending ${crypto.randomUUID().slice(0, 8)}`;
+  const project = await (await page.request.post("/api/projects", { data: { name } })).json();
+  const first = await createConversation(page.request, `${name} first`);
+  const last = await createConversation(page.request, `${name} last`);
+  const moving = await createConversation(page.request, `${name} incoming`);
+  const home = await createConversation(page.request, `${name} unclassified`);
+  try {
+    const sorted = await page.request.patch(`/api/projects/${project.id}`, {
+      data: { conversation_sort: { mode: "custom", direction: "desc" }, expected_sort_revision: project.sort_revision },
+    });
+    expect(sorted.ok()).toBeTruthy();
+    for (const id of [first, last]) {
+      const placed = await page.request.put(`/api/conversations/${id}/placement`, { data: { target_project_id: project.id } });
+      expect(placed.ok()).toBeTruthy();
+    }
+    await page.goto("/");
+    await page.getByRole("button", { name: `Expand ${name}`, exact: true }).click();
+    const row = page.getByTestId(`conversation-row-${moving}`);
+    await pointerDrag(page, row, page.getByTestId(`conversation-insert:${project.id}:${last}`));
+    const order = async (url: string) => {
+      const response = await page.request.get(url);
+      expect(response.ok()).toBeTruthy();
+      return ((await response.json()) as { id: string }[]).map(item => item.id);
+    };
+    await expect.poll(() => order(`/api/projects/${project.id}/conversations?sort=custom&direction=desc`))
+      .toEqual([first, moving, last]);
+    await expect(row).toHaveAttribute("data-project-id", project.id);
+    await pointerDrag(page, row, page.getByTestId(`conversation-insert:unclassified:${home}`));
+    await expect.poll(async () => {
+      const ids = await order("/api/conversations?scope=unclassified&sort=custom&direction=asc&limit=100");
+      return ids.slice(ids.indexOf(moving), ids.indexOf(moving) + 2);
+    }).toEqual([moving, home]);
+    await expect(row).toHaveAttribute("data-project-id", "unclassified");
+  } finally {
+    for (const id of [first, last, moving, home]) await page.request.delete(`/api/conversations/${id}`);
+    await page.request.patch(`/api/projects/${project.id}`, { data: { is_archived: true } });
+  }
+});
+
 test("open project page accepts a conversation from the sidebar without leaving the page", async ({ page }) => {
   const suffix = crypto.randomUUID().slice(0, 8);
   const conversationId = await createConversation(page.request, `Current project drop ${suffix}`);
@@ -159,6 +199,50 @@ test("open project page accepts a conversation from the sidebar without leaving 
   } finally {
     await page.request.delete(`/api/conversations/${conversationId}`);
     await page.request.patch(`/api/projects/${projectId}`, { data: { is_archived: true } });
+  }
+});
+
+test("late preferences preserve keyboard drag focus and apply after blur", async ({ page }) => {
+  const id = await createConversation(page.request, `Keyboard ${crypto.randomUUID().slice(0, 8)}`);
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  const seen: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/conversations" && url.searchParams.get("scope") === "unclassified") {
+      seen.push(url.searchParams.get("sort") ?? "");
+    }
+  });
+  await page.route("**/api/preferences", async route => {
+    const response = await route.fetch();
+    const value = await response.json();
+    await paused;
+    await route.fulfill({ response, json: { ...value, navigation_sort: { ...value.navigation_sort,
+      unclassified: { mode: "title", direction: "asc" } } } });
+  });
+  try {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/preferences");
+    await page.goto("/");
+    const row = page.getByTestId(`conversation-row-${id}`);
+    await row.focus();
+    await expect(row).toBeFocused();
+    const original = await row.elementHandle();
+    release();
+    await response;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.keyboard.press("Space");
+    await expect(page.getByTestId("sidebar-drag-overlay")).toBeVisible({ timeout: 5_000 });
+    expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+    expect(seen).not.toContain("title");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("sidebar-drag-overlay")).toHaveCount(0);
+    await page.getByTestId("sidebar-import-button").focus();
+    await expect.poll(() => seen).toContain("title");
+    await expect(row).toBeVisible();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await page.request.delete(`/api/conversations/${id}`);
   }
 });
 

@@ -563,8 +563,13 @@ async function stabilizeTargetAlignment({
       const measured = Number.isFinite(targetRect.height) && targetRect.height > 0 &&
         (!wantsTextAnchor || !textRect || Boolean(textRect.width || textRect.height));
       const header = keepBelowHeader && root ? Number.parseFloat(getComputedStyle(root).scrollPaddingTop) || 0 : 0;
-      const readingOffset = header > 0 ? Math.max(offset, header + alignmentTolerance) : offset;
-      const aligned = measured && (!header || !root || header < root.clientHeight) &&
+      // Padding is the visible boundary, not an extra tolerance-sized margin.
+      // Check it separately so a growing toolbar cannot cover an otherwise
+      // in-tolerance hit. Round upward for fractional CSS pixels.
+      const readingOffset = header > 0 ? Math.max(offset, Math.ceil(header)) : offset;
+      const clearsHeader = !header || !root || (header < root.clientHeight &&
+        (alignmentRect ?? targetRect).top >= root.getBoundingClientRect().top + header - 0.5);
+      const aligned = measured && clearsHeader &&
         isAligned(root, target, readingOffset, alignmentTolerance, alignmentRect);
       if (aligned) {
         if (alignedSince === null) alignedSince = now;

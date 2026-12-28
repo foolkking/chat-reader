@@ -5230,6 +5230,41 @@
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_old_post_import_scans_share_the_queue_with_fresh_appends_across_restarts"
       ],
       "reason": "Check live post-import cursors, unflushed occurrences, target-scoped scan reuse, cancellation, replacement tokens and five-owner foreground turns on PostgreSQL."
+    },
+    "tests/test_projects_api.py": {
+      "previous_source_lf_sha256": "13dad399f447e38711a1ce6dc5d1e2bb89e0379a382b96cea2428b5927064d88",
+      "source_lf_sha256": "b3dfc7e2f879a1b978555e3a484e1891dd0641f9af064ce4359b9ab7d0c9ce58",
+      "previous_nodeids": [
+        "tests/test_projects_api.py::test_projects_default_inbox_and_create_update",
+        "tests/test_projects_api.py::test_new_projects_append_to_custom_order",
+        "tests/test_projects_api.py::test_default_project_cannot_be_archived",
+        "tests/test_projects_api.py::test_add_and_remove_conversation_to_project",
+        "tests/test_projects_api.py::test_archived_project_conversations_temporarily_return_to_history",
+        "tests/test_projects_api.py::test_delete_archived_project_keeps_conversations_in_unclassified",
+        "tests/test_projects_api.py::test_default_project_cannot_be_deleted",
+        "tests/test_projects_api.py::test_project_conversation_list_supports_bulk_management_limit",
+        "tests/test_projects_api.py::test_activity_sorting_and_custom_orders",
+        "tests/test_projects_api.py::test_atomic_conversation_placement_reorders_moves_and_detects_stale_revision"
+      ],
+      "nodeids": [
+        "tests/test_projects_api.py::test_projects_default_inbox_and_create_update",
+        "tests/test_projects_api.py::test_new_projects_append_to_custom_order",
+        "tests/test_projects_api.py::test_default_project_cannot_be_archived",
+        "tests/test_projects_api.py::test_add_and_remove_conversation_to_project",
+        "tests/test_projects_api.py::test_archived_project_conversations_temporarily_return_to_history",
+        "tests/test_projects_api.py::test_delete_archived_project_keeps_conversations_in_unclassified",
+        "tests/test_projects_api.py::test_default_project_cannot_be_deleted",
+        "tests/test_projects_api.py::test_project_conversation_list_supports_bulk_management_limit",
+        "tests/test_projects_api.py::test_activity_sorting_and_custom_orders",
+        "tests/test_projects_api.py::test_atomic_conversation_placement_reorders_moves_and_detects_stale_revision",
+        "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
+        "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order"
+      ],
+      "added_nodeids": [
+        "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
+        "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order"
+      ],
+      "reason": "Verify placement in unclassified and project scopes, stale neighbor rollback, pin boundaries, descending readback and dense rank normalization."
     }
   },
   "api_new_file_nodeids": {

@@ -264,6 +264,26 @@ test("search aligns the actual text below a resizing mobile toolbar, even from a
   assert.ok(top >= 680 && top < f.root.clientHeight);
 });
 
+test("a mobile header clips only the covered part of the search reading line tolerance", async () => {
+  for (const paddingTop of [100, 120, 133.25]) {
+    const f = fixture({ height: 900, extent: 2300, contentTop: 720, rangeInset: 20, paddingTop });
+    const result = await f.run({ keepBelowHeader: true });
+    assert.equal(result.ok, true);
+    const top = f.rangeRect().top - f.root.getBoundingClientRect().top;
+    assert.ok(top >= paddingTop && top <= Math.max(120, paddingTop) + 1, `unexpected reading line ${top}`);
+  }
+});
+
+test("a newly covered search hit realigns even when the old position is within tolerance", async () => {
+  const f = fixture({ contentTop: 615, rangeInset: 12, paddingTop: 90 });
+  const result = await f.run({ keepBelowHeader: true }, frame => {
+    if (frame === 4) f.resizeHeader(133);
+  });
+  assert.equal(result.ok, true);
+  const top = f.rangeRect().top - f.root.getBoundingClientRect().top;
+  assert.ok(top >= 133 && top <= 134);
+});
+
 test("a visible bottom anchor does not keep writing an impossible scroll correction for the full timeout", async () => {
   const f = fixture({ height: 500, extent: 700, contentTop: 520 });
   f.root.scrollTop = 200;

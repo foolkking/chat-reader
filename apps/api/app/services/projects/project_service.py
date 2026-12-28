@@ -3,7 +3,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 
-from sqlalchemy import case, func
+from sqlalchemy import case, func, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -407,15 +407,24 @@ def place_conversation(
     if relation is not None and not cross_project and relation.is_pinned != desired_pinned:
         raise ProjectServiceError("Pinned state must be changed with the pin action.")
 
-    sort_order = _resolve_conversation_sort_order(
-        db,
-        project_id=resolved_project_id,
-        is_pinned=desired_pinned,
-        moving_conversation_id=conversation_id,
-        before_conversation_id=before_conversation_id,
-        after_conversation_id=after_conversation_id,
-        ownership_scope=ownership_scope,
-    )
+    anchored = before_conversation_id is not None or after_conversation_id is not None
+    if anchored:
+        rank = _resolve_conversation_sort_order(
+            db,
+            project=project,
+            is_pinned=conversation.is_global_pinned if project.is_default else desired_pinned,
+            moving_conversation_id=conversation_id,
+            before_conversation_id=before_conversation_id,
+            after_conversation_id=after_conversation_id,
+            ownership_scope=ownership_scope,
+        )
+    if project.is_default and anchored:
+        # Inbox membership and unclassified navigation have distinct ordering columns.
+        conversation.unclassified_sort_order = rank
+    if not anchored or project.is_default:
+        sort_order = _append_sort_order(db, resolved_project_id, desired_pinned)
+    else:
+        sort_order = rank
     if relation is None:
         relation = ProjectConversation(
             id=uuid.uuid4(),
@@ -436,7 +445,7 @@ def place_conversation(
             relation.added_at = utc_now()
             relation.added_by = added_by
 
-    if cross_project and project.is_default:
+    if cross_project and project.is_default and not anchored:
         step = _manual_append_step(db, ownership_scope.owner_user_id, "unclassified")
         edge = func.min if step < 0 else func.max
         conversation.unclassified_sort_order = (db.query(edge(Conversation.unclassified_sort_order)).filter(
@@ -732,53 +741,65 @@ def place_project(
 def _resolve_conversation_sort_order(
     db: Session,
     *,
-    project_id: uuid.UUID,
+    project: Project,
     is_pinned: bool,
     moving_conversation_id: uuid.UUID,
     before_conversation_id: uuid.UUID | None,
     after_conversation_id: uuid.UUID | None,
     ownership_scope: OwnershipScope,
 ) -> int:
-    if before_conversation_id is None and after_conversation_id is None:
-        return _append_sort_order(db, project_id, is_pinned)
-
-    def rows() -> list[ProjectConversation]:
-        return (
-            db.query(ProjectConversation)
-            .join(Conversation, Conversation.id == ProjectConversation.conversation_id)
-            .filter(
-                ProjectConversation.project_id == project_id,
-                ProjectConversation.is_pinned.is_(is_pinned),
-                ProjectConversation.conversation_id != moving_conversation_id,
-                ownership_scope.predicate(Conversation),
-                Conversation.status == "active",
-                Conversation.deleted_at.is_(None),
-            )
-            .order_by(ProjectConversation.sort_order.asc(), ProjectConversation.conversation_id.asc())
-            .with_for_update()
-            .all()
-        )
-
-    ordered = rows()
-    lower, upper = _anchor_bounds(
-        ordered,
-        before_id=before_conversation_id,
-        after_id=after_conversation_id,
-        id_getter=lambda row: row.conversation_id,
-        order_getter=lambda row: row.sort_order,
+    """Resolve a slot under the account navigation lock without loading every conversation."""
+    identifier = Conversation.id
+    rank = Conversation.unclassified_sort_order if project.is_default else ProjectConversation.sort_order
+    rows = db.query(identifier, rank).select_from(Conversation).filter(
+        ownership_scope.predicate(Conversation),
+        identifier != moving_conversation_id,
+        Conversation.status == "active",
+        Conversation.deleted_at.is_(None),
     )
-    if lower is not None and upper is not None and upper - lower <= 1:
-        for index, row in enumerate(ordered, start=1):
-            row.sort_order = index * PLACEMENT_GAP
-        db.flush()
-        ordered = rows()
-        lower, upper = _anchor_bounds(
-            ordered,
-            before_id=before_conversation_id,
-            after_id=after_conversation_id,
-            id_getter=lambda row: row.conversation_id,
-            order_getter=lambda row: row.sort_order,
+    if project.is_default:
+        # Legacy unclassified rows can have no ProjectConversation at all.
+        assigned = db.query(ProjectConversation.id).filter(
+            ProjectConversation.conversation_id == identifier, ProjectConversation.project_id != project.id,
+        ).exists()
+        rows = rows.filter(~assigned, Conversation.is_global_pinned.is_(is_pinned))
+    else:
+        rows = rows.join(ProjectConversation, ProjectConversation.conversation_id == identifier).filter(
+            ProjectConversation.project_id == project.id, ProjectConversation.is_pinned.is_(is_pinned),
         )
+
+    def bounds():
+        anchor_id = before_conversation_id or after_conversation_id
+        anchor = rows.filter(identifier == anchor_id).with_for_update().one_or_none()
+        if anchor is None:
+            raise ProjectServiceError("Placement anchor is not in the target section.")
+        position = tuple_(rank, identifier)
+        if before_conversation_id is not None:
+            previous = rows.filter(position < (anchor[1], anchor[0])).order_by(
+                rank.desc(), identifier.desc(),
+            ).with_for_update().first()
+            if after_conversation_id is not None and (previous is None or previous[0] != after_conversation_id):
+                raise ProjectServiceError("Placement anchors are no longer adjacent.")
+            return previous[1] if previous else None, anchor[1]
+        following = rows.filter(position > (anchor[1], anchor[0])).order_by(
+            rank.asc(), identifier.asc(),
+        ).with_for_update().first()
+        return anchor[1], following[1] if following else None
+
+    lower, upper = bounds()
+    if lower is not None and upper is not None and upper - lower <= 1:
+        # Only a dense gap needs normalization. Freeze the original order once,
+        # including UUID tie breakers, before updating ranks in bounded batches.
+        ordered = rows.order_by(rank.asc(), identifier.asc()).with_for_update().all()
+        target = Conversation if project.is_default else ProjectConversation
+        key = identifier if project.is_default else ProjectConversation.conversation_id
+        for start in range(0, len(ordered), 250):
+            ranks = {row[0]: index * PLACEMENT_GAP
+                     for index, row in enumerate(ordered[start:start + 250], start=start + 1)}
+            db.query(target).filter(key.in_(ranks)).update(
+                {rank: case(ranks, value=key)}, synchronize_session=False,
+            )
+        lower, upper = bounds()
     return _order_between(lower, upper)
 
 
