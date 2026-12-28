@@ -1351,6 +1351,39 @@
         "tests/test_offline_task_recovery.py::test_failed_task_target_requeues_real_bytes_and_never_grants_another_owner_access"
       ],
       "reason": "Exercise scoped 15k-revision retries, true target conflicts and matching receipt and archive revisions."
+    },
+    "tests/test_reader_performance_api.py": {
+      "previous_source_lf_sha256": "53080f3bdb51340cf761a97f6317be961c52c80d43c41848344dbf71a4938a59",
+      "source_lf_sha256": "284448be790a889d93124743d1f963da65c638cdec3b399b77bef058160a2ec5",
+      "nodeids": [
+        "tests/test_reader_performance_api.py::test_message_window_paginates_and_includes_current_page_blocks",
+        "tests/test_reader_performance_api.py::test_reader_turn_returns_a_complete_turn_and_all_blocks",
+        "tests/test_reader_performance_api.py::test_reader_turn_fast_path_handles_a_middle_turn_with_next_boundary",
+        "tests/test_reader_performance_api.py::test_reader_turn_embeds_current_attachment_metadata_without_storage_paths",
+        "tests/test_reader_performance_api.py::test_reader_turn_rejects_an_incomplete_block_set",
+        "tests/test_reader_performance_api.py::test_message_blocks_endpoint_sorts_and_caps_limit",
+        "tests/test_reader_performance_api.py::test_dialogue_index_is_lightweight_and_preview_window_truncates_heavy_text",
+        "tests/test_reader_performance_api.py::test_dialogue_index_centers_a_far_anchor_without_returning_every_message"
+      ],
+      "reason": "Extend owner Reader turn assertions to distinguish a lone initial version from a selected earlier version, including live Share isolation. All existing cases and assertions remain on shard 4."
+    },
+    "tests/test_context_return.py": {
+      "previous_source_lf_sha256": "0ae05356cc64faf7128a228a553116616e685a971c69f3f32d133b4a05bc982e",
+      "source_lf_sha256": "de5896214c1e1dcf619ec24c597448a5264777d9835012779a27b9c605344cf3",
+      "nodeids": [
+        "tests/test_context_return.py::test_return_extracts_pair_without_copying_raw_or_extra_metadata",
+        "tests/test_context_return.py::test_partial_return_remains_draft",
+        "tests/test_context_return.py::test_return_identity_cannot_be_bypassed_by_choosing_target",
+        "tests/test_context_return.py::test_tampered_raw_is_rejected_before_member_storage",
+        "tests/test_context_return.py::test_unlisted_attachment_bytes_must_match_raw_declaration",
+        "tests/test_context_return.py::test_direct_status_resumes_only_this_conversations_pending_return",
+        "tests/test_context_return.py::test_return_worker_removes_original_zip_after_persisting_only_members",
+        "tests/test_context_return.py::test_failed_return_has_bounded_retry_lifetime",
+        "tests/test_context_return.py::test_successful_return_unlink_failure_keeps_a_retryable_cleanup_receipt",
+        "tests/test_context_return.py::test_expired_return_cleanup_is_in_the_existing_bounded_maintenance_lane",
+        "tests/test_context_return.py::test_direct_return_accepts_plain_members_without_semantic_checks"
+      ],
+      "reason": "Extend return identity coverage through real admission, worker processing, repeated receipts and both stored members on a different conversation. Retain all previous cases and assertions."
     }
   },
   "settings_fixture_revisions": {

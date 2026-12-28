@@ -54,16 +54,22 @@ export function VersionHistoryPanel({ controller, mobile = false }: {
   }, [controller.scope, current?.id]);
 
   if (!controller.active) return null;
-  if (controller.loading && versions.length === 0) {
+  if (controller.loading && versions.length === 0 && !controller.singleVersion) {
     return <span className="inline-flex h-10 w-10 animate-pulse rounded-lg bg-subtle motion-reduce:animate-none" aria-label={zh ? "正在加载版本" : "Loading versions"} />;
   }
   const label = controller.needsAttention ? (zh ? "检查版本" : "Check versions")
-    : currentIndex >= 0 ? `${currentIndex + 1} / ${versions.length}` : (zh ? "版本" : "Versions");
+    : currentIndex >= 0 ? `${currentIndex + 1} / ${versions.length}` : controller.singleVersion ? "1 / 1" : (zh ? "版本" : "Versions");
+
+  function toggleDetails() {
+    if (liveScope.current !== controller.scope) return;
+    if (!open && controller.singleVersion) controller.requestHistory();
+    setOpenScope(open ? null : controller.scope);
+  }
 
   return (
     <div className={`relative flex items-center gap-1 ${mobile ? "w-full flex-wrap" : ""}`} data-testid="message-version-control" aria-busy={busy || controller.refreshing}>
       <button type="button" disabled={!controller.canWrite || currentIndex <= 0} onClick={() => void controller.select(currentIndex - 1)} className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-secondary hover:bg-subtle disabled:opacity-30" aria-label={zh ? "上一版" : "Previous version"} title={zh ? "上一版" : "Previous version"}><ChevronLeft className="h-4 w-4" /></button>
-      <button ref={trigger} type="button" onClick={() => { if (liveScope.current === controller.scope) setOpenScope(open ? null : controller.scope); }} className={`inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-medium hover:bg-subtle ${controller.needsAttention ? "text-[var(--color-semantic-warning)]" : "text-secondary"}`} aria-label={controller.needsAttention ? (zh ? "检查版本" : "Check versions") : (zh ? "版本详情" : "Version details")} title={zh ? "版本详情" : "Version details"} aria-expanded={open} aria-controls={panelId}><History className="h-4 w-4" /><span>{label}</span></button>
+      <button ref={trigger} type="button" onClick={toggleDetails} className={`inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-medium hover:bg-subtle ${controller.needsAttention ? "text-[var(--color-semantic-warning)]" : "text-secondary"}`} aria-label={controller.needsAttention ? (zh ? "检查版本" : "Check versions") : (zh ? "版本详情" : "Version details")} title={zh ? "版本详情" : "Version details"} aria-expanded={open} aria-controls={panelId}><History className="h-4 w-4" /><span>{label}</span></button>
       <button type="button" disabled={!controller.canWrite || currentIndex < 0 || currentIndex >= versions.length - 1} onClick={() => void controller.select(currentIndex + 1)} className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-secondary hover:bg-subtle disabled:opacity-30" aria-label={zh ? "下一版" : "Next version"} title={zh ? "下一版" : "Next version"}><ChevronRight className="h-4 w-4" /></button>
       {open ? (
         <section ref={panel} id={panelId} className={`rounded-lg border border-ui bg-raised p-3 ${mobile ? "w-full basis-full" : "absolute right-0 top-11 z-50 max-h-[min(70dvh,32rem)] w-[min(26rem,calc(100vw-2rem))] overflow-auto overscroll-contain shadow-2xl"}`} aria-label={zh ? "版本详情面板" : "Version details panel"}>

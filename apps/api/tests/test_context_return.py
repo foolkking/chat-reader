@@ -76,6 +76,54 @@ def test_return_identity_cannot_be_bypassed_by_choosing_target(client, tmp_path)
         with pytest.raises(ContinuationError, match='IDENTITY_UNRESOLVED'):
             extract_returned_continuation(returned, canonical, uuid.uuid4())
 
+    # The production worker extracts direct files, not candidate revisions.
+    # Exercise the actual route with a second conversation owned by this user.
+    target = root(client)
+    target_id = target.split('/')[3]
+    assert target_id != str(cid)
+    saved = client.put(target + '/files', data={'base_generation': 0}, files={
+        'current': ('current.md', b'# Target'), 'index': ('index.json', b'{"target":true}'),
+    })
+    assert saved.status_code == 200
+    revision = saved.json()['revision_id']
+
+    def reject(package, key, reason):
+        form = {'base_generation': 1, 'idempotency_key': key}
+        files = {'file': ('return.context.zip', package.read_bytes())}
+        job = client.post(target + '/returns', data=form, files=files)
+        assert job.status_code == 202
+        task_id = job.json()['task_id']
+        run_job(task_id)
+        task = client.get('/api/tasks/' + task_id).json()
+        assert task['status'] == 'failed'
+        assert task['error_message'] == reason
+        assert task['result']['context_return_recovery'] == {
+            'action': 'update_files', 'reason': reason, 'conversation_id': target_id,
+        }
+        assert client.post('/api/tasks/' + task_id + '/retry').status_code == 409
+        assert client.post(target + '/returns', data=form, files=files).json()['task_id'] == task_id
+        assert client.get(target).json()['generation'] == 1
+        assert [row['id'] for row in client.get(target + '/revisions').json()] == [revision]
+        url = target + '/revisions/' + revision + '/members/'
+        assert client.get(url + 'current').content == b'# Target'
+        assert client.get(url + 'index').content == b'{"target":true}'
+
+    reject(returned, 'foreign', 'CONTEXT_RETURN_TARGET_MISMATCH')
+    for key, manifest, reason in [
+        ('scope', {'scope': {'conversation_id': str(cid)}}, 'CONTEXT_RETURN_TARGET_MISMATCH'),
+        ('conflict', {'conversation': {'id': target_id}, 'scope': {'conversation_id': str(cid)}},
+         'CONTEXT_RETURN_TARGET_MISMATCH'),
+        ('unsupported', {'format': 'chat-reader-context-package', 'format_version': '2.0',
+                         'conversation': {'id': target_id}}, 'CONTEXT_RETURN_INVALID'),
+        ('unbound', {'format': 'chat-reader-context-package', 'format_version': '1.1'}, 'CONTEXT_RETURN_INVALID'),
+    ]:
+        package = tmp_path / f'{key}.context.zip'
+        with zipfile.ZipFile(package, 'w') as archive:
+            archive.writestr('manifest.json', json.dumps(manifest))
+            archive.writestr('conversation.canjsonl', 'Ignored raw')
+            archive.writestr('continuation/current.md', '# Wrong replacement')
+        reject(package, key, reason)
+
 
 def test_tampered_raw_is_rejected_before_member_storage(client, tmp_path):
     cid = uuid.UUID(root(client).split('/')[3])

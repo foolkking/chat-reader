@@ -24,6 +24,7 @@ export type VersionFeedback = {
 };
 type View = {
   scope: Scope;
+  historyRequested: boolean;
   phase: "idle" | "confirming" | "writing" | "checking";
   feedback: VersionFeedback | null;
   checkedHead: string | null;
@@ -34,7 +35,7 @@ type View = {
   derivedTerminal: "failed" | "cancelled" | null;
 };
 const initialView = (scope: Scope): View => ({
-  scope, phase: "idle", feedback: null, checkedHead: null, pendingTargetId: null, pendingKind: null,
+  scope, historyRequested: false, phase: "idle", feedback: null, checkedHead: null, pendingTargetId: null, pendingKind: null,
   derivedJobId: null, derivedReadFailed: false, derivedTerminal: null,
 });
 
@@ -163,6 +164,12 @@ export function useMessageVersionHistory({
     void queryClient.cancelQueries({ queryKey: historyKey, exact: true }).catch(() => undefined);
   }, [scope, historyKey, queryClient]);
 
+  // Only the owner turn can attest that there is no sibling. A selected
+  // v1 alone tells us nothing about later versions. Reconcile existing
+  // history caches as before, including after an edit in another surface.
+  const singleVersion = message.current_version?.has_other_versions === false
+    && message.current_version.version_number === 1;
+  const deferHistory = singleVersion && !state.historyRequested && !queryClient.getQueryData(historyKey);
   const versionsQuery = useQuery({
     queryKey: historyKey,
     queryFn: async ({ signal }) => {
@@ -171,7 +178,7 @@ export function useMessageVersionHistory({
       if (!ownsScope()) throw new Error("VERSION_SCOPE_RETIRED");
       return history;
     },
-    enabled: active && state.phase === "idle" && !state.feedback,
+    enabled: active && !deferHistory && state.phase === "idle" && !state.feedback,
     retry: false,
     refetchOnReconnect: false,
   });
@@ -393,6 +400,8 @@ export function useMessageVersionHistory({
   const needsAttention = Boolean(state.feedback || versionsQuery.isError || headMismatch || state.derivedReadFailed || state.derivedTerminal);
   return {
     scope, active, versions, current, currentIndex, phase: state.phase,
+    singleVersion: singleVersion && !versionsQuery.data,
+    requestHistory: () => update({ historyRequested: true }),
     feedback: state.feedback, needsAttention,
     loading: active && versionsQuery.isLoading,
     readFailed: versionsQuery.isError, readIssue: versionIssue(versionsQuery.error),

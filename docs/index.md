@@ -1,5 +1,7 @@
 # 文档导航
 
+- [Context 回传目标和冲突处理](system/CONTEXT_PACKAGE_CONTRACT.md#return-target) · [版本历史和章节目录](system/READING_TOOLS_CONTRACT.md#owner-turn-history) · [阅读、追加和并发对照](testing.md#reader-return-20261229)
+
 - [切换账户后断网启动](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#offline-shell-dependencies) · [离线冷启动的读回验证](testing.md#shell-return-20261229)
 
 - [接口与用例核对](testing.md#api-operation-cases) · [归档对象限额和重试](system/ADMINISTRATIVE_QUOTAS.md#archive-object-limits) · [4 GiB 三档整栈、目录恢复与导入批次翻页](testing.md#catalog-recovery-20261229)

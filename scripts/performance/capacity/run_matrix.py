@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -482,7 +483,13 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                   "invalid_catalog_profile")
             client.verify_catalog_recovery()
         elif user_workload is None:
-            client.execute()
+            truth = client.execute()
+            if tier == 1024 and measure_sql:
+                # Do this last: the original workload checks the entire
+                # catalog and expects exactly one imported conversation.
+                from operations import archive_followup
+                result["archive_elapsed_s"] = round(time.monotonic() - run.start, 4)
+                archive_followup(client, truth)
         else:
             user_workload(client, result)
         run.guard()
@@ -592,6 +599,7 @@ def main():
                 "run_matrix.py",
                 "monitor.py",
                 "probe.py",
+                "operations.py",
                 "source_inputs.py",
                 "fixture.py",
                 "wire.py",

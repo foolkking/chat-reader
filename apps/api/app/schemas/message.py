@@ -20,6 +20,8 @@ class RenderBlockRead(BaseModel):
 class MessageVersionRead(BaseModel):
     id: UUID
     version_number: int
+    # Owner Reader only. Other projections must not disclose private history.
+    has_other_versions: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     plain_text: str
     display_text: str
     blocks: list[dict] = Field(default_factory=list)

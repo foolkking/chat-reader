@@ -32,6 +32,18 @@ export function ConversationToc({ conversationId, sourceKey = "remote", networkM
     if (activeMessageId) setLastActive({ scope: cacheScope, messageId: activeMessageId });
   }, [activeMessageId, cacheScope]);
   const effectiveMessageId = activeMessageId ?? (lastActive.scope === cacheScope ? lastActive.messageId : null);
+  // Render headings from the current turn immediately. While the reading
+  // line crosses short messages, only refresh the remote panel for the
+  // message the reader settles on. Explicit sheets and local reads stay eager.
+  const [settled, setSettled] = useState({ scope: cacheScope, messageId: effectiveMessageId });
+  const settling = items === undefined && mode === "panel" && networkMode !== "always"
+    && ready && auxiliary.visible && Boolean(effectiveMessageId)
+    && (settled.scope !== cacheScope || settled.messageId !== effectiveMessageId);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = window.setTimeout(() => setSettled({ scope: cacheScope, messageId: effectiveMessageId }), 120);
+    return () => window.clearTimeout(timer);
+  }, [cacheScope, effectiveMessageId, settling]);
   const tocQuery = useInfiniteQuery({
     queryKey: ["toc", sourceKey, conversationId, effectiveMessageId, "pages"],
     initialPageParam: 0,
@@ -39,7 +51,7 @@ export function ConversationToc({ conversationId, sourceKey = "remote", networkM
       messageId: effectiveMessageId ?? undefined, offset: pageParam, limit: 200,
     }),
     getNextPageParam: (lastPage) => lastPage.has_more ? lastPage.offset + lastPage.limit : undefined,
-    enabled: items === undefined && ready && Boolean(effectiveMessageId) && auxiliary.visible,
+    enabled: items === undefined && ready && Boolean(effectiveMessageId) && auxiliary.visible && !settling,
     staleTime: 30_000,
     ...(networkMode ? { networkMode } : {}),
   });
@@ -90,14 +102,14 @@ export function ConversationToc({ conversationId, sourceKey = "remote", networkM
   }, [activeHeadingId, cacheScope, mode, sectionTocMode, visibleItems]);
 
   if (mode === "panel" && sectionTocMode === "rail") return <TocRail items={visibleItems} activeHeadingId={activeHeadingId} onExpand={expand} onNavigate={stableNavigate} />;
-  if (items === undefined && (!ready || (Boolean(effectiveMessageId) && tocQuery.isFetching)) && visibleItems.length === 0) return <TocShell mode={mode} state="loading" label={resolvedLocale === "zh-CN" ? "\u6b63\u5728\u52a0\u8f7d\u7ae0\u8282\u76ee\u5f55" : "Loading section contents"} onCollapse={mode === "panel" ? collapse : undefined} />;
+  if (items === undefined && (!ready || (settling && !tocQuery.data) || (Boolean(effectiveMessageId) && tocQuery.isFetching)) && visibleItems.length === 0) return <TocShell mode={mode} state="loading" label={resolvedLocale === "zh-CN" ? "\u6b63\u5728\u52a0\u8f7d\u7ae0\u8282\u76ee\u5f55" : "Loading section contents"} onCollapse={mode === "panel" ? collapse : undefined} />;
   if (items === undefined && tocQuery.isError && visibleItems.length === 0) return <TocShell mode={mode} state="error" label={resolvedLocale === "zh-CN" ? "\u7ae0\u8282\u76ee\u5f55\u52a0\u8f7d\u5931\u8d25" : "Failed to load section contents"} onRetry={() => void tocQuery.refetch()} onCollapse={mode === "panel" ? collapse : undefined} />;
   if (!effectiveMessageId || visibleItems.length === 0) return <TocShell mode={mode} state="empty" label={t("currentNoSections")} onCollapse={mode === "panel" ? collapse : undefined} />;
 
   const staleReadError = items === undefined && tocQuery.isError && visibleItems.length > 0;
   const body = <TocButtonList items={visibleItems} activeHeadingId={activeHeadingId} activeRowRef={activeRowRef} onNavigate={stableNavigate} />;
   const hasMore = items === undefined && tocQuery.hasNextPage;
-  return <TocFrame mode={mode} title={t("sectionToc")} count={items === undefined ? totalApiItems : visibleItems.length} scrollContainerRef={scrollContainerRef} onCollapse={mode === "panel" ? collapse : undefined}>
+  return <TocFrame mode={mode} title={t("sectionToc")} count={items === undefined && tocQuery.data ? totalApiItems : visibleItems.length} scrollContainerRef={scrollContainerRef} onCollapse={mode === "panel" ? collapse : undefined}>
     {staleReadError ? (
       <div role="alert" className="mb-2 flex items-center justify-between gap-2 rounded-md border border-ui bg-subtle px-2 py-2 text-xs text-secondary">
         <span>{resolvedLocale === "zh-CN" ? "章节目录更新失败，仍显示上次内容。" : "Could not update section contents. Showing the previous entries."}</span>

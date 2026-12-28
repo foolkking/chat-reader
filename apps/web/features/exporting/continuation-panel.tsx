@@ -32,7 +32,15 @@ export function ContinuationPanel({ conversationId: id, onDirtyChange, onBusyCha
   }, [onDirtyChange]);
   const discardEditor = useRef<(() => Promise<void>) | null>(null);
   const registerDiscard = useCallback((discard: (() => Promise<void>) | null) => { discardEditor.current = discard; onDiscardReady?.(discard); }, [onDiscardReady]);
-  const [editorBusy, setEditorBusy] = useState(false);
+  // Publish the lock in the event that starts the operation. Closing the
+  // workspace and switching tabs can both precede the next passive effect.
+  const activity = useRef({ panel: false, editor: false });
+  const [editorBusy, setEditorBusyState] = useState(false);
+  const setEditorBusy = useCallback((value: boolean) => {
+    activity.current.editor = value;
+    setEditorBusyState(value);
+    onBusyChange?.(value || activity.current.panel);
+  }, [onBusyChange]);
   const [documentKey, setDocumentKey] = useState(0);
   const resetAfterReturn = useRef(false);
   const completedReturn = useRef<string | null>(null);
@@ -89,7 +97,12 @@ export function ContinuationPanel({ conversationId: id, onDirtyChange, onBusyCha
   }, [taskStatus, taskId, cache, id, reportEditorDirty]);
   const [files, setFiles] = useState<Record<string, File>>({});
   const [baseGeneration, setBaseGeneration] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (value: boolean) => {
+    activity.current.panel = value;
+    setBusyState(value);
+    onBusyChange?.(value || activity.current.editor);
+  };
   const [reading, setReading] = useState(false);
   const navigationInFlight = useRef(false);
   const [error, setError] = useState("");
@@ -108,7 +121,7 @@ export function ContinuationPanel({ conversationId: id, onDirtyChange, onBusyCha
   const readRecovering = stateRecovering || historyRecovering;
   const readUnavailable = (state.isError && !state.data) || (history.isError && !history.data);
   useEffect(() => { onDirtyChange?.(editorDirtyRef.current || Object.keys(files).length > 0 || Boolean(packageFile)); }, [editorDirty, files, packageFile, onDirtyChange]);
-  useEffect(() => { onBusyChange?.(busy || editorBusy); return () => onBusyChange?.(false); }, [busy, editorBusy, onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -136,6 +149,7 @@ export function ContinuationPanel({ conversationId: id, onDirtyChange, onBusyCha
     if (result.kind === "files") await refreshSavedFiles();
   });
   const run = async (action: () => Promise<void>, readOnly = false) => {
+    if (activity.current.panel || activity.current.editor) return;
     if (!navigator.onLine) { setError(readOnly ? t("请联网后重新读取，文件与选择仍保留。", "Reconnect to read again. Files and selections are retained.") : t("更新文件需要联网。", "Connect to update files.")); return; }
     setBusy(true); setReading(readOnly);
     if (!readOnly) { setError(""); setNotice(""); setRefreshFailed(false); }
@@ -145,7 +159,7 @@ export function ContinuationPanel({ conversationId: id, onDirtyChange, onBusyCha
     finally { setBusy(false); setReading(false); }
   };
   const navigate = async (next: "read" | "upload" | "history", nextMember = member) => {
-    if (busy || editorBusy || write.locked || navigationInFlight.current) return;
+    if (activity.current.panel || activity.current.editor || write.locked || navigationInFlight.current) return;
     const unsaved = editorDirtyRef.current || Object.keys(files).length > 0 || Boolean(packageFile);
     if (unsaved && !window.confirm(t("放弃未保存的更改？", "Discard unsaved changes?"))) return;
     navigationInFlight.current = true; setBusy(true); setReading(true);
@@ -175,7 +189,7 @@ export function ContinuationPanel({ conversationId: id, onDirtyChange, onBusyCha
     }
   };
   const saveDropped = async (selection: { file: File; member: "current" | "index"; key: string }) => {
-    if (uploadInFlight.current || busy || editorBusy || taskBusy || write.locked || !state.data) return;
+    if (uploadInFlight.current || activity.current.panel || activity.current.editor || taskBusy || write.locked || !state.data) return;
     const { file, member: targetMember } = selection;
     const packageInput = file.name.toLowerCase().endsWith(".context.zip");
     const correctMember = targetMember === "current" ? /\.md$/i.test(file.name) : /\.json$/i.test(file.name);

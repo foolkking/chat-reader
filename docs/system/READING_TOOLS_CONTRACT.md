@@ -7,6 +7,21 @@ and independent artifact/runtime checks. See
 Synthetic browser acceptance is not authenticated production or physical-device
 acceptance; the original November 8 implementation/audit records remain historical.
 
+<a id="owner-turn-history"></a>
+## Owner turn history and section reads
+
+Owner `reader-turn` responses include `current_version.has_other_versions`.
+The current-version query checks for a sibling without loading its text.
+Shared views omit this field. A lone v1 without cached history needs no
+history request until the reader opens details. A selected v1 with later
+versions, a previously loaded history or a missing hint uses the normal read.
+
+The remote section panel renders available headings from the mounted turn
+immediately. When the active message changes, it waits 120 ms before querying
+the settled target. Each source, conversation and message has its own query.
+Explicit sheets and offline reads remain immediate. The 200-entry page size
+is a batch size. Readers can load more headings and navigate to them.
+
 ## Bounded remote reading — worktree follow-up 2026-11-11
 
 Owner complete-turn and target-context reads reuse the existing 20-second

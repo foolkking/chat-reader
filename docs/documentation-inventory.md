@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 在现有合同补充[整包目标核对](system/CONTEXT_PACKAGE_CONTRACT.md#return-target)和[阅读请求时机](system/READING_TOOLS_CONTRACT.md#owner-turn-history)。[测试口径](testing.md#reader-return-20261229)区分隔离功能验收、同机对照和采样成本。
+
 2026-12-29 更新[离线启动依赖](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#offline-shell-dependencies)、[换账号冷启动](testing.md#shell-return-20261229)和[接口实测范围](testing.md#api-operation-cases)。
 
 2026-12-29 同步[接口与用例核对](testing.md#api-operation-cases)、[归档对象计数与重试](system/ADMINISTRATIVE_QUOTAS.md#archive-object-limits)、[整栈对照与末页刷新验证](testing.md#catalog-recovery-20261229)、项目状态和导航。

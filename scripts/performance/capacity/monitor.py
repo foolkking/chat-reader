@@ -256,6 +256,7 @@ class Run:
         self.anon_high = {}
         self.unlinked_high = {}
         self.pss = {}
+        self.collector = dict(samples=0, wall_ns=0, thread_cpu_ns=0)
         self.steps = {}
         self.thread = None
         self.online = False
@@ -296,6 +297,10 @@ class Run:
     def sample(self):
         with self.lock:
             self.guard()
+            # The observer lives outside the service cgroup. Count only this
+            # thread, whether sampled by the watchdog or a stage boundary.
+            started = time.perf_counter_ns()
+            cpu_started = time.thread_time_ns()
             m = snapshot(self.group, self.storage)
             self.last = m
             self.peak = max(self.peak, m["peak"])
@@ -314,7 +319,15 @@ class Run:
                     self.pss[k] = max(self.pss.get(k, 0), v["pss"])
             for k, v in m["free"].items():
                 self.minimum[k] = min(self.minimum[k], v)
-            self.log("sample", boot_step=boot_step(self.work / "wire"), **m)
+            step = boot_step(self.work / "wire")
+            self.log("sample", boot_step=step, **m,
+                     collection_wall_ns=time.perf_counter_ns() - started,
+                     collection_thread_cpu_ns=time.thread_time_ns() - cpu_started)
+            # Include event serialization and the write in the aggregate cost.
+            # pg_activity is a separate external process timed by Probe.
+            self.collector["samples"] += 1
+            self.collector["wall_ns"] += time.perf_counter_ns() - started
+            self.collector["thread_cpu_ns"] += time.thread_time_ns() - cpu_started
             reason = stop_reason(m, time.monotonic() - self.start, (self.work / "wire" / "stopped").exists())
             if reason:
                 self.reason = reason
@@ -397,6 +410,7 @@ class Run:
             roles_rss_sampled_peak=self.rss,
             roles_rss_anon_complete_sample_peak=self.rss_anon,
             roles_pss_complete_sample_peak=self.pss,
+            collector_including_log=self.collector.copy(),
             sampled_anon_peak=self.anon_high,
             sampled_visible_unlinked_allocated_bytes=self.unlinked_high,
             stage_stats=self.steps,

@@ -435,6 +435,7 @@ class Probe:
             )
         self.offline(truth, position, None)
         self.offline(truth, position, truth.rev)
+        return truth
 
     def verify_catalog_recovery(self):
         """Separate fresh stack. Observe publication on disk without pausing the worker."""

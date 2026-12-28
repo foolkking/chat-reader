@@ -23,6 +23,39 @@ from truth import Reject
 
 
 class Contracts(unittest.TestCase):
+    def test_sparse_append_requires_reused_objects_new_links_and_exact_body_order(self):
+        from operations import verify_sparse_append
+        t = Sample(project=False).truth()
+        target, turns, original = ident(1000), (0, 1, 2), ["untouched"]
+        assets = []
+        messages = [dict(id=ident(1001), current_version=dict(display_text=original[0]))]
+        for i in turns:
+            aid = ident(1100 + i)
+            for k in (2 * i, 2 * i + 1):
+                messages.append(dict(id=ident(1200 + k), role=("user", "assistant")[k % 2],
+                                     conversation_id=target, current_version=dict(
+                                         id=ident(1300 + k), display_text=t.body(k).replace(t.aid[i], aid))))
+            assets.append(dict(id=aid, conversation_id=target, current_occurrence_count=1,
+                               asset_object=dict(id=t.oid[i], status="available", **t.object(i)),
+                               occurrences=[dict(message_id=messages[-2]["id"], is_current_version=True,
+                                                 message_version_id=messages[-2]["current_version"]["id"])]))
+
+        def verify():
+            client = Mock()
+            client.get.side_effect = [dict(items=assets[::-1]), dict(items=messages, total=len(messages))]
+            verify_sparse_append(client, t, target, original, turns)
+            self.assertEqual(client.consume.call_count, len(turns))
+
+        verify()
+        for row, key, value in [
+            (assets[1]["asset_object"], "id", ident(1500)),
+            (assets[1]["occurrences"][0], "message_id", t.mid[2]),
+            (messages[3]["current_version"], "display_text", t.body(2)),
+            (messages[4]["current_version"], "display_text", t.body(1)),
+        ]:
+            with self.subTest(field=key), patch.dict(row, {key: value}), self.assertRaises(Reject):
+                verify()
+
     def test_archive_recovery_reads_every_page_and_rejects_duplicate_members(self):
         with tempfile.TemporaryDirectory() as tmp:
             client = Mock()
@@ -358,6 +391,8 @@ class Contracts(unittest.TestCase):
                 root = Path(folder)
                 with patch("monitor.os.sysconf", create=True, return_value=100), \
                         patch("monitor.time.monotonic", return_value=100) as clock, \
+                        patch("monitor.time.perf_counter_ns", side_effect=[0, 20, 30, 100, 130, 150]), \
+                        patch("monitor.time.thread_time_ns", side_effect=[0, 5, 8, 50, 56, 59]), \
                         patch("monitor.snapshot", side_effect=[sample(20), sample(45, int(failure == "cgroup_oom_kill"))]):
                     run = monitor.Run(root, root, 512, {"runner": root}, Mock())
                     run.group = root
@@ -369,12 +404,17 @@ class Contracts(unittest.TestCase):
                                 raise Reject(failure)
                     if failure:
                         self.assertEqual(caught.exception.code, failure)
-                    stats = run.finish()["stage_stats"]["login"]
+                    result = run.finish()
+                    stats = result["stage_stats"]["login"]
+                    self.assertEqual(result["collector_including_log"],
+                                     dict(samples=2, wall_ns=80, thread_cpu_ns=17))
                 events = [json.loads(line) for line in (root / "events.jsonl").read_text().splitlines()]
                 self.assertEqual([r["event"] for r in events],
                                  ["start", "sample", "stage_started", "sample", "stage_finished"])
                 self.assertEqual(events[-1]["seconds"], 12.5)
                 self.assertEqual(events[-1]["stage_seconds"], 2.5)
+                self.assertEqual([(r["collection_wall_ns"], r["collection_thread_cpu_ns"])
+                                  for r in events if r["event"] == "sample"], [(20, 5), (30, 6)])
                 self.assertEqual(stats["seconds"], 2.5)
                 for row in (stats, events[-1]):
                     self.assertIs(row["completed"], failure is None)

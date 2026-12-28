@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-29 开发分支。** [Context 回传](docs/system/CONTEXT_PACKAGE_CONTRACT.md#return-target)核对包与目标对话，放弃草稿时同步保护切页和关闭。[Reader](docs/system/READING_TOOLS_CONTRACT.md#owner-turn-history)减少单版本消息和滚动时的请求。见[本地验证与同机对照方法](docs/testing.md#reader-return-20261229)。生产未变。
+
 **2026-12-29 开发分支。** 离线资料库按[实际缓存页面和附件预览依赖](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#offline-shell-dependencies)准备启动资源。[换账号后的断网读回](docs/testing.md#shell-return-20261229)已在隔离浏览器验证。生产未变。
 
 **2026-12-29 开发分支。** 个人与系统 [`.cr` 的对象限额](docs/system/ADMINISTRATIVE_QUOTAS.md#archive-object-limits)在导出和预检时采用相同范围。待处理导入的末页清空后自动回到有效页。[三档整栈与目录恢复](docs/testing.md#catalog-recovery-20261229)记录了本批修复之前的精确版本和单独的本地回归结果。生产未变。

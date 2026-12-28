@@ -3,6 +3,7 @@ import type { BackgroundTaskRead } from "./types";
 type Recovery = NonNullable<BackgroundTaskRead["result"]["context_return_recovery"]>;
 const adjustmentReasons = new Set([
   "CONTEXT_RETURN_EXPIRED", "CONTEXT_RETURN_UNAVAILABLE", "CONTEXT_RETURN_INVALID",
+  "CONTEXT_RETURN_TARGET_MISMATCH",
   "CONTEXT_RETURN_TOO_LARGE", "CONTEXT_MEMBER_INVALID", "CONTEXT_MEMBER_TOO_LARGE",
   "CONTEXT_MEMBERS_REQUIRED", "CONTEXT_MEMBER_UNAVAILABLE", "CONTEXT_BASE_CHANGED", "CONTEXT_NOT_FOUND",
 ]);
@@ -33,6 +34,9 @@ export function contextReturnFailureMessage(task: BackgroundTaskRead, zh: boolea
     case "CONTEXT_BASE_CHANGED":
       return zh ? "接续文件已在别处更新。请先核对当前内容，再重新选择文件；不会自动覆盖新版本。"
         : "Continuation files changed elsewhere. Review the current files before selecting yours again; the newer version is not overwritten automatically.";
+    case "CONTEXT_RETURN_TARGET_MISMATCH":
+      return zh ? "包中的对话标识与当前对话不符，已保存的文件未改变。请切换到原对话，或重新选择当前对话的包。"
+        : "This package does not match the current conversation. Saved files are unchanged. Open the original conversation or choose the correct package.";
     case "CONTEXT_RETURN_INVALID":
     case "CONTEXT_MEMBER_INVALID":
     case "CONTEXT_MEMBERS_REQUIRED":

@@ -35,7 +35,14 @@ export function ContinuationDocument({ conversationId: id, member, revision, gen
   const [draft, setDraft] = useState("");
   const [original, setOriginal] = useState("");
   const [editGeneration, setEditGeneration] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingState] = useState(false);
+  const savingRef = useRef(false);
+  const setSaving = (value: boolean) => {
+    if (!alive.current) return;
+    savingRef.current = value;
+    setSavingState(value);
+    onSavingChange?.(value);
+  };
   const [raw, setRaw] = useState(false);
   const [error, setError] = useState("");
   const [refreshFailed, setRefreshFailed] = useState(false);
@@ -52,10 +59,10 @@ export function ContinuationDocument({ conversationId: id, member, revision, gen
   // Guard the next event synchronously; a passive effect can run after a drop
   // or close has already consulted the parent. Clear only on actual cleanup.
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-  useEffect(() => { onSavingChange?.(saving); return () => onSavingChange?.(false); }, [saving, onSavingChange]);
+  useEffect(() => () => onSavingChange?.(false), [onSavingChange]);
   const text = query.data ?? "";
   const begin = (saved?: SavedContinuationDraft) => {
-    if (locked || saving) return;
+    if (locked || savingRef.current) return;
     const initial = text || (member === "index" ? "{}\n" : "");
     const nextDraft = saved?.value.text ?? initial, nextOriginal = saved?.value.original ?? initial;
     onDirtyChange(nextDraft !== nextOriginal);
@@ -63,7 +70,7 @@ export function ContinuationDocument({ conversationId: id, member, revision, gen
     setEditGeneration(saved?.value.base_generation ?? generation ?? 0); setEditing(true); setError(""); setNotice(""); setLatest(null);
   };
   const discard = async () => {
-    if (locked || saving) return;
+    if (locked || savingRef.current) return;
     if (dirty && !window.confirm(t("放弃未保存的编辑？", "Discard unsaved edits?"))) return;
     setSaving(true);
     try { await local.discard(); onDirtyChange(false); setEditing(false); setError(""); await local.list.refetch(); void cache.invalidateQueries({ queryKey: ["continuation", id] }); }
@@ -71,7 +78,7 @@ export function ContinuationDocument({ conversationId: id, member, revision, gen
     finally { setSaving(false); }
   };
   const compare = async () => {
-    if (locked || saving) return;
+    if (locked || savingRef.current) return;
     setSaving(true);
     try {
       const state = await api.state(id);
@@ -84,7 +91,6 @@ export function ContinuationDocument({ conversationId: id, member, revision, gen
     finally { setSaving(false); }
   };
   const refreshSavedFiles = async () => {
-    setSaving(true);
     try {
       await Promise.all([
         local.list.refetch({ throwOnError: true }),
@@ -94,10 +100,16 @@ export function ContinuationDocument({ conversationId: id, member, revision, gen
     } catch {
       // The write was already acknowledged. This action may only repeat reads.
       setRefreshFailed(true);
-    } finally { setSaving(false); }
+    }
+  };
+  const retryRefresh = async () => {
+    if (locked || savingRef.current) return;
+    setSaving(true);
+    try { await refreshSavedFiles(); }
+    finally { setSaving(false); }
   };
   const save = async (compared?: { text: string; generation: number }) => {
-    if (saving || locked) return;
+    if (savingRef.current || locked) return;
     if (!navigator.onLine) { setError(t("请联网后保存，编辑内容仍保留。", "Connect to save. Your draft is retained.")); return; }
     if (!draft.trim()) { setError(t("文件不能为空。", "The file cannot be empty.")); return; }
     if (member === "index") {
@@ -140,7 +152,7 @@ export function ContinuationDocument({ conversationId: id, member, revision, gen
       </div>
     </div>
     {error || (query.isError && !refreshFailed) ? <p role="alert" className="mb-4 text-sm text-[var(--danger)]">{error || t("读取失败，请重试。", "Could not read the file. Retry.")}{query.isError && !refreshFailed ? <button className={action} onClick={() => void query.refetch()}>{t("重试", "Retry")}</button> : null}</p> : null}
-    {refreshFailed ? <div role="status" className="mb-4 text-sm text-secondary"><p>{t("文件已保存，但最新视图或草稿列表未能刷新。无需再次保存。", "File saved, but the latest view or draft list could not refresh. No need to save again.")}</p><button className={action} disabled={saving} onClick={() => void refreshSavedFiles()}>{t("刷新已保存文件", "Refresh saved files")}</button></div> : null}
+    {refreshFailed ? <div role="status" className="mb-4 text-sm text-secondary"><p>{t("文件已保存，但最新视图或草稿列表未能刷新。无需再次保存。", "File saved, but the latest view or draft list could not refresh. No need to save again.")}</p><button className={action} disabled={saving || locked} onClick={() => void retryRefresh()}>{t("刷新已保存文件", "Refresh saved files")}</button></div> : null}
     {notice ? <p role="status" className="mb-3 text-sm text-secondary">{notice}</p> : null}
     {editing && (error || writeConflict) ? <button className={action} disabled={saving || locked} onClick={() => void compare()}>{t("比较最新文件", "Compare latest file")}</button> : null}
     {editing && latest ? <section className="mb-4 space-y-3 border-y border-ui py-3" aria-label={t("最新文件比较", "Latest file comparison")}><h3 className="text-sm font-semibold">{t("服务器当前文件", "Current server file")}</h3><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-md bg-subtle p-3 text-sm leading-6">{latest.text || t("此文件尚不存在。", "This file does not exist yet.")}</pre><button className={action} disabled={saving || locked} onClick={() => { if (window.confirm(t("用当前草稿更新刚查看的文件？另一份接续文件保持不变。", "Update the file you just reviewed with this draft? The other continuation file stays unchanged."))) void save(latest); }}>{t("用草稿更新此版本", "Update this version with draft")}</button></section> : null}

@@ -493,6 +493,7 @@ export type MessageVersionRead = {
   source_content_hash?: string;
   id: string;
   version_number: number;
+  has_other_versions?: boolean;
   plain_text?: string;
   display_text?: string;
   blocks?: RenderBlockRead[];

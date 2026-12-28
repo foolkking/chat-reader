@@ -21,10 +21,12 @@ const nodes = node => Array.isArray(node) ? node.flatMap(nodes)
 // scroll/layout/focus acceptance.
 function fixture(sourceKey = "remote", withGeometry = false) {
   const hooks = [], effects = [], api = {}, calls = { next: 0, refetch: 0, loads: [] };
-  const frames = new Map(), rowRefs = new Map();
+  const frames = new Map(), rowRefs = new Map(), timers = new Map();
   let frameId = 0;
   const scroll = { clientHeight: 200, scrollHeight: 10_000, scrollTop: 0, getBoundingClientRect: () => ({ top: 0 }) };
   const window = {
+    setTimeout: (callback, delay) => { const id = Symbol(); timers.set(id, { callback, delay }); return id; },
+    clearTimeout: id => { timers.delete(id); },
     requestAnimationFrame: callback => { const id = ++frameId; frames.set(id, callback); return id; },
     cancelAnimationFrame: id => { frames.delete(id); },
   };
@@ -85,6 +87,8 @@ function fixture(sourceKey = "remote", withGeometry = false) {
   };
   render();
   return { calls, render, scroll, frameCount: () => frameId, get options() { return options; },
+    timers,
+    update(value) { props = { ...props, ...value }; return render(); },
     state(value) { state = { ...state, ...value }; return render(); },
     scope(value) { props = { ...props, sourceKey: value }; return render(); },
     activeBlock(value) { props = { ...props, activeBlockId: value }; return render(); },
@@ -94,6 +98,47 @@ function fixture(sourceKey = "remote", withGeometry = false) {
     dispose() { for (const hook of hooks) hook.cleanup?.(); },
   };
 }
+
+test("only a settled remote message fetches pages, with its local headings available immediately", async () => {
+  const f = fixture();
+  try {
+    assert.equal(f.options.enabled, true);
+    f.state({ data: undefined, isSuccess: false, hasNextPage: false });
+    const shell = f.update({ activeMessageId: "passing" });
+    assert.equal(f.options.enabled, false);
+    assert.equal(shell.props.state, "loading");
+    const [old] = f.timers.keys();
+    const heading = { ...items[0], message_id: "resting" };
+    const frame = f.update({ activeMessageId: "resting", activeItems: [heading] });
+    assert.deepEqual(f.list().items, [heading]);
+    assert.equal(frame.props.count, 1);
+    assert.equal(f.options.enabled, false);
+    assert.equal(f.timers.has(old), false);
+    assert.equal(f.timers.size, 1);
+    const [[id, { callback, delay }]] = f.timers;
+    assert.equal(delay, 120);
+    f.timers.delete(id); callback(); f.render();
+    assert.equal(f.options.enabled, true);
+    assert.deepEqual(f.options.queryKey, ["toc", "remote", "synthetic-conversation", "resting", "pages"]);
+    const first = await f.options.queryFn({ pageParam: f.options.initialPageParam });
+    const last = await f.options.queryFn({ pageParam: f.options.getNextPageParam(first) });
+    assert.deepEqual(f.calls.loads, [0, 200].map(offset => ({ messageId: "resting", offset, limit: 200 })));
+    assert.equal(f.options.getNextPageParam(last), undefined);
+    f.state({ isError: true }); f.retry();
+    assert.equal(f.calls.refetch, 1);
+    assert.deepEqual(f.list().items, [heading]);
+    f.update({ conversationId: "another", activeItems: [] });
+    assert.equal(f.options.enabled, false);
+    assert.equal(f.list(), undefined);
+    f.update({ conversationId: "synthetic-conversation", sourceKey: "other" });
+    assert.equal(f.options.enabled, false);
+    f.update({ activeMessageId: "sheet", mode: "sheet" });
+    assert.equal(f.options.enabled, true);
+    f.update({ activeMessageId: "local", mode: "panel", networkMode: "always" });
+    assert.equal(f.options.enabled, true);
+    assert.equal(f.timers.size, 0);
+  } finally { f.dispose(); }
+});
 
 for (const source of ["remote", "offline:1:v7", "share:synthetic-capability"]) test(`${source}: hidden TOC disables reads and overlay reuse keeps its canonical query identity`, () => {
   const f = fixture(source);

@@ -114,7 +114,7 @@ function fixture({ member = "index", accepted = false, reject = false, resume = 
   const saved = { key: "synthetic-draft", value: { text: edited, original, base_generation: 2 } };
   const local = { list: { data: resume ? [saved] : [], refetch: async () => { if (draftReadFailure) throw new Error("Synthetic draft list read failure"); } }, status: "saved",
     begin: saved => { localText = saved?.value.text ?? null; }, retain: value => { localText = value; calls.drafts.push(value); },
-    discard: async () => { if (discardFailure) throw new Error("Synthetic draft cleanup failure"); calls.discards++; localText = null; }, remove: noop };
+    discard: async () => { if (hold) await hold; if (discardFailure) throw new Error("Synthetic draft cleanup failure"); calls.discards++; localText = null; }, remove: noop };
   const document = runtime("continuation-document", {
     "../../components/preferences-provider": preferences,
     "@tanstack/react-query": { useQueryClient: () => cache, useQuery: () => ({ data: original }) },
@@ -231,6 +231,48 @@ test("confirmed editor discard clears the guard without a server write", async (
     await button(f.workspace.tree, "Close continuation").onClick();
     assert.equal(f.calls.writes.length, 0); assert.equal(f.calls.discards, 1);
     assert.equal(f.calls.confirms.length, 1); assert.equal(f.calls.closed, 1);
+  } finally { f.dispose(); }
+});
+for (const member of ["current", "index"]) test(`${member}: cancelling locks navigation, close and drop until draft deletion settles`, async () => {
+  const f = fixture({ member, accepted: true });
+  const release = f.hold();
+  try {
+    f.edit(); f.input(f.edited); f.flush();
+    const update = button(f.panel.tree, "Update files").onClick;
+    const close = button(f.workspace.tree, "Close continuation").onClick;
+    button(f.document.tree, "Cancel").onClick();
+    // A second input may already be queued before React flushes passive effects.
+    f.renderPanel();
+    for (const name of ["Update files", "History", "Current", "Index"]) {
+      assert.equal(button(f.panel.tree, name).disabled, true, name);
+    }
+    void update(); void close(); f.drop();
+    assert.equal(f.calls.confirms.length, 1);
+    assert.equal(f.calls.closed, 0);
+    assert.equal(f.localText(), f.edited);
+    release(); await setImmediate(); f.renderDocument(); f.flush();
+    assert.equal(button(f.panel.tree, "Update files").disabled, false);
+    await button(f.panel.tree, "Update files").onClick(); f.renderPanel();
+    assert.equal(button(f.panel.tree, "Update files")["aria-pressed"], true);
+    assert.match(text(f.panel.tree), /Update from Context Package/);
+    assert.equal(f.calls.confirms.length, 1);
+    assert.equal(f.calls.discards, 1);
+    assert.equal(f.calls.writes.length, 0);
+    assert.equal(f.calls.closed, 0);
+  } finally { release(); await setImmediate(); f.dispose(); }
+});
+test("failed cancellation unlocks navigation and retains the dirty editor", async () => {
+  const f = fixture({ accepted: true, discardFailure: true });
+  try {
+    f.edit(); f.input(f.edited); f.flush();
+    button(f.document.tree, "Cancel").onClick(); await setImmediate(); f.renderDocument(); f.flush();
+    assert.match(text(f.document.tree), /Could not clear the local draft/);
+    assert.equal(button(f.panel.tree, "Update files").disabled, false);
+    await button(f.panel.tree, "Update files").onClick(); f.renderPanel();
+    assert.equal(f.calls.confirms.length, 2);
+    assert.equal(f.calls.discards, 0); assert.equal(f.calls.writes.length, 0);
+    assert.equal(f.localText(), f.edited);
+    assert.ok(find(f.panel.tree, item => item.type === "Document"));
   } finally { f.dispose(); }
 });
 test("an older panel effect cannot restore a dirty flag after reverting the input", async () => {

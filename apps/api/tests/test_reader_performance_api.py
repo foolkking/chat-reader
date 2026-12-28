@@ -88,6 +88,25 @@ def test_reader_turn_returns_a_complete_turn_and_all_blocks(client: TestClient) 
     assert payload["next_anchor_message_id"] is None
     assert all(item["content_truncated"] is False for item in payload["items"])
     assert all(len(item["render_blocks"]) == item["block_count"] for item in payload["items"])
+    assert all(item["current_version"]["has_other_versions"] is False for item in payload["items"])
+
+    # A selected v1 is not proof that v2 never existed. Keep forward
+    # navigation available after switching back to the original text.
+    first, second = payload["items"]
+    original_id = first["current_version"]["id"]
+    edit = client.patch(f"/api/messages/{first['id']}", json={
+        "content_markdown": "Revised question", "base_version_id": original_id,
+    })
+    assert edit.status_code == 200
+    selected = client.put(f"/api/messages/{first['id']}/current-version", json={"version_id": original_id})
+    assert selected.status_code == 200
+    reread = client.get(f"/api/conversations/{conversation_id}/reader-turn", params={"anchor_message_id": first["id"]})
+    assert reread.status_code == 200
+    restored, unchanged = reread.json()["items"]
+    assert restored["current_version"]["id"] == original_id
+    assert restored["current_version"]["display_text"] == first["current_version"]["display_text"]
+    assert restored["current_version"]["has_other_versions"] is True
+    assert unchanged == second
 
 
 def test_reader_turn_fast_path_handles_a_middle_turn_with_next_boundary(client: TestClient) -> None:
@@ -178,6 +197,7 @@ def test_reader_turn_embeds_current_attachment_metadata_without_storage_paths(cl
 
         response = client.get(f"/api/conversations/{conversation_id}/reader-turn")
         assert response.status_code == 200, response.text
+        assert response.json()["items"][0]["current_version"]["has_other_versions"] is True
         attachment_block = next(
             block
             for block in response.json()["items"][0]["render_blocks"]
@@ -198,6 +218,7 @@ def test_reader_turn_embeds_current_attachment_metadata_without_storage_paths(cl
         token = created_share.json()["token"]
         shared_response = client.get(f"/api/shared/{token}/reader-turn")
         assert shared_response.status_code == 200, shared_response.text
+        assert all("has_other_versions" not in item["current_version"] for item in shared_response.json()["items"])
         shared_block = next(
             block
             for block in shared_response.json()["items"][0]["render_blocks"]

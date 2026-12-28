@@ -5,8 +5,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import and_, func, or_
-from sqlalchemy.orm import Query, Session, joinedload
+from sqlalchemy import and_, exists, func, or_
+from sqlalchemy.orm import Query, Session, aliased, joinedload
 
 from app.models.attachment import Attachment, MessageVersionAttachment
 from app.models.message import Message, STANDALONE_ANSWER
@@ -42,7 +42,7 @@ def load_reader_turn(db: Session, conversation_id: uuid.UUID, anchor_message_id:
         Message.conversation_id == conversation_id,
         Message.is_deleted.is_(False),
     )
-    return load_reader_turn_from_query(db, conversation_id, base, anchor_message_id)
+    return load_reader_turn_from_query(db, conversation_id, base, anchor_message_id, include_version_hint=True)
 
 
 def load_reader_turn_from_query(
@@ -52,6 +52,7 @@ def load_reader_turn_from_query(
     anchor_message_id: uuid.UUID | None = None,
     *,
     attachment_content_prefix: str = "/api/attachments",
+    include_version_hint: bool = False,
 ) -> ReaderTurnResponse:
     """Load one complete Reader turn from an already permission-scoped query.
 
@@ -75,6 +76,7 @@ def load_reader_turn_from_query(
             messages,
             anchor_message_id,
             attachment_content_prefix=attachment_content_prefix,
+            include_version_hint=include_version_hint,
         )
     return build_reader_turn(
         db,
@@ -82,6 +84,7 @@ def load_reader_turn_from_query(
         selected.messages,
         attachment_content_prefix=attachment_content_prefix,
         turn_metadata=selected,
+        include_version_hint=include_version_hint,
     )
 
 
@@ -171,6 +174,7 @@ def build_reader_turn(
     anchor_message_id: uuid.UUID | None = None,
     attachment_content_prefix: str = "/api/attachments",
     turn_metadata: _SelectedTurn | None = None,
+    include_version_hint: bool = False,
 ) -> ReaderTurnResponse:
     ordered = sorted(messages, key=lambda message: message.order_key)
     if not ordered:
@@ -199,8 +203,23 @@ def build_reader_turn(
         previous_anchor_message_id = turn_metadata.previous_anchor_message_id
         next_anchor_message_id = turn_metadata.next_anchor_message_id
     version_ids = [message.current_version_id for message in selected_messages if message.current_version_id]
-    versions = db.query(MessageVersion).filter(MessageVersion.id.in_(version_ids)).all() if version_ids else []
-    version_by_id = {version.id: version for version in versions}
+    version_by_id: dict[uuid.UUID, MessageVersion] = {}
+    has_history: dict[uuid.UUID, bool] = {}
+    if version_ids:
+        versions = db.query(MessageVersion).filter(MessageVersion.id.in_(version_ids))
+        if include_version_hint:
+            # One indexed existence probe in the current-version query. Never
+            # hydrate sibling text or infer history from the selected number.
+            sibling = aliased(MessageVersion)
+            other_version = exists().where(
+                sibling.message_id == MessageVersion.message_id,
+                sibling.id != MessageVersion.id,
+            ).correlate(MessageVersion)
+            for version, has_other in versions.add_columns(other_version):
+                version_by_id[version.id] = version
+                has_history[version.id] = has_other
+        else:
+            version_by_id = {version.id: version for version in versions}
     blocks = (
         db.query(RenderBlock)
         .filter(RenderBlock.message_version_id.in_(version_ids))
@@ -227,7 +246,10 @@ def build_reader_turn(
                 f"Reader turn hydration is incomplete for message {message.id}: "
                 f"expected {message.block_count} blocks, received {len(message_blocks)}."
             )
-        items.append(_message_item(message, version, message_blocks, start_offset + index + 1))
+        item = _message_item(message, version, message_blocks, start_offset + index + 1)
+        if item.current_version is not None and include_version_hint:
+            item.current_version.has_other_versions = has_history[item.current_version.id]
+        items.append(item)
     return ReaderTurnResponse(
         conversation_id=conversation_id,
         turn_key=selected.key if turn_metadata is None else selected_key,

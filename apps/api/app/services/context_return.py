@@ -154,7 +154,35 @@ def create_return_candidate(db, conversation_id, scope, returned_path, *, subjec
     return candidate, extracted.comparison
 
 
-def extract_direct_files(path):
+def _check_return_target(manifest, conversation_id):
+    """Check the package envelope without interpreting the user's notes or Raw."""
+    from app.services.context_protocol.inspection import SUPPORTED_PACKAGE_FORMAT, SUPPORTED_PACKAGE_MAJOR
+
+    if not isinstance(manifest, dict):
+        raise ContinuationError('CONTEXT_RETURN_INVALID')
+    declared = 'format' in manifest or 'format_version' in manifest
+    if declared and (manifest.get('format') != SUPPORTED_PACKAGE_FORMAT
+                     or str(manifest.get('format_version')).split('.', 1)[0] != str(SUPPORTED_PACKAGE_MAJOR)):
+        raise ContinuationError('CONTEXT_RETURN_INVALID')
+
+    # Online exports carry both declarations. Offline and older packages
+    # may carry just one. Never let one declaration mask a conflicting one.
+    bound = False
+    for section, key in (('conversation', 'id'), ('scope', 'conversation_id')):
+        fields = manifest.get(section, {})
+        if not isinstance(fields, dict):
+            raise ContinuationError('CONTEXT_RETURN_INVALID')
+        if key in fields:
+            bound = True
+            if fields[key] != str(conversation_id):
+                raise ContinuationError('CONTEXT_RETURN_TARGET_MISMATCH', 409)
+    # An untyped hand-written container with an empty manifest remains a
+    # direct file upload. A declared Reader package must identify its target.
+    if declared and not bound:
+        raise ContinuationError('CONTEXT_RETURN_INVALID')
+
+
+def extract_direct_files(path, *, conversation_id=None):
     """Extract only the user's Current/Index, with ZIP and file safety checks.
 
     No Raw snapshot is created, no fingerprints are compared and no continuation
@@ -168,8 +196,7 @@ def extract_direct_files(path):
         with PackageSource(path) as source:
             if not source.exists('manifest.json') or not source.exists('conversation.canjsonl'):
                 raise ContinuationError('CONTEXT_RETURN_INVALID')
-            if not isinstance(load_protocol_json(source.read_text('manifest.json')), dict):
-                raise ContinuationError('CONTEXT_RETURN_INVALID')
+            _check_return_target(load_protocol_json(source.read_text('manifest.json')), conversation_id)
             members = {}
             for name, filename in (('current', 'current.md'), ('index', 'index.json')):
                 member = 'continuation/' + filename

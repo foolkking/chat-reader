@@ -62,7 +62,7 @@ def context_return_recovery(db, job, *, now=None):
     if job.error_message in {
         "CONTEXT_RETURN_INVALID", "CONTEXT_RETURN_TOO_LARGE", "CONTEXT_MEMBER_INVALID",
         "CONTEXT_MEMBER_TOO_LARGE", "CONTEXT_MEMBERS_REQUIRED", "CONTEXT_BASE_CHANGED",
-        "CONTEXT_MEMBER_UNAVAILABLE",
+        "CONTEXT_MEMBER_UNAVAILABLE", "CONTEXT_RETURN_TARGET_MISMATCH",
     }:
         return outcome(job.error_message)
     return outcome("CONTEXT_RETURN_FAILED", "retry")
@@ -125,9 +125,10 @@ def process_context_return(db, job, scope, report):
     if digest.hexdigest() != artifact.sha256:
         raise ContinuationError('CONTEXT_RETURN_INVALID')
     report('reading_members', 30, 0, 1)
-    members = extract_direct_files(path)
+    conversation_id = uuid.UUID(job.payload['conversation_id'])
+    members = extract_direct_files(path, conversation_id=conversation_id)
     report('saving_files', 80, 0, 1)
-    item, state = update_files(db, uuid.UUID(job.payload['conversation_id']), scope,
+    item, state = update_files(db, conversation_id, scope,
         members=members, base_generation=job.payload['base_generation'])
     # Canonical members and disposal authorization commit together. The
     # existing maintenance lane retains this receipt until physical removal.

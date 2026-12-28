@@ -253,7 +253,22 @@ partial asset completeness. Source refs retain allowlisted model/timestamp and
 conversation header fields, not arbitrary provider metadata. Generic canonical
 export uses the same projection when source refs are requested.
 
+<a id="return-target"></a>
 ## Direct file APIs and lifecycle
+
+The return worker checks the package envelope before reading either note.
+Both `conversation.id` and legacy `scope.conversation_id`, when present,
+must match the selected conversation. Declared Reader packages must have a
+supported major version (1) and at least one identifier. Conflicting targets
+produce `CONTEXT_RETURN_TARGET_MISMATCH`. The task directs the user to select
+the right package or open the original conversation. An identical retry
+cannot write to the target. This check does not grant access or authenticate
+the document. Owner and generation checks still apply at write time.
+
+An untyped hand-written ZIP with an empty manifest has no source identity.
+It retains direct upload semantics, as do individually selected Current and
+Index files. The editor synchronously blocks navigation, drop and close until
+the local discard settles. A failed deletion preserves the edit and its guard.
 
 - `PUT /api/conversations/{id}/continuation/files`: Current Markdown and/or Index
   JSON, with `base_generation`. Single-member updates inherit the other member.
@@ -271,7 +286,7 @@ export uses the same projection when source refs are requested.
   idempotency key; processed by the existing worker. Manifest/Raw entrypoint presence
   distinguishes packages, but Raw is not compared or imported. Only the two
   standard Continuation members update storage. Missing members inherit saved files.
-  Successful uploads are removed; failed uploads retain a24-hour retry/expiry
+  Successful uploads are removed. Failed uploads retain a 24-hour retry/expiry
   lifecycle. Worktree follow-up2026-11-11: successful publication atomically
   requests disposal, and the existing bounded maintenance lane removes private
   input bytes before deleting their receipt. Failed unlink retains a retryable

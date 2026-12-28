@@ -115,6 +115,96 @@ def window(client, cid, expected=None):
     return messages
 
 
+def archive_followup(client, truth):
+    """Compare the same reads and a sparse append after both archive passes."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = f"{CONVERSATIONS}/{truth.cid}"
+    turns = (0, truth.s.n // 2, truth.s.n - 1)
+    indexes = [2 * i + k for i in turns for k in (0, 1)]
+
+    def read_turn(i):
+        # Independent HTTP connections, one synthetic account. Never race
+        # cookie updates or duplicate the login work inside this measurement.
+        reader = Probe(client.run, None)
+        reader.session = client.session
+        started = time.monotonic()
+        reader.turn(truth, path, i, True)
+        return time.monotonic() - started
+
+    # Alternate order so that neither level owns all the warm reads.
+    for round_index, workers in enumerate((1, 4, 4, 1)):
+        with client.run.stage(f"reader_parallel_{workers}_{round_index}"):
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                durations = sorted(pool.map(read_turn, turns * 8))
+            client.run.log("reader_batch", parallelism=workers, requests=len(durations),
+                           p50_s=round(durations[11], 5), p95_s=round(durations[22], 5))
+
+    stage = client.run.stage
+    original = ["Existing question", "Existing answer"]
+    with stage("archive_append_open"):
+        target = create(client, "Sparse selection", original)
+        opened = client.get(f"{CONVERSATIONS}/{target}/append-imports/from-conversation",
+                            "POST", status=201, headers=key(), data=dict(source=truth.cid))
+        base = "/api/append-imports/" + str(uid(opened["id"]))
+        meta = client.get(base)
+        fields(meta, dict(state="READY"), "append")
+        selection = dict(edition=meta["edition"], volume=0)
+    with stage("archive_append_choices"):
+        page_size = None
+        for i in turns:
+            page = 2 * i // page_size if page_size else 0
+            rows = client.get(base + "/choices?" + urlencode(dict(**selection, page=page)))
+            page_size = rows["page_size"]
+            check(page_size > 0, "append.page_size")
+            for k in (0, 1):
+                fields(rows["items"][(2 * i + k) % page_size],
+                       dict(index=2 * i + k, role=("user", "assistant")[k], assets=1 - k, missing=0),
+                       "append.selection", i)
+    with stage("archive_append_review"):
+        decision = dict(**selection, target=target, indexes=indexes)
+        review = client.get(base + "/review", "POST", data=decision)
+        fields(review, dict(add=len(indexes), skip=0), "append.review")
+    with stage("archive_append_commit"):
+        payload = dict(**decision, receipt=review["receipt"])
+        client.get(base + "/confirm", "POST", data=payload, status=202)
+        fields(wait(client, base)["result"], dict(added=len(indexes)), "append.result")
+    with stage("archive_append_verify"):
+        replay = client.get(base + "/confirm", "POST", data=payload)
+        fields(replay["result"], dict(added=len(indexes)), "append.replay")
+        verify_sparse_append(client, truth, target, original, turns)
+        fields(client.get(path), truth.summary(), "append.source")
+        for i in turns:
+            client.turn(truth, path, i, True)
+
+
+def verify_sparse_append(client, truth, target, original, turns):
+    assets = client.get(f"{CONVERSATIONS}/{target}/attachments")["items"]
+    check(len(assets) == len(turns), "append.attachment_count")
+    by_object = {item["asset_object"]["id"]: item for item in assets}
+    rows = window(client, target)
+    check(len(rows) == len(original) + 2 * len(turns), "append.message_count")
+    check([m["current_version"]["display_text"] for m in rows[:len(original)]] == original, "append.prefix")
+    for ordinal, i in enumerate(turns):
+        item = by_object.get(truth.oid[i])
+        fields(item, dict(conversation_id=target, current_occurrence_count=1), "append.attachment", i)
+        fields(item["asset_object"], dict(**truth.object(i), status="available"), "append.object", i)
+        aid = str(uid(item["id"]))
+        check(aid != truth.aid[i], "append.attachment_identity", i)
+        offset = len(original) + ordinal * 2
+        prompt, answer = rows[offset:offset + 2]
+        fields(one(item["occurrences"], "append.link", i),
+               dict(message_id=prompt["id"], message_version_id=prompt["current_version"]["id"],
+                    is_current_version=True), "append.occurrence", i)
+        for k, message in enumerate((prompt, answer)):
+            src = 2 * i + k
+            fields(message, dict(conversation_id=target, role=("user", "assistant")[k]), "append.row", src)
+            check(message["id"] != truth.mid[src], "append.message_identity", src)
+            fields(message["current_version"], dict(display_text=truth.body(src).replace(truth.aid[i], aid)),
+                   "append.text", src)
+        client.consume(f"/api/attachments/{aid}/content", expected=truth.object(i))
+
+
 def accounts(admin):
     with admin.run.stage("administrator"):
         principal = admin.get("/api/auth/login", "POST", data=dict(

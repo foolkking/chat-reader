@@ -21,7 +21,12 @@ export function ContinuationWorkspace({ conversationId, onClose, restoreFocus, o
   const zh = resolvedLocale === "zh-CN";
   const dirty = useRef(false);
   const setDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
-  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = useCallback((value: boolean) => {
+    busyRef.current = value;
+    setBusyState(value);
+  }, []);
   const [expanded, setExpanded] = useState(false);
   const [closeError, setCloseError] = useState(false);
   const discard = useRef<(() => Promise<void>) | null>(null);
@@ -29,7 +34,7 @@ export function ContinuationWorkspace({ conversationId, onClose, restoreFocus, o
   const rootRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const close = async () => {
-    if (busy) return;
+    if (busyRef.current) return;
     if (dirty.current && !window.confirm(zh ? "放弃未保存的更改？已保存内容会保留。" : "Discard unsaved changes? Saved content will remain.")) return;
     if (dirty.current) {
       setBusy(true);
@@ -42,7 +47,7 @@ export function ContinuationWorkspace({ conversationId, onClose, restoreFocus, o
   };
   useDialogFocus({ open: true, rootRef, initialFocusRef: titleRef, onClose: close, restoreFocus });
   const navigate: ContinuationNavigate | undefined = onNavigate ? async target => {
-    if (busy || dirty.current) return false;
+    if (busyRef.current || dirty.current) return false;
     setBusy(true);
     try { const found = await onNavigate(target); if (found) { releaseExportScope(`maintenance:${conversationId}`); onClose(); } return found; }
     finally { setBusy(false); }

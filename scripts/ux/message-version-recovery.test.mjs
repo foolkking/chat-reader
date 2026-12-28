@@ -169,6 +169,35 @@ function fixture({ enabled = true, cached = history(), onChanged } = {}) {
 }
 const writes = f => f.calls.filter(call => ["select", "delete"].includes(call.kind));
 
+unit("only an authoritative single-version head defers history until the owner opens details", async () => {
+  const f = fixture({ cached: null });
+  try {
+    const single = message("v1");
+    single.current_version.version_number = 1;
+    f.change({ message: single });
+    assert.equal(f.observers[0].options.enabled, true, "older responses carry no hint");
+    f.change({ message: { ...single, current_version: { ...single.current_version, has_other_versions: true } } });
+    assert.equal(f.observers[0].options.enabled, true, "v1 can have a newer sibling");
+    f.change({ message: { ...single, current_version: { ...single.current_version, has_other_versions: false } } });
+    assert.equal(f.observers[0].options.enabled, false);
+    assert.equal(f.controller.singleVersion, true);
+    assert.equal(f.controller.canWrite, false);
+    const closed = f.controller;
+    closed.requestHistory();
+    f.render(); f.flush();
+    assert.equal(f.observers[0].options.enabled, true);
+    f.setServer(history("v1", ["v1"]), single);
+    await f.observers[0].observer.refetch();
+    assert.equal(f.render().current.id, "v1");
+    assert.deepEqual(f.calls.map(call => call.kind), ["history"]);
+    f.emit("synthetic-unauthorized");
+    closed.requestHistory();
+    f.render(); f.flush();
+    assert.equal(f.observers[0].options.enabled, false);
+    assert.equal(writes(f).length, 0);
+  } finally { f.dispose(); }
+});
+
 unit("desktop/mobile representations share the synchronous lock before deletion confirmation", async () => {
   const f = fixture(), confirmation = deferred();
   try {
