@@ -56,7 +56,7 @@ def test_upgrade_materializes_custom_parser_environment_once(isolated_schema, mo
     migrate("20261130_0067", "downgrade")
 
 
-def test_storage_settlement_serializes_last_byte_and_releases_after_rollback(isolated_schema):
+def test_storage_settlement_serializes_last_byte_and_releases_after_rollback(isolated_schema, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
@@ -116,6 +116,50 @@ def test_storage_settlement_serializes_last_byte_and_releases_after_rollback(iso
         db.commit()
         assert summary(db, owner)["used_bytes"] == 0
     assert write(False) == "ok"
+
+    # Unlimited accounts still take their own settlement lock, but must not
+    # rescan every message version and object just to save a small edit.
+    from app.models.support_request import UserLimitOverride
+    from app.services import account_storage
+
+    with Session(engine) as db:
+        other = User(normalized_email="storage-independent@example.test")
+        db.add(other)
+        db.flush()
+        peer = other.id
+        db.add(UserLimitOverride(user_id=peer, storage_bytes=0))
+        db.commit()
+    measured = []
+    original = account_storage.usage
+
+    def observe(db, uid):
+        measured.append(uid)
+        return original(db, uid)
+
+    monkeypatch.setattr(account_storage, "usage", observe)
+    with Session(engine) as db:
+        watch_account(db, peer)
+        db.add(Conversation(owner_user_id=peer, title="peer", display_title="peer", source_type="synthetic",
+                            source_profile="synthetic", parser_version="1", description_markdown="abc"))
+        db.commit()
+        assert measured == []
+        assert write(False) == "full"
+        assert measured == [owner, owner]
+        measured.clear()
+        db.get(InstanceFeaturePolicy, 1).maximum_storage_bytes = 0
+        db.commit()
+    with Session(engine) as db:
+        watch_account(db, owner)
+        db.execute(sa.update(Conversation).where(Conversation.owner_user_id == owner).values(description_markdown="abc"))
+        assert measured == []
+        with Session(engine) as admin:
+            admin.get(InstanceFeaturePolicy, 1).maximum_storage_bytes = 1
+            admin.commit()
+        with pytest.raises(account_storage.StoragePolicyChanged):
+            db.commit()
+        db.rollback()
+        assert summary(db, owner)["used_bytes"] == 1
+        assert summary(db, peer)["used_bytes"] == 3
 
 
 def test_merge_message_quota_one_is_supported_and_blocks_lossy_downgrade(isolated_schema):

@@ -445,6 +445,15 @@
     }
   },
   "api_fixture_revisions": {
+    "tests/test_owner_auth_script.py": {
+      "previous_source_lf_sha256": "1f24c4818eb35d98acb21ac292e3ce7d1e74eabf8f719025dcfca16011948b39",
+      "source_lf_sha256": "8159b12274d4d87aac2fbc8eff26ef1d43329e2e4979d9bba408006b96e07f25",
+      "nodeids": [
+        "tests/test_owner_auth_script.py::test_deployment_admin_changes_only_when_environment_changes",
+        "tests/test_owner_auth_script.py::test_deployment_admin_requires_email_and_password_together"
+      ],
+      "reason": "Preserve both deployment credential tests and verify new installation defaults, existing policy retention and administrator resets."
+    },
     "tests/test_system_archive_integrity.py": {
       "previous_source_lf_sha256": "2f415c24a52af59026f3bcce26ef49b4e208d9e1b9bc5c2141f5d631ffe5e134",
       "source_lf_sha256": "840ba017ae5bf893fe80fbd28ec30be92800be886439e25cf882a96ec87fac45",
@@ -3474,7 +3483,7 @@
     },
     "tests/test_admin_upload_quotas.py": {
       "previous_source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d",
-      "source_lf_sha256": "ca914c34b014de1b35aefb0c1d640cf3e9dd31a6af5c4e0528ba22159e195960",
+      "source_lf_sha256": "cb6715840b453ee435af4b14774bc10a641e6928e37ead7d412126ba12b405ca",
       "previous_nodeids": [
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[0]",
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[8]",
@@ -3545,7 +3554,7 @@
     },
     "tests/test_admin_quota_migration_postgres.py": {
       "previous_source_lf_sha256": "52390c933c8a2e2deb364699f3e7075ba81591c02936549342b1a4bb4a2065df",
-      "source_lf_sha256": "c8298cfa70276c31688ff33b17c72664c46ebc052a7da999865a017a1fe438c4",
+      "source_lf_sha256": "d098e9d8343ac49266499917b0e911eadc89b07079ea5606e1e143235e784e00",
       "previous_nodeids": [
         "tests/test_admin_quota_migration_postgres.py::test_quota_upgrade_preserves_explicit_values_and_refuses_lossy_downgrade",
         "tests/test_admin_quota_migration_postgres.py::test_upgrade_materializes_custom_parser_environment_once"

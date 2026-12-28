@@ -87,23 +87,28 @@ def usage(db, owner):
             return func.length(cast(col, LargeBinary))
         return func.octet_length(col)
 
-    def total(q):
-        return int(db.scalar(q) or 0)
-
     owned = select(Conversation.id).where(Conversation.owner_user_id == owner)
-    messages = total(select(func.sum(size(MessageVersion.display_text))).join(
-        Message, Message.id == MessageVersion.message_id).where(Message.conversation_id.in_(owned)))
-    messages += total(select(func.sum(size(Conversation.description_markdown))).where(Conversation.owner_user_id == owner))
-    notes = total(select(func.sum(size(ConversationAnnotation.comment_markdown))).where(
-        ConversationAnnotation.conversation_id.in_(owned), ConversationAnnotation.is_deleted.is_(False)))
+    refs = asset_refs([owner])
+    # One snapshot and one round trip for the independent totals. Joining the
+    # collections to each other would multiply versions by attachments.
+    queries = (
+        select(func.sum(size(MessageVersion.display_text))).join(
+            Message, Message.id == MessageVersion.message_id).where(Message.conversation_id.in_(owned)),
+        select(func.sum(size(Conversation.description_markdown))).where(Conversation.owner_user_id == owner),
+        select(func.sum(size(ConversationAnnotation.comment_markdown))).where(
+            ConversationAnnotation.conversation_id.in_(owned), ConversationAnnotation.is_deleted.is_(False)),
+        select(func.sum(ContextMemberObject.byte_size)).where(ContextMemberObject.sha256.in_(context_hashes(owned))),
+        select(func.sum(SkillFileObject.byte_size)).where(SkillFileObject.sha256.in_(skill_hashes(owner))),
+        select(func.sum(UserSkill.byte_size)).where(UserSkill.subject_key == str(owner), UserSkill.bundle_revision == 0),
+        select(func.sum(AssetObject.byte_size)).join(refs, refs.c.asset == AssetObject.id),
+    )
+    totals = db.execute(select(*(query.scalar_subquery() for query in queries))).one()
+    messages, descriptions, notes, context, members, skills, attachments = (int(n or 0) for n in totals)
     for title, blocks in db.execute(select(ConversationNotebook.title, ConversationNotebook.blocks).where(
             ConversationNotebook.conversation_id.in_(owned)).execution_options(yield_per=20)):
         notes += len((title or "").encode()) + sum(len((b.get("markdown") or "").encode()) for b in blocks)
-    context = total(select(func.sum(ContextMemberObject.byte_size)).where(ContextMemberObject.sha256.in_(context_hashes(owned))))
-    skill = total(select(func.sum(SkillFileObject.byte_size)).where(SkillFileObject.sha256.in_(skill_hashes(owner))))
-    skill += total(select(func.sum(UserSkill.byte_size)).where(UserSkill.subject_key == str(owner), UserSkill.bundle_revision == 0))
-    return {"attachments": attachment_usage(db, [owner]).get(owner, 0), "messages": messages,
-            "notes": notes, "context": context, "skills": skill}
+    return {"attachments": attachments, "messages": messages + descriptions,
+            "notes": notes, "context": context, "skills": members + skills}
 
 
 class ImportEstimate:
@@ -236,11 +241,16 @@ def _start(db):
     owner = db.info[_OWNER]
     with db.no_autoflush:
         before = db.info.setdefault(_BEFORE, {})
-        if not _instance_policy(db)[0]:
+        enabled, default = _instance_policy(db)
+        if not enabled:
             before[owner] = None
             return
         lock_account_storage(db, owner)
-        before[owner] = sum(usage(db, owner).values())
+        # An unlimited writer still serializes with changes to its override.
+        # If a finite limit appears before commit, _settle rejects the stale
+        # write instead of treating an unmeasured baseline as zero.
+        limit = _owner_policy(db, owner, enabled, default)["limit_bytes"]
+        before[owner] = sum(usage(db, owner).values()) if limit else None
 
 
 @event.listens_for(Session, "before_flush")

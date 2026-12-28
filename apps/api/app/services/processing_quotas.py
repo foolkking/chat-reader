@@ -27,12 +27,13 @@ _MAX_COUNT = 2**31 - 1
 _MAX_BYTES = _MAX_COUNT * 1024**2
 
 
-# Product controls are bypassed only after an explicit system switch. Parser
+# Account capacity replaces per-transfer product controls. Parser
 # APIs expecting positive units get their representational ceiling, not a new
 # per-customer quota. Path, ratio, nesting and scanning checks remain active.
 CAPACITY_ZERO = frozenset("""import_files import_size_mb import_total_mb append_size_mb plugin_size_mb
 append_legacy_indexes append_ranges append_decision_kib
 attachment_size_mb attachment_queue_count attachment_batch_count attachment_batch_mb
+offline_compressed_mb offline_entry_mb offline_expanded_mb
 export_batch_count export_selected_count bundle_entries bundle_objects bundle_object_mb canonical_messages""".split())
 CAPACITY_INTERNAL = frozenset("""archive_catalog_mb archive_catalog_links spool_record_mb draft_line_mb
 markdown_message_mb canonical_line_mb bundle_expanded_mb bundle_compressed_mb""".split())

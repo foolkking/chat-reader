@@ -394,6 +394,10 @@ def _build_offline_package(
                     index,
                     asset_count,
                 )
+        # Keep measurements from our own writer, not values supplied by the
+        # client. A subsequent mode change must also work for a ready package.
+        largest_member = max(item.file_size for item in archive.infolist())
+        expanded_bytes = sum(item.file_size for item in archive.infolist())
         # Do not retain the writer's central directory while validation opens it again.
         del archive, output
         _report(progress_callback, "validating_package", 98, asset_count, asset_count)
@@ -448,6 +452,7 @@ def _build_offline_package(
     # The worker owns the outer transaction. Cleanup is deliberately deferred
     # until that transaction has committed successfully.
     setattr(artifact, "_superseded_ids", superseded_ids)
+    setattr(artifact, "_member_sizes", (largest_member, expanded_bytes))
     _report(progress_callback, "publishing", 99, total, total)
     return artifact
 

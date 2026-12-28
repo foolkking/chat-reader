@@ -116,6 +116,12 @@ def get_offline_package(
     )
 
 
+def archive_budget_mib(compressed: int, largest: int, expanded: int) -> str:
+    """Fit the existing browser budget header to this one verified artifact."""
+    mib = 1024**2
+    return ",".join(str(max(1, (size + mib - 1) // mib)) for size in (compressed, largest, expanded))
+
+
 @router.get("/packages/{package_id}/download")
 def download_offline_package(
     package_id: uuid.UUID,
@@ -145,7 +151,18 @@ def download_offline_package(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offline package file is missing.")
     from app.services.feature_policies import scoped_policy
     limits = scoped_policy(db, ownership_scope.owner_user_id, initialize=False)
-    budget = ",".join(str(limits[key]) for key in ("offline_compressed_mb", "offline_entry_mb", "offline_expanded_mb"))
+    if limits.get("storage_quota_enabled"):
+        sizes = (job.result or {}).get("offline_member_sizes")
+        if sizes is None:
+            # An in-flight package can outlive the worker version that built it.
+            # Inspect only its directory, never materialize the files.
+            from zipfile import ZipFile
+            with ZipFile(path) as archive:
+                sizes = (max(item.file_size for item in archive.infolist()),
+                         sum(item.file_size for item in archive.infolist()))
+        budget = archive_budget_mib(package.byte_size, *sizes)
+    else:
+        budget = ",".join(str(limits[key]) for key in ("offline_compressed_mb", "offline_entry_mb", "offline_expanded_mb"))
     lease_id = acquire_offline_download(db, str(path))
     package.download_count += 1
     db.commit()

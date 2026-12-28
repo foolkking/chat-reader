@@ -11,6 +11,7 @@ from app.core.database import SessionLocal
 from app.models.auth import AuthPrincipal
 from app.models.user import User
 from app.services.auth import normalize_email, provision_owner
+from app.services.feature_policies import seed_new_installation_policy
 
 
 def main() -> None:
@@ -41,6 +42,8 @@ def main() -> None:
             parser.error("owner credential already exists; use reset")
         if args.command == "reset" and existing is None:
             parser.error("owner credential does not exist; use provision")
+        if existing is None:
+            seed_new_installation_policy(db)
         principal = provision_owner(db, password, settings)
         if args.email:
             user = db.get(User, principal.user_id) if principal.user_id else None
@@ -80,6 +83,8 @@ def ensure_configured_admin(settings) -> None:
             conflicting_user = conflicting_user.filter(User.id != user.id)
         if conflicting_user.first() is not None:
             raise SystemExit("ADMIN_EMAIL is already assigned to another account.")
+        if existing is None:
+            seed_new_installation_policy(db)
         principal = provision_owner(db, password, settings, allow_weak_initial=True)
         user = db.get(User, principal.user_id) if principal.user_id else None
         if user is None:

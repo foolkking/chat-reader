@@ -209,7 +209,7 @@ export type DeploymentBounds = {
 // Independent sharing, retention and archive safety controls remain visible.
 export function visibleQuotaGroups(capacity: boolean) {
   if (!capacity) return quotaGroups;
-  return quotaGroups.filter(g => !["upload", "parsing", "transfers"].includes(g.id)).map(group => ({
+  return quotaGroups.filter(g => !["upload", "parsing", "transfers", "offline"].includes(g.id)).map(group => ({
     ...group, keys: group.keys.filter(name => group.id === "formats"
       ? ["bundle_ratio", "bundle_depth", "canonical_depth", "canonical_ratio"].includes(name)
       : !["bundle_compressed_mb", "export_batch_count", "export_selected_count"].includes(name)),

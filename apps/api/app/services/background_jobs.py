@@ -1547,6 +1547,7 @@ def process_background_job(
                     "package_id": str(package.id),
                     "filename": package.filename,
                     "byte_size": package.byte_size,
+                    "offline_member_sizes": list(package._member_sizes),
                     "sha256": package.sha256,
                     "conversation_count": package.conversation_count,
                     "download_url": f"/api/offline/packages/{package.id}/download",

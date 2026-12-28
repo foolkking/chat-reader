@@ -482,6 +482,17 @@ def test_offline_download_reports_owner_budget_without_changing_package(auth_cli
     assert downloaded.status_code == 200, downloaded.text[:500]
     assert downloaded.headers["X-Reader-Offline-Budget-MiB"] == "1024,512,2048"
     assert downloaded.content.startswith(b"PK")
+    # Changing the quota mode does not regenerate or modify an existing package.
+    assert c.put("/api/admin/features", json={"storage_quota_enabled": True}).status_code == 200
+    url = f"/api/offline/packages/{queued.json()['package_id']}/download"
+    bounded = c.get(url)
+    assert bounded.status_code == 200 and bounded.content == downloaded.content
+    assert bounded.headers["X-Reader-Offline-Budget-MiB"] == "1,1,1"
+    from app.api.routes.offline import archive_budget_mib
+    assert archive_budget_mib(2**32 + 1, 2**32 + 17, 2**32 + 2**20) == "4097,4097,4097"
+    assert archive_budget_mib(512 * 2**20, 256 * 2**20 + 1, 513 * 2**20 + 1) == "512,257,514"
+    assert c.put("/api/admin/features", json={"storage_quota_enabled": False}).status_code == 200
+    assert c.get(url).headers["X-Reader-Offline-Budget-MiB"] == "1024,512,2048"
 
 
 def test_archive_owner_budget_includes_previously_selected_links(monkeypatch):

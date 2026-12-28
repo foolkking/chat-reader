@@ -74,6 +74,29 @@ def get_feature_policy(db: Session) -> InstanceFeaturePolicy:
     return row
 
 
+def seed_new_installation_policy(db: Session) -> None:
+    """Run only alongside the first administrator provision on an empty installation."""
+    from app.models.conversation import Conversation
+    from app.models.user import User
+    from app.services.auth import ROOT_ADMIN_USER_ID
+
+    _lock_policy(db)
+    if db.get(InstanceFeaturePolicy, 1, populate_existing=True) is not None:
+        return
+    # Migration 0030 inserts the unconfigured root user even on an empty database.
+    if db.scalar(select(User.id).where(
+        (User.id != ROOT_ADMIN_USER_ID) | User.normalized_email.is_not(None)
+    ).limit(1)) or db.scalar(select(Conversation.id).limit(1)):
+        return
+    row = get_feature_policy(db)
+    row.storage_quota_enabled = True
+    row.maximum_background_tasks = 1
+    row.maximum_merge_message_count = 0
+    row.maximum_message_edit_chars = 0
+    row.maximum_content_request_mb = 0
+    row.maximum_batch_action_count = 0
+
+
 def update_feature_policy(
     db: Session,
     *,

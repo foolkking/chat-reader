@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-28 开发分支。** 空库首次配置管理员时默认[按账户容量管理、全站后台单槽](docs/system/ADMINISTRATIVE_QUOTAS.md#account-storage)，保留已配置实例的策略。容量模式的离线下载按实际包大小校验。`8bcb5feb` 的[三档大包、五人混合操作与前版千人轮换](docs/testing.md#compact-archive-20261228)均已完成。尚未部署本轮变更。
+
 **2026-12-28 开发分支。** 系统归档映射到已有账户时，[阅读偏好与各类 Skill 分开确认](docs/system/USER_FLOWS.md)。[小内存整栈实测](docs/testing.md#compact-archive-20261228)中，256 MiB 追加复测完成 4 GiB、15,000 轮和 15,000 附件的全流程。512 MiB、1 GiB 和 256 MiB 的成功数据来自不同运行。三档 70 阶段和五人交错操作已通过，千人集中登录等待仍长。生产未变。
 
 **2026-12-28 开发分支。** 项目导出与全站并发已对齐[账户有效额度](docs/system/ADMINISTRATIVE_QUOTAS.md)。低内存登录页支持[提交前等候与取消](docs/system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)。[多人复测](docs/testing.md#login-admission-20261228)分别记录直接提交和先等候的负载，生产部署未变。
