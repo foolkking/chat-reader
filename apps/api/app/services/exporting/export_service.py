@@ -169,9 +169,9 @@ def _markdown_v2_parts(
             yield "\n"
         elif options.toc_mode == "bounded_headings":
             yield "## Contents\n\n"
+            # The cursor bounds the working set. A selected message can start
+            # anywhere in the original conversation's heading sequence.
             for heading in _iter_toc_payloads(stream_db, conversation_id, options.message_ids):
-                if heading["heading_index"] >= 500:
-                    break
                 indent = "  " * max(0, int(heading["level"]) - 1)
                 yield f"{indent}- {heading['text']}\n"
             yield "\n"
@@ -228,39 +228,18 @@ def _markdown_v2_parts(
         if options.include_notebook:
             notebook = _notebook_row(stream_db, conversation)
             if notebook is not None and notebook.blocks:
-                annotation_ids: set[uuid.UUID] = set()
-                for block in notebook.blocks:
-                    if not isinstance(block, dict) or block.get("type") != "annotation_reference" or not block.get("annotation_id"):
-                        continue
-                    try:
-                        annotation_ids.add(uuid.UUID(str(block["annotation_id"])))
-                    except ValueError:
-                        continue
-                annotation_quotes = {
-                    str(row.id): row.quote
-                    for row in stream_db.query(ConversationAnnotation.id, ConversationAnnotation.quote).filter(
-                        ConversationAnnotation.conversation_id == conversation_id,
-                        uuid_members(stream_db, ConversationAnnotation.id, annotation_ids),
-                        ConversationAnnotation.subject_key == subject_key,
-                        ConversationAnnotation.is_deleted.is_(False),
-                    ).yield_per(64)
-                } if annotation_ids else {}
                 yield "## Curated Notes\n\n"
                 if notebook.title:
                     yield f"### {notebook.title}\n\n"
-                for block in notebook.blocks:
-                    if not isinstance(block, dict):
-                        continue
-                    if block.get("type") == "markdown":
+                for block, quote_text in _notebook_items(stream_db, notebook, options, quotes=True):
+                    if block["type"] == "markdown":
                         markdown = str(block.get("markdown") or "")
                         if markdown:
                             yield markdown
                             yield "\n\n"
-                    elif block.get("type") == "annotation_reference" and block.get("annotation_id"):
-                        quote_text = annotation_quotes.get(str(block["annotation_id"]))
-                        if quote_text:
-                            yield _markdown_quote(quote_text)
-                            yield "\n\n"
+                    elif quote_text:
+                        yield _markdown_quote(quote_text)
+                        yield "\n\n"
 
 
 def _canjson_v2_chunks(
@@ -355,13 +334,7 @@ def _canjson_v2_chunks(
         if options.include_notebook:
             notebook = _notebook_row(stream_db, conversation)
             if notebook is not None:
-                notebook_blocks = _exportable_notebook_blocks(
-                    stream_db,
-                    notebook.blocks,
-                    conversation_id,
-                    options.message_ids,
-                    include_annotation_references=options.include_annotations,
-                )
+                notebook_blocks = [block for block, _ in _notebook_items(stream_db, notebook, options)]
                 markdown = "\n\n".join(
                     str(block.get("markdown") or "")
                     for block in notebook_blocks
@@ -674,54 +647,62 @@ def _source_rows(cursors: ExitStack, db: Session, conversation_id: uuid.UUID, op
     return _ordered_details(cursors, db, conversation_id, options, statement)
 
 
-def _exportable_notebook_blocks(
-    db: Session,
-    raw_blocks: list[dict],
-    conversation_id: uuid.UUID,
-    message_ids: list[uuid.UUID],
-    *,
-    include_annotation_references: bool,
-) -> list[dict]:
-    if not include_annotation_references:
-        return [dict(block) for block in raw_blocks if isinstance(block, dict) and block.get("type") == "markdown"]
-    conversation = _get_conversation(db, conversation_id)
-    referenced_ids: set[uuid.UUID] = set()
-    for block in raw_blocks:
-        if not isinstance(block, dict) or block.get("type") != "annotation_reference" or not block.get("annotation_id"):
-            continue
-        try:
-            referenced_ids.add(uuid.UUID(str(block["annotation_id"])))
-        except ValueError:
-            continue
-    query = db.query(ConversationAnnotation.id).outerjoin(
-        MessageVersion,
-        MessageVersion.id == ConversationAnnotation.message_version_id,
+def _legacy_blocks(cursors, db, conversation_id, options, *, markdown=False):
+    """Stream current Markdown blocks or the exact version set in Canonical v1."""
+    fields = (RenderBlock.block_type, RenderBlock.plain_text, RenderBlock.data)
+    if not markdown:
+        fields += (RenderBlock.block_index, RenderBlock.char_count, RenderBlock.collapsed_by_default,
+                   RenderBlock.render_priority)
+    statement = select(Message.id.label("message_id"), RenderBlock.message_version_id, *fields).select_from(Message)
+    if not markdown and options.include_versions:
+        statement = statement.join(MessageVersion, MessageVersion.message_id == Message.id).join(
+            RenderBlock, RenderBlock.message_version_id == MessageVersion.id)
+    else:
+        statement = statement.join(RenderBlock, RenderBlock.message_version_id == Message.current_version_id)
+    statement = statement.order_by(Message.order_key, RenderBlock.message_version_id, RenderBlock.block_index)
+    return _ordered_details(cursors, db, conversation_id, options, statement)
+
+
+def _notebook_items(
+    db: Session, notebook: ConversationNotebook, options: ExportOptions, *, quotes: bool = False,
+) -> Iterator[tuple[dict, str | None]]:
+    """Preserve authored notes and resolve only references in the requested export scope."""
+    annotation = ConversationAnnotation
+    query = db.query(annotation.id)
+    if quotes:
+        query = query.add_columns(annotation.quote)
+    query = query.join(Message, Message.id == annotation.message_id).outerjoin(
+        MessageVersion, MessageVersion.id == annotation.message_version_id,
     ).filter(
-        uuid_members(db, ConversationAnnotation.id, referenced_ids),
-        ConversationAnnotation.conversation_id == conversation_id,
-        ConversationAnnotation.message_id.is_not(None),
-        or_(
-            ConversationAnnotation.message_version_id.is_(None),
-            MessageVersion.message_id == ConversationAnnotation.message_id,
-        ),
-        ConversationAnnotation.subject_key == _subject_key_for_conversation(conversation),
-        ConversationAnnotation.is_deleted.is_(False),
+        annotation.conversation_id == notebook.conversation_id,
+        annotation.subject_key == notebook.subject_key,
+        annotation.is_deleted.is_(False),
+        Message.conversation_id == notebook.conversation_id,
+        Message.is_deleted.is_(False),
+        or_(annotation.message_version_id.is_(None), MessageVersion.message_id == Message.id),
     )
-    if message_ids:
-        query = query.filter(uuid_members(db, ConversationAnnotation.message_id, message_ids))
-    exported_annotation_ids = {row[0] for row in query.yield_per(64)} if referenced_ids else set()
-    return [
-        dict(block)
-        for block in raw_blocks
-        if isinstance(block, dict)
-        and (
-            block.get("type") == "markdown"
-            or (
-                block.get("type") == "annotation_reference"
-                and _as_uuid(block.get("annotation_id")) in exported_annotation_ids
-            )
-        )
-    ]
+    if options.message_ids:
+        query = query.filter(uuid_members(db, Message.id, options.message_ids))
+    # Bound quote memory independently of notebook length, retaining repeated
+    # references in the author's order even when blocks span multiple pages.
+    for start in range(0, len(notebook.blocks), 64):
+        page = [block for block in notebook.blocks[start:start + 64] if isinstance(block, dict)]
+        ids = {
+            aid for block in page
+            if options.include_annotations and block.get("type") == "annotation_reference"
+            and (aid := _as_uuid(block.get("annotation_id"))) is not None
+        }
+        allowed = {
+            row.id: row.quote if quotes else None
+            for row in query.filter(uuid_members(db, annotation.id, ids))
+        } if ids else {}
+        for block in page:
+            if block.get("type") == "markdown":
+                yield block, None
+            elif block.get("type") == "annotation_reference":
+                aid = _as_uuid(block.get("annotation_id"))
+                if aid in allowed:
+                    yield block, allowed[aid]
 
 
 def _source_refs_by_message(db: Session, message_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict]]:
@@ -920,11 +901,8 @@ def _legacy_markdown_lines(
         yield from ("## Description", "", conversation.description_markdown.strip(), "")
 
     if options.include_toc:
-        query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
-        if options.message_ids:
-            query = query.filter(uuid_members(db, Heading.message_id, options.message_ids))
         started = False
-        for heading in query.order_by(Heading.heading_index.asc()).yield_per(100):
+        for heading in _live_headings(db, conversation.id, options.message_ids):
             if not started:
                 yield from ("## Table of Contents", "")
                 started = True
@@ -934,12 +912,19 @@ def _legacy_markdown_lines(
             yield ""
 
     yield from ("---", "")
-    for message, version in _iter_legacy_message_rows(db, conversation.id, options.message_ids):
-        yield f"## {message.role.title()} · {message.order_key}"
-        yield ""
-        block_text = _markdown_blocks(db, version)
-        yield block_text or version.display_text
-        yield ""
+    with ExitStack() as cursors:
+        blocks_for = _legacy_blocks(cursors, db, conversation.id, options, markdown=True)
+        history_for = _history_rows(cursors, db, conversation.id, options) if options.include_versions else None
+        for message, version in _iter_legacy_message_rows(db, conversation.id, options.message_ids):
+            yield f"## {message.role.title()} · {message.order_key}"
+            yield ""
+            yield _markdown_blocks(blocks_for(message.id)) or version.display_text
+            yield ""
+            if history_for is not None:
+                for index, previous in enumerate(history_for(message.id)):
+                    if index == 0:
+                        yield from ("### Version History", "")
+                    yield from (f"#### Version {previous.version_number}", "", previous.display_text, "")
 
     if options.include_annotations:
         query = db.query(ConversationAnnotation).filter(
@@ -965,13 +950,11 @@ def _legacy_markdown_lines(
         notebook = _notebook_row(db, conversation)
         if notebook and notebook.blocks:
             yield from ("## Curated Notes", "")
-            for block in notebook.blocks:
-                if isinstance(block, dict) and block.get("type") == "markdown":
+            for block, quote_text in _notebook_items(db, notebook, options, quotes=True):
+                if block["type"] == "markdown":
                     yield from (str(block.get("markdown") or ""), "")
-                elif isinstance(block, dict) and block.get("type") == "annotation_reference":
-                    annotation = db.get(ConversationAnnotation, uuid.UUID(str(block.get("annotation_id"))))
-                    if annotation and annotation.quote:
-                        yield from (f"> {annotation.quote}", "")
+                elif quote_text:
+                    yield from (_markdown_quote(quote_text), "")
 
 
 def export_conversation_canonical_json(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True) -> StreamingExportResult:
@@ -1067,12 +1050,8 @@ def _canonical_json_chunks(
                 yield from _json_chunks(annotation)
             yield b"]"
         if options.include_notebook:
-            notebook = stream_db.query(ConversationNotebook).filter(
-                ConversationNotebook.conversation_id == conversation_id,
-                ConversationNotebook.subject_key == subject_key,
-                ConversationNotebook.is_conflict.is_(False),
-            ).order_by(ConversationNotebook.created_at.asc()).first()
-            yield from _json_field("notebook", _notebook_payload(notebook) if notebook else None)
+            notebook = _notebook_row(stream_db, conversation) if conversation else None
+            yield from _json_field("notebook", _notebook_payload(stream_db, notebook, options) if notebook else None)
         yield b"}"
 
 
@@ -1084,119 +1063,46 @@ def _iter_message_payloads(
     *,
     batch_size: int = 8,
 ) -> Iterator[dict]:
-    statement = select(
-        Message.id.label("message_id"),
-        Message.role,
-        Message.order_key,
-        Message.turn_index,
-        Message.created_at.label("message_created_at"),
-        MessageVersion.id.label("version_id"),
-        MessageVersion.version_number,
-        MessageVersion.plain_text,
-        MessageVersion.display_text,
-        MessageVersion.edit_type,
-        MessageVersion.edit_reason,
-        MessageVersion.created_at.label("version_created_at"),
-        MessageVersion.created_by,
-        MessageVersion.based_on_version_id,
-        MessageVersion.content_hash,
-    )
-    for rows in _message_batches(db, conversation_id, message_ids, statement, batch_size):
-        message_id_batch = [row["message_id"] for row in rows]
-        version_rows = _version_rows_for_batch(db, rows, message_id_batch, include_versions)
-        version_ids = [row["id"] for row in version_rows]
-        blocks_by_version = _blocks_for_versions(db, version_ids)
-        versions_by_message: dict[uuid.UUID, list[dict]] = {}
-        for version in version_rows:
-            versions_by_message.setdefault(version["message_id"], []).append(
-                _version_payload_from_mapping(version, blocks_by_version.get(version["id"], []))
-            )
-
-        for row in rows:
-            versions = versions_by_message.get(row["message_id"], [])
-            current_version = next((item for item in versions if item["id"] == str(row["version_id"])), None)
-            if current_version is None:
-                raise ExportError("Current message version is missing.", HTTPStatus.CONFLICT)
-            payload = {
-                "id": str(row["message_id"]),
-                "role": row["role"],
-                "order_key": row["order_key"],
-                "turn_index": row["turn_index"],
-                "created_at": _dt(row["message_created_at"]),
-                "current_version": current_version,
-            }
-            if include_versions:
-                payload["versions"] = versions
-            yield payload
-
-
-def _version_rows_for_batch(db: Session, current_rows: list, message_ids: list[uuid.UUID], include_versions: bool) -> list[dict]:
+    # Three ordered cursors share one read snapshot. Binding the selection
+    # again per page makes compatibility downloads expensive on large inputs.
+    options = ExportOptions(format="canonical_json", message_ids=message_ids, include_versions=include_versions)
+    messages = select(Message.id.label("message_id"), Message.role, Message.order_key, Message.turn_index,
+                      Message.created_at, Message.current_version_id)
+    versions = select(
+        MessageVersion.id, MessageVersion.message_id, MessageVersion.version_number,
+        MessageVersion.plain_text, MessageVersion.display_text, MessageVersion.edit_type,
+        MessageVersion.edit_reason, MessageVersion.created_at, MessageVersion.created_by,
+        MessageVersion.based_on_version_id, MessageVersion.content_hash,
+    ).join(Message, Message.id == MessageVersion.message_id).order_by(Message.order_key, MessageVersion.version_number)
     if not include_versions:
-        return [
-            {
-                "id": row["version_id"],
-                "message_id": row["message_id"],
-                "version_number": row["version_number"],
-                "plain_text": row["plain_text"],
-                "display_text": row["display_text"],
-                "edit_type": row["edit_type"],
-                "edit_reason": row["edit_reason"],
-                "created_at": row["version_created_at"],
-                "created_by": row["created_by"],
-                "based_on_version_id": row["based_on_version_id"],
-                "content_hash": row["content_hash"],
-            }
-            for row in current_rows
-        ]
-    statement = (
-        select(
-            MessageVersion.id,
-            MessageVersion.message_id,
-            MessageVersion.version_number,
-            MessageVersion.plain_text,
-            MessageVersion.display_text,
-            MessageVersion.edit_type,
-            MessageVersion.edit_reason,
-            MessageVersion.created_at,
-            MessageVersion.created_by,
-            MessageVersion.based_on_version_id,
-            MessageVersion.content_hash,
-        )
-        .where(uuid_members(db, MessageVersion.message_id, message_ids))
-        .order_by(MessageVersion.message_id.asc(), MessageVersion.version_number.asc())
-    )
-    return [dict(row) for row in db.execute(statement).mappings()]
-
-
-def _blocks_for_versions(db: Session, version_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict]]:
-    if not version_ids:
-        return {}
-    statement = (
-        select(
-            RenderBlock.message_version_id,
-            RenderBlock.block_index,
-            RenderBlock.block_type,
-            RenderBlock.plain_text,
-            RenderBlock.data,
-            RenderBlock.char_count,
-            RenderBlock.collapsed_by_default,
-            RenderBlock.render_priority,
-        )
-        .where(uuid_members(db, RenderBlock.message_version_id, version_ids))
-        .order_by(RenderBlock.message_version_id.asc(), RenderBlock.block_index.asc())
-    )
-    grouped: dict[uuid.UUID, list[dict]] = {}
-    for row in db.execute(statement).mappings():
-        grouped.setdefault(row["message_version_id"], []).append({
-            "block_index": row["block_index"],
-            "block_type": row["block_type"],
-            "plain_text": row["plain_text"],
-            "data": row["data"],
-            "char_count": row["char_count"],
-            "collapsed_by_default": row["collapsed_by_default"],
-            "render_priority": row["render_priority"],
-        })
-    return grouped
+        versions = versions.where(MessageVersion.id == Message.current_version_id)
+    with ExitStack() as cursors:
+        versions_for = _ordered_details(cursors, db, conversation_id, options, versions)
+        blocks_for = _legacy_blocks(cursors, db, conversation_id, options)
+        for rows in _message_batches(db, conversation_id, message_ids, messages, batch_size):
+            for row in rows:
+                mid = row["message_id"]
+                blocks_by_version = {}
+                for block in blocks_for(mid):
+                    values = dict(block._mapping)
+                    del values["message_id"]
+                    blocks_by_version.setdefault(values.pop("message_version_id"), []).append(values)
+                history = []
+                current_version = None
+                for version in versions_for(mid):
+                    item = _version_payload_from_mapping(version._mapping, blocks_by_version.pop(version.id, []))
+                    if version.id == row["current_version_id"]:
+                        current_version = item
+                    if include_versions:
+                        history.append(item)
+                if current_version is None:
+                    raise ExportError("Current message version is missing.", HTTPStatus.CONFLICT)
+                yield {
+                    "id": str(mid), "role": row["role"], "order_key": row["order_key"],
+                    "turn_index": row["turn_index"], "created_at": _dt(row["created_at"]),
+                    "current_version": current_version,
+                    **({"versions": history} if include_versions else {}),
+                }
 
 
 def _version_payload_from_mapping(version: dict, blocks: list[dict]) -> dict:
@@ -1215,11 +1121,18 @@ def _version_payload_from_mapping(version: dict, blocks: list[dict]) -> dict:
     }
 
 
-def _iter_toc_payloads(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> Iterator[dict]:
-    query = db.query(Heading).filter(Heading.conversation_id == conversation_id)
+def _live_headings(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> Iterator[Heading]:
+    query = db.query(Heading).join(Message, Message.id == Heading.message_id).join(
+        MessageVersion, _current_version_match()
+    ).filter(Heading.conversation_id == conversation_id, Message.conversation_id == conversation_id,
+             Message.is_deleted.is_(False), Heading.message_version_id == Message.current_version_id)
     if message_ids:
         query = query.filter(uuid_members(db, Heading.message_id, message_ids))
-    for heading in query.order_by(Heading.heading_index.asc()).yield_per(200):
+    yield from query.order_by(Heading.heading_index.asc()).yield_per(200)
+
+
+def _iter_toc_payloads(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> Iterator[dict]:
+    for heading in _live_headings(db, conversation_id, message_ids):
         yield {
             "id": str(heading.id),
             "heading_index": heading.heading_index,
@@ -1411,22 +1324,16 @@ def _annotation_payload(annotation: ConversationAnnotation) -> dict:
     }
 
 
-def _notebook_payload(notebook: ConversationNotebook) -> dict:
+def _notebook_payload(db: Session, notebook: ConversationNotebook, options: ExportOptions) -> dict:
     return {
         "id": str(notebook.id),
         "title": notebook.title,
-        "blocks": notebook.blocks,
+        "blocks": [block for block, _ in _notebook_items(db, notebook, options)],
         "revision": notebook.revision,
     }
 
 
-def _markdown_blocks(db: Session, version: MessageVersion) -> str:
-    blocks = (
-        db.query(RenderBlock.block_type, RenderBlock.plain_text, RenderBlock.data)
-        .filter(RenderBlock.message_version_id == version.id)
-        .order_by(RenderBlock.block_index.asc())
-        .yield_per(16)
-    )
+def _markdown_blocks(blocks: Iterable) -> str:
     parts: list[str] = []
     for block in blocks:
         if block.block_type == "heading":

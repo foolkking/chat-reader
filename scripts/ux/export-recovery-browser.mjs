@@ -89,16 +89,23 @@ try {
           value: request.postDataJSON().value, created_at: "2026-11-10T00:00:00Z", updated_at: "2026-11-10T00:00:00Z" });
         return route.abort("failed");
       }
-      if (/\/exports\/(markdown|canjson)$/.test(url.pathname)) {
+      const directSelection = url.pathname.endsWith("/exports") && request.method() === "POST" && !url.searchParams.has("background");
+      if (directSelection || /\/exports\/(markdown|canjson)$/.test(url.pathname)) {
+        assert.equal(request.method(), directSelection ? "POST" : "GET");
+        assert.equal(url.searchParams.has("message_ids"), false);
+        assert.equal(request.headers()["idempotency-key"], undefined);
         if (directStatus !== 200) return route.fulfill({ status: directStatus, json: { detail: "Synthetic server rejection" } });
-        directReads.push(url);
+        const options = directSelection ? request.postDataJSON() : null;
+        directReads.push(options);
         return route.fulfill({ body: "Synthetic", headers: {
-          "content-type": url.pathname.endsWith("markdown") ? "text/markdown" : "application/x-ndjson",
+          "content-type": options?.format === "markdown_v2" || url.pathname.endsWith("markdown") ? "text/markdown" : "application/x-ndjson",
           "content-length": String(64 * 1024 * 1024 + 1),
         } });
       }
       if (url.pathname.endsWith("/exports") && request.method() === "POST") {
         const key = request.headers()["idempotency-key"], payload = request.postDataJSON();
+        assert.ok(key);
+        assert.equal(url.searchParams.has("message_ids"), false);
         submissions.push({ key, payload }); assert.equal(url.searchParams.get("background"), "true");
         const task = job(`task-${key}`);
         if (mode !== "lost-absent") { receipts.set(key, task); tasks.set(task.job_id, task); }
@@ -168,6 +175,10 @@ try {
       await button("下载文件", "Download file").click();
       await page.getByRole("alert").filter({ hasText: zh ? "浏览器直接下载预算" : "browser download budget" }).waitFor();
       assert.equal(directReads.length, 1);
+      assert.deepEqual(directReads[0], {
+        format: "markdown_v2", include_metadata: true, include_description: true, annotation_scope: "all",
+        notebook_scope: "current", include_source_refs: false, message_ids: ["synthetic-message-1", "synthetic-message-2"],
+      });
       const start = button("按原选项在后台生成 ZIP", "Generate a ZIP with these options");
       await start.focus(); await page.keyboard.press("Enter");
       await button("核对结果", "Check result").waitFor();
@@ -176,11 +187,12 @@ try {
       await expect(page.locator("[data-testid=recoverable-export]")).toBeFocused();
       assert.equal(submissions.length, 1);
       assert.equal(submissions[0].payload.format, "markdown_v2");
-      assert.equal(submissions[0].payload.include_description, directReads[0].searchParams.get("include_description") === "true");
+      assert.equal(submissions[0].payload.include_description, directReads[0].include_description);
       assert.equal(submissions[0].payload.annotation_scope, "all");
       assert.equal(submissions[0].payload.notebook_scope, "current");
       assert.equal(submissions[0].payload.include_source_refs, false);
-      assert.deepEqual(submissions[0].payload.message_ids, directReads[0].searchParams.get("message_ids").split(","));
+      assert.deepEqual(submissions[0].payload.message_ids, directReads[0].message_ids);
+      assert.deepEqual(submissions[0].payload, directReads[0]);
       assert.equal(await button("按原请求重试", "Retry the original request").count(), 0);
       await page.evaluate(() => window.gate.setVisible(false));
       await page.locator("[data-testid=recoverable-export]").waitFor({ state: "detached" });

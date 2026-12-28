@@ -1267,11 +1267,13 @@ Web 只提交用户实际更改的字段。冲突保留草稿，读取最新设�
 | --- | --- | --- |
 | GET | `/api/conversations/{id}/exports/markdown` | 流式 Markdown v2；支持 metadata、versions、annotations、notebook、message ids 和 TOC 模式 |
 | GET | `/api/conversations/{id}/exports/canjson` | CanJSON v2 的 `.canonical.jsonl` 下载，支持 metadata、versions、annotations、notebook、source refs、message ids。`compression=gzip` 生成[按当前解压倍率写出的 `.canonical.jsonl.gz`](system/ADAPTIVE_IMPORT_CONTRACT.md#canjson-gzip-round-trips) |
-| POST | `/api/conversations/{id}/exports` | API 兼容多种内部 format；产品 UI 只调用附件 Markdown/CanJSON package |
-| GET | `/api/conversations/{id}/export` | 一个兼容周期的旧接口；`canonical_json` 仍映射 CanJSON v1 |
+| POST | `/api/conversations/{id}/exports` | Markdown/CanJSON 选区直下使用 JSON 请求正文。`background=true` 与请求键用于后台生成，附件包和 Context 包走后台 |
+| GET | `/api/conversations/{id}/export` | 兼容 Markdown 与 Canonical JSON v1。`include_versions=true` 包含历史正文，v1 JSON 保留各版本的渲染块 |
 | POST | `/api/system/archive/exports` | 生成系统 `.cr v6` 与当前配置扩展；包含无凭据账户身份、历史附件、个人数据与配置；可选择 archived |
 
 对话产品 UI 默认导出 Context Package，并保留 CanJSON/Markdown；附件独立选择。Context 始终排队生成 `.context.zip`，可携带完整范围的已保存 Current/Index；部分范围导出排除接续文件。manifest 分开记录 conversation/asset completeness，Raw 使用 canonical JSONL v2 并包含批注定位必需的历史版本。其他格式继续提供流式文件或附件 Bundle；metadata-only 保留附件记录。完整合同见本页 Context 节及 [Context Package](system/CONTEXT_PACKAGE_CONTRACT.md)，应用备份见 [Data Archive](system/DATA_ARCHIVE_CONTRACT.md)。
+
+直接下载的 CanJSON v2 文件名以 `.canonical.jsonl` 或 `.canonical.jsonl.gz` 结尾。`conversation.canjsonl` 是 ZIP 内部入口文件。需要保留包内资源及其引用时应上传完整 ZIP。选区、目录和笔记引用规则见[按消息范围导出](system/USER_FLOWS.md#exact-export-selection)。
 
 附件：
 

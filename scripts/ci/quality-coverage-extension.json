@@ -444,9 +444,9 @@
       "source_lf_sha256": "9f4c1614428aac474e7e80d495c708a14d8971ea70aa4a90dc03f9c373addb3e"
     },
     "tests/test_export_selection_requests.py": {
-      "count": 5,
+      "count": 7,
       "shard": 2,
-      "source_lf_sha256": "db413effdeb3a5cbfe5389b155435dab194c7f4ea927b36050bc4bd0e84f6ece"
+      "source_lf_sha256": "25ec095567174dcabcc08f511fda02df1cf18936852217abc1841c15420ff004"
     }
   },
   "api_fixture_revisions": {
@@ -5667,7 +5667,9 @@
       "tests/test_export_selection_requests.py::test_query_selection_is_complete_or_rejected[exports/markdown]",
       "tests/test_export_selection_requests.py::test_query_selection_is_complete_or_rejected[exports/canjson]",
       "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[False]",
-      "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[True]"
+      "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[True]",
+      "tests/test_export_selection_requests.py::test_legacy_history_blocks_and_late_heading_stay_with_the_selected_message",
+      "tests/test_export_selection_requests.py::test_notebook_references_respect_selection_and_annotation_opt_in_in_all_formats"
     ]
   }
 }
