@@ -23,6 +23,7 @@ from app.services.import_pipeline.canonical_draft import (
     preview_text,
 )
 from app.services.import_pipeline.canjson_parser import (
+    CanJsonLimitError,
     CanJsonParseError,
     CanJsonParseResult,
     _content_markdown,
@@ -181,7 +182,7 @@ def _read_jsonl_line(source, maximum: int, line_number: int) -> bytearray | None
         pending.extend(chunk)
         checkpoint()
         if len(pending) > maximum:
-            raise CanJsonParseError(
+            raise CanJsonLimitError("CANJSON_LINE_LIMIT",
                 f"CanJSON line {line_number} exceeds the configured JSONL line limit."
             )
         if chunk.endswith(b"\n"):
@@ -205,7 +206,7 @@ def _index_jsonl(path: Path, db: sqlite3.Connection, *, context_manifest=None, c
                 line_number += 1
                 expanded_bytes += len(raw_line)
                 if compressed and expanded_bytes > max(1, path.stat().st_size) * settings.canjson_max_compression_ratio:
-                    raise CanJsonParseError("CanJSON gzip compression ratio exceeds the configured limit.")
+                    raise CanJsonLimitError("CANJSON_RATIO_LIMIT", "CanJSON gzip compression ratio exceeds the configured limit.")
                 if not raw_line.strip():
                     continue
                 if end_record is not None:
@@ -220,7 +221,7 @@ def _index_jsonl(path: Path, db: sqlite3.Connection, *, context_manifest=None, c
                 except (UnicodeDecodeError, ValueError) as exc:
                     raise CanJsonParseError(f"CanJSON line {line_number} is invalid JSON.") from exc
                 if _json_depth(record) > settings.canjson_max_json_depth:
-                    raise CanJsonParseError(f"CanJSON line {line_number} exceeds the configured JSON depth.")
+                    raise CanJsonLimitError("CANJSON_DEPTH_LIMIT", f"CanJSON line {line_number} exceeds the configured JSON depth.")
                 if not isinstance(record, dict):
                     raise CanJsonParseError(f"CanJSON line {line_number} must be an object.")
                 record_count += 1
@@ -254,7 +255,7 @@ def _index_jsonl(path: Path, db: sqlite3.Connection, *, context_manifest=None, c
                         ),
                     )
                     if message_count > settings.canjson_max_messages:
-                        raise CanJsonParseError("CanJSON message count exceeds the configured limit.")
+                        raise CanJsonLimitError("CANJSON_MESSAGE_LIMIT", "CanJSON message count exceeds the configured limit.")
                 elif record_type == "message_version":
                     message_id = _required_str(record, "message_id", line_number)
                     version_id = record.get("id")

@@ -9,6 +9,7 @@ import stat
 import tempfile
 import uuid
 import zipfile
+import zlib
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
@@ -29,6 +30,7 @@ CATALOG_VERSION = 1
 MAX_REFERENCE_EXAMPLES = 20
 ARCHIVE_SOURCE_TYPE = "adaptive_archive"
 ARCHIVE_DOCUMENT_SOURCE_TYPE = "adaptive_archive_document"
+CANJSON_BATCH = "canjson_batch"
 _MARKDOWN_EXTENSIONS = {".md", ".markdown"}
 _REFERENCE_RE = re.compile(
     r"""(?P<prefix>!?\[[^\]\r\n]*\]\(\s*|^\s*\[[^\]\r\n]+\]:\s*|(?:src|href)\s*=\s*["'])
@@ -43,7 +45,7 @@ _ROLE_HEADING_RE = re.compile(
 
 
 def prepare_archive_sources(db: Session, record: ImportRecord) -> list[Path]:
-    """Inspect newly staged ZIPs and materialize their selected Markdown members.
+    """Inspect newly staged ZIPs and materialize their selected documents.
 
     The returned paths belong to superseded derived sources. Callers that
     replace/reclassify an already analyzed archive remove them only after the
@@ -92,7 +94,7 @@ def prepare_archive_sources(db: Session, record: ImportRecord) -> list[Path]:
 
 def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str, Any]:
     archive_path = _artifact_path(record, artifact)
-    from app.services.adaptive_import.memory_budget import streaming_budget, preflight_directory
+    from app.services.adaptive_import.memory_budget import streaming_budget, preflight_directory, validate_catalog_budget
     if streaming_budget():
         with archive_path.open("rb") as source:
             preflight_directory(source)
@@ -111,12 +113,13 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
         from app.services.adaptive_import.context_archive import candidate, declares_context, inspect_context
         if candidate(effective, getattr(artifact, "filename", artifact.safe_filename)) or declares_context(archive, effective):
             return inspect_context(archive, effective, artifact, wrapper, archive_path=archive_path)
+        batch_paths = _canjson_batch_paths(effective)
         lowered = {key: path for path in effective if (key := path.casefold()) in {"conversation.md", "manifest.json"}}
         primary_path = lowered.get("conversation.md")
         manifest_path = lowered.get("manifest.json")
         manifest = _read_manifest(archive, effective[manifest_path]) if primary_path and manifest_path else None
         dedicated = bool(primary_path and manifest_path and _is_exporter_manifest(manifest))
-        archive_kind = "conversation_export" if dedicated else "markdown_zip"
+        archive_kind = CANJSON_BATCH if batch_paths else "conversation_export" if dedicated else "markdown_zip"
         from app.services.adaptive_import.reader_package import PROFILE, INDEX, package_header, require
         reader_profile = (manifest or {}).get("version") == PROFILE
         if reader_profile:
@@ -142,7 +145,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
 
         members: list[dict[str, Any]] = []
         by_path: dict[str, dict[str, Any]] = {}
-        for path in sorted(effective):
+        for path in batch_paths or sorted(effective):
             info = effective.pop(path)
             extension = Path(path).suffix.casefold()
             member_id = str(uuid.uuid5(artifact.id, path))
@@ -155,7 +158,7 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
                 "byte_size": info.file_size,
                 "compressed_size": info.compress_size,
                 "crc": info.CRC,
-                "kind": "markdown" if extension in _MARKDOWN_EXTENSIONS else "file",
+                "kind": "canjson" if batch_paths else "markdown" if extension in _MARKDOWN_EXTENSIONS else "file",
                 "use": "excluded",
                 "classification_explicit": False,
                 "references_inspected": False,
@@ -172,11 +175,11 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
             by_path[path] = member
         del effective
 
-        documents = [by_path[path] for path in _conversation_document_paths(by_path)]
+        documents = members if batch_paths else [by_path[path] for path in _conversation_document_paths(by_path)]
         if not documents:
             raise AdaptiveImportError(
                 "ZIP_MARKDOWN_REQUIRED",
-                "The ZIP does not contain a Markdown document to import.",
+                "Choose a Markdown ZIP, a Context package or an intact Reader batch export.",
                 layer="archive",
             )
 
@@ -210,9 +213,13 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
         if dedicated:
             for path in missing_manifest_assets:
                 _catalog_missing_member(catalog, by_path, path)["owner_document_ids"] = [by_path[primary_path]["member_id"]]
+        # JSON strings (including Markdown examples) are not ZIP resource links.
+        if batch_paths:
+            _refresh_catalog_summary(catalog)
+            validate_catalog_budget(catalog)
+            return catalog
         visible_messages, missing_references = _inspect_document_references(
-            record, archive, documents, catalog, by_path,
-            primary_path=primary_path if dedicated else None,
+            record, archive, documents, catalog, by_path, primary_path=primary_path if dedicated else None,
         )
 
         issues: list[dict[str, Any]] = []
@@ -247,7 +254,6 @@ def inspect_archive(record: ImportRecord, artifact: SourceArtifact) -> dict[str,
 
         catalog["issues"] = issues
         _refresh_catalog_summary(catalog)
-        from app.services.adaptive_import.memory_budget import validate_catalog_budget
         validate_catalog_budget(catalog)
         return catalog
 
@@ -295,6 +301,9 @@ def update_archive_classification(
     if catalog.get("archive_kind") == "context_package":
         raise AdaptiveImportError("CONTEXT_CLASSIFICATION_FIXED",
             "Context 包按清单恢复，不将批注、Current 或附件改作对话正文。", layer="archive")
+    if catalog.get("archive_kind") == CANJSON_BATCH:
+        raise AdaptiveImportError("CANJSON_BATCH_CLASSIFICATION_FIXED",
+            "Each file in a Reader batch export is a separate conversation.", layer="archive")
     if int(catalog.get("classification_version") or 0) != expected_version:
         raise AdaptiveImportError(
             "ARCHIVE_CLASSIFICATION_STALE",
@@ -688,6 +697,7 @@ def _replace_materialized_documents(
                 catalog.get("materialization_token")
                 or f"v{catalog.get('classification_version', 1)}"
             )[:12]
+            is_jsonl = catalog["archive_kind"] in {"context_package", CANJSON_BATCH}
             for member_order, member in enumerate(importable):
                 _small_import_checkpoint()
                 filename = (
@@ -697,12 +707,18 @@ def _replace_materialized_documents(
                         f"{Path(str(member['path'])).name}"
                 )
                 from app.services.adaptive_import.memory_budget import streaming_budget
-                if catalog.get("reader_profile") or catalog.get("archive_kind") == "context_package":
+                if catalog.get("reader_profile") or is_jsonl:
                     # Keep the actual source, without guessing boundaries or rewriting
                     # parts of one long message. The indexed reader rewrites each verified row.
-                    with archive.open(str(member["zip_path"])) as raw:
-                        stored, digest = save_import_file_stream(record.id, filename, raw,
-                            max_bytes=get_settings().bundle_max_object_bytes, chunk_size=64 * 1024)
+                    try:
+                        with archive.open(str(member["zip_path"])) as raw:
+                            stored, digest = save_import_file_stream(record.id, filename, raw,
+                                max_bytes=get_settings().bundle_max_object_bytes, chunk_size=64 * 1024)
+                    except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                        raise AdaptiveImportError(
+                            "ZIP_CRC_INVALID", "A ZIP member failed integrity validation.",
+                            layer="archive", action="replace_source",
+                        ) from exc
                 elif streaming_budget():
                     from app.services.adaptive_import.stream_markdown import resource_chunks
                     with _disk_member(record, archive, archive.getinfo(str(member["zip_path"]))) as text_path:
@@ -733,8 +749,8 @@ def _replace_materialized_documents(
                     safe_filename=stored.safe_filename,
                     sha256=digest,
                     byte_size=stored.byte_size,
-                    mime_guess="application/jsonl" if catalog["archive_kind"] == "context_package" else "text/markdown",
-                    file_extension=".jsonl" if catalog["archive_kind"] == "context_package" else Path(str(member["path"])).suffix.casefold(),
+                    mime_guess="application/jsonl" if is_jsonl else "text/markdown",
+                    file_extension=".jsonl" if is_jsonl else Path(str(member["path"])).suffix.casefold(),
                     raw_storage_uri=stored.raw_storage_uri,
                     parsed_summary={
                         "archive_artifact_id": str(archive_artifact.id),
@@ -1240,6 +1256,25 @@ def _common_wrapper(infos: list[zipfile.ZipInfo]) -> str | None:
 def _effective_path(path: str, wrapper: str | None) -> str:
     parts = PurePosixPath(path).parts
     return PurePosixPath(*parts[1:]).as_posix() if wrapper and parts and parts[0] == wrapper else PurePosixPath(path).as_posix()
+
+
+def _canjson_batch_paths(paths: Iterable[str]) -> list[str]:
+    """Recognize only a complete numbered series, including ordinals above 999.
+
+    Names establish order only. Each document still goes through the full
+    CanJSON v2 parser, just like a loose export. Never silently skip extras.
+    """
+    by_number: dict[str, str] = {}
+    for path in paths:
+        number, sep, name = path.partition("-")
+        if (not sep or "/" in path or not name.endswith(".canonical.jsonl")
+                or name == ".canonical.jsonl" or number in by_number):
+            return []
+        by_number[number] = path
+    try:
+        return [by_number[f"{n:03}"] for n in range(1, len(by_number) + 1)]
+    except KeyError:
+        return []
 
 
 def _conversation_document_paths(member_paths: Iterable[str]) -> list[str]:

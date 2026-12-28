@@ -51,7 +51,7 @@ from app.services.import_pipeline.draft_store import ImportDraftError, iter_impo
 from app.services.import_pipeline.commit_progress import CommitProgress
 from app.services.uploads import UploadLimitError
 from app.services.projects.project_service import add_conversation_to_project, ensure_default_project
-from app.services.search.search_indexer import rebuild_search_documents_for_conversation
+from app.services.search.search_indexer import initial_index_content, rebuild_search_documents_for_conversation
 from app.services.toc.toc_builder import rebuild_headings_for_conversation
 from app.services.exporting.archive_transaction import track_archive_object
 from app.services.ownership import OwnershipScope
@@ -270,8 +270,12 @@ def commit_import_preview(
     else:
         target_project = ensure_default_project(db, import_scope)
 
+    from app.services.adaptive_import.source_preview import event_sources
+    attribution = event_sources(db, import_record, artifacts, expected_conversations)
+    batch_attach = None
     try:
         for ordinal, conversation_draft in enumerate(persistable, 1):
+            event_sources_for_draft = next(attribution, None)
             try:
                 with db.begin_nested():
                     attach_project = changed = True
@@ -284,8 +288,14 @@ def commit_import_preview(
                     else:
                         conversation = _persist_conversation(import_record, artifacts, conversation_draft, db,
                             progress_callback=progress_callback, processed_before=total_messages,
-                            total_messages=total_expected_messages, verified_archive_sources=verified_archive_sources)
-                    if attach_project:
+                            total_messages=total_expected_messages, verified_archive_sources=verified_archive_sources,
+                            event_source_ids=event_sources_for_draft)
+                    if attach_project and atomic_zip_import and expected_conversations > 1:
+                        if batch_attach is None:
+                            from app.services.projects.project_service import import_project_writer
+                            batch_attach = import_project_writer(db, target_project.id, import_scope)
+                        batch_attach(conversation)
+                    elif attach_project:
                         add_conversation_to_project(db, target_project.id, conversation.id, added_by="system", ownership_scope=import_scope)
                     if (import_record.analysis_summary or {}).get("extension_result"):
                         from app.services.extension_results import snapshot_project
@@ -298,15 +308,19 @@ def commit_import_preview(
                         final_progress = progress_callback if ordinal == expected_conversations else None
                         finished = min(total_expected_messages, total_messages + len(conversation_draft.messages))
                         _report(final_progress, "headings", 78, finished, total_expected_messages)
-                        rebuild_headings_for_conversation(db, conversation.id)
+                        # Check the newly written rows once instead of opening empty cursors for
+                        # every document kind in a batch of short conversations.
+                        initial = initial_index_content(db, conversation) if expected_conversations > 1 else None
+                        if initial is None or initial.headings:
+                            rebuild_headings_for_conversation(db, conversation.id)
                         _report(final_progress, "search", 88, finished, total_expected_messages)
+                        on_indexed = None
                         if worker is not None and final_progress is not None:
-                            rebuild_search_documents_for_conversation(
-                                db, conversation.id, on_indexed=lambda count: worker.publish(
-                                    "search", 88, finished, total_expected_messages, (count, None)),
-                            )
-                        else:
-                            rebuild_search_documents_for_conversation(db, conversation.id)
+                            def on_indexed(count):
+                                worker.publish("search", 88, finished, total_expected_messages, (count, None))
+                        rebuild_search_documents_for_conversation(
+                            db, conversation.id, on_indexed=on_indexed, initial=initial,
+                        )
                         conversation.status = "active"
                     db.flush()
                 conversation_ids.append(conversation.id)
@@ -628,6 +642,7 @@ def _persist_conversation(
     processed_before: int = 0,
     total_messages: int = 0,
     verified_archive_sources: set[str] | None = None,
+    event_source_ids: list[str] | None = None,
 ) -> Conversation:
     if verified_archive_sources is None:
         verified_archive_sources = set()
@@ -713,7 +728,7 @@ def _persist_conversation(
     event_payload = {
         "import_id": str(import_record.id),
         "source_profile": draft.source_profile,
-        "source_artifact_ids": [str(artifact.id) for artifact in artifacts],
+        "source_artifact_ids": event_source_ids if event_source_ids is not None else [str(artifact.id) for artifact in artifacts],
         "message_count": len(draft.messages),
         "alignment_status": draft.alignment_status,
         "branch_count": draft.branch_count,

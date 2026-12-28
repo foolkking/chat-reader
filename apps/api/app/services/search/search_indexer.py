@@ -41,15 +41,53 @@ def delete_search_documents_for_conversation(db: Session, conversation_id: uuid.
     db.flush()
 
 
+@dataclass(frozen=True)
+class InitialIndexContent:
+    conversation_id: uuid.UUID
+    headings: bool
+    code: bool
+    attachments: bool
+    annotations: bool
+    notebook: bool
+
+
+def initial_index_content(db: Session, conversation: Conversation) -> InitialIndexContent:
+    """Check the just-written rows, including annotations embedded in a spool.
+
+    Only usable before the first index of a private, newly inserted conversation.
+    A preview or a filename cannot prove that there is no other content to index.
+    """
+    from app.models.annotation import ConversationAnnotation, ConversationNotebook
+
+    if conversation.status != "importing":
+        raise ValueError("Only a new import can initialize an index.")
+    db.flush()
+    cid = conversation.id
+    blocks = db.query(Message.id).join(
+        RenderBlock, RenderBlock.message_version_id == Message.current_version_id,
+    ).filter(Message.conversation_id == cid)
+    present = db.query(
+        blocks.filter(RenderBlock.block_type == "heading").exists(),
+        blocks.filter(RenderBlock.block_type == "code").exists(),
+        db.query(Attachment.id).filter_by(conversation_id=cid).exists(),
+        db.query(ConversationAnnotation.id).filter_by(conversation_id=cid).exists(),
+        db.query(ConversationNotebook.id).filter_by(conversation_id=cid).exists(),
+    ).one()
+    return InitialIndexContent(cid, *present)
+
+
 def rebuild_search_documents_for_conversation(
     db: Session, conversation_id: uuid.UUID, *, on_indexed: Callable[[int], None] | None = None,
-    message_ids=None,
+    message_ids=None, initial: InitialIndexContent | None = None,
 ) -> SearchIndexResult:
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.deleted_at is not None:
         return SearchIndexResult(conversation_count=0, indexed_count=0, heading_count=0)
 
-    if message_ids is None:
+    if initial is not None:
+        if conversation.status != "importing" or message_ids is not None or initial.conversation_id != conversation_id:
+            raise ValueError("Index input does not match this new conversation.")
+    elif message_ids is None:
         delete_search_documents_for_conversation(db, conversation_id)
     else:
         db.query(SearchDocument).filter(SearchDocument.conversation_id == conversation_id,
@@ -149,7 +187,8 @@ def rebuild_search_documents_for_conversation(
     heading_query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
     if message_ids is not None:
         heading_query = heading_query.filter(Heading.message_id.in_(message_ids))
-    for heading in heading_query.yield_per(1 if streaming_budget() else 500):
+    headings = heading_query.yield_per(1 if streaming_budget() else 500)
+    for heading in headings if initial is None or initial.headings else ():
         search_text = f"{heading.text} {conversation.display_title}".strip()
         document_rows.append(
             {
@@ -201,7 +240,7 @@ def rebuild_search_documents_for_conversation(
     )
     if message_filter is not None:
         code_rows = code_rows.filter(message_filter)
-    for row in code_rows:
+    for row in code_rows if initial is None or initial.code else ():
         block_data = row.data if isinstance(row.data, dict) else {}
         code_text = _code_text(block_data, row.plain_text)
         if not code_text:
@@ -230,7 +269,7 @@ def rebuild_search_documents_for_conversation(
         indexed_count += 1
         publish_batch()
 
-    attachment_rows = _attachment_rows(db, conversation.id)
+    attachment_rows = _attachment_rows(db, conversation.id) if initial is None or initial.attachments else ()
     if message_filter is not None:
         attachment_rows = attachment_rows.filter(message_filter)
     for row in attachment_rows:
@@ -276,9 +315,11 @@ def rebuild_search_documents_for_conversation(
     publish_batch(force=True)
 
     db.flush()
-    sync_annotations_for_conversation(db, conversation.id, message_ids=message_ids)
+    if initial is None or initial.annotations:
+        sync_annotations_for_conversation(db, conversation.id, message_ids=message_ids)
     if message_ids is None:
-        sync_personal_content(db, conversation)
+        if initial is None or initial.notebook or conversation.description_markdown:
+            sync_personal_content(db, conversation)
     elif suffix is None:
         _sync_navigation_metadata(db, conversation.id)
     return SearchIndexResult(conversation_count=1, indexed_count=indexed_count, heading_count=0)

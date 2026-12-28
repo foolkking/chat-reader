@@ -286,6 +286,20 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
         try:
             if json_doc.path is not None:
                 from app.services.import_pipeline.context_canjson_stream import parse_canjson_v2_path
+                if json_doc.canjson_batch_member:
+                    # Full validation and preview generation consume the same
+                    # member. Reuse its verified spool only under identical limits.
+                    from app.services.adaptive_import.normalization_cache import cached_normalization
+                    from app.services.processing_quotas import get_settings, processing_quota
+
+                    limits = get_settings()
+                    rules = [limits.canjson_max_messages, limits.canjson_max_line_bytes,
+                             limits.canjson_max_json_depth, processing_quota("spool_record_mb")]
+                    return cached_normalization(
+                        json_doc, rules, key, key,
+                        lambda: [parse_canjson_v2_path(json_doc.path).conversation],
+                        parser_key="batch-canjson-v2",
+                    )
                 parsed = parse_canjson_v2_path(
                     json_doc.path,
                     compressed=json_doc.filename.casefold().endswith(".gz"),
@@ -296,6 +310,11 @@ def normalize_builtin(key: str, documents: list[SourceDocument]):
                 )
             return [parsed.conversation]
         except CanJsonParseError as exc:
+            if json_doc.canjson_batch_member:
+                raise AdaptiveImportError(
+                    "CANJSON_BATCH_INVALID", "A conversation in the batch export failed CanJSON validation.",
+                    layer="archive", action="replace_source",
+                ) from exc
             raise ValueError(str(exc)) from exc
     if key == "builtin:chat-reader-markdown-v2" and markdown_doc:
         from app.services.import_pipeline.exporter_markdown_parser import ExporterMarkdownPairingError, parse_exporter_markdown

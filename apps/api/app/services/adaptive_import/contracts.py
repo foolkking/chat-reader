@@ -22,6 +22,7 @@ class SourceDocument:
     path: Path | None = None
     reader_archive: Path | None = None
     context_manifest: dict | None = None
+    canjson_batch_member: bool = False
 
 
 @dataclass(frozen=True)

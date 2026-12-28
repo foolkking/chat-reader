@@ -289,6 +289,32 @@ def add_conversation_to_project(
     )
 
 
+def import_project_writer(db: Session, project_id: uuid.UUID, scope: OwnershipScope):
+    """Append brand-new, private conversations in one atomic import transaction."""
+    from app.services.navigation_order_lock import lock_navigation_order
+
+    lock_navigation_order(db.connection(), scope.owner_user_id)
+    project = owned_query(db, Project, scope).filter(Project.id == project_id).with_for_update().populate_existing().one_or_none()
+    if project is None or project.is_archived:
+        raise ProjectServiceError("Project not found.")
+    transaction = db.get_transaction()
+    position, step = _append_positions(db, project.id, False)
+
+    def attach(conversation: Conversation) -> None:
+        nonlocal position
+        if (db.get_transaction() is not transaction or conversation.owner_user_id != scope.owner_user_id
+                or conversation.status != "importing" or conversation.deleted_at is not None):
+            raise ProjectServiceError("Conversation is not a new import for this project.")
+        # An existing relation must fail the unique constraint, never be moved.
+        db.add(ProjectConversation(
+            project_id=project_id, conversation_id=conversation.id, added_by="system",
+            sort_order=position, is_pinned=False,
+        ))
+        position += step
+
+    return attach
+
+
 def move_conversation_to_project(
     db: Session,
     *,
@@ -687,6 +713,10 @@ def _manual_append_step(db, owner_user_id, scope, override=None):
 
 
 def _append_sort_order(db: Session, project_id: uuid.UUID, is_pinned: bool) -> int:
+    return _append_positions(db, project_id, is_pinned)[0]
+
+
+def _append_positions(db: Session, project_id: uuid.UUID, is_pinned: bool) -> tuple[int, int]:
     project = db.get(Project, project_id)
     step = _manual_append_step(db, project.owner_user_id, "project_default", project.conversation_sort)
     edge = func.min if step < 0 else func.max
@@ -694,7 +724,7 @@ def _append_sort_order(db: Session, project_id: uuid.UUID, is_pinned: bool) -> i
         ProjectConversation.project_id == project_id,
         ProjectConversation.is_pinned.is_(is_pinned),
     ).scalar()
-    return int(current or 0) + step
+    return int(current or 0) + step, step
 
 
 def project_order_version(db, ownership_scope):

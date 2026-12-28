@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-29 开发分支。** 对话和项目[批量导出的 ZIP 可整包导入](docs/system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#canjson-batch)，按导出编号预览，确认后写入所选项目。见[384 个对话的读回和耗时对照](docs/testing.md#batch-reimport-20261229)。生产未变。
+
 **2026-12-29 开发分支。** 个人和系统 `.cr` 恢复时重新关联[当前版与历史版的阅读位置和批注](docs/system/READING_TOOLS_CONTRACT.md#restored-reader-locations)。[接续索引](docs/system/CONTEXT_PACKAGE_CONTRACT.md#restored-index-links)保留原文件，在线和离线均跳到副本。[上一次提交的完整 CI 与三档容量](docs/testing.md#capacity-76b8160f)和本轮回归分开记录。生产未变。
 
 **2026-12-29 开发分支。** [Context 回传](docs/system/CONTEXT_PACKAGE_CONTRACT.md#return-target)核对包与目标对话，放弃草稿时同步保护切页和关闭。[Reader](docs/system/READING_TOOLS_CONTRACT.md#owner-turn-history)减少单版本消息和滚动时的请求。见[本地验证与同机对照方法](docs/testing.md#reader-return-20261229)。生产未变。

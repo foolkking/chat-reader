@@ -1,5 +1,14 @@
 # Adaptive Import ZIP Contract
 
+<a id="canjson-batch"></a>
+## 批量导出的 ZIP 回导
+
+在普通导入中选择从对话列表或项目下载的完整 ZIP。预览按导出编号排列，每个成员对应一条对话。确认前可以更换目标项目。项目成员关系、附件原件、批注和笔记不随这种导出迁移。需要附件原件时使用带附件的 Context 包，迁移账户时使用个人或系统 `.cr`。
+
+去掉共同外层目录后，批量包只接受从 `001-标题.canonical.jsonl` 起的连续编号。超过 999 时按数字继续排序。成员必须通过完整的 CanJSON v2 校验。目录不可重新分类。缺号、重号或混入其他文件的包不能按批量包恢复。有 Markdown 的包仍按相应的 ZIP 合同检查。损坏、超额或来源改变时须处理提示并重新确认，不能发布半个批量包。
+
+分析仍校验路径、归属、解压和读取预算。每个预览绑定来源版本、原件和批次指纹。长指纹以摘要保存，已有预览的原指纹仍须完全匹配。提交按草稿范围关联成员与所属归档，旧草稿没有范围时保留原来源记录。新建的多对话 ZIP 在同一事务核对目标项目及手动排序，按实际落库的内容生成目录和搜索索引。成功后清理导入目录。
+
 <a id="streaming-workspace"></a>
 ## 流式处理与资源等待 — 2026-12-26
 
@@ -204,9 +213,9 @@ Markdown:
   ownership before commit. This rule does not guess from directory names,
   role-like text or a link between same-layer transcript candidates.
 
-Other ZIP types do not become conversation import paths merely because they
-contain role-like text. An archive with no Markdown document is rejected.
-Existing `.cr` detection and restore remain unchanged.
+Context packages and [numbered CanJSON batches](#canjson-batch) have dedicated
+validation. Other ZIPs without a Markdown document are rejected. Existing `.cr`
+detection and restore remain unchanged.
 
 ## Safe inspection and recovery
 

@@ -24,10 +24,13 @@ from app.models.import_record import ImportRecord
 from app.models.source_artifact import SourceArtifact
 from app.schemas.import_schema import SourceProfile
 from app.services.adaptive_import.analysis import analyze_documents, default_mapping, normalized_stem
-from app.services.adaptive_import.ordering import ImportOrder, ordered_artifacts, ordered_families, ordered_groups, remember_source
+from app.services.adaptive_import.ordering import (
+    ImportOrder, indexed_sources, ordered_artifacts, ordered_families, ordered_groups, remember_source, sources_by_id,
+)
 from app.services.adaptive_import.archive_sources import (
     ARCHIVE_DOCUMENT_SOURCE_TYPE,
     ARCHIVE_SOURCE_TYPE,
+    CANJSON_BATCH,
     archive_enrichment_for_artifact,
     archive_reference_matches,
     archive_catalog,
@@ -296,6 +299,16 @@ def analyze_initial_session(
 
 def _reraise_unrecoverable_source_error(record: ImportRecord, exc: Exception) -> None:
     reraise_storage_failure(exc)
+    # Profile adapters wrap parser errors. A configured maximum is neither a
+    # damaged package nor an invitation to remap columns.
+    from app.services.import_pipeline.canjson_errors import CanJsonLimitError
+    limit = exc if isinstance(exc, CanJsonLimitError) else exc.__cause__
+    if isinstance(limit, CanJsonLimitError):
+        raise AdaptiveImportError(limit.code, str(limit), layer="normalization") from limit
+    # A mapping cannot repair a broken member of a fixed-format export.
+    # Keep the original ZIP available for replacement, never a partial draft.
+    if isinstance(exc, AdaptiveImportError) and exc.code == "CANJSON_BATCH_INVALID":
+        raise exc
     # A device package has a fixed index. Mapping edits cannot repair a
     # mismatched asset hash, and a plugin cannot complete a mapping review.
     if (isinstance(exc, AdaptiveImportError) and exc.code == "READER_PACKAGE_INVALID"
@@ -309,6 +322,11 @@ def analyze_session(
     *,
     progress_callback=None,
 ) -> None:
+    with indexed_sources(record):
+        _analyze_session(db, record, progress_callback=progress_callback)
+
+
+def _analyze_session(db: Session, record: ImportRecord, *, progress_callback=None) -> None:
     # Admission belongs to this owned session, not to the account library.
     # Preserve server-selected versions across source replacement/reanalysis;
     # successful canonical commit is still required for a permanent grant.
@@ -968,6 +986,14 @@ def session_payload(record: ImportRecord) -> dict[str, Any]:
     families = ordered_families(record)
     groups = ordered_groups(record)
     artifacts = ordered_artifacts(record)
+    positions = {str(item.id): index for index, item in enumerate(artifacts)}
+
+    def group_files(group):
+        # A manual pairing can list the JSON first even if Markdown was
+        # selected first. Preserve the original order without scanning the batch.
+        indexes = {positions[key] for key in map(str, group.artifact_ids) if key in positions}
+        return (artifacts[index] for index in sorted(indexes))
+
     return {
         "import_id": str(record.id),
         "order_basis": ImportOrder(record).basis,
@@ -1023,7 +1049,7 @@ def session_payload(record: ImportRecord) -> dict[str, Any]:
                 "profile_resolution": {key: value for key, value in (group.profile_resolution or {}).items() if key != "_source_preview"}, "diagnostics": group.diagnostics,
                 "files": [
                     {"artifact_id": str(artifact.id), "filename": artifact.filename, "extension": artifact.file_extension, "byte_size": artifact.byte_size}
-                    for artifact in artifacts if str(artifact.id) in group.artifact_ids
+                    for artifact in group_files(group)
                 ],
             }
             for group in groups
@@ -1200,14 +1226,17 @@ def _build_initial_groups(db: Session, record: ImportRecord, *, artifacts: list[
     artifacts = _groupable_artifacts(record) if artifacts is None else artifacts
     # ZIP dependency groups never pair with an unrelated loose JSON source,
     # even when a selected archive contains only one Markdown document.
-    independent = [item for item in artifacts if item.source_type in {ARCHIVE_SOURCE_TYPE, ARCHIVE_DOCUMENT_SOURCE_TYPE}]
-    for artifact in independent:
+    loose_sources = []
+    for artifact in artifacts:
+        if artifact.source_type not in {ARCHIVE_SOURCE_TYPE, ARCHIVE_DOCUMENT_SOURCE_TYPE}:
+            loose_sources.append(artifact)
+            continue
         db.add(ImportInputGroup(
             import_id=record.id, mode=_mode_for_artifacts([artifact]) or "UNKNOWN",
             artifact_ids=[str(artifact.id)], display_name=artifact.filename,
             grouping_status="RESOLVED", profile_resolution={}, diagnostics=[],
         ))
-    artifacts = [item for item in artifacts if item not in independent]
+    artifacts = loose_sources
     json_artifacts = [item for item in artifacts if (item.file_extension or "").casefold() in {".json", ".jsonl", ".gz"}]
     markdown_artifacts = [item for item in artifacts if (item.file_extension or "").casefold() in {".md", ".markdown"}]
     if len(artifacts) == 2 and len(json_artifacts) == 1 and len(markdown_artifacts) == 1:
@@ -1451,7 +1480,7 @@ def _prepare_plan(db: Session, record: ImportRecord, *, progress_callback=None) 
                     if not result["valid"]:
                         raise AdaptiveImportError("IMPORT_PLAN_INVALID", "The canonical import plan failed validation.", layer="validation")
                     from app.services.adaptive_import.source_preview import save_preview
-                    save_preview(record, group, family, drafts)
+                    save_preview(record, group, family, drafts, first_conversation=counters["conversation_count"])
                     for group_ordinal, draft in enumerate(drafts):
                         if (record.analysis_summary or {}).get("append_only"):
                             from app.services.adaptive_import.append_choices import write_choices
@@ -1466,7 +1495,7 @@ def _prepare_plan(db: Session, record: ImportRecord, *, progress_callback=None) 
             if progress_callback:
                 progress_callback(counters["conversation_count"], max(len(record.input_groups), counters["conversation_count"]))
 
-    with closing(iter_drafts()) as drafts:
+    with indexed_sources(record), closing(iter_drafts()) as drafts:
         attach_import_draft(record, drafts)
     if estimate is not None:
         record.draft_summary = {**record.draft_summary, "storage_preview": estimate.result(db, record.owner_user_id)}
@@ -1501,7 +1530,7 @@ def _analysis_for_family(record: ImportRecord, family: ImportStructureFamily) ->
 
 
 def _group_artifacts(record: ImportRecord, group: ImportInputGroup) -> list[SourceArtifact]:
-    artifacts = {str(item.id): item for item in record.artifacts}
+    artifacts = sources_by_id(record)
     result = []
     for artifact_id in group.artifact_ids:
         artifact = artifacts.get(str(artifact_id))
@@ -1522,15 +1551,18 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
         reader_archive = None
         context_manifest = None
         source_id = (artifact.parsed_summary or {}).get("archive_artifact_id")
-        if source_id:
-            original = next((a for a in record.artifacts if str(a.id) == str(source_id)), None)
+        batch_member = artifact.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE and (
+            artifact.parsed_summary or {}
+        ).get("archive_kind") == CANJSON_BATCH
+        if source_id and not batch_member:
+            original = sources_by_id(record).get(str(source_id))
             if original is not None and (original.parsed_summary or {}).get("reader_profile") == "reader-chat-v1":
                 reader_archive = _source_path(record, original)
             if original is not None and (original.parsed_summary or {}).get("archive_kind") == "context_package":
                 context_manifest = archive_catalog_view(record, original.id)["context_manifest"]
         from app.services.adaptive_import.memory_budget import streaming_budget, streaming_document
         streaming = streaming_budget()
-        if context_manifest is not None and not streaming:
+        if (context_manifest is not None or batch_member) and not streaming:
             from app.services.uploads import require_analysis_memory_headroom
             require_analysis_memory_headroom(path.stat().st_size)
         streamed = (
@@ -1544,7 +1576,7 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
         result.append(SourceDocument(
             artifact_id=str(artifact.id), filename=artifact.filename, extension=artifact.file_extension or _extension(artifact.filename),
             content=b"" if streamed else path.read_bytes(), path=path if streamed else None, reader_archive=reader_archive,
-            context_manifest=context_manifest,
+            context_manifest=context_manifest, canjson_batch_member=batch_member,
         ))
     return result
 
@@ -1665,7 +1697,7 @@ def _family_is_dedicated_archive(
     record: ImportRecord,
     groups: list[ImportInputGroup],
 ) -> bool:
-    artifacts = {str(item.id): item for item in record.artifacts}
+    artifacts = sources_by_id(record)
     if not groups:
         return False
     for group in groups:
@@ -1686,7 +1718,7 @@ def _enrich_archive_drafts(
     group: ImportInputGroup,
     drafts: list[CanonicalDraftConversation],
 ) -> list[CanonicalDraftConversation]:
-    artifacts = {str(item.id): item for item in record.artifacts}
+    artifacts = sources_by_id(record)
     source = next(
         (
             artifacts.get(str(artifact_id))
@@ -1696,7 +1728,9 @@ def _enrich_archive_drafts(
         ),
         None,
     )
-    if source is None:
+    if source is None or (source.parsed_summary or {}).get("archive_kind") == CANJSON_BATCH:
+        # Pure CanJSON has no ZIP media to bind. Preserve the validated stream
+        # and its message/version identities exactly as with loose JSONL.
         return drafts
 
     from app.services.adaptive_import.reader_package import indexed_draft, require

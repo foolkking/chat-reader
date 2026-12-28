@@ -13,6 +13,7 @@ from app.services.import_pipeline.canonical_draft import (
     content_hash,
 )
 from app.services.import_pipeline.canjson_parser import (
+    CanJsonLimitError,
     CanJsonParseError,
     CanJsonParseResult,
     _content_markdown,
@@ -56,10 +57,10 @@ def parse_canjson_v1_path(path: Path) -> CanJsonParseResult:
             ):
                 raise CanJsonParseError("CanJSON v1 manifest is invalid.")
             if index.max_depth() > settings.canjson_max_json_depth:
-                raise CanJsonParseError("CanJSON v1 exceeds the configured JSON depth.")
+                raise CanJsonLimitError("CANJSON_DEPTH_LIMIT", "CanJSON v1 exceeds the configured JSON depth.")
             count = index.array_size(messages_node)
             if count > settings.canjson_max_messages:
-                raise CanJsonParseError("CanJSON message count exceeds the configured limit.")
+                raise CanJsonLimitError("CANJSON_MESSAGE_LIMIT", "CanJSON message count exceeds the configured limit.")
 
             conversation: dict[str, Any] = index.read(conversation_node)
             exported_at_node = index.child(root, "exported_at")

@@ -1,7 +1,7 @@
 """Exact heading slug counts without retaining every title in Python memory."""
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from app.services.adaptive_import.bounded_io import checkpoint, release_file_cache
 from app.services.adaptive_import.memory_budget import current_budget
@@ -13,7 +13,39 @@ def heading_counts():
     if budget is None or not budget.streaming or budget.scratch_directory is None:
         yield {}
         return
-    path = budget.scratch_directory / f".heading-counts-{uuid.uuid4().hex}.sqlite"
+    # Most batch members have very few headings. Keep only a small prefix
+    # locally, then move all counts to the same exact disk-backed counter.
+    with ExitStack() as stack:
+        class Counter:
+            disk = None
+            writes = 0
+
+            def __init__(self):
+                self.small = {}
+
+            def get(self, key, default):
+                return (self.small if self.disk is None else self.disk).get(key, default)
+
+            def __setitem__(self, key, value):
+                if self.disk is None:
+                    if len(key) <= 128 and (key in self.small or len(self.small) < 64):
+                        self.small[key] = value
+                        self.writes += 1
+                        if self.writes % 16 == 0:
+                            checkpoint()
+                        return
+                    self.disk = stack.enter_context(_disk_counts(budget.scratch_directory))
+                    for slug, count in self.small.items():
+                        self.disk[slug] = count
+                    self.small.clear()
+                self.disk[key] = value
+
+        yield Counter()
+
+
+@contextmanager
+def _disk_counts(directory):
+    path = directory / f".heading-counts-{uuid.uuid4().hex}.sqlite"
     connection = sqlite3.connect(path)
     try:
         connection.execute("PRAGMA cache_size=-512")

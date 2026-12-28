@@ -10,6 +10,7 @@ from typing import Any
 
 from app.services.processing_quotas import get_settings
 from app.services.uploads import require_analysis_memory_headroom
+from app.services.import_pipeline.canjson_errors import CanJsonLimitError, CanJsonParseError
 from app.services.import_pipeline.canonical_draft import (
     BLOCK_BUILDER_VERSION,
     MARKDOWN_PARSER_VERSION,
@@ -22,10 +23,6 @@ from app.services.import_pipeline.canonical_draft import (
     content_hash,
     normalize_text,
 )
-
-
-class CanJsonParseError(ValueError):
-    pass
 
 
 @dataclass(frozen=True)
@@ -43,13 +40,13 @@ def parse_canjson_v1(content: bytes | str) -> CanJsonParseResult:
         raise CanJsonParseError("CanJSON v1 manifest is invalid.")
     settings = get_settings()
     if _json_depth(payload) > settings.canjson_max_json_depth:
-        raise CanJsonParseError("CanJSON v1 exceeds the configured JSON depth.")
+        raise CanJsonLimitError("CANJSON_DEPTH_LIMIT", "CanJSON v1 exceeds the configured JSON depth.")
     conversation = payload.get("conversation")
     raw_messages = payload.get("messages")
     if not isinstance(conversation, dict) or not isinstance(raw_messages, list):
         raise CanJsonParseError("CanJSON v1 requires conversation and messages.")
     if len(raw_messages) > settings.canjson_max_messages:
-        raise CanJsonParseError("CanJSON message count exceeds the configured limit.")
+        raise CanJsonLimitError("CANJSON_MESSAGE_LIMIT", "CanJSON message count exceeds the configured limit.")
     messages: list[CanonicalDraftMessage] = []
     warnings: list[str] = []
     for index, raw_message in enumerate(raw_messages):
@@ -124,7 +121,7 @@ def parse_canjson_v2(content: bytes, *, compressed: bool = False, context_manife
             except (UnicodeDecodeError, ValueError) as exc:
                 raise CanJsonParseError(f"CanJSON line {line_number} is invalid JSON.") from exc
             if _json_depth(record) > settings.canjson_max_json_depth:
-                raise CanJsonParseError(f"CanJSON line {line_number} exceeds the configured JSON depth.")
+                raise CanJsonLimitError("CANJSON_DEPTH_LIMIT", f"CanJSON line {line_number} exceeds the configured JSON depth.")
             if not isinstance(record, dict):
                 raise CanJsonParseError(f"CanJSON line {line_number} must be an object.")
             record_count += 1
@@ -142,7 +139,7 @@ def parse_canjson_v2(content: bytes, *, compressed: bool = False, context_manife
                     raise CanJsonParseError(f"Duplicate CanJSON message id {source_id}.")
                 messages[source_id] = record
                 if len(messages) > settings.canjson_max_messages:
-                    raise CanJsonParseError("CanJSON message count exceeds the configured limit.")
+                    raise CanJsonLimitError("CANJSON_MESSAGE_LIMIT", "CanJSON message count exceeds the configured limit.")
             elif record_type == "message_version":
                 message_id = _required_str(record, "message_id", line_number)
                 versions_by_message.setdefault(message_id, []).append(record)
@@ -345,11 +342,11 @@ def _iter_jsonl_lines(content: bytes, *, compressed: bool) -> Iterator[tuple[int
                 if not chunk:
                     break
                 if len(pending) + len(chunk) > settings.canjson_max_line_bytes:
-                    raise CanJsonParseError(f"CanJSON line {line_number + 1} exceeds the configured JSONL line limit.")
+                    raise CanJsonLimitError("CANJSON_LINE_LIMIT", f"CanJSON line {line_number + 1} exceeds the configured JSONL line limit.")
                 total_uncompressed += len(chunk)
                 if compressed:
                     if total_uncompressed > max(len(content), 1) * settings.canjson_max_compression_ratio:
-                        raise CanJsonParseError("CanJSON gzip compression ratio exceeds the configured limit.")
+                        raise CanJsonLimitError("CANJSON_RATIO_LIMIT", "CanJSON gzip compression ratio exceeds the configured limit.")
                     if total_uncompressed > next_memory_check:
                         require_analysis_memory_headroom(total_uncompressed)
                         next_memory_check = total_uncompressed + 1024 * 1024
@@ -478,7 +475,7 @@ def _content_markdown(value: dict[str, Any]) -> str:
     if not isinstance(content, str):
         raise CanJsonParseError("CanJSON message version content_markdown is missing.")
     if len(content.encode("utf-8")) > get_settings().canjson_max_line_bytes:
-        raise CanJsonParseError("CanJSON message content exceeds the configured canonical line limit.")
+        raise CanJsonLimitError("CANJSON_LINE_LIMIT", "CanJSON message content exceeds the configured canonical line limit.")
     return content.replace("\r\n", "\n").replace("\r", "\n")
 
 

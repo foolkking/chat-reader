@@ -216,6 +216,8 @@ const english: Record<string, string | ((...values: Count[]) => string)> = {
   "正在识别格式": "Recognizing formats…", "分析并继续": "Analyze & continue", "检查归档": "Check archive", "恢复归档": "Restore archive", "系统中已有相同归档。默认会创建副本，不覆盖原记录。": "This archive already exists. By default, restoring creates a copy and preserves the original.", "打开已有对话": "Open existing conversation",
   "ZIP 内容已变化，未保存的选择已保留。请重新读取并核对后再保存。": "ZIP contents changed. Your unsaved selections are preserved. Reload and review before saving.",
   "重新读取 ZIP 内容": "Reload ZIP contents",
+  "按编号导入 {0} 个对话，不含附件原件和项目设置。": count => `Import ${count} ${Number(count) === 1 ? "conversation" : "conversations"} in numbered order. Attachment files and project settings are not included.`,
+  "Markdown 只还原消息正文和包内引用的附件。要还原简介、批注和笔记，请导入包含这些内容的 Context 包。": "Markdown restores messages and linked files in the ZIP. To restore descriptions, annotations and notes, import a Context package that includes them.",
   "放弃旧选择，使用最新分类": "Discard old selections and use current classification",
   "请先保存或放弃 ZIP 分类选择，再进行其他操作。": "Save or discard ZIP classification selections before continuing.",
   "ZIP 分类尚未保存": "ZIP classification has not been saved",
@@ -363,6 +365,26 @@ export function importFailureMessage(
   if (["MANIFEST_ASSET_MISSING", "MARKDOWN_RESOURCE_MISSING"].includes(code)) {
     return zh ? "此前的分析因附件缺失停止，源文件仍保留。可以重试原任务；缺失附件将保留引用，不再阻止正文导入。"
       : "The previous analysis stopped because attachments were missing. Sources are retained. Retry the original task; missing references will be kept without blocking the text import.";
+  }
+  if (code === "ZIP_MARKDOWN_REQUIRED") {
+    return zh ? "未找到可导入的对话。请选择 Markdown ZIP、Context 包或完整的 Reader 批量导出包。也可以解压后选择其中的 .canonical.jsonl 文件。"
+      : "No importable conversations found. Choose a Markdown ZIP, a Context package or a complete Reader batch export. You can also extract and select the .canonical.jsonl files.";
+  }
+  if (code === "CANJSON_BATCH_INVALID") {
+    return zh ? "批量导出包中有对话未通过校验，本次没有导入任何对话。请重新导出并替换 ZIP，或解压后选择有效的 .canonical.jsonl 文件。"
+      : "A conversation in this batch failed validation. Nothing was imported. Export and replace the ZIP, or extract and select valid .canonical.jsonl files.";
+  }
+  if (code === "CANJSON_MESSAGE_LIMIT" || code === "CANJSON_LINE_LIMIT") {
+    const reason = code === "CANJSON_MESSAGE_LIMIT"
+      ? zh ? "单个对话的消息数超过当前上限" : "A conversation exceeds the message limit"
+      : zh ? "一条对话记录超过当前单行大小上限" : "A record exceeds the size limit for one line";
+    return zh ? `${reason}。本次未导入，请联系管理员调整上限后重试。`
+      : `${reason}. Nothing was imported. Ask an administrator to adjust the limit and retry.`;
+  }
+  if (code === "CANJSON_DEPTH_LIMIT" || code === "CANJSON_RATIO_LIMIT") {
+    return code === "CANJSON_DEPTH_LIMIT"
+      ? zh ? "JSON 嵌套层数超过安全上限。请简化文件结构后重新选择。" : "The JSON is nested too deeply. Simplify the structure and choose the file again."
+      : zh ? "Gzip 解压比例超过安全上限。请解压后选择原始 JSONL 文件。" : "The gzip expansion ratio exceeds the safety limit. Extract and select the original JSONL file.";
   }
   if (["ZIP_INVALID", "ZIP_CRC_INVALID"].includes(code)) {
     return zh ? "ZIP 文件损坏或完整性校验失败，尚未导入对话。源文件仍保留，请重新导出后替换文件。"

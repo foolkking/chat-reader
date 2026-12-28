@@ -1060,7 +1060,7 @@ changes and their unexecuted browser coverage are recorded in the
 在途请求照常结算，不撤销已经接收的操作。未知项阻止重复批量操作；核对状态按当前
 列表范围及账号隔离，暂存于挂载实例，不承诺刷新／跨标签持久化。
 
-批量导出最多选择 5,000 项。超过上限时不发任务、不静默截断，保留所选内容；同一次
+批量导出按账户的有效批量数量和归档条目额度核对。容量模式不额外设固定条数。超过有效上限时保留勾选，不创建任务或静默截断。同一次
 丢响应导出的安全重试键不因一次无效超限选择被替换。
 
 拆分工作区在打开时冻结所选消息；父级清空选择不清除成功结果链接。键盘焦点进入关闭
@@ -1096,7 +1096,9 @@ Batch export: select conversations in a conversation/project list → Export →
 Task Center → Download result. Admitted jobs continue after closing or refreshing
 the list. Failed admission retains selection and permits same-key retry. Tasks
 provides cancellation/retry and temporary ZIP expiry/regeneration. The ZIP keeps
-numbered CanJSON entries in the selected order; it is not a backup/Context bundle.
+numbered CanJSON entries in the selected order. To [import the complete ZIP](ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#canjson-batch),
+select it in Import, check the ordered preview and confirm the destination. Use a
+Context package with attachments when the original files are needed.
 
 Direct export: select Markdown or CanJSON → Download file → browser download.
 While preparing, the button prevents duplicate requests and exposes Cancel.
@@ -1521,7 +1523,7 @@ unchanged.
 ```
 
 - 分析不写 canonical。使用内置或已学习格式解析；未知结构进入映射学习。具体字段与全 Family 校验遵循 [导入合同](ADAPTIVE_IMPORT_CONTRACT.md)。
-- CanJSON v1/v2、受支持的导出 JSON 及 Markdown 可自动识别。任意 ZIP、CSV/TXT 不作为普通对话直接导入；格式不支持时可下载 Normalizer Skill。
+- 普通导入支持 CanJSON v1/v2、受支持的 JSON、Markdown、HTML、TXT 和粘贴。ZIP 按[目录与内容](ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#canjson-batch)识别，批量导出可以整包选入。需要调整来源时先修复并复核新预览。CSV 不作为普通对话直接导入。
 - 个人 `.cr` 在设置「数据与备份」恢复。管理员在「系统」预检系统 `.cr v6`，逐一选择映射到现有账户或新建。两种归档都不接受旧单对话 `.cr`。`.context.zip` 在对应对话的 Current/Index 工作区回传，不导入或替换正文。
 - 已有账户的阅读偏好与各类个人 Skill 选择分别征求本人意见。导入的 Skill 即使在目标没有对应选择也不会自动启用。用户可保留当前设置，或在确认名称和类别后应用。当前选择相同、禁用或源账户未选用的 Skill 不产生采用提示。管理员看到需要确认的账户数，同一账户只计一次。
 - `POST /api/preferences/archive-adoptions/{adoption_id}` 的 `adopt` 只应用偏好，`adopt_skill` 只应用一类 Skill，`keep` 保留现状。Skill 采用时重查权限、归属、类别和版本，两种语言的历史选择同一事务生效。已删除、停用或修改的候选不会覆盖当前选择，可以保留现状。相同决定重试不再写入，相反决定返回冲突。

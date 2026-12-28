@@ -447,6 +447,11 @@
       "count": 7,
       "shard": 2,
       "source_lf_sha256": "25ec095567174dcabcc08f511fda02df1cf18936852217abc1841c15420ff004"
+    },
+    "tests/test_batch_import_boundaries.py": {
+      "count": 4,
+      "shard": 2,
+      "source_lf_sha256": "7131dad6e2c0983bf7f0c934d5d94ed4450f630ebc107e75c982f885ad955221"
     }
   },
   "api_fixture_revisions": {
@@ -803,7 +808,7 @@
     },
     "tests/test_conversation_batch_export.py": {
       "previous_source_lf_sha256": "ba9094f7fb5ad69190c05b8ebfc048afd6b6ab1b63f562892aa797f848b6d22e",
-      "source_lf_sha256": "9155b5ff2354471d1d6611ea8079547307df9344bc0da8efaef2f365c915b5ee",
+      "source_lf_sha256": "129fbe4efd6962f0f236294ca7774b31e8298e379fea043614804726d1d3f334",
       "nodeids": [
         "tests/test_conversation_batch_export.py::test_ordered_zip_persistent_job_and_policy_lifetime",
         "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[foreign]",
@@ -823,7 +828,7 @@
         "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_expanded_bytes]",
         "tests/test_conversation_batch_export.py::test_queued_cancellation_writes_no_export"
       ],
-      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling."
+      "reason": "Adapt only policy injection to the administrator-owned quota contract; retain every original node ID, byte-budget rejection, atomicity, orphan cleanup and retry assertion. System restore now preserves the explicit 200 MiB account grant rather than silently clamping it to an obsolete 100 MiB environment ceiling. Validate actual ordered batch ZIP reimport, full CanJSON v2 validation, exact limits, reclassification refusal, source integrity and rollback. Compare freshly indexed rich and plain conversations against a full rebuild, including notes, repeated headings and code."
     },
     "tests/test_context_export_integrity.py": {
       "previous_source_lf_sha256": "2142132d5e0e72f8351a5c6d58504da67042a9abe3aecf915c36c241531ee586",
@@ -5746,6 +5751,12 @@
       "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[True]",
       "tests/test_export_selection_requests.py::test_legacy_history_blocks_and_late_heading_stay_with_the_selected_message",
       "tests/test_export_selection_requests.py::test_notebook_references_respect_selection_and_annotation_opt_in_in_all_formats"
+    ],
+    "tests/test_batch_import_boundaries.py": [
+      "tests/test_batch_import_boundaries.py::test_large_fingerprints_are_bound_once_and_legacy_previews_still_verify",
+      "tests/test_batch_import_boundaries.py::test_invalid_ranges_fail_before_publication_and_old_drafts_keep_provenance",
+      "tests/test_batch_import_boundaries.py::test_destination_rechecked_and_reverse_manual_order_appends_at_the_visible_end",
+      "tests/test_batch_import_boundaries.py::test_heading_counter_spills_without_losing_repeats_and_cleans_up_on_interruption"
     ]
   }
 }

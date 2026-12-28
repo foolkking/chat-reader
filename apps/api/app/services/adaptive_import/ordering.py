@@ -1,7 +1,45 @@
 """Server-owned selection order, independent of filenames and ORM row order."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+from hashlib import sha256
+
 from app.models.import_record import ImportRecord
+from app.models.source_artifact import SourceArtifact
+
+
+_sources: ContextVar[tuple[ImportRecord, dict[str, SourceArtifact], str, str] | None] = ContextVar(
+    "import_source_index", default=None,
+)
+
+
+def sources_by_id(record: ImportRecord) -> dict[str, SourceArtifact]:
+    current = _sources.get()
+    if current is not None and current[0] is record:
+        return current[1]
+    return {str(item.id): item for item in record.artifacts}
+
+
+def preview_fingerprint(record: ImportRecord) -> str:
+    """Bind every group to the entire selection without copying it into each preview."""
+    value = record.source_fingerprint
+    if not value or len(value) <= 64:
+        return value
+    current = _sources.get()
+    if current is not None and current[0] is record and current[2] == value:
+        return current[3]
+    return "sha256:" + sha256(value.encode("utf-8")).hexdigest()
+
+
+@contextmanager
+def indexed_sources(record: ImportRecord):
+    """Reuse one metadata lookup only while the session's source set is fixed."""
+    token = _sources.set((record, sources_by_id(record), record.source_fingerprint, preview_fingerprint(record)))
+    try:
+        yield
+    finally:
+        _sources.reset(token)
 
 
 def remember_source(record: ImportRecord, artifact_id) -> None:
@@ -58,7 +96,10 @@ def ordered_artifacts(record: ImportRecord):
 
 
 def ordered_groups(record: ImportRecord, groups=None):
-    return sorted(record.input_groups if groups is None else groups, key=ImportOrder(record).group)
+    selected = record.input_groups if groups is None else groups
+    if isinstance(selected, (list, tuple)) and len(selected) < 2:
+        return list(selected)
+    return sorted(selected, key=ImportOrder(record).group)
 
 
 def ordered_families(record: ImportRecord):

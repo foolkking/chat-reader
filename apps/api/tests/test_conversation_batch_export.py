@@ -61,6 +61,7 @@ def seed(factory):
 def state(tmp_path, monkeypatch):
     root = tmp_path / "exports"
     monkeypatch.setenv("EXPORT_STORAGE_DIR", str(root))
+    monkeypatch.setenv("IMPORT_STORAGE_DIR", str(tmp_path / "imports"))
     get_settings.cache_clear()
     engine = create_engine(f"sqlite:///{tmp_path / 'batch.db'}")
     @event.listens_for(engine, "connect")
@@ -115,6 +116,132 @@ def test_ordered_zip_persistent_job_and_policy_lifetime(state):
                 assert f"SYNTHETIC-BEFORE-{1-index}-0".encode() in archive.read(name)
         assert db.query(ConversationEvent).count() == 2
     assert not list(root.rglob("*.tmp.*"))
+    _check_batch_reimport(factory, body)
+
+
+def _check_batch_reimport(factory, body):
+    from app.models.import_record import ImportRecord
+    from app.services.adaptive_import import service
+    from app.services.adaptive_import.archive_sources import (
+        ARCHIVE_SOURCE_TYPE, update_archive_classification, verify_archive_sources,
+    )
+    from app.services.adaptive_import.contracts import AdaptiveImportError
+    from app.services.import_pipeline.draft_store import read_import_draft
+
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        entries = [(name, archive.read(name)) for name in archive.namelist()]
+
+    def pack(rows):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            for name, raw in rows:
+                archive.writestr(name, raw)
+        return data.getvalue()
+
+    with factory() as db:
+        # Export ordinals survive a renamed ZIP and a different directory order.
+        for data in (body, pack(reversed(entries))):
+            record = service.create_session(db, [("renamed.zip", data)])
+            assert record.session_state == "READY"
+            assert record.file_count == 1 and record.total_messages == 4
+            drafts = read_import_draft(record)
+            assert [draft.title for draft in drafts] == ["Synthetic B", "合成/甲"]
+            assert [[message.display_text for message in draft.messages] for draft in drafts] == [
+                [f"SYNTHETIC-BEFORE-{index}-{number}" for number in range(2)] for index in (1, 0)
+            ]
+            assert [draft.source_profile for draft in drafts] == ["chat_reader_canjson_v2"] * 2
+            original = next(a for a in record.artifacts if a.source_type == ARCHIVE_SOURCE_TYPE)
+            assert original.parsed_summary["archive_kind"] == "canjson_batch"
+            with pytest.raises(AdaptiveImportError) as fixed:
+                update_archive_classification(db, record, original, expected_version=1, changes=[])
+            assert fixed.value.code == "CANJSON_BATCH_CLASSIFICATION_FIXED"
+            path = Path(get_settings().import_storage_dir) / str(record.id) / original.safe_filename
+            assert path.read_bytes() == data
+            path.write_bytes(data + b"changed")
+            with pytest.raises(AdaptiveImportError) as changed:
+                verify_archive_sources(record, set())
+            assert changed.value.code == "ZIP_INVALID"
+
+        for rows in ([entries[1]], [entries[0], ("001-next.canonical.jsonl", entries[1][1])],
+                     [*entries, ("readme.txt", b"extra")]):
+            with pytest.raises(AdaptiveImportError) as invalid:
+                service.create_session(db, [("mixed.zip", pack(rows))])
+            assert invalid.value.code == "ZIP_MARKDOWN_REQUIRED"
+        damaged = bytearray(pack(entries))
+        damaged[damaged.index(entries[1][1])] ^= 1
+        with pytest.raises(AdaptiveImportError) as crc:
+            service.create_session(db, [("damaged.zip", bytes(damaged))])
+        assert crc.value.code == "ZIP_CRC_INVALID"
+        for broken in (b'{"messages":[{"role":"user","content":"not CanJSON"}]}',
+                       entries[1][1].splitlines()[0] + b"\n{broken\n"):
+            before = db.query(ImportRecord).count()
+            with pytest.raises(AdaptiveImportError) as failed:
+                service.create_session(db, [("bad.zip", pack([entries[0], (entries[1][0], broken)]))])
+            assert failed.value.code == "CANJSON_BATCH_INVALID"
+            assert db.query(ImportRecord).count() == before
+        with pytest.MonkeyPatch.context() as limits:
+            limits.setattr(get_settings(), "canjson_max_messages", 1)
+            for name, data in (("batch.zip", body), entries[0]):
+                with pytest.raises(AdaptiveImportError) as capped:
+                    service.create_session(db, [(name, data)])
+                assert capped.value.code == "CANJSON_MESSAGE_LIMIT"
+        assert db.query(Conversation).count() == 3
+
+        from app.services.canonical.persistence import commit_import_preview
+        record = service.create_session(db, [("verified.zip", pack(reversed(entries)))])
+        directory = Path(get_settings().import_storage_dir) / str(record.id)
+        by_name = {artifact.filename: str(artifact.id) for artifact in record.artifacts}
+        result = commit_import_preview(record.id, db)
+        assert result.conversation_count == 2 and result.message_count == 4
+        assert not directory.exists()
+        for cid, (name, data) in zip(result.conversation_ids, entries, strict=True):
+            imported = db.query(ConversationEvent).filter_by(conversation_id=cid, event_type="conversation_imported").one()
+            assert imported.payload["source_artifact_ids"] == [by_name["verified.zip"], by_name[name]]
+            rows = db.query(MessageVersion.display_text).join(Message, Message.current_version_id == MessageVersion.id).filter(
+                Message.conversation_id == cid,
+            ).order_by(Message.order_key)
+            assert [row[0] for row in rows] == [
+                item["current_version"]["content_markdown"]
+                for item in map(json.loads, data.splitlines()) if item["record_type"] == "message"
+            ]
+        _check_batch_indexes(db, entries, pack)
+
+
+def _check_batch_indexes(db, entries, pack):
+    from app.models.heading import Heading
+    from app.models.search_document import SearchDocument
+    from app.services.adaptive_import import service
+    from app.services.canonical.persistence import commit_import_preview
+    from app.services.search.search_indexer import rebuild_search_and_toc_for_conversation
+
+    rows = list(map(json.loads, entries[0][1].splitlines()))
+    message = next(item for item in rows if item["record_type"] == "message")
+    message["current_version"]["content_markdown"] = "## Repeat\n\n```py\nprint(1)\n```\n\n## Repeat"
+    rows[0]["conversation"]["description_markdown"] = "Synthetic description"
+    rows[-1:-1] = [
+        {"record_type": "annotation", "id": "note", "message_id": message["id"],
+         "version_id": message["current_version"]["id"], "comment_markdown": "Synthetic note"},
+        {"record_type": "notebook", "id": "book", "content_markdown": "Notebook text"},
+    ]
+    rows[-1]["record_count"] = len(rows)
+    data = b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+    record = service.create_session(db, [("mixed-content.zip", pack([(entries[0][0], data), entries[1]]))])
+    rich, plain = commit_import_preview(record.id, db).conversation_ids
+
+    def snapshot(cid):
+        return sorted(db.query(SearchDocument.document_type, SearchDocument.search_text).filter_by(conversation_id=cid))
+
+    assert [heading.slug for heading in db.query(Heading).filter_by(conversation_id=rich).order_by(Heading.heading_index)] == [
+        "repeat", "repeat-2",
+    ]
+    assert {kind for kind, _ in snapshot(rich)} == {
+        "conversation", "message", "code", "heading", "description", "notebook", "annotation",
+    }
+    assert {kind for kind, _ in snapshot(plain)} == {"conversation", "message"}
+    for cid in (rich, plain):
+        initial = snapshot(cid)
+        rebuild_search_and_toc_for_conversation(db, cid)
+        assert snapshot(cid) == initial
 
 
 @pytest.mark.parametrize("case", ["foreign", "missing", "disabled", "duplicate", "empty"])

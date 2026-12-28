@@ -116,6 +116,18 @@ for (const locale of ["zh-CN", "en-US"]) test(`${locale}: ZIP body-link warning 
   assert.doesNotMatch(failure, zh ? /重新导出标准/ : /Export a standard ZIP/);
   assert.match(exports.importFailureMessage({ code: "ZIP_MEMBER_UNSUPPORTED", details: { reason: "encrypted" } }, null, "analysis", zh),
     zh ? /未加密/ : /unencrypted/);
+  for (const code of ["ZIP_MARKDOWN_REQUIRED", "CANJSON_BATCH_INVALID"]) {
+    const text = exports.importFailureMessage({ code }, null, "analysis", zh);
+    assert.match(text, /\.canonical\.jsonl/);
+    assert.match(text, zh ? /解压/ : /extract/);
+    assert.doesNotMatch(text, zh ? /超出|已导入/ : /quota|successfully imported/);
+  }
+  for (const [code, pattern] of [
+    ["CANJSON_MESSAGE_LIMIT", zh ? /消息数/ : /message limit/],
+    ["CANJSON_LINE_LIMIT", zh ? /单行/ : /one line/],
+    ["CANJSON_DEPTH_LIMIT", zh ? /嵌套/ : /nested/],
+    ["CANJSON_RATIO_LIMIT", zh ? /解压比例/ : /expansion ratio/],
+  ]) assert.match(exports.importFailureMessage(null, code, "analysis", zh), pattern);
 });
 
 const messages = {

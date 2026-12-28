@@ -769,7 +769,9 @@ export function ImportPanel({
           </div>
         </div> : null}
       </div>)}
-      <p className="py-2 text-xs text-secondary">{zh ? "只调整选中的来源，其他文件保留；重新分析后仍需审阅并确认导入。" : "Only the selected source changes. Other files remain; review and confirm after analysis."}</p>
+      <p className="py-2 text-xs text-secondary">{session.sources.length === 1
+        ? (zh ? "替换后会重新分析，仍需你确认导入。" : "Review and confirm the replacement after analysis.")
+        : (zh ? "只调整选中的来源，其他文件保留。重新分析后仍需确认导入。" : "Only the selected source changes. Other files remain. Review and confirm after analysis.")}</p>
     </div> : null;
     const sourceFeedback = <>
       {sourceRepairMutation.isPending ? <p role="status" className="text-sm text-secondary">{sourceRepairControl?.excludeArtifactId
@@ -794,6 +796,12 @@ export function ImportPanel({
     );
     const retryAnalysis = analysisFailed && !missing && session.analysis_task_id
       && (session.failure ?? failure)?.retryable !== false;
+    const failureCode = (session.failure ?? failure)?.code ?? session.error_message;
+    const showAnalysisFailure = analysisFailed && !missing;
+    const failureExplainsOutcome = showAnalysisFailure && failureMessage && (
+      failureCode === "CANJSON_BATCH_INVALID" || failureCode === "CANJSON_MESSAGE_LIMIT"
+      || failureCode === "CANJSON_LINE_LIMIT" || failureCode === "ZIP_INVALID" || failureCode === "ZIP_CRC_INVALID"
+    );
     if (analysisPending || analysisFailed || session.state === "CANCELED" || session.state === "PAUSED") {
       return (
         <section className="space-y-4" aria-labelledby="import-analysis-title" data-testid="import-analysis-status">
@@ -808,12 +816,14 @@ export function ImportPanel({
             error={destinationMutation.error}
           />
           <h3 id="import-analysis-title" ref={analysisTitleRef} tabIndex={-1} aria-live="polite"
-            aria-describedby="import-analysis-detail" className="scroll-mt-3 rounded text-lg font-semibold text-primary">
+            aria-describedby={showAnalysisFailure && !failureExplainsOutcome
+              ? "import-analysis-detail import-analysis-recovery" : "import-analysis-detail"}
+            className="scroll-mt-3 rounded text-lg font-semibold text-primary">
             {session.state === "PAUSED" ? missing ? (zh ? "分析已停止" : "Analysis stopped") : tr("分析已停止，来源与设置已保留")
               : waiting ? (zh ? "正在等待可用资源" : "Waiting for available resources")
               : tr(analysisFailed ? "导入分析未完成" : session.state === "CANCELED" ? "导入分析已取消" : session.state === "CANCELING" ? "正在停止导入分析" : session.phase === "queued" ? "已加入后台分析队列" : "正在后台分析文件")}
           </h3>
-          <p id="import-analysis-detail" className="text-sm leading-6 text-secondary">{analysisDetail(session, tr, zh, missing)}</p>
+          {!failureExplainsOutcome ? <p id="import-analysis-detail" className="text-sm leading-6 text-secondary">{analysisDetail(session, tr, zh, missing)}</p> : null}
           {showAnalysisProgress ? <div role="progressbar" aria-label={tr("导入分析")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, session.progress ?? 0))} className="h-1 overflow-hidden rounded-full bg-subtle">
             <div className="h-full bg-accent" style={{ width: `${Math.max(0, Math.min(100, session.progress ?? 0))}%` }} />
           </div> : null}
@@ -826,7 +836,7 @@ export function ImportPanel({
             })[session.analysis_progress.stage]} · {session.analysis_progress.unit_index}/{session.analysis_progress.unit_total}
             {zh ? " 个处理单元，按选择顺序逐个处理" : " units, processed in selection order"}
           </p> : null}
-          {analysisFailed && !missing ? <p role="alert" className="text-sm text-[var(--danger)]">{failureMessage
+          {showAnalysisFailure ? <p id={failureExplainsOutcome ? "import-analysis-detail" : "import-analysis-recovery"} role="alert" className="text-sm leading-6 text-[var(--danger)]">{failureMessage
             ?? (retryAnalysis ? tr("首轮分析失败，尚未导入对话。源文件仍保留，可在任务中心重试或重新选择文件。")
               : zh ? "请检查来源并重新选择文件。" : "Check the source and choose files again.")}</p> : null}
           {sourceActions}
@@ -847,6 +857,8 @@ export function ImportPanel({
         </section>
       );
     }
+    const onlyBatchExports = session.archives?.length === session.file_count && session.file_count > 0
+      && session.archives.every(archive => archive.archive_kind === "canjson_batch");
     return (
       <section className="space-y-4">
         <ImportDestinationPicker
@@ -859,9 +871,9 @@ export function ImportPanel({
           unavailable={destinationUnavailable}
           error={destinationMutation.error}
         />
-        <p className="text-xs text-secondary">{zh
+        {!onlyBatchExports ? <p className="text-xs text-secondary">{zh
           ? `新图片默认适应 ${shownImageLane ?? "…"}px 阅读栏；确认导入时记录一次，原图保留。无法安全转换时会提示。`
-          : `New images fit the ${shownImageLane ?? "…"}px reading column once on import. Originals are kept; unsupported conversions are reported.`}</p>
+          : `New images fit the ${shownImageLane ?? "…"}px reading column once on import. Originals are kept; unsupported conversions are reported.`}</p> : null}
         {sourceActions ? <details open={repairBusy || excludeSourceId !== null ? true : undefined}>
           <summary className="min-h-11 cursor-pointer content-center text-sm text-secondary">{zh ? `调整来源文件（${session.sources!.length}）` : `Adjust source files (${session.sources!.length})`}</summary>
           {sourceActions}

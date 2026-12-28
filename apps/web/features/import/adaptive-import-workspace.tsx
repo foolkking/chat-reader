@@ -343,6 +343,7 @@ function ArchiveLedgerRow({
     () => mergeArchiveCatalogPages(archiveQuery.data?.pages ?? []),
     [archiveQuery.data?.pages],
   );
+  const fixedContents = archive.archive_kind === "canjson_batch" || archive.archive_kind === "context_package";
   const staleDraft = draftState.version !== null && catalog !== null && draftState.version !== catalog.classification_version;
   const dirtyChanges = useMemo(() => {
     if (!catalog) return [];
@@ -402,7 +403,9 @@ function ArchiveLedgerRow({
             <span className="shrink-0 text-xs text-secondary">{formatBytes(archive.byte_size)}</span>
           </span>
           <span className={`mt-1 block text-xs ${statusTone}`}>
-            {archive.document_count} {tr("个文档")} · {archive.attachment_count} {tr("个附件")} · {archive.excluded_count} {tr("项排除")}
+            {archive.archive_kind === "canjson_batch"
+              ? tr("按编号导入 {0} 个对话，不含附件原件和项目设置。", archive.document_count)
+              : <>{archive.document_count} {tr("个文档")} · {archive.attachment_count} {tr("个附件")} · {archive.excluded_count} {tr("项排除")}</>}
             {archive.issue_count ? ` · ${archive.issue_count} ${tr("条提示")}` : ""}
           </span>
           {archive.missing_attachment_count ? <span className="mt-1 block text-xs text-[var(--warning)]">
@@ -412,7 +415,7 @@ function ArchiveLedgerRow({
             {tr("有 {0} 处本地链接无法解析；文字保留，链接暂不可访问，其他内容可正常导入。", archive.blocked_reference_count)}
           </span> : null}
         </button>
-        <button type="button" className="btn-secondary min-h-9 px-3 text-xs" onClick={() => setOpen((value) => !value)} aria-label={tr("查看 ZIP 内容")}>
+        <button type="button" className="btn-secondary min-h-9 px-3 text-xs" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-label={tr("查看 ZIP 内容")}>
           {open ? tr("收起内容") : tr("查看内容")}
         </button>
       </div>
@@ -472,7 +475,12 @@ function ArchiveLedgerRow({
                 </div>
               </details> : null}
               <div className="divide-y divide-ui border-y border-ui">
-                {catalog.members.map((member) => (
+                {catalog.members.map((member) => fixedContents ? (
+                  <div key={member.member_id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                    <span className="min-w-0 text-primary [overflow-wrap:anywhere]">{member.path}</span>
+                    <span className="shrink-0 text-xs text-secondary">{formatBytes(member.byte_size ?? 0)}</span>
+                  </div>
+                ) : (
                   <ArchiveMemberRow
                     key={member.member_id}
                     member={member}
@@ -488,7 +496,7 @@ function ArchiveLedgerRow({
                   {archiveQuery.isFetchingNextPage ? tr("正在读取…") : tr("读取其余 {0} 项", Math.max(catalog.member_count - catalog.members.length, (catalog.reference_count ?? 0) - (catalog.unresolved_references?.length ?? 0)))}
                 </button>
               ) : null}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {!fixedContents ? <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-secondary">{tr("只保存发生变化的分类；资源文件仍从原 ZIP 安全读取。")}</p>
                 {!staleDraft && (Object.keys(draft).length > 0 || Object.keys(draftState.references ?? {}).length > 0) ? <button type="button" className="min-h-9 text-xs underline" disabled={sessionActionBusy || saveMutation.isPending} onClick={() => setDraftState({ version: null, members: {} })}>{tr("放弃 ZIP 分类选择")}</button> : null}
                 <button
@@ -500,7 +508,7 @@ function ArchiveLedgerRow({
                   {saveMutation.isPending ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                   {tr("保存 ZIP 分类")}
                 </button>
-              </div>
+              </div> : null}
               {saveMutation.isError ? <ErrorLine message={saveMutation.error} action="mutation" /> : null}
             </>
           ) : null}
@@ -640,6 +648,9 @@ function FamilyRow({ session, family, sessionAction, sessionActionBusy, onConfig
           </div>
           <p className="mt-1 text-sm text-secondary">{tr("{0} 个对话", family.group_count)} · {modeLabel(family.source_mode, tr)}</p>
           {handling === "SUPPORTED" || family.matched_revision_id ? <p className="mt-1 text-xs text-secondary">{tr("使用的导入格式：")}{familyDisplayName(family, tr)}</p> : null}
+          {family.matched_profile_key === "builtin:chat-reader-markdown-v2" ? (
+            <p className="mt-1 text-xs text-secondary">{tr("Markdown 只还原消息正文和包内引用的附件。要还原简介、批注和笔记，请导入包含这些内容的 Context 包。")}</p>
+          ) : null}
           {family.resolution_status === "DRIFTED" ? <p className="mt-1 text-xs text-[var(--warning)]">{tr("检测到来源结构变化，需要保存一个新版本。")}</p> : null}
           {handling !== "NOT_MAPPABLE" && family.diagnostics[0] ? <DiagnosticLine diagnostic={family.diagnostics[0]} locatable={false} /> : null}
           {family.resolution_status === "AMBIGUOUS" && candidates.length ? (

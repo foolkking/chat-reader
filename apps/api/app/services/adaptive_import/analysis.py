@@ -72,17 +72,17 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
             handling_class="MAPPABLE",
         )
     if json_docs:
+        if json_docs[0].canjson_batch_member:
+            # Lock the parser, not the outcome. Normalize and validate every
+            # member before READY. Never guess another format for a broken row.
+            return _canjson_v2_analysis()
         if json_docs[0].path is not None:
             return analyze_json_path(json_docs[0])
         from app.schemas.import_schema import SourceProfile
         from app.services.import_pipeline.source_detector import detect_source_profile
         detection = detect_source_profile(json_docs[0].filename, json_docs[0].content)
         if detection.source_profile == SourceProfile.chat_reader_canjson_v2:
-            signature = {"version": ANALYZER_VERSION, "mode": "JSON", "builtin": "canjson-v2"}
-            return AnalysisResult(
-                mode="JSON", signature=signature, signature_digest=signature_digest(signature),
-                mapping_candidates={"message_locators": [], "suggested": {}}, semantic={}, handling_class="SUPPORTED",
-            )
+            return _canjson_v2_analysis()
         return analyze_json(json_docs[0].content)
     if markdown_docs:
         if markdown_docs[0].path is not None:
@@ -151,6 +151,14 @@ def _private_exporter_error() -> AdaptiveImportError:
     )
 
 
+def _canjson_v2_analysis() -> AnalysisResult:
+    signature = {"version": ANALYZER_VERSION, "mode": "JSON", "builtin": "canjson-v2"}
+    return AnalysisResult(
+        mode="JSON", signature=signature, signature_digest=signature_digest(signature),
+        mapping_candidates={"message_locators": [], "suggested": {}}, semantic={}, handling_class="SUPPORTED",
+    )
+
+
 def analyze_json_path(document: SourceDocument) -> AnalysisResult:
     from app.services.adaptive_import.json_disk_index import (
         JsonDiskIndex, JsonIndexError, NoMessageStructureError,
@@ -161,12 +169,7 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
     official_graph = False
     try:
         if _canjson_v2_manifest_path(document):
-            signature = {"version": ANALYZER_VERSION, "mode": "JSON", "builtin": "canjson-v2"}
-            return AnalysisResult(
-                mode="JSON", signature=signature, signature_digest=signature_digest(signature),
-                mapping_candidates={"message_locators": [], "suggested": {}}, semantic={},
-                handling_class="SUPPORTED",
-            )
+            return _canjson_v2_analysis()
         with JsonDiskIndex(document.path) as index:
             root = index.root_id
             if root is None or index.node_kind(root) != "object":
