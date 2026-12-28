@@ -108,3 +108,19 @@ def test_poll_backoff_includes_outstanding_posts_without_delaying_expiry(monkeyp
     with pytest.raises(PasswordBusy):
         queue.poll(late["place"], 0, 7.33)
     assert queue.poll(None, 1000, 9)["wait_ms"] == 20000
+
+
+def test_sustained_login_queue_paces_only_the_back_and_forgets_idle_periods():
+    queue = request_slots.LoginAdmission()
+    places = [queue.poll(None, queue.WINDOW, 0)["place"] for _ in range(300)]
+    assert queue.poll(places[-1], 0, 0)["wait_ms"] == 20_000
+    for index in range(25):
+        assert queue.poll(places[index], 0, 0.25 * index) == {"ready": True}
+    # Five ready responses still count. The last 24 intervals average 250 ms.
+    assert queue.poll(places[25], queue.WINDOW, 6)["wait_ms"] == 6 * 120
+    assert queue.poll(places[45], queue.WINDOW, 6)["wait_ms"] == 26 * 225
+    assert queue.poll(places[-1], 0, 6)["wait_ms"] == 20_000
+    # No recent handoff: an old congestion estimate cannot delay this place.
+    assert queue.poll(places[45], queue.WINDOW, 8)["wait_ms"] == 21 * 120
+    assert queue.poll(None, 0, 40) == {"ready": True}
+    assert not queue.pending and not queue.departures

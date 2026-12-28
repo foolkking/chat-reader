@@ -12,6 +12,12 @@ places per event loop, in arrival order, until six seconds after the next
 check is due. A rolling window of 12 includes active and queued password
 requests and the last 1.25 seconds of ready responses. These checks use no
 account lookup, database session, database connection, password slot or login attempt.
+During sustained demand the next check for a client with more than eight
+places ahead uses the last 24 queue departure intervals. If these span at
+least four seconds and the last departure is less than two seconds old, use
+90% of the mean interval, capped at 280 ms per position. Otherwise use
+120 ms per position. The 400 ms to 20 second bounds still apply. An empty
+queue discards the measurements. The estimate affects only the next poll.
 The authentication router omits the parser dependency in both eager and
 deferred registration. Password submissions still use the global request
 slot and the login endpoint's own database transaction.

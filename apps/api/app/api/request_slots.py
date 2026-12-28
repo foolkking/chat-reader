@@ -36,6 +36,7 @@ class LoginAdmission:
     def __init__(self):
         self.pending: dict[str, float] = {}
         self.issued: deque[float] = deque()
+        self.departures: deque[float] = deque(maxlen=25)
         self.next_expiry = float("inf")
 
     def poll(self, place: str | None, active: int, now: float):
@@ -49,6 +50,8 @@ class LoginAdmission:
             for key in [key for key, expiry in self.pending.items() if expiry <= now]:
                 del self.pending[key]
             self.next_expiry = min(self.pending.values(), default=float("inf"))
+            if not self.pending:
+                self.departures.clear()
         if place is not None and place not in self.pending:
             raise PasswordBusy("admission_expired")
         if place is None:
@@ -56,18 +59,32 @@ class LoginAdmission:
                 raise PasswordBusy("admission_full")
             ahead = len(self.pending)
         else:
-            ahead = next(i for i, key in enumerate(self.pending) if key == place)
+            # Even the shortest estimate saturates at 20 seconds by here.
+            # Avoid walking thousands of positions for each far-back poll.
+            ahead = next(i for i, key in enumerate(self.pending)
+                         if key == place or i >= self.WINDOW + 167)
         backlog = ahead + active + len(self.issued)
         if backlog < self.WINDOW:
             if place is not None:
                 del self.pending[place]
+                self.departures.append(now)
+                if not self.pending:
+                    self.departures.clear()
             self.issued.append(now + 1.25)
             return {"ready": True}
         # Preserve insertion order across polls. Clients far back sleep
         # locally. A closed tab drops out shortly after its next check is due.
         # Estimate checks from the same backlog used to admit. Ignoring the
         # in-flight clients made the front of a busy queue poll every 400 ms.
-        delay = min(20_000, max(400, (backlog - self.WINDOW + 1) * 120))
+        interval = 120
+        if (ahead > 8 and len(self.departures) == self.departures.maxlen
+                and now - self.departures[-1] < 2):
+            # Only steady, slower queues need a longer delay. Wake a little
+            # before the observed pace and keep the front responsive to exits.
+            elapsed = self.departures[-1] - self.departures[0]
+            if elapsed >= 4:
+                interval = min(280, int(900 * elapsed / (len(self.departures) - 1)))
+        delay = min(20_000, max(400, (backlog - self.WINDOW + 1) * interval))
         if place is None:
             place = secrets.token_urlsafe(24)
         self.pending[place] = now + delay / 1000 + 6
