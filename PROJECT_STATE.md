@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-28 开发分支。** 阅读器[按消息导出](docs/system/USER_FLOWS.md#exact-export-selection)使用请求正文传递选区，拒绝空范围。[批量上传](docs/system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)按偏移定位文件，接收完毕后统一核对原顺序。
+
 **2026-12-28 开发分支。** [单对话离线包](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#package-scope)只估算目标范围，Context 和离线包会过滤归属不匹配的项目。[大包与集中访问实测](docs/testing.md#offline-scope-20261228)记录千人登录等待和 Windows 21 份下载的失败与复测。生产未变。
 
 **2026-12-28 开发分支。** Next.js 同源 API 流式转发补丁已纳入锁文件，打印稿支持全文和消息范围。见[全新安装、长对话和多账号验证](docs/testing.md#transfer-print-20261228)。生产仍为 `.83`。

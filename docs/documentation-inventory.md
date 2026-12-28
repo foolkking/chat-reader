@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 更新[部分消息导出和空选区](system/USER_FLOWS.md#exact-export-selection)及[分片偏移、来源顺序和降额后核对](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)。
+
 2026-12-28 更新[阅读预渲染](system/READING_TOOLS_CONTRACT.md)、[匿名排队](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)及[同机滚动和排队验证](testing.md#reader-wheel-poll-20261228)。
 
 2026-12-28 补充[Chrome 无痕和 Edge InPrivate 的授权、存储与撤销](system/BROWSER_EXTENSION.md#private-windows)及分发兼容边界。

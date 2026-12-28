@@ -41,6 +41,29 @@ function walk(node) {
   if (Array.isArray(node)) return node.flatMap(walk);
   return [node, ...walk(node.props?.children)];
 }
+for (const format of ['markdown', 'canjson']) {
+  test(`${format} posts the complete selection, retains fallback options and disables an empty selection`, () => {
+    const { ExportPanel } = load('export-panel.tsx');
+    const selection = Array.from({ length: 15000 }, (_, i) => `cab00000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    const control = (selectedMessageIds, selectedScope) => walk(ExportPanel({
+      conversationId: 'synthetic', selectedMessageIds, stateRef: { current: {
+        format, selectedScope, includeDescription: true, includeAnnotations: true, includeSourceRefs: false,
+      } },
+    })).find(node => node.type === 'Control').props;
+    const scoped = control(selection, true);
+    assert.equal(scoped.disabled, false);
+    assert.equal(scoped.plainDownload.href, '/api/conversations/synthetic/exports');
+    assert.equal(scoped.plainDownload.requestBody, scoped.request);
+    assert.deepEqual(scoped.request.message_ids, selection);
+    assert.equal(scoped.request.include_description, true);
+    assert.equal(scoped.request.annotation_scope, 'all');
+    assert.equal(scoped.request.include_source_refs, false);
+    assert.equal(control([], true).disabled, true);
+    const whole = control(selection, false);
+    assert.deepEqual(whole.plainDownload, { href: '/synthetic-export' });
+    assert.equal(whole.request.message_ids, undefined);
+  });
+}
 for (const [split, attachments, expected] of [[false, true, []], [true, false, []], [true, true, ['explicit-file']]]) {
   test(`real export panel honors split=${split}, attachments=${attachments} without silent omission`, () => {
     const { ExportPanel } = load('export-panel.tsx');

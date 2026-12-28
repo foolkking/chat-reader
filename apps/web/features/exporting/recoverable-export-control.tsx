@@ -21,10 +21,10 @@ type Receipt = {
 // the action. Existing paper/graphite, flat feedback, 4px spacing, app type,
 // quiet borders and 44px targets; no new status card or permanent success row.
 export function RecoverableExportControl({ conversationId, identity, request, zh, scope, disabled,
-  plainHref, initialJobId, onAccepted, renderDelivery, deliveryDisabled = false,
+  plainDownload, initialJobId, onAccepted, renderDelivery, deliveryDisabled = false,
 }: {
   conversationId: string; identity: string; request: ConversationExportRequest; zh: boolean; scope: string;
-  disabled?: boolean; plainHref?: string; initialJobId?: string | null;
+  disabled?: boolean; plainDownload?: { href: string; requestBody?: ConversationExportRequest }; initialJobId?: string | null;
   deliveryDisabled?: boolean;
   onAccepted: (task: BackgroundTaskRead) => void;
   renderDelivery?: (control: ReactNode) => ReactNode;
@@ -143,7 +143,7 @@ export function RecoverableExportControl({ conversationId, identity, request, zh
       </div>
       {receipt.notFound ? <p className="text-xs text-secondary">{zh ? "暂未查到任务，不代表请求已失败。可以稍后再核对；手动重试沿用原请求标识，服务器会核对已有任务。" : "No task was found yet; the request may still be arriving. Check again or explicitly retry with the original request key."}</p> : null}
       {checkFailed ? <p role="alert" className="text-sm text-[var(--danger)]">{zh ? "暂时无法核对，原请求仍保留。请检查连接后再核对。" : "Could not check. The original request is retained; check your connection and try reading again."}</p> : null}
-    </> : plainHref && !pending && !jobId ? <DirectExportDownload href={plainHref}
+    </> : plainDownload && !pending && !jobId ? <DirectExportDownload {...plainDownload}
       format={request.format === "canjson_v2" ? "canjson" : "markdown"} disabled={disabled}
       backgroundAction={<div className="space-y-1">{generate(true)}<p className="text-xs text-secondary">{zh ? "ZIP 内是同一份文件，不新增附件；后台生成仍受服务器大小限制。" : "The ZIP contains the same file, with no extra attachments. Server limits still apply."}</p></div>} />
       : mustAdjust ? <p className="text-sm text-secondary">{zh ? "请先调整上方内容选项，再生成新导出。" : "Adjust the content options above before generating a new export."}</p> : generate()}

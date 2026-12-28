@@ -22,14 +22,15 @@ class ImportOrder:
         saved = (record.analysis_summary or {}).get("source_order")
         selected = [key for key in saved if isinstance(key, str) and key in original_ids] if isinstance(saved, list) else []
         selected = list(dict.fromkeys(selected))
-        self.basis = "selection" if original_ids and original_ids == set(selected) else "legacy"
+        known = set(selected)
+        self.basis = "selection" if original_ids and original_ids == known else "legacy"
         # Old sessions have no selection receipt. Stabilize their current
         # source order without claiming to recover the user's original intent.
-        for item in sorted(originals, key=lambda item: (
+        missing = (item for item in originals if str(item.id) not in known)
+        for item in sorted(missing, key=lambda item: (
             str(getattr(item, "created_at", "") or ""), item.filename.casefold(), str(item.id),
         )):
-            if str(item.id) not in selected:
-                selected.append(str(item.id))
+            selected.append(str(item.id))
         ranks = {key: index for index, key in enumerate(selected)}
         self.keys = {}
         for item in artifacts:

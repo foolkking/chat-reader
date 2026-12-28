@@ -326,7 +326,7 @@
     "tests/test_web_import_chunks.py": {
       "count": 15,
       "shard": 3,
-      "source_lf_sha256": "69f2c0d5de041522e690aaecf185616ddd38571d8a0502f2f8ec26b8418dde01"
+      "source_lf_sha256": "e66f7c0534a1d235b4c775a838ab19d32ddc91c13a7faa1ec030199fdbc51370"
     },
     "tests/test_logical_replication.py": {
       "count": 17,
@@ -442,6 +442,11 @@
       "count": 6,
       "shard": 2,
       "source_lf_sha256": "9f4c1614428aac474e7e80d495c708a14d8971ea70aa4a90dc03f9c373addb3e"
+    },
+    "tests/test_export_selection_requests.py": {
+      "count": 5,
+      "shard": 2,
+      "source_lf_sha256": "db413effdeb3a5cbfe5389b155435dab194c7f4ea927b36050bc4bd0e84f6ece"
     }
   },
   "api_fixture_revisions": {
@@ -5656,6 +5661,13 @@
       "tests/test_bundle_progress_postgres.py::test_bundle_progress_keeps_all_checkpoints_and_bounds_transactions[canjson_bundle-False]",
       "tests/test_bundle_progress_postgres.py::test_lost_bundle_claim_inside_progress_window_never_publishes[cancel]",
       "tests/test_bundle_progress_postgres.py::test_lost_bundle_claim_inside_progress_window_never_publishes[supersede]"
+    ],
+    "tests/test_export_selection_requests.py": [
+      "tests/test_export_selection_requests.py::test_query_selection_is_complete_or_rejected[export]",
+      "tests/test_export_selection_requests.py::test_query_selection_is_complete_or_rejected[exports/markdown]",
+      "tests/test_export_selection_requests.py::test_query_selection_is_complete_or_rejected[exports/canjson]",
+      "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[False]",
+      "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[True]"
     ]
   }
 }

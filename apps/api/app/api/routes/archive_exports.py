@@ -93,13 +93,17 @@ def queue_archive_export(
     db: Session = Depends(get_db),
 ) -> BackgroundTaskRead | StreamingResponse:
     ownership_scope = ownership_scope_from_request(request)
-    if get_owned(db, Conversation, conversation_id, ownership_scope) is None:
-        raise HTTPException(status_code=404, detail="Conversation not found.")
+    # Only omission means "whole conversation" on the wire. Stored jobs can
+    # still contain a normalized null from ExportRequest.model_dump().
+    if "message_ids" in request.query_params or (
+        payload is not None and "message_ids" in payload.model_fields_set and not payload.message_ids
+    ):
+        raise HTTPException(422, "Provide a non-empty message_ids array in the request body or omit it.")
     plain = payload is not None and payload.format in {"markdown_v2", "canjson_v2"}
     if plain and not background:
         try:
             options = payload.to_options()
-            return direct_export_response(db, conversation_id, options)
+            return direct_export_response(db, conversation_id, options, scope=ownership_scope)
         except ExportError as exc:
             db.rollback()
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

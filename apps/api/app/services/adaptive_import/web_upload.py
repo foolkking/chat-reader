@@ -3,6 +3,8 @@ import errno
 import hashlib
 import os
 import uuid
+from bisect import bisect_right
+from itertools import accumulate
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -14,7 +16,7 @@ from app.models.project import Project
 from app.services.adaptive_import.bounded_io import release_file_cache
 from app.services.adaptive_import.service import (
     _extension, _session_root, begin_session, queue_session_analysis,
-    register_stored_source, session_payload,
+    session_payload, stored_source,
 )
 from app.services.adaptive_import.upload_receipts import (
     find_upload_request, lock_upload_request, request_import, request_key, staged_binding,
@@ -46,27 +48,15 @@ def _identity(scope, key):
     return uuid.uuid5(scope.owner_user_id, f'web-upload-v1/{key}')
 
 
-def _check(db, scope, manifest):
+def _authorize(db, scope, manifest):
     if not get_feature_policy(db).allow_user_import:
         raise HTTPException(403, {'code': 'IMPORT_DISABLED'})
-    quotas = scoped_policy(db, scope.owner_user_id)
     if manifest.append_target:
         if manifest.target_project_id or manifest.repair_profile_id:
             raise HTTPException(422, {'code': 'IMPORT_UPLOAD_REQUEST_CONFLICT'})
         if not db.scalar(select(Conversation.id).filter_by(id=manifest.append_target,
                 owner_user_id=scope.owner_user_id, status='active', deleted_at=None)):
             raise HTTPException(404, {'code': 'APPEND_TARGET_UNAVAILABLE'})
-    per_file = quotas['append_size_mb' if manifest.append_target else 'import_size_mb']
-    if quotas['import_files'] and len(manifest.files) > quotas['import_files']:
-        raise HTTPException(422, {'code': 'FILE_COUNT_LIMIT', 'max_files': quotas['import_files']})
-    for item in manifest.files:
-        if ('\0' in item.name or '/' in item.name or '\\' in item.name or
-                _extension(item.name) not in {'.json', '.jsonl', '.gz', '.md', '.markdown', '.txt', '.htm', '.html', '.zip'}):
-            raise HTTPException(422, {'code': 'SOURCE_UNSUPPORTED'})
-        if per_file and item.size > per_file * 1024**2:
-            raise HTTPException(413, {'code': 'FILE_TOO_LARGE', 'max_mib': per_file})
-    if not manifest.append_target and quotas['import_total_mb'] and sum(f.size for f in manifest.files) > quotas['import_total_mb'] * 1024**2:
-        raise HTTPException(413, {'code': 'IMPORT_TOTAL_SIZE_LIMIT', 'max_mib': quotas['import_total_mb']})
     target = manifest.target_project_id
     if target is not None:
         project = get_owned(db, Project, target, scope)
@@ -75,6 +65,30 @@ def _check(db, scope, manifest):
         if project.is_default:
             target = None
     return target
+
+
+def _check_name(name):
+    if ('\0' in name or '/' in name or '\\' in name or
+            _extension(name) not in {'.json', '.jsonl', '.gz', '.md', '.markdown', '.txt', '.htm', '.html', '.zip'}):
+        raise HTTPException(422, {'code': 'SOURCE_UNSUPPORTED'})
+
+
+def _bounds(manifest):
+    sizes = [item.size for item in manifest.files]
+    return {'ends': list(accumulate(sizes)), 'largest': max(sizes)}
+
+
+def _check_limits(db, scope, append_target, bounds):
+    # Bounds are derived from the validated manifest, never client counters.
+    # A policy change must apply to the entire transfer, including earlier files.
+    quotas = scoped_policy(db, scope.owner_user_id)
+    per_file = quotas['append_size_mb' if append_target else 'import_size_mb']
+    if quotas['import_files'] and len(bounds['ends']) > quotas['import_files']:
+        raise HTTPException(422, {'code': 'FILE_COUNT_LIMIT', 'max_files': quotas['import_files']})
+    if per_file and bounds['largest'] > per_file * 1024**2:
+        raise HTTPException(413, {'code': 'FILE_TOO_LARGE', 'max_mib': per_file})
+    if not append_target and quotas['import_total_mb'] and bounds['ends'][-1] > quotas['import_total_mb'] * 1024**2:
+        raise HTTPException(413, {'code': 'IMPORT_TOTAL_SIZE_LIMIT', 'max_mib': quotas['import_total_mb']})
 
 
 def pending(db, scope, key):
@@ -88,12 +102,16 @@ def _binding(manifest):
 
 def start(db, scope, key, manifest):
     lock_upload_request(db, scope, key)
-    target = _check(db, scope, manifest)
+    target = _authorize(db, scope, manifest)
     job = find_upload_request(db, scope, key)
     if job:
         if (job.payload or {}).get('web_upload_binding') != _binding(manifest):
             raise HTTPException(409, {'code': 'IMPORT_UPLOAD_REQUEST_CONFLICT'})
         return {'session': session_payload(request_import(db, scope, job))}
+    bounds = _bounds(manifest)
+    _check_limits(db, scope, manifest.append_target, bounds)
+    for item in manifest.files:
+        _check_name(item.name)
     record = pending(db, scope, key)
     if record:
         if record.analysis_summary['web_manifest'] != manifest.model_dump(mode='json'):
@@ -105,7 +123,8 @@ def start(db, scope, key, manifest):
     record = begin_session(db, len(manifest.files), repair_profile_id=manifest.repair_profile_id,
         target_project_id=target, owner_user_id=scope.owner_user_id, record_id=identity)
     record.source_profile, record.session_state, record.phase, record.status = PROFILE, 'RECEIVING', 'receiving', 'receiving'
-    record.analysis_summary = {**record.analysis_summary, 'web_manifest': manifest.model_dump(mode='json')}
+    record.analysis_summary = {**record.analysis_summary, 'web_manifest': manifest.model_dump(mode='json'),
+                               'web_bounds': bounds}
     db.commit()
     return {'offset': 0}
 
@@ -163,16 +182,24 @@ def receive(db, scope, key, offset, upload, checksum):
     record = pending(db, scope, key)
     if record is None or offset != record.total_bytes:
         raise HTTPException(409, {'code': 'IMPORT_UPLOAD_REQUEST_PENDING'})
-    manifest = Manifest.model_validate(record.analysis_summary['web_manifest'])
-    target = _check(db, scope, manifest)
+    saved = record.analysis_summary['web_manifest']
+    bounds = record.analysis_summary.get('web_bounds')
+    if bounds is None:  # Transfers started before the offset index was introduced.
+        bounds = _bounds(Manifest.model_validate(saved))
+    ends = bounds['ends']
+    index = bisect_right(ends, offset)
+    if index >= len(ends) or len(ends) != record.file_count or len(ends) != len(saved['files']):
+        raise HTTPException(409, {'code': 'IMPORT_CHUNK_INVALID'})
+    current = Manifest.model_validate({**saved, 'files': [saved['files'][index]]})
+    target = _authorize(db, scope, current)
+    _check_limits(db, scope, current.append_target, bounds)
     if record.analysis_summary.get('target_project_id') != (str(target) if target else None):
         raise HTTPException(409, {'code': 'IMPORT_PROJECT_NOT_FOUND'})
-    local = offset
-    for index, item in enumerate(manifest.files):
-        if local < item.size:
-            break
-        local -= item.size
-    else:
+    item = current.files[0]
+    _check_name(item.name)
+    start_offset = ends[index - 1] if index else 0
+    local = offset - start_offset
+    if ends[index] - start_offset != item.size or local % CHUNK_BYTES:
         raise HTTPException(409, {'code': 'IMPORT_CHUNK_INVALID'})
     size = min(CHUNK_BYTES, item.size - local)
     path = _session_root(record.id) / f'web-{index:08d}{_extension(item.name)}'
@@ -181,22 +208,31 @@ def receive(db, scope, key, offset, upload, checksum):
         if local + size == item.size:
             digest = _verify(path, item)
             stored = StoredFile(path.name, f'storage/imports/{record.id}/{path.name}', item.size)
-            record.total_bytes -= local
-            register_stored_source(db, record, item.name, stored, digest)
-        else:
-            record.total_bytes += size
+            # Appending through the relationship loads every prior artifact on
+            # each HTTP request. Build the final order once from server names.
+            db.add(stored_source(record, item.name, stored, digest))
+        record.total_bytes += size
     except OSError as exc:
         if exc.errno in {errno.ENOSPC, errno.EDQUOT}:
             raise HTTPException(507, {'code': 'IMPORT_STORAGE_FULL'}) from exc
         raise
-    if local + size != item.size or index != len(manifest.files) - 1:
+    if record.total_bytes < ends[-1]:
         db.commit()
         return {'offset': offset + size}
     # Until this transaction commits neither a preview nor an analysis receipt
     # is visible. No duplicate multipart, source copy, or second job.
-    if find_upload_request(db, scope, key) or len(record.artifacts) != len(manifest.files):
+    db.flush()
+    db.expire(record, ['artifacts'])
+    manifest = Manifest.model_validate(saved)
+    artifacts = sorted(record.artifacts, key=lambda a: a.safe_filename)
+    if (find_upload_request(db, scope, key) or len(artifacts) != len(manifest.files)
+            or any(a.safe_filename != f'web-{i:08d}{_extension(f.name)}' or a.filename != f.name
+                   or a.byte_size != f.size for i, (a, f) in enumerate(zip(artifacts, manifest.files)))):
         raise HTTPException(409, {'code': 'IMPORT_UPLOAD_REQUEST_CONFLICT'})
-    record.analysis_summary = {k: v for k, v in record.analysis_summary.items() if k != 'web_manifest'}
+    summary = dict(record.analysis_summary)
+    summary.pop('web_manifest')
+    summary.pop('web_bounds', None)
+    record.analysis_summary = {**summary, 'source_order': [str(a.id) for a in artifacts]}
     if manifest.append_target:
         record.analysis_summary = {**record.analysis_summary, 'append_only': {'target': str(manifest.append_target)}}
     record.source_profile, record.session_state = 'adaptive_json_markdown', 'COLLECTING'

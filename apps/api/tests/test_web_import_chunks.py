@@ -67,6 +67,9 @@ def transfer(c, files):
 
 
 def test_receipt_resumes_without_repeating_the_first_file_or_job(web_client):
+    from sqlalchemy import event
+    from app.models.source_artifact import SourceArtifact
+
     c, key = web_client, uuid.uuid4()
     receipt = f'/api/adaptive-import/requests/{key}'
     url = receipt + '/chunks'
@@ -75,15 +78,32 @@ def test_receipt_resumes_without_repeating_the_first_file_or_job(web_client):
     spec = manifest(files)
     assert c.put(url, json=spec).json() == {'offset': 0}
     assert part(c, url, 0, a, '0'*64).status_code == 422
-    assert part(c, url, 0, a).json() == {'offset': len(a)}
-    assert part(c, url, 0, a).status_code == 409
-    assert c.put(url, json=manifest(files[::-1])).status_code == 409
-    assert c.post('/api/adaptive-import/sessions', headers={'Idempotency-Key': str(key)},
-                  files={'files': files[0]}).status_code == 409
-    assert c.get(receipt).json()['receipt'] is None
-    assert c.get('/api/adaptive-import/sessions').json()['total'] == 0
-    n = web_upload.CHUNK_BYTES
-    assert part(c, url, len(a), b[:n]).json() == {'offset': len(a)+n}
+
+    def no_early_load(*args):
+        pytest.fail('An intermediate part loaded the completed sources')
+
+    event.listen(SourceArtifact, 'load', no_early_load)
+    try:
+        assert part(c, url, 0, a).json() == {'offset': len(a)}
+        assert part(c, url, 0, a).status_code == 409
+        assert c.put(url, json=manifest(files[::-1])).status_code == 409
+        assert c.post('/api/adaptive-import/sessions', headers={'Idempotency-Key': str(key)},
+                      files={'files': files[0]}).status_code == 409
+        assert c.get(receipt).json()['receipt'] is None
+        assert c.get('/api/adaptive-import/sessions').json()['total'] == 0
+        with database() as db:
+            record = db.query(ImportRecord).one()
+            assert 'source_order' not in record.analysis_summary
+            assert record.analysis_summary['web_bounds']['ends'] == [len(a), len(a) + len(b)]
+        n = web_upload.CHUNK_BYTES
+        assert part(c, url, len(a), b[:n]).json() == {'offset': len(a)+n}
+    finally:
+        event.remove(SourceArtifact, 'load', no_early_load)
+    with database() as db:
+        # Resume a transfer accepted by an older server with no offset index.
+        record = db.query(ImportRecord).one()
+        record.analysis_summary = {k: v for k, v in record.analysis_summary.items() if k != 'web_bounds'}
+        db.commit()
     assert c.put(url, json=spec).json() == {'offset': len(a)+n}
     assert part(c, url, len(a)+n, b'x'*len(b[n:])).status_code == 422
     session = part(c, url, len(a)+n, b[n:]).json()['session']
@@ -96,6 +116,15 @@ def test_receipt_resumes_without_repeating_the_first_file_or_job(web_client):
         assert [(a.filename, a.sha256) for a in ordered_artifacts(record)] == [
             (name, hashlib.sha256(body).hexdigest()) for name, body in files]
         assert record.total_bytes == len(a)+len(b)
+        assert not {'web_manifest', 'web_bounds'} & record.analysis_summary.keys()
+        get_feature_policy(db).maximum_import_files = 1
+        db.commit()
+    # An accepted receipt is still recoverable after the quota was lowered.
+    assert c.put(url, json=spec).json()['session']['import_id'] == session['import_id']
+    assert c.put(url, json=manifest(files[::-1])).status_code == 409
+    with database() as db:
+        get_feature_policy(db).maximum_import_files = 0
+        db.commit()
     assert _complete_analysis(c, session)['state'] == 'READY'
 
 

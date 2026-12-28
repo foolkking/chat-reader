@@ -64,9 +64,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8394)
-        self.assertEqual(plan["api"]["expected_passed"], 8391)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1240)
+        self.assertEqual(plan["api"]["collected_count"], 8399)
+        self.assertEqual(plan["api"]["expected_passed"], 8396)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1245)
         self.assertEqual(plan["api"]["additional_existing_cases"], 144)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 61)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -75,7 +75,7 @@ class ApiShardTests(unittest.TestCase):
         ])
         self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_cleanup_scan_lifecycle_postgres.py"]["added_nodeids"]), 7)
         self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_prepared_worker_execution.py"]["added_nodeids"]), 5)
-        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 29)
+        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 30)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
@@ -120,6 +120,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_json_disk_index.py", 9, 1),
             ("test_updater_backup_config.py", 4, 1),
             ("test_web_import_chunks.py", 15, 3),
+            ("test_export_selection_requests.py", 5, 2),
             ("test_append_capacity_quotas.py", 5, 2),
             ("test_archive_capacity_recovery.py", 22, 3),
             ("test_background_parallel.py", 12, 2),
@@ -133,7 +134,7 @@ class ApiShardTests(unittest.TestCase):
         ):
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
             self.assertEqual(plan["api"]["assignment"]["tests/" + file], shard)
-        self.assertEqual(len(plan["api"]["assignment"]), 389)
+        self.assertEqual(len(plan["api"]["assignment"]), 390)
         for file, prior_count, added, count, shard in (
             ("test_bounded_zip_streaming.py", 51, 9, 60, 3),
             ("test_import_analysis_postgres.py", 23, 1, 24, 2),

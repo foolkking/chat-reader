@@ -143,7 +143,7 @@ export function MessageMarkdownCopyFeedback({ controller, zh }: { controller: Co
       <RecoverableExportControl key={controller.scope} identity={`copy-recovery:${controller.scope}`}
         conversationId={controller.conversationId} zh={zh} scope={`copy-export:${controller.conversationId}`}
         request={{ format: "markdown_v2", message_ids: [controller.messageId] }} onAccepted={() => {}}
-        plainHref={getConversationExportUrl(controller.conversationId, { format: "markdown_v2", messageIds: [controller.messageId] })}
+        plainDownload={{ href: getConversationExportUrl(controller.conversationId, { format: "markdown_v2", messageIds: [controller.messageId] }) }}
       />
     </div> : null}
     {controller.manual ? <label className="block">

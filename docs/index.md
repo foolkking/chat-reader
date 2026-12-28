@@ -1,5 +1,7 @@
 # 文档导航
 
+- [按消息范围导出](system/USER_FLOWS.md#exact-export-selection) · [批量来源的分片续传和额度复核](system/ADAPTIVE_IMPORT_CONTRACT.md#web-import-parts)
+
 - [离线包的项目范围与版本](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#package-scope) · [单对话下载、大包进度与千人排队](testing.md#offline-scope-20261228)
 
 - [同源转发、长对话打印和离线 ZIP64 验证](testing.md#transfer-print-20261228) · [部署时保留流式请求](deployment.md#stream-api-requests)

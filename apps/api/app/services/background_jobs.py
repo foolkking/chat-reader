@@ -209,6 +209,7 @@ def queue_conversation_export(
     conversation = get_owned(db, Conversation, conversation_id, ownership_scope)
     if conversation is None or conversation.deleted_at is not None:
         raise MessageEditError("Conversation not found.", 404)
+    selected_ids = None
     if export_format in {"markdown_v2", "canjson_v2"}:
         from app.schemas.export import ExportRequest
         from app.services.exporting.plain_export import _require_source
@@ -216,8 +217,7 @@ def queue_conversation_export(
         if not idempotency_key or plain_options is None:
             raise MessageEditError("A request key and original export options are required.", 422)
         parsed = ExportRequest.model_validate(plain_options)
-        from app.services.exporting.selection_scope import check_export_selection
-        check_export_selection(db, conversation.owner_user_id, parsed.message_ids)
+        selected_ids = parsed.message_ids
         if parsed.format != export_format:
             raise MessageEditError("Export options do not match the requested format.", 422)
         plain_options = parsed.model_dump(mode="json")
@@ -253,6 +253,11 @@ def queue_conversation_export(
             if any(existing.payload.get(key, defaults.get(key)) != value for key, value in intent.items()):
                 raise MessageEditError("This request key was already used for different export options.", 409)
             return existing
+    if selected_ids:
+        # Replays above return their original receipt even after an edit.
+        # A new selection must be complete both now and in the worker snapshot.
+        from app.services.exporting.export_service import _validate_message_ids
+        _validate_message_ids(db, conversation.id, selected_ids)
     job = BackgroundJob(
         id=uuid.uuid4(),
         owner_user_id=ownership_scope.owner_user_id,
@@ -261,7 +266,7 @@ def queue_conversation_export(
         phase="queued",
         progress=0,
         processed_items=0,
-        total_items=len(plain_options["message_ids"]) if plain_options and plain_options.get("message_ids") else conversation.message_count,
+        total_items=len(selected_ids) if selected_ids else conversation.message_count,
         payload={
             **intent,
             "title": conversation.display_title,

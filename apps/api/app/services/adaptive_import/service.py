@@ -194,10 +194,10 @@ def add_session_source_stream(
     register_stored_source(db, record, filename, stored, digest)
 
 
-def register_stored_source(db, record, filename, stored, digest):
-    """Register a verified, already local source without copying it again."""
+def stored_source(record, filename, stored, digest):
+    """Describe a verified, already local source without copying it again."""
     extension = _extension(filename)
-    artifact = SourceArtifact(
+    return SourceArtifact(
         id=uuid.uuid4(), import_id=record.id,
         source_type=ARCHIVE_SOURCE_TYPE if extension == ".zip" else "adaptive_source",
         source_profile=SourceProfile.unknown.value,
@@ -205,6 +205,10 @@ def register_stored_source(db, record, filename, stored, digest):
         mime_guess="application/zip" if extension == ".zip" else "application/json" if extension in {".json", ".jsonl", ".gz"} else "text/plain",
         file_extension=extension, raw_storage_uri=stored.raw_storage_uri, parsed_summary={},
     )
+
+
+def register_stored_source(db, record, filename, stored, digest):
+    artifact = stored_source(record, filename, stored, digest)
     record.artifacts.append(artifact)
     remember_source(record, artifact.id)
     record.total_bytes += stored.byte_size

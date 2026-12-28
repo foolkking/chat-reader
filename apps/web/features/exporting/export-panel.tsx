@@ -83,15 +83,6 @@ export function ExportPanel({
   // A background refresh with cached, unchanged generation must not repeatedly
   // unmount a valid immutable download. A changed generation still breaks the key.
   const exportScope = `${maintenance ? "maintenance" : "export"}:${conversationId}`;
-  const plainHref = getConversationExportUrl(conversationId, {
-    format: format === "canjson" ? "canjson_v2" : "markdown_v2",
-    includeMetadata: true,
-    includeDescription,
-    includeAnnotations,
-    includeNotebook,
-    includeSourceRefs,
-    messageIds,
-  });
   const output = format === "context" ? ".context.zip" : format === "canjson"
     ? includeAttachments ? ".context.zip" : ".canonical.jsonl"
     : includeAttachments ? "-markdown.zip" : ".md";
@@ -110,6 +101,14 @@ export function ExportPanel({
     notebook_scope: includeNotebook ? "current" : "none", include_source_refs: includeSourceRefs,
     ...(messageIds ? { message_ids: messageIds } : {}),
   };
+  // A selection may contain thousands of IDs. Post the same options the
+  // background fallback uses, without placing those IDs in a URL or log.
+  const plainDownload = !plain ? undefined : selectedScope
+    ? { href: `/api/conversations/${conversationId}/exports`, requestBody: request }
+    : { href: getConversationExportUrl(conversationId, {
+      format: format === "canjson" ? "canjson_v2" : "markdown_v2",
+      includeMetadata: true, includeDescription, includeAnnotations, includeNotebook, includeSourceRefs,
+    }) };
 
   return (
     <section className="min-w-0 space-y-5">
@@ -194,7 +193,7 @@ export function ExportPanel({
         disabled={selectionEmpty || continuationUnavailable || (needsContinuationState && continuationState.isFetching)}
         deliveryDisabled={continuationUnavailable}
         initialJobId={jobKey === currentKey ? jobId : null}
-        plainHref={format !== "context" && !includeAttachments ? plainHref : undefined}
+        plainDownload={plainDownload}
         onAccepted={task => { setJobId(task.job_id); setJobKey(currentKey); }}
         renderDelivery={format === "context" ? control => <ContextPackageDelivery downloadUrl="" downloadControl={control} multipart={split}
           defaultSkillLocale={zh ? "zh-CN" : "en"} purpose={maintenance ? "maintenance" : "acquisition"} /> : undefined}

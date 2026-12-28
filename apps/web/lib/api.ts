@@ -2224,12 +2224,13 @@ export function getConversationExportUrl(
   if (options.format === "markdown_v2") {
     const params = new URLSearchParams({
       include_metadata: String(options.includeMetadata ?? true),
+      include_versions: String(options.includeVersions ?? false),
       include_description: String(options.includeDescription ?? false),
       toc_mode: options.tocMode ?? (options.includeToc ? "bounded_headings" : "none"),
       include_annotations: String(options.includeAnnotations ?? false),
       include_notebook: String(options.includeNotebook ?? false),
     });
-    if (options.messageIds?.length) params.set("message_ids", options.messageIds.join(","));
+    if (options.messageIds !== undefined) params.set("message_ids", options.messageIds.join(","));
     return `${API_BASE_URL}/api/conversations/${conversationId}/exports/markdown?${params.toString()}`;
   }
   if (options.format === "canjson_v2") {
@@ -2242,7 +2243,7 @@ export function getConversationExportUrl(
       include_source_refs: String(options.includeSourceRefs ?? true),
       compression: options.compression ?? "none",
     });
-    if (options.messageIds?.length) params.set("message_ids", options.messageIds.join(","));
+    if (options.messageIds !== undefined) params.set("message_ids", options.messageIds.join(","));
     return `${API_BASE_URL}/api/conversations/${conversationId}/exports/canjson?${params.toString()}`;
   }
   const params = new URLSearchParams({
@@ -2254,7 +2255,7 @@ export function getConversationExportUrl(
     include_annotations: String(options.includeAnnotations ?? false),
     include_notebook: String(options.includeNotebook ?? false),
   });
-  if (options.messageIds?.length) {
+  if (options.messageIds !== undefined) {
     params.set("message_ids", options.messageIds.join(","));
   }
   return `${API_BASE_URL}/api/conversations/${conversationId}/export?${params.toString()}`;

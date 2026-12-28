@@ -90,7 +90,7 @@ def export_markdown_v2(
     try:
         options = ExportOptions(
             format="markdown_v2",
-            message_ids=_parse_message_ids(message_ids),
+            message_ids=_parse_message_ids(request, message_ids),
             include_metadata=include_metadata,
             include_versions=include_versions,
             include_description=include_description,
@@ -122,7 +122,7 @@ def export_canjson_v2(
     try:
         options = ExportOptions(
             format="canjson_v2",
-            message_ids=_parse_message_ids(message_ids),
+            message_ids=_parse_message_ids(request, message_ids),
             include_metadata=include_metadata,
             include_versions=include_versions,
             include_description=include_description,
@@ -152,12 +152,11 @@ def export_conversation(
     db: Session = Depends(get_db),
 ) -> Response:
     try:
-        _require_owner(db, conversation_id, request)
         if format not in {"markdown", "canonical_json"}:
             raise ExportError("Unsupported export format.")
         options = ExportOptions(
             format=format,
-            message_ids=_parse_message_ids(message_ids),
+            message_ids=_parse_message_ids(request, message_ids),
             include_metadata=include_metadata,
             include_toc=include_toc,
             include_versions=include_versions,
@@ -165,17 +164,20 @@ def export_conversation(
             include_annotations=include_annotations,
             include_notebook=include_notebook,
         )
-        return direct_export_response(db, conversation_id, options)
+        return direct_export_response(db, conversation_id, options, scope=ownership_scope_from_request(request))
     except ExportError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
-def _parse_message_ids(raw: str | None) -> list[uuid.UUID]:
-    if not raw:
+def _parse_message_ids(request: Request, raw: str | None) -> list[uuid.UUID]:
+    if raw is None:
         return []
+    # FastAPI's scalar query binding otherwise silently takes the last value.
+    if len(request.query_params.getlist("message_ids")) != 1:
+        raise ExportError("Provide message_ids once as comma-separated UUIDs.")
     try:
-        parsed = [uuid.UUID(part.strip()) for part in raw.split(",") if part.strip()]
+        parsed = [uuid.UUID(part.strip()) for part in raw.split(",")]
     except ValueError as exc:
         raise ExportError("message_ids must be comma-separated UUIDs.") from exc
     if len(parsed) != len(set(parsed)):
@@ -189,8 +191,7 @@ def _require_owner(db: Session, conversation_id: uuid.UUID, request: Request) ->
 
 
 def direct_export_response(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, scope=None) -> StreamingResponse:
-    # Release any preliminary read before opening the snapshot. V2 GETs check
-    # ownership inside it, while legacy and POST callers have checked above.
+    # HTTP callers check ownership and export policy inside the same snapshot.
     db.rollback()
     result = prepare_direct_export(db, conversation_id, options, scope=scope)
     try:
