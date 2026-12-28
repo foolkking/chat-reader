@@ -92,6 +92,12 @@ test("card work uses the existing compact progress slot and clears only on the a
    await f.update({state:"saving",taskPhase:"received",step:{stage:"upload",done:100,total:100}});
    assert.match(f.root.querySelector(".read-progress>p").textContent,/Reader 已接收/);
    assert.equal(f.root.querySelector(".read-progress").hidden,false);
+   await f.update({state:"saving",taskPhase:"processing",serverUnits:{stage:"saving_attachments",done:12345,total:15000}});
+   assert.equal(f.root.querySelector(".read-progress>p").textContent,"保存附件 · 12345/15000");
+   await f.update({state:"saving",taskPhase:"processing",serverUnits:{stage:"search",done:41000}});
+   assert.equal(f.root.querySelector(".read-progress>p").textContent,"构建搜索索引 · 已索引 41000 项");
+   await f.update({state:"saving",taskPhase:"processing",serverUnits:null,stats:{serverProgress:98}});
+   assert.equal(f.root.querySelector(".read-progress>p").textContent,"Reader 正在处理 · 98%");
    await f.update({state:"saved",taskPhase:"done"});
    assert.equal(f.root.querySelector(".read-progress").hidden,true);
  }finally{f.close();}

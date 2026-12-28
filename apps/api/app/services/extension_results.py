@@ -11,9 +11,15 @@ from app.services.task_errors import adaptive_import_failure, public_import_fail
 
 
 def measured_units(db, record):
-    """Only source units the bound analysis job actually counted, never its synthetic stage percentage."""
+    """Project only counters measured by the current analysis or commit attempt."""
     from app.models.background_job import BackgroundJob
     if record.status == "processing" and record.session_state == "IMPORTING":
+        from app.services.import_pipeline.commit_progress import commit_units
+        phase = getattr(record, "phase", None)
+        if phase in ("checking_sources", "checking_draft", "saving_attachments", "search"):
+            return commit_units(record)
+        if phase in ("parsing", "headings", "committing"):
+            return None
         done, total = record.processed_messages, record.total_messages
         if type(done) is int and type(total) is int and 0 <= done <= total <= 2**53-1 and total > 0:
             return {"stage": "messages", "done": done, "total": total}
@@ -45,6 +51,7 @@ def public_append_status(record):
     summary = record.analysis_summary if isinstance(record.analysis_summary, dict) else {}
     phases = {"receiving", "analyzing", "grouping", "profile_resolution", "input_recovery", "ready", "queued",
               "waiting_resources", "resource_paused", "parsing", "persisting", "paused", "canceled",
+              "checking_draft", "checking_sources", "saving_attachments", "headings", "search", "committing",
               "analysis_failed", "failed", "source_expired", "completed"}
     phase = record.phase if isinstance(record.phase, str) and record.phase in phases else None
     progress = record.progress if type(record.progress) is int and 0 <= record.progress <= 100 else None

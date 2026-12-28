@@ -2,6 +2,7 @@
 
 import { importFailureMessage } from "./import-workspace-copy";
 import { offlineDownloadFailureMessage, offlineGenerationFailureCode } from "../../lib/offline-download-errors";
+import { inventoryBytes } from "../../lib/offline-inventory";
 import { batchExportError, exportNeedsAdjustment } from "../../lib/batch-export-errors";
 import { archiveUploadRecovery } from "../../lib/archive-recovery";
 import { archiveError } from "../../components/archive-ui";
@@ -553,6 +554,21 @@ function showTaskProgress(task: BackgroundTaskRead) {
   return isImportTask(task) ? task.status === "processing" : !isTerminalTask(task);
 }
 
+function importProgressText(task: BackgroundTaskRead, zh: boolean): string | null {
+  if (task.job_type !== "import" || !showTaskProgress(task)) return null;
+  const units = task.result.progress_units;
+  if (units && units.stage === task.phase && Number.isSafeInteger(units.done) && Number.isSafeInteger(units.total)
+    && units.done >= 0 && units.done <= units.total && units.total > 0) {
+    if (units.stage === "checking_sources") return `${inventoryBytes(units.done)} / ${inventoryBytes(units.total)}`;
+    if (units.stage === "saving_attachments" || units.stage === "checking_draft") return `${units.done} / ${units.total}`;
+  }
+  if (task.phase === "persisting" && task.total_items > 0) {
+    return zh ? `${task.processed_items} / ${task.total_items} 条消息`
+      : `${task.processed_items} / ${task.total_items} ${task.total_items === 1 ? "message" : "messages"}`;
+  }
+  return null;
+}
+
 function resourceWaitMessage(task: BackgroundTaskRead, zh: boolean) {
   const wait = task.resource_wait;
   const reason = wait?.reason === "UPLOAD_MEMORY_PRESSURE" ? (zh ? "服务器可用内存不足。" : "Not enough server memory is available. ")
@@ -612,10 +628,13 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
   const keepOnStop = task.job_type === "adaptive_import_analysis" || task.job_type === "import"
     && (waitingForResources(task) || task.status === "processing" && task.execution_state === "running");
   const progress = Math.max(0, Math.min(100, task.progress));
-  const indexed = task.job_type === "conversation_merge" && task.phase === "search" && active
+  const importCount = importProgressText(task, zh);
+  const phase = phaseLabel(task, zh);
+  const indexed = (task.job_type === "conversation_merge" || task.job_type === "import") && task.phase === "search" && active
     && typeof task.result.indexed_documents === "number" && Number.isSafeInteger(task.result.indexed_documents)
     && task.result.indexed_documents > 0 ? task.result.indexed_documents : null;
   const format = taskFormatLabel(task, zh);
+  const indexedText = indexed === null ? null : zh ? `已索引 ${indexed} 项` : `${indexed} documents indexed`;
   const source = task.source_label ?? (task.job_type === "import" ? task.label : null);
   const timestamp = task.queued_at;
   const validTimestamp = timestamp && Number.isFinite(Date.parse(timestamp));
@@ -633,12 +652,13 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
       </div>
       {source ? <p className="mt-1 break-words text-sm text-primary">{source}</p> : null}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className={failed ? "text-[var(--danger)]" : attachmentRecovery?.needsReview ? "text-[var(--color-semantic-warning)]" : partial || cleanupPending || sourceCleanupPending ? "text-[var(--warning)]" : ""}>{task.execution_state === "stopping" ? (zh ? "正在停止并核对结果" : "Stopping and checking outcome") : partial ? (zh ? "部分完成" : "Partially completed") : phaseLabel(task, zh)}</span>
+        <span className={failed ? "text-[var(--danger)]" : attachmentRecovery?.needsReview ? "text-[var(--color-semantic-warning)]" : partial || cleanupPending || sourceCleanupPending ? "text-[var(--warning)]" : ""}>{task.execution_state === "stopping" ? (zh ? "正在停止并核对结果" : "Stopping and checking outcome") : partial ? (zh ? "部分完成" : "Partially completed") : phase}</span>
+        {importCount && <span className="tabular-nums">{importCount}</span>}
         {validTimestamp ? <time dateTime={timestamp} title={fullActivityTime(timestamp, resolvedLocale)} aria-label={`${zh ? "提交于" : "Submitted"} ${fullActivityTime(timestamp, resolvedLocale)}`} className="tabular-nums">{new Intl.DateTimeFormat(resolvedLocale, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(timestamp))}</time> : null}
-        {indexed !== null ? <span className="tabular-nums">{zh ? `已索引 ${indexed} 项` : `${indexed} documents indexed`}</span>
-          : task.total_items > 0 && (active || task.total_items > 1) ? <span className="tabular-nums">{task.processed_items} / {task.total_items}</span> : null}
+        {indexedText ? <span className="tabular-nums">{indexedText}</span>
+          : !(task.job_type === "import" && active) && task.total_items > 0 && (active || task.total_items > 1) ? <span className="tabular-nums">{task.processed_items} / {task.total_items}</span> : null}
       </div>
-      {showProgress ? <div role="progressbar" aria-label={taskTypeLabel(task, zh)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${phaseLabel(task, zh)} · ${progress}%`} className="mt-2 h-1 overflow-hidden rounded-full bg-subtle">
+      {showProgress ? <div role="progressbar" aria-label={taskTypeLabel(task, zh)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={[phase, importCount, indexedText, `${progress}%`].filter(Boolean).join(" · ")} className="mt-2 h-1 overflow-hidden rounded-full bg-subtle">
         <div
           className="h-full rounded-full bg-accent transition-[width]"
           style={{ width: `${progress}%` }}
@@ -886,6 +906,8 @@ function phaseLabel(task: BackgroundTaskRead, zh: boolean): string {
       deleting: "Deleting conversations", messages: "Copying messages", source_refs: "Copying source references",
       versions: "Copying version history", blocks: "Preparing message content", annotations: "Copying annotations",
       parsing: "Parsing conversations", persisting: "Saving messages", validating: "Checking source and order",
+      checking_draft: "Checking messages", checking_sources: "Verifying source files",
+      saving_attachments: "Saving attachments", committing: "Finalizing import",
       creating: "Creating conversation", copying: "Copying messages", headings: "Building table of contents",
       search: "Building search index", publishing: "Saving result", exporting: "Creating export file",
       cleaning_messages: "Cleaning message content", cleaning_skill_files: "Removing unused Skill files",
@@ -911,7 +933,11 @@ function phaseLabel(task: BackgroundTaskRead, zh: boolean): string {
     blocks: "复制渲染块",
     annotations: "复制批注",
     parsing: "解析与对齐",
-    persisting: "保存消息与 blocks",
+    checking_draft: "核对消息",
+    checking_sources: "校验来源文件",
+    saving_attachments: "保存附件",
+    persisting: "保存消息",
+    committing: "确认导入结果",
     validating: "校验来源与顺序",
     creating: "创建目标会话",
     copying: "复制消息与 blocks",

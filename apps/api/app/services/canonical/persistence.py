@@ -48,6 +48,7 @@ from app.services.import_pipeline.canonical_draft import (
     normalize_text,
 )
 from app.services.import_pipeline.draft_store import ImportDraftError, iter_import_draft
+from app.services.import_pipeline.commit_progress import CommitProgress
 from app.services.uploads import UploadLimitError
 from app.services.projects.project_service import add_conversation_to_project, ensure_default_project
 from app.services.search.search_indexer import rebuild_search_documents_for_conversation
@@ -212,6 +213,8 @@ def commit_import_preview(
         raise CommitImportError("Import has no source artifacts to commit.")
 
     _report(progress_callback, "parsing", 3, 0, 0)
+    verified_archive_sources: set[str] = set()
+    worker = progress_callback if isinstance(progress_callback, CommitProgress) else None
     if import_record.draft_storage_uri:
         expected_conversations = int((import_record.draft_summary or {}).get("conversation_count") or 0)
         total_expected_messages = int((import_record.draft_summary or {}).get("message_count") or 0)
@@ -219,7 +222,8 @@ def commit_import_preview(
             raise CommitImportError("No supported canonical conversation could be built from this import.")
 
         def persistable_iterator():
-            with closing(iter_import_draft(import_record, db=db)) as drafts:
+            with closing(iter_import_draft(import_record, db=db, verified_archives=verified_archive_sources,
+                                           progress=worker)) as drafts:
                 for draft in drafts:
                     converted = _from_exporter_draft(draft)
                     del draft
@@ -235,13 +239,15 @@ def commit_import_preview(
         total_expected_messages = sum(len(draft.messages) for draft in legacy_persistable)
         persistable = iter(legacy_persistable)
 
-    _report(progress_callback, "persisting", 10, 0, total_expected_messages)
+    if worker and (import_record.draft_summary or {}).get("format_version") == 2:
+        worker.checking_draft(0, total_expected_messages)
+    else:
+        _report(progress_callback, "persisting", 10, 0, total_expected_messages)
 
     conversation_ids: list[uuid.UUID] = []
     any_changed = False
     total_messages = 0
     all_warnings: list[str] = []
-    verified_archive_sources: set[str] = set()
     atomic_zip_import = any(artifact.source_type == "adaptive_archive" for artifact in artifacts)
     from app.services.ownership import OwnershipScope, get_owned
     import_scope = OwnershipScope(import_record.owner_user_id, include_legacy_unowned=import_record.owner_user_id is None)
@@ -294,7 +300,13 @@ def commit_import_preview(
                         _report(final_progress, "headings", 78, finished, total_expected_messages)
                         rebuild_headings_for_conversation(db, conversation.id)
                         _report(final_progress, "search", 88, finished, total_expected_messages)
-                        rebuild_search_documents_for_conversation(db, conversation.id)
+                        if worker is not None and final_progress is not None:
+                            rebuild_search_documents_for_conversation(
+                                db, conversation.id, on_indexed=lambda count: worker.publish(
+                                    "search", 88, finished, total_expected_messages, (count, None)),
+                            )
+                        else:
+                            rebuild_search_documents_for_conversation(db, conversation.id)
                         conversation.status = "active"
                     db.flush()
                 conversation_ids.append(conversation.id)
@@ -325,7 +337,7 @@ def commit_import_preview(
     if not conversation_ids:
         raise CommitImportError("No conversation could be committed from this import.")
     if any_changed:
-        _report(progress_callback, "search", 98, total_messages, total_expected_messages)
+        _report(progress_callback, "committing" if worker else "search", 98, total_messages, total_expected_messages)
 
     import_record.conversation_id = conversation_ids[0] if conversation_ids else None
     import_record.status = "committed"
@@ -589,16 +601,20 @@ def _persistence_progress(callback, draft, before, total):
     start = 10 + round(65 * before / total)
     end = min(75, 10 + round(65 * (before + messages) / total))
 
-    def report(units, processed):
-        percent = start + (end - start) * units // (attachments + messages)
-        _report(callback, "persisting", percent, processed, total)
+    def percent(units):
+        return start + (end - start) * units // (attachments + messages)
 
     def on_attachments(completed):
-        report(completed, before)
+        if isinstance(callback, CommitProgress):
+            callback.publish("saving_attachments", percent(completed), before, total, (completed, attachments))
+        else:
+            _report(callback, "persisting", percent(completed), before, total)
 
     def on_messages(_phase, _percent, processed, _total):
-        report(attachments + processed - before, processed)
+        _report(callback, "persisting", percent(attachments + processed - before), processed, total)
 
+    if isinstance(callback, CommitProgress):
+        on_attachments(0)
     return on_attachments, on_messages
 
 

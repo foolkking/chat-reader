@@ -39,6 +39,23 @@ def test_public_units_are_measured_not_estimated_and_expose_no_source_fields():
                           id=uuid.uuid4(), owner_user_id=uuid.uuid4(),
                           processed_messages=3, total_messages=8)
     assert measured_units(None, row) == {"stage": "messages", "done": 3, "total": 8}
+    row.attempt_count = 2
+    for stage in ("checking_draft", "checking_sources", "saving_attachments"):
+        row.phase = stage
+        data = {"phase": stage, "attempt": 2, "done": 4, "total": 11, "name": PRIVATE}
+        row.draft_summary = {"commit_units": data}
+        assert measured_units(None, row) == {"stage": stage, "done": 4, "total": 11}
+        for field, invalid in [("phase", "other"), ("attempt", 1), ("done", True), ("total", 3), ("total", 2**53)]:
+            row.draft_summary = {"commit_units": {**data, field: invalid}}
+            assert measured_units(None, row) is None
+    for row.phase in ("parsing", "headings", "search", "committing"):
+        assert measured_units(None, row) is None
+    row.phase = "search"
+    row.draft_summary = {"commit_units": {"phase": "search", "attempt": 2, "done": 41000, "name": PRIVATE}}
+    assert measured_units(None, row) == {"stage": "search", "done": 41000}
+    row.draft_summary["commit_units"]["total"] = 50000
+    assert measured_units(None, row) is None
+    row.phase = "persisting"
     for done, total in [(True, 5), (0, 0), (7, 5), (0, 2**53)]:
         row.processed_messages, row.total_messages = done, total
         assert measured_units(None, row) is None

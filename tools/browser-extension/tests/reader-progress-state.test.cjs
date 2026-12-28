@@ -279,5 +279,10 @@ test("batch server counters require a measured denominator and may reset between
  const active={phase:'processing',stats:{serverProgress:81}};
  assert.doesNotMatch(p.batchText(active,false),/%/);
  assert.equal(p.batchText({...active,serverUnits:{stage:'messages',done:4,total:7}},false),'Saving messages · 4/7');
+ assert.equal(p.batchText({...active,serverUnits:{stage:'checking_sources',done:1048576,total:2097152}},true),'校验来源文件 · 1.0 MiB / 2.0 MiB');
+ assert.equal(p.batchText({...active,serverUnits:{stage:'checking_draft',done:1024,total:30000}},false),'Checking messages · 1024/30000');
+ assert.equal(p.batchText({...active,serverUnits:{stage:'saving_attachments',done:32,total:15000}},true),'保存附件 · 32/15000');
+ assert.equal(p.batchText({...active,serverUnits:{stage:'search',done:41000}},false),'Building search index · 41000 documents indexed');
+ for(const units of [{stage:'search',done:41000,total:42000},{stage:'search',done:true},{stage:'search',done:0}])assert.equal(p.serverUnits(units),null);
  for(const units of [{stage:'messages',done:8,total:7},{stage:'messages',done:0,total:0},{stage:'private',done:1,total:3}])assert.equal(p.batchText({...active,serverUnits:units},false),'Reader is processing');
 });

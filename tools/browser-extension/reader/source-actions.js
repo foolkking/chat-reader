@@ -147,6 +147,7 @@ async function act(m,s,path,host,completedExcerpt=false){
       ...(["restart","cancelled"].includes(state)&&(!j?.intent||!dest||j.intent.project!==(dest.project||null)||j.intent.textOnly!==!!dest.textOnly)?{chooseTarget:true}:{}),
       ...(j&&!j.batch&&ReaderProgress.canRecapture(j)?{autoAvailable:true}:{}),...(j?.mode==="append"&&state==="cancelled"?{appendCancelled:true}:{}),
       ...(j?{step:ReaderProgress.snapshot(j.step),stats:ReaderProgress.accumulate(null,j.stats),
+        serverUnits:j.phase==="processing"&&j.mode!=="append"?ReaderProgress.serverUnits(j.serverUnits):null,
         taskPhase:["reading","uploading","upload-wait","received","processing","queued","resource-wait","review","done",
           "cancelled","attention","capture-interrupted","upload-paused","upload-unknown","reconnect","check",
           "append-ready","append-complete","append-attention"].includes(j.phase)?j.phase:null,

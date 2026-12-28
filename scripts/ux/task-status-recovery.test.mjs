@@ -36,6 +36,10 @@ test("the mounted recovery matrix is a required CI step with retained evidence",
   }
 });
 const copyModule = { exports: {} };
+const inventory = {};
+new Function("exports", ts.transpileModule(readFileSync(new URL("../../apps/web/lib/offline-inventory.ts", import.meta.url), "utf8"), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText)(inventory);
 const copyCode = ts.transpileModule(readFileSync(new URL("../../apps/web/features/import/import-workspace-copy.ts", import.meta.url), "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
@@ -85,6 +89,7 @@ function fixture({ rows = [task()], locale = "en-US", placement = "center", stor
         return observers.get(key).observer.getCurrentResult();
       } },
     "../../lib/api": api, "../../lib/offline-access": api,
+    "../../lib/offline-inventory": inventory,
     "../../lib/context-return-recovery": contextRecovery,
     "../../components/preferences-provider": { usePreferences: () => ({ resolvedLocale: locale }),
       useTranslations: () => key => ({ tasks: "Tasks", noActiveTasks: "No active tasks" })[key] ?? key },

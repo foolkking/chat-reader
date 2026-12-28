@@ -261,6 +261,12 @@ class Contracts(unittest.TestCase):
         self.assertEqual(cycles["login_committed"]["verify_ms"]["p50"], 80.1)
         self.assertEqual(cycles["offline_fork_clean_exit"]["prepare_ms"]["max"], 9.1)
         self.assertEqual(cycles["login_other"], {"count": 1})
+        worker = run_matrix.CycleMeasurements()
+        for pending in (True, False, "unsafe-value"):
+            worker.observe(json.dumps(dict(event="offline_worker_cycle", forked=True, exited_cleanly=False,
+                                           reconciliation_pending=pending)))
+        self.assertEqual(worker.summary(), {
+            "offline_fork_failed_exit": {"count": 3}, "offline_fork_reconciliation_pending": {"count": 1}})
 
     def test_pressure_history_survives_busy_tail_without_persisting_log_content(self):
         row = b"bounded_import_pressure phase=commit point=unit available=1 admitted=2 anon=3 pending=4\n"

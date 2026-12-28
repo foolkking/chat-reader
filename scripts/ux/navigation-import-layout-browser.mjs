@@ -293,7 +293,9 @@ try {
         await expect(page.getByRole("heading", { name: "本次课程资料/排序与检索说明.md", exact: true })).toBeVisible();
         await expect(page.getByRole("heading", { name: "旧文件 A 的格式", exact: true })).toHaveCount(0);
         await expect(page.getByRole("button", { name: /重新生成预览|Rebuild preview/, exact: true })).not.toBeVisible();
-        await expect(page.getByRole("button", { name: /导入 1 个对话|Import 1 conversations/, exact: true })).toBeEnabled();
+        await expect(page.getByRole("button", {
+          name: locale === "zh-CN" ? "导入 1 个对话" : "Import 1 conversation", exact: true,
+        })).toBeEnabled();
         await expect(page.getByText(/可设置格式 0|Cannot be mapped yet 0|Can be mapped 0/)).toHaveCount(0);
         await page.getByRole("button", { name: /来源与预览|Source & preview/ }).click();
         await expect(page.getByText("本次课程：排序与检索", { exact: true })).toBeVisible();

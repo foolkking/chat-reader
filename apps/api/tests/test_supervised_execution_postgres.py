@@ -45,6 +45,8 @@ def queued(factory, kind="personal_search_backfill", payload=None):
 
 
 def test_repeated_progress_and_heartbeat_are_not_business_progress(runtime):
+    from sqlalchemy import event
+
     engine, factory = runtime
     task_id = queued(factory)
     with factory() as db:
@@ -61,6 +63,56 @@ def test_repeated_progress_and_heartbeat_are_not_business_progress(runtime):
         with factory() as db:
             assert db.get(TaskExecutionControl, SLOT).progress_at > first
             assert db.get(TaskExecutionControl, SLOT).task_id == task_id
+
+        # An ordinary status poll may overlap the worker's final commit. It
+        # must not reserve the control row against the worker or cancellation.
+        available = []
+
+        def observe_poll(conn, cursor, statement, parameters, context, executemany):
+            if available or TaskExecutionControl.__tablename__ not in statement:
+                return
+            available.append(False)
+            with factory() as writer:
+                row = writer.query(TaskExecutionControl).filter_by(
+                    slot=SLOT, token=identity[2]).with_for_update(skip_locked=True).one_or_none()
+                available[0] = row is not None
+
+        event.listen(engine, "after_cursor_execute", observe_poll)
+        try:
+            child = SimpleNamespace(poll=lambda: None, wait=lambda timeout: 0)
+            supervisor.supervise(child, identity[2], SimpleNamespace(superseded=False), WorkerShutdown(),
+                                 factory=factory)
+        finally:
+            event.remove(engine, "after_cursor_execute", observe_poll)
+        assert available == [True]
+
+        def age_progress():
+            with factory() as writer:
+                writer.get(TaskExecutionControl, SLOT).progress_at = datetime.now(timezone.utc) - timedelta(hours=1)
+                writer.commit()
+
+        def worker_caught_up(conn, cursor, statement, parameters, context, executemany):
+            if not available or TaskExecutionControl.__tablename__ not in statement:
+                return
+            available.clear()
+            monitor.check(byte_count=64, force=True)
+
+        # If progress advances after the stale read but before the supervisor
+        # locks the row, the fresh value wins. A truly stalled task still stops.
+        age_progress()
+        event.listen(engine, "after_cursor_execute", worker_caught_up)
+        try:
+            supervisor.supervise(child, identity[2], SimpleNamespace(superseded=False), WorkerShutdown(),
+                                 factory=factory)
+        finally:
+            event.remove(engine, "after_cursor_execute", worker_caught_up)
+        assert not available
+        with factory() as db:
+            assert db.get(TaskExecutionControl, SLOT).stop_requested_at is None
+        age_progress()
+        supervisor.supervise(child, identity[2], SimpleNamespace(superseded=False), WorkerShutdown(), factory=factory)
+        with factory() as db:
+            assert db.get(TaskExecutionControl, SLOT).stop_reason == "stalled"
 
 
 def test_cancellation_is_independent_of_locked_canonical_row(runtime):

@@ -535,10 +535,10 @@ def test_v2_zip_stop_keeps_polling_light_and_revalidates_at_each_write_boundary(
     hashes = []
     original = bounded_io.file_hash
 
-    def observed(path):
+    def observed(path, **options):
         if path == source:
             hashes.append(path.stat().st_size)
-        return original(path)
+        return original(path, **options)
 
     monkeypatch.setattr(bounded_io, "file_hash", observed)
     monkeypatch.setattr(stream_draft, "file_hash", observed)
@@ -563,6 +563,7 @@ def test_v2_zip_stop_keeps_polling_light_and_revalidates_at_each_write_boundary(
     process_import(uuid.UUID(iid), session_factory=factory)
     record_property("worker_zip_hash_passes", len(hashes))
     assert hashes and all(size == len(raw) for size in hashes)
+    assert hashes == [len(raw)]
     assert bounded_client.get(task).json()["status"] == ("failed" if change_after_queue else "committed")
     with factory() as db:
         assert db.query(Conversation).count() == (0 if change_after_queue else 1)

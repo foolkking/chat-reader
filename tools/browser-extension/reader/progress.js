@@ -220,14 +220,18 @@ globalThis.ReaderProgress = (() => {
     return parts.join(" · ");
   }
   function serverUnits(value){
-    if(!value||!["archives","recognition","validation","draft","messages"].includes(value.stage)||!count(value.done)||!count(value.total)||!value.total||value.done>value.total)return null;
+    if(value?.stage==="search"&&count(value.done)&&value.done>0&&value.total===undefined)return {stage:"search",done:value.done};
+    if(!value||!["archives","recognition","validation","draft","messages","checking_draft","checking_sources","saving_attachments"].includes(value.stage)||!count(value.done)||!count(value.total)||!value.total||value.done>value.total)return null;
     return {stage:value.stage,done:value.done,total:value.total};
   }
   function batchText(job,zh){
     if(!["received","processing","queued","resource-wait"].includes(job.phase))return currentText(job,zh);
     const units=job.phase==="processing"&&serverUnits(job.serverUnits);
     if(!units)return currentText({...job,step:null,stats:{}},zh);
-    const stages={messages:["写入消息","Saving messages"],archives:["读取归档","Reading archive"],recognition:["识别内容","Recognizing content"],validation:["核对内容","Checking content"],draft:["准备写入","Preparing to save"]};
+    if(units.stage==="search")return zh?`构建搜索索引 · 已索引 ${units.done} 项`:`Building search index · ${units.done} documents indexed`;
+    if(units.stage==="checking_sources")return `${zh?"校验来源文件":"Verifying source files"} · ${size(units.done)} / ${size(units.total)}`;
+    const stages={messages:["写入消息","Saving messages"],archives:["读取归档","Reading archive"],recognition:["识别内容","Recognizing content"],validation:["核对内容","Checking content"],draft:["准备写入","Preparing to save"],
+      checking_draft:["核对消息","Checking messages"],saving_attachments:["保存附件","Saving attachments"]};
     return `${stages[units.stage][zh?0:1]} · ${units.done}/${units.total}`;
   }
   function currentText(job,zh){

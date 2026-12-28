@@ -207,7 +207,7 @@ def _existing_spool_paths(directory: Path, descriptor: dict) -> set[Path]:
     return paths
 
 
-def iter_stream_draft(record, *, db=None):
+def iter_stream_draft(record, *, db=None, verified_archives=None, progress=None):
     from app.services.adaptive_import.memory_budget import import_analysis_admission
     from app.services.import_pipeline.draft_store import ImportDraftError
     root = Path(get_settings().import_storage_dir).resolve()
@@ -241,10 +241,6 @@ def iter_stream_draft(record, *, db=None):
                     or manifest["owner"] != str(record.owner_user_id)
                     or not _matches_fingerprint(manifest["source_fingerprint"], record.source_fingerprint)):
                 raise ImportDraftError("Import draft source changed.")
-            from app.services.adaptive_import.archive_sources import _artifact_path
-            for artifact in record.artifacts:
-                if file_hash(_artifact_path(record, artifact)) != artifact.sha256:
-                    raise ImportDraftError("Import source integrity check failed.")
             headers = RecordSpool.open_verified(path.parent, manifest["conversations"])
             count = messages = 0
             expected_header_fields = {
@@ -270,7 +266,7 @@ def iter_stream_draft(record, *, db=None):
                 messages += len(spool)
                 if header["message_count"] != len(spool):
                     raise ImportDraftError("Import draft message count does not match preview.")
-                for item in spool:
+                for index, item in enumerate(spool, 1):
                     if (
                             not isinstance(item, dict)
                             or not {"message"} <= set(item)
@@ -282,6 +278,9 @@ def iter_stream_draft(record, *, db=None):
                             )):
                         raise ImportDraftError("Import draft record is invalid.")
                     decode_message(item["message"])
+                    checked = messages - len(spool) + index
+                    if progress is not None and checked % 256 == 0:
+                        progress.checking_draft(checked, manifest["message_count"])
             summary = record.draft_summary or {}
             if (
                     count != manifest["conversation_count"]
@@ -289,6 +288,27 @@ def iter_stream_draft(record, *, db=None):
                     or count != summary.get("conversation_count")
                     or messages != summary.get("message_count")):
                 raise ImportDraftError("Import draft conversation count does not match preview.")
+
+            # Check the retained sources once, immediately before yielding the
+            # first writable draft. Only this commit can reuse the ZIP proof.
+            # Other readers (including retry admission) still hash every file.
+            from app.services.adaptive_import.archive_sources import (
+                ARCHIVE_SOURCE_TYPE, _artifact_path, _verify_archive_source, archive_catalog_view,
+            )
+            on_bytes = None
+            if progress is not None:
+                progress.checking_draft(messages, messages)
+                on_bytes = progress.source_counter(sum(item.byte_size for item in record.artifacts), messages)
+            for artifact in record.artifacts:
+                if (verified_archives is not None and artifact.source_type == ARCHIVE_SOURCE_TYPE
+                        and not (artifact.parsed_summary or {}).get("context_part_of")):
+                    _verify_archive_source(record, artifact, archive_catalog_view(record, artifact.id),
+                                           verified_archives, on_bytes=on_bytes)
+                else:
+                    source = _artifact_path(record, artifact)
+                    digest = file_hash(source, on_bytes=on_bytes) if on_bytes is not None else file_hash(source)
+                    if digest != artifact.sha256:
+                        raise ImportDraftError("Import source integrity check failed.")
 
             for header in headers:
                 if "attachment_records" in header:

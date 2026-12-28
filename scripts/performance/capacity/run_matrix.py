@@ -180,6 +180,8 @@ class CycleMeasurements:
         if row.get("event") == "offline_worker_cycle" and type(row.get("forked")) is bool:
             family = "offline_fork" if row["forked"] else "offline_cold"
             outcome = "clean_exit" if row.get("exited_cleanly") is True else "failed_exit"
+            if outcome == "failed_exit" and row.get("reconciliation_pending") is True:
+                self.outcomes[f"{family}_reconciliation_pending"] += 1
             names = ("prepare_ms", "claim_ms", "execution_exit_ms")
         elif (row.get("event") == "api_request_completed" and row.get("route_template") == "/api/auth/login"
               and row.get("method") == "POST"):

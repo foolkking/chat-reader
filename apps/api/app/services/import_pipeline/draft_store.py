@@ -108,10 +108,10 @@ def read_import_draft(record: ImportRecord) -> list[CanonicalDraftConversation]:
     return list(iter_import_draft(record))
 
 
-def iter_import_draft(record: ImportRecord, *, db=None):
+def iter_import_draft(record: ImportRecord, *, db=None, verified_archives=None, progress=None):
     if (record.draft_summary or {}).get("format_version") == 2:
         from app.services.import_pipeline.stream_draft import iter_stream_draft
-        yield from iter_stream_draft(record, db=db)
+        yield from iter_stream_draft(record, db=db, verified_archives=verified_archives, progress=progress)
         return
     if not record.draft_storage_uri or not record.draft_sha256:
         raise ImportDraftError("Import preview has no durable canonical draft.")

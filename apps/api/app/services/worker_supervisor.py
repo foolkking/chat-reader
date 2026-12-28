@@ -435,11 +435,26 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
         try:
             with factory() as db:
                 bound_worker_transaction(db)
-                control = db.query(TaskExecutionControl).filter_by(slot=slot, token=token).with_for_update(skip_locked=True).one_or_none()
+                # A normal primary poll is read-only. Reserving the row on
+                # every tick can block a commit fence or cause the worker's
+                # SKIP LOCKED finalization to miss its own control record.
+                query = db.query(TaskExecutionControl).filter_by(slot=slot, token=token)
+                shutting_down = shutdown.requested or reporter.superseded
+                locked = shutting_down or slot == SECONDARY
+                if locked:
+                    control = query.with_for_update(skip_locked=True).one_or_none()
+                else:
+                    control = query.one_or_none()
+                    if (control is not None and not control.finished_at and not control.stop_requested_at
+                            and _seconds(control.progress_at) >= stall_seconds):
+                        # Progress may have advanced between our snapshot and
+                        # the lock. Re-read this exact execution before stopping.
+                        control = query.populate_existing().with_for_update(skip_locked=True).one_or_none()
+                        locked = True
                 if control is not None:
-                    if shutdown.requested or reporter.superseded:
+                    if shutting_down:
                         request_stop(db, control, "shutdown")
-                    elif _seconds(control.progress_at) >= stall_seconds:
+                    elif locked and _seconds(control.progress_at) >= stall_seconds:
                         request_stop(db, control, "stalled")
                     elif slot == SECONDARY and control.task_kind == "job" and time.monotonic() - pressure_checked >= 1:
                         from app.services.background_parallel import can_defer, under_pressure
@@ -450,7 +465,8 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
                                 request_stop(db, control, "parallel_resource")
                     if control.stop_requested_at and stop_started is None:
                         stop_started = time.monotonic()
-                    db.commit()
+                    if locked:
+                        db.commit()
                 unavailable_reported = False
         except SQLAlchemyError:
             # Scheduling stays paused. A stop already observed still has its
@@ -784,6 +800,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         if offline:
                             structured_event(logger, logging.INFO, "offline_worker_cycle",
                                 forked=template is not None, exited_cleanly=previous_offline,
+                                reconciliation_pending=child.returncode == 2,
                                 prepare_ms=round(1000 * (prepared_at - preparation_start), 3),
                                 claim_ms=round(1000 * (delivery_at - prepared_at), 3),
                                 execution_exit_ms=round(1000 * (last_execution_exit_at - delivery_at), 3))

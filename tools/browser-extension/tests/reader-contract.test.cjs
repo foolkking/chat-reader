@@ -248,6 +248,11 @@ test("source task display is attempt/account scoped and an extended append ticke
   assert.match(current.progressKey,/^[a-f0-9]{64}$/);assert.equal(current.progressKey,again.progressKey);
   assert.doesNotMatch(JSON.stringify(current),/append-attempt|synthetic-device/);
   const saved=await invoke("source-state","save-attempt");assert.notEqual(saved.progressKey,current.progressKey);
+  local.jobs[1].phase="processing";
+  local.jobs[1].serverUnits={stage:"saving_attachments",done:50,total:15000,name:"private-file"};
+  assert.deepEqual((await invoke("source-state","save-attempt")).serverUnits,{stage:"saving_attachments",done:50,total:15000});
+  local.jobs[1].phase="uploading";
+  assert.equal((await invoke("source-state","save-attempt")).serverUnits,null);
   local.jobs[0].phase="append-complete";local.jobs[0].partial=true;local.jobs[0].appendResult={added:1,skipped:0,partial:true};
   assert.equal((await invoke("source-state","append-attempt")).state,"append-partial");
   local.jobs[0].phase="append-ready";local.jobs[0].partial=false;

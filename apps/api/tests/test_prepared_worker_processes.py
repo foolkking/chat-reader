@@ -484,9 +484,15 @@ def test_compact_template_rechecks_first_ready_and_rejects_invalid_handoffs(monk
     with pytest.raises(ValueError):
         handle.activate("import", uuid.uuid4(), "invalid\nidentity")
     assert handle.state == "ready"
-    for reply in (b"E", b"", b"D"):
+    for reply in (b"E", b"", b"D", b"F"):
         monkeypatch.setattr(handle, "_response", lambda timeout: reply)
         assert not handle.ready_for_claim(WorkerShutdown())
+    for reply, code in [(b"F", 2), (b"E", 3), (b"", 3), (b"?", 3), (b"D", 0)]:
+        handle.state = "running"
+        monkeypatch.setattr(handle, "_response", lambda timeout: reply)
+        assert handle.wait(0) == code
+        assert handle.state == ("idle" if code == 0 else "failed")
+    handle.state = "ready"
     handle.process.poll = lambda: 1
     monkeypatch.setattr(handle, "_response", lambda timeout: None)
     assert not handle.ready_for_claim(WorkerShutdown())

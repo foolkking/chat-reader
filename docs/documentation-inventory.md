@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充[大包提交与进度读回](system/ADAPTIVE_IMPORT_CONTRACT.md#commit-progress)，列明来源复核、阶段计量与执行槽检查边界。
+
 2026-12-28 同步 [API 流式转发](deployment.md#stream-api-requests)、[打印范围](system/USER_FLOWS.md#print-conversation-range)、[功能清单](system/FEATURE_INVENTORY.md)和[大包与多人实测](testing.md#transfer-print-20261228)。打印分页在 `print/print-messages.ts`，回归入口为 `scripts/ux/print-messages.test.mjs` 和 `scripts/ux/upstream-mutation-proxy.test.mjs`。
 
 2026-12-28 更新[首次部署和离线包的容量策略](system/ADMINISTRATIVE_QUOTAS.md#account-storage)及[三档大包、百人和千人轮换实测](testing.md#compact-archive-20261228)。

@@ -882,6 +882,11 @@ export type BackgroundTaskRead = {
   export_format?: string | null;
   offline_target?: OfflineDownloadTarget | null;
   result: {
+    progress_units?: {
+      stage: "checking_draft" | "checking_sources" | "saving_attachments";
+      done: number;
+      total: number;
+    };
     attachment_recovery?: {
       missing_attachments: number;
       repaired_occurrences: number;

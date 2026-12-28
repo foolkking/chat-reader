@@ -171,15 +171,18 @@ def process_import(
     last_phase = None
     last_publish = 0.0
 
-    def report(phase: str, progress: int, processed: int, total: int) -> None:
+    def report(phase: str, progress: int, processed: int, total: int, units=None) -> None:
         nonlocal progress_unavailable, last_phase, last_publish
         from app.services.worker_maintenance import bound_worker_transaction
         from app.services.execution_control import business_progress
-        business_progress((phase, progress, processed, total))
+        business_progress((phase, progress, processed, total, units))
         # Keep cancellation and worker liveness at message granularity, but do
         # not open a second transaction for every message of a long transcript.
         now = time.monotonic()
-        if phase == last_phase and now - last_publish < 0.5 and processed < total:
+        # Multi-conversation imports can alternate attachments and messages
+        # thousands of times. Index batches also have processed == total.
+        if now - last_publish < 0.5 and (phase == last_phase
+                                        or {phase, last_phase} <= {"persisting", "saving_attachments"}):
             return
         last_phase, last_publish = phase, now
         # SQLite has a single writer. Once the atomic canonical transaction has
@@ -193,8 +196,11 @@ def process_import(
                 # commit. Progress never changes that key. FOR UPDATE would
                 # skip our own import for the entire attachment-heavy write.
                 from sqlalchemy.orm import load_only
+                columns = [ImportRecord.id, ImportRecord.attempt_count, ImportRecord.started_at]
+                if units is not None:
+                    columns.append(ImportRecord.draft_summary)
                 record = (progress_db.query(ImportRecord)
-                    .options(load_only(ImportRecord.id, ImportRecord.attempt_count, ImportRecord.started_at))
+                    .options(load_only(*columns))
                     .filter(ImportRecord.id == import_id, ImportRecord.status == "processing")
                     .with_for_update(key_share=True, skip_locked=True).populate_existing().one_or_none())
                 # Image-fit warnings can already hold this row in the outer
@@ -205,6 +211,10 @@ def process_import(
                 record.progress = max(0, min(progress, 99))
                 record.processed_messages = processed
                 record.total_messages = total
+                if units is not None:
+                    record.draft_summary = {**(record.draft_summary or {}), "commit_units": {
+                        "attempt": record.attempt_count, "phase": phase, "done": units[0], "total": units[1],
+                    }}
                 record.heartbeat_at = datetime.now(timezone.utc)
                 progress_db.commit()
             progress_unavailable = False
@@ -229,7 +239,8 @@ def process_import(
             if record.draft_storage_uri and record.source_profile != "native_conversation_append_v1":
                 from app.services.uploads import reserve_analysis_before_writes
                 reserve_analysis_before_writes(db)
-            result = commit_import_preview(import_id, db, progress_callback=report)
+            from app.services.import_pipeline.commit_progress import CommitProgress
+            result = commit_import_preview(import_id, db, progress_callback=CommitProgress(report))
             # Noise review is deliberately best-effort: a scanner outage must
             # never turn a successful canonical import into a failed import.
             try:

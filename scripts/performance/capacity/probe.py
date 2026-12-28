@@ -288,6 +288,13 @@ class Probe:
                 deadlines.add(need["next_retry_at"])
             processed = row.get("processed_messages", task.get("processed_items"))
             progress = row.get("progress", task.get("progress"))
+            units = row.get("progress_units") if mode == "commit" else None
+            if units is not None:
+                check(isinstance(units, dict) and units.get("stage") == phase
+                      and type(units.get("done")) is int and units["done"] >= 0
+                      and (phase == "search" and "total" not in units or
+                           type(units.get("total")) is int and units["done"] <= units["total"] and units["total"] > 0),
+                      "job.invalid_units")
             stalled = retries.observe(phase, need.get("reason"), need.get("next_retry_at"), processed, progress)
             self.run.log(
                 "poll",
@@ -296,6 +303,8 @@ class Probe:
                 wait_reason=tag(need.get("reason")),
                 progress=progress,
                 processed=processed,
+                unit_done=units["done"] if units else None,
+                unit_total=units.get("total") if units else None,
                 memory_retries_without_progress=stalled,
                 queued_s=delta(task.get("queued_at"), task.get("started_at")),
                 execution_s=delta(task.get("started_at"), task.get("completed_at")),

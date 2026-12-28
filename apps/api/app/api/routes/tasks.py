@@ -502,8 +502,10 @@ def _job_label(job_type: str) -> str:
 
 
 def _import_task(record: ImportRecord, db: Session, *, results=None) -> BackgroundTaskRead:
+    from app.services.import_pipeline.commit_progress import commit_units
     from app.services.adaptive_import.resource_wait import public_wait
     receipt = public_receipt(record)
+    units = commit_units(record)
     execution = _execution_fields(record)
     # Cleanup retires source files, never the owned canonical conversations.
     if receipt and record.status != "committed":
@@ -524,6 +526,8 @@ def _import_task(record: ImportRecord, db: Session, *, results=None) -> Backgrou
         label=primary_filename(record),
         source_label=primary_filename(record),
         result={"conversation_ids": [str(value) for value in conversation_ids],
+                **({"indexed_documents": units["done"]} if units and units["stage"] == "search"
+                   else {"progress_units": units} if units else {}),
                 **({"source_cleanup": receipt} if receipt else {})},
         error_message=public_task_error(record.error_message, fallback="IMPORT_FAILED"),
         resource_wait=public_wait(record.analysis_summary) if record.phase in {"waiting_resources", "resource_paused"} else None,

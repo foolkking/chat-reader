@@ -4,7 +4,7 @@ The supervisor keeps its normal election and claims one job at a time. The
 template reads a one-byte start command, forks *before* any task is delivered,
 and waits for physical exit. Each child must still acquire the execution lease,
 validate its token and reconcile normally. No connection or task state returns
-to the parent. The only possible responses are ready, exited and failed.
+to the parent. Distinguish unfinished reconciliation from other exit failures.
 """
 import gc
 import os
@@ -62,7 +62,7 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
             return command
         _, status = os.waitpid(pid, 0)
         if status != 0:
-            os.write(1, b"E")
+            os.write(1, b"F" if os.waitstatus_to_exitcode(status) == 2 else b"E")
             break
         os.write(1, b"D")
     return None
@@ -138,7 +138,7 @@ class WorkerTemplate:
         if self.state == "running":
             reply = self._response(timeout)
             if reply is not None:
-                self.returncode = 0 if reply == b"D" else 3
+                self.returncode = {b"D": 0, b"F": 2}.get(reply, 3)
                 self.state = "idle" if self.returncode == 0 else "failed"
         return self.returncode
 

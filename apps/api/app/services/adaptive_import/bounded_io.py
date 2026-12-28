@@ -59,7 +59,7 @@ def copy_stream(source, target, *, maximum: int) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
-def file_hash(path: Path) -> str:
+def file_hash(path: Path, *, on_bytes=None) -> str:
     result = hashlib.sha256()
     with path.open("rb") as source:
         since_release = 0
@@ -70,9 +70,13 @@ def file_hash(path: Path) -> str:
             if since_release >= MESSAGE_BYTES:
                 release_file_cache(source)
                 checkpoint()
+                if on_bytes is not None:
+                    on_bytes(since_release)
                 since_release = 0
         release_file_cache(source)
         checkpoint()
+        if since_release and on_bytes is not None:
+            on_bytes(since_release)
     return result.hexdigest()
 
 

@@ -538,6 +538,8 @@ def _verify_archive_source(
     artifact: SourceArtifact,
     catalog: dict[str, Any],
     verified: set[str] | None,
+    *,
+    on_bytes=None,
 ) -> None:
     # Check placeholder authority even if this source was already verified.
     # A legacy available-only catalog can use its SourceArtifact SHA, but an
@@ -550,7 +552,8 @@ def _verify_archive_source(
     key = f"{archive_id}:{catalog['classification_version']}"
     if verified is None or key not in verified:
         from app.services.adaptive_import.bounded_io import file_hash
-        digest = file_hash(_artifact_path(record, artifact))
+        path = _artifact_path(record, artifact)
+        digest = file_hash(path, on_bytes=on_bytes) if on_bytes is not None else file_hash(path)
         # Old available-only v1 catalogs predate source_sha256. The owned
         # SourceArtifact still binds their bytes; missing identities require
         # the stronger source-bound catalog introduced with placeholders.

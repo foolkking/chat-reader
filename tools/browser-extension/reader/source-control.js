@@ -40,22 +40,23 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
   progressBox.hidden=true;meter.hidden=true;progressText.id="reader-transfer-description";meter.setAttribute("aria-hidden","true");
   phaseLive.setAttribute("role","status");phaseLive.style.cssText="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
   progressBox.append(progressText,meter);bar.append(openWorkspace,main,toggle);shadow.append(style,progressBox,bar,menu,phaseLive);
-  let step=null,announced="",stats={},taskPhase=null,progressKey=null,chooseTarget=false,automaticPending=false,appendCancelled=false;
+  let step=null,announced="",stats={},taskPhase=null,serverUnits=null,progressKey=null,chooseTarget=false,automaticPending=false,appendCancelled=false;
   const handedOff=()=>["upload","upload-wait"].includes(step?.stage);
-  function resetProgress(){stats={};taskPhase=null;step=null;announced="";showProgress(null);}
+  function resetProgress(){stats={};taskPhase=null;serverUnits=null;step=null;announced="";showProgress(null);}
   function showProgress(value){
     const previous=step?.stage;step=ReaderProgress.snapshot(value);stats=ReaderProgress.accumulate(stats,step);
     if(busy&&step?.stage==="upload-wait"){state="queued-upload";taskPhase="upload-wait";paint();}
     else if(busy&&state==="queued-upload"&&step?.stage==="upload"){state="saving";taskPhase="uploading";paint();}
     const zh=navigator.language.startsWith("zh"),server=["received","processing","queued","resource-wait"].includes(taskPhase);
-    progressText.textContent=state==="saving"?ReaderProgress.currentText({step,stats,phase:taskPhase},zh):
+    const progress={step,stats,phase:taskPhase,serverUnits};
+    progressText.textContent=state==="saving"?(serverUnits?ReaderProgress.batchText(progress,zh):ReaderProgress.currentText(progress,zh)):
       state==="cancelled"?L("上次导入已取消","Last import cancelled"):state==="restart"?L("上次未能导入","Last import did not finish"):
       state==="uncertain"?L("Reader 尚未确认结果，可先导入其他对话。","Reader has not confirmed yet. You can import other conversations."):"";
     progressBox.hidden=!progressText.textContent;
     meter.hidden=!step?.total||state!=="saving"||server;
     toggle.disabled=busy&&handedOff();
     if(step?.total){meter.max=step.total;meter.value=step.done||0;}
-    const announcement=state+":"+(step?.stage||"")+":"+(taskPhase||"")+":"+created;
+    const announcement=state+":"+(step?.stage||"")+":"+(taskPhase||"")+":"+(serverUnits?.stage||"")+":"+created;
     if(announcement!==announced){announced=announcement;phaseLive.textContent=progressText.textContent||
       (["queued-upload","saved","copy","partial","current","update","changed-source","append-complete","append-partial"].includes(state)?displayName()[0]:"");}
     if(!progressBox.hidden)main.setAttribute("aria-describedby",progressText.id);else main.removeAttribute("aria-describedby");
@@ -164,6 +165,7 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     if((["connect","reconnect","unavailable"].includes(state)||r.error==="denied")&&!r.stats){resetProgress();progressKey=null;attempt="";attemptSample=null;}
     if(r.stats)stats=ReaderProgress.accumulate(stats,r.stats);
     if(Object.hasOwn(r,"taskPhase"))taskPhase=r.taskPhase;
+    serverUnits=taskPhase==="processing"?ReaderProgress.serverUnits(r.serverUnits):null;
     showProgress(r.step||step);paint();
     // Preserve this attempt's final acknowledgement once; subsequent visits
     // and receipt updates describe the whole conversation again.

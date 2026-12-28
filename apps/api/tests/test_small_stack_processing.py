@@ -861,6 +861,8 @@ def test_directory_streams_across_cursor_and_spool_boundaries(client):
 @pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
                     reason="requires explicitly selected disposable PostgreSQL")
 def test_progress_shares_fk_lock_but_skips_a_writer(isolated_schema, monkeypatch):
+    from app.services.import_pipeline.commit_progress import commit_units
+
     engine, migrate = isolated_schema
     migrate("head")
     factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
@@ -870,6 +872,7 @@ def test_progress_shares_fk_lock_but_skips_a_writer(isolated_schema, monkeypatch
         db.add(owner)
         db.flush()
         task = ImportRecord(owner_user_id=owner.id, status="processing", source_profile="synthetic",
+                            session_state="IMPORTING", draft_summary={"format_version": 2, "message_count": 13},
                             source_fingerprint="synthetic", attempt_count=1, started_at=now)
         db.add(task)
         db.commit()
@@ -878,9 +881,22 @@ def test_progress_shares_fk_lock_but_skips_a_writer(isolated_schema, monkeypatch
 
     def commit_under_fk_lock(identity, db, progress_callback):
         db.query(ImportRecord.id).filter_by(id=identity).with_for_update(read=True, key_share=True).one()
+        progress_callback.checking_draft(5, 13)
+        with factory() as observer:
+            row = observer.get(ImportRecord, identity)
+            assert commit_units(row) == {"stage": "checking_draft", "done": 5, "total": 13}
+            assert (row.processed_messages, row.total_messages) == (0, 13)
+        advance = progress_callback.source_counter(2**32, 13)
+        with factory() as observer:
+            row = observer.get(ImportRecord, identity)
+            assert commit_units(row) == {"stage": "checking_sources", "done": 0, "total": 2**32}
+            assert row.draft_summary["format_version"] == 2 and row.draft_summary["message_count"] == 13
+        advance(2**31)
         progress_callback("persisting", 45, 7, 13)
         with factory() as observer:
-            observed.append(observer.get(ImportRecord, identity).processed_messages)
+            row = observer.get(ImportRecord, identity)
+            assert commit_units(row) is None
+            observed.append(row.processed_messages)
             observed.append(refresh_active_task_heartbeat(
                 observer, task_kind="import", task_id=identity, execution=(1, now, None)))
             observer.commit()
@@ -896,7 +912,9 @@ def test_progress_shares_fk_lock_but_skips_a_writer(isolated_schema, monkeypatch
     assert import_queue.process_import(task_id, factory) is None
     assert observed == [7, True, 7, False]
     with factory() as db:
-        assert db.get(ImportRecord, task_id).status == "failed"
+        failed = db.get(ImportRecord, task_id)
+        assert failed.status == "failed"
+        assert commit_units(failed) is None
 
 
 def test_cold_device_and_library_requests_do_not_load_export_or_restore_handlers():

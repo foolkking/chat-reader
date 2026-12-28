@@ -191,7 +191,7 @@
     "tests/test_extension_batch_recovery.py": {
       "count": 5,
       "shard": 1,
-      "source_lf_sha256": "c99547a54c21cf1b1cd97f4838267a5b593f131df9649ee2c7959f4f5b750ec5"
+      "source_lf_sha256": "03085c64ab2f77e1863869ec8afdd4b4314808c4b05a49f1d07383303043fd53"
     },
     "tests/test_extension_parallel.py": {
       "count": 5,
@@ -376,7 +376,7 @@
     "tests/test_small_stack_processing.py": {
       "count": 30,
       "shard": 1,
-      "source_lf_sha256": "936ef3301f4769aa98835291d6f59edb097381ac9f341de1809ffa787fc03ffd"
+      "source_lf_sha256": "a18d34a2341a20fd9dfba00543bc2a8538176a6683be287c6c8e4c0ac81317a4"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -396,7 +396,7 @@
     "tests/test_import_reentry.py": {
       "count": 18,
       "shard": 1,
-      "source_lf_sha256": "a4823117f4e683866b315e81a2035080310f49453e6869ac51cd8242e29061dd"
+      "source_lf_sha256": "f278cd8281c2ac61155f269831146b2bb7e47b46e695fbdd7bc9d28779b5a076"
     },
     "tests/test_append_write_batches.py": {
       "count": 11,
@@ -3163,7 +3163,7 @@
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "d9b1068a7c0cbccab0ddfde1554c94fdf49b9e7b57c1b70b18d7aea6a1153901",
-      "source_lf_sha256": "d9b1068a7c0cbccab0ddfde1554c94fdf49b9e7b57c1b70b18d7aea6a1153901",
+      "source_lf_sha256": "8e90a9428659913da28157a4173097d9e115d00dbb7b85f7f7653a9995204af8",
       "previous_nodeids": [
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
@@ -4988,7 +4988,7 @@
     },
     "tests/test_prepared_worker_processes.py": {
       "previous_source_lf_sha256": "70a9770c93153e377ca1683ee23c665bad553d9921f707430116f3a6fe29276a",
-      "source_lf_sha256": "368d45f921d3510bc8fff7599c4d47af488c059bb9b44506550e095303d1b513",
+      "source_lf_sha256": "386e896b6c789f20c6ae54535d9749ab189ec04e51a238aedfd9a82885d727a8",
       "previous_nodeids": [
         "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[-0]",
         "tests/test_prepared_worker_processes.py::test_real_idle_child_eof_and_bad_protocol_never_connect_or_claim[\\n-3]",

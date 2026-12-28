@@ -138,6 +138,7 @@ class ImportStatusResponse(BaseModel):
     status: str
     phase: str
     progress: int = Field(ge=0, le=100)
+    progress_units: dict[str, int | str] | None = None
     processed_messages: int
     total_messages: int
     conversation_ids: list[UUID] = Field(default_factory=list)

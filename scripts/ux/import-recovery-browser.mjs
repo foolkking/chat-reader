@@ -664,6 +664,34 @@ try {
       await imported.getByRole("button", { name: /上一页|Previous/ }).click();
       await expect(imported.getByRole("link", { name: /打开第 4 个|Open 4/ })).toBeVisible();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const writesBeforeProgress = writes.length;
+      const importing = { ...row("large-import", "import", "processing"), processed_items: 0, total_items: 30000 };
+      rows.splice(0, rows.length, importing);
+      const progressRow = page.locator("#task-row-large-import");
+      for (const [phase, progress, done, total, zh, en] of [
+        ["checking_draft", 5, 10240, 30000, "核对消息 · 10240 / 30000", "Checking messages · 10240 / 30000"],
+        ["checking_sources", 8, 2 ** 31, 2 ** 32, "校验来源文件 · 2.00 GiB / 4.00 GiB", "Verifying source files · 2.00 GiB / 4.00 GiB"],
+        ["saving_attachments", 24, 10240, 15000, "保存附件 · 10240 / 15000", "Saving attachments · 10240 / 15000"],
+        ["persisting", 65, 24000, 30000, "保存消息 · 24000 / 30000 条消息", "Saving messages · 24000 / 30000 messages"],
+        ["search", 88, 41000, null, "构建搜索索引 · 已索引 41000 项", "Building search index · 41000 documents indexed"],
+        ["committing", 98, null, null, "确认导入结果", "Finalizing import"],
+      ]) {
+        Object.assign(importing, { phase, progress, processed_items: progress >= 88 ? 30000 : phase === "persisting" ? done : 0,
+          result: phase === "search" ? { indexed_documents: done }
+            : progress < 65 ? { progress_units: { stage: phase, done, total } } : {} });
+        if (phase === "checking_draft") await page.goto("https://import-recovery.synthetic/");
+        else if (phase === "saving_attachments") await page.reload();
+        else await page.evaluate(() => window.refreshTasks());
+        await expect(progressRow.getByRole("progressbar")).toHaveAttribute("aria-valuetext",
+          `${locale === "zh-CN" ? zh : en} · ${progress}%`);
+        await expect(progressRow).not.toContainText(/处理完成|Completed/);
+        if (phase !== "persisting") await expect(progressRow).not.toContainText(/(?:^|\D)0 \/ 30000(?!\d)/);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (phase === "saving_attachments") {
+          await progressRow.screenshot({ path: join(out, `attachment-progress-${width}-${locale}-${theme}.png`) });
+        }
+      }
+      assert.equal(writes.length, writesBeforeProgress, "Reading or reopening progress must not resubmit the import");
       // A newly accepted task can be outside the server's list window. Reopening
       // it must also work when regeneration returns a dismissed, idempotent result.
       rows.splice(0, rows.length, { ...row("old-export", "conversation_batch_export", "committed"), result: { artifact_id: "old" } },

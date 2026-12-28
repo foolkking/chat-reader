@@ -649,6 +649,7 @@ def _get_import_or_404(
 
 
 def _import_status(record: ImportRecord, db: Session) -> ImportStatusResponse:
+    from app.services.import_pipeline.commit_progress import commit_units
     conversation_ids = conversation_ids_for_import(db, record)
     message_count = _message_count(db, conversation_ids)
     return ImportStatusResponse(
@@ -657,6 +658,7 @@ def _import_status(record: ImportRecord, db: Session) -> ImportStatusResponse:
         status=record.status,
         phase=record.phase,
         progress=record.progress,
+        progress_units=commit_units(record),
         processed_messages=record.processed_messages,
         total_messages=record.total_messages,
         conversation_ids=conversation_ids,
