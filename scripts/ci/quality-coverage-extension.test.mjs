@@ -17,12 +17,12 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1382);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1382);
-  assert.equal(active.api.collected_count, 8392);
-  assert.equal(active.api.expected_passed, 8389);
-  assert.equal(active.api.additional_existing_cases, 142);
-  assert.equal(Object.keys(active.api.collection_revisions).length, 60);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1384);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1384);
+  assert.equal(active.api.collected_count, 8394);
+  assert.equal(active.api.expected_passed, 8391);
+  assert.equal(active.api.additional_existing_cases, 144);
+  assert.equal(Object.keys(active.api.collection_revisions).length, 61);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 29);
@@ -92,6 +92,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   }
   assert.equal(Object.keys(active.api.assignment).length, 389);
   for (const [file, priorCount, added, count, shard] of [
+    ["test_projects_api.py", 10, 2, 12, 3],
     ["test_bounded_zip_streaming.py", 51, 9, 60, 3],
     ["test_import_analysis_postgres.py", 23, 1, 24, 2],
     ["test_offline_asset_integrity.py", 5, 4, 9, 4],
