@@ -1322,6 +1322,7 @@ for (const locale of ["zh-CN", "en-US"]) test(`${locale}: durable resource waiti
     await f.settle();
     assert.match(text(f.tree()), locale === "zh-CN" ? /等待.*资源/ : /Waiting for.*resources/i);
     assert.match(text(f.tree()), locale === "zh-CN" ? /服务器可用内存不足/ : /Not enough server memory/);
+    assert.match(text(f.tree()), locale === "zh-CN" ? /没有固定时限.*保留来源/ : /no fixed wait limit.*kept while queued/i);
     assert.ok(text(f.tree()).includes(new Date(waiting.resource_wait.next_retry_at).toLocaleTimeString(locale)));
     assert.ok(!find(f.tree(), node => node.props?.role === "progressbar"));
     assert.doesNotMatch(text(f.tree()), /Initial analysis failed|首轮分析失败|100%|damaged|文件损坏/);

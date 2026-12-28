@@ -449,9 +449,9 @@
       "source_lf_sha256": "25ec095567174dcabcc08f511fda02df1cf18936852217abc1841c15420ff004"
     },
     "tests/test_batch_import_boundaries.py": {
-      "count": 4,
+      "count": 13,
       "shard": 2,
-      "source_lf_sha256": "7131dad6e2c0983bf7f0c934d5d94ed4450f630ebc107e75c982f885ad955221"
+      "source_lf_sha256": "7e2e55e17df92e6b9d7e7f6380b19cbd599769d5e7b245c1e794fa9a3525a363"
     }
   },
   "api_fixture_revisions": {
@@ -5756,7 +5756,16 @@
       "tests/test_batch_import_boundaries.py::test_large_fingerprints_are_bound_once_and_legacy_previews_still_verify",
       "tests/test_batch_import_boundaries.py::test_invalid_ranges_fail_before_publication_and_old_drafts_keep_provenance",
       "tests/test_batch_import_boundaries.py::test_destination_rechecked_and_reverse_manual_order_appends_at_the_visible_end",
-      "tests/test_batch_import_boundaries.py::test_heading_counter_spills_without_losing_repeats_and_cleans_up_on_interruption"
+      "tests/test_batch_import_boundaries.py::test_heading_counter_spills_without_losing_repeats_and_cleans_up_on_interruption",
+      "tests/test_batch_import_boundaries.py::test_web_reader_hash_mismatch_is_not_an_editable_mapping",
+      "tests/test_batch_import_boundaries.py::test_attachment_rejection_rolls_back_and_preserves_recovery[False-False]",
+      "tests/test_batch_import_boundaries.py::test_attachment_rejection_rolls_back_and_preserves_recovery[False-True]",
+      "tests/test_batch_import_boundaries.py::test_attachment_rejection_rolls_back_and_preserves_recovery[True-False]",
+      "tests/test_batch_import_boundaries.py::test_attachment_rejection_rolls_back_and_preserves_recovery[True-True]",
+      "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[unclassified]",
+      "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[database]",
+      "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[superseded]",
+      "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[lost_ack]"
     ]
   }
 }

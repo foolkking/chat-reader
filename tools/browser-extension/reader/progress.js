@@ -27,6 +27,7 @@ globalThis.ReaderProgress = (() => {
   const categories = new Set(["network", "auth", "permission", "source", "cancelled", "local-storage",
     "server-storage", "limit", "conflict", "protocol", "unavailable", "server", "unknown"]);
   const failureCodes = new Set(["APPEND_REVIEW_CHANGED", "DOCUMENT_NOT_TRANSCRIPT", "IMPORT_MESSAGE_TOO_LARGE", "IMPORT_PLAN_INVALID",
+    "IMPORT_ATTACHMENT_BLOCKED", "IMPORT_ATTACHMENT_UNAVAILABLE", "IMPORT_SCANNER_UNAVAILABLE",
     "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "IMPORT_RESOURCE_WAIT_EXPIRED", "IMPORT_SOURCE_EXPIRED", "IMPORT_STORAGE_FULL", "IMPORT_WORKSPACE_EXCEEDED", "MANIFEST_ASSET_MISSING",
     "MANIFEST_ASSET_PATH_INVALID", "MARKDOWN_EMPTY", "MARKDOWN_ENCODING_INVALID", "MARKDOWN_FENCE_UNCLOSED",
     "MARKDOWN_RESOURCE_MISSING", "NO_MESSAGE_STRUCTURE", "READER_PACKAGE_INVALID", "SMALL_IMPORT_BUDGET_EXCEEDED",
@@ -52,7 +53,8 @@ globalThis.ReaderProgress = (() => {
     if (statuses.has(value.status)) result.status = value.status;
     if (codes.has(value.code)) result.code = value.code;
     if (recoveries.has(value.recovery)) result.recovery = value.recovery;
-    if (result.code === "READER_PACKAGE_INVALID") result.recovery = "system_support";
+    if (["READER_PACKAGE_INVALID","IMPORT_ATTACHMENT_BLOCKED","IMPORT_ATTACHMENT_UNAVAILABLE"].includes(result.code))
+      result.recovery = "system_support";
     if (result.code === "IMPORT_SOURCE_EXPIRED") result.recovery = "check_source";
     if (result.category === "server" && result.code === "ACCOUNT_STORAGE_EXCEEDED") {
       const {remaining_bytes,shortage_bytes}=value.space||{};
@@ -75,6 +77,9 @@ globalThis.ReaderProgress = (() => {
     if(!["attention","append-attention"].includes(job?.phase)||job.receiptIssue)return "";
     const d=diagnostic(job.diagnostic);
     if(d?.code==="IMPORT_SOURCE_EXPIRED")return zh?"导入原件已过期":"Source upload expired";
+    if(d?.code==="IMPORT_ATTACHMENT_BLOCKED")return zh?"安全检查已拦截附件":"Attachment blocked by a security check";
+    if(d?.code==="IMPORT_ATTACHMENT_UNAVAILABLE")return zh?"附件暂不可用":"Attachment unavailable";
+    if(d?.code==="IMPORT_SCANNER_UNAVAILABLE")return zh?"附件安全检查未完成":"Attachment scan incomplete";
     if(!storageBlocked(d))return "";
     const saving=d.stage==="commit",disk=d.code==="IMPORT_STORAGE_FULL";
     if(zh)return (saving?"保存未完成":"分析未完成")+" · "+(disk?"服务器磁盘空间不足":"账户空间不足");
@@ -83,6 +88,14 @@ globalThis.ReaderProgress = (() => {
   function failureHelp(job,zh) {
     if(!failureLabel(job,zh))return "";
     const d=diagnostic(job.diagnostic),s=d.space;
+    if(d.code==="IMPORT_ATTACHMENT_BLOCKED")
+      return zh?"未保存本次内容。请检查原对话中的附件，再重新选择来源。":"Nothing was saved. Review the original attachments before choosing the source again.";
+    if(d.code==="IMPORT_ATTACHMENT_UNAVAILABLE")
+      return zh?"未保存本次内容。请联系管理员检查附件存储。":"Nothing was saved. Ask an administrator to check attachment storage.";
+    if(d.code==="IMPORT_SCANNER_UNAVAILABLE")
+      return job.recoveryAction==="retry"&&!job.retryRefused?
+        (zh?"请联系管理员检查扫描服务，恢复后继续原导入。":"Ask an administrator to check the scanner, then resume the original import."):
+        (zh?"请联系管理员检查扫描服务，恢复后到 Reader 核对原任务。":"Ask an administrator to check the scanner, then review the task in Reader.");
     if(d.code==="IMPORT_SOURCE_EXPIRED"){
       return job.phase==="append-attention"?
         (zh?"请重新选择节选，再到 Reader 核对目标对话。":"Choose the excerpt again, then check the destination in Reader."):
@@ -102,6 +115,12 @@ globalThis.ReaderProgress = (() => {
     const reason=value?.wait?.reason;
     return value?.phase==="waiting_resources"&&["queued","analyzing","processing"].includes(value.status)&&
       ["UPLOAD_MEMORY_PRESSURE","UPLOAD_QUEUE_TIMEOUT","UPLOAD_QUEUE_FULL"].includes(reason)?reason:null;
+  }
+  function retryTime(value) {
+    const stamp=value?.wait?.next_retry_at;
+    if(!waitReason(value)||typeof stamp!=="string"||stamp.length>40||!/(Z|[+-]\d\d:\d\d)$/.test(stamp))return null;
+    const ms=Date.parse(stamp);
+    return Number.isFinite(ms)?ms:null;
   }
   // A source port cannot declare a server failure, resumable upload, or arbitrary diagnostic text.
   const sourceReasons={SOURCE_FORMAT_INVALID:["来源格式无法识别","Unrecognized source format"],SOURCE_PAGE_INVALID:["分页信息无效","Invalid history page"],
@@ -168,6 +187,7 @@ globalThis.ReaderProgress = (() => {
     }else if(["canceled","cancelled"].includes(value.status)){out.phase="cancelled";}
     else if(["analyzing","queued","processing"].includes(value.status)){
       out.waitReason=waitReason(value);
+      if(out.waitReason)out.resourceRetryAt=retryTime(value);
       out.phase=out.waitReason?"resource-wait":"processing";out.active=true;
       if(count(value.progress)&&value.progress<=100)out.percent=value.progress;
     }else if(["previewed","resolving","needs_grouping","paused","blocked"].includes(value.status)){
@@ -242,7 +262,10 @@ globalThis.ReaderProgress = (() => {
         const reason=job.waitReason==="UPLOAD_MEMORY_PRESSURE"?(zh?"等待可用内存":"Waiting for memory"):
           ["UPLOAD_QUEUE_FULL","UPLOAD_QUEUE_TIMEOUT"].includes(job.waitReason)?(zh?"正在排队":"Queued"):
           (zh?"等待 Reader 可用资源":"Waiting for Reader resources");
-        return reason+(zh?" · 自动重试":" · Automatic retry");
+        const time=Number.isSafeInteger(job.resourceRetryAt)&&job.resourceRetryAt>Date.now()
+          ?new Date(job.resourceRetryAt).toLocaleTimeString(zh?"zh-CN":"en-US"):null;
+        return reason+(time?(zh?` · 计划于 ${time} 自动重试`:` · Automatic retry scheduled for ${time}`):
+          (zh?" · 自动重试":" · Automatic retry"));
       }
       const label=
         phase==="received"?(zh?"Reader 已接收":"Received by Reader"):(zh?"Reader 正在处理":"Reader is processing");
@@ -357,6 +380,6 @@ globalThis.ReaderProgress = (() => {
     return !job||signature(job)!==signature({...job,...patch})?now:job.changedAt||job.settledAt||job.finishedAt||job.startedAt||0;
   }
   return {stateTime,snapshot, describe, throttle, accumulate, diagnostic, sourceDiagnostic, sourceReason, scheduledCheck, failure, appendReceipt,
-    storageBlocked,failureLabel,failureHelp,waitReason,
+    storageBlocked,failureLabel,failureHelp,waitReason,retryTime,
     serverUnits,batchText,holdsSource,watchReceipt,recoveryAction,canRecapture,size,currentText,sourceKey,effectiveJob,captureApproval,sourceSnapshotValid,updateTargetLabel,reviewPolicy,reviewReasons,contentWarnings};
 })();

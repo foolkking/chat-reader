@@ -166,7 +166,7 @@ def process_import(
     import_id: uuid.UUID,
     session_factory: sessionmaker = SessionLocal,
 ) -> CommitImportResult | None:
-    execution: tuple | None = None
+    execution: tuple[int, datetime | None] | None = None
     progress_unavailable = False
     last_phase = None
     last_publish = 0.0
@@ -270,29 +270,39 @@ def process_import(
         with session_factory() as db:
             from app.services.worker_maintenance import bound_worker_transaction
             bound_worker_transaction(db)
-            record = db.query(ImportRecord).filter(ImportRecord.id == import_id).with_for_update(skip_locked=True).populate_existing().one_or_none()
-            if record is not None:
-                if (execution is None or record.status != "processing"
-                    or record.committed_at is not None
-                    or (record.attempt_count, record.started_at) != execution
-                    or not try_import_execution_lock(db, import_id)):
-                    return None
-                from app.services.adaptive_import.resource_wait import defer_resource
-                if defer_resource(record, record, exc, stage="commit"):
-                    db.commit()
-                    return None
-                record.status = "failed"
-                record.phase = "failed"
-                record.session_state = "FAILED"
-                record.error_message = _safe_error(exc)
-                record.analysis_summary = {
-                    **(record.analysis_summary or {}),
-                    "failure": import_failure_from_exception(exc, stage="commit"),
-                }
-                record.heartbeat_at = datetime.now(timezone.utc)
-                record.completed_at = datetime.now(timezone.utc)
+            if finish_failed_commit(db, import_id, execution, exc, worker=True):
                 db.commit()
         return None
+
+
+def finish_failed_commit(
+    db: Session, import_id: uuid.UUID, execution: tuple[int, datetime | None] | None,
+    exc: Exception, *, worker: bool,
+) -> bool:
+    """Only the failed attempt may change the receipt after its transaction rolled back."""
+    if execution is None:
+        return False
+    attempt, started = execution
+    record = (db.query(ImportRecord).filter(
+        ImportRecord.id == import_id, ImportRecord.status == "processing",
+        ImportRecord.committed_at.is_(None), ImportRecord.attempt_count == attempt,
+        ImportRecord.started_at == started,
+    ).with_for_update(skip_locked=worker).populate_existing().one_or_none())
+    if record is None or not try_import_execution_lock(db, import_id):
+        return False
+    if worker:
+        from app.services.adaptive_import.resource_wait import defer_resource
+        if defer_resource(record, record, exc, stage="commit"):
+            return True
+    record.status = record.phase = "failed"
+    record.session_state = "FAILED"
+    record.error_message = _safe_error(exc)
+    record.analysis_summary = {
+        **(record.analysis_summary or {}),
+        "failure": import_failure_from_exception(exc, stage="commit"),
+    }
+    record.heartbeat_at = record.completed_at = datetime.now(timezone.utc)
+    return True
 
 
 def run_worker_forever() -> None:

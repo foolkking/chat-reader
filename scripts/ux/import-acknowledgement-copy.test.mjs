@@ -104,6 +104,23 @@ for (const locale of ["zh-CN", "en-US"]) test(`${locale}: ZIP body-link warning 
     ? { useCallback: callback => callback }
     : { usePreferences: () => ({ resolvedLocale: locale }) }, exports);
   const tr = exports.useImportCopy(), zh = locale === "zh-CN";
+  for (const [code, text] of [
+    ["IMPORT_ATTACHMENT_BLOCKED", zh ? /安全检查已拦截/ : /blocked by a security check/],
+    ["IMPORT_SCANNER_UNAVAILABLE", zh ? /扫描服务/ : /check the scanner/],
+    ["IMPORT_ATTACHMENT_UNAVAILABLE", zh ? /附件存储/ : /file storage/],
+  ]) {
+    const message = exports.importFailureMessage({ code }, null, "commit", zh);
+    assert.match(message, text);
+    assert.equal(exports.importErrorMessage(code, tr, "commit"), message);
+    assert.equal(exports.importErrorMessage({ name: "ApiRequestError", status: 400, code, message: "private" }, tr, "commit"), message);
+  }
+  assert.equal(exports.attachmentFailureCode("private"), null);
+  assert.equal(exports.attachmentFailureCode("constructor"), null);
+  const invalid = exports.importFailureMessage({
+    code: "READER_PACKAGE_INVALID", details: { reason: "asset_digest", entry_index: 7, path: "private" },
+  }, null, "analysis", zh);
+  assert.match(invalid, zh ? /第 7 个附件/ : /Attachment 7/);
+  assert.doesNotMatch(invalid, /private/);
   const warning = exports.importWarningMessage("ZIP blocked references: 2. Link text is retained.", tr);
   assert.match(warning, /2/);
   assert.match(warning, zh ? /可正常导入/ : /can be imported/);

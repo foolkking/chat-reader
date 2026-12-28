@@ -36,7 +36,7 @@ from app.services.import_queue import (
     conversation_ids_for_import,
     primary_filename,
     queue_import,
-    _safe_error as safe_import_error,
+    finish_failed_commit,
 )
 from app.services.task_errors import import_failure_from_exception, public_task_error
 from app.services.import_pipeline.canonical_draft import CanonicalDraftConversation, preview_markdown, preview_text
@@ -584,6 +584,7 @@ def _commit_import(import_record: ImportRecord, response: Response, options: Imp
     import_record.phase = "parsing"
     import_record.started_at = datetime.now(timezone.utc)
     import_record.heartbeat_at = import_record.started_at
+    execution = (import_record.attempt_count, import_record.started_at)
     db.commit()
     try:
         result = commit_import_preview(import_id, db)
@@ -601,37 +602,41 @@ def _commit_import(import_record: ImportRecord, response: Response, options: Imp
             "code": "IMPORT_ALREADY_PROCESSING",
             "message": str(exc),
         }) from exc
-    except (CommitImportError, StorageExceeded, StoragePolicyChanged) as exc:
+    except Exception as exc:
         db.rollback()
+        # Admission was committed separately. Even an unclassified failure
+        # needs a terminal receipt, unless another attempt now owns the row.
+        if not finish_failed_commit(db, import_id, execution, exc, worker=False):
+            db.rollback()
+            # The commit may have succeeded before its acknowledgement was
+            # lost, or a newer execution may have taken over. Never tell the
+            # client to resubmit work while its outcome is uncertain.
+            latest = get_owned(db, ImportRecord, import_id, ownership_scope)
+            if latest is not None and (
+                device_id is None or (latest.analysis_summary or {}).get("extension_device") == str(device_id)
+            ) and latest.status in {"committed", "queued", "processing"}:
+                response.status_code = 200 if latest.status == "committed" else 202
+                return _commit_response(latest, db)
+            raise HTTPException(503, detail={"code": "IMPORT_COMMIT_UNCONFIRMED"}) from exc
+        db.commit()
+        if isinstance(exc, (StorageExceeded, StoragePolicyChanged)):
+            raise
+        if isinstance(exc, SQLAlchemyError):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Import commit could not be saved.",
+            ) from exc
+        if not isinstance(exc, CommitImportError):
+            raise
         failure = import_failure_from_exception(exc, stage="commit")
         if failure["code"] != "TASK_FAILED":
-            failed_record = db.get(ImportRecord, import_id)
-            failed_record.status = "failed"
-            failed_record.phase = "failed"
-            failed_record.session_state = "FAILED"
-            failed_record.error_message = safe_import_error(exc)
-            failed_record.analysis_summary = {
-                **(failed_record.analysis_summary or {}),
-                "failure": failure,
-            }
-            failed_record.completed_at = datetime.now(timezone.utc)
-            db.commit()
-            if isinstance(exc, (StorageExceeded, StoragePolicyChanged)):
-                raise
             raise HTTPException(
                 status_code=429 if failure["retryable"] else 400,
                 detail={"code": failure["code"], "failure": failure},
                 headers={"Retry-After": "15"} if failure["retryable"] else None,
             ) from exc
-        message = str(exc)
-        status_code = status.HTTP_404_NOT_FOUND if "not found" in message.lower() else status.HTTP_400_BAD_REQUEST
-        raise HTTPException(status_code=status_code, detail=message) from exc
-    except SQLAlchemyError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Import commit could not be saved.",
-        ) from exc
+        status_code = 404 if str(exc) == "Import record not found." else 400
+        raise HTTPException(status_code=status_code, detail={"code": "IMPORT_COMMIT_FAILED"}) from exc
     response.status_code = status.HTTP_200_OK
     db.refresh(import_record)
     return _commit_response(import_record, db, result.message_count, warnings=result.warnings)

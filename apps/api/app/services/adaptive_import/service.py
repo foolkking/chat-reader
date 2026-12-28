@@ -307,12 +307,7 @@ def _reraise_unrecoverable_source_error(record: ImportRecord, exc: Exception) ->
         raise AdaptiveImportError(limit.code, str(limit), layer="normalization") from limit
     # A mapping cannot repair a broken member of a fixed-format export.
     # Keep the original ZIP available for replacement, never a partial draft.
-    if isinstance(exc, AdaptiveImportError) and exc.code == "CANJSON_BATCH_INVALID":
-        raise exc
-    # A device package has a fixed index. Mapping edits cannot repair a
-    # mismatched asset hash, and a plugin cannot complete a mapping review.
-    if (isinstance(exc, AdaptiveImportError) and exc.code == "READER_PACKAGE_INVALID"
-            and (record.analysis_summary or {}).get("extension_device")):
+    if isinstance(exc, AdaptiveImportError) and exc.code in {"CANJSON_BATCH_INVALID", "READER_PACKAGE_INVALID"}:
         raise exc
 
 

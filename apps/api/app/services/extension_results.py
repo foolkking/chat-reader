@@ -102,7 +102,7 @@ def public_failure(record):
         recovery = "free_storage"
     elif code in {
         "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "UPLOAD_MEMORY_PRESSURE", "SMALL_IMPORT_BUDGET_EXCEEDED",
-        "UPLOAD_QUEUE_FULL", "UPLOAD_QUEUE_TIMEOUT", "IMPORT_RESOURCE_WAIT_EXPIRED",
+        "UPLOAD_QUEUE_FULL", "UPLOAD_QUEUE_TIMEOUT", "IMPORT_RESOURCE_WAIT_EXPIRED", "IMPORT_SCANNER_UNAVAILABLE",
     }:
         recovery = "review_in_reader" if summary.get("append_only") else "retry_existing"
     elif code in {

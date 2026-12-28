@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1413);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1413);
-  assert.equal(active.api.collected_count, 8423);
-  assert.equal(active.api.expected_passed, 8420);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1422);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1422);
+  assert.equal(active.api.collected_count, 8432);
+  assert.equal(active.api.expected_passed, 8429);
   assert.equal(active.api.additional_existing_cases, 146);
   assert.equal(Object.keys(active.api.collection_revisions).length, 61);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 31);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1267);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1276);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -87,7 +87,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_source_lifecycle_regressions.py", 7, 2],
     ["test_storage_merge_regressions.py", 7, 4],
     ["test_support_limit_regressions.py", 7, 3],
-    ["test_batch_import_boundaries.py", 4, 2],
+    ["test_batch_import_boundaries.py", 13, 2],
   ]) {
     assert.equal(active.api.added_file_counts[`tests/${file}`], count);
     assert.equal(active.api.assignment[`tests/${file}`], shard);

@@ -54,7 +54,10 @@ async function ledger(key,patch,owner){
     if("percent" in patch)Object.assign(stats,ReaderProgress.accumulate(stats,{serverProgress:patch.percent}));
     if(job?.stats||Object.keys(stats).length||patch.phase==="reading")patch.stats=stats;
     if("diagnostic" in patch)patch.diagnostic=ReaderProgress.diagnostic(patch.diagnostic);
-    if(patch.phase&&patch.phase!=="resource-wait"&&job?.waitReason)patch.waitReason=null;
+    if(patch.phase&&patch.phase!=="resource-wait"&&job?.waitReason){
+      patch.waitReason=null;
+      patch.resourceRetryAt=null;
+    }
     if(["reading","uploading"].includes(patch.phase)&&!Number.isSafeInteger(job?.startedAt))patch.startedAt=Date.now();
     // An inactive stop freezes elapsed time; resuming the same task keeps its
     // first start. A received package is still active, not a saved conversation.

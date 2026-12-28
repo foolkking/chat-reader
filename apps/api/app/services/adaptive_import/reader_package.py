@@ -73,7 +73,11 @@ def verify_assets(z, m, *, receipt=None, source_digest=None):
             while part := stream.read(CHUNK):
                 checkpoint()
                 chain = hashlib.sha256(chain + part).digest()
-        require(chain.hex() == a["root"])
+        if chain.hex() != a["root"]:
+            raise AdaptiveImportError(
+                "READER_PACKAGE_INVALID", "A Reader attachment failed integrity verification.",
+                layer="archive", action="replace_source", details={"reason": "asset_digest", "entry_index": index},
+            )
         if receipt:
             progress.verified(index, a["path"], chain, size=z.getinfo(a["path"]).file_size, total=len(assets))
 

@@ -1,5 +1,7 @@
 # 文档导航
 
+- [附件校验、替换与重试](system/ADAPTIVE_IMPORT_CONTRACT.md#attachment-recovery) · [三档大包和多人操作](testing.md#capacity-dbdbd73e)
+
 - [整包回导和附件边界](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#canjson-batch) · [384 个对话的写入和读回对照](testing.md#batch-reimport-20261229)
 
 - [归档恢复后的定位](system/READING_TOOLS_CONTRACT.md#restored-reader-locations) · [接续索引与重复迁移](system/CONTEXT_PACKAGE_CONTRACT.md#restored-index-links) · [4 GiB 同机对照、追加和并发读取](testing.md#capacity-76b8160f)

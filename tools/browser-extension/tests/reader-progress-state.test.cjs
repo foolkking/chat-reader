@@ -152,6 +152,29 @@ test("nullable backend failure uses finite code/stage/recovery contracts and cor
     {category:"server",code:"TASK_FAILED",stage:"analysis",recovery:"system_support"});
 });
 
+test("blocked files cannot be replayed and scanner recovery respects the server receipt",()=>{
+  for(const code of ["IMPORT_ATTACHMENT_BLOCKED","IMPORT_ATTACHMENT_UNAVAILABLE","IMPORT_SCANNER_UNAVAILABLE"]){
+    const receipt={status:"failed",failure:{code,stage:"commit",details:"private",recovery:"retry_existing"}};
+    const job=ReaderTransferState(receipt);
+    job.recoveryAction=ReaderProgress.recoveryAction(receipt);
+    assert.equal(job.diagnostic.code,code);
+    assert.doesNotMatch(JSON.stringify(job),/private/);
+    assert.match(ReaderProgress.failureLabel(job,true),/附件/);
+    assert.match(ReaderProgress.failureLabel(job,false),/attachment/i);
+    if(code==="IMPORT_SCANNER_UNAVAILABLE"){
+      assert.equal(job.recoveryAction,"retry");
+      assert.match(ReaderProgress.failureHelp(job,false),/resume the original/);
+      assert.match(ReaderProgress.failureHelp({...job,retryRefused:true},true),/核对原任务/);
+      assert.equal(ReaderProgress.recoveryAction({...receipt,mode:"selective_append"}),null);
+    }else{
+      assert.equal(job.recoveryAction,null);
+      assert.equal(job.diagnostic.recovery,"system_support");
+      assert.match(ReaderProgress.failureHelp(job,true),/未保存/);
+    }
+    assert.equal(ReaderProgress.failureHelp({...job,phase:"done"},false),"");
+  }
+});
+
 test("storage feedback uses the failed stage, safe byte counts and the available recovery",()=>{
   const value={code:"ACCOUNT_STORAGE_EXCEEDED",stage:"commit",recovery:"retry_existing",
     space:{remaining_bytes:12,shortage_bytes:1048576,extra:"private"}};
@@ -188,6 +211,16 @@ test("expiry blocks stale pause, retry and capture hints and keeps excerpts read
 });
 
 test("resource receipts distinguish queue and memory, without inventing a deadline",()=>{
+  const when=new Date(Date.now()+600000),wait={reason:"UPLOAD_QUEUE_FULL",next_retry_at:when.toISOString()};
+  const receipt={status:"queued",phase:"waiting_resources",wait};
+  for(const job of [ReaderTransferState(receipt),ReaderProgress.appendReceipt({...receipt,mode:"selective_append"})]){
+    assert.equal(job.resourceRetryAt,when.getTime());
+    assert.ok(ReaderProgress.batchText(job,true).includes(when.toLocaleTimeString("zh-CN")));
+    assert.ok(ReaderProgress.currentText(job,false).includes(when.toLocaleTimeString("en-US")));
+  }
+  for(const stamp of ["private","2020-01-01",null,4]){
+    assert.equal(ReaderProgress.retryTime({...receipt,wait:{...wait,next_retry_at:stamp}}),null);
+  }
   for(const reason of ["UPLOAD_QUEUE_FULL","UPLOAD_QUEUE_TIMEOUT","UPLOAD_MEMORY_PRESSURE"]){
     const s={status:"queued",phase:"waiting_resources",wait:{reason,waited_seconds:9999,
       next_retry_at:"2026-12-27T08:30:00+08:00",extra:"private"}};

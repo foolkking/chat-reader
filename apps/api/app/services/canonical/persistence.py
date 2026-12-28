@@ -86,7 +86,9 @@ def __getattr__(name: str):
 
 
 class CommitImportError(ValueError):
-    pass
+    def __init__(self, message: str, *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class ImportExecutionBusy(CommitImportError):
@@ -1095,12 +1097,17 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
                     scan = scan_attachment(item.staged.path)
                     checkpoint()
                     if not scan.allowed_by_policy:
-                        raise CommitImportError("A ZIP attachment was rejected by the configured scanner.")
+                        raise CommitImportError(
+                            "A ZIP attachment was rejected by the configured scanner.",
+                            code="IMPORT_ATTACHMENT_BLOCKED" if scan.status == "infected" else "IMPORT_SCANNER_UNAVAILABLE",
+                        )
                     attachment.scan_status = scan.status
                     pending_bytes += size
                 except (CommitImportError, UploadLimitError):
                     raise
-                except (AdaptiveImportError, AssetScanError, OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile) as exc:
+                except AssetScanError as exc:
+                    raise CommitImportError("Attachment scanning is unavailable.", code="IMPORT_SCANNER_UNAVAILABLE") from exc
+                except (AdaptiveImportError, OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile) as exc:
                     raise CommitImportError("A ZIP attachment could not be safely persisted.") from exc
             pending.append(item)
             pending_ids[source_id] = attachment_id
@@ -1154,7 +1161,7 @@ def _claim_zip_assets(db, store, pending):
     if conflicts:
         assets.update(lock(sorted(conflicts)))
         if len(assets) != len(unique):
-            raise CommitImportError("A matching ZIP attachment object is unavailable.")
+            raise CommitImportError("A matching ZIP attachment object is unavailable.", code="IMPORT_ATTACHMENT_UNAVAILABLE")
     return assets, set(inserted)
 
 
@@ -1182,7 +1189,7 @@ def _publish_attachments(db, import_record, store, pending):
                     inserted.remove(key)
                 else:
                     if not can_rehydrate_deleted_asset(db, asset):
-                        raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                        raise CommitImportError("A matching ZIP attachment object is unavailable.", code="IMPORT_ATTACHMENT_UNAVAILABLE")
                     asset.storage_backend, asset.storage_key = store.backend, store.object_key()
                     asset.detected_mime_type, asset.detected_extension = attachment.detected_mime_type, item.extension
                     asset.scan_status, asset.status = attachment.scan_status, "available"
@@ -1195,9 +1202,13 @@ def _publish_attachments(db, import_record, store, pending):
             else:
                 if (asset.status != "available" or asset.deleted_at is not None
                         or not scan_status_allows_use(asset.scan_status)):
-                    raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                    raise CommitImportError(
+                        "A matching ZIP attachment object is unavailable.",
+                        code="IMPORT_ATTACHMENT_BLOCKED" if asset.status == "quarantined" or asset.scan_status == "infected"
+                        else "IMPORT_ATTACHMENT_UNAVAILABLE",
+                    )
                 if asset.storage_deleted_at is not None and (asset.storage_backend != "local" or store.backend != "local"):
-                    raise CommitImportError("A matching ZIP attachment object is unavailable.")
+                    raise CommitImportError("A matching ZIP attachment object is unavailable.", code="IMPORT_ATTACHMENT_UNAVAILABLE")
                 if asset.storage_key not in item.verified_keys and not stored_bytes_match(store, asset):
                     repair_locked_object(db, store, asset, staged)
                     item.staged = None

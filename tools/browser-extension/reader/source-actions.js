@@ -35,7 +35,7 @@ function sourceDisplay(j,attempt){
   if(["other-transfer","upload-wait"].includes(j.phase))return "queued-upload";
   if(ReaderProgress.scheduledCheck(j))return "recovering";
   if(j.phase==="reconnect")return "reconnect";
-  if(j.diagnostic?.code==="READER_PACKAGE_INVALID")return "replace-source";
+  if(["READER_PACKAGE_INVALID","IMPORT_ATTACHMENT_BLOCKED","IMPORT_ATTACHMENT_UNAVAILABLE"].includes(j.diagnostic?.code))return "replace-source";
   if(j.phase==="source-changed")return "review-source";
   if(j.packageReady&&!j.active)return "paused";
   if(j.phase==="upload-unknown"||j.phase==="check")return "uncertain";

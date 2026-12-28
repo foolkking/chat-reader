@@ -1,6 +1,6 @@
 "use client";
 
-import { analysisDetail, importErrorMessage, importFailureMessage, importWarningMessage, useImportCopy, type ImportCopy } from "./import-workspace-copy";
+import { analysisDetail, attachmentFailureCode, importErrorMessage, importFailureMessage, importWarningMessage, useImportCopy, type ImportCopy } from "./import-workspace-copy";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, LoaderCircle, ScanSearch, UploadCloud, X } from "lucide-react";
 import Link from "next/link";
@@ -303,13 +303,18 @@ export function ImportPanel({
     void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     void queryClient.invalidateQueries({ queryKey: ["projects"] });
   }, [current, queryClient, rememberImport, setPendingImportId]);
+  const refreshAnalysis = analysisSessionQuery.refetch;
   const finishTerminalImport = useCallback((result: CommitImportResponse) => {
     if (!current()) return;
     setPendingImportId(null);
     setCommitResult(null);
     setTerminalImportId(result.import_id);
-    setTerminalImportError(result.status === "cancelled" ? "IMPORT_COMMIT_CANCELLED" : "IMPORT_COMMIT_FAILED");
-  }, [current, setPendingImportId]);
+    const reason = result.status === "failed" ? attachmentFailureCode(result.error_message) : null;
+    setTerminalImportError(reason ?? (result.status === "cancelled" ? "IMPORT_COMMIT_CANCELLED" : "IMPORT_COMMIT_FAILED"));
+    // A failed commit changed the server revision. Repair must use that
+    // revision, never the one shown before confirmation.
+    if (session?.import_id === result.import_id && result.status === "failed") void refreshAnalysis();
+  }, [current, refreshAnalysis, session?.import_id, setPendingImportId]);
 
   const importStatusQuery = useQuery({
     queryKey: ["import-status", pendingImportId, generation.current, pendingImportRead?.token],
@@ -388,10 +393,19 @@ export function ImportPanel({
     },
     onError: (error, variables, owner) => {
       if (owner?.generation !== authenticationGeneration()) return;
+      // A generic 429 can come from a proxy. Only our own terminal scanner
+      // receipt confirms that the attachment transaction was rolled back.
+      const scannerReceipt = error instanceof ApiRequestError && error.status === 429
+        && error.code === "IMPORT_SCANNER_UNAVAILABLE"
+        && (error.details?.failure as { code?: unknown } | undefined)?.code === error.code;
       const rejected = error instanceof ApiRequestError && error.status >= 400 && error.status < 500
-        && ![408, 429].includes(error.status);
+        && (![408, 429].includes(error.status) || scannerReceipt);
       queryClient.setQueryData<CommitControl | null>(["import-commit-control", owner.generation, variables.importId],
         previous => rejected ? null : previous ? { ...previous, state: "unknown" } : null);
+      if (rejected && ownsMutation(owner) && session?.import_id === variables.importId
+        && (attachmentFailureCode(error.code) || error.code === "IMPORT_COMMIT_FAILED")) {
+        void refreshAnalysis();
+      }
     },
   });
   const checkCommit = async () => {
@@ -450,6 +464,7 @@ export function ImportPanel({
       setTerminalImportError(null);
       setTerminalImportId(null);
       setCommitResult(null);
+      commitMutation.reset();
       setPendingImportId(task.job_id);
       if (session) {
         void getAdaptiveImportSession(task.job_id).then(next => { if (ownsMutation(owner)) setSession(next); }).catch(() => undefined);
@@ -531,6 +546,10 @@ export function ImportPanel({
       }
       if (!ownsMutation(owner)) return;
       setExcludeSourceId(null);
+      setTerminalImportError(null);
+      setTerminalImportId(null);
+      commitMutation.reset();
+      retryImportMutation.reset();
       setSession(next);
       void queryClient.invalidateQueries({ queryKey: ["active-tasks"] });
     },
@@ -731,7 +750,7 @@ export function ImportPanel({
     const repairBusy = sourceRepairMutation.isPending || Boolean(sourceRepairControl) || Boolean(commitControl);
     const repairDisabled = repairBusy || resumeMutation.isPending || resumeMutation.isError
       || retryAnalysisMutation.isPending || retryAnalysisMutation.isError || destinationMutation.isPending
-      || workspaceEditState.dirty || workspaceEditState.busy || commitMutation.isPending || Boolean(pendingImportId)
+      || workspaceEditState.dirty || workspaceEditState.busy || commitMutation.isPending || retryImportMutation.isPending || Boolean(pendingImportId)
       || !session.updated_at;
     const canRepairSources = ["FAILED", "PAUSED", "READY", "RESOLVING", "NEEDS_GROUPING", "BLOCKED"].includes(session.state)
       && !["queued", "processing", "committed"].includes(session.status ?? "");
@@ -797,12 +816,17 @@ export function ImportPanel({
     const retryAnalysis = analysisFailed && !missing && session.analysis_task_id
       && (session.failure ?? failure)?.retryable !== false;
     const failureCode = (session.failure ?? failure)?.code ?? session.error_message;
-    const showAnalysisFailure = analysisFailed && !missing;
+    const attachmentFailed = session.state === "FAILED" && session.phase === "failed"
+      && Boolean(attachmentFailureCode(failureCode)) && !pendingImportId;
+    const retryScan = attachmentFailed && !missing && failureCode === "IMPORT_SCANNER_UNAVAILABLE"
+      && (session.failure ?? failure)?.retryable === true;
+    const showAnalysisFailure = (analysisFailed || attachmentFailed) && !missing;
     const failureExplainsOutcome = showAnalysisFailure && failureMessage && (
       failureCode === "CANJSON_BATCH_INVALID" || failureCode === "CANJSON_MESSAGE_LIMIT"
+      || failureCode === "READER_PACKAGE_INVALID" || attachmentFailed
       || failureCode === "CANJSON_LINE_LIMIT" || failureCode === "ZIP_INVALID" || failureCode === "ZIP_CRC_INVALID"
     );
-    if (analysisPending || analysisFailed || session.state === "CANCELED" || session.state === "PAUSED") {
+    if (analysisPending || analysisFailed || attachmentFailed || session.state === "CANCELED" || session.state === "PAUSED") {
       return (
         <section className="space-y-4" aria-labelledby="import-analysis-title" data-testid="import-analysis-status">
           <ImportDestinationPicker
@@ -819,7 +843,9 @@ export function ImportPanel({
             aria-describedby={showAnalysisFailure && !failureExplainsOutcome
               ? "import-analysis-detail import-analysis-recovery" : "import-analysis-detail"}
             className="scroll-mt-3 rounded text-lg font-semibold text-primary">
-            {session.state === "PAUSED" ? missing ? (zh ? "分析已停止" : "Analysis stopped") : tr("分析已停止，来源与设置已保留")
+            {retryScan ? (zh ? "附件扫描服务暂不可用" : "Attachment scanner unavailable")
+              : attachmentFailed ? (zh ? "请检查导入附件" : "Review attachments")
+              : session.state === "PAUSED" ? missing ? (zh ? "分析已停止" : "Analysis stopped") : tr("分析已停止，来源与设置已保留")
               : waiting ? (zh ? "正在等待可用资源" : "Waiting for available resources")
               : tr(analysisFailed ? "导入分析未完成" : session.state === "CANCELED" ? "导入分析已取消" : session.state === "CANCELING" ? "正在停止导入分析" : session.phase === "queued" ? "已加入后台分析队列" : "正在后台分析文件")}
           </h3>
@@ -841,12 +867,17 @@ export function ImportPanel({
               : zh ? "请检查来源并重新选择文件。" : "Check the source and choose files again.")}</p> : null}
           {sourceActions}
           {sourceFeedback}
+          {retryScan && retryImportMutation.error ? <ErrorLine message={retryImportMutation.error} action="commit" /> : null}
           {analysisSessionQuery.error ? <ErrorLine message={analysisSessionQuery.error} onRetry={() => { void analysisSessionQuery.refetch(); }} retrying={analysisSessionQuery.isFetching} /> : null}
           {stopUnconfirmed || stopMutation.error || resumeMutation.error || retryAnalysisMutation.error ? <div role="status" className="space-y-2 border-l-2 border-[var(--warning)] pl-3 text-sm text-secondary">
             <p>{tr(stopUnconfirmed ? "停止尚未确认，不代表已经结束。可以核对状态，或先离开处理其他文件；原任务不会被重复提交。" : "操作结果需要核对。请先读取原任务状态，不要重复提交；来源不会因关闭窗口而删除。")}</p>
             <button type="button" className="btn-secondary min-h-11 px-3" disabled={analysisSessionQuery.isFetching} onClick={() => { void checkAnalysisAction(); }}>{tr("核对状态")}</button>
           </div> : null}
           <div className="import-analysis-actions flex flex-wrap gap-2">
+            {retryScan ? <button type="button" disabled={repairDisabled} className="btn-primary min-h-11 px-4 text-sm"
+              onClick={() => { if (!queryClient.getQueryData(sourceRepairKey)) retryImportMutation.mutate(session.import_id); }}>
+              {retryImportMutation.isPending ? tr("正在提交重试…") : zh ? "重试原导入" : "Retry original import"}
+            </button> : null}
             {retryAnalysis ? <button type="button" disabled={repairBusy || retryAnalysisMutation.isPending || retryAnalysisMutation.isError} className="btn-primary min-h-11 px-4 text-sm" onClick={() => { if (!queryClient.getQueryData(sourceRepairKey)) retryAnalysisMutation.mutate(session.analysis_task_id!); }}>{tr(retryAnalysisMutation.isPending ? "正在提交重试…" : "重试分析")}</button> : null}
             {session.state === "PAUSED" && !missing ? <button type="button" disabled={repairBusy || resumeMutation.isPending || resumeMutation.isError || !session.updated_at} className="btn-primary min-h-11 px-4 text-sm" onClick={() => { if (session.updated_at && !queryClient.getQueryData(sourceRepairKey)) resumeMutation.mutate({ importId: session.import_id, updatedAt: session.updated_at }); }}>{tr(resumeMutation.isPending ? "正在提交…" : "继续分析")}</button> : null}
             <button type="button" className={`${analysisPending ? "btn-primary" : "btn-secondary"} min-h-11 px-4 text-sm`} onClick={() => { onImportCommitted?.(); window.dispatchEvent(new Event("chat-reader:open-task-center")); }}>{tr("查看后台任务")}</button>

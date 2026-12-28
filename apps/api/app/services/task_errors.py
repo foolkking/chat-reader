@@ -22,6 +22,7 @@ _ARCHIVE_LIMIT_MESSAGES = {
 # an arbitrary code-looking value may itself contain private information.
 _SAFE_PERSISTED_ERROR_CODES = {
     "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED",
+    "IMPORT_ATTACHMENT_BLOCKED", "IMPORT_SCANNER_UNAVAILABLE", "IMPORT_ATTACHMENT_UNAVAILABLE",
     "TASK_STALLED", "TASK_EXECUTION_INTERRUPTED",
     "IMPORT_RESOURCE_WAIT_EXPIRED", "IMPORT_STORAGE_FULL", "IMPORT_WORKSPACE_EXCEEDED",
     "TASK_FAILED",
@@ -173,6 +174,7 @@ _SAFE_NUMERIC_MESSAGES = (
 
 _SAFE_IMPORT_FAILURE_CODES = {
     "ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED",
+    "IMPORT_ATTACHMENT_BLOCKED", "IMPORT_SCANNER_UNAVAILABLE", "IMPORT_ATTACHMENT_UNAVAILABLE",
     "APPEND_REVIEW_CHANGED",
     "READER_PACKAGE_INVALID",
     "CONTEXT_PACKAGE_INVALID",
@@ -226,6 +228,8 @@ def adaptive_import_failure(code: str | None, stage: str | None, retryable: bool
     if safe_code == "ACCOUNT_STORAGE_EXCEEDED" and isinstance(details, dict):
         result["details"] = {key: details[key] for key in ("used_bytes", "added_bytes", "limit_bytes", "shortage_bytes")
                              if type(details.get(key)) is int and 0 <= details[key] < 2**53}
+    if safe_code == "READER_PACKAGE_INVALID" and isinstance(details, dict) and details.get("reason") == "asset_digest":
+        result["details"] = {"reason": "asset_digest", **public_import_failure_details(details)}
     if safe_code in {"ZIP_PATH_UNSAFE", "ZIP_PATH_DUPLICATE", "ZIP_MEMBER_UNSUPPORTED", "MANIFEST_ASSET_PATH_INVALID"}:
         safe_details = public_import_failure_details(details)
         if safe_details:
@@ -255,7 +259,7 @@ def import_failure_from_exception(exc: Exception, *, stage: str) -> dict[str, ob
                 getattr(current, "stage", None) or (
                     "commit" if stage == "commit" else getattr(current, "layer", None) or "admission"
                 ),
-                code in {"ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "UPLOAD_MEMORY_PRESSURE", "SMALL_IMPORT_BUDGET_EXCEEDED", "UPLOAD_QUEUE_FULL", "UPLOAD_QUEUE_TIMEOUT"},
+                code in {"ACCOUNT_STORAGE_EXCEEDED", "STORAGE_POLICY_CHANGED", "UPLOAD_MEMORY_PRESSURE", "SMALL_IMPORT_BUDGET_EXCEEDED", "UPLOAD_QUEUE_FULL", "UPLOAD_QUEUE_TIMEOUT", "IMPORT_SCANNER_UNAVAILABLE"},
                 details=getattr(current, "details", None),
             )
         cause = current.__cause__ or current.__context__

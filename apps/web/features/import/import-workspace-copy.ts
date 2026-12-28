@@ -9,7 +9,8 @@ export function resourceWaitMessage(wait: ImportResourceWait | null | undefined,
   const time = next && Number.isFinite(Date.parse(next)) ? new Date(next).toLocaleTimeString(zh ? "zh-CN" : "en-US") : null;
   const retry = time ? (zh ? `计划于 ${time} 自动重试。` : `Automatic retry scheduled for ${time}.`)
     : (zh ? "系统会自动重试。" : "The server will retry automatically.");
-  return reason + retry + (retained ? (zh ? "无需重新上传。" : " No need to upload again.") : "");
+  const keep = retained ? (zh ? "等待期间保留来源，无需重新上传。" : " Your files are kept while queued. No need to upload again.") : "";
+  return reason + retry + (zh ? "等待没有固定时限。" : " There is no fixed wait limit.") + keep;
 }
 
 export function analysisDetail(session: AdaptiveImportSession, tr: ImportCopy, zh: boolean, missing: boolean) {
@@ -64,10 +65,30 @@ const quotaReasons: Record<string, [string, string]> = {
   IMPORT_CHUNK_INVALID: ["上传分块校验失败，请重新选择原文件后重试。", "An upload part failed verification. Select the original files again and retry."],
 };
 
+const attachmentFailures: Record<string, [string, string]> = {
+  IMPORT_ATTACHMENT_BLOCKED: [
+    "安全检查已拦截附件，未导入对话。请检查附件并替换来源。如有疑问，请联系管理员。",
+    "An attachment was blocked by a security check. Nothing was imported. Review the attachment and replace the source, or contact an administrator.",
+  ],
+  IMPORT_ATTACHMENT_UNAVAILABLE: [
+    "附件暂不可用，未导入对话。请联系管理员检查附件存储，或替换来源。",
+    "An attachment is unavailable. Nothing was imported. Ask an administrator to check file storage or replace the source.",
+  ],
+  IMPORT_SCANNER_UNAVAILABLE: [
+    "附件安全检查未完成，未导入对话。请联系管理员检查扫描服务，恢复后可重试原任务。",
+    "The attachment scan could not finish. Nothing was imported. Ask an administrator to check the scanner, then retry this task.",
+  ],
+};
+
+export function attachmentFailureCode(value: unknown): string | null {
+  return typeof value === "string" && Object.hasOwn(attachmentFailures, value) ? value : null;
+}
+
 type Count = string | number;
 const plural = (n: Count, word: string) => `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
 const english: Record<string, string | ((...values: Count[]) => string)> = {
   ...Object.fromEntries(Object.values(quotaReasons).map(([cn, en]) => [cn, en])),
+  ...Object.fromEntries(Object.values(attachmentFailures).map(([cn, en]) => [cn, en])),
   "预览工具": "Preview tools",
   "{0} 个对话": n => plural(n, "conversation"),
   "位置待确认": "Check destination",
@@ -328,6 +349,17 @@ export function importFailureMessage(
   if (code === "IMPORT_SOURCE_EXPIRED") return zh ? "源文件已过期，请重新选择文件开始导入。" : "Source files expired. Choose files again to start an import.";
   if (code === "SOURCE_MISSING") return zh ? "源文件不可用，请检查并更换来源。" : "Source files are unavailable. Review and replace them.";
   if (Object.hasOwn(quotaReasons, code)) return quotaReasons[code][zh ? 0 : 1];
+  if (attachmentFailureCode(code)) return attachmentFailures[code][zh ? 0 : 1];
+  if (code === "READER_PACKAGE_INVALID") {
+    const details = value?.details as { reason?: unknown; entry_index?: unknown } | undefined;
+    const index = details?.entry_index;
+    if (details?.reason === "asset_digest" && typeof index === "number" && Number.isSafeInteger(index) && index > 0) {
+      return zh ? `第 ${index} 个附件与插件包清单不符，未导入对话。请用插件重新导出并替换 ZIP。`
+        : `Attachment ${index} does not match the extension package manifest. Nothing was imported. Export again with the extension and replace the ZIP.`;
+    }
+    return zh ? "插件包与来源索引不符，未导入对话。请用插件重新导出并替换 ZIP。"
+      : "The extension package does not match its source index. Nothing was imported. Export again with the extension and replace the ZIP.";
+  }
   if (code === "IMPORT_MESSAGE_TOO_LARGE") {
     return zh ? "单条消息超过当前处理上限，未拆分或截断内容。源文件仍保留，请调整该条消息后替换来源。"
       : "A single message exceeds the configured processing limit. Nothing was split or truncated. Sources are retained; adjust that message and replace the source.";
@@ -430,6 +462,7 @@ export function importFailureMessage(
 
 const importCodeCopy: Record<string, string> = {
   ...Object.fromEntries(Object.entries(quotaReasons).map(([code, [cn]]) => [code, cn])),
+  ...Object.fromEntries(Object.entries(attachmentFailures).map(([code, [cn]]) => [code, cn])),
   IMPORT_OPERATION_UNCONFIRMED: "操作结果尚未确认。请在任务中心查看原任务，不要重复提交或重新上传。",
   IMPORT_RESULT_UNCONFIRMED: "暂时无法核对原导入的结果，原文件和预览未改变。请重新读取，没有再次提交。",
   IMPORT_PREVIEW_UNCONFIRMED: "归档检查结果尚未确认，对话恢复尚未开始。请保留原文件，连接恢复后可重新检查；不会自动重试。",
