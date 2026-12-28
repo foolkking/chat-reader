@@ -64,10 +64,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8376)
-        self.assertEqual(plan["api"]["expected_passed"], 8373)
+        self.assertEqual(plan["api"]["collected_count"], 8377)
+        self.assertEqual(plan["api"]["expected_passed"], 8374)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1238)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 128)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 129)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 58)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 29)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
@@ -131,7 +131,7 @@ class ApiShardTests(unittest.TestCase):
         for file, prior_count, added, count, shard in (
             ("test_bounded_zip_streaming.py", 51, 9, 60, 3),
             ("test_import_analysis_postgres.py", 23, 1, 24, 2),
-            ("test_offline_asset_integrity.py", 5, 3, 8, 4),
+            ("test_offline_asset_integrity.py", 5, 4, 9, 4),
             ("test_offline_snapshot_postgres.py", 4, 1, 5, 1),
             ("test_adaptive_import_api.py", 72, 2, 74, 3),
             ("test_archive_export_limits.py", 16, 2, 18, 3),

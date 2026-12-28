@@ -107,6 +107,51 @@ def test_large_asset_copy_checks_cancellation_between_bounded_chunks(tmp_path, m
     assert source.read_bytes() == content
 
 
+def test_compact_offline_writeback_spans_members_and_validation_opens_one_directory(tmp_path, monkeypatch):
+    import os
+    import zipfile
+    from app.services import artifact_lifecycle
+    from app.services.adaptive_import import bounded_io
+
+    source, package = tmp_path / "source", tmp_path / "test.crpkg"
+    original = os.urandom(286_332)
+    source.write_bytes(original)
+    asset = SimpleNamespace(storage_key="source", byte_size=len(original), sha256=hashlib.sha256(original).hexdigest())
+    store = SimpleNamespace(resolve_key=lambda key: tmp_path / key)
+    writes, reads = [], []
+    release = bounded_io.release_file_cache
+
+    def observe(handle, *, written=False):
+        (writes if written else reads).append(handle.tell())
+        release(handle, written=written)
+
+    monkeypatch.setattr(bounded_io, "release_file_cache", observe)
+    with ZipFile(package, "w", compression=ZIP_DEFLATED, allowZip64=True) as archive:
+        archive.writestr("package.json", b"{}")
+        window = offline_packages._CompactWriteback()
+        for index in range(1, 35):
+            asset.id = uuid.uuid4()
+            offline_packages._write_verified_asset(archive, asset, None, index, 34, store=store, writeback=window)
+    assert len(writes) == 2
+    assert all(4 * 1024**2 <= end - start < 5 * 1024**2 for start, end in zip([0, *writes], writes))
+    assert reads == [len(original)] * 34
+    with ZipFile(package) as archive:
+        assert len(archive.infolist()) == 35 and archive.testzip() is None
+        assert archive.read(f"assets/objects/{asset.id}") == original
+
+    opens = []
+    def open_once(*args, **kwargs):
+        opens.append(1)
+        return ZipFile(*args, **kwargs)
+
+    monkeypatch.setattr(zipfile, "ZipFile", open_once)
+    expected = hashlib.sha256(package.read_bytes()).hexdigest()
+    assert artifact_lifecycle._validate_zip(package, iter(["package.json"])) == (expected, package.stat().st_size)
+    assert opens == [1]
+    with pytest.raises(artifact_lifecycle.ArtifactLifecycleError, match="missing required"):
+        artifact_lifecycle._validate_zip(package, iter(["absent"]))
+
+
 def test_package_streams_ordered_occurrences_across_windows_and_reuses_objects(state, tmp_path, monkeypatch):
     from test_export_memory_bounds import retained_entities
 

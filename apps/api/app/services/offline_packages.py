@@ -331,6 +331,9 @@ def _build_offline_package(
     # window in Python, not every ORM asset through message serialization.
     assets = _offline_asset_query(conversations, include_assets)
     asset_count = db.scalar(select(func.count()).select_from(assets.subquery())) if assets is not None else 0
+    from app.core.memory import effective_total_memory_bytes, release_idle_heap
+    capacity = effective_total_memory_bytes() if asset_count else None
+    writeback = _CompactWriteback() if capacity and capacity <= 256 << 20 else None
     store = None
     for index, asset in enumerate(_asset_rows(db, assets)):
         _report(progress_callback, "checking_dependencies", 0, index, asset_count)
@@ -345,6 +348,8 @@ def _build_offline_package(
                 raise OfflineDependencyError("OFFLINE_ASSET_INTEGRITY", affected_count=1)
             with path.open("rb") as source:
                 source.read(1)
+                if writeback is not None:
+                    writeback.release_cache(source)
         except OfflineDependencyError:
             raise
         except (OSError, ValueError) as exc:
@@ -385,8 +390,13 @@ def _build_offline_package(
                     progress_callback=progress_callback,
                 )
             _report(progress_callback, "packaging_assets", 92, 0, asset_count)
+            if writeback is not None and asset_count >= _METADATA_BATCH_SIZE:
+                # The message and search cursors are closed. Return parser
+                # scratch space before the first attachment and ZIP directory.
+                release_idle_heap()
             for index, asset in enumerate(_asset_rows(db, assets), start=1):
-                _write_verified_asset(archive, asset, progress_callback, index, asset_count, store=store)
+                _write_verified_asset(archive, asset, progress_callback, index, asset_count,
+                                      store=store, writeback=writeback)
                 _report(
                     progress_callback,
                     "packaging_assets",
@@ -400,6 +410,8 @@ def _build_offline_package(
         expanded_bytes = sum(item.file_size for item in archive.infolist())
         # Do not retain the writer's central directory while validation opens it again.
         del archive, output
+        if writeback is not None and asset_count >= _METADATA_BATCH_SIZE:
+            release_idle_heap()
         _report(progress_callback, "validating_package", 98, asset_count, asset_count)
         published = publish_zip_artifact(
             temporary,
@@ -472,17 +484,38 @@ def _asset_entry(name: str, first_chunk: bytes, size: int) -> str | ZipInfo:
     return name
 
 
+class _CompactWriteback:
+    """Bound dirty ZIP pages across many small members as well as long streams."""
+    def __init__(self):
+        from app.services.adaptive_import.bounded_io import release_file_cache
+        self.release_cache = release_file_cache
+        self.synced = 0
+
+    def checkpoint(self, source: BinaryIO, destination: BinaryIO) -> None:
+        # A short member can share this output window with its neighbours.
+        # ZipFile closes a member by seeking back to fill its local header.
+        # Only flush here, leaving offsets and compression to the writer.
+        self.release_cache(source)
+        position = destination.tell()
+        if position - self.synced >= 4 << 20:
+            self.release_cache(destination, written=True)
+            self.synced = position
+
+
 def _write_verified_asset(
     archive, asset, callback, index: int, total: int, *, store: AssetStore | None = None,
+    writeback: _CompactWriteback | None = None,
 ) -> None:
     """Check the exact bytes copied, with bounded reads and cancellation points."""
     digest = hashlib.sha256()
     size = 0
     last_report = time.monotonic()
+    if asset.byte_size < 0:
+        raise OfflinePackageError("OFFLINE_ASSET_INTEGRITY")
     try:
         path = (store or get_asset_store()).resolve_key(asset.storage_key)
         with path.open("rb") as source:
-            chunk = source.read(_ASSET_CHUNK_BYTES)
+            chunk = source.read(min(_ASSET_CHUNK_BYTES, asset.byte_size + 1))
             entry = _asset_entry(f"assets/objects/{asset.id}", chunk, asset.byte_size)
             with archive.open(entry, "w", force_zip64=True) as output:
                 while chunk:
@@ -491,10 +524,12 @@ def _write_verified_asset(
                         raise OfflinePackageError("OFFLINE_ASSET_INTEGRITY")
                     digest.update(chunk)
                     output.write(chunk)
+                    if writeback is not None:
+                        writeback.checkpoint(source, archive.fp)
                     if time.monotonic() - last_report >= 0.25:
                         _report(callback, "packaging_assets", 92 + round((index - 1) * 6 / max(total, 1)), index - 1, total)
                         last_report = time.monotonic()
-                    chunk = source.read(_ASSET_CHUNK_BYTES)
+                    chunk = source.read(min(_ASSET_CHUNK_BYTES, asset.byte_size - size + 1))
     except OSError as error:
         raise OfflinePackageError("OFFLINE_ASSET_IO") from error
     if size != asset.byte_size or digest.hexdigest() != asset.sha256:

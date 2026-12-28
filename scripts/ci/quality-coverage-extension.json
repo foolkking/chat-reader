@@ -4513,7 +4513,7 @@
     },
     "tests/test_offline_asset_integrity.py": {
       "previous_source_lf_sha256": "4d7f5690e67314367a73c55b0d95bed043342b7bcb4ea6c483e4e17d32d25fc7",
-      "source_lf_sha256": "b408ab662f8d73b432b01ac1d80ae1325b80f074dc52175f88954f2233ad8aba",
+      "source_lf_sha256": "170a63572930b7e8219669d2743f5fd6beede033da3e56abc05036139dd245f9",
       "previous_nodeids": [
         "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[same_size]",
         "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[truncated]",
@@ -4527,16 +4527,18 @@
         "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[oversized]",
         "tests/test_offline_asset_integrity.py::test_damaged_asset_cannot_replace_working_offline_package[missing]",
         "tests/test_offline_asset_integrity.py::test_large_asset_copy_checks_cancellation_between_bounded_chunks",
+        "tests/test_offline_asset_integrity.py::test_compact_offline_writeback_spans_members_and_validation_opens_one_directory",
         "tests/test_offline_asset_integrity.py::test_package_streams_ordered_occurrences_across_windows_and_reuses_objects",
         "tests/test_offline_asset_integrity.py::test_offline_json_large_escaped_text_matches_wire_without_large_writes",
         "tests/test_offline_asset_integrity.py::test_offline_asset_admission_matches_manifest_for_all_modes_and_deduplicates"
       ],
       "added_nodeids": [
+        "tests/test_offline_asset_integrity.py::test_compact_offline_writeback_spans_members_and_validation_opens_one_directory",
         "tests/test_offline_asset_integrity.py::test_package_streams_ordered_occurrences_across_windows_and_reuses_objects",
         "tests/test_offline_asset_integrity.py::test_offline_json_large_escaped_text_matches_wire_without_large_writes",
         "tests/test_offline_asset_integrity.py::test_offline_asset_admission_matches_manifest_for_all_modes_and_deduplicates"
       ],
-      "reason": "Check bounded offline packaging, mixed content, ordering, and asset integrity."
+      "reason": "Check bounded offline packaging, mixed content, ordering, and asset integrity. Verify compact ZIP writeback across small members, integrity and a single validation directory."
     },
     "tests/test_offline_snapshot_postgres.py": {
       "previous_source_lf_sha256": "f1fd9f088f7f21910ccb6654a6cd45f207fd317b75d0e0c0557eebfb23502c5c",

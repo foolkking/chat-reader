@@ -557,27 +557,31 @@ def _validate_zip(path: Path, required_entries: Iterable[str]) -> tuple[str, int
     byte_size = path.stat().st_size
     if byte_size <= 0:
         raise ArtifactLifecycleError("Artifact is empty.")
+    required = tuple(required_entries)
     try:
         with zipfile.ZipFile(path) as archive:
-            names = set(archive.namelist())
-            # Opening the central directory proves the archive is readable without
-            # decompressing a potentially multi-gigabyte attachment export.
+            # Use the reader's own index. Reopening the archive while the first
+            # reader is still bound temporarily retains two central directories.
             if not archive.infolist():
                 raise ArtifactLifecycleError("Artifact archive contains no entries.")
+            for entry in required:
+                try:
+                    archive.getinfo(entry)
+                except KeyError as exc:
+                    raise ArtifactLifecycleError("Artifact archive is missing required entries.") from exc
+            try:
+                for entry in required:
+                    with archive.open(entry) as source:
+                        source.read(1)
+            except (KeyError, OSError, zipfile.BadZipFile) as exc:
+                raise ArtifactLifecycleError("Artifact archive required entry is unreadable.") from exc
     except (OSError, zipfile.BadZipFile) as exc:
         raise ArtifactLifecycleError("Artifact archive is unreadable.") from exc
-    missing = set(required_entries) - names
-    if missing:
-        raise ArtifactLifecycleError("Artifact archive is missing required entries.")
-    try:
-        with zipfile.ZipFile(path) as archive:
-            for entry in required_entries:
-                with archive.open(entry) as source:
-                    source.read(1)
-    except (KeyError, OSError, zipfile.BadZipFile) as exc:
-        raise ArtifactLifecycleError("Artifact archive required entry is unreadable.") from exc
+    del archive
     digest = hashlib.sha256()
     with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
+        buffer = bytearray(min(byte_size, 1024 * 1024))
+        view = memoryview(buffer)
+        while size := source.readinto(buffer):
+            digest.update(view[:size])
     return digest.hexdigest(), byte_size
