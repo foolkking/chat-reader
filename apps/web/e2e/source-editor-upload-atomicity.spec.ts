@@ -808,3 +808,64 @@ test.describe("Release I source editor upload-token atomicity", () => {
     }
   });
 });
+
+for (const mode of ["typing", "reload", "other writer", "replacement"] as const) {
+  test(`lost PATCH confirmation preserves ${mode}`, async ({ page }) => {
+    const { conversationId, messageId } = await createConversation(page.request);
+    const url = `/api/messages/${messageId}`;
+    const saved = "First change 🌐 第一次修改";
+    const latest = "Later edit on a separate device";
+    const newer = mode === "other writer" || mode === "replacement";
+    const followup = " + still typing";
+    try {
+      await openSourceEditor(page, conversationId, messageId);
+      const payloads = captureMessagePatches(page);
+      await replaceEditorDocument(page, saved);
+      const save = page.getByTestId("source-editor-create-version");
+      const check = page.getByRole("button", { name: /^(Check result|核对结果)$/ });
+      await page.route(`**${url}`, async route => {
+        if (route.request().method() !== "PATCH" || payloads.length > 1) return route.continue();
+        const accepted = await route.fetch();
+        expect(accepted.status()).toBe(200);
+        await route.fulfill({ status: 502, json: { detail: "Confirmation lost" } });
+      });
+      await save.click();
+      await expect(check).toBeVisible();
+      expect(payloads).toHaveLength(1);
+      const confirmed = (await (await page.request.get(url)).json()).current_version;
+      expect(confirmed.display_text).toBe(saved);
+      if (mode === "typing") {
+        await appendToEditor(page, followup);
+      } else {
+        if (newer) {
+          const changed = await page.request.patch(url, {data: { content_markdown: latest,
+            save_mode: mode === "replacement" ? "replace_current" : "create_version",
+            base_version_id: confirmed.id, base_content_hash: confirmed.source_content_hash }});
+          expect(changed.status()).toBe(200);
+        }
+        await openSourceEditor(page, conversationId, messageId);
+        await expect(check).toBeVisible();
+      }
+      const proof = page.waitForResponse(r => r.url().endsWith(`${url}/save-requests/${payloads[0].operation_id}`));
+      await check.click();
+      expect((await proof).status()).toBe(200);
+      await expect(check).toHaveCount(0);
+      expect(payloads).toHaveLength(1);
+      const history = (await (await page.request.get(`${url}/versions`)).json()).items;
+      expect(history).toHaveLength(mode === "other writer" ? 3 : 2);
+      expect(history.filter((item: { display_text: string }) => item.display_text === saved)).toHaveLength(mode === "replacement" ? 0 : 1);
+      const current = newer ? latest : saved;
+      expect(history.find((item: {is_current: boolean}) => item.is_current).display_text).toBe(current);
+      expect(await readEditorDocument(page)).toBe(mode === "typing" ? saved + followup : current);
+      if (mode !== "typing") {
+        await expect(save).toBeDisabled();
+        await appendToEditor(page, followup);
+      }
+      await save.click();
+      await expect.poll(async () => (await (await page.request.get(url)).json()).current_version.display_text).toBe(current + followup);
+      expect(payloads).toHaveLength(2);
+      expect(payloads[1].operation_id).not.toBe(payloads[0].operation_id);
+      expect((await (await page.request.get(`${url}/versions`)).json()).items).toHaveLength(history.length + 1);
+    } finally { await deleteConversation(page, conversationId); }
+  });
+}

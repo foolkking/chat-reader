@@ -105,6 +105,7 @@ export function SourceEditorWorkspace({
   const baselineMessageRef = useRef(message.id);
   const comparisonMessageRef = useRef<MessageListItem | null>(null);
   const saveAttemptRef = useRef<SourceSaveAttempt | null>(null);
+  const refreshSequence = useRef(0);
   const [recoveredSave, setRecoveredSave] = useState<SourceSaveAttempt | null>(null);
   const [saveRecoveryReady, setSaveRecoveryReady] = useState(false);
   const [receiptStorageUnavailable, setReceiptStorageUnavailable] = useState(false);
@@ -464,17 +465,27 @@ export function SourceEditorWorkspace({
       contentHash: value.source_content_hash, versionNumber: value.version_number };
   }
 
-  async function refreshReader(savedMessage?: MessageListItem): Promise<void> {
+  async function refreshReader(savedMessage?: MessageListItem, checkedBase?: SourceSaveResult): Promise<void> {
     const generation = authenticationGeneration();
+    const sequence = ++refreshSequence.current;
+    const current = () => generation === authenticationGeneration() && workspaceActiveRef.current
+      && baselineMessageRef.current === message.id && sequence === refreshSequence.current;
     try {
       const latest = savedMessage ?? await getMessage(message.id);
-      if (generation !== authenticationGeneration()) return;
+      if (generation !== authenticationGeneration() || sequence !== refreshSequence.current) return;
       await onMessageChanged(latest);
-      if (generation !== authenticationGeneration()) return;
+      if (!current()) return;
+      if (checkedBase && latest.current_version && !saveAttemptRef.current
+        && (latest.current_version.id !== checkedBase.versionId || latest.current_version.source_content_hash !== checkedBase.contentHash)) {
+        // A later write reached the server before the receipt was checked.
+        // Use the normal comparison flow if the user has continued typing.
+        comparisonMessageRef.current = latest;
+        setSourceReloadRequest({ messageId: message.id, expectedText: checkedBase.canonicalText, latest: savedSource(latest.current_version) });
+      }
       onTargetUpdated({ message: latest, cursorOffset: cursorOffsetRef.current });
       setRefreshFailed(false);
     } catch {
-      if (generation === authenticationGeneration()) setRefreshFailed(true);
+      if (current()) setRefreshFailed(true);
     }
   }
 
@@ -482,9 +493,16 @@ export function SourceEditorWorkspace({
     const attempt = saveAttemptRef.current;
     if (!attempt || attempt.generation !== authenticationGeneration()) throw new Error("No pending save in this account");
     const receipt = await getMessageSaveReceipt(message.id, attempt.operationId);
-    if (attempt.generation !== authenticationGeneration()) throw new Error("Account changed");
-    const confirmed = { ...saveBase!, id: receipt.current_version_id, version_number: receipt.version_number,
+    if (attempt.generation !== authenticationGeneration() || saveAttemptRef.current !== attempt
+      || receipt.operation_id !== attempt.operationId || receipt.message_id !== message.id
+      || receipt.status !== "confirmed") throw new Error("Save receipt no longer matches this editor");
+    // On reopen the editor may already be displaying a newer version, including
+    // an in-place replacement with the same version id but a different hash.
+    const atOriginalBase = saveBase?.id === attempt.payload.baseVersionId
+      && saveBase?.source_content_hash === attempt.payload.baseContentHash;
+    const confirmed = saveBase && !atOriginalBase ? saveBase : { ...saveBase!, id: receipt.current_version_id, version_number: receipt.version_number,
       content_hash: receipt.content_hash, source_content_hash: receipt.source_content_hash, display_text: attempt.text, plain_text: attempt.text };
+    const result = savedSource(confirmed);
     setSaveBase(confirmed);
     setSourceReloadRequest(null);
     comparisonMessageRef.current = null;
@@ -493,8 +511,9 @@ export function SourceEditorWorkspace({
     void forgetSourceSave(message.id, attempt.operationId);
     releaseSavedUploadReceipts(attempt.text);
     onConversationRevision?.(receipt.conversation_revision);
-    void refreshReader();
-    return savedSource(confirmed);
+    void queryClient.invalidateQueries({ queryKey: ["message-versions", message.id] }).catch(() => setRefreshFailed(true));
+    void refreshReader(undefined, result);
+    return result;
   }
 
   function releaseSavedUploadReceipts(source: string) {
@@ -578,7 +597,7 @@ export function SourceEditorWorkspace({
     : sourceSelection
       ? (sourceSelection.startOffset === sourceSelection.endOffset ? "collapsed" : "active")
       : "none";
-  const selectedCharacterCount = sourceSelection ? Array.from(sourceSelection.text).length : 0;
+  const selectedCharacterCount = sourceSelection ? sourceSelection.endOffset - sourceSelection.startOffset : 0;
 
   const pendingBanner = pendingTarget ? (
     <div className="shrink-0 border-b border-[var(--mark-border)] bg-[var(--mark-bg)] p-3 text-sm text-primary" role="status">

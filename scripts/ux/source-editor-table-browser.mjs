@@ -82,6 +82,7 @@ writeFileSync(join(out, "workspace-adapters.mjs"), `
 import React from "react";
 import * as actualApi from ${JSON.stringify(join(web, "lib/api.ts").replaceAll("\\", "/"))};
 export const ApiRequestError=actualApi.ApiRequestError;
+export const isAttachmentStagingBusy=actualApi.isAttachmentStagingBusy;
 const outsideScope=()=>{throw Error("Unexpected API/cleanup call outside this local table gate");};
 export const getConversationAttachments=async(...args)=>window.workspaceUploadScenario
   ? actualApi.getConversationAttachments(...args) : window.syntheticFiles??[];
@@ -98,7 +99,7 @@ export const editMessage=async(id,payload)=>{
     version_number:old.current_version.version_number+1,display_text:payload.contentMarkdown,plain_text:payload.contentMarkdown};
   const message={...old,current_version:version};
   window.workspaceMessage=message;
-  window.saveReceipt={status:"confirmed",operation_id:payload.operationId,current_version_id:version.id,
+  window.saveReceipt={status:"confirmed",message_id:id,operation_id:payload.operationId,current_version_id:version.id,
     content_hash:version.content_hash,source_content_hash:version.source_content_hash,version_number:version.version_number,conversation_revision:2};
   if(window.holdSave) await new Promise(resolve=>window.releaseSave=resolve);
   if(window.loseSaveResponse) throw Error("CONNECTION_FAILED");
@@ -172,10 +173,33 @@ import {TableToolDialog} from ${JSON.stringify(dialogPath)};
 import {applyMarkdownTableAction} from ${JSON.stringify(toolsPath)};
 import SourceCodeEditor from ${JSON.stringify(join(web, "features/editing/source-code-editor.tsx").replaceAll("\\", "/"))};
 import {SourceEditorWorkspace} from ${JSON.stringify(workspacePath)};
-import {configureOfflineAccess} from ${JSON.stringify(join(web, "lib/offline-access.ts").replaceAll("\\", "/"))};
+import {configureOfflineAccess,authenticationGeneration} from ${JSON.stringify(join(web, "lib/offline-access.ts").replaceAll("\\", "/"))};
 import {offlineDb} from ${JSON.stringify(join(web, "lib/offline-db.ts").replaceAll("\\", "/"))};
+import {useSourceDraft} from ${JSON.stringify(join(web, "features/editing/use-source-draft.ts").replaceAll("\\", "/"))};
+import {rememberSourceSave,readSourceSave} from ${JSON.stringify(join(web, "features/editing/source-save-receipt.ts").replaceAll("\\", "/"))};
 configureOfflineAccess(false);
 window.receiptDb=offlineDb;
+// Exercise persistence independently of CodeMirror's viewport and Markdown rendering.
+window.longSourceProbe=async(write)=>{
+  const id="synthetic-long", text="x".repeat(8*1024*1024)+"🌐尾";
+  function Probe(){
+    const draft=useSourceDraft("synthetic-long-conversation",id,1,write?text:"base","base","version","hash");
+    useEffect(()=>{
+      window.longDraftResult={status:draft.status,recovered:draft.candidate?.value.text===text,
+        length:draft.candidate?.value.text.length??0};
+    },[draft.candidate,draft.status]);
+    return null;
+  }
+  createRoot(document.body.appendChild(document.createElement("div"))).render(<Probe/>);
+  if(write){
+    const operationId=crypto.randomUUID();
+    return rememberSourceSave(id,{operationId,text,generation:authenticationGeneration(),
+      payload:{operationId,contentMarkdown:text,baseVersionId:"version",baseContentHash:"hash"}});
+  }
+  const restored=await readSourceSave(id);
+  return restored?.text===text && restored.payload.contentMarkdown===text
+    && restored.operationId===restored.payload.operationId;
+};
 import {AssistantMarkdownPart,MarkdownRenderer,MarkdownTablePreview,MermaidDiagram as ActualMermaidDiagram} from ${JSON.stringify(rendererPath)};
 const originalContextParse=markdownLanguage.parser.parse;
 markdownLanguage.parser.parse=function(...args) {
@@ -417,6 +441,19 @@ try {
       throw error;
     }
   };
+  await run("long draft and single-copy save receipt survive an IndexedDB reopen",async()=>{
+    const probe=await browser.newPage();
+    try {
+      await probe.goto(page.url());
+      assert.equal(await probe.evaluate(()=>window.longSourceProbe(true)),true);
+      await expect.poll(()=>probe.evaluate(()=>window.receiptDb.settings.where("key").startsWith("source-editor-draft:synthetic-long:").count())).toBe(1);
+      assert.equal(await probe.evaluate(async()=>Object.hasOwn((await window.receiptDb.settings.get("source-save-receipt:synthetic-long")).value,"text")),false);
+      await probe.reload();
+      assert.equal(await probe.evaluate(()=>window.longSourceProbe(false)),true);
+      await probe.waitForFunction(()=>window.longDraftResult && window.longDraftResult.status!=="loading");
+      assert.deepEqual(await probe.evaluate(()=>window.longDraftResult),{status:"saved",recovered:true,length:8*1024*1024+3});
+    } finally { await probe.close(); }
+  });
   await run("one-shot editor seed cannot replay over creation input, later typing or Undo/Redo",async()=>{
     const initial=" \tSynthetic seed🙂\n",created=initial+"\nInput during creation",later=created+" + later input";
     await page.evaluate(initial=>window.startSeedEditor(initial),initial);
@@ -612,8 +649,10 @@ try {
               .locator("[data-testid^='source-editor-upload-']").filter({hasText:"retry-once.txt"});
             await expect(row).toHaveAttribute("data-upload-status","error");
             const twice=async()=>{
-              if(width<640) await row.getByRole("button",{name:"Actions for retry-once.txt",exact:true}).click();
-              await row.getByRole("button",{name:"Retry",exact:true}).evaluate(button=>{button.click();button.click();});
+              const retry=row.getByRole("button",{name:"Retry",exact:true});
+              await expect(retry).toBeVisible();
+              await retry.click({trial:true});
+              await retry.evaluate(button=>{button.click();button.click();});
             };
             await twice();
             await expect.poll(()=>events.filter(event=>event.kind==="check").length).toBe(1);

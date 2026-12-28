@@ -35,18 +35,25 @@ export function useSourceDraft(conversationId: string | undefined, messageId: st
   }, []);
   useEffect(() => {
     active.current = true;
+    let cancelled = false;
+    setCandidate(null);
     if (!messageId) { setStatus("saved"); return; }
     void (async () => {
       const db = offlineDb, access = captureOfflineAccess();
-      const rows = await db.settings.where("key").startsWith(`source-editor-draft:${messageId}:`).toArray();
+      // Walk the index without retaining the source text of every previous tab.
+      let found: { key: string; value: SourceDraft } | null = null;
+      await db.settings.where("key").startsWith(`source-editor-draft:${messageId}:`).each(row => {
+        const value = row.value as SourceDraft | undefined;
+        if (row.key !== key && value?.conversation_id === conversationId && value?.message_id === messageId
+          && typeof value.text === "string" && typeof value.saved_at === "string"
+          && (!found || value.saved_at > found.value.saved_at)) found = { key: row.key, value };
+      });
       assertOfflineAccess(access);
-      if (!active.current) return;
-      const found = rows.filter(row => row.key !== key && (row.value as SourceDraft).conversation_id === conversationId).sort((a, b) =>
-        (b.value as SourceDraft).saved_at.localeCompare((a.value as SourceDraft).saved_at))[0];
-      setCandidate(found ? found as { key: string; value: SourceDraft } : null);
+      if (cancelled) return;
+      setCandidate(found);
       setStatus("saved");
-    })().catch(() => { if (active.current) setStatus("error"); });
-    return () => { active.current = false; };
+    })().catch(() => { if (!cancelled) setStatus("error"); });
+    return () => { cancelled = true; active.current = false; };
   }, [conversationId, key, messageId]);
   useEffect(() => {
     if (!key || !messageId || !conversationId) return;
@@ -71,7 +78,6 @@ export function useSourceDraft(conversationId: string | undefined, messageId: st
       assertOfflineAccess(access);
       if (value.revision !== revision.current || value.revision <= retiredRevision.current
         || value.revision <= persistedRevision.current) return;
-      if (text.length > 8 * 1024 * 1024) throw new Error("Draft exceeds local storage budget");
       await db.settings.put({ key, value });
       assertOfflineAccess(access);
       persistedRevision.current = value.revision;

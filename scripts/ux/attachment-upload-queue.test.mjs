@@ -6,6 +6,12 @@ import { setImmediate } from "node:timers/promises";
 
 const require = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const ts = require("typescript");
+const apiAst = ts.createSourceFile("api.ts", readFileSync(new URL("../../apps/web/lib/api.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+const staging = ["ApiRequestError", "isAttachmentStagingBusy"].map(name => {
+  const declaration = apiAst.statements.find(node => node.name?.text === name);
+  assert.ok(declaration, name);
+  return declaration.getText(apiAst);
+}).join("\n");
 const source = readFileSync(new URL("../../apps/web/features/attachments/conversation-files-panel.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("conversation-files-panel.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const component = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "ConversationFilesWorkspace");
@@ -15,6 +21,7 @@ const functions = names.map(name => {
   assert.ok(fn, name); return fn.getText(ast);
 }).join("\n");
 const compiled = ts.transpileModule(`
+  ${staging}
   let uploadQueue = [], actionBusy = false, uploading = false, error = null, notice = null;
   const actionLock = { current: false }, uploadGeneration = { current: 0 }, uploadCancellable = { current: false };
   const activeUpload = { current: null }, mounted = { current: true };
@@ -41,13 +48,12 @@ function fixture(maxPendingUploads = 100) {
   let sequence = 0, generation = 1, finalize = async () => {}, upload, files = [], refreshError = false;
   let session = { id: "synthetic-session", status: "open", expires_at: "2098-01-01T00:00:00Z", items: [] };
   const bindings = {
-    ApiRequestError: class extends Error { constructor(message, status){super(message);this.status=status;} },
     capabilitiesQuery: { data: { attachments: { max_pending_uploads: maxPendingUploads } } },
     conversationId: "synthetic-a", zh: false, crypto: { randomUUID: () => `synthetic-entry-${++sequence}` },
     authenticationGeneration: () => generation,
     createAttachmentUploadSession: async () => { calls.sessions++; return { ...session, id: `synthetic-session-${calls.sessions}` }; },
-    uploadAttachmentItem: (id, selected, progress) => {
-      calls.uploaded.push({ session: id, file: selected }); progress(25);
+    uploadAttachmentItem: (id, selected, progress, requestId) => {
+      calls.uploaded.push({ session: id, file: selected, requestId }); progress(25);
       if (upload) return upload(id, selected);
       return { promise: Promise.resolve({ id: `synthetic-receipt-${calls.uploaded.length}`, validation_status: "ready" }), cancel() {} };
     },
@@ -60,6 +66,37 @@ function fixture(maxPendingUploads = 100) {
     files(value) { files = value; }, session(value) { session = { ...session, ...value }; },
     failRefresh() { refreshError = true; }, retire() { generation++; api.unmount(); } };
 }
+
+test("only a confirmed staging refusal for this session can resend the same item without checking", async () => {
+  for (const [code, status, otherSession, retry] of [
+    ["UPLOAD_STAGING_BUSY", 429, false, true],
+    ["UPLOAD_QUEUE_FULL", 429, false, true],
+    ["UPLOAD_STAGING_BUSY", 429, true, false],
+    ["UPLOAD_QUEUE_FULL", 503, false, false],
+    ["RATE_LIMIT", 429, false, false],
+  ]) {
+    const f = fixture();
+    f.upload(id => ({
+      promise: Promise.reject(new f.api.ApiRequestError("synthetic rejection", status,
+        `/api/attachment-upload-sessions/${otherSession ? "other" : id}/items?test=1`, code)), cancel() {},
+    }));
+    await f.api.uploadFiles([file("one.txt")]);
+    const entry = f.api.snapshot().queue[0];
+    assert.equal(entry.status, retry ? "failed" : "unknown");
+    assert.equal(entry.uploadAttempted, !retry);
+    assert.equal(f.calls.finalized.length, 0);
+    f.upload();
+    f.api.retryUpload(entry);
+    await setImmediate();
+    assert.equal(f.calls.sessions, 1);
+    assert.equal(f.calls.uploaded.length, retry ? 2 : 1);
+    if (retry) {
+      assert.ok(f.calls.uploaded[0].requestId);
+      assert.deepEqual(f.calls.uploaded[1], f.calls.uploaded[0]);
+      assert.equal(f.api.snapshot().queue[0].status, "committed");
+    }
+  }
+});
 
 test("a third-file failure retains the first receipts and retry uploads only that stable entry", async () => {
   const f = fixture(), files = [file("same.txt"), file("same.txt"), file("last.txt")];

@@ -16,8 +16,8 @@ type SourceBlockSpan = {
 
 type SourceProjection = {
   text: string;
-  rawToProjected: number[];
-  projectedToRaw: number[];
+  // Each hidden run ends at this pair of Unicode offsets. Visible runs are 1:1.
+  gaps: Array<{ projected: number; rawEnd: number }>;
 };
 
 /** Resolve a CodeMirror code-point offset to a canonical block-local offset. */
@@ -33,15 +33,20 @@ export function resolveSourcePosition(
   if (!span) return null;
   const raw = text.slice(span.startCodeUnit, span.endCodeUnit);
   const localCodePointOffset = codeUnitToCodePoint(raw, sourceCodeUnitOffset - span.startCodeUnit);
-  const projection = projectMarkdownSource(raw, span.block.block_type);
-  const projectedOffset = projection.rawToProjected[clamp(localCodePointOffset, 0, projection.rawToProjected.length - 1)] ?? 0;
-  const canonicalOffset = alignProjectedOffset(projection.text, projectedOffset, blockText(span.block));
+  const plain = blockText(span.block);
+  const projection = raw === plain ? { text: raw, gaps: [] } : projectMarkdownSource(raw, span.block.block_type);
+  let projectedOffset = localCodePointOffset;
+  for (const gap of projection.gaps) {
+    if (projectedOffset <= gap.projected) break;
+    projectedOffset = gap.projected + Math.max(0, localCodePointOffset - gap.rawEnd);
+  }
+  const canonicalOffset = alignOffset(projection.text, projectedOffset, plain);
   return {
     block: span.block,
     blockIndex: span.block.block_index,
     renderBlockId: span.block.id,
     canonicalOffset,
-    sourceOffset: codeUnitToCodePoint(text, sourceCodeUnitOffset),
+    sourceOffset: span.startCodeUnit === 0 ? localCodePointOffset : codeUnitToCodePoint(text, sourceCodeUnitOffset),
   };
 }
 
@@ -59,12 +64,17 @@ export function sourceOffsetForBlock(
   ));
   if (!span) {
     if (targetIndex === null && !targetBlockId) return 0;
-    return Math.round(((targetIndex ?? 0) / Math.max(blocks.length - 1, 1)) * Array.from(text).length);
+    return Math.round(((targetIndex ?? 0) / Math.max(blocks.length - 1, 1)) * codeUnitToCodePoint(text, text.length));
   }
   const raw = text.slice(span.startCodeUnit, span.endCodeUnit);
-  const projection = projectMarkdownSource(raw, span.block.block_type);
-  const projectedOffset = alignCanonicalOffset(blockText(span.block), canonicalOffset, projection.text);
-  const rawOffset = projection.projectedToRaw[clamp(projectedOffset, 0, projection.projectedToRaw.length - 1)] ?? 0;
+  const plain = blockText(span.block);
+  const projection = raw === plain ? { text: raw, gaps: [] } : projectMarkdownSource(raw, span.block.block_type);
+  const projectedOffset = alignOffset(plain, canonicalOffset, projection.text);
+  let rawOffset = projectedOffset;
+  for (const gap of projection.gaps) {
+    if (gap.projected > projectedOffset) break;
+    rawOffset = gap.rawEnd + projectedOffset - gap.projected;
+  }
   return codeUnitToCodePoint(text, span.startCodeUnit) + rawOffset;
 }
 
@@ -108,7 +118,7 @@ function normalizeVersionBlock(block: RenderBlockRead | Record<string, unknown>,
   const blockIndex = typeof block.block_index === "number" ? block.block_index : fallbackIndex;
   const blockType = typeof block.block_type === "string" ? block.block_type : "paragraph";
   const plainText = typeof block.plain_text === "string" ? block.plain_text : readTextFromData(data);
-  return { id: typeof block.id === "string" ? block.id : undefined, block_index: blockIndex, block_type: blockType, plain_text: plainText, data, char_count: typeof block.char_count === "number" ? block.char_count : Array.from(plainText).length, collapsed_by_default: Boolean(block.collapsed_by_default), render_priority: typeof block.render_priority === "number" ? block.render_priority : 0 };
+  return { id: typeof block.id === "string" ? block.id : undefined, block_index: blockIndex, block_type: blockType, plain_text: plainText, data, char_count: typeof block.char_count === "number" ? block.char_count : codeUnitToCodePoint(plainText, plainText.length), collapsed_by_default: Boolean(block.collapsed_by_default), render_priority: typeof block.render_priority === "number" ? block.render_priority : 0 };
 }
 
 function readRecord(value: unknown): Record<string, unknown> | null {
@@ -127,6 +137,7 @@ function blockText(block: RenderBlockRead): string {
 function findBlockStart(source: string, block: RenderBlockRead, cursor: number): number {
   const plainText = blockText(block);
   if (!plainText) return cursor;
+  if (cursor === 0 && source === plainText) return 0;
   const direct = source.indexOf(plainText, cursor);
   if (direct >= 0) {
     if (block.block_type === "code") {
@@ -153,26 +164,26 @@ function findBlockStart(source: string, block: RenderBlockRead, cursor: number):
 }
 
 function projectMarkdownSource(raw: string, blockType: string): SourceProjection {
-  const characters = Array.from(raw);
   const output: string[] = [];
-  const rawToProjected = new Array<number>(characters.length + 1).fill(0);
-  const projectedToRaw: number[] = [0];
+  const gaps: SourceProjection["gaps"] = [];
+  let visibleStart = 0;
+  let projected = 0;
+  let rawEnd = 0;
   let lineStart = 0;
   let skipThrough = 0;
   let linkDestinationDepth = 0;
   let htmlTag = false;
 
-  for (let index = 0; index < characters.length; index += 1) {
-    rawToProjected[index] = output.length;
+  for (let index = 0; index < raw.length;) {
     if (index === lineStart) {
-      const lineEnd = characters.indexOf("\n", lineStart);
-      const line = characters.slice(lineStart, lineEnd === -1 ? characters.length : lineEnd).join("");
+      const lineEnd = raw.indexOf("\n", lineStart);
+      const line = raw.slice(lineStart, lineEnd === -1 ? raw.length : lineEnd);
       skipThrough = Math.max(skipThrough, lineStart + structuralPrefixLength(line, blockType));
-      if (/^[ \t]{0,3}(?:```|~~~)/.test(line)) skipThrough = lineEnd === -1 ? characters.length : lineEnd + 1;
+      if (/^[ \t]{0,3}(?:```|~~~)/.test(line)) skipThrough = lineEnd === -1 ? raw.length : lineEnd + 1;
     }
 
-    const character = characters[index] ?? "";
-    const next = characters[index + 1] ?? "";
+    const character = raw[index];
+    const next = raw[index + 1] ?? "";
     let skip = index < skipThrough;
     if (!skip && htmlTag) {
       skip = true;
@@ -194,15 +205,22 @@ function projectMarkdownSource(raw: string, blockType: string): SourceProjection
       skip = true;
     }
 
-    if (skip) projectedToRaw[output.length] = index + 1;
-    else {
-      output.push(character);
-      projectedToRaw.push(index + 1);
+    const end = index + (raw.codePointAt(index)! > 0xffff ? 2 : 1);
+    rawEnd++;
+    if (skip) {
+      if (index > visibleStart) output.push(raw.slice(visibleStart, index));
+      visibleStart = end;
+      const last = gaps.at(-1);
+      if (last?.projected === projected) last.rawEnd = rawEnd;
+      else gaps.push({ projected, rawEnd });
+    } else {
+      projected++;
     }
-    if (character === "\n") lineStart = index + 1;
+    index = end;
+    if (character === "\n") lineStart = end;
   }
-  rawToProjected[characters.length] = output.length;
-  return { text: output.join(""), rawToProjected, projectedToRaw };
+  output.push(raw.slice(visibleStart));
+  return { text: output.join(""), gaps };
 }
 
 function structuralPrefixLength(line: string, blockType: string): number {
@@ -212,66 +230,57 @@ function structuralPrefixLength(line: string, blockType: string): number {
   for (let depth = 0; depth < 3; depth += 1) {
     const match = remaining.match(/^[ \t]{0,3}(?:#{1,6}\s+|>\s?|(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/);
     if (!match?.[0]) break;
-    consumed += Array.from(match[0]).length;
+    consumed += match[0].length;
     remaining = remaining.slice(match[0].length);
   }
   return consumed;
 }
 
-function alignProjectedOffset(projected: string, projectedOffset: number, plain: string): number {
-  const projectedCharacters = Array.from(projected);
-  const plainCharacters = Array.from(plain);
-  if (!plainCharacters.length) return 0;
-  const expected = Math.round((projectedOffset / Math.max(projectedCharacters.length, 1)) * plainCharacters.length);
-  const before = projectedCharacters.slice(0, projectedOffset);
+function alignOffset(source: string, offset: number, target: string): number {
+  if (!target.length) return 0;
+  const length = codeUnitToCodePoint(source, source.length);
+  const point = clamp(offset, 0, length);
+  if (source === target) return point;
+  const targetLength = codeUnitToCodePoint(target, target.length);
+  const expected = Math.round(point * targetLength / Math.max(length, 1));
+  const unit = codePointToCodeUnit(source, point);
+  // At most 32 Unicode characters on either side, even for very long lines.
+  const before = Array.from(source.slice(Math.max(0, unit - 64), unit)).slice(-32);
   for (let length = Math.min(32, before.length); length >= 3; length -= 1) {
     const sample = before.slice(-length).join("");
-    const match = closestOccurrence(plain, sample, expected - length);
-    if (match >= 0) return clamp(codeUnitToCodePoint(plain, match) + length, 0, plainCharacters.length);
+    const match = closestOccurrence(target, sample, expected - length);
+    if (match >= 0) return match + length;
   }
-  const after = projectedCharacters.slice(projectedOffset);
+  const after = Array.from(source.slice(unit, unit + 64)).slice(0, 32);
   for (let length = Math.min(32, after.length); length >= 3; length -= 1) {
     const sample = after.slice(0, length).join("");
-    const match = closestOccurrence(plain, sample, expected);
-    if (match >= 0) return clamp(codeUnitToCodePoint(plain, match), 0, plainCharacters.length);
+    const match = closestOccurrence(target, sample, expected);
+    if (match >= 0) return match;
   }
-  return clamp(expected, 0, plainCharacters.length);
-}
-
-function alignCanonicalOffset(plain: string, canonicalOffset: number, projected: string): number {
-  const plainCharacters = Array.from(plain);
-  const projectedCharacters = Array.from(projected);
-  const target = clamp(canonicalOffset, 0, plainCharacters.length);
-  if (!projectedCharacters.length) return 0;
-  const expected = Math.round((target / Math.max(plainCharacters.length, 1)) * projectedCharacters.length);
-  const before = plainCharacters.slice(0, target);
-  for (let length = Math.min(32, before.length); length >= 3; length -= 1) {
-    const sample = before.slice(-length).join("");
-    const match = closestOccurrence(projected, sample, expected - length);
-    if (match >= 0) return clamp(codeUnitToCodePoint(projected, match) + length, 0, projectedCharacters.length);
-  }
-  const after = plainCharacters.slice(target);
-  for (let length = Math.min(32, after.length); length >= 3; length -= 1) {
-    const sample = after.slice(0, length).join("");
-    const match = closestOccurrence(projected, sample, expected);
-    if (match >= 0) return clamp(codeUnitToCodePoint(projected, match), 0, projectedCharacters.length);
-  }
-  return clamp(expected, 0, projectedCharacters.length);
+  return expected;
 }
 
 function closestOccurrence(source: string, sample: string, expectedCodePointOffset: number): number {
   let cursor = 0;
+  let units = 0;
+  let points = 0;
   let best = -1;
   let bestDistance = Number.POSITIVE_INFINITY;
   while (cursor <= source.length - sample.length) {
     const match = source.indexOf(sample, cursor);
     if (match < 0) break;
-    const distance = Math.abs(codeUnitToCodePoint(source, match) - expectedCodePointOffset);
+    // Count each prefix once rather than rescanning from zero for every hit.
+    while (units < match) {
+      units += source.codePointAt(units)! > 0xffff ? 2 : 1;
+      points++;
+    }
+    const distance = Math.abs(points - expectedCodePointOffset);
     if (distance < bestDistance) {
-      best = match;
+      best = points;
       bestDistance = distance;
     }
-    cursor = match + Math.max(1, sample.length);
+    if (points >= expectedCodePointOffset) break;
+    cursor = match + 1;
   }
   return best;
 }
@@ -289,13 +298,22 @@ function normalizeSourceText(value: string): string {
     .toLocaleLowerCase();
 }
 
-function codePointToCodeUnit(value: string, offset: number): number {
-  const characters = Array.from(value);
-  return characters.slice(0, clamp(offset, 0, characters.length)).join("").length;
+export function codePointToCodeUnit(value: string, offset: number): number {
+  const target = Math.trunc(offset);
+  let unit = 0;
+  for (let point = 0; point < target && unit < value.length; point++) {
+    unit += value.codePointAt(unit)! > 0xffff ? 2 : 1;
+  }
+  return unit;
 }
 
-function codeUnitToCodePoint(value: string, offset: number): number {
-  return Array.from(value.slice(0, clamp(offset, 0, value.length))).length;
+export function codeUnitToCodePoint(value: string, offset: number): number {
+  const end = Math.min(value.length, Math.trunc(offset));
+  let points = 0;
+  for (let unit = 0; unit < end; points++) {
+    unit += value.codePointAt(unit)! > 0xffff ? 2 : 1;
+  }
+  return points;
 }
 
 function clamp(value: number, min: number, max: number): number {

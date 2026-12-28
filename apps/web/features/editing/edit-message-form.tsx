@@ -39,6 +39,7 @@ import { TableToolDialog } from "./markdown-table-dialog";
 import { applyDelimitedTableImport } from "./delimited-table-import";
 import { draftMatchesSource, useSourceDraft } from "./use-source-draft";
 import { SourceDraftComparison } from "./source-draft-comparison";
+import { codePointToCodeUnit as codePointToUtf16Offset, codeUnitToCodePoint as unicodeCodePointOffset } from "./message-source-position";
 import { useInteractionDialog } from "../../components/interaction-dialog-provider";
 
 const CodeMirror = dynamic(() => import("./source-code-editor"), { ssr: false });
@@ -770,8 +771,8 @@ export function EditMessageForm({
     const from = Math.min(selection.from, selection.to);
     const to = Math.max(selection.from, selection.to);
     selectionChangeRef.current?.({
-      startOffset: unicodeCodePointOffset(source, from),
-      endOffset: unicodeCodePointOffset(source, to),
+      startOffset: offset === from ? codePointOffset : unicodeCodePointOffset(source, from),
+      endOffset: offset === to ? codePointOffset : unicodeCodePointOffset(source, to),
       text: update.state.doc.sliceString(from, to),
     });
     if (!compositionActiveRef.current && !pointerSelectingRef.current) {
@@ -1333,14 +1334,6 @@ export type SourceTextSelection = {
   endOffset: number;
   text: string;
 };
-
-function unicodeCodePointOffset(source: string, utf16Offset: number): number {
-  return Array.from(source.slice(0, utf16Offset)).length;
-}
-
-function codePointToUtf16Offset(source: string, codePointOffset: number): number {
-  return Array.from(source).slice(0, Math.max(0, codePointOffset)).join("").length;
-}
 
 type EditorCommand = SourceEditorCommand;
 type CommandChange = { from: number; to?: number; insert: string };

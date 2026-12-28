@@ -43,7 +43,9 @@ function harness(shared = new Map(), { failWrite = false } = {}) {
   };
   const db = {
     settings: {
-      where() { return { startsWith(prefix) { return { toArray: async () => [...shared.values()].filter(row => row.key.startsWith(prefix)).map(row => structuredClone(row)) }; } }; },
+      where() { return { startsWith(prefix) { return { async each(callback) {
+        for (const row of shared.values()) if (row.key.startsWith(prefix)) callback(structuredClone(row));
+      } }; } }; },
       async put(row) { if (failWrite) throw Error("synthetic quota exceeded"); writes.push(structuredClone(row)); shared.set(row.key, structuredClone(row)); },
       async get(key) { return shared.get(key); },
       async delete(key) { shared.delete(key); },
@@ -140,6 +142,88 @@ test("legacy draft is retained with an unknown base and quota failure remains ac
   assert.equal(h.shared.size, 1); assert.equal(h.shared.get(legacy.key).value.text, "LEGACY");
   h.unmount(); await settle();
 });
+test("a long source reopens from the newest matching draft without collecting other tabs", async () => {
+  const text = "长".repeat(8 * 1024 * 1024) + "🌐";
+  const h = harness();
+  h.render("BASE"); await settle();
+  h.render(text); h.fireTimers(); await settle();
+  assert.equal(h.render(text).status, "saved");
+  h.unmount(); await settle();
+  const row = [...h.shared.values()][0];
+  assert.equal(row.value.text, text);
+  for (const [key, patch] of [["old", {saved_at:"2001-01-01"}], ["other", {message_id:"other"}],
+    ["wrong", {conversation_id:"other"}]]) {
+    const id = `source-editor-draft:synthetic-message:${key}`;
+    h.shared.set(id, {key:id,value:{ ...row.value, text:key, saved_at:"2099-01-01", ...patch }});
+  }
+  const reopened = harness(h.shared);
+  reopened.render("BASE"); await settle();
+  assert.equal(reopened.render("BASE").candidate.value.text, text);
+});
+
+test("compact receipts restore the exact request, validate legacy records and fence account changes", async () => {
+  const accounts = [new Map(), new Map()];
+  let generation = 0;
+  const db = {
+    settings: {
+      put: async row => accounts[generation].set(row.key, structuredClone(row)),
+      get: async id => accounts[generation].get(id),
+      delete: async id => accounts[generation].delete(id),
+    },
+    transaction: async (_mode, _table, fn) => fn(),
+  };
+  const load = () => compile("features/editing/source-save-receipt.ts", {
+    "../../lib/offline-db": { offlineDb: db },
+    "../../lib/offline-access": { authenticationGeneration: () => generation, captureOfflineAccess: () => generation,
+      assertOfflineAccess: epoch => assert.equal(epoch, generation) },
+  }, { setTimeout, clearTimeout });
+  const id = "synthetic-message", key = `source-save-receipt:${id}`;
+  const text = "x".repeat(8 * 1024 * 1024 + 1);
+  const attempt = { operationId: randomUUID(), text, generation, payload: { contentMarkdown: text, baseVersionId: randomUUID() }};
+  attempt.payload.operationId = attempt.operationId;
+  assert.equal(await load().rememberSourceSave(id, attempt), true);
+  const current = load();
+  assert.equal(Object.hasOwn(accounts[0].get(key).value, "text"), false);
+  assert.deepEqual(structuredClone(await current.readSourceSave(id)), attempt);
+  await current.forgetSourceSave(id, "another-operation");
+  assert.ok(accounts[0].has(key));
+  generation++;
+  assert.equal(await current.readSourceSave(id), null);
+  accounts[1].set(key, {key, value: {...attempt, text:"different"}});
+  assert.equal(await load().readSourceSave(id), null);
+  accounts[1].set(key, {key, value: {...attempt, operationId:"different"}});
+  assert.equal(await load().readSourceSave(id), null);
+  accounts[1].set(key, {key, value:attempt});
+  assert.deepEqual(structuredClone(await load().readSourceSave(id)), {...attempt,generation});
+  await load().forgetSourceSave(id, attempt.operationId);
+  assert.equal(accounts[1].size, 0);
+  assert.equal(accounts[0].size, 1);
+});
+
+test("long repeated text and Markdown map to the exact Unicode position in both directions", () => {
+  const api = compile("features/editing/message-source-position.ts");
+  const plain = "ab中🌐".repeat(50000) + " end";
+  const block = { id:"synthetic", block_index:0, block_type:"paragraph", plain_text:plain, data:{} };
+  for (const [source, prefix] of [[plain, 0], [`**${plain}**`, 2], [`> [${plain}](https://example.test/x(y))`, 3]]) {
+    for (const offset of [0, 1, 4, 150000, 200001]) {
+      const position = api.sourceOffsetForBlock(source, [block], block.id, offset);
+      assert.equal(position, prefix + offset);
+      const resolved = api.resolveSourcePosition(source, [block], position);
+      assert.equal(resolved.canonicalOffset, offset);
+      assert.equal(resolved.sourceOffset, position);
+    }
+  }
+  const sample = "✅x🌐a\u0301\n中文";
+  const prefixed = `🌐\n${sample}`;
+  const lateBlock = { ...block, plain_text: sample };
+  assert.equal(api.resolveSourcePosition(prefixed, [lateBlock], 0).sourceOffset, 0);
+  assert.equal(api.resolveSourcePosition(prefixed, [lateBlock], 1).sourceOffset, 1);
+  for (let i = 0; i <= sample.length; i++) {
+    assert.equal(api.codeUnitToCodePoint(sample, i), Array.from(sample.slice(0, i)).length);
+    assert.equal(api.codePointToCodeUnit(sample, i), Array.from(sample).slice(0, i).join("").length);
+  }
+});
+
 test("search pages replace snippets and removed results without deriving offsets from unique count", () => {
   const { collectSearchPages } = compile("features/search/search-pages.ts");
   const a = { document_id: "A", snippet: "old" }, b = { document_id: "B", snippet: "old" };

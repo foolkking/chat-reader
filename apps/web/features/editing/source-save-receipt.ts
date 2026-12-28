@@ -10,6 +10,8 @@ export type SourceSaveAttempt = {
   payload: Parameters<typeof editMessage>[1];
   generation: number;
 };
+// Older records also stored the entire source outside the payload.
+type StoredSave = Pick<SourceSaveAttempt, "operationId" | "payload"> & { text?: string };
 const memory = new Map<string, SourceSaveAttempt>();
 const keyFor = (messageId: string) => `source-save-receipt:${messageId}`;
 async function bounded<T>(operation: Promise<T>): Promise<T> {
@@ -26,8 +28,10 @@ export async function rememberSourceSave(messageId: string, attempt: SourceSaveA
   try {
     const access = captureOfflineAccess();
     const db = offlineDb;
-    if (attempt.text.length > 8 * 1024 * 1024) return false;
-    await bounded(db.settings.put({ key: keyFor(messageId), value: attempt }));
+    if (attempt.generation !== access || attempt.text !== attempt.payload.contentMarkdown
+      || attempt.operationId !== attempt.payload.operationId) return false;
+    const value: StoredSave = { operationId: attempt.operationId, payload: attempt.payload };
+    await bounded(db.settings.put({ key: keyFor(messageId), value }));
     assertOfflineAccess(access);
     return true;
   } catch { return false; }
@@ -40,11 +44,12 @@ export async function readSourceSave(messageId: string): Promise<SourceSaveAttem
   memory.delete(messageId);
   try {
     const access = captureOfflineAccess();
-    const stored = (await bounded(offlineDb.settings.get(keyFor(messageId))))?.value as SourceSaveAttempt | undefined;
+    const stored = (await bounded(offlineDb.settings.get(keyFor(messageId))))?.value as StoredSave | undefined;
     assertOfflineAccess(access);
-    if (!stored?.operationId || stored.payload?.operationId !== stored.operationId
-      || stored.text !== stored.payload.contentMarkdown) return null;
-    const current = { ...stored, generation };
+    if (typeof stored?.operationId !== "string" || !stored.operationId || stored.payload?.operationId !== stored.operationId
+      || typeof stored.payload.contentMarkdown !== "string"
+      || ("text" in stored && stored.text !== stored.payload.contentMarkdown)) return null;
+    const current = { ...stored, text: stored.payload.contentMarkdown, generation };
     memory.set(messageId, current);
     return current;
   } catch { return null; }
