@@ -243,7 +243,7 @@ PATCH 为 `FROZEN_SHARE_RECLAIMED`（409），不可复活。见
 | `PUT /api/user-feature-entries/{collection}/{entry_id}` | `{expected_revision, value}`，创建为 0，更新必须匹配当前 revision。严格 schema；跨账户／集合 ID 碰撞、重复待读成员、容量／版本冲突为 409；无效字段 422。集合成员在 PostgreSQL 事务锁下串行。 |
 | `DELETE /api/user-feature-entries/{collection}/{entry_id}?expected_revision=…` | CAS 删除，204；不可用 404、旧 revision 409。删除配置不删除对话或本机离线副本。 |
 | `GET /api/annotations/inbox` | 当前 owner／subject、未删除对话的私人批注，`anchor_status` 可选，`limit` 1–100、`offset`；返回 items／total／has_more 和来源标题。 |
-| `GET /api/attachments/directory` | 当前 owner 的未删除文件目录，名称／MIME／使用状态／project_id 筛选和 limit 1–200／offset；不是跨账户 hash 目录，也不授予新下载权。 |
+| `GET /api/attachments/directory` | 当前账户的未删除文件目录，支持名称、MIME、使用状态和 `project_id` 筛选，按 `limit` 1–200 和 `offset` 分页。文件名按字面匹配，`%` 和 `_` 不作通配符。项目必须与对话同属一个账户，引用统计只计入该对话的消息。目录不授予额外下载权。 |
 | `GET /api/conversations/duplicates` | 当前 owner 精确内容 hash 分组，`status_scope=active/archived/all`、limit 1–100／offset；带文件／批注计数，只读，不证明历史等同。 |
 | `GET /api/conversations/{id}/events?lineage_only=true` | 只包含四种 split／merge 事件，created_at／id 降序，沿用 limit 1–200／offset／total；关联事件不替代相关对话的访问检查。 |
 | `GET /api/offline/packages/{id}/download` | 既有 owner／文件校验后取得短下载租约，响应 `private, no-store`。ASGI 传输续期／释放，清理跳过有效租约；不改变 ZIP／`.crpkg` 内容合同。 |

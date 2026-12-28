@@ -1,6 +1,6 @@
 "use client";
 
-import { importFailureMessage } from "./import-workspace-copy";
+import { importFailureMessage, resourceWaitMessage } from "./import-workspace-copy";
 import { offlineDownloadFailureMessage, offlineGenerationFailureCode } from "../../lib/offline-download-errors";
 import { inventoryBytes } from "../../lib/offline-inventory";
 import { batchExportError, exportNeedsAdjustment } from "../../lib/batch-export-errors";
@@ -569,17 +569,6 @@ function importProgressText(task: BackgroundTaskRead, zh: boolean): string | nul
   return null;
 }
 
-function resourceWaitMessage(task: BackgroundTaskRead, zh: boolean) {
-  const wait = task.resource_wait;
-  const reason = wait?.reason === "UPLOAD_MEMORY_PRESSURE" ? (zh ? "服务器可用内存不足。" : "Not enough server memory is available. ")
-    : wait?.reason === "UPLOAD_QUEUE_FULL" || wait?.reason === "UPLOAD_QUEUE_TIMEOUT" ? (zh ? "处理队列繁忙。" : "The queue is busy. ") : "";
-  const next = wait?.next_retry_at;
-  const time = next && Number.isFinite(Date.parse(next)) ? new Date(next).toLocaleTimeString(zh ? "zh-CN" : "en-US") : null;
-  const retry = time ? (zh ? `计划于 ${time} 自动重试。` : `Automatic retry scheduled for ${time}.`)
-    : (zh ? "系统会自动重试。" : "The server will retry automatically.");
-  return reason + retry + (isImportTask(task) ? (zh ? "无需重新上传。" : " No need to upload again.") : "");
-}
-
 function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismiss, onCheck, control, busy = false }: { busy?: boolean; task: BackgroundTaskRead; batch?: UnfinishedImport; compact?: boolean; onRetry?: () => void; onCancel?: () => void; onDismiss?: () => void; onCheck?: () => void; control?: TaskControl }) {
   const { resolvedLocale } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
@@ -664,7 +653,7 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
           style={{ width: `${progress}%` }}
         />
       </div> : null}
-      {waitingForResources(task) && control?.action !== "stop" ? <p role="status" className="mt-2 leading-5">{resourceWaitMessage(task, zh)}</p> : null}
+      {waitingForResources(task) && control?.action !== "stop" ? <p role="status" className="mt-2 leading-5">{resourceWaitMessage(task.resource_wait, zh, isImportTask(task))}</p> : null}
       {failed ? (
         <div className="mt-2">
           <p className="break-words whitespace-pre-wrap text-[var(--danger)]">{sourceMissing

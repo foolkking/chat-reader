@@ -1,6 +1,6 @@
 "use client";
 
-import { importErrorMessage, importFailureMessage, importWarningMessage, useImportCopy, type ImportCopy } from "./import-workspace-copy";
+import { analysisDetail, importErrorMessage, importFailureMessage, importWarningMessage, useImportCopy, type ImportCopy } from "./import-workspace-copy";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, LoaderCircle, ScanSearch, UploadCloud, X } from "lucide-react";
 import Link from "next/link";
@@ -138,6 +138,15 @@ export function ImportPanel({
   const [conversionOpen, setConversionOpen] = useState(false);
   const conversionId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const analysisTitleRef = useRef<HTMLHeadingElement>(null);
+  const returnToFiles = useRef(false);
+  useEffect(() => {
+    // The upload, stop and retry buttons can disappear under keyboard focus.
+    // A poll must not pull the user away from a control they have moved to.
+    const target = returnToFiles.current ? fileInputRef.current : analysisTitleRef.current;
+    if (returnToFiles.current && fileInputRef.current) returnToFiles.current = false;
+    if (target && target.ownerDocument.activeElement === target.ownerDocument.body) target.focus();
+  }, [session?.import_id, session?.state, session?.phase]);
   const replaceSelectionRef = useRef(false);
   useEffect(() => {
     const input = fileInputRef.current;
@@ -658,6 +667,7 @@ export function ImportPanel({
   }
 
   function leaveRetainedSession() {
+    returnToFiles.current = true;
     setSavedImportId(session?.import_id ?? null);
     reset("adaptive");
     setSessionRestoreRetry(attempt => attempt + 1);
@@ -714,6 +724,10 @@ export function ImportPanel({
     }
     const analysisPending = ["COLLECTING", "ANALYZING", "CANCELING"].includes(session.state);
     const analysisFailed = session.state === "FAILED" && session.phase === "analysis_failed";
+    const waiting = session.state === "ANALYZING" && session.phase === "waiting_resources";
+    const showAnalysisProgress = analysisPending && !waiting && session.state !== "CANCELING";
+    const missing = session.source_status === "missing" || session.failure?.code === "SOURCE_MISSING"
+      || session.failure?.code === "IMPORT_SOURCE_EXPIRED" || session.error_message === "IMPORT_SOURCE_EXPIRED";
     const repairBusy = sourceRepairMutation.isPending || Boolean(sourceRepairControl) || Boolean(commitControl);
     const repairDisabled = repairBusy || resumeMutation.isPending || resumeMutation.isError
       || retryAnalysisMutation.isPending || retryAnalysisMutation.isError || destinationMutation.isPending
@@ -778,6 +792,8 @@ export function ImportPanel({
     const failureMessage = importFailureMessage(
       session.failure ?? failure, session.error_message, "analysis", zh,
     );
+    const retryAnalysis = analysisFailed && !missing && session.analysis_task_id
+      && (session.failure ?? failure)?.retryable !== false;
     if (analysisPending || analysisFailed || session.state === "CANCELED" || session.state === "PAUSED") {
       return (
         <section className="space-y-4" aria-labelledby="import-analysis-title" data-testid="import-analysis-status">
@@ -791,19 +807,17 @@ export function ImportPanel({
             unavailable={destinationUnavailable}
             error={destinationMutation.error}
           />
-          <h3 id="import-analysis-title" className="text-lg font-semibold text-primary">
-            {session.state === "PAUSED" ? tr("分析已停止，来源与设置已保留") : session.phase === "waiting_resources" ? (zh ? "正在等待可用资源" : "Waiting for available resources") : tr(analysisFailed ? "导入分析未完成" : session.state === "CANCELED" ? "导入分析已取消" : session.state === "CANCELING" ? "正在停止导入分析" : session.phase === "queued" ? "已加入后台分析队列" : "正在后台分析文件")}
+          <h3 id="import-analysis-title" ref={analysisTitleRef} tabIndex={-1} aria-live="polite"
+            aria-describedby="import-analysis-detail" className="scroll-mt-3 rounded text-lg font-semibold text-primary">
+            {session.state === "PAUSED" ? missing ? (zh ? "分析已停止" : "Analysis stopped") : tr("分析已停止，来源与设置已保留")
+              : waiting ? (zh ? "正在等待可用资源" : "Waiting for available resources")
+              : tr(analysisFailed ? "导入分析未完成" : session.state === "CANCELED" ? "导入分析已取消" : session.state === "CANCELING" ? "正在停止导入分析" : session.phase === "queued" ? "已加入后台分析队列" : "正在后台分析文件")}
           </h3>
-          <p className="text-sm leading-6 text-secondary">{session.state === "CANCELED"
-            ? tr("本次临时来源已移除，尚未导入对话。你可以重新选择文件。")
-            : tr("这批 {0} 个文件已保存在服务器。你可以关闭此窗口继续阅读，在任务中心查看进度和结果。", session.file_count)}</p>
-          {session.phase === "waiting_resources" ? <p role="status" className="text-sm leading-6 text-secondary">{zh
-            ? "当前资源不足以开始下一步，任务会自动间隔重试，直到资源可用。原文件和已完成处理保留，无需重新上传；也可以取消任务。"
-            : "Resources are temporarily insufficient. The task will retry automatically until resources are available. Sources and completed work are retained; no re-upload is needed. You can also cancel the task."}</p> : null}
-          {analysisPending ? <div role="progressbar" aria-label={tr("导入分析")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, session.progress ?? 0))} className="h-1 overflow-hidden rounded-full bg-subtle">
+          <p id="import-analysis-detail" className="text-sm leading-6 text-secondary">{analysisDetail(session, tr, zh, missing)}</p>
+          {showAnalysisProgress ? <div role="progressbar" aria-label={tr("导入分析")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, session.progress ?? 0))} className="h-1 overflow-hidden rounded-full bg-subtle">
             <div className="h-full bg-accent" style={{ width: `${Math.max(0, Math.min(100, session.progress ?? 0))}%` }} />
           </div> : null}
-          {analysisPending && session.analysis_progress ? <p role="status" className="text-xs tabular-nums text-secondary">
+          {showAnalysisProgress && session.analysis_progress ? <p role="status" className="text-xs tabular-nums text-secondary">
             {({
               archives: zh ? "检查 ZIP" : "Checking ZIP",
               recognition: zh ? "识别格式" : "Recognizing format",
@@ -812,8 +826,9 @@ export function ImportPanel({
             })[session.analysis_progress.stage]} · {session.analysis_progress.unit_index}/{session.analysis_progress.unit_total}
             {zh ? " 个处理单元，按选择顺序逐个处理" : " units, processed in selection order"}
           </p> : null}
-          {analysisFailed ? <p role="alert" className="text-sm text-[var(--danger)]">{failureMessage
-            ?? tr("首轮分析失败，尚未导入对话。源文件仍保留，可在任务中心重试或重新选择文件。")}</p> : null}
+          {analysisFailed && !missing ? <p role="alert" className="text-sm text-[var(--danger)]">{failureMessage
+            ?? (retryAnalysis ? tr("首轮分析失败，尚未导入对话。源文件仍保留，可在任务中心重试或重新选择文件。")
+              : zh ? "请检查来源并重新选择文件。" : "Check the source and choose files again.")}</p> : null}
           {sourceActions}
           {sourceFeedback}
           {analysisSessionQuery.error ? <ErrorLine message={analysisSessionQuery.error} onRetry={() => { void analysisSessionQuery.refetch(); }} retrying={analysisSessionQuery.isFetching} /> : null}
@@ -821,12 +836,12 @@ export function ImportPanel({
             <p>{tr(stopUnconfirmed ? "停止尚未确认，不代表已经结束。可以核对状态，或先离开处理其他文件；原任务不会被重复提交。" : "操作结果需要核对。请先读取原任务状态，不要重复提交；来源不会因关闭窗口而删除。")}</p>
             <button type="button" className="btn-secondary min-h-11 px-3" disabled={analysisSessionQuery.isFetching} onClick={() => { void checkAnalysisAction(); }}>{tr("核对状态")}</button>
           </div> : null}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-primary min-h-11 px-4 text-sm" onClick={() => { onImportCommitted?.(); window.dispatchEvent(new Event("chat-reader:open-task-center")); }}>{tr("查看后台任务")}</button>
-            {analysisFailed && session.analysis_task_id ? <button type="button" disabled={repairBusy || retryAnalysisMutation.isPending || retryAnalysisMutation.isError} className="btn-secondary min-h-11 px-4 text-sm" onClick={() => { if (!queryClient.getQueryData(sourceRepairKey)) retryAnalysisMutation.mutate(session.analysis_task_id!); }}>{tr(retryAnalysisMutation.isPending ? "正在提交重试…" : "重试分析")}</button> : null}
-            {session.state === "PAUSED" ? <button type="button" disabled={repairBusy || resumeMutation.isPending || resumeMutation.isError || session.source_status === "missing" || !session.updated_at} className="btn-secondary min-h-11 px-4 text-sm" onClick={() => { if (session.updated_at && !queryClient.getQueryData(sourceRepairKey)) resumeMutation.mutate({ importId: session.import_id, updatedAt: session.updated_at }); }}>{tr(resumeMutation.isPending ? "正在提交…" : "继续分析")}</button> : null}
+          <div className="import-analysis-actions flex flex-wrap gap-2">
+            {retryAnalysis ? <button type="button" disabled={repairBusy || retryAnalysisMutation.isPending || retryAnalysisMutation.isError} className="btn-primary min-h-11 px-4 text-sm" onClick={() => { if (!queryClient.getQueryData(sourceRepairKey)) retryAnalysisMutation.mutate(session.analysis_task_id!); }}>{tr(retryAnalysisMutation.isPending ? "正在提交重试…" : "重试分析")}</button> : null}
+            {session.state === "PAUSED" && !missing ? <button type="button" disabled={repairBusy || resumeMutation.isPending || resumeMutation.isError || !session.updated_at} className="btn-primary min-h-11 px-4 text-sm" onClick={() => { if (session.updated_at && !queryClient.getQueryData(sourceRepairKey)) resumeMutation.mutate({ importId: session.import_id, updatedAt: session.updated_at }); }}>{tr(resumeMutation.isPending ? "正在提交…" : "继续分析")}</button> : null}
+            <button type="button" className={`${analysisPending ? "btn-primary" : "btn-secondary"} min-h-11 px-4 text-sm`} onClick={() => { onImportCommitted?.(); window.dispatchEvent(new Event("chat-reader:open-task-center")); }}>{tr("查看后台任务")}</button>
             {analysisPending && session.state !== "CANCELING" && session.analysis_task_id ? <button type="button" disabled={stopMutation.isPending || stopMutation.isError} className="btn-secondary min-h-11 px-4 text-sm" onClick={() => stopMutation.mutate(session.analysis_task_id!)}>{tr(stopMutation.isPending ? "正在请求停止…" : "停止并保留")}</button> : null}
-            <button type="button" className="btn-secondary min-h-11 px-4 text-sm" onClick={leaveRetainedSession}>{tr("返回文件选择")}</button>
+            <button type="button" className={`${session.state === "CANCELED" || missing ? "btn-primary" : "btn-secondary"} min-h-11 px-4 text-sm`} onClick={leaveRetainedSession}>{tr("返回文件选择")}</button>
             <ImportDisposition importId={session.import_id} updatedAt={session.updated_at} taskId={session.analysis_task_id} cleanup={session.source_cleanup} title={session.sources?.map(source => source.filename).join(" · ") ?? ""} canDiscard={session.allowed_actions?.includes("discard")} onChanged={reconcileDisposition} />
           </div>
         </section>

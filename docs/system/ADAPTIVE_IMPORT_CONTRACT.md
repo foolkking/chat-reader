@@ -806,7 +806,13 @@ SourceFile[]
 
 `CanonicalConversationDraft` 是格式适配与数据库实体之间的稳定边界。Mapping 不接触 ORM entity，也不通过生成临时 Chat Reader export 再调用旧 importer。Profile 验证成功与数据库提交成功是两个状态：提交失败不会把已经验证的 Profile 标记为无效。
 
+<a id="analysis-recovery"></a>
+
 ## Session、Group 与 Family
+
+分析等待资源时，导入窗口与任务中心使用同一份 `resource_wait`，显示服务端报告的原因及下次重试时间。等待时隐藏旧进度，用户可以停止并保留来源。已暂停时优先显示继续分析，来源已失效时引导重新选文件。取消只表示任务已停止，只有清理回执为 `completed` 时才显示临时来源已移除。
+
+上传、停止或重试后，若原控件消失且焦点落到页面主体，键盘焦点回到分析状态标题。用户已移到其他控件时保留当前位置。导入位置未确认时，识别出受支持格式仍需等待位置确认后才能提交。
 
 `ImportSession` 使用 `COLLECTING / ANALYZING / NEEDS_GROUPING / RESOLVING / READY / IMPORTING / COMPLETED`，并可进入 `BLOCKED / FAILED / CANCELED`。`INVALID` 是 Family/InputGroup 的条目级状态，不会把整个 session 变成 `BLOCKED`；同一批次中其他 UNKNOWN/DRIFTED Family 仍可完成 Mapping。`BLOCKED` 只保留给旧会话恢复或真正无法继续的 session 状态。关闭 Overlay 会在当前浏览器会话中保留可恢复的 session；明确重新选择文件会取消 session 并清理该 session 的临时来源。
 

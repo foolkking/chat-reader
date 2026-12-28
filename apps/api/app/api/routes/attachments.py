@@ -26,6 +26,7 @@ from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.render_block import RenderBlock
 from app.models.conversation import Conversation
+from app.models.project import Project
 from app.models.project_conversation import ProjectConversation
 from app.schemas.attachment import (
     AttachmentFinalizeRequest,
@@ -419,12 +420,12 @@ def list_attachment_directory(
             Attachment.status != "detached",
         )
     )
-    if q:
-        search = f"%{q.strip()}%"
+    if q and q.strip():
+        search = q.strip()
         query = query.filter(
             or_(
-                Attachment.display_name.ilike(search),
-                Attachment.original_filename.ilike(search),
+                Attachment.display_name.icontains(search, autoescape=True),
+                Attachment.original_filename.icontains(search, autoescape=True),
             )
         )
     if mime_type:
@@ -436,16 +437,20 @@ def list_attachment_directory(
             )
         )
     if project_id is not None:
-        query = query.join(ProjectConversation, ProjectConversation.conversation_id == Conversation.id).filter(
-            ProjectConversation.project_id == project_id
+        query = query.join(ProjectConversation, ProjectConversation.conversation_id == Conversation.id).join(
+            Project, Project.id == ProjectConversation.project_id,
+        ).filter(
+            Project.id == project_id, Project.owner_user_id.is_not_distinct_from(Conversation.owner_user_id),
         )
 
     current_usage = (
         db.query(MessageVersionAttachment.id)
         .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
-        .join(Message, Message.current_version_id == MessageVersion.id)
+        .join(Message, Message.id == MessageVersion.message_id)
         .filter(
             MessageVersionAttachment.attachment_id == Attachment.id,
+            Message.conversation_id == Attachment.conversation_id,
+            Message.current_version_id == MessageVersion.id,
             Message.is_deleted.is_(False),
         )
         .exists()
@@ -483,8 +488,10 @@ def list_attachment_directory(
             )
             .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
             .join(Message, Message.id == MessageVersion.message_id)
+            .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
             .filter(
                 MessageVersionAttachment.attachment_id.in_(attachment_ids),
+                Message.conversation_id == Attachment.conversation_id,
                 Message.is_deleted.is_(False),
             )
             .group_by(MessageVersionAttachment.attachment_id)
@@ -764,7 +771,8 @@ def get_shared_attachment_metadata(
 def _conversation_project_summary(conversation: Conversation) -> tuple[uuid.UUID | None, str | None]:
     for relation in conversation.project_links:
         project = relation.project
-        if project is not None and not project.is_default and not project.is_archived:
+        if (project is not None and project.owner_user_id == conversation.owner_user_id
+                and not project.is_default and not project.is_archived):
             return project.id, project.name
     return None, None
 

@@ -64,10 +64,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8401)
-        self.assertEqual(plan["api"]["expected_passed"], 8398)
+        self.assertEqual(plan["api"]["collected_count"], 8403)
+        self.assertEqual(plan["api"]["expected_passed"], 8400)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1247)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 144)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 146)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 61)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
             "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
@@ -148,7 +148,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_offline_revision_postgres.py", 5, 2, 7, 2),
             ("test_reader_locator_api.py", 2, 1, 3, 3),
             ("test_attachment_bundle.py", 21, 5, 26, 2),
-            ("test_attachment_directory_api.py", 1, 1, 2, 4),
+            ("test_attachment_directory_api.py", 1, 3, 4, 4),
             ("test_background_parallel.py", 10, 2, 12, 2),
             ("test_background_parallel_postgres.py", 3, 7, 10, 3),
             ("test_diagnostics_safety.py", 25, 10, 35, 3),

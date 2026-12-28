@@ -1,5 +1,28 @@
 import { useCallback } from "react";
 import { usePreferences } from "../../components/preferences-provider";
+import type { AdaptiveImportSession, ImportResourceWait } from "../../lib/types";
+
+export function resourceWaitMessage(wait: ImportResourceWait | null | undefined, zh: boolean, retained: boolean) {
+  const reason = wait?.reason === "UPLOAD_MEMORY_PRESSURE" ? (zh ? "服务器可用内存不足。" : "Not enough server memory is available. ")
+    : wait?.reason === "UPLOAD_QUEUE_FULL" || wait?.reason === "UPLOAD_QUEUE_TIMEOUT" ? (zh ? "处理队列繁忙。" : "The queue is busy. ") : "";
+  const next = wait?.next_retry_at;
+  const time = next && Number.isFinite(Date.parse(next)) ? new Date(next).toLocaleTimeString(zh ? "zh-CN" : "en-US") : null;
+  const retry = time ? (zh ? `计划于 ${time} 自动重试。` : `Automatic retry scheduled for ${time}.`)
+    : (zh ? "系统会自动重试。" : "The server will retry automatically.");
+  return reason + retry + (retained ? (zh ? "无需重新上传。" : " No need to upload again.") : "");
+}
+
+export function analysisDetail(session: AdaptiveImportSession, tr: ImportCopy, zh: boolean, missing: boolean) {
+  if (session.state === "CANCELED") {
+    if (session.source_cleanup?.state === "completed") return tr("本次临时来源已移除，尚未导入对话。你可以重新选择文件。");
+    return zh ? "尚未导入对话。你可以重新选择文件。" : "No conversations were imported. You can choose files again.";
+  }
+  if (missing) return zh ? "原文件已不可用，请重新选择文件。" : "The source is no longer available. Choose files again.";
+  if (session.state === "PAUSED") return zh ? "继续分析会使用这批文件，无需重新上传。" : "Continue with these files without uploading them again.";
+  if (session.state === "FAILED") return zh ? "尚未导入对话。" : "No conversations were imported.";
+  if (session.state === "ANALYZING" && session.phase === "waiting_resources") return resourceWaitMessage(session.resource_wait, zh, true);
+  return tr("这批 {0} 个文件已保存在服务器。你可以关闭此窗口继续阅读，在任务中心查看进度和结果。", session.file_count);
+}
 
 export function importStateLabel(state: string, zh: boolean, status?: string, phase?: string, sourceAvailable?: boolean): string {
   // READY describes the preview. It survives commit admission, resource
@@ -221,6 +244,7 @@ const english: Record<string, string | ((...values: Count[]) => string)> = {
   "重新选择文件": "Choose different files", "导入概览": "Import overview", "发现": "Found ", "个对话，识别出": " conversations in ", "种格式": " formats", "个对话需要修复输入": " conversations need input repair",
   "其他已识别格式仍可继续设置。替换、排除或重新组合这些文件后，系统会自动重新分析。": "You can configure other recognized formats now. Replacing, excluding or regrouping these files automatically runs analysis again.",
   "调整文件组合": "Adjust file groups", "导入格式处理状态": "Import format status", "已支持": "Supported", "可设置格式": "Can be mapped", "暂不可映射": "Cannot be mapped yet",
+  "已支持的格式": "Supported formats",
   "已支持 · 可直接导入": "Supported · Ready to import", "可设置格式 · 需要确认一次": "Mappable · Confirm the mapping once", "暂不可映射 · 需要先转换": "Not mappable · Convert the source first",
   "正文与附件约 {0}，去重和其他内容以保存时为准。": "About {0} of text and files. Deduplication and other content are counted when saved.",
   "预计新增 {0}，以保存时为准。": "Estimated increase of {0}. Confirmed when saved.",

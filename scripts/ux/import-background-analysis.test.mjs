@@ -1223,6 +1223,19 @@ for (const locale of ["zh-CN", "en-US"]) test(`${locale}: reopening a memory fai
   } finally { f.dispose(); }
 });
 
+for (const locale of ["zh-CN", "en-US"]) test(`${locale}: unavailable input overrides a stale retry hint`, async () => {
+  const failed = { ...session("FAILED", "analysis_failed"), source_status: "missing",
+    failure: { code: "UPLOAD_MEMORY_PRESSURE", stage: "admission", retryable: true } };
+  const f = fixture({ locale, resumeImportId: "synthetic-import", initialRead: async () => failed });
+  try {
+    await f.settle();
+    assert.match(text(f.tree()), locale === "zh-CN" ? /原文件已不可用/ : /source is no longer available/);
+    assert.doesNotMatch(text(f.tree()), /重试分析|Retry analysis|无需重新上传|without uploading again|已保存在服务器|saved on the server/);
+    assert.ok(find(f.tree(), node => node.type === "button" && /^(返回文件选择|Back to file selection)$/.test(text(node))));
+    assert.equal(f.calls.filter(row => ["upload", "retry", "cancel"].includes(row[0])).length, 0);
+  } finally { f.dispose(); }
+});
+
 test("explicit confirmed disposal resets this pane; closing/unmounting alone does not", async () => {
   const f = fixture();
   try {
@@ -1308,6 +1321,9 @@ for (const locale of ["zh-CN", "en-US"]) test(`${locale}: durable resource waiti
   try {
     await f.settle();
     assert.match(text(f.tree()), locale === "zh-CN" ? /等待.*资源/ : /Waiting for.*resources/i);
+    assert.match(text(f.tree()), locale === "zh-CN" ? /服务器可用内存不足/ : /Not enough server memory/);
+    assert.ok(text(f.tree()).includes(new Date(waiting.resource_wait.next_retry_at).toLocaleTimeString(locale)));
+    assert.ok(!find(f.tree(), node => node.props?.role === "progressbar"));
     assert.doesNotMatch(text(f.tree()), /Initial analysis failed|首轮分析失败|100%|damaged|文件损坏/);
     assert.equal(f.queries.get("adaptive-import-analysis").options.enabled, true);
     assert.equal(f.calls.filter(row => ["upload", "retry", "cancel"].includes(row[0])).length, 0);

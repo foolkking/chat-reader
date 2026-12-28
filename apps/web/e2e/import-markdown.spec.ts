@@ -99,6 +99,7 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "zh-CN"]] 
     });
     await page.getByTestId("preview-import-button").click();
     const panel = page.getByTestId("import-analysis-status");
+    await expect(panel.getByRole("heading")).toBeFocused();
     await expect(panel.getByRole("alert")).toContainText(locale === "zh-CN" ? "可用内存不足" : "not enough available memory");
     await expect(panel.getByRole("alert")).toContainText(locale === "zh-CN" ? "无需重新上传" : "without uploading again");
     await expect(panel.getByRole("alert")).not.toContainText(/损坏|damaged|自动重试|will retry automatically/);
@@ -113,8 +114,76 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "zh-CN"]] 
     expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await retry.click();
     await expect(panel.getByRole("heading")).toContainText(/已加入后台分析队列|Queued for background analysis/);
+    await expect(panel.getByRole("heading")).toBeFocused();
     expect(uploads).toBe(1); expect(retries).toBe(1);
     await expect(page.getByTestId("import-file-input")).toHaveCount(0);
+  });
+}
+
+for (const [width, locale] of [[375, "zh-CN"], [1280, "en-US"]] as const) {
+  test(`${width}px: analysis wait, retained stop and cancellation keep keyboard recovery in the dialog`, async ({ page, baseURL }) => {
+    await settingsAppearance(page.request, baseURL!, locale);
+    await page.setViewportSize({ width, height: 900 });
+    const zh = locale === "zh-CN", importId = crypto.randomUUID(), taskId = crypto.randomUUID();
+    const revision = new Date().toISOString(), retryAt = new Date(Date.now() + 60_000).toISOString();
+    const session = {
+      import_id: importId, analysis_task_id: taskId, state: "ANALYZING", phase: "waiting_resources", status: "queued",
+      updated_at: revision, progress: 75, source_status: "available", file_count: 1, total_bytes: 15,
+      resource_wait: { reason: "UPLOAD_QUEUE_FULL", next_retry_at: retryAt, waited_seconds: 3 },
+      group_count: 0, family_count: 0, conversation_count: 0, message_count: 0, can_import: false,
+      groups: [], families: [], warnings: [], archives: [], analysis_summary: {},
+    };
+    const writes: string[] = [];
+    await page.route("**/api/adaptive-import/sessions", route => {
+      writes.push("upload");
+      return route.fulfill({ status: 201, json: session });
+    });
+    await page.route(`**/api/adaptive-import/sessions/${importId}`, route => route.fulfill({ json: session }));
+    await page.route(`**/api/tasks/${taskId}/cancel`, route => {
+      writes.push("retain");
+      Object.assign(session, { state: "PAUSED", phase: "paused", status: "cancelled" });
+      return route.fulfill({ json: { job_id: taskId, job_type: "adaptive_import_analysis", status: "cancelled" } });
+    });
+    await page.route(`**/api/adaptive-import/sessions/${importId}/resume`, route => {
+      expect(route.request().postDataJSON()).toEqual({ expected_updated_at: revision });
+      writes.push("resume");
+      Object.assign(session, { state: "ANALYZING", phase: "queued", status: "queued" });
+      return route.fulfill({ json: session });
+    });
+    await page.goto("/");
+    if (width < 768) await page.getByTestId("mobile-sidebar-button").filter({ visible: true }).click();
+    await page.locator("aside[data-reader-primary-sidebar]").filter({ visible: true }).getByTestId("sidebar-import-button").click();
+    const files = page.getByTestId("import-file-input");
+    await files.setInputFiles({ name: "synthetic.md", mimeType: "text/markdown", buffer: Buffer.from("# Synthetic") });
+    const analyze = page.getByTestId("preview-import-button");
+    await expect(analyze).toBeEnabled();
+    await analyze.focus();
+    await expect(analyze).toBeFocused();
+    await page.keyboard.press("Enter");
+    const panel = page.getByTestId("import-analysis-status"), heading = panel.getByRole("heading");
+    await expect(heading).toBeFocused();
+    await expect(panel).toContainText(zh ? "处理队列繁忙" : "The queue is busy");
+    await expect(panel).toContainText(await page.evaluate(({ at, locale }) => new Date(at).toLocaleTimeString(locale), { at: retryAt, locale }));
+    await expect(panel.getByRole("progressbar")).toHaveCount(0);
+    await panel.getByRole("button", { name: zh ? "停止并保留" : "Stop and retain" }).press("Enter");
+    const resume = panel.getByRole("button", { name: zh ? "继续分析" : "Continue analysis" });
+    await expect(resume).toBeEnabled();
+    await expect(heading).toBeFocused();
+    await expect(panel).not.toContainText(/自动重试|Automatic retry/);
+    await resume.press("Enter");
+    await expect(heading).toContainText(/已加入后台分析队列|Queued for background analysis/);
+    await expect(heading).toBeFocused();
+    const close = page.getByTestId("import-dialog-close");
+    await close.focus();
+    Object.assign(session, { state: "CANCELED", phase: "cancelled", status: "cancelled", source_status: "missing",
+      source_cleanup: { state: "pending", revision, retryable: false } });
+    await expect(heading).toContainText(/导入分析已取消|Import analysis cancelled/, { timeout: 10_000 });
+    await expect(close).toBeFocused();
+    await expect(panel).not.toContainText(/已移除|removed|无需重新上传|No need to upload again/);
+    await expect(panel.getByRole("progressbar")).toHaveCount(0);
+    await panel.getByRole("button", { name: zh ? "返回文件选择" : "Back to file selection" }).press("Enter");
+    await expect(files).toBeFocused();
+    expect(writes).toEqual(["upload", "retain", "resume"]);
   });
 }
 
@@ -243,6 +312,7 @@ print("paired markdown")
   await picker.getByRole("button", { name: /^(新建项目|New project)$/ }).click();
   await expect(page.getByText(/^(位置待确认|Check destination)$/)).toBeVisible();
   await expect(page.getByText(/准备导入|Ready to import/)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(已支持的格式|Supported formats)$/ })).toHaveCount(1);
   await expect(page.getByTestId("commit-import-button")).toBeDisabled();
   await picker.getByRole("textbox").press("Escape");
   await expect(page.getByText(/准备导入 1 个对话、2 条消息。|Ready to import 1 conversation and 2 messages\./)).toBeVisible();

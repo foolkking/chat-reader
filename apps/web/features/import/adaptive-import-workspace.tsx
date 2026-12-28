@@ -228,7 +228,7 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
       </div> : null}
       {archiveDirty ? <p role="status" className="text-sm text-[var(--warning)]">{tr("请先保存或放弃 ZIP 分类选择，再进行其他操作。")}</p> : null}
       {session.archives?.length ? <ArchiveLedger session={session} archives={session.archives} sessionAction={sessionActions} sessionActionBusy={sessionActionBusy || importing} onStateChange={onArchiveStateChange} /> : null}
-      <FamilySection hideTitle={!pendingCount} title={tr("已支持 · 可直接导入")} families={supportedFamilies} session={session} sessionAction={sessionActions} sessionActionBusy={overviewActionBusy} onConfigure={(id) => setActiveFamilyId(id)} />
+      <FamilySection hideTitle={!pendingCount} title={tr(!pendingCount || destinationPending ? "已支持的格式" : "已支持 · 可直接导入")} families={supportedFamilies} session={session} sessionAction={sessionActions} sessionActionBusy={overviewActionBusy} onConfigure={(id) => setActiveFamilyId(id)} />
       <FamilySection title={tr("可设置格式 · 需要确认一次")} families={mappableFamilies} session={session} sessionAction={sessionActions} sessionActionBusy={overviewActionBusy} onConfigure={(id) => setActiveFamilyId(id)} />
       <FamilySection title={tr("暂不可映射 · 需要先转换")} families={notMappableFamilies} session={session} sessionAction={sessionActions} sessionActionBusy={overviewActionBusy} onConfigure={() => undefined} />
 
