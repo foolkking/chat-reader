@@ -20,6 +20,7 @@ from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.conversation_event import ConversationEvent
 from app.models.import_record import ImportRecord
 from app.models.message import Message
+from app.services.canonical.turns import count_turns
 from app.models.message_version import MessageVersion
 from app.models.project import Project
 from app.models.render_block import RenderBlock
@@ -635,7 +636,8 @@ def _persist_conversation(
         updated_at=draft.updated_at,
         imported_at=draft.imported_at,
         message_count=len(draft.messages),
-        turn_count=sum(1 for message in draft.messages if message.role == "user"),
+        # The streaming writer counts while consuming each spool record.
+        turn_count=0 if draft.stream_records is not None else count_turns(draft.messages),
         first_user_message=draft.first_user_message,
         parser_version=draft.parser_version,
         render_version=draft.render_version,

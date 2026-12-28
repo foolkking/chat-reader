@@ -611,8 +611,11 @@ def _persist_native_selected(
             })
             plain_text = normalize_text(display_text)
             order_key = next_key(previous)
+            # Re-appending an excerpt can put its standalone answer after
+            # an unrelated selected question. Preserve both turn boundaries.
             orphan = current.role == "assistant" and (
-                not row["question"] or not last_question or here.get(row["question"]) != last_question
+                current.author_label == STANDALONE_ANSWER
+                or not row["question"] or not last_question or here.get(row["question"]) != last_question
             )
             if current.role == "user" or orphan or preceding_standalone:
                 turns += 1
@@ -622,7 +625,7 @@ def _persist_native_selected(
                 plain_text=plain_text,
                 display_text=display_text,
                 order_key=order_key,
-                turn_index=max(0, turns - 1),
+                turn_index=turns,
                 created_at=current.created_at,
                 content_hash=content_hash(display_text, current.role),
                 edit_type=current.edit_type or "native_append",
@@ -705,7 +708,7 @@ def persist(db, record, progress):
 
 def _persist(db, record, progress):
     from app.services.canonical import persistence as cp
-    from app.services.canonical.stream_persistence import conversation_hash
+    from app.services.canonical.stream_persistence import refresh_appended_stats
     from app.services.conversation_revision import bump_offline_revision
     from app.services.search.search_indexer import rebuild_search_and_toc_for_conversation
     decision = submitted_decision(record.analysis_summary)
@@ -813,13 +816,14 @@ def _persist(db, record, progress):
                     version = msg.source_current_version_id or key+":1"
                     previous = next_key(previous)
                     orphan = msg.role == "assistant" and (
-                        not row["question"] or not last_question or here.get(row["question"]) != last_question)
+                        msg.author_label == STANDALONE_ANSWER
+                        or not row["question"] or not last_question or here.get(row["question"]) != last_question)
                     if msg.role == "user" or orphan or preceding_standalone:
                         turns += 1
                     preceding_standalone = bool(orphan)
                     # Only the *reviewed current* body becomes version 1 of a NEW message.
                     msg = replace(msg, source_message_id=key, source_current_version_id=version, versions=[],
-                                  order_key=previous, turn_index=max(0, turns-1))
+                                  order_key=previous, turn_index=turns)
                     chosen_assets = list(dict.fromkeys(str(r["attachment_id"]) for r in links))
                     new_assets = [units.assets[a] for a in chosen_assets if a not in assets]
                     child = cp._from_exporter_draft(replace(draft, messages=[msg], stream_records=None, attachments=new_assets,
@@ -851,12 +855,8 @@ def _persist(db, record, progress):
                 raise cp.CommitImportError("The selected source is unavailable.")
 
     if info["add"]:
-        target.message_count += info["add"]
-        target.turn_count = turns
+        refresh_appended_stats(db, target)
         target.updated_at = target.sort_time = datetime.now(timezone.utc)
-        target.content_hash = conversation_hash(db.execute(select(MessageVersion.plain_text).join(Message,
-            Message.current_version_id == MessageVersion.id).where(Message.conversation_id == cid, Message.is_deleted.is_(False))
-            .order_by(Message.order_key).execution_options(yield_per=8)))
         bump_offline_revision(target)
         db.flush()
         rebuild_search_and_toc_for_conversation(

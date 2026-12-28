@@ -150,7 +150,7 @@ test("complete-turn Reader, guest Share and downloaded Offline Reader retain mes
     expect(sessionResponse.status()).toBe(201);
     adaptiveImportId = (await sessionResponse.json() as { import_id: string }).import_id;
     const overview = page.getByRole("region", { name: "Import overview", exact: true });
-    await expect(overview.getByText("1 conversations", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(overview.getByText("1 conversation", { exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(overview.locator("article")).toHaveCount(1);
     await expect(overview.locator("article")).toContainText("synthetic-mapping-sample.json");
     await page.getByRole("button", { name: "Map format", exact: true }).click();
@@ -167,7 +167,7 @@ test("complete-turn Reader, guest Share and downloaded Offline Reader retain mes
     await expect(preview).toBeVisible({ timeout: 60_000 });
     await expect(preview).toContainText("13 messages");
     await expect(preview).toContainText("Only the first 2000 characters of this message are shown.");
-    await expect(preview).toContainText("The remaining 1 messages are not shown in this sample.");
+    await expect(preview).toContainText("The remaining 1 message is not shown in this sample.");
     const displayModes = preview.getByRole("group", { name: "Preview display" });
     const renderedMode = displayModes.getByRole("button", { name: "Rendered", exact: true });
     const sourceMode = displayModes.getByRole("button", { name: "Source", exact: true });
@@ -221,46 +221,28 @@ test("import completion exposes every warning through a native disclosure (previ
       data: { locale_mode: "en-US", theme_mode: "light" },
     });
     expect(preferenceResponse.status()).toBe(200);
-    const warningImportId = "synthetic-warning-import";
-    const completion = {
-      import_id: warningImportId,
-      status: "committed",
-      conversation_ids: [],
-      conversation_count: 0,
-      message_count: 0,
-      warnings: Array.from({ length: 6 }, (_, index) => `Synthetic completion warning ${index + 1}`),
-      phase: "committed",
-      progress: 100,
-      processed_messages: 0,
-      total_messages: 0,
-    };
-    await page.route("**/api/imports/preview", route => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        import_id: warningImportId,
-        status: "previewed",
-        files: [],
-        can_commit: true,
-        warnings: [],
-        archive_summary: {},
-      }),
-    }));
-    await page.route(`**/api/imports/${warningImportId}/commit`, route => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(completion),
-    }));
-    await page.route(`**/api/imports/${warningImportId}/content-cleanup`, route => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ status: "NOT_REQUESTED" }),
-    }));
-    await page.route(`**/api/content-cleanup/scans/pending?import_id=${warningImportId}`, route => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: "[]",
-    }));
+    // Keep the real session, commit, and worker status. Add only the six
+    // synthetic warnings to the terminal response, whether inline or polled.
+    let commits = 0;
+    let completedId: string | undefined;
+    await page.route(/\/api\/imports\/[^/]+\/(commit|status)$/, async route => {
+      if (route.request().method() === "POST") commits++;
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const result = await response.json();
+      if (result.status !== "committed") return route.fulfill({ response });
+      expect(result.conversation_count).toBe(1);
+      expect(result.message_count).toBe(2);
+      expect(result.conversation_ids).toHaveLength(1);
+      completedId = result.conversation_ids[0];
+      await route.fulfill({ response, json: {
+        ...result,
+        warnings: [
+          ...Array.from({ length: 6 }, (_, index) => `Synthetic completion warning ${index + 1}`),
+          ...result.warnings,
+        ],
+      } });
+    });
     await page.goto("/");
     const settingsMenu = page.getByRole("region", { name: /^(Settings|设置)$/ }).and(page.locator("div"));
     if (!await settingsMenu.isVisible()) {
@@ -271,17 +253,30 @@ test("import completion exposes every warning through a native disclosure (previ
     await settingsMenu.getByRole("button", { name: /Data.*backup|数据与备份|Data archive|数据归档/ }).click();
     const backupDialog = page.getByRole("dialog", { name: /Data.*backup|数据与备份|Data archive|数据归档/ });
     await backupDialog.getByRole("button", { name: /^(Restore archive|恢复归档)$/ }).click();
-    await backupDialog.getByRole("button", { name: /Restore a conversation archive|恢复单个对话归档/ }).click();
-    const archiveDialog = page.getByRole("dialog", { name: /Restore conversation archive|恢复对话归档/ });
-    await archiveDialog.getByTestId("import-file-input").setInputFiles({
-      name: "synthetic-warning-sample.cr",
-      mimeType: "application/octet-stream",
-      buffer: Buffer.from("synthetic archive placeholder"),
+    await expect(backupDialog.getByLabel("Personal archive file (.cr)")).toBeAttached();
+    await expect(backupDialog.getByRole("button", { name: /Restore a conversation archive|恢复单个对话归档/ })).toHaveCount(0);
+    await backupDialog.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByTestId("sidebar-import-button").filter({ visible: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Import data" });
+    await dialog.getByTestId("import-file-input").setInputFiles({
+      name: "synthetic-warning-sample.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({
+        metadata: { title: `Warnings ${crypto.randomUUID()}`, powered_by: "ChatGPT Exporter" },
+        messages: [{ role: "Prompt", say: "Synthetic question" }, { role: "Response", say: "Synthetic answer" }],
+      })),
     });
-    await archiveDialog.getByTestId("preview-import-button").click();
-    await expect(archiveDialog.getByTestId("commit-import-button")).toBeEnabled();
-    await archiveDialog.getByTestId("commit-import-button").click();
-    const completionSummary = archiveDialog.getByTestId("import-completion-summary");
+    await dialog.getByTestId("preview-import-button").click();
+    await expect(dialog.getByTestId("commit-import-button")).toBeEnabled({ timeout: 30_000 });
+    await dialog.getByTestId("commit-import-button").click();
+    const completionSummary = dialog.getByTestId("import-completion-summary");
+    await expect(completionSummary).toContainText("Imported 1 conversation with 2 messages.", { timeout: 30_000 });
+    expect(commits).toBe(1);
+    expect(completedId).toBeTruthy();
+    const turn = await page.request.get(`/api/conversations/${completedId}/reader-turn`);
+    expect(turn.status()).toBe(200);
+    expect((await turn.json()).items.map((item: { current_version: { display_text: string } }) => item.current_version.display_text))
+      .toEqual(["Synthetic question", "Synthetic answer"]);
     await expect(completionSummary.getByText("Synthetic completion warning 1", { exact: true })).toBeVisible();
     await expect(completionSummary.getByText("Synthetic completion warning 4", { exact: true })).toBeVisible();
     const remainingWarnings = completionSummary.getByTestId("import-remaining-warnings");
@@ -294,4 +289,5 @@ test("import completion exposes every warning through a native disclosure (previ
     await completionSummary.screenshot({ path: testInfo.outputPath("warnings-expanded-1440.png") });
     await page.setViewportSize({ width: 375, height: 900 });
     await completionSummary.screenshot({ path: testInfo.outputPath("warnings-expanded-375.png") });
+    expect((await page.request.delete(`/api/conversations/${completedId}`, { headers: { Origin: baseURL! } })).status()).toBe(204);
 });

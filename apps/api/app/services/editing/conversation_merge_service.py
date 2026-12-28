@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy.orm import Session, joinedload
 
@@ -11,6 +11,7 @@ from app.models.heading import Heading
 from app.services.conversation_revision import bump_offline_revision
 from app.models.import_record import utc_now
 from app.models.message import Message
+from app.services.canonical.turns import count_turns, renumbered_turns
 from app.models.message_version import MessageVersion
 from app.models.render_block import RenderBlock
 from app.models.source_message_ref import SourceMessageRef
@@ -466,7 +467,6 @@ def _insert_attachments(
 
 def _message_plans(db: Session, sources: Sequence[Conversation]) -> list[_MessagePlan]:
     plans: list[_MessagePlan] = []
-    turn_index = 0
     for source in sources:
         rows = (
             db.query(
@@ -475,6 +475,7 @@ def _message_plans(db: Session, sources: Sequence[Conversation]) -> list[_Messag
                 Message.current_version_id,
                 Message.role,
                 Message.author_label,
+                Message.turn_index,
                 Message.created_at,
                 Message.content_hash,
                 Message.estimated_height,
@@ -489,8 +490,6 @@ def _message_plans(db: Session, sources: Sequence[Conversation]) -> list[_Messag
         for row in rows:
             if row.current_version_id is None:
                 raise ValueError(f"Source message {row.id} has no current version.")
-            if row.role == "user":
-                turn_index += 1
             plans.append(
                 _MessagePlan(
                     source_id=row.id,
@@ -500,7 +499,7 @@ def _message_plans(db: Session, sources: Sequence[Conversation]) -> list[_Messag
                     role=row.role,
                     author_label=row.author_label,
                     order_key=f"{len(plans) + 1:06d}",
-                    turn_index=turn_index if row.role in {"user", "assistant"} else None,
+                    turn_index=row.turn_index,
                     created_at=row.created_at,
                     content_hash=row.content_hash,
                     estimated_height=row.estimated_height,
@@ -509,6 +508,9 @@ def _message_plans(db: Session, sources: Sequence[Conversation]) -> list[_Messag
                     is_heavy=row.is_heavy,
                 )
             )
+    for index, turn in enumerate(renumbered_turns(plans)):
+        if plans[index].turn_index != turn:
+            plans[index] = replace(plans[index], turn_index=turn)
     return plans
 
 
@@ -1009,7 +1011,7 @@ def _update_target_stats(
     first_user = next((plan for plan in plans if plan.role == "user"), None)
     now = utc_now()
     target.message_count = len(plans)
-    target.turn_count = sum(1 for plan in plans if plan.role == "user")
+    target.turn_count = count_turns(plans)
     target.first_user_message = current_plain_text.get(first_user.target_id) if first_user else None
     target.content_hash = content_hash("\n".join(text_parts)) if text_parts else None
     target.updated_at = now

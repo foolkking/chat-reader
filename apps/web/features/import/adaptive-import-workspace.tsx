@@ -74,7 +74,7 @@ function useAdaptiveSessionAction<TVariables>(
   return { ...mutation, run };
 }
 
-export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, importing, error, onRetryImport, retryingImport = false, statusError, onRetryStatus, statusRetrying = false, onMappingStateChange }: {
+export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, importing, destinationPending = false, error, onRetryImport, retryingImport = false, statusError, onRetryStatus, statusRetrying = false, onMappingStateChange }: {
   onMappingStateChange?: (state: ImportEditState) => void;
   session: AdaptiveImportSession;
   onSession: (session: AdaptiveImportSession) => void;
@@ -82,6 +82,7 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
   // Source-preparation surfaces may resolve files and mappings but must not offer a whole import.
   onImport?: () => void;
   importing: boolean;
+  destinationPending?: boolean;
   error: unknown;
   onRetryImport?: () => void;
   retryingImport?: boolean;
@@ -203,7 +204,7 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
           <h3 id="adaptive-import-title" className="text-lg font-semibold text-primary">{tr("导入概览")}</h3>
           <p className="mt-1 text-sm text-secondary">{tr("{0} 个对话", session.group_count)}</p>
         </div>
-        <StateBadge state={session.state} pendingCount={pendingCount} />
+        <StateBadge state={session.state} pendingCount={pendingCount} destinationPending={destinationPending} />
       </div>
 
       {session.state === "BLOCKED" && invalidCount > 0 ? (
@@ -242,7 +243,9 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
       {onImport && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ui pt-4">
         <div>
           <p className="text-sm text-secondary">
-            {session.state === "READY" && session.can_import
+            {session.state === "READY" && session.can_import && destinationPending
+              ? tr("请先确认上方的导入位置。")
+              : session.state === "READY" && session.can_import
               ? tr("准备导入 {0} 个对话、{1} 条消息。", session.conversation_count, session.message_count)
               : needsPreview && canRebuildPreview ? tr("请先重新生成预览，再确认导入。")
               : pendingCount
@@ -263,7 +266,7 @@ export function AdaptiveImportWorkspace({ session, onSession, onBack, onImport, 
               <FolderCog className="h-3.5 w-3.5" />{tr("调整文件组合")}</button>
           ) : null}
         </div>
-        <button type="button" data-testid="commit-import-button" disabled={!session.can_import || overviewActionBusy} onClick={onImport} className="btn-primary min-h-10 px-5 text-sm font-medium">
+        <button type="button" data-testid="commit-import-button" disabled={!session.can_import || overviewActionBusy || destinationPending} onClick={onImport} className="btn-primary min-h-10 px-5 text-sm font-medium">
           {importing ? <><LoaderCircle className="h-4 w-4 animate-spin" />{tr("正在导入")}</> : tr("导入 {0} 个对话", session.conversation_count || session.group_count)}
         </button>
       </footer>}
@@ -635,7 +638,7 @@ function FamilyRow({ session, family, sessionAction, sessionActionBusy, onConfig
             <h4 className="min-w-0 break-words text-sm font-semibold text-primary [overflow-wrap:anywhere]">{displayName}</h4>
             {handling !== "SUPPORTED" ? <HandlingBadge handling={handling} /> : null}
           </div>
-          <p className="mt-1 text-sm text-secondary">{family.group_count} {tr("个对话 ·")}{modeLabel(family.source_mode, tr)}</p>
+          <p className="mt-1 text-sm text-secondary">{tr("{0} 个对话", family.group_count)} · {modeLabel(family.source_mode, tr)}</p>
           {handling === "SUPPORTED" || family.matched_revision_id ? <p className="mt-1 text-xs text-secondary">{tr("使用的导入格式：")}{familyDisplayName(family, tr)}</p> : null}
           {family.resolution_status === "DRIFTED" ? <p className="mt-1 text-xs text-[var(--warning)]">{tr("检测到来源结构变化，需要保存一个新版本。")}</p> : null}
           {handling !== "NOT_MAPPABLE" && family.diagnostics[0] ? <DiagnosticLine diagnostic={family.diagnostics[0]} locatable={false} /> : null}
@@ -883,14 +886,16 @@ function validateGrouping(files: AdaptiveImportGroup["files"], assignments: Reco
   return null;
 }
 
-function StateBadge({ state, pendingCount }: { state: AdaptiveImportSession["state"]; pendingCount: number }) {
+function StateBadge({ state, pendingCount, destinationPending }: {
+  state: AdaptiveImportSession["state"]; pendingCount: number; destinationPending: boolean;
+}) {
   const tr = useImportCopy();
-  const ready = state === "READY";
+  const ready = state === "READY" && !destinationPending;
   const blocked = state === "BLOCKED" || state === "FAILED";
   return (
     <span className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ${ready ? "bg-[var(--accent-soft)] text-accent" : blocked ? "bg-[var(--danger-soft)] text-[var(--danger)]" : "bg-[var(--warning-soft)] text-[var(--warning)]"}`}>
       {ready ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Settings2 className="h-3.5 w-3.5" />}
-      {ready ? tr("准备导入") : blocked ? tr("需要恢复") : pendingCount > 0 ? tr("{0} 项待处理", pendingCount) : tr("正在整理导入计划。")}
+      {ready ? tr("准备导入") : state === "READY" ? tr("位置待确认") : blocked ? tr("需要恢复") : pendingCount > 0 ? tr("{0} 项待处理", pendingCount) : tr("正在整理导入计划。")}
     </span>
   );
 }

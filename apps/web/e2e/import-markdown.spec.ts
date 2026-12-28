@@ -124,6 +124,7 @@ test("file drops capture the current unclassified or project destination", async
   });
   expect(projectResponse.status()).toBe(201);
   const projectId = (await projectResponse.json() as { id: string }).id;
+  let createdId: string | undefined;
 
   const dispatchFileDrop = async (selector: string, filename: string) => {
     await page.locator(selector).evaluate((element, name) => {
@@ -157,7 +158,39 @@ test("file drops capture the current unclassified or project destination", async
     await dispatchFileDrop('[data-testid="sidebar-import-button"]', "project-drop.md");
     await expect(page.getByTestId("import-destination-select")).toHaveValue(projectId);
     await expect(page.getByTestId("import-selected-files").getByText("project-drop.md", { exact: true })).toBeVisible();
+    const picker = page.getByTestId("import-destination");
+    const add = picker.getByRole("button", { name: /^(新建项目|New project)$/ });
+    const name = picker.getByRole("textbox");
+    await add.press("Enter");
+    await expect(name).toBeFocused();
+    await name.press("Escape");
+    await expect(add).toBeFocused();
+    await expect(page.getByTestId("import-destination-select")).toHaveValue(projectId);
+
+    let creates = 0;
+    await page.route("**/api/projects", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      creates++;
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(201);
+      createdId = (await saved.json()).id;
+      await route.abort("failed");
+    });
+    await add.click();
+    await name.fill(`Recovered project ${crypto.randomUUID()}`);
+    await name.press("Enter");
+    const use = picker.getByRole("button", { name: /^(选用已有项目|Use existing project)$/ });
+    await expect(use).toBeVisible();
+    await expect(page.getByTestId("preview-import-button")).toBeDisabled();
+    await expect(page.getByTestId("import-destination-select")).toHaveValue(projectId);
+    await use.click();
+    expect(createdId).toBeTruthy();
+    await expect(page.getByTestId("import-destination-select")).toHaveValue(createdId!);
+    await expect(page.getByTestId("import-selected-files")).toContainText("project-drop.md");
+    await expect(page.getByTestId("preview-import-button")).toBeEnabled();
+    expect(creates).toBe(1);
   } finally {
+    if (createdId) await page.request.delete(`/api/projects/${createdId}`);
     await page.request.delete(`/api/projects/${projectId}`);
   }
 });
@@ -205,7 +238,14 @@ print("paired markdown")
   await page.getByTestId("preview-import-button").click();
   await expect(page.getByRole("heading", { name: /导入概览|Import overview/ })).toBeVisible();
   await expect(page.getByText("Chat Reader Native JSON / Markdown")).toBeVisible();
-  await expect(page.getByText(/准备导入 1 个对话、2 条消息。|Ready to import 1 conversations and 2 messages./)).toBeVisible();
+  await expect(page.getByText(/准备导入 1 个对话、2 条消息。|Ready to import 1 conversation and 2 messages\./)).toBeVisible();
+  const picker = page.getByTestId("import-destination");
+  await picker.getByRole("button", { name: /^(新建项目|New project)$/ }).click();
+  await expect(page.getByText(/^(位置待确认|Check destination)$/)).toBeVisible();
+  await expect(page.getByText(/准备导入|Ready to import/)).toHaveCount(0);
+  await expect(page.getByTestId("commit-import-button")).toBeDisabled();
+  await picker.getByRole("textbox").press("Escape");
+  await expect(page.getByText(/准备导入 1 个对话、2 条消息。|Ready to import 1 conversation and 2 messages\./)).toBeVisible();
 
   await page.getByTestId("commit-import-button").click();
   await expect(page.getByTestId("import-completion-summary")).toBeVisible();
@@ -230,7 +270,7 @@ test("previews a real response-only JSON and Markdown pair without dropping cont
   await page.getByTestId("preview-import-button").click();
 
   await expect(page.getByTestId("commit-import-button")).toBeEnabled();
-  await expect(page.getByText(/准备导入 1 个对话|Ready to import 1 conversations/)).toBeVisible();
+  await expect(page.getByText(/准备导入 1 个对话|Ready to import 1 conversation\b/)).toBeVisible();
 });
 
 test("maps one unknown structure family once and reuses the learned profile", async ({ page }) => {
@@ -449,7 +489,7 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "zh-CN"]] 
     await (await chooserPromise).setFiles({ name: "converted.chat-transcript.md", mimeType: "text/markdown", buffer: Buffer.from(markdown) });
     await expect(help).toHaveAttribute("aria-expanded", "false");
     await page.getByTestId("preview-import-button").click();
-    await expect(page.getByText(/准备导入 1 个对话、2 条消息|Ready to import 1 conversations and 2 messages/)).toBeVisible();
+    await expect(page.getByText(/准备导入 1 个对话、2 条消息|Ready to import 1 conversation and 2 messages/)).toBeVisible();
     await page.getByTestId("commit-import-button").click();
     await page.getByRole("button", { name: /^(打开对话|Open conversation)$/ }).click();
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+$/);

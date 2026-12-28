@@ -41,10 +41,14 @@ const quotaReasons: Record<string, [string, string]> = {
   IMPORT_CHUNK_INVALID: ["上传分块校验失败，请重新选择原文件后重试。", "An upload part failed verification. Select the original files again and retry."],
 };
 
-const english: Record<string, string> = {
+type Count = string | number;
+const plural = (n: Count, word: string) => `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
+const english: Record<string, string | ((...values: Count[]) => string)> = {
   ...Object.fromEntries(Object.values(quotaReasons).map(([cn, en]) => [cn, en])),
   "预览工具": "Preview tools",
-  "{0} 个对话": "{0} conversations",
+  "{0} 个对话": n => plural(n, "conversation"),
+  "位置待确认": "Check destination",
+  "请先确认上方的导入位置。": "Confirm the import destination above first.",
   "使用的导入格式：": "Import format: ",
   "导入来源": "Import source",
   "选择文件": "Choose files",
@@ -111,7 +115,7 @@ const english: Record<string, string> = {
   "源码": "Source",
   "此条仅显示正文前 2000 字符。": "Only the first 2000 characters of this message are shown.",
   "第 {0} 条消息样本": "Message {0} sample",
-  "其余 {0} 条消息未在样本中展示。": "The remaining {0} messages are not shown in this sample.",
+  "其余 {0} 条消息未在样本中展示。": n => `The remaining ${plural(n, "message")} ${Number(n) === 1 ? "is" : "are"} not shown in this sample.`,
   "导入位置": "Import destination",
   "未归类": "Unclassified",
   "当前项目": "Current project",
@@ -178,9 +182,9 @@ const english: Record<string, string> = {
   "所选文件数量超过当前账户上限。": "The selected file count exceeds the account limit.",
   "一次最多分析 500 个文件。": "Analyze up to 500 files at a time.",
   "请选择至少一个 JSON、Markdown 或 ZIP 源文件。": "Choose at least one JSON, Markdown or ZIP source file.",
-  "已提交 {0} 个对话，共 {1} 条消息。": "Imported {0} conversations with {1} messages.",
+  "已提交 {0} 个对话，共 {1} 条消息。": (n, m) => `Imported ${plural(n, "conversation")} with ${plural(m, "message")}.`,
   "打开第 {0} 条": "Open conversation {0}",
-  "发现 {0} 个对话，识别出 {1} 种格式": "Found {0} conversations in {1} formats",
+  "发现 {0} 个对话，识别出 {1} 种格式": (n, m) => `Found ${plural(n, "conversation")} in ${plural(m, "format")}`,
   "管理员已关闭导入功能。": "Importing is disabled by the administrator.", "单个文件不能超过当前上限 {0} MiB。": "Each file must be within the current {0} MiB limit.", "尚未选择文件": "No files selected", "已选择 {0} 个文件": "{0} files selected",
   "选择一组采用该格式的代表性源文件。验证成功后会保存新版本，旧版本继续可用。": "Choose representative sources for this format. Successful validation saves a new version while retaining earlier versions.", "选择对话源文件。已知格式会直接准备导入；陌生结构只需设置一次，以后会自动识别。": "Choose your conversation files. Known formats are ready to import. Map an unfamiliar structure once to recognize it in future imports.",
   "导入类型": "Import type", "已知与已学习格式": "Built-in and learned formats", ".cr 归档": ".cr archive", "恢复 Chat Reader 归档": "Restore a Chat Reader archive", "修复只接受 JSON / Markdown": "Repair accepts JSON / Markdown sources", "拖放文件到这里": "Drop files here", "或": "or",
@@ -220,8 +224,9 @@ const english: Record<string, string> = {
   "已支持 · 可直接导入": "Supported · Ready to import", "可设置格式 · 需要确认一次": "Mappable · Confirm the mapping once", "暂不可映射 · 需要先转换": "Not mappable · Convert the source first",
   "正文与附件约 {0}，去重和其他内容以保存时为准。": "About {0} of text and files. Deduplication and other content are counted when saved.",
   "预计新增 {0}，以保存时为准。": "Estimated increase of {0}. Confirmed when saved.",
-  "准备导入 {0} 个对话、{1} 条消息。": "Ready to import {0} conversations and {1} messages.", "还有 {0} 个对话需要设置或修复。已完成的处理会保留。": "{0} conversations still need mapping or repair. Completed work is retained.",
-  "正在整理导入计划。": "Preparing the import plan…", "正在导入": "Importing…", "进度待核对": "Progress unconfirmed", "导入 {0} 个对话": "Import {0} conversations", "个对话 ·": " conversations · ",
+  "准备导入 {0} 个对话、{1} 条消息。": (n, m) => `Ready to import ${plural(n, "conversation")} and ${plural(m, "message")}.`,
+  "还有 {0} 个对话需要设置或修复。已完成的处理会保留。": n => `${plural(n, "conversation")} still ${Number(n) === 1 ? "needs" : "need"} mapping or repair. Completed work is retained.`,
+  "正在整理导入计划。": "Preparing the import plan…", "正在导入": "Importing…", "进度待核对": "Progress unconfirmed", "导入 {0} 个对话": n => `Import ${plural(n, "conversation")}`,
   "检测到来源结构变化，需要保存一个新版本。": "The source structure has changed. Save a new format version to continue.", "使用": "Use ", "修复格式": "Repair format", "设置格式": "Map format",
   "需要处理的输入": "Input requiring attention", "使用 Conversation Rescue": "Use Conversation Rescue", "保留": "Keep", "确认不导入": "Confirm exclusion", "最后一项不能排除，请替换文件或重新选择。": "The last item cannot be excluded. Replace it or choose different files.",
   "从本次导入中排除这一项": "Exclude this item from the import", "不导入此项": "Exclude this item",
@@ -476,5 +481,9 @@ function isApiRequestError(error: unknown): error is { status: number; code?: st
 }
 export function useImportCopy(): ImportCopy {
   const { resolvedLocale } = usePreferences();
-  return useCallback((key, ...values) => (resolvedLocale === "zh-CN" ? key : english[key] ?? key).replace(/\{(\d+)\}/g, (_, index: string) => String(values[Number(index)] ?? "")), [resolvedLocale]);
+  return useCallback((key, ...values) => {
+    const copy = resolvedLocale === "zh-CN" || !Object.hasOwn(english, key) ? key : english[key];
+    if (typeof copy === "function") return copy(...values);
+    return copy.replace(/\{(\d+)\}/g, (_, index: string) => String(values[Number(index)] ?? ""));
+  }, [resolvedLocale]);
 }

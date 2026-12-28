@@ -1067,11 +1067,13 @@ export async function getProjects(input: {
   if (input.includeArchived) params.set("include_archived", "true");
   if (input.sort) params.set("sort", input.sort);
   if (input.direction) params.set("direction", input.direction);
-  return fetchJson<ProjectRead[]>(`/api/projects${params.size ? `?${params.toString()}` : ""}`, { signal });
+  return withRequestDeadline(deadline => fetchJson<ProjectRead[]>(
+    `/api/projects${params.size ? `?${params.toString()}` : ""}`, { signal: deadline },
+  ), signal);
 }
 
 export async function createProject(input: ProjectCreate): Promise<ProjectRead> {
-  return fetchJson<ProjectRead>("/api/projects", jsonRequest("POST", input));
+  return withRequestDeadline(signal => fetchJson<ProjectRead>("/api/projects", { ...jsonRequest("POST", input), signal }));
 }
 
 export async function updateProject(projectId: string, input: ProjectUpdate): Promise<ProjectRead> {
@@ -1832,11 +1834,12 @@ export async function updateAdaptiveImportDestination(
   importId: string,
   targetProjectId: string | null,
 ): Promise<AdaptiveImportSession> {
-  return fetchJson<AdaptiveImportSession>(`/api/adaptive-import/sessions/${importId}/destination`, {
+  return withRequestDeadline(signal => fetchJson<AdaptiveImportSession>(`/api/adaptive-import/sessions/${importId}/destination`, {
     method: "PUT",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target_project_id: targetProjectId }),
-  });
+  }));
 }
 
 export async function cancelAdaptiveImportSession(importId: string, updatedAt?: string): Promise<void> {

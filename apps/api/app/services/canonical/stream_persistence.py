@@ -5,7 +5,7 @@ import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 
 from app.models.message import Message
 from app.models.message_version import MessageVersion
@@ -13,6 +13,7 @@ from app.models.render_block import RenderBlock
 from app.models.source_message_ref import SourceMessageRef
 from app.services.adaptive_import.bounded_io import checkpoint
 from app.services.canonical.block_builder import iter_basic_render_blocks
+from app.services.canonical.turns import TurnCounter
 from app.services.database.bulk_insert import insert_rows
 from app.services.import_pipeline.canonical_draft import (
     BLOCK_BUILDER_VERSION, MARKDOWN_PARSER_VERSION, NORMALIZER_VERSION, SEARCH_DOCUMENT_VERSION,
@@ -48,6 +49,41 @@ def conversation_hash(messages):
             started = True
         checkpoint()
     return digest.hexdigest()
+
+
+def refresh_appended_stats(db, conversation):
+    """Count visible rows and turns in the existing ordered content-hash pass."""
+    from app.services.canonical.persistence import CommitImportError
+
+    rows = db.execute(
+        select(Message.role, Message.author_label, Message.turn_index, MessageVersion.plain_text)
+        .outerjoin(MessageVersion, (Message.current_version_id == MessageVersion.id)
+                   & (Message.id == MessageVersion.message_id))
+        .where(Message.conversation_id == conversation.id, Message.is_deleted.is_(False))
+        .order_by(Message.order_key).execution_options(yield_per=8)
+    )
+    turns = TurnCounter()
+    count = 0
+    first_user = None
+
+    def texts():
+        nonlocal count, first_user
+        for row in rows:
+            if row.plain_text is None:
+                raise CommitImportError("Appended conversation has a missing current version.")
+            count += 1
+            turns.add(row)
+            if row.role == "user" and first_user is None:
+                first_user = row.plain_text[:2000]
+            yield row
+
+    try:
+        conversation.content_hash = conversation_hash(texts())
+    finally:
+        rows.close()
+    conversation.message_count = count
+    conversation.turn_count = turns.count
+    return first_user
 
 
 def _short_record_size(message, record):
@@ -140,8 +176,11 @@ def persist_stream_messages(db, conversation, draft, attachment_map, report, pro
     annotation_id_map = {}
     first_user_persisted = False
     completed = processed_before
+    turns = TurnCounter()
     for batch in _message_units(draft, rewrites):
         checkpoint()
+        for message, _ in batch:
+            turns.add(message)
         unit = replace(draft, messages=[m for m, _ in batch],
                        source_refs=[ref for _, r in batch for ref in r.get("source_refs", ())],
                        attachments=[ref for _, r in batch for ref in r.get("attachments", ())],
@@ -171,6 +210,7 @@ def persist_stream_messages(db, conversation, draft, attachment_map, report, pro
         completed += len(batch)
         _report(report, "persisting", min(75, 10 + round(65 * completed / max(total, 1))), completed, total)
         checkpoint()
+    conversation.turn_count = turns.count
     if draft.context_restore or draft.annotations or draft.notebooks:
         private_content = replace(
             draft, messages=[], source_refs=[], attachments=[], stream_records=None,

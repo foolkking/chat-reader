@@ -7,7 +7,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { ApiRequestError, cancelTask, commitImport, excludeAdaptiveImportSource, getAdaptiveImportSession, getImportStatus, getProjects, previewImport, replaceAdaptiveImportArtifact, resumeAdaptiveImportSession, retryTask, updateAdaptiveImportDestination } from "../../lib/api";
-import type { AdaptiveImportSession, CommitImportResponse, ImportDuplicatePolicy, ImportPreviewResponse } from "../../lib/types";
+import type { AdaptiveImportSession, CommitImportResponse, ImportDuplicatePolicy, ImportPreviewResponse, ProjectRead } from "../../lib/types";
+import { ImportProjectCreator } from "./import-project-creator";
 import { readAccountCapabilities, type AccountCapabilities } from "../../lib/auth-client";
 import { authenticationGeneration } from "../../lib/offline-access";
 import { SupportLimitAction } from "../../components/support-limit-action";
@@ -90,6 +91,8 @@ export function ImportPanel({
   const projects = useQuery({
     queryKey: ["projects", projectSortMode, projectSortDirection],
     queryFn: ({ signal }) => getProjects({ sort: projectSortMode, direction: projectSortDirection }, signal),
+    retry: false,
+    networkMode: "always",
     staleTime: 60_000,
   });
   const router = useRouter();
@@ -103,6 +106,8 @@ export function ImportPanel({
   const committedLane = savedCommitOptions?.image_lane_width;
   const shownImageLane = committedLane ?? (session ? importLaneSnapshots.current.get(session.import_id) : undefined) ?? imageLaneWidth;
   const [targetProjectId, setTargetProjectId] = useState<string | null>(initialProjectId);
+  const [projectName, setProjectName] = useState<string | null>(null);
+  const [creatingProject, setCreatingProject] = useState(false);
   const [sessionRestore, setSessionRestore] = useState<ImportSessionRestoreState>({ phase: "idle", error: null });
   const [sessionRestoreRetry, setSessionRestoreRetry] = useState(0);
   const unfinishedOffset = 0;
@@ -455,7 +460,14 @@ export function ImportPanel({
     },
   });
   const destinationMutation = useMutation({
-    mutationFn: ({ importId, projectId }: { importId: string; projectId: string | null }) => updateAdaptiveImportDestination(importId, projectId),
+    mutationFn: async ({ importId, projectId, check }: { importId: string; projectId: string | null; check?: boolean }) => {
+      const updated = check
+        ? await getAdaptiveImportSession(importId)
+        : await updateAdaptiveImportDestination(importId, projectId);
+      if (updated.import_id !== importId || updated.target_project_id === undefined ||
+          (!check && updated.target_project_id !== projectId)) throw new Error("Unconfirmed import destination");
+      return updated;
+    },
     onMutate: mutationOwner,
     onSuccess: (updated, _variables, owner) => {
       if (!ownsMutation(owner)) return;
@@ -589,10 +601,33 @@ export function ImportPanel({
     ?? (capabilities.data && capabilities.data.maximum_import_size_mb > 0 && file.size > capabilities.data.maximum_import_size_mb * 1024 * 1024
       ? tr("单个文件不能超过当前上限 {0} MiB。", capabilities.data.maximum_import_size_mb) : null)), [files, mode, tr, capabilities.data, zh]);
   const targetProject = projects.data?.find((project) => project.id === targetProjectId);
-  const destinationUnavailable = Boolean(targetProjectId && projects.isSuccess && !targetProject);
+  const destinationUnavailable = Boolean(targetProjectId && projects.isSuccess && (!targetProject || targetProject.is_archived));
+  const changingProject = projectName !== null || creatingProject;
+  const destinationPending = changingProject || destinationUnavailable || destinationMutation.isPending || destinationMutation.isError;
+  const projectPicker = {
+    zh,
+    canCreate: mode === "adaptive" && Boolean(capabilities.data?.allow_user_import) && !destinationMutation.isError,
+    name: projectName, onName: setProjectName, onCreating: setCreatingProject,
+    loadError: projects.isError,
+    refresh: async () => {
+      const result = await projects.refetch();
+      return result.isError ? null : result.data ?? null;
+    },
+    onCreated: (project: ProjectRead) => {
+      if (!current()) return;
+      queryClient.setQueryData<ProjectRead[]>(["projects", projectSortMode, projectSortDirection],
+        rows => [...(rows ?? []).filter(row => row.id !== project.id), project]);
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
+    onCheck: session && destinationMutation.isError ? () => {
+      destinationMutation.mutate({ importId: session.import_id, projectId: targetProjectId, check: true });
+    } : undefined,
+  };
 
   function reset(nextMode = mode) {
     paneEpoch.current++;
+    if (session || nextMode !== mode) setProjectName(null);
+    destinationMutation.reset();
     resumeSessionRef.current = null;
     setMode(nextMode);
     setInputMethod("files");
@@ -641,7 +676,7 @@ export function ImportPanel({
   }
 
   function chooseFiles(nextFiles: File[], nextMode = mode) {
-    if (busy) return;
+    if (busy || creatingProject) return;
     upload.clearRejected();
     rememberImport(null);
     reset(nextMode);
@@ -649,6 +684,7 @@ export function ImportPanel({
   }
 
   function previewImportSource() {
+    if (mode === "adaptive" && destinationPending) return;
     if (inputMethod === "paste") {
       const pastedFile = createPastedTranscriptFile(pastedText);
       if (pastedFile) void upload.submit({ files: [pastedFile], pastedText, repairProfileId, targetProjectId });
@@ -746,6 +782,7 @@ export function ImportPanel({
       return (
         <section className="space-y-4" aria-labelledby="import-analysis-title" data-testid="import-analysis-status">
           <ImportDestinationPicker
+            {...projectPicker}
             projects={projects.data ?? []}
             projectId={targetProjectId}
             onChange={(projectId) => destinationMutation.mutate({ importId: session.import_id, projectId })}
@@ -798,6 +835,7 @@ export function ImportPanel({
     return (
       <section className="space-y-4">
         <ImportDestinationPicker
+          {...projectPicker}
           projects={projects.data ?? []}
           projectId={targetProjectId}
           onChange={(projectId) => destinationMutation.mutate({ importId: session.import_id, projectId })}
@@ -824,6 +862,7 @@ export function ImportPanel({
           onSession={setSession}
           onBack={leaveRetainedSession}
           onImport={() => commitMutation.mutate({ importId: session.import_id, policy: duplicatePolicy })}
+          destinationPending={destinationPending}
           importing={repairBusy || commitMutation.isPending || Boolean(pendingImportId)}
           error={retryImportMutation.error ?? (commitControl ? null : commitMutation.error) ?? terminalImportError ?? importStatusQuery.data?.error_message ?? null}
           onRetryImport={terminalImportId ? () => retryImportMutation.mutate(terminalImportId) : undefined}
@@ -876,6 +915,7 @@ export function ImportPanel({
       {sessionRestore.phase === "error" ? <ErrorLine message={sessionRestore.error} onRetry={() => { setSessionRestore({ phase: "loading", error: null }); setSessionRestoreRetry((attempt) => attempt + 1); }} /> : null}
       {repairProfileId ? <p className="text-sm leading-6 text-secondary">{tr("选择一组采用该格式的代表性源文件。验证成功后会保存新版本，旧版本继续可用。")}</p> : null}
       <ImportDestinationPicker
+        {...projectPicker}
         projects={projects.data ?? []}
         projectId={targetProjectId}
         onChange={setTargetProjectId}
@@ -971,7 +1011,7 @@ export function ImportPanel({
         {conversionOpen ? <div id={conversionId} className="pb-4 pt-2"><FormatConversionGuide resultAction={<button type="button" disabled={busy} className="btn-secondary min-h-11 px-3 text-sm" onClick={() => { replaceSelectionRef.current = true; fileInputRef.current?.click(); }}>{files.length > 1 ? tr("重新选择本批文件") : tr("选择转换后的文件")}</button>} /></div> : null}
       </div> : null}
       {!importCompleted ? <div className="flex flex-wrap gap-3">
-        {!archiveCommitStarted ? <button ref={previewButtonRef} type="button" disabled={!(inputMethod === "paste" ? pastedText.trim() : files.length) || Boolean(validationError) || busy || !capabilities.data} data-testid="preview-import-button" onClick={previewImportSource} className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-4 text-sm font-medium">
+        {!archiveCommitStarted ? <button ref={previewButtonRef} type="button" disabled={!(inputMethod === "paste" ? pastedText.trim() : files.length) || Boolean(validationError) || busy || !capabilities.data || (mode === "adaptive" && destinationPending)} data-testid="preview-import-button" onClick={previewImportSource} className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-4 text-sm font-medium">
           {busy && !upload.locked ? <><LoaderCircle className="h-4 w-4 animate-spin" />{tr(pendingImportId || commitMutation.isPending ? "正在导入" : "正在识别格式")}</> : mode === "adaptive" ? <><ScanSearch className="h-4 w-4" />{tr("分析并继续")}</> : tr("检查归档")}
         </button> : null}
         {archivePreview ? <button type="button" disabled={!archiveCanCommit || commitMutation.isPending || Boolean(pendingImportId) || Boolean(commitControl)} data-testid="commit-import-button" onClick={() => commitMutation.mutate({ importId: archivePreview.import_id, policy: duplicatePolicy })} className="btn-secondary min-h-11 px-4 text-sm font-medium">{pendingImportId && importStatusQuery.error ? tr("进度待核对") : commitMutation.isPending || pendingImportId ? tr("正在导入") : tr("恢复归档")}</button> : null}
@@ -991,8 +1031,18 @@ function ImportDestinationPicker({
   saving = false,
   unavailable,
   error,
+  zh, canCreate, name, onName, onCreating, onCreated, refresh, loadError, onCheck,
 }: {
-  projects: Array<{ id: string; name: string; is_default: boolean; is_archived: boolean }>;
+  projects: ProjectRead[];
+  zh: boolean;
+  canCreate: boolean;
+  name: string | null;
+  onName: (value: string | null) => void;
+  onCreating: (value: boolean) => void;
+  onCreated: (project: ProjectRead) => void;
+  refresh: () => Promise<ProjectRead[] | null>;
+  loadError: boolean;
+  onCheck?: () => void;
   projectId: string | null;
   onChange: (projectId: string | null) => void;
   disabled: boolean;
@@ -1002,26 +1052,52 @@ function ImportDestinationPicker({
 }) {
   const tr = useImportCopy();
   const activeProjects = projects.filter((project) => !project.is_default && !project.is_archived);
+  const selected = activeProjects.find(project => project.id === projectId);
+  const uncertain = error && (!(error instanceof ApiRequestError) || error.status >= 500 || error.status === 408);
   return (
     <div className="border-y border-ui py-2 text-xs text-secondary" data-testid="import-destination">
-      <label htmlFor="import-destination-select" className="mb-1 block font-medium text-primary">{tr("导入位置")}</label>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <label htmlFor="import-destination-select" className="font-medium text-primary">
+          {tr("导入位置")}
+          {name !== null && <span className="ml-2 font-normal text-secondary [overflow-wrap:anywhere]">
+            {selected?.name ?? tr(projectId ? "当前项目" : "未归类")}
+          </span>}
+        </label>
+        {(canCreate || name !== null) && <ImportProjectCreator
+          {...{ zh, name, onName, onCreating, projects, refresh }}
+          disabled={disabled || !canCreate}
+          onUse={(project, created) => {
+            if (created) onCreated(created);
+            onChange(project.id);
+          }}
+        />}
+      </div>
       <select
         id="import-destination-select"
         data-testid="import-destination-select"
+        hidden={name !== null}
         value={projectId ?? ""}
-        disabled={disabled}
+        disabled={disabled || name !== null}
         onChange={(event) => onChange(event.currentTarget.value || null)}
         className="min-h-10 w-full rounded-md border border-ui bg-surface px-3 text-sm text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)] disabled:opacity-60"
       >
         <option value="">{tr("未归类")}</option>
-        {projectId && !projects.some((project) => project.id === projectId)
+        {projectId && !selected
           ? <option value={projectId}>{unavailable ? tr("项目不可用") : tr("当前项目")}</option>
           : null}
         {activeProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select>
       {saving ? <p role="status" className="mt-1">{tr("正在保存导入位置…")}</p> : null}
-      {unavailable ? <p role="alert" className="mt-1 text-[var(--danger)]">{tr("原项目已不可用，请从有效项目页面重新打开导入。")}</p> : null}
-      {error ? <ErrorLine message={error} action="mutation" /> : null}
+      {unavailable ? <p role="alert" className="mt-1 text-[var(--danger)]">{zh ? "原项目已不可用，请在上方重新选择导入位置。" : "This project is no longer available. Select another destination above."}</p> : null}
+      {loadError && <button type="button" disabled={disabled} className="min-h-11 text-accent" onClick={() => void refresh()}>
+        {zh ? "重新读取项目列表" : "Reload projects"}
+      </button>}
+      {uncertain ? <p role="alert" className="mt-2 text-[var(--danger)]">
+        {zh ? "尚未确认导入位置。请先核对，文件和预览都已保留。" : "The destination is unconfirmed. Check it before importing. Your files and preview are retained."}
+      </p> : error ? <ErrorLine message={error} action="mutation" /> : null}
+      {onCheck && <button type="button" disabled={disabled} className="min-h-11 text-accent" onClick={onCheck}>
+        {zh ? "核对已保存的导入位置" : "Check saved destination"}
+      </button>}
     </div>
   );
 }

@@ -5,12 +5,11 @@ import zipfile
 from dataclasses import replace
 from itertools import islice
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.models.append_item import AppendItem
 from app.models.attachment import Attachment, AssetObject
 from app.models.message import Message, STANDALONE_ANSWER
-from app.models.message_version import MessageVersion
 from app.models.source_message_ref import SourceMessageRef
 from app.services.adaptive_import.append_choices import Units, digest
 from app.services.adaptive_import.bounded_io import checkpoint
@@ -115,7 +114,7 @@ def _assets(db, record, target, draft, path, needed, verified):
 
 def append(db, record, target, draft, path, start, progress, verified):
     from app.services.canonical import persistence as cp
-    from app.services.canonical.stream_persistence import _persist_one, conversation_hash
+    from app.services.canonical.stream_persistence import _persist_one, refresh_appended_stats
     from app.services.selective_append import next_key
 
     needed = set()
@@ -130,9 +129,7 @@ def append(db, record, target, draft, path, start, progress, verified):
     active = select(Message).where(Message.conversation_id == target.id, Message.is_deleted.is_(False))
     last = db.scalar(active.order_by(Message.order_key.desc()).limit(1))
     previous = last.order_key if last else None
-    turn = db.scalar(select(func.max(Message.turn_index)).where(
-        Message.conversation_id == target.id, Message.is_deleted.is_(False)))
-    turn = turn if turn is not None else -1
+    turn = target.turn_count
     last_question = db.scalar(active.where(Message.role == "user").with_only_columns(Message.id)
                               .order_by(Message.order_key.desc()).limit(1))
     added, standalone = 0, bool(last and last.author_label == STANDALONE_ANSWER)
@@ -148,7 +145,9 @@ def append(db, record, target, draft, path, start, progress, verified):
             Message.conversation_id == target.id, Message.is_deleted.is_(False), Message.role == "user",
             SourceMessageRef.source_profile == PROFILE, SourceMessageRef.source_conversation_id == row["chat"],
             SourceMessageRef.source_message_id == row["question"])))
-        orphan = msg.role == "assistant" and (not last_question or question_ids != {last_question})
+        orphan = msg.role == "assistant" and (
+            msg.author_label == STANDALONE_ANSWER or not last_question or question_ids != {last_question}
+        )
         if msg.role == "user" or orphan or standalone:
             turn += 1
         standalone = orphan
@@ -178,12 +177,5 @@ def append(db, record, target, draft, path, start, progress, verified):
                    start + added, len(draft.messages))
         checkpoint()
     if added:
-        target.message_count = db.scalar(active.with_only_columns(func.count()).order_by(None))
-        target.turn_count = db.scalar(active.with_only_columns(func.count(func.distinct(Message.turn_index))).order_by(None))
-        target.content_hash = conversation_hash(db.execute(select(MessageVersion.plain_text).join(Message,
-            Message.current_version_id == MessageVersion.id).where(Message.conversation_id == target.id,
-                Message.is_deleted.is_(False)).order_by(Message.order_key).execution_options(yield_per=8)))
-        target.first_user_message = db.scalar(select(func.substr(MessageVersion.plain_text, 1, 2000)).join(Message,
-            Message.current_version_id == MessageVersion.id).where(Message.conversation_id == target.id,
-                Message.is_deleted.is_(False), Message.role == "user").order_by(Message.order_key).limit(1))
+        target.first_user_message = refresh_appended_stats(db, target)
     return added

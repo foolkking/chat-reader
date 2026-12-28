@@ -260,3 +260,16 @@ def test_split_copies_standalone_answer_and_named_author(client):
             assert turn["previous_anchor_message_id"] == str(prompt.id)
             assert _turn(client, url, prompt.id)["next_anchor_message_id"] == str(reply.id)
     assert contents(cid) == original
+
+    # Selecting just the two ordinary answers drops both prompts. The Reader
+    # then relies on their original turn boundaries, not on the role alone.
+    detached = target(client)
+    first = contents(detached)[1]
+    _, second = _insert(client, detached, first.id, ("user", "Another question"), ("assistant", "Another reply"))
+    answers, = _split(client, detached, mode="discrete_copy", message_ids=[str(first.id), second["id"]])
+    left, right = contents(answers)
+    with auth_middleware.SessionLocal() as db:
+        assert db.get(Conversation, uuid.UUID(answers)).turn_count == 2
+    for url in _readers(client, answers):
+        assert [m["id"] for m in _turn(client, url, left.id)["items"]] == [str(left.id)]
+        assert _turn(client, url, right.id)["previous_anchor_message_id"] == str(left.id)

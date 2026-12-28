@@ -96,6 +96,29 @@ def test_sparse_order_originals_and_attachment_isolation(paired):
         if index < 4:
             assert result["next_anchor_message_id"] == str(after[index+1][0])
 
+    # The source now has a real question, an unrelated standalone answer,
+    # and an answer to the real question. Re-appending all three must retain
+    # both boundaries even when the question was also selected.
+    from app.models.conversation import Conversation
+    from test_append_existing_conversation import ready
+
+    destination = target(c)
+    iid, metadata = ready(c, destination, cid)
+    selection = {"target": destination, "edition": metadata["edition"], "volume": 0, "indexes": [2, 3, 4]}
+    approval = review(c, iid, selection)
+    assert approval["add"] == 3
+    assert c.post(endpoint(iid, "confirm"), json={**selection, "receipt": approval["receipt"]}).status_code == 202
+    run(iid)
+    copied = contents(destination)
+    assert [row[4] for row in copied[2:]] == [row[4] for row in after[2:]]
+    with auth_middleware.SessionLocal() as db:
+        assert db.get(Conversation, uuid.UUID(destination)).turn_count == 4
+        assert [db.get(Message, row[0]).turn_index for row in copied] == [1, 1, 2, 3, 4]
+    for row in copied[2:]:
+        turn = c.get(f"/api/conversations/{destination}/reader-turn", params={"anchor_message_id": str(row[0])})
+        assert turn.status_code == 200
+        assert [item["id"] for item in turn.json()["items"]] == [str(row[0])]
+
 
 def test_excerpt_question_is_optional_and_cannot_reference_an_unselected_or_older_question(paired):
     from app.services.adaptive_import.reader_package import messages, package_header, INDEX

@@ -16,6 +16,7 @@ from app.models.heading import Heading
 from app.services.conversation_revision import bump_offline_revision
 from app.models.import_record import utc_now
 from app.models.message import Message
+from app.services.canonical.turns import TurnCounter, renumbered_turns
 from app.models.message_version import MessageVersion
 from app.models.project import Project
 from app.models.render_block import RenderBlock
@@ -1409,13 +1410,10 @@ def _renumber_conversation(db: Session, conversation_id: uuid.UUID) -> None:
         message.order_key = f"__tmp_{index:06d}_{message.id.hex[:8]}"
     db.flush()
 
-    turn_index = 0
     active = [message for message in all_messages if not message.is_deleted]
-    for index, message in enumerate(active, start=1):
-        if message.role == "user":
-            turn_index += 1
+    for index, (message, turn_index) in enumerate(zip(active, renumbered_turns(active), strict=True), start=1):
         message.order_key = f"{index:06d}"
-        message.turn_index = turn_index if message.role in {"user", "assistant"} else None
+        message.turn_index = turn_index
 
     deleted = [message for message in all_messages if message.is_deleted]
     for index, message in enumerate(deleted, start=1):
@@ -1437,29 +1435,29 @@ def _refresh_conversation_stats(
     # Markdown and the complete blocks JSON, with one query per message.
     from app.services.canonical.stream_persistence import conversation_hash
     db.flush()
-    rows = (db.query(Message.role, MessageVersion.plain_text,
+    rows = (db.query(Message.role, Message.author_label, Message.turn_index, MessageVersion.plain_text,
                      Message.current_version_id, MessageVersion.id.label('resolved_version_id'))
             .outerjoin(MessageVersion, MessageVersion.id == Message.current_version_id)
             .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
             .order_by(Message.order_key).yield_per(8))
-    count = turns = 0
+    count = 0
+    turns = TurnCounter()
     first_user = None
     def texts():
-        nonlocal count, turns, first_user
+        nonlocal count, first_user
         for row in rows:
             if row.current_version_id is None:
                 raise MessageEditError("Message has no current version.")
             if row.resolved_version_id is None:
                 raise MessageEditError("Current message version not found.", HTTPStatus.NOT_FOUND)
             count += 1
-            if row.role == "user":
-                turns += 1
-                if first_user is None:
-                    first_user = row.plain_text
+            turns.add(row)
+            if row.role == "user" and first_user is None:
+                first_user = row.plain_text
             yield row
     digest = conversation_hash(texts())
     conversation.message_count = count
-    conversation.turn_count = turns
+    conversation.turn_count = turns.count
     conversation.first_user_message = first_user
     conversation.content_hash = digest if count else None
     # Materialization still updates the library's established activity order.
@@ -1568,7 +1566,7 @@ def create_manual_conversation(
             role=role,
             text=text,
             order_key=_format_message_order_key(index * 1_000_000),
-            turn_index=index,
+            turn_index=1,
             created_at=now,
             edit_type="manual_create",
             edit_reason="manual conversation creation",
@@ -1791,11 +1789,9 @@ def _rebalance_active_order_keys(db: Session, active: list[Message]) -> None:
 def _refresh_turn_indexes(db: Session, conversation_id: uuid.UUID | None) -> None:
     if conversation_id is None:
         return
-    turn_index = 0
-    for message in _active_messages(db, conversation_id):
-        if message.role == "user":
-            turn_index += 1
-        message.turn_index = turn_index if message.role in {"user", "assistant"} else None
+    active = _active_messages(db, conversation_id)
+    for message, turn_index in zip(active, renumbered_turns(active), strict=True):
+        message.turn_index = turn_index
 
 
 def _copy_messages_to_conversation(
