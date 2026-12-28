@@ -124,6 +124,16 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     const path=route,r=await send("open-center").catch(()=>null);
     if(path===route&&!r?.ok){hint=messages.panel;paint();note.textContent=hint;note.hidden=false;}
   }
+  let pendingVisit;
+  function checkVisit(){
+    if(!route||!host.isConnected||busy||document.visibilityState==="hidden")return;
+    // A visible tab can receive both focus and visibilitychange. Only share
+    // the same in-flight visit. A device/job refresh advances readSequence.
+    if(pendingVisit?.sequence===readSequence&&pendingVisit.revision===revision)return;
+    const result=refresh(true),visit={sequence:readSequence,revision};
+    pendingVisit=visit;
+    void result.finally(()=>{if(pendingVisit===visit)pendingVisit=null;});
+  }
   async function refresh(revisit=false){
     if(!route||!host.isConnected||busy||document.visibilityState==="hidden")return;const path=route,n=++readSequence;
     if(projectHome()){state="project";hint=name="";resetProgress();paint();return;}
@@ -282,7 +292,7 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     if(changed){reveal();cancel();revision++;route=path;attempt="";attemptSample=null;busy=false;manualLookup=false;hint=name="";state="checking";closeMenu();note.hidden=true;
       if(watch){watch.disconnect();watch=null;}resetProgress();progressKey=null;redraw="";}
     if(!route){if(host.isConnected)host.remove();surface?.update({hasControl:false});return;}
-    if(changed||!host.isConnected){place();paint();connectWatch();void refresh(true);}
+    if(changed||!host.isConnected){place();paint();connectWatch();checkVisit();}
     surface?.update({hasControl:true});
   }
   let readingSample=ReaderPageIndex.sample(),sourceChangedTimer;
@@ -303,8 +313,11 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
       [...m.addedNodes,...m.removedNodes].some(n=>n.matches?.(messageArea)||n.querySelector?.(messageArea))))stale();
   }).observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,
     attributeFilter:["data-message-id","data-chatgpt-search-message-ids","data-message-author-role","data-talvt-turn-state","data-current-node-id","data-testid"]});
-  addEventListener("popstate",mount);addEventListener("pageshow",()=>{mount();connectWatch();void refresh(true);});
-  const revisit=()=>{if(document.visibilityState==="visible"){mount();connectWatch();void refresh(true);}};
+  const revisit=()=>{if(document.visibilityState==="visible"){mount();connectWatch();checkVisit();}};
+  addEventListener("popstate",mount);
+  // Initial navigation is covered by mount(). A bfcache return reuses the
+  // document and must check the current account and receipt again.
+  addEventListener("pageshow",event=>{if(event.persisted)revisit();});
   addEventListener("focus",revisit);
   document.addEventListener("visibilitychange",revisit);
   // A suspended MV3 worker may have lost its display port. Only this visible

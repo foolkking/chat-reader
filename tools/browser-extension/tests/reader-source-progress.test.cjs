@@ -22,6 +22,26 @@ async function fixture(initial,{capture}={}){
     async settle(){for(let i=0;i<4;i++)await settle();},
     async update(value){backend=value;await Promise.all(watchers.map(fn=>fn({refresh:true})));await settle();}};
 }
+test("mount and initial pageshow check once, real returns refresh without duplicating an in-flight lookup",async()=>{
+  const f=await fixture({state:"previous"});
+  const checks=()=>f.requests.filter(r=>r.kind==="source-state"&&r.revisit);
+  try{
+    assert.equal(checks().length,1);
+    f.w.dispatchEvent(new f.w.PageTransitionEvent("pageshow",{persisted:false}));
+    await f.settle();
+    assert.equal(checks().length,1);
+    f.w.dispatchEvent(new f.w.PageTransitionEvent("pageshow",{persisted:true}));
+    f.w.document.dispatchEvent(new f.w.Event("visibilitychange"));
+    f.w.dispatchEvent(new f.w.Event("focus"));
+    await f.settle();
+    assert.equal(checks().length,2);
+    f.w.dispatchEvent(new f.w.Event("focus"));
+    await f.settle();
+    assert.equal(checks().length,3);
+    await f.update({state:"connect"});
+    assert.match(f.root.querySelector(".main").textContent,/连接/);
+  }finally{f.close();}
+});
 test("a queued live save shows waiting rather than fake upload progress or a capture-cancel action",async()=>{
   let publish,finish;
   const f=await fixture({state:"save"},{capture:async(_start,_excerpt,_batch,onProgress)=>{
