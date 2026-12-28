@@ -23,6 +23,39 @@ from truth import Reject
 
 
 class Contracts(unittest.TestCase):
+    def test_archive_recovery_reads_every_page_and_rejects_duplicate_members(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Mock()
+            client.run.work = Path(tmp)
+            client.run.stage.side_effect = lambda name: nullcontext()
+            sid, aid = str(probe.uuid4()), str(probe.uuid4())
+            client.analyze_archive.return_value = ("/api/adaptive-import/sessions", sid, aid, {}, None)
+            root = Path(tmp) / "data" / "imports" / sid
+            root.mkdir(parents=True)
+            (root / f"archive-{aid}-old.json").write_bytes(b"previous")
+            names = ["conversation.md", "manifest.json", *(fixture.asset_name(i) for i in range(fixture.N))]
+            member = str(probe.uuid4())
+            offsets = []
+
+            def get(route, method="GET", **kwargs):
+                if method == "PUT":
+                    self.assertEqual(kwargs["data"]["changes"], [{"member_id": member, "use": "excluded"}])
+                    raise probe.Reject("reached_publication")
+                params = parse_qs(urlsplit(route).query)
+                offset = int(params["offset"][0])
+                offsets.append(offset)
+                rows = [dict(path=name, member_id=member, use="attachment") for name in names[offset:offset+135]]
+                return dict(classification_version=1, offset=offset, limit=135, members=rows,
+                            member_count=len(names), has_more=offset + 135 < len(names))
+
+            client.get.side_effect = get
+            with self.assertRaisesRegex(probe.Reject, "reached_publication"):
+                probe.Probe.verify_catalog_recovery(client)
+            self.assertEqual(offsets, list(range(0, 15002, 135)))
+            names[-1] = names[0]
+            with self.assertRaisesRegex(probe.Reject, "duplicate_or_foreign"):
+                probe.Probe.verify_catalog_recovery(client)
+
     def test_compact_only_runs_the_two_dedicated_profiles(self):
         workload = Mock()
         with patch.dict("os.environ", {}, clear=True):

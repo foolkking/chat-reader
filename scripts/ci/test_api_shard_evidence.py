@@ -83,9 +83,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8415)
-        self.assertEqual(plan["api"]["expected_passed"], 8412)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1259)
+        self.assertEqual(plan["api"]["collected_count"], 8417)
+        self.assertEqual(plan["api"]["expected_passed"], 8414)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1261)
         self.assertEqual(plan["api"]["additional_existing_cases"], 146)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 61)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -134,7 +134,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_extension_distribution.py", 2, 3),
             ("test_extension_release_feed.py", 146, 4),
             ("test_extension_release_cache.py", 30, 4),
-            ("test_account_storage.py", 7, 2),
+            ("test_account_storage.py", 9, 2),
             ("test_exporter_pair_stream.py", 7, 4),
             ("test_json_disk_index.py", 9, 1),
             ("test_updater_backup_config.py", 4, 1),

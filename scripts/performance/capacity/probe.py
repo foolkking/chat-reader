@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import datetime
+import hashlib
 import http.client
 import json
 import os
@@ -11,7 +12,7 @@ import subprocess
 import time
 from urllib.parse import urlencode
 from uuid import uuid4
-from fixture import EACH, LENGTH, N, SHA, replay
+from fixture import EACH, LENGTH, N, SHA, asset_name, replay
 from formats import canonical, directory, markdown, reopen
 from truth import COUNTS, HEADER, ROWS, PROFILE, Spec, Truth, Reject, check, fields, one, uid, loads, phrase
 from wire import Count, blocks, consume, gzip_data
@@ -340,7 +341,7 @@ class Probe:
                 raise TimeoutError(mode)
             time.sleep(3)
 
-    def execute(self):
+    def analyze_archive(self):
         stage = self.run.stage
         with stage("login"):
             check(self.get("/api/auth/session")["authenticated"] is False, "initial session")
@@ -372,6 +373,11 @@ class Probe:
                 dict(group_count=1, conversation_count=1, message_count=N * 2, total_bytes=LENGTH),
                 "scope",
             )
+        return sessions, sid, aid, ready, spec
+
+    def execute(self):
+        stage = self.run.stage
+        sessions, sid, aid, ready, spec = self.analyze_archive()
         with stage("preview"):
             group = str(uid(one(ready["groups"], "group")["id"]))
             q = urlencode({"expected_updated_at": ready["updated_at"]})
@@ -429,6 +435,82 @@ class Probe:
             )
         self.offline(truth, position, None)
         self.offline(truth, position, truth.rev)
+
+    def verify_catalog_recovery(self):
+        """Separate fresh stack. Observe publication on disk without pausing the worker."""
+        sessions, sid, aid, _, _ = self.analyze_archive()
+        route = f"{sessions}/{sid}"
+        archive = f"{route}/archives/{aid}"
+        root = self.run.work / "data" / "imports" / sid
+        catalog_pattern = f"archive-{aid}-*.json"
+
+        def catalog():
+            return one(list(root.glob(catalog_pattern)), "catalog.generation")
+
+        def read_pages(version, selected_use):
+            expected = {"conversation.md", "manifest.json", *(asset_name(i) for i in range(N))}
+            selected = None
+            pages = 0
+            for offset in range(0, N + 2, 135):
+                page = self.get(f"{archive}?offset={offset}&limit=135")
+                fields(page, dict(classification_version=version, offset=offset, limit=135,
+                                  member_count=N + 2, has_more=offset + 135 < N + 2), "catalog.page")
+                check(len(page["members"]) == min(135, N + 2 - offset), "catalog.window")
+                for member in page["members"]:
+                    name = member["path"]
+                    check(name in expected, "catalog.duplicate_or_foreign")
+                    expected.remove(name)
+                    if name == asset_name(0):
+                        check(member["use"] == selected_use, "catalog.selection")
+                        selected = str(uid(member["member_id"]))
+                pages += 1
+            check(not expected and selected and pages == 112, "catalog.incomplete")
+            self.run.log("catalog_pages", pages=pages, members=N + 2, version=version)
+            return selected
+
+        with self.run.stage("catalog_before"):
+            original = catalog()
+            digest = hashlib.sha256(original.read_bytes()).hexdigest()
+            selected = read_pages(1, "attachment")
+            change = dict(expected_version=1, changes=[dict(member_id=selected, use="excluded")])
+        with self.run.stage("catalog_stop"):
+            job = self.get(archive, "PUT", data=change, status=202)
+            task = "/api/tasks/" + str(uid(job["operation_task_id"]))
+            # Stop only after the new index exists, before the database points at it.
+            deadline = time.monotonic() + 300
+            while len(list(root.glob(catalog_pattern))) < 2:
+                self.run.guard()
+                check(time.monotonic() < deadline, "catalog.publication_timeout")
+                time.sleep(0.05)
+            self.get(task + "/cancel", "POST", data={"source_disposition": "retain"})
+            deadline = time.monotonic() + 60
+            while True:
+                stopped = self.get(task)
+                if stopped["status"] == "cancelled":
+                    break
+                check(stopped["status"] in ("processing", "cancelling")
+                      and time.monotonic() < deadline, "catalog.stop_failed")
+                time.sleep(0.25)
+            paused = self.get(route)
+            fields(paused, dict(state="PAUSED", can_import=False), "catalog.paused")
+            check("resume" in paused["allowed_actions"] and catalog() == original, "catalog.rollback")
+        with self.run.stage("catalog_resume"):
+            self.get(route + "/resume", "POST", data={"expected_updated_at": paused["updated_at"]}, status=202)
+            self.poll(sid, "analysis")
+            check(catalog() == original and hashlib.sha256(original.read_bytes()).hexdigest() == digest,
+                  "catalog.previous_changed")
+            check(read_pages(1, "attachment") == selected, "catalog.resume_member")
+        with self.run.stage("catalog_publish"):
+            self.get(archive, "PUT", data=change, status=202)
+            self.poll(sid, "analysis")
+            check(read_pages(2, "excluded") == selected, "catalog.changed_member")
+            check(not original.exists() and catalog().is_file(), "catalog.old_index")
+            for pattern, count in (("canonical-draft-v2-*.json", 1), ("conversations-*.jsonl", 1),
+                                   ("conversations-*.idx", 1), ("enriched-*.jsonl", 2),
+                                   ("enriched-*.idx", 2), ("*.md", 1), ("*.zip", 1)):
+                check(len(list(root.glob(pattern))) == count, "catalog.duplicate_generation")
+            self.get(archive, "PUT", data=change, status=409)
+            check(self.get("/api/conversations") == [], "catalog.premature_commit")
 
     def database(self, t):
         # One read-only consistent snapshot. The installed psql client runs OUTSIDE the measured cgroup.

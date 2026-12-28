@@ -1,4 +1,5 @@
 """Reuse the existing owned analysis job for potentially expensive ZIP edits."""
+import re
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -87,6 +88,8 @@ def execute_operation(db, record, payload):
     record.session_state = payload["previous_state"]
     family = next((item for item in record.structure_families if str(item.id) == arguments.get("family_id")), None)
     artifact = next((item for item in record.artifacts if str(item.id) == arguments.get("artifact_id")), None)
+    superseded = []
+    old_catalog = (artifact.parsed_summary or {}).get("catalog_file") if artifact is not None else None
     with archive_file_recovery(record):
         if operation == "replace":
             if artifact is None:
@@ -96,8 +99,9 @@ def execute_operation(db, record, payload):
             if path.parent != service._session_root(record.id) or file_hash(path) != arguments["sha256"]:
                 raise AdaptiveImportError("SOURCE_MISSING", "Replacement source is unavailable.", layer="file")
             # The worker admitted the prospective source set, not the old ZIP.
-            service.replace_session_artifact(db, record, artifact, filename=arguments["filename"],
-                                             stored_source=(stored, arguments["sha256"]))
+            superseded, _ = service.replace_session_artifact(
+                db, record, artifact, filename=arguments["filename"], stored_source=(stored, arguments["sha256"]),
+            )
         elif operation == "exclude_source":
             if artifact is None:
                 raise AdaptiveImportError("SOURCE_MISSING", "Source artifact is unavailable.", layer="file")
@@ -105,16 +109,17 @@ def execute_operation(db, record, payload):
         elif operation == "classification":
             if artifact is None:
                 raise AdaptiveImportError("SOURCE_MISSING", "Source artifact is unavailable.", layer="file")
-            service.reclassify_archive(db, record, artifact,
-                                      expected_version=arguments["expected_version"], changes=arguments["changes"],
-                                      reference_changes=arguments.get("reference_changes"))
+            superseded = service.reclassify_archive(
+                db, record, artifact, expected_version=arguments["expected_version"],
+                changes=arguments["changes"], reference_changes=arguments.get("reference_changes"),
+            )
         elif operation == "groups":
             service.resolve_grouping(db, record, arguments["groups"])
         elif operation == "exclude":
             group = next((item for item in record.input_groups if str(item.id) == arguments["group_id"]), None)
             if group is None:
                 raise AdaptiveImportError("SOURCE_MISSING", "Source group is unavailable.", layer="grouping")
-            service.remove_input_group(db, record, group)
+            superseded = service.remove_input_group(db, record, group)
         elif operation == "reanalyze":
             service.reanalyze_session(db, record)
         else:
@@ -137,6 +142,15 @@ def execute_operation(db, record, payload):
                 return result
             else:
                 raise ValueError("Unknown import operation.")
+        if (operation in {"classification", "replace"} and isinstance(old_catalog, str)
+                and re.fullmatch(rf"archive-{artifact.id}-[0-9a-f]{{32}}\.json", old_catalog)):
+            superseded.append(service._session_root(record.id) / old_catalog)
+        if superseded:
+            # A stop or failed publication must leave the entire previous
+            # generation usable, including files reused by another artifact.
+            live = {item.safe_filename for item in record.artifacts}
+            live.update((item.parsed_summary or {}).get("catalog_file") for item in record.artifacts)
+            service._schedule_source_cleanup(db, record, [path for path in superseded if path.name not in live])
     return None
 
 

@@ -406,7 +406,7 @@ def require_compact_archive(variant, tier, user_workload, operations):
 
 
 def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
-         operations=False, compact_archive=False, measure_sql=False):
+         operations=False, compact_archive=False, measure_sql=False, catalog_recovery=False):
     out = output / variant
     out.mkdir()
     token = secrets.token_hex(12)
@@ -428,6 +428,8 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         result["profile"] = "core_operations"
     elif user_workload is None:
         result.update(input_sha256=SHA, input_bytes=LENGTH)
+        if catalog_recovery:
+            result["profile"] = "catalog_recovery"
     else:
         result["profile"] = "concurrent_users"
     owned = Owned(token, result)
@@ -475,7 +477,11 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         initial = client.sample_database()
         if compact:
             require_heartbeat(initial)
-        if user_workload is None:
+        if catalog_recovery:
+            check(variant == "candidate" and tier == 1024 and not compact and user_workload is None,
+                  "invalid_catalog_profile")
+            client.verify_catalog_recovery()
+        elif user_workload is None:
             client.execute()
         else:
             user_workload(client, result)
@@ -566,7 +572,10 @@ def main():
     parser.add_argument("--mib", type=int, choices=[256, 512, 1024], required=True)
     parser.add_argument("--compact-archive", action="store_true")
     parser.add_argument("--measure-sql", action="store_true")
+    parser.add_argument("--verify-catalog-recovery", action="store_true")
     a = parser.parse_args()
+    if a.verify_catalog_recovery and (a.mib != 1024 or a.compact_archive):
+        parser.error("Catalog recovery requires the 1 GiB pair.")
     root = check_host()
     output = root / ("reader-matrix-" + str(a.mib))
     output.mkdir(mode=0o700, exist_ok=False)
@@ -645,7 +654,19 @@ def main():
             receipt["comparison"] = {"comparable": False, "reason": "compact_candidate_only"}
             return int(records[0]["status"] != "passed")
         receipt["comparison"] = compare(*records)
-        return 0 if receipt["comparison"]["comparable"] else 1
+        if not receipt["comparison"]["comparable"]:
+            return 1
+        if a.verify_catalog_recovery:
+            # Keep the timed control and candidate identical. Run the destructive
+            # stop and reclassification scenario in its own empty instance.
+            extra = output / "catalog-recovery"
+            extra.mkdir()
+            recovery = case(root, extra, storage, "candidate", a.candidate, a.candidate_sha,
+                            a.mib, a.candidate_tree, catalog_recovery=True)
+            receipt["catalog_recovery"] = {k: recovery.get(k) for k in ("status", "reason", "stage", "revision")}
+            if recovery["status"] != "passed":
+                return 1
+        return 0
     except Exception as error:
         receipt["preflight_error"] = error_info(error)
         print(receipt["preflight_error"], flush=True)

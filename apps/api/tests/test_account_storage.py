@@ -1,6 +1,7 @@
 """Account capacity is a net, owner-local byte limit, not an archive limit."""
 import hashlib
 import io
+from pathlib import Path
 import struct
 import uuid
 import zipfile
@@ -197,3 +198,70 @@ def test_analysis_failure_removes_only_current_attempt(tmp_path, monkeypatch):
             analysis_output.created(fresh)
         db.rollback()
         assert not fresh.exists() and old.exists() and unrelated.exists()
+
+
+@pytest.mark.parametrize("operation", ["classification", "replace"])
+def test_zip_generation_retired_only_after_publication(auth_client, tmp_path, monkeypatch, operation):
+    from app.core.config import get_settings as deployment_settings
+    from app.models.background_job import BackgroundJob
+    from app.models.import_record import ImportRecord
+    from app.services.adaptive_import.analysis_output import analysis_output
+    from app.services.adaptive_import.operations import execute_operation, operation_admission
+    from test_adaptive_import_api import _complete_analysis
+    from test_import_analysis_queue import database, small_conversation_zip
+
+    monkeypatch.setenv("IMPORT_STORAGE_DIR", str(tmp_path / "imports"))
+    monkeypatch.setenv("IMPORT_BOUNDED_ZIP_ENABLED", "true")
+    deployment_settings.cache_clear()
+    c = auth_client
+    assert owner_login(c).status_code == 200
+    assert c.put("/api/admin/features", json={"storage_quota_enabled": True}).status_code == 200
+    original = small_conversation_zip()
+    uploaded = c.post("/api/adaptive-import/sessions", files={"files": ("example.zip", original, "application/zip")})
+    assert uploaded.status_code == 201
+    ready = _complete_analysis(c, uploaded.json())
+    assert ready["state"] == "READY"
+    iid = ready["import_id"]
+    aid = ready["archives"][0]["artifact_id"]
+    route = f"/api/adaptive-import/sessions/{iid}"
+    root = Path(deployment_settings().import_storage_dir) / iid
+
+    def generation():
+        files = set()
+        for pattern in ("archive-*.json", "canonical-draft-v2-*.json", "conversations-*.jsonl",
+                        "conversations-*.idx", "enriched-*.jsonl", "enriched-*.idx", "*.md"):
+            matches = list(root.glob(pattern))
+            assert len(matches) == 1, pattern
+            files.update(matches)
+        return files
+
+    old = {file: hashlib.sha256(file.read_bytes()).digest() for file in generation()}
+    old_source, = root.glob("*.zip")
+    sentinel = root / "unrelated"
+    sentinel.write_bytes(b"preserve")
+    if operation == "classification":
+        catalog = c.get(f"{route}/archives/{aid}").json()
+        member = next(m for m in catalog["members"] if m["use"] == "attachment")
+        changed = c.put(f"{route}/archives/{aid}", json={
+            "expected_version": catalog["classification_version"],
+            "changes": [{"member_id": member["member_id"], "use": "excluded"}],
+        })
+    else:
+        changed = c.put(f"{route}/artifacts/{aid}", files={"file": ("changed.zip", original, "application/zip")})
+    assert changed.status_code == 202
+    queued = changed.json()
+    with database() as db:
+        record = db.get(ImportRecord, uuid.UUID(iid))
+        payload = db.get(BackgroundJob, uuid.UUID(queued["operation_task_id"])).payload
+        with processing_policy(db, record.owner_user_id), analysis_output(db, record), operation_admission(db, record, payload):
+            execute_operation(db, record, payload)
+        assert all(file.exists() for file in old) and old_source.exists()
+        db.rollback()
+    assert {file: hashlib.sha256(file.read_bytes()).digest() for file in generation()} == old
+    assert old_source.read_bytes() == original
+    assert _complete_analysis(c, queued)["state"] == "READY"
+    assert generation().isdisjoint(old)
+    source, = root.glob("*.zip")
+    assert (source == old_source) == (operation == "classification")
+    assert source.read_bytes() == original and sentinel.read_bytes() == b"preserve"
+    assert c.get(f"{route}/archives/{aid}").json()["classification_version"] == 2

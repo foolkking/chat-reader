@@ -515,7 +515,10 @@ def reclassify_archive(
     _require_session_state(record, RECOVERABLE_SESSION_STATES)
     if artifact.source_type != ARCHIVE_SOURCE_TYPE:
         raise AdaptiveImportError("ARCHIVE_NOT_FOUND", "The ZIP source was not found.", layer="archive")
-    previous_catalog = archive_catalog(record, artifact.id)
+    from app.services.adaptive_import.memory_budget import streaming_budget
+    # The bounded writer publishes a fresh, uniquely named index. Its old
+    # catalog is already a rollback copy and can contain many thousands of rows.
+    previous_catalog = None if streaming_budget() else archive_catalog(record, artifact.id)
     root = _session_root(record.id)
     before_paths = {path.resolve() for path in root.iterdir() if path.is_file()}
     try:
@@ -535,7 +538,8 @@ def reclassify_archive(
     except Exception:
         after_paths = {path.resolve() for path in root.iterdir() if path.is_file()}
         remove_source_paths([path for path in after_paths - before_paths])
-        restore_archive_catalog(record.id, artifact.id, previous_catalog)
+        if previous_catalog is not None:
+            restore_archive_catalog(record.id, artifact.id, previous_catalog)
         raise
 
 

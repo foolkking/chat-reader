@@ -52,6 +52,8 @@ jobs:
             options+=(--measure-sql)
             if [[ "$TIER" != 1024 ]]; then
               options+=(--compact-archive)
+            else
+              options+=(--verify-catalog-recovery)
             fi
           fi
           python3 -B -u run_matrix.py \

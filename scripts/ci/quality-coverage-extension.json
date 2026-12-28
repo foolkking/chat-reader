@@ -304,9 +304,9 @@
       "source_lf_sha256": "8c1d2300efa537d075f826d9d837d84f1eaae5ef968914dee24f7140aa936922"
     },
     "tests/test_account_storage.py": {
-      "count": 7,
+      "count": 9,
       "shard": 2,
-      "source_lf_sha256": "9f92d4017d7e42a1c9e2ee1856f6d8f89edacf74fc6b41a810e95bcbf8834e07"
+      "source_lf_sha256": "6f2f3917775a50636c70f2880f4c5adf3e32a36f24f51319f0d2db13dd501620"
     },
     "tests/test_exporter_pair_stream.py": {
       "count": 7,
@@ -5284,7 +5284,9 @@
       "tests/test_account_storage.py::test_single_volume_zip64_checks_real_end_and_directory",
       "tests/test_account_storage.py::test_checkpoint_is_bound_to_source_and_verified_prefix",
       "tests/test_account_storage.py::test_catalog_page_uses_only_requested_rows",
-      "tests/test_account_storage.py::test_analysis_failure_removes_only_current_attempt"
+      "tests/test_account_storage.py::test_analysis_failure_removes_only_current_attempt",
+      "tests/test_account_storage.py::test_zip_generation_retired_only_after_publication[classification]",
+      "tests/test_account_storage.py::test_zip_generation_retired_only_after_publication[replace]"
     ],
     "tests/test_exporter_pair_stream.py": [
       "tests/test_exporter_pair_stream.py::test_exporter_pair_parity_after_closing_temporary_indexes[True-False]",
