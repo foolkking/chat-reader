@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const require = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const ts = require("typescript");
-const { Virtualizer } = require("@tanstack/react-virtual");
+const { Virtualizer, defaultRangeExtractor } = require("@tanstack/react-virtual");
 const source = readFileSync(new URL("../../apps/web/features/conversations/assistant-message-renderer.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("assistant-message-renderer.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const names = new Set(["useReaderVirtualRowMeasurement", "buildVirtualFlow", "groupVirtualFlowRows"]);
@@ -16,6 +16,23 @@ const compiled = ts.transpileModule(helpers.map(node => node.getText(ast)).join(
 }).outputText;
 const { useReaderVirtualRowMeasurement, buildVirtualFlow, groupVirtualFlowRows } = new Function("useCallback",
   `${compiled}\nreturn {useReaderVirtualRowMeasurement, buildVirtualFlow, groupVirtualFlowRows};`)(callback => callback);
+
+test("fast scrolling budgets extra blocks by visible range and keeps navigation and selection pins", () => {
+  const node = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === "readerBlockRange");
+  assert.ok(node);
+  const code = ts.transpileModule(node.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const extract = new Function("defaultRangeExtractor", code + "\nreturn readerBlockRange;")(defaultRangeExtractor);
+  const indexes = (startIndex, endIndex, overscan = 24) => extract(
+    { startIndex, endIndex, overscan, count: 500 }, new Set([2, 110]), new Set([2, 498]),
+  );
+  for (const [start, end, requested, expected] of [
+    [0, 0, 24, 8], [499, 499, 24, 8], [100, 104, 24, 8], [100, 111, 24, 12],
+    [100, 130, 24, 24], [100, 130, 8, 8],
+  ]) {
+    const range = defaultRangeExtractor({ startIndex: start, endIndex: end, overscan: expected, count: 500 });
+    assert.deepEqual(indexes(start, end, requested), [...new Set([...range, 2, 110, 498])].sort((a, b) => a - b));
+  }
+});
 
 test("math groups keep bounded stable empty slots without rendering extra formulas or changing gaps", () => {
   const rows = [7, 8, 9, 31].map(index => ({ item: { index, key: `block-${index}`, start: index * 92, end: (index+1)*92 }, gapBefore: index === 31 ? 1800 : 0 }));

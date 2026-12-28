@@ -12,6 +12,11 @@ places per event loop, in arrival order, until six seconds after the next
 check is due. A rolling window of 12 includes active and queued password
 requests and the last 1.25 seconds of ready responses. These checks use no
 account lookup, database session, database connection, password slot or login attempt.
+Each poll runs through the usual origin checks, router, error handling and
+request logging on one ASGI task. Only this empty POST with a single JSON
+response avoids the streaming middleware bridges. While places are pending,
+polls share a capacity reading for up to 100 ms. Password submissions still
+check the current memory budget and perform the full credential verification.
 During sustained demand the next check for a client with more than eight
 places ahead uses the last 24 queue departure intervals. If these span at
 least four seconds and the last departure is less than two seconds old, use

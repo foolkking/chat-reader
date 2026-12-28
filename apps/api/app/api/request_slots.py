@@ -38,6 +38,7 @@ class LoginAdmission:
         self.issued: deque[float] = deque()
         self.departures: deque[float] = deque(maxlen=25)
         self.next_expiry = float("inf")
+        self.capacity_checked_until = 0.0
 
     def poll(self, place: str | None, active: int, now: float):
         # Keep a short allowance for the trip from ready response to POST.
@@ -98,12 +99,18 @@ def login_admission_enabled() -> bool:
 
 
 def poll_login_admission(place: str | None):
-    if not login_admission_enabled():
-        return {"ready": True}
+    now = time.monotonic()
     queue = _admission.get()
-    if queue is None:
-        queue = LoginAdmission()
-        _admission.set(queue)
+    # Coalesce /proc and cgroup capacity reads only while a queue exists.
+    # This hint controls anonymous pacing, never the password slot or the
+    # live memory check immediately before hashing.
+    if queue is None or not queue.pending or now >= queue.capacity_checked_until:
+        if not login_admission_enabled():
+            return {"ready": True}
+        if queue is None:
+            queue = LoginAdmission()
+            _admission.set(queue)
+        queue.capacity_checked_until = now + 0.1
     current = _limits()["password"].statistics()
     return queue.poll(place, current.borrowed_tokens + current.tasks_waiting, time.monotonic())
 

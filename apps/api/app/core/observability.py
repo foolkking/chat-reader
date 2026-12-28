@@ -182,8 +182,8 @@ class RequestObservabilityMiddleware:
 
     def __init__(self, app: ASGIApp):
         # A worker imports structured_event too, but never processes ASGI requests.
-        from starlette.middleware.base import BaseHTTPMiddleware
-        self._http = BaseHTTPMiddleware(app, dispatch=self.dispatch)
+        from app.core.http_middleware import ReaderHTTPMiddleware
+        self._http = ReaderHTTPMiddleware(app, dispatch=self.dispatch)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         await self._http(scope, receive, send)

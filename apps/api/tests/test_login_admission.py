@@ -1,8 +1,10 @@
 """Anonymous pacing must never replace the password, a throttle or a session."""
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import request_slots
 from app.core import auth_middleware
@@ -28,6 +30,26 @@ def test_waiting_is_ordered_bounded_and_does_not_hold_slots(monkeypatch):
         queue.poll(first["place"], 0, 2)
     assert queue.poll(second["place"], 0, 4) == {"ready": True}
     assert not queue.pending
+
+    async def burst():
+        clock = [1.0]
+        probes = []
+        slot = SimpleNamespace(statistics=lambda: SimpleNamespace(borrowed_tokens=1, tasks_waiting=11))
+
+        def enabled():
+            probes.append(clock[0])
+            return True
+
+        monkeypatch.setattr(request_slots, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+        monkeypatch.setattr(request_slots, "login_admission_enabled", enabled)
+        monkeypatch.setattr(request_slots, "_limits", lambda: {"password": slot})
+        places = [request_slots.poll_login_admission(None)["place"] for _ in range(1000)]
+        assert len(set(places)) == 1000 and probes == [1.0]
+        clock[0] = 1.2
+        assert request_slots.poll_login_admission(places[0])["place"] == places[0]
+        assert probes == [1.0, 1.2]
+
+    asyncio.run(burst())
 
 
 def test_abandoned_browser_and_restart_do_not_claim_or_revive_a_place():
@@ -57,12 +79,25 @@ def test_anonymous_polling_uses_no_db_no_identity_and_no_login_attempt(auth_clie
     # A session generator also consumes synchronous thread-pool work when
     # it never checks out a connection. Polling must do neither.
     sessions = []
+    dispatches = []
+    original = BaseHTTPMiddleware.__call__
+
+    async def track_dispatch(self, scope, receive, send):
+        if scope["type"] == "http":
+            dispatches.append(scope["path"])
+        return await original(self, scope, receive, send)
+
     with monkeypatch.context() as patch:
         patch.setitem(c.app.dependency_overrides, get_db, lambda: sessions.append(True))
-        response = c.post(url)
+        patch.setattr(BaseHTTPMiddleware, "__call__", track_dispatch)
+        response = c.post(url, headers={"X-Request-ID": "untrusted"})
     assert not sessions
+    assert not dispatches
     assert response.status_code == 200 and "set-cookie" not in response.headers
     assert response.headers["cache-control"] == "no-store"
+    assert response.headers["pragma"] == "no-cache"
+    assert response.headers["x-request-id"] != "untrusted"
+    assert int(response.headers["content-length"]) == len(response.content)
     waiting = response.json()
     assert set(waiting) == {"ready", "place", "wait_ms"} and waiting["ready"] is False
     headers = {"X-Login-Place": waiting["place"]}
@@ -71,6 +106,8 @@ def test_anonymous_polling_uses_no_db_no_identity_and_no_login_attempt(auth_clie
     assert c.post(url, headers=headers).json() == {"ready": True}
     expired = c.post(url, headers=headers)
     assert expired.status_code == 503 and expired.headers["retry-after"] == "3"
+    assert expired.headers["x-request-id"] != response.headers["x-request-id"]
+    assert expired.headers["cache-control"] == "no-store"
     assert waiting["place"] not in expired.text and not checkouts
     assert c.get("/api/preferences", headers=headers).status_code == 401
     with factory() as db:

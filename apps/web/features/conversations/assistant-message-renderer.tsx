@@ -290,6 +290,46 @@ function estimateDisplayUnit(unit: DisplayUnit | undefined, metrics: ReaderBlock
   return unit.blocks.reduce((height, block) => height + estimateReaderBlockSize(block, metrics), 0);
 }
 
+function readerBlockRange(
+  range: Parameters<typeof defaultRangeExtractor>[0],
+  navigation: ReadonlySet<number>,
+  selection: ReadonlySet<number>,
+) {
+  // Every mounted message sees the same scroll event, including offscreen
+  // neighbours. Only expand beyond the base eight for a dense visible range.
+  const visible = range.endIndex - range.startIndex + 1;
+  const overscan = Math.min(range.overscan, Math.max(8, visible));
+  const indexes = defaultRangeExtractor({ ...range, overscan });
+  if (!navigation.size && !selection.size) return indexes;
+  return [...new Set([...indexes, ...navigation, ...selection])].sort((a, b) => a - b);
+}
+
+function useVirtualBlockOptions(
+  messageId: string,
+  units: DisplayUnit[],
+  metrics: ReaderBlockLayoutMetrics,
+  navigation: ReadonlySet<number>,
+  selection: ReadonlySet<number>,
+) {
+  // TanStack invalidates every measurement when the key function changes.
+  // Keep it stable across scroll renders. Resizing a mounted row may still
+  // request estimates for the entire suffix, so reuse text measurements.
+  const layout = useMemo(() => {
+    const heights: number[] = [];
+    return {
+      getItemKey: (index: number) => units[index]?.blocks[0]?.id ?? `${messageId}-${index}`,
+      estimateSize: (index: number) => {
+        const unit = units[index];
+        if (unit?.kind !== "block") return estimateDisplayUnit(unit, metrics);
+        return heights[index] ??= estimateDisplayUnit(unit, metrics);
+      },
+    };
+  }, [messageId, units, metrics]);
+  const rangeExtractor = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) =>
+    readerBlockRange(range, navigation, selection), [navigation, selection]);
+  return { ...layout, rangeExtractor };
+}
+
 function ElementVirtualizedBlocks({ messageId, blocks, isAssistant, highlightTargetId, tasksByBlock, pendingTaskKeys, onTaskToggle, hasMath }: VirtualizedBlocksProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
@@ -299,12 +339,9 @@ function ElementVirtualizedBlocks({ messageId, blocks, isAssistant, highlightTar
   const overscan = useAdaptiveReaderOverscan(containerRef, "element", hasMath);
   const units = useMemo(() => groupAttachmentBlocks(blocks), [blocks]);
   const indexByBlock = useMemo(() => new Map(units.flatMap((unit, index) => unit.blocks.map(block => [block.block_index, index] as const))), [units]);
-  const rangeExtractor = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) => {
-    const indexes = defaultRangeExtractor(range);
-    const pinned = Array.from(new Set([...pinnedVirtualIndexes, ...selectionPinnedIndexes])).filter((index) => !indexes.includes(index));
-    return pinned.length === 0 ? indexes : [...indexes, ...pinned].sort((left, right) => left - right);
-  }, [pinnedVirtualIndexes, selectionPinnedIndexes]);
+  const options = useVirtualBlockOptions(messageId, units, layoutMetrics, pinnedVirtualIndexes, selectionPinnedIndexes);
   const virtualizer = useVirtualizer({
+    ...options,
     count: units.length,
     getScrollElement: () => containerRef.current?.closest<HTMLElement>('[data-reader-scroll-root="true"]') ?? null,
     // Each message borrows the same physical reader. TanStack attaches its
@@ -319,12 +356,9 @@ function ElementVirtualizedBlocks({ messageId, blocks, isAssistant, highlightTar
       // Even a same-position scrollTo can stop native touch momentum.
       if (instance.scrollElement?.scrollTop !== offset + (options.adjustments ?? 0)) elementScroll(offset, options, instance);
     },
-    estimateSize: (index) => estimateDisplayUnit(units[index], layoutMetrics),
-    getItemKey: (index) => units[index]?.blocks[0]?.id ?? `${messageId}-${index}`,
     measureElement: (element) => element?.getBoundingClientRect().height ?? 0,
     overscan,
     scrollMargin,
-    rangeExtractor,
     useAnimationFrameWithResizeObserver: true,
   });
 
@@ -414,12 +448,9 @@ function WindowVirtualizedBlocks({ messageId, blocks, isAssistant, highlightTarg
   const overscan = useAdaptiveReaderOverscan(containerRef, "window", hasMath);
   const units = useMemo(() => groupAttachmentBlocks(blocks), [blocks]);
   const indexByBlock = useMemo(() => new Map(units.flatMap((unit, index) => unit.blocks.map(block => [block.block_index, index] as const))), [units]);
-  const rangeExtractor = useCallback((range: Parameters<typeof defaultRangeExtractor>[0]) => {
-    const indexes = defaultRangeExtractor(range);
-    const pinned = Array.from(new Set([...pinnedVirtualIndexes, ...selectionPinnedIndexes])).filter((index) => !indexes.includes(index));
-    return pinned.length === 0 ? indexes : [...indexes, ...pinned].sort((left, right) => left - right);
-  }, [pinnedVirtualIndexes, selectionPinnedIndexes]);
+  const options = useVirtualBlockOptions(messageId, units, layoutMetrics, pinnedVirtualIndexes, selectionPinnedIndexes);
   const virtualizer = useWindowVirtualizer({
+    ...options,
     observeElementOffset: (instance, notify) => {
       if (instance.scrollElement) notify(instance.scrollElement.scrollY, false);
       return observeWindowOffset(instance, notify);
@@ -428,12 +459,9 @@ function WindowVirtualizedBlocks({ messageId, blocks, isAssistant, highlightTarg
       if (instance.scrollElement?.scrollY !== offset + (options.adjustments ?? 0)) windowScroll(offset, options, instance);
     },
     count: units.length,
-    estimateSize: (index) => estimateDisplayUnit(units[index], layoutMetrics),
-    getItemKey: (index) => units[index]?.blocks[0]?.id ?? `${messageId}-${index}`,
     measureElement: (element) => element?.getBoundingClientRect().height ?? 0,
     overscan,
     scrollMargin,
-    rangeExtractor,
     useAnimationFrameWithResizeObserver: true,
   });
 
@@ -576,11 +604,13 @@ function useVisibleVirtualGapRecovery(
     if (!Number.isFinite(viewportSize) || viewportSize <= 0) return;
     const visibleTop = Math.max(viewportTop, containerRect.top);
     const visibleBottom = Math.min(viewportBottom, containerRect.bottom);
+    const mountedRows = Array.from(container.querySelectorAll<HTMLElement>("[data-reader-virtual-slot] > [data-index]"));
+    const mountedIndexes = new Set(mountedRows.map(row => row.dataset.index));
     const geometries: ReaderVirtualItemGeometry[] = virtualItems.map((item) => ({
       index: item.index,
       start: item.start,
       end: item.end,
-      mounted: Boolean(container.querySelector<HTMLElement>(`[data-reader-virtual-slot] > [data-index="${item.index}"]`)),
+      mounted: mountedIndexes.has(String(item.index)),
     }));
     const coverage = inspectReaderViewportCoverage(
       geometries,
@@ -589,9 +619,7 @@ function useVisibleVirtualGapRecovery(
       Math.max(12, Math.min(24, viewportSize * 0.02)),
     );
 
-    const mountedIntervals = Array.from(
-      container.querySelectorAll<HTMLElement>("[data-reader-virtual-slot] > [data-index]"),
-    ).map((element) => {
+    const mountedIntervals = mountedRows.map((element) => {
       const rect = element.getBoundingClientRect();
       return { start: rect.top, end: rect.bottom };
     });
@@ -627,7 +655,7 @@ function useVisibleVirtualGapRecovery(
     // Re-measure only mounted rows. TanStack's measure() clears all known row
     // sizes, so it must not be used for a coordinate/coverage repair. The
     // margin update and changed row measurements already recompute the range.
-    container.querySelectorAll<HTMLElement>('[data-reader-virtual-slot] > [data-index]').forEach((row) => measureElement(row));
+    mountedRows.forEach((row) => measureElement(row));
   }, [
     containerRef,
     firstIndex,
@@ -663,10 +691,13 @@ function useAdaptiveReaderOverscan(
       const velocity = Math.abs(position - previous) / Math.max(1, now - previousAt);
       previous = position;
       previousAt = now;
-      if (velocity > 1.2) {
-        setOverscan(24);
+      if (velocity > 1.2 || settleTimer !== null) {
+        if (settleTimer === null) setOverscan(24);
         if (settleTimer !== null) window.clearTimeout(settleTimer);
-        settleTimer = window.setTimeout(() => setOverscan(8), 180);
+        settleTimer = window.setTimeout(() => {
+          settleTimer = null;
+          setOverscan(8);
+        }, 180);
       }
     };
     root.addEventListener("scroll", onScroll, { passive: true });

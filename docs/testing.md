@@ -1,5 +1,12 @@
 # Testing
 
+<a id="reader-wheel-poll-20261228"></a>
+## 长对话滚动与登录排队（2026-12-28）
+
+Windows 隔离构建、PostgreSQL 17，同一台电脑、相同合成对话。`E2E_LONG_READER=1` 和 `E2E_READER_PERF_BUDGET=1` 下运行 `reader-restoration.spec.ts` 的 `continuous wheel`。`596af96b` 累计长任务 791 ms，另加性能采样的诊断运行出现了提前写入阅读位置。`f3167a02` 改动前单项复测累计 834 ms，超过 250 ms。收窄快速滚动时各消息的预渲染范围并复用估高后，同项累计 81 ms。完整 11 项通过，其中滚轮帧间隔 P95 为 13.6 ms、最长和累计长任务均为 63 ms。`reading-stability.spec.ts` 56 项和 `library-offline.spec.ts` 26 项通过。
+
+`8e3fd142` 的集中登录运行 `52282615082/1` 在 1 GiB 档 `161686352619` 出现排队轮询 503，12 人完成、21 人失败、967 人中止，未触发 OOM。修改后用 `test_login_admission.py`、`test_observability.py`、`test_auth.py` 和 `test_compact_server.py` 验证请求与认证行为。单进程并发 1,000 次匿名 POST、固定 1 GiB 容量探针、各测三轮，总耗时中位数从 1.90 秒降至 1.26 秒。该测量不包含网络、密码提交和整栈资源竞争，不能据此确认千人登录通过。
+
 <a id="placement-search-replay-20261228"></a>
 ## 目录移动与离线重复定位（2026-12-28）
 

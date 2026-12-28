@@ -5,17 +5,18 @@ from datetime import timedelta
 
 from fastapi import Request
 from sqlalchemy.exc import SQLAlchemyError
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 
 from app.api.request_slots import short_query
 from app.core.config import Settings, get_settings
 from app.core.database import SessionLocal
+from app.core.http_middleware import LOGIN_POLL_PATH, ReaderHTTPMiddleware
 from app.core.web_origins import match_request_web_origin
 from app.services.auth import SESSION_COOKIE_NAME, SESSION_PRESENCE_COOKIE_NAME, SessionAuthentication, authenticate_session, session_rejection_reason
 
 PUBLIC_PATHS = frozenset({
-    "/health", "/api/health", "/api/auth/login", "/api/auth/login/admission", "/api/auth/register",
+    "/health", "/api/health", "/api/auth/login", LOGIN_POLL_PATH, "/api/auth/register",
     "/api/auth/session", "/api/auth/logout", "/api/auth/setup/status",
     "/api/auth/setup/upgrade",
     "/api/auth/password-reset",
@@ -26,7 +27,7 @@ PUBLIC_PATHS = frozenset({
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
-class AuthenticationMiddleware(BaseHTTPMiddleware):
+class AuthenticationMiddleware(ReaderHTTPMiddleware):
     """Protect every non-infrastructure route when single-owner auth is enabled."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:

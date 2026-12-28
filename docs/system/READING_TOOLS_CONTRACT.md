@@ -146,9 +146,12 @@ supplements, not replaces, the original reading matrix.
   A separate single-flight guard remains busy through final exact restoration,
   not just target loading, and ignores late results from a retired identity.
 - Messages with math and more than eight semantic display units use the
-  existing block virtualizer. Math overscan stays eight; plain-text thresholds
-  and adaptive overscan are unchanged. Detection is a memoized cost hint, not
-  a Markdown rewrite. Tables/formulas, selection pins, block identities and
+  existing block virtualizer. Math overscan stays eight. Plain text starts
+  with eight extra units on each side. During fast scrolling it can expand
+  to the number of visible units, up to 24 per side. Offscreen messages stay
+  at eight. A text estimate is reused for the same message, display units and
+  layout metrics. Attachment groups keep their viewport-dependent estimates.
+  Tables/formulas, selection pins, block identities and
   source copying remain intact, including Share/Offline/Together renderers.
   Math rows use stable eight-slot sibling groups to bound style invalidation.
   Newly virtualized replies up to 160 units keep only empty shells for absent
