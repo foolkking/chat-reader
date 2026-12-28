@@ -3754,7 +3754,7 @@
     },
     "tests/test_tasks_api.py": {
       "previous_source_lf_sha256": "7e9fdd4a82956839eb40ba8f9675a47efd7d80e628eaa003a57d4847d30c84b6",
-      "source_lf_sha256": "6faf58ec54859fe277a83b7af66446cf9acd51c7be16b35c8760305e67de132f",
+      "source_lf_sha256": "9abeafefa3af93945553b17ad6c75289cc81b991fa03e7ff0c5dd08b65690ae6",
       "previous_nodeids": [
         "tests/test_tasks_api.py::test_authored_attachment_error_survives_writer_and_task_api_projection[error0]",
         "tests/test_tasks_api.py::test_authored_attachment_error_survives_writer_and_task_api_projection[error1]",
@@ -3832,6 +3832,7 @@
         "tests/test_tasks_api.py::test_task_finishing_between_active_and_terminal_reads_is_returned_once[import]",
         "tests/test_tasks_api.py::test_task_finishing_between_active_and_terminal_reads_is_returned_once[pending_cleanup]",
         "tests/test_tasks_api.py::test_legacy_persisted_task_errors_are_sanitized_without_rewriting_rows",
+        "tests/test_tasks_api.py::test_merge_storage_failure_preserves_only_the_public_code_in_worker_and_task_api",
         "tests/test_tasks_api.py::test_task_error_projection_preserves_recovery_categories[adaptive_import_analysis-UPLOAD_MEMORY_PRESSURE-UPLOAD_MEMORY_PRESSURE]",
         "tests/test_tasks_api.py::test_task_error_projection_preserves_recovery_categories[offline_package-OFFLINE_ASSET_INTEGRITY-OFFLINE_ASSET_INTEGRITY]",
         "tests/test_tasks_api.py::test_task_error_projection_preserves_recovery_categories[conversation_batch_export-BATCH_EXPORT_LIMIT-BATCH_EXPORT_LIMIT]",
@@ -3858,6 +3859,7 @@
         "tests/test_tasks_api.py::test_failed_import_retry_is_idempotent"
       ],
       "added_nodeids": [
+        "tests/test_tasks_api.py::test_merge_storage_failure_preserves_only_the_public_code_in_worker_and_task_api",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[conversation_export-cr_v2-None]",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[conversation_export-None-context_package]",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[personal_archive_export-None-personal_cr]"
@@ -3867,7 +3869,7 @@
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[conversation_export-None-cr_v2]",
         "tests/test_tasks_api.py::test_task_identity_survives_reload_and_retry_without_exposing_payload[personal_archive_export-None-cr_v2]"
       ],
-      "reason": "Update only export-kind expectations for the approved personal/system .cr contract; retain all other task projection cases."
+      "reason": "Update only export-kind expectations for the approved personal/system .cr contract; retain all other task projection cases. Check typed account capacity errors and redaction from the merge worker through the task API."
     },
     "tests/test_cr_archive_description.py": {
       "previous_source_lf_sha256": "15cae626f8ca88065452571aeb061e908d0bf256e9d22021221eb9dc3fe8decb",

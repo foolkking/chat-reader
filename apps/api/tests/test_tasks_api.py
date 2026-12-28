@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.main import app
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
+from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.services.assets.derivatives import AssetDerivativeError
 from app.services.assets.scanner import AssetScanError
 from app.services.background_jobs import _safe_error
@@ -218,6 +219,30 @@ def test_legacy_persisted_task_errors_are_sanitized_without_rewriting_rows(clien
     finally:
         db.close()
         generator.close()
+
+
+def test_merge_storage_failure_preserves_only_the_public_code_in_worker_and_task_api(client):
+    for error, expected in (
+        (StorageExceeded(78, 2, 79), "ACCOUNT_STORAGE_EXCEEDED"),
+        (StoragePolicyChanged("synthetic-private-details"), "STORAGE_POLICY_CHANGED"),
+    ):
+        assert _safe_error(error) == expected
+        assert _safe_error(ValueError(expected)) == "TASK_FAILED"
+        generator = app.dependency_overrides[get_db]()
+        db = next(generator)
+        try:
+            job = BackgroundJob(job_type="conversation_merge", status="failed", phase="failed",
+                                error_message=_safe_error(error))
+            db.add(job)
+            db.commit()
+            job_id = str(job.id)
+        finally:
+            db.close()
+            generator.close()
+        response = client.get(f"/api/tasks/{job_id}")
+        assert response.status_code == 200
+        assert response.json()["error_message"] == expected
+        assert "synthetic-private-details" not in response.text
 
 
 @pytest.mark.parametrize("job_type,error,expected", [

@@ -777,6 +777,12 @@ function taskFailureMessage(task: BackgroundTaskRead, zh: boolean): string {
     return zh ? "导出未完成，请在任务中心核对后重试。" : "The export did not finish. Check the task result and retry.";
   }
   if (task.job_type === "conversation_merge") {
+    if (raw === "ACCOUNT_STORAGE_EXCEEDED") return zh
+      ? "账户空间不足，原对话已保留。请释放空间或申请提高额度后重试合并。"
+      : "Your account has insufficient space. The original conversations are unchanged. Free up space or request a higher quota, then retry the merge.";
+    if (raw === "STORAGE_POLICY_CHANGED") return zh
+      ? "合并期间存储额度已变更，原对话已保留。请核对新额度后重试。"
+      : "Your storage limit changed during the merge. The original conversations are unchanged. Check the new limit and retry.";
     if (conflict) return zh ? "合并未完成，对话刚刚发生变化。请重新打开后核对再重试。" : "Merge did not finish because the conversations changed. Reopen them, review, and retry.";
     if (limit) return zh ? "合并内容超过当前限制，请减少消息范围后重试。" : "The merge exceeds the current limit. Reduce the message range and retry.";
     if (unavailable) return zh ? "参与合并的对话已不可用，请重新打开列表后核对。" : "A conversation in the merge is unavailable. Reopen the list and review it.";

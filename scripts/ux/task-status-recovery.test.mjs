@@ -200,6 +200,22 @@ for (const locale of ["en-US", "zh-CN"]) for (const jobType of ["adaptive_import
   });
 }
 
+for (const locale of ["en-US", "zh-CN"]) {
+  test(`${locale}: a merge distinguishes account space, policy changes and message limits`, () => {
+    const f = fixture({ locale });
+    try {
+      const message = error_message => f.failureText({ ...task(undefined, "failed"), job_type: "conversation_merge", error_message });
+      const zh = locale === "zh-CN";
+      const full = message("ACCOUNT_STORAGE_EXCEEDED");
+      assert.match(full, zh ? /账户空间不足/ : /account.*space/i);
+      assert.match(full, zh ? /释放空间.*重试/ : /free up space.*retry/i);
+      assert.doesNotMatch(full, /消息范围|message range/i);
+      assert.match(message("STORAGE_POLICY_CHANGED"), zh ? /存储额度已变更/ : /storage limit changed/i);
+      assert.match(message("Merge sources grew beyond the accepted limit; submit again."), zh ? /消息范围/ : /message range/i);
+    } finally { f.dispose(); }
+  });
+}
+
 test("a failed final GET never appends a stale task to the query-owned list", async () => {
   const f = fixture();
   try {

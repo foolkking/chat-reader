@@ -1951,6 +1951,7 @@ def request_background_job_cancellation(job: BackgroundJob, *, source_dispositio
 
 
 def _safe_error(exc: Exception) -> str:
+    from app.services.account_storage import StorageExceeded, StoragePolicyChanged
     from app.services.exporting.cr_archive import CrArchiveError
     from app.services.exporting.context_package import ContextPackageError
     from app.services.exporting.export_service import ExportError
@@ -1962,6 +1963,13 @@ def _safe_error(exc: Exception) -> str:
     from app.services.continuation_candidates import ContinuationError
     from app.services.uploads import UploadLimitError
     from app.services.offline_continuation import OfflineDependencyError
+
+    # A merge can reach the account limit at commit, after its preflight.
+    # Persist the fixed code only, never exception arguments or account totals.
+    if isinstance(exc, StorageExceeded):
+        return StorageExceeded.code
+    if isinstance(exc, StoragePolicyChanged):
+        return StoragePolicyChanged.code
 
     # These domain errors are explicitly authored for user-facing validation.
     # Library, database and OS exceptions may embed SQL, content or storage paths.
