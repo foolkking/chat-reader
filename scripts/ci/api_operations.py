@@ -81,8 +81,12 @@ class OperationRecorder:
     def pytest_runtest_logreport(self, report):
         self.outcomes[report.nodeid].append((report.when, report.outcome, hasattr(report, "wasxfail")))
 
-    def report(self):
+    def report(self, selected=None):
         passed = [(phase, "passed", False) for phase in ("setup", "call", "teardown")]
+        # Link to the existing execution ledger by position only. Parameterized
+        # test IDs may carry private values and do not belong in this report.
+        positions = {node: i for i, node in enumerate(selected if selected is not None else self.observations)}
+        cases = defaultdict(lambda: defaultdict(Counter))
         codes = defaultdict(Counter)
         durations = defaultdict(list)
         incomplete = Counter()
@@ -96,13 +100,14 @@ class OperationRecorder:
                     incomplete[key] += 1
                 else:
                     codes[key][str(status)] += 1
+                    cases[key][positions[test]][str(status)] += 1
                     tests[key].add(test.split("::", 1)[0])
                     if 200 <= status < 300:
                         durations[key].append(us)
         return [
             dict(method=key[0], path=key[1], **info, statuses=dict(codes[key]),
                  success_us=durations[key], incomplete=incomplete[key], discarded=discarded[key],
-                 suites=sorted(tests[key]))
+                 suites=sorted(tests[key]), case_statuses=sorted(cases[key].items()))
             for key, info in sorted(self.operations.items())
         ]
 
@@ -129,8 +134,9 @@ def pytest_runtestloop(session):
         session.config.pluginmanager.unregister(recorder)
         evidence = getattr(session.config, "_ci_evidence", {})
         identity = {k: evidence.get(k) for k in ("source_sha", "run_id", "run_attempt", "shard")}
+        selected = evidence.get("selected") or [item.nodeid for item in session.items]
         with output.open("x", encoding="utf8") as handle:
-            json.dump(dict(**identity, operations=recorder.report()), handle, indent=2)
+            json.dump(dict(**identity, operations=recorder.report(selected)), handle, indent=2)
             handle.write("\n")
 
 

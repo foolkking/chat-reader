@@ -71,6 +71,9 @@ def test_operation_recorder_keeps_templates_and_completed_passing_calls_only():
     assert row["statuses"] == {"200": 1, "403": 1}
     assert row["incomplete"] == 2 and row["discarded"] == 5 and len(row["success_us"]) == 1
     assert row["suites"] == ["tests/test_example.py"] and not unused["statuses"]
+    linked = r.report(["tests/test_other.py::test_skipped", good])
+    assert linked[0]["case_statuses"] == [(1, {"200": 1, "403": 1})]
+    assert linked[1]["case_statuses"] == [] and "private" not in json.dumps(linked)
 
 
 def reports():

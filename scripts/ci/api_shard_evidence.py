@@ -96,6 +96,32 @@ def one(root, name):
     return paths[0]
 
 
+def validate_operation_cases(doc, execution, skips):
+    """Check route evidence against a shard already verified with native JUnit."""
+    for key in ("source_sha", "run_id", "run_attempt", "shard"):
+        assert doc[key] == execution[key], "Foreign operation evidence"
+    selected = execution["selected"]
+    routes = set()
+    for row in doc["operations"]:
+        route = (row["method"], row["path"])
+        assert route not in routes, "Duplicate operation"
+        routes.add(route)
+        counts, suites, positions = Counter(), set(), set()
+        for position, statuses in row["case_statuses"]:
+            assert type(position) is int and 0 <= position < len(selected) and position not in positions
+            positions.add(position)
+            node = selected[position]
+            assert node not in skips and statuses, "Skipped or empty operation observation"
+            suites.add(node.split("::", 1)[0])
+            assert all(re.fullmatch(r"[1-5][0-9]{2}", code) and type(count) is int and count > 0
+                       for code, count in statuses.items())
+            counts.update(statuses)
+        assert dict(counts) == row["statuses"] and sorted(suites) == row["suites"], "Operation case mismatch"
+        assert sum(n for code, n in counts.items() if code.startswith("2")) == len(row["success_us"])
+    assert routes, "Empty operation inventory"
+    return routes
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
@@ -113,6 +139,13 @@ def main():
         inputs.append((json.loads(report.read_text("utf8")), junit.read_bytes()))
         hashes.append({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (report, junit)})
     result = validate(inputs, args.source, args.run, args.attempt, plan)
+    inventory = None
+    for index, (execution, _) in enumerate(inputs, 1):
+        operations = one(args.root / f"shard-{index}", "api-operations.json")
+        routes = validate_operation_cases(json.loads(operations.read_text("utf8")), execution, result["skips"])
+        assert inventory is None or inventory == routes, "Operation inventory drift"
+        inventory = routes
+        hashes[index - 1][operations.name] = hashlib.sha256(operations.read_bytes()).hexdigest()
     result["native_input_sha256"] = hashes
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf8") as stream:

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from api_shard_evidence import validate
+from api_shard_evidence import validate, validate_operation_cases
 from quality_schedule import (
     ROOT, SCHEDULE_SHA256, balanced, extend_coverage, load_schedule,
     validate_api_collection, validate_api_sources,
@@ -49,6 +49,27 @@ def fixture():
 
 
 class ApiShardTests(unittest.TestCase):
+    def test_route_counts_are_bound_to_the_actual_passing_cases(self):
+        plan, shards = fixture()
+        execution, _ = shards[-1]
+        skipped = plan["api"]["allowed_skips"]
+        identity = {k: execution[k] for k in ("source_sha", "run_id", "run_attempt", "shard")}
+        row = dict(method="POST", path="/example", suites=["tests/test_4.py"],
+                   statuses={"200": 2, "409": 1}, success_us=[1, 2],
+                   case_statuses=[[0, {"200": 2, "409": 1}]])
+        doc = dict(**identity, operations=[row])
+        self.assertEqual(validate_operation_cases(doc, execution, skipped), {("POST", "/example")})
+        for change in ({"run_attempt": "2"}, {"shard": 1}, {"operations": []}, {"operations": [row, row]}):
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                validate_operation_cases({**doc, **change}, execution, skipped)
+        for cases in ([], [[0, {"200": 2}]], [[0, {"200": 2}], [0, {"409": 1}]],
+                      *([[i, row["statuses"]]] for i in (-1, 1, 2, False))):
+            with self.subTest(cases=cases), self.assertRaises(AssertionError):
+                validate_operation_cases({**doc, "operations": [{**row, "case_statuses": cases}]}, execution, skipped)
+        for change in ({"suites": ["tests/test_1.py"]}, {"success_us": [1]}):
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                validate_operation_cases({**doc, "operations": [{**row, **change}]}, execution, skipped)
+
     def test_shard_drops_only_classification_references_before_collecting(self):
         from functools import lru_cache
         from api_shard_plugin import ExecutionRecorder
