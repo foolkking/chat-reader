@@ -181,8 +181,8 @@ export function AdminSystemPanel({ onDirtyChange, initialTaskId }: { onDirtyChan
             : selected.result.already_restored ? (zh ? "这份归档已恢复过，本次没有重复创建。" : "This archive was already restored. No duplicates were created.") : (zh ? `已恢复 ${selected.result.counts?.projects ?? 0} 个项目、${selected.result.counts?.conversations ?? 0} 个对话。` : `Restored ${selected.result.counts?.projects ?? 0} projects and ${selected.result.counts?.conversations ?? 0} conversations.`)}</p>
           {!selected.result.already_restored ? <>
           {Number(selected.result.preferences_pending_choice ?? 0) > 0 ? <p role="status" className="text-sm leading-6 text-secondary">{zh
-            ? `${selected.result.preferences_pending_choice} 个已有账户可在登录后选择是否采用归档偏好；当前偏好未被覆盖。`
-            : `${selected.result.preferences_pending_choice} existing accounts can choose whether to apply archived preferences after signing in; their current preferences were not overwritten.`}</p> : null}
+            ? `${selected.result.preferences_pending_choice} 个已有账户可在登录后分别确认归档偏好和 Skill 选择。当前设置已保留。`
+            : `Users can review archived preferences and Skill selections separately after signing in. Current settings were kept for ${selected.result.preferences_pending_choice} existing account${Number(selected.result.preferences_pending_choice) === 1 ? "" : "s"}.`}</p> : null}
           {Number(selected.result.counts?.system_skills_added ?? 0) > 0 ? <p className="text-sm leading-6 text-secondary">{zh
             ? `已添加 ${Number(selected.result.counts?.system_skills_added ?? 0)} 个不冲突的系统 Skill。`
             : `Added ${Number(selected.result.counts?.system_skills_added ?? 0)} non-conflicting system Skills.`}</p> : null}

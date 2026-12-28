@@ -29,7 +29,13 @@ export type NeighborhoodExpansionState = {
 export type ScopedSort = { mode: ConversationSortMode; direction: SortDirection };
 export type NavigationRules = { all: ScopedSort; project_default: ScopedSort; unclassified: ScopedSort; blocks: "projects_first" | "unclassified_first" };
 export type NavigationSort = NavigationRules & { recommendation_backup?: (NavigationRules & { project_mode: ProjectSortMode; project_direction: SortDirection }) | null };
-export type ArchivePreferenceAdoptionRead = { id: string; created_at: string };
+export type ArchivePreferenceDecision = "adopt" | "adopt_skill" | "keep";
+export type ArchivePreferenceAdoptionRead = {
+  id: string;
+  created_at: string;
+  skill_category?: SkillCategory | null;
+  skill_names?: Record<string, string | null> | null;
+};
 export type UserPreferenceRead = {
   archive_preference_adoptions?: ArchivePreferenceAdoptionRead[];
   navigation_sort?: NavigationSort;

@@ -1268,7 +1268,7 @@
     },
     "tests/test_system_archive_postgres.py": {
       "previous_source_lf_sha256": "f69cbb7d7e83bc419af9d9e1dd37e75b78e7c693dbf33bde7bd67ea6198ff9cc",
-      "source_lf_sha256": "638489db34707351ba588ab6e7fdcaa4a7e8a8851471c4d6b7bc380ed6f9b138",
+      "source_lf_sha256": "51caef9121fae83cab0a4d9e4f4c705455290dfc89cfcba8f2d0b4d1bd27c66b",
       "nodeids": [
         "tests/test_system_archive_postgres.py::test_system_v5_restores_new_account_ownership_and_requires_password_reset",
         "tests/test_system_archive_postgres.py::test_personal_export_executes_scoped_subqueries_on_postgresql",
@@ -1547,7 +1547,7 @@
     },
     "settings-presentation.spec.ts": {
       "previous_source_lf_sha256": "4ea973f934ee4ebc593f19cea9275e9782dae7d013082a267d2d207b1aa3a912",
-      "source_lf_sha256": "e8fc0c5c8ba9f9bc99ae181b8e4794bbf940e272e370c02c2c44a7ca99207131",
+      "source_lf_sha256": "6c73cd7dc48d26a32d466f464f2b493cdc8614f66c45780ac1eed490ce29ea2a",
       "cases": [
         {
           "id": "b65ce3c7918d929f6ce4-7fb150d001a92b049e43",
@@ -3667,7 +3667,7 @@
     },
     "tests/test_system_archive_configuration.py": {
       "previous_source_lf_sha256": "1d9daa261aff8333b6e605ef9b5bea6a0f3c9c8777d60f54cc77e2b020a093e7",
-      "source_lf_sha256": "bcc953a0c9e352a664738b9392f1a127054c95b18dc3f8167bbdd8cb7d9e6019",
+      "source_lf_sha256": "62db08ee6441d262edd38d0086243934948c45750ec7bbed59b5e269df48ff29",
       "previous_nodeids": [
         "tests/test_system_archive_configuration.py::test_system_configuration_round_trip",
         "tests/test_system_archive_configuration.py::test_configuration_preflight_rejects_corruption_without_writes[grant_owner]",

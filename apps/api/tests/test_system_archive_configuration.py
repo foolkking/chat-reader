@@ -29,9 +29,11 @@ from test_personal_restore import repack
 from test_system_archive_integrity import archive_db  # noqa: F401
 
 
-def configuration_source(db):
+def configuration_source(db, *, active_admin_skill=False):
     users, _, job = seed_personal_data(db)
     users[1].role = "ADMIN"
+    if active_admin_skill:
+        db.query(UserSkill).filter_by(subject_key=str(users[1].id)).one().status = "ACTIVE"
     # The personal-scope fixture deliberately corrupts an unheld revision. A
     # system backup validates every revision, including unheld historical ones.
     revisions = db.query(ImportProfileRevision).order_by(ImportProfileRevision.revision).all()
@@ -143,7 +145,7 @@ def assert_restored_configuration(db, source_users, root_id, original_hash, held
 
 
 def test_system_configuration_round_trip(archive_db, configuration_target, tmp_path, monkeypatch):
-    path, users = configuration_source(archive_db)
+    path, users = configuration_source(archive_db, active_admin_skill=True)
     assert_account_view_excludes_unheld_shared_history(path, users[0].id)
     held_profile_revision_id = (
         archive_db.query(ImportProfileRevision)
@@ -159,9 +161,73 @@ def test_system_configuration_round_trip(archive_db, configuration_target, tmp_p
                                     system_configuration_choice="merge_non_conflicting")
     configuration_target.commit()
     assert result["system_skills_added"] == 1
+    assert result["preferences_pending_choice"] == 1
     assert_restored_configuration(
         configuration_target, users, root, original_hash, held_profile_revision_id,
     )
+    assert_mapped_skill_choice(configuration_target, root)
+
+
+def assert_mapped_skill_choice(db, root):
+    from app.models.archive_restore import ArchivePreferenceAdoption
+    from app.services.preferences import (
+        ArchivePreferenceAdoptionError, preference_read, resolve_archive_preference_adoption,
+    )
+
+    subject = str(root)
+    rows = db.query(UserSkillSelection).filter_by(subject_key=subject)
+    assert rows.count() == 0
+    skill = db.query(UserSkill).filter_by(subject_key=subject).one()
+    pending = preference_read(db.get(UserPreference, subject), db).archive_preference_adoptions
+    assert len(pending) == 2
+    choice = next(c for c in pending if c.skill_category == "EXPORT_CONTEXT")
+    assert choice.skill_names == {"en": skill.name, "zh-CN": skill.name}
+    assert str(skill.id) not in choice.model_dump_json() and skill.content not in choice.model_dump_json()
+
+    def decide(decision="adopt_skill", owner=subject):
+        return resolve_archive_preference_adoption(db, subject_key=owner, adoption_id=choice.id, decision=decision)
+
+    with pytest.raises(ArchivePreferenceAdoptionError) as foreign:
+        decide(owner=str(uuid.uuid4()))
+    assert foreign.value.status_code == 404
+    with pytest.raises(ArchivePreferenceAdoptionError):
+        decide("adopt")
+    policy = db.get(InstanceFeaturePolicy, 1)
+    policy.allow_user_skills = False
+    db.flush()
+    with pytest.raises(ArchivePreferenceAdoptionError) as disabled:
+        decide()
+    assert disabled.value.status_code == 403
+    policy.allow_user_skills = True
+    skill.status = "DISABLED"
+    db.flush()
+    with pytest.raises(ArchivePreferenceAdoptionError):
+        decide()
+    skill.status = "ACTIVE"
+    original = skill.content_digest
+    skill.content_digest = "a" * 64
+    db.flush()
+    with pytest.raises(ArchivePreferenceAdoptionError):
+        decide()
+    assert rows.count() == 0 and db.get(ArchivePreferenceAdoption, choice.id).status == "PENDING"
+    skill.content_digest = original
+    db.flush()
+    assert decide().theme_mode == "dark"
+    assert {r.locale: r.skill_id for r in rows} == {"en": skill.id, "zh-CN": skill.id}
+    db.rollback()
+    assert rows.count() == 0
+    assert decide().theme_mode == "dark"
+    db.commit()
+    assert db.get(ArchivePreferenceAdoption, choice.id).preference_payload == {}
+    assert len(preference_read(db.get(UserPreference, subject), db).archive_preference_adoptions) == 1
+    rows.update({"skill_id": None})
+    db.commit()
+    decide()
+    assert all(row.skill_id is None for row in rows)
+    with pytest.raises(ArchivePreferenceAdoptionError):
+        decide("keep")
+
+
 @pytest.mark.parametrize("fault", ["grant_owner", "publication", "skill_checksum", "skill_owner", "policy", "credentials", "alias_cycle"])
 def test_configuration_preflight_rejects_corruption_without_writes(archive_db, configuration_target, tmp_path, fault):
     path, _ = configuration_source(archive_db)

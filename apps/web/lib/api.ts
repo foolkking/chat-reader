@@ -6,6 +6,7 @@ import { IMPORT_PART_BYTES, uploadImportParts } from "./import-parts";
 import { sendUpload, type UploadProgress } from "./upload-transport";
 import type {AppendSelection} from "./append-selection";
 import type {
+  ArchivePreferenceDecision,
   CommitImportResponse,
   CleanupApplyResult,
   CleanupOccurrenceRead,
@@ -231,7 +232,7 @@ export async function getPreferences(signal?: AbortSignal): Promise<UserPreferen
 
 export async function resolveArchivePreferenceAdoption(
   adoptionId: string,
-  decision: "adopt" | "keep",
+  decision: ArchivePreferenceDecision,
 ): Promise<UserPreferenceRead> {
   return fetchJson<UserPreferenceRead>(
     `/api/preferences/archive-adoptions/${encodeURIComponent(adoptionId)}`,

@@ -4,12 +4,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { liveQuery } from "dexie";
 import { usePathname } from "next/navigation";
 import { offlineDb } from "../lib/offline-db";
-import { resolveArchivePreferenceAdoption as saveArchivePreferenceChoice } from "../lib/api";
+import { ApiRequestError, resolveArchivePreferenceAdoption as saveArchivePreferenceChoice } from "../lib/api";
 import { effectivePreferences, flushPreferenceSync, initializePreferenceState, mergePreferenceSnapshot, queuePreferenceChanges, readPreferenceState, resolvePreferenceConflict, type PreferenceSyncState } from "../lib/preference-sync";
 import { SERVER_SESSION_CHANGED } from "../lib/server-session";
 import { resolveLocale, translate, type ResolvedLocale, type TranslationKey } from "../lib/i18n";
 import type {
   ArchivePreferenceAdoptionRead,
+  ArchivePreferenceDecision,
   ConversationSortMode,
   NavigationSort,
   LocaleMode,
@@ -44,7 +45,7 @@ type PreferencesContextValue = {
   preferenceSync: PreferenceSyncState | null;
   preferenceStorageError: boolean;
   archivePreferenceAdoptions: ArchivePreferenceAdoptionRead[];
-  resolveArchivePreferenceAdoption: (id: string, decision: "adopt" | "keep") => Promise<void>;
+  resolveArchivePreferenceAdoption: (id: string, decision: ArchivePreferenceDecision) => Promise<void>;
   retryPreferenceSync: () => Promise<void>;
   persistPreferenceDraft: () => Promise<void>;
   resolvePreference: (field: PreferenceField, choice: "local" | "server", revision: number, sequence: number) => Promise<void>;
@@ -208,7 +209,7 @@ export function PreferencesProvider({
     } catch { setPreferenceStorageError(true); }
   }, [initialPreferences, syncPreferenceUpdate]);
   const archivePreferenceAdoptions = preferenceSync?.server.archive_preference_adoptions ?? [];
-  const resolveArchivePreferenceAdoption = useCallback(async (id: string, decision: "adopt" | "keep") => {
+  const resolveArchivePreferenceAdoption = useCallback(async (id: string, decision: ArchivePreferenceDecision) => {
     await flushPreferenceSync({ refresh: true, retry: true });
     const state = await readPreferenceState();
     if (!state || state.error || state.flight || Object.keys(state.changes).length) {
@@ -305,11 +306,21 @@ export function PreferencesProvider({
 function ArchivePreferenceAdoptionNotice({ visible }: { visible: boolean }) {
   const { archivePreferenceAdoptions, resolvedLocale, resolveArchivePreferenceAdoption } = usePreferences();
   const zh = resolvedLocale === "zh-CN";
-  const [busy, setBusy] = useState<"adopt" | "keep" | null>(null);
+  const [busy, setBusy] = useState<ArchivePreferenceDecision | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState<"adopt" | "keep" | "">("");
+  const [notice, setNotice] = useState("");
   const regionRef = useRef<HTMLElement>(null);
   const pending = archivePreferenceAdoptions[0];
+  const category = pending?.skill_category;
+  const skillLabel = category && ({
+    EXPORT_CONTEXT: zh ? "接续上下文" : "Continue context",
+    CONVERSATION_RESCUE: zh ? "转换格式" : "Convert format",
+    CONTEXT_MAINTENANCE: zh ? "维护上下文" : "Maintain context",
+  })[category];
+  const names = pending?.skill_names;
+  const fallback = zh ? "系统默认" : "System default";
+  const skillName = names && (names.en === names["zh-CN"] ? names.en :
+    `中文 · ${names["zh-CN"] ?? fallback} / English · ${names.en ?? fallback}`);
   const pendingDate = pending ? new Date(pending.created_at) : null;
   const pendingDateLabel = pendingDate && !Number.isNaN(pendingDate.getTime())
     ? new Intl.DateTimeFormat(zh ? "zh-CN" : "en-US", { dateStyle: "medium", timeStyle: "short" }).format(pendingDate)
@@ -321,17 +332,25 @@ function ArchivePreferenceAdoptionNotice({ visible }: { visible: boolean }) {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  async function decide(decision: "adopt" | "keep") {
+  async function decide(decision: ArchivePreferenceDecision) {
     if (!pending || busy) return;
     setBusy(decision);
     setError("");
     setNotice("");
     try {
       await resolveArchivePreferenceAdoption(pending.id, decision);
-      setNotice(decision);
+      setNotice(decision === "adopt_skill"
+        ? (zh ? "已应用归档中的 Skill 选择。" : "Archived Skill selection applied.")
+        : decision === "adopt"
+          ? (zh ? "已应用归档偏好。" : "Archived preferences applied.")
+          : (zh ? "已保留当前设置。" : "Current settings kept."));
       window.requestAnimationFrame(() => regionRef.current?.focus());
     } catch (caught) {
-      setError(caught instanceof Error
+      if (decision === "adopt_skill" && caught instanceof ApiRequestError && [403, 409].includes(caught.status)) {
+        setError(zh
+          ? "该 Skill 已变化或不可用。请保留当前设置，稍后在 Skill 设置中重新选择。"
+          : "This Skill changed or is unavailable. Keep your current settings and choose a Skill in settings later.");
+      } else setError(caught instanceof Error
         ? caught.message
         : (zh ? "保存选择失败，请重试。" : "Could not save your choice. Try again."));
     } finally {
@@ -353,33 +372,37 @@ function ArchivePreferenceAdoptionNotice({ visible }: { visible: boolean }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <p className="text-sm font-medium text-primary">
-                {zh ? "有一组归档偏好待你确认" : "Archived preferences need your decision"}
+                {category
+                  ? (zh ? `是否更换「${skillLabel}」的 Skill？` : `Change the Skill for ${skillLabel}?`)
+                  : (zh ? "有一组归档偏好待你确认" : "Archived preferences need your decision")}
               </p>
               <p className="text-xs text-secondary">
                 {zh
-                  ? `待确认 ${archivePreferenceAdoptions.length} 份 · 从最早的一份开始`
-                  : `${archivePreferenceAdoptions.length} decision${archivePreferenceAdoptions.length === 1 ? "" : "s"} pending · oldest first`}
+                  ? `待确认 ${archivePreferenceAdoptions.length} 份`
+                  : `${archivePreferenceAdoptions.length} decision${archivePreferenceAdoptions.length === 1 ? "" : "s"} pending`}
+                {archivePreferenceAdoptions.length > 1 ? (zh ? " · 从最早的一份开始" : " · oldest first") : ""}
                 {pendingDateLabel ? ` · ${pendingDateLabel}` : ""}
               </p>
             </div>
-            <p className="mt-1 text-sm leading-relaxed text-secondary">
+            {category ? (
+              <p className="mt-1 break-words text-sm leading-relaxed text-secondary [overflow-wrap:anywhere]">
+                {zh ? "归档选择了 " : "The archive uses "}<bdi className="font-medium text-primary">{skillName}</bdi>
+                {zh ? "。其他类别和阅读偏好保持不变。" : ". Other categories and reading preferences stay unchanged."}
+              </p>
+            ) : <p className="mt-1 text-sm leading-relaxed text-secondary">
               {zh
                 ? "当前设置未被覆盖。应用会更新主题、语言、导航、阅读显示和排序偏好；不会更改对话、笔记或管理员设置。"
                 : "Your settings are unchanged. Applying updates appearance, language, navigation, reading and sorting preferences—not conversations, notes or administrator settings."}
-            </p>
+            </p>}
             {notice ? (
               <p role="status" aria-live="polite" className="mt-1 text-sm font-medium text-secondary">
-                {notice === "adopt"
-                  ? (zh ? "已应用这组归档偏好。" : "Archived preferences applied.")
-                  : (zh ? "已保留当前偏好。" : "Current preferences kept.")}
+                {notice}
               </p>
             ) : null}
           </div>
         ) : (
           <p role="status" aria-live="polite" className="text-sm text-secondary">
-            {notice === "adopt"
-              ? (zh ? "已应用归档偏好。" : "Archived preferences applied.")
-              : (zh ? "已保留当前偏好。" : "Current preferences kept.")}
+            {notice}
           </p>
         )}
         {pending ? (
@@ -388,10 +411,11 @@ function ArchivePreferenceAdoptionNotice({ visible }: { visible: boolean }) {
               type="button"
               className="btn-primary min-h-11 w-full px-4 text-sm sm:w-auto"
               disabled={Boolean(busy)}
-              aria-busy={busy === "adopt"}
-              onClick={() => void decide("adopt")}
+              aria-busy={busy === "adopt" || busy === "adopt_skill"}
+              onClick={() => void decide(category ? "adopt_skill" : "adopt")}
             >
-              {busy === "adopt" ? (zh ? "正在应用…" : "Applying…") : (zh ? "应用归档偏好" : "Apply archived preferences")}
+              {busy === "adopt" || busy === "adopt_skill" ? (zh ? "正在应用…" : "Applying…")
+                : category ? (zh ? "使用归档 Skill" : "Use archived Skill") : (zh ? "应用归档偏好" : "Apply archived preferences")}
             </button>
             <button
               type="button"

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 核对[系统归档个人偏好与 Skill 选择](system/USER_FLOWS.md)、[256 MiB 单档读回和三档五人轮换](testing.md#compact-archive-20261228)及当前状态入口。
+
 2026-12-28 更新[匿名登录排队](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)的轮询间隔与失效条件。
 
 2026-12-28 记录[三档用时与失败阶段](testing.md#compact-archive-20261228)，说明[本地附件发布后的内核缓存估算边界](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)。

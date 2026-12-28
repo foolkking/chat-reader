@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { ArchivePreferenceAdoptionRead } from "../lib/types";
 import { removeSyntheticAccount, settingsAdmin, settingsAppearance } from "./settings-test-helper";
-
 test.use({ trace: "off", actionTimeout: 20_000 });
 test.skip(process.env.E2E_SETTINGS_MAILBOX !== "1", "Requires isolated authenticated PostgreSQL settings fixture");
 
@@ -33,7 +33,7 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       const conversationId = (await source.json()).conversation.id;
       expect((await context.request.post(`${base}/api/conversations/${conversationId}/shares`, { headers, data: { title: "Synthetic shared reading" } })).status()).toBe(200);
       const preferences = await (await context.request.get(`${base}/api/preferences`)).json();
-      const pendingChoices = [
+      const pendingChoices: ArchivePreferenceAdoptionRead[] = [
         { id: crypto.randomUUID(), created_at: "2026-12-18T10:00:00Z" },
         { id: crypto.randomUUID(), created_at: "2026-12-18T11:00:00Z" },
       ];
@@ -84,6 +84,25 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       await expect(archiveNotice.getByRole("status")).toContainText(locale === "zh-CN" ? "已应用归档偏好" : "Archived preferences applied");
       await expect(archiveNotice).toHaveCount(1);
       expect(decisions).toEqual(["keep", "adopt"]);
+      const skillName = `本机导出 ${"long-name".repeat(12)}`;
+      remainingChoices = [{
+        id: crypto.randomUUID(), created_at: "2026-12-18T12:00:00Z",
+        skill_category: "EXPORT_CONTEXT", skill_names: { en: skillName, "zh-CN": skillName },
+      }];
+      await page.reload();
+      await expect(archiveNotice).toContainText(skillName);
+      await expect(archiveNotice).toContainText(locale === "zh-CN" ? "接续上下文" : "Continue context");
+      await expect(archiveNotice.getByRole("button", { name: /应用归档偏好|Apply archived preferences/ })).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.E2E_SETTINGS_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.E2E_SETTINGS_SCREENSHOTS}/archive-skill-${width}-${locale}.png` });
+      }
+      const applySkill = archiveNotice.getByRole("button", { name: /使用归档 Skill|Use archived Skill/ });
+      await applySkill.focus();
+      await applySkill.press("Enter");
+      await expect(archiveNotice.getByRole("status")).toContainText(locale === "zh-CN" ? "已应用归档中的 Skill" : "Archived Skill selection applied");
+      await expect(archiveNotice).toBeFocused();
+      expect(decisions).toEqual(["keep", "adopt", "adopt_skill"]);
       const shares = await openSettings(page, /^(My shares|我的分享)$/);
       const row = shares.getByRole("article", { name: "Synthetic shared reading" });
       await expect(row).toBeVisible();

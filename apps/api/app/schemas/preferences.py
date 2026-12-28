@@ -4,14 +4,18 @@ import uuid
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.skills import SkillCategory
+
 
 class ArchivePreferenceAdoptionRead(BaseModel):
     id: uuid.UUID
     created_at: datetime
+    skill_category: SkillCategory | None = None
+    skill_names: dict[str, str | None] | None = None
 
 
 class ArchivePreferenceAdoptionDecision(BaseModel):
-    decision: Literal["adopt", "keep"]
+    decision: Literal["adopt", "adopt_skill", "keep"]
 
 
 ThemeMode = Literal["light", "dark", "system"]

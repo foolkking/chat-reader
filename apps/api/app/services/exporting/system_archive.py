@@ -490,10 +490,12 @@ def restore_system_archive(
                 sub_restore_id = uuid.uuid5(
                     target_id, f"system-archive:{checked.content_digest}:{source_key}",
                 )
+                mapped_existing = str(target_id) in existing_user_ids
+                skill_choices = [] if mapped_existing else None
                 restored = restore_personal_archive(
                     db, archive_path, owner_user_id=target_id,
                     expected_digest=view.content_digest,
-                    include_preferences=str(target_id) not in existing_user_ids,
+                    include_preferences=not mapped_existing, pending_skill_choices=skill_choices,
                     progress_callback=progress_callback, heartbeat=heartbeat,
                     archive_override=view, restore_id_override=sub_restore_id,
                     record_restore=False, allow_inactive=True,
@@ -508,8 +510,9 @@ def restore_system_archive(
                     merged_counts.get("preferences_imported", 0)
                     + int(restored["preferences_imported"])
                 )
-                if str(target_id) in existing_user_ids:
+                if mapped_existing:
                     preference_row = next(view.rows("preferences"), None)
+                    proposals = {}
                     if preference_row is not None:
                         candidate = UserPreferenceUpdate.model_validate({
                             field: preference_row[field]
@@ -517,21 +520,30 @@ def restore_system_archive(
                             if field in preference_row
                         }).model_dump(mode="json", exclude_none=True, exclude_unset=True)
                         if candidate:
-                            adoption = db.query(ArchivePreferenceAdoption).filter_by(
+                            proposals[source_key] = candidate
+                    for skill in skill_choices:
+                        proposals[f"skill:{skill['category']}:{source_key}"] = {"_skill": skill}
+                    added_choice = False
+                    for choice_key, payload in proposals.items():
+                        adoption = db.query(ArchivePreferenceAdoption).filter_by(
+                            owner_user_id=target_id,
+                            content_digest=checked.content_digest,
+                            source_key=choice_key,
+                        ).with_for_update().one_or_none()
+                        if adoption is None:
+                            db.add(ArchivePreferenceAdoption(
                                 owner_user_id=target_id,
                                 content_digest=checked.content_digest,
-                                source_key=source_key,
-                            ).with_for_update().one_or_none()
-                            if adoption is None:
-                                db.add(ArchivePreferenceAdoption(
-                                    owner_user_id=target_id,
-                                    content_digest=checked.content_digest,
-                                    source_key=source_key,
-                                    preference_payload=candidate,
-                                ))
-                                merged_counts["preferences_pending_choice"] = (
-                                    merged_counts.get("preferences_pending_choice", 0) + 1
-                                )
+                                source_key=choice_key,
+                                preference_payload=payload,
+                            ))
+                            added_choice = True
+                    if added_choice:
+                        # The administrator sees the number of people to notify,
+                        # never how many private choices each person has.
+                        merged_counts["preferences_pending_choice"] = (
+                            merged_counts.get("preferences_pending_choice", 0) + 1
+                        )
                 if progress_callback:
                     progress_callback("restoring_accounts", min(70, 25 + round(45 * index / max(len(user_sources), 1))),
                                       index, len(user_sources))

@@ -143,9 +143,11 @@ def test_personal_export_executes_scoped_subqueries_on_postgresql(isolated_schem
 
 
 def test_system_configuration_restores_on_postgresql_with_real_foreign_keys(archive_db, isolated_schema, tmp_path, monkeypatch):
-    from test_system_archive_configuration import configuration_source, bootstrap_target, assert_restored_configuration
+    from test_system_archive_configuration import (
+        configuration_source, bootstrap_target, assert_restored_configuration, assert_mapped_skill_choice,
+    )
     from app.models.import_profile import ImportProfileRevision
-    path, users = configuration_source(archive_db)
+    path, users = configuration_source(archive_db, active_admin_skill=True)
     held = archive_db.query(ImportProfileRevision).order_by(ImportProfileRevision.revision).first().id
     engine, migrate = isolated_schema
     migrate("head")
@@ -158,7 +160,9 @@ def test_system_configuration_restores_on_postgresql_with_real_foreign_keys(arch
                                         system_configuration_choice="merge_non_conflicting")
         db.commit()
         assert result["system_skills_added"] == 1
+        assert result["preferences_pending_choice"] == 1
         assert_restored_configuration(db, users, root, original_hash, held)
+        assert_mapped_skill_choice(db, root)
 
 
 @pytest.mark.parametrize("outcome", ["rollback", "commit_failure"])

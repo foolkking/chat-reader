@@ -40,7 +40,8 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                              expected_digest: str, include_preferences: bool = False,
                              progress_callback=None, heartbeat=None, archive_override=None,
                              restore_id_override: uuid.UUID | None = None,
-                             record_restore: bool = True, allow_inactive: bool = False):
+                             record_restore: bool = True, allow_inactive: bool = False,
+                             pending_skill_choices: list[dict] | None = None):
     archive_context = (
         open_personal_archive(path, heartbeat=heartbeat)
         if archive_override is None else nullcontext(archive_override)
@@ -157,7 +158,12 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                 db.get(model, row_id).conflict_of_id = conflict_id
             db.flush()
             _report(progress_callback, "restoring_configuration", 72, 0, 1)
-            restore_configurations(db, archive, owner_user_id)
+            configuration = restore_configurations(
+                db, archive, owner_user_id, apply_skill_selections=pending_skill_choices is None,
+            )
+            if pending_skill_choices is not None:
+                from app.services.exporting.archive_configuration_restore import mapped_skill_choices
+                pending_skill_choices.extend(mapped_skill_choices(db, archive, owner_user_id, configuration["skills"]))
             from app.services.exporting.archive_context import restore_context
             restore_context(db, archive, target)
             from app.services.exporting.archive_user_features import restore_personal_features

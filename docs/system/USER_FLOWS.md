@@ -1523,7 +1523,9 @@ unchanged.
 
 - 分析不写 canonical。使用内置或已学习格式解析；未知结构进入映射学习。具体字段与全 Family 校验遵循 [导入合同](ADAPTIVE_IMPORT_CONTRACT.md)。
 - CanJSON v1/v2、受支持的导出 JSON 及 Markdown 可自动识别。任意 ZIP、CSV/TXT 不作为普通对话直接导入；格式不支持时可下载 Normalizer Skill。
-- `.cr` 在设置「数据与备份」恢复；旧单对话归档有独立恢复窗口。系统归档从管理员「系统」恢复，仍要求空实例。`.context.zip` 在对应对话的 Current/Index 工作区回传，不导入或替换正文。
+- 个人 `.cr` 在设置「数据与备份」恢复。管理员在「系统」预检系统 `.cr v6`，逐一选择映射到现有账户或新建。两种归档都不接受旧单对话 `.cr`。`.context.zip` 在对应对话的 Current/Index 工作区回传，不导入或替换正文。
+- 已有账户的阅读偏好与各类个人 Skill 选择分别征求本人意见。导入的 Skill 即使在目标没有对应选择也不会自动启用。用户可保留当前设置，或在确认名称和类别后应用。当前选择相同、禁用或源账户未选用的 Skill 不产生采用提示。管理员看到需要确认的账户数，同一账户只计一次。
+- `POST /api/preferences/archive-adoptions/{adoption_id}` 的 `adopt` 只应用偏好，`adopt_skill` 只应用一类 Skill，`keep` 保留现状。Skill 采用时重查权限、归属、类别和版本，两种语言的历史选择同一事务生效。已删除、停用或修改的候选不会覆盖当前选择，可以保留现状。相同决定重试不再写入，相反决定返回冲突。
 - preview 使用 `first_user_message_markdown` 通过系统 Markdown renderer 展示结构；commit 成功后清除旧预览并进入 Reader，队列导入轮询到 committed 后执行同一跳转。Reader 不直接读取 raw artifact。
 
 ## 2. 组织与批量管理
@@ -1544,7 +1546,7 @@ Project/未归类/归档列表 -> checkbox/Shift/键盘/移动长按
 2. 当前部署扫描器关闭时显示 `scanner_disabled`；策略允许继续使用不代表文件安全。
 3. 文件抽屉提交后成为当前对话 Attachment，可保持未放置，也可从编辑器在光标处或消息末尾插入。
 4. 上传完成后先显式提升为当前对话 Attachment；保存消息时以 base version 做并发校验，并在同一事务创建 MessageVersion、Occurrence、RenderBlock。搜索、TOC、统计和摘要在提交后异步重建。删除正文引用不会删除对话级 Attachment。
-5. 对话导出可选 Context Package、CanJSON 或 Markdown；Context 始终生成 `.context.zip`，附件独立选择。系统 `.cr v5` 从管理员「系统」备份和恢复，服务端只允许恢复到空实例；个人与旧单对话归档从设置「数据与备份」恢复。
+5. 对话导出可选 Context Package、CanJSON 或 Markdown。Context 始终生成 `.context.zip`，附件独立选择。个人与系统迁移使用各自的 `.cr` 归档，允许向已有实例新增数据。
 - 源码模式可把真实文件拖到具体文本位置，或粘贴剪贴板图片/文件；文件选择、拖放和粘贴共用上传 session、逐文件进度、取消与重试。上传中/失败项必须处理后才能保存。
 - 拖到 fenced code block 时先选择放到代码块之后、仍按普通文本插入或取消；拖到现有 Markdown 链接内部时移到完整链接之后。多文件保持原始顺序并分别生成 occurrence。
 - 关闭尚未保存的源码时，已完成上传可保留为“当前对话文件”的未放置附件，也可删除；正在上传的项会取消。源码中手动删除附件语法只影响当前新版本 occurrence，不删除对话级 Attachment。

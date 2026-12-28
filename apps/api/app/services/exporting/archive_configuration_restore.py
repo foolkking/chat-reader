@@ -32,11 +32,11 @@ def _available_id(db, model, raw):
     return value if db.get(model, value) is None else uuid.uuid4()
 
 
-def restore_configurations(db: Session, archive, owner_user_id: uuid.UUID):
+def restore_configurations(db: Session, archive, owner_user_id: uuid.UUID, *, apply_skill_selections=True):
     """Return old-to-new configuration references; all writes share the restore txn."""
     profile_ids, profile_revisions = _restore_profiles(db, archive, owner_user_id)
     rule_ids, rule_revisions = _restore_rules(db, archive, owner_user_id)
-    skill_ids = _restore_skills(db, archive, owner_user_id)
+    skill_ids = _restore_skills(db, archive, owner_user_id, apply_selections=apply_skill_selections)
     from app.services.exporting.archive_support import restore_personal_support
     support_ids = restore_personal_support(db, archive, owner_user_id)
     return {"profiles": profile_ids, "profile_revisions": profile_revisions,
@@ -250,7 +250,7 @@ def _restore_rules(db, archive, owner):
     return targets, revisions
 
 
-def _restore_skills(db, archive, owner):
+def _restore_skills(db, archive, owner, *, apply_selections):
     subject, targets, preserve_current = str(owner), {}, set()
     for row in archive.rows("skills"):
         digest = hashlib.sha256(row["content"].encode()).hexdigest()
@@ -265,6 +265,8 @@ def _restore_skills(db, archive, owner):
         targets[row["id"]] = existing.id
     from app.services.exporting.archive_skill_bundles import restore_bundle_history
     restore_bundle_history(db, archive, targets, preserve_current=preserve_current)
+    if not apply_selections:
+        return targets
     for row in archive.rows("skill_selections"):
         key = subject, row["category"], row["locale"]
         if db.get(UserSkillSelection, key) is not None: continue
@@ -272,3 +274,43 @@ def _restore_skills(db, archive, owner):
         db.add(UserSkillSelection(subject_key=subject, category=row["category"], locale=row["locale"], skill_id=target))
     db.flush()
     return targets
+
+
+def mapped_skill_choices(db, archive, owner, targets):
+    """Offer one independent decision per category, never activating an imported choice."""
+    from app.services.skills import LEGACY_LOCALES, SKILL_CATEGORIES, selection_state
+
+    subject = str(owner)
+    grouped = {}
+    inactive = {row["id"] for row in archive.rows("skills") if row["status"] != "ACTIVE"}
+    unavailable = set()
+    for row in archive.rows("skill_selections"):
+        category, locale = row["category"], row["locale"]
+        slots = grouped.setdefault(category, {})
+        if category not in SKILL_CATEGORIES or locale not in LEGACY_LOCALES or locale in slots:
+            raise SystemArchiveError("Invalid archived Skill selection.")
+        if row.get("skill_id") in inactive:
+            unavailable.add(category)
+        slots[locale] = targets[row["skill_id"]] if row.get("skill_id") else None
+    for category, slots in sorted(grouped.items()):
+        # A single old slot was a category-wide choice. Preserve distinct old
+        # language choices, including an explicit fallback to the default.
+        if len(slots) == 1:
+            slots = dict.fromkeys(LEGACY_LOCALES, next(iter(slots.values())))
+        if category in unavailable or not any(slots.values()) or all(
+            selection_state(db, category, locale, subject)[0] == target for locale, target in slots.items()
+        ):
+            continue
+        choices = {}
+        for locale, target in slots.items():
+            if target is None:
+                choices[locale] = None
+                continue
+            item = db.get(UserSkill, target)
+            if item is None or item.subject_key != subject or item.category != category:
+                raise SystemArchiveError("Unresolved archived Skill selection.")
+            if item.status != "ACTIVE":
+                break
+            choices[locale] = {"id": str(target), "name": item.name, "digest": item.bundle_digest or item.content_digest}
+        else:
+            yield {"category": category, "slots": choices}
