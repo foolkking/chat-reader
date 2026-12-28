@@ -968,7 +968,7 @@ def list_conversation_messages(
         .limit(limit)
         .all()
     )
-    return [_message_item(message, include_blocks, db) for message in messages]
+    return _message_page(messages, include_blocks, db)
 
 
 @router.get("/{conversation_id}/dialogue-index", response_model=DialogueIndexResponse)
@@ -1092,10 +1092,7 @@ def get_message_window(
         offset = max(0, min(max(total - limit, 0), before_anchor - effective_anchor_before))
     messages = query.order_by(Message.order_key.asc()).offset(offset).limit(limit).all()
     return MessageWindowResponse(
-        items=[
-            _message_item(message, include_blocks, db, ordinal=offset + index + 1, content_mode=content_mode)
-            for index, message in enumerate(messages)
-        ],
+        items=_message_page(messages, include_blocks, db, offset=offset, content_mode=content_mode),
         limit=limit,
         offset=offset,
         total=total,
@@ -1311,17 +1308,63 @@ def _ensure_active_project_membership(
     )
 
 
+def _message_page(
+    messages: list[Message],
+    include_blocks: bool,
+    db: Session,
+    *,
+    offset: int | None = None,
+    content_mode: str = "full",
+) -> list[MessageListItem]:
+    """Hydrate only the selected page, keeping its order and current versions."""
+    ids = [m.current_version_id for m in messages if m.current_version_id is not None]
+    versions = {
+        version.id: version
+        for version in db.query(MessageVersion).filter(MessageVersion.id.in_(ids))
+    } if ids else {}
+    grouped: dict[uuid.UUID, list[RenderBlockRead]] = {}
+    if include_blocks and ids:
+        blocks = (
+            db.query(RenderBlock)
+            .filter(RenderBlock.message_version_id.in_(ids))
+            .order_by(RenderBlock.message_version_id, RenderBlock.block_index)
+        )
+        for block in blocks:
+            grouped.setdefault(block.message_version_id, []).append(_block_read(block))
+    result = []
+    for index, message in enumerate(messages):
+        version = versions.get(message.current_version_id)
+        if version is not None and version.message_id != message.id:
+            raise HTTPException(status_code=409, detail="Message version changed. Reload the conversation.")
+        result.append(_message_read(
+            message, version, grouped.get(message.current_version_id, []),
+            ordinal=None if offset is None else offset + index + 1,
+            truncate=content_mode == "preview" and not include_blocks and message.is_heavy,
+        ))
+    return result
+
+
 def _message_item(
     message: Message,
     include_blocks: bool,
     db: Session,
     *,
     ordinal: int | None = None,
-    content_mode: str = "full",
 ) -> MessageListItem:
     version = _current_version(message, db)
     blocks = _render_blocks(version.id, db) if include_blocks and version else []
-    truncate_content = bool(version and content_mode == "preview" and message.is_heavy and not include_blocks)
+    return _message_read(message, version, blocks, ordinal=ordinal)
+
+
+def _message_read(
+    message: Message,
+    version: MessageVersion | None,
+    blocks: list[RenderBlockRead],
+    *,
+    ordinal: int | None,
+    truncate: bool = False,
+) -> MessageListItem:
+    truncate_content = bool(version and truncate)
     preview = " ".join((version.display_text if version else "").split())[:500] if truncate_content else None
     return MessageListItem(
         id=message.id,

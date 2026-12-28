@@ -12,6 +12,30 @@ index 44ee8af36de7e4e7d8a6888625ba1fe36e9d1ab4..b5776d1877b6f22f4376a3af1a77b7f1
              buffer: reqBody
          }).catch(onProxyError);
      }
+diff --git a/dist/esm/server/lib/router-utils/resolve-routes.js b/dist/esm/server/lib/router-utils/resolve-routes.js
+--- a/dist/esm/server/lib/router-utils/resolve-routes.js
++++ b/dist/esm/server/lib/router-utils/resolve-routes.js
+@@ -108,5 +108,7 @@
+         addRequestMeta(req, 'initProtocol', protocol);
+-        if (!isUpgradeReq) {
++        // Reader excludes /api/* from page middleware. Its external rewrite
++        // consumes the original request once, with backpressure and no clone.
++        if (!isUpgradeReq && !urlNoQuery.startsWith('/api/')) {
+             const bodySizeLimit = config.experimental.proxyClientMaxBodySize;
+             addRequestMeta(req, 'clonableBody', getCloneableBody(req, bodySizeLimit));
+         }
+diff --git a/dist/server/lib/router-utils/resolve-routes.js b/dist/server/lib/router-utils/resolve-routes.js
+--- a/dist/server/lib/router-utils/resolve-routes.js
++++ b/dist/server/lib/router-utils/resolve-routes.js
+@@ -123,5 +123,7 @@
+         (0, _requestmeta.addRequestMeta)(req, 'initProtocol', protocol);
+-        if (!isUpgradeReq) {
++        // Reader excludes /api/* from page middleware. Its external rewrite
++        // consumes the original request once, with backpressure and no clone.
++        if (!isUpgradeReq && !urlNoQuery.startsWith('/api/')) {
+             const bodySizeLimit = config.experimental.proxyClientMaxBodySize;
+             (0, _requestmeta.addRequestMeta)(req, 'clonableBody', (0, _bodystreams.getCloneableBody)(req, bodySizeLimit));
+         }
 diff --git a/dist/server/lib/router-utils/proxy-request.js b/dist/server/lib/router-utils/proxy-request.js
 index 62acf58d72bb8ee101fbff98d5da1b62d587598c..1c5d0d04c26cee68f1d22bee87458abf251ce12f 100644
 --- a/dist/server/lib/router-utils/proxy-request.js

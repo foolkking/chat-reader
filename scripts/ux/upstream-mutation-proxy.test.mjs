@@ -7,9 +7,45 @@ import { test } from "node:test";
 
 const requireWeb = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const { proxyRequest } = requireWeb("next/dist/server/lib/router-utils/proxy-request");
+const { getResolveRoutes } = requireWeb("next/dist/server/lib/router-utils/resolve-routes");
+const { getRequestMeta } = requireWeb("next/dist/server/request-meta");
 const { getCloneableBody } = requireWeb("next/dist/server/body-streams");
 const { parseUrl } = requireWeb("next/dist/shared/lib/router/utils/parse-url");
 const hostname = "127.0.0.1";
+
+test("the installed Next resolver streams Reader API rewrites and retains page middleware cloning", async (t) => {
+  const resolve = getResolveRoutes({
+    headers: [], redirects: [], onMatchHeaders: [], buildId: "fixture",
+    rewrites: { beforeFiles: [], afterFiles: [], fallback: [] },
+    getItem: async () => null, getDynamicRoutes: () => [], getMiddlewareMatchers: () => undefined,
+    handleLocale: pathname => ({ pathname }),
+  }, { experimental: { proxyClientMaxBodySize: 10 * 1024 * 1024 } }, () => "", { hostname });
+  const api = http.createServer(async (req, res) => {
+    let bytes = 0;
+    for await (const chunk of req) bytes += chunk.length;
+    res.end(String(bytes));
+  });
+  const target = await listen(t, api);
+  const server = http.createServer(async (req, res) => {
+    try {
+      await resolve({ req, res, isUpgradeReq: false, invokedOutputs: new Set() });
+      const clone = getRequestMeta(req, "clonableBody");
+      if (!req.url.startsWith("/api/")) return res.end(clone ? "page clone" : "no clone");
+      if (clone) return res.end("unexpected API body clone");
+      await proxyRequest(req, res, parseUrl(`http://${hostname}:${target}${req.url}`));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  const port = await listen(t, server);
+  const body = Buffer.alloc(10 * 1024 * 1024 + 65536, 0x35);
+  for (const path of ["/api/imports/preview", "/api/me/archive/previews?mode=preview"]) {
+    const result = await request(port, "POST", path, { body });
+    assert.equal(result.status, 200, String(result.body));
+    assert.equal(String(result.body), String(body.length));
+  }
+  assert.equal(String((await request(port, "GET", "/library")).body), "page clone");
+});
 
 async function listen(t, server) {
   const connections = new Set();

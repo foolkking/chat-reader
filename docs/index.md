@@ -1,5 +1,7 @@
 # 文档导航
 
+- [同源转发、长对话打印和离线 ZIP64 验证](testing.md#transfer-print-20261228) · [部署时保留流式请求](deployment.md#stream-api-requests)
+
 - [4 GiB 同机对照、五人交错操作和千人排队](testing.md#compact-archive-20261228) · [独占提交的可用内存估算](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)
 
 - [多人混合操作与集中登录](testing.md#login-admission-20261228) · [无凭据等待与取消](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission) · [后台并发与导出额度](system/ADMINISTRATIVE_QUOTAS.md)

@@ -61,6 +61,9 @@ def test_ranges_page_counts_atomic_commit_duplicate_replay_and_bounded_sql(pg_cl
         assert len(actual) == count + 2
         assert [r[3].split(" [report]")[0] for r in actual[2:]] == [f"Synthetic ranged row {i}" for i in range(count)]
         assert len({r.order_key for r in actual}) == count + 2
+        # The print page and compatibility window must return the same complete
+        # records after a large append, without two queries per new message.
+        _assert_appended_page(client, engine, cid, actual)
         iid2, fields2 = stage(client, cid, rows(count))
         second = {**fields2, "ranges": [[0, count]], "selected_count": count}
         duplicate = review(client, iid2, second)
@@ -75,6 +78,32 @@ def test_ranges_page_counts_atomic_commit_duplicate_replay_and_bounded_sql(pg_cl
         assert db.query(AppendItem).count() == count
         assert db.query(Attachment).count() == 1  # First/last source rows share one attachment.
         assert db.get(Conversation, uuid.UUID(cid)).message_count == count + 2
+
+
+def _assert_appended_page(client, engine, cid, actual):
+    selects = []
+
+    def observe(_conn, _cursor, statement, *_args):
+        sql = " ".join(statement.lower().split())
+        if "from message_versions " in sql or "from render_blocks " in sql:
+            selects.append(sql)
+
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        for path, blocks in (("messages", True), ("message-window", True), ("messages", False)):
+            selects.clear()
+            response = client.get(f"/api/conversations/{cid}/{path}", params={
+                "limit": 200, "offset": 3, "include_blocks": blocks,
+            })
+            assert response.status_code == 200
+            page = response.json() if path == "messages" else response.json()["items"]
+            assert [item["current_version"]["display_text"] for item in page] == [row[3] for row in actual[3:203]]
+            assert [item["ordinal"] for item in page] == ([None] * 200 if path == "messages" else list(range(4, 204)))
+            assert all(len(item["render_blocks"]) == (item["block_count"] if blocks else 0) for item in page)
+            assert sum("from message_versions " in sql for sql in selects) == 1
+            assert sum("from render_blocks " in sql for sql in selects) == int(blocks)
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
 
 
 def test_sparse_ranges_keep_order_and_stale_confirm_and_queue_retain_exact_selection(pg_client):
