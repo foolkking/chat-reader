@@ -372,6 +372,11 @@ def _stream_workspace(*, preview, legacy_workspace):
         # The parent holds the shared guard until this executor exits.
         yield True
         return
+    if guard.owns_preview():
+        # The HTTP dependency queued before the policy query. Its turn is
+        # request-owned, so the endpoint thread must not take it a second time.
+        yield True
+        return
     # Synchronous standard preview lives in the API. Acquire before the
     # parser semaphore and transaction lock, never while waiting on either.
     if guard.web_drain is not None:

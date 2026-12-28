@@ -276,6 +276,83 @@ def test_compact_password_routes_share_one_deadline_and_release_on_cancel(monkey
     asyncio.run(exercise())
 
 
+def test_compact_preview_queues_before_database_and_hands_one_turn_to_the_sync_parser(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.api import request_slots
+    from app.services.adaptive_import import memory_budget as budget
+
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 2))
+    monkeypatch.setattr(request_slots, "engine", fake)
+    for module in (request_slots, budget):
+        monkeypatch.setattr(module, "effective_total_memory_bytes", lambda: 256 * MIB)
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/imports/preview"), method="POST")
+
+    async def exercise():
+        drain = threading.Event()
+        with auth.compact_workspace(web_drain=drain) as guard:
+            def parse():
+                with budget._stream_workspace(preview=True, legacy_workspace=False) as compact:
+                    assert compact
+                    assert not guard.acquire(timeout=0), "the workspace must remain reserved by this request"
+
+            async def preview():
+                async for _ in request_slots.request_slot(request):
+                    assert request_slots._limits()["request"].borrowed_tokens == 1
+                    await asyncio.to_thread(parse)
+                    assert not await asyncio.to_thread(guard.acquire, 0)
+
+            with guard:
+                pending = asyncio.create_task(preview())
+                await asyncio.sleep(0)
+                assert request_slots._limits()["request"].borrowed_tokens == 0
+                assert drain.is_set() and len(guard._pending) == 1
+                assert not pending.done()
+            await asyncio.wait_for(pending, timeout=2)
+            assert not guard._pending and guard._owner is None
+            assert request_slots._limits()["request"].borrowed_tokens == 0
+
+    asyncio.run(exercise())
+
+
+def test_compact_preview_removes_cancelled_and_expired_waiters(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from app.api import request_slots
+    from app.core import config
+
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 2))
+    monkeypatch.setattr(request_slots, "engine", fake)
+    monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 256 * MIB)
+    limits = SimpleNamespace(upload_queue_wait_seconds=1, upload_queue_max_size=1)
+    monkeypatch.setattr(config, "get_settings", lambda: limits)
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/imports/preview"), method="POST")
+
+    async def exercise():
+        with auth.compact_workspace() as guard, guard:
+            waiting = asyncio.create_task(anext(request_slots.request_slot(request)))
+            await asyncio.sleep(0)
+            assert len(guard._pending) == 1
+            with pytest.raises(HTTPException) as full:
+                await anext(request_slots.request_slot(request))
+            assert full.value.status_code == 429 and full.value.detail["code"] == "UPLOAD_QUEUE_FULL"
+            waiting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiting
+            assert not guard._pending
+            limits.upload_queue_wait_seconds = 0.01
+            with pytest.raises(HTTPException) as expired:
+                await anext(request_slots.request_slot(request))
+            assert expired.value.status_code == 429 and expired.value.detail["code"] == "UPLOAD_QUEUE_TIMEOUT"
+            assert not guard._pending and request_slots._limits()["request"].borrowed_tokens == 0
+        assert guard._owner is None
+
+    asyncio.run(exercise())
+
+
 def test_compact_stream_requires_a_guard_and_never_admits_an_unmeasured_or_legacy_reader(monkeypatch):
     from types import SimpleNamespace
     from app.services import execution_control, uploads

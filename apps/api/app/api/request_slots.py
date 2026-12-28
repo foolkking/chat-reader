@@ -6,7 +6,7 @@ import time
 
 from anyio import CapacityLimiter, fail_after
 from anyio.lowlevel import RunVar
-from fastapi import Request
+from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.core.compact import current_workspace
@@ -151,6 +151,19 @@ async def request_slot(request: Request):
         return
     limits = _limits()
     workspace = current_workspace.get()
+    if workspace is not None and path == "/api/imports/preview" and request.method == "POST":
+        capacity = effective_total_memory_bytes()
+        if capacity is not None and 0 < capacity <= 256 << 20:
+            from app.core.config import get_settings
+            settings = get_settings()
+            async with workspace.preview_turn(
+                timeout=settings.upload_queue_wait_seconds, queue_size=settings.upload_queue_max_size,
+            ) as error:
+                if error:
+                    raise HTTPException(429, detail={"code": error}, headers={"Retry-After": "2"})
+                async with limits["request"]:
+                    yield
+            return
     if path == "/api/auth/login" or (
         workspace is not None
         and path in ("/api/auth/register", "/api/auth/password-reset", "/api/auth/password")

@@ -555,7 +555,15 @@ try {
         const box = node.getBoundingClientRect(); return { width: box.width, height: box.height };
       }))) assert.ok(bounds.width >= 44 && bounds.height >= 44);
       packageMode = "ok";
-      await recovery.getByRole("button", { name: /按原请求重试|Retry the original request/ }).click();
+      // The recovery controls disappear as soon as submission starts. Observe
+      // the actual retry acknowledgement before checking its body and receipt.
+      const [retryResponse] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === "POST"
+          && new URL(response.url()).pathname.endsWith("/continuation/returns")),
+        recovery.getByRole("button", { name: /按原请求重试|Retry the original request/ }).click(),
+      ]);
+      assert.equal(retryResponse.status(), 202);
+      assert.deepEqual(await retryResponse.json(), { task_id: "synthetic-new-return", status: "committed" });
       await expect(recovery).toHaveCount(0);
       assert.equal(packageAttempts.length, 2); assert.deepEqual(packageAttempts[1], packageAttempts[0]);
       // The independent execution control does not rewrite the locked canonical
