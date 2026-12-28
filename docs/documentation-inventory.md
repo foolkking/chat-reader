@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 同步[阅读位置与批注恢复](system/READING_TOOLS_CONTRACT.md#restored-reader-locations)、[接续索引在副本中的跳转](system/CONTEXT_PACKAGE_CONTRACT.md#restored-index-links)、[三档容量、并发和完整 CI](testing.md#capacity-76b8160f)、项目状态和导航。
+
 2026-12-29 在现有合同补充[整包目标核对](system/CONTEXT_PACKAGE_CONTRACT.md#return-target)和[阅读请求时机](system/READING_TOOLS_CONTRACT.md#owner-turn-history)。[测试口径](testing.md#reader-return-20261229)区分隔离功能验收、同机对照和采样成本。
 
 2026-12-29 更新[离线启动依赖](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#offline-shell-dependencies)、[换账号冷启动](testing.md#shell-return-20261229)和[接口实测范围](testing.md#api-operation-cases)。

@@ -20,15 +20,18 @@ from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.project import Project
 from app.models.reading_position import ReadingPosition
+from app.models.render_block import RenderBlock
 from app.models.user import User
 from app.models.user_preference import UserPreference
 from app.models.user_feature_entry import UserFeatureEntry
 from app.services.access import consume_password_reset, create_password_reset_grant
 from app.services.assets.asset_store import get_asset_store
 from app.services.auth import hash_password, verify_password
-from app.services.exporting.system_archive import create_system_archive, restore_system_archive
+from app.services.exporting.system_archive import SystemArchiveError, create_system_archive, restore_system_archive
+from app.services.exporting.system_archive_preflight import inspect_system_archive
 from app.services.exporting.personal_archive import create_personal_archive
 from test_import_profile_postgres import isolated_schema  # noqa: F401
+from test_personal_restore import repack
 from test_system_archive_integrity import archive_db, seed_archive_source  # noqa: F401
 
 pytestmark = pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1", reason="requires disposable PostgreSQL")
@@ -39,11 +42,16 @@ def test_system_v5_restores_new_account_ownership_and_requires_password_reset(ar
     users[1].role = "ADMIN"
     original_password = "synthetic old backup password"
     original_hash = hash_password(original_password)
+    source_message = archive_db.query(Message).one()
+    previous = archive_db.query(MessageVersion).filter_by(message_id=source_message.id, version_number=1).one()
     archive_db.add(AuthPrincipal(id=f"user:{users[0].id}", user_id=users[0].id, password_hash=original_hash))
     archive_db.add_all([
         ConversationAnnotation(subject_key=str(users[0].id), conversation_id=conversations[0].id, comment_markdown="Synthetic annotation"),
         ConversationNotebook(subject_key=str(users[0].id), conversation_id=conversations[0].id, title="Synthetic notebook"),
-        ReadingPosition(subject_key=str(users[0].id), conversation_id=conversations[0].id),
+        ReadingPosition(subject_key=str(users[0].id), conversation_id=conversations[0].id,
+                        message_id=source_message.id, block_index=0,
+                        anchor_data={"block_id": str(uuid.uuid4()), "past": {
+                            "versionId": str(previous.id), "blockIndex": 0, "blockId": str(uuid.uuid4())}}),
     ])
     archive_db.add(UserPreference(subject_key=str(users[0].id)))
     archive_db.flush()
@@ -57,6 +65,13 @@ def test_system_v5_restores_new_account_ownership_and_requires_password_reset(ar
         assert len(identities) == 2
         assert original_hash.encode() not in archive.read("data/users.jsonl")
         assert not set(archive.namelist()).intersection({"data/auth_principals.jsonl", "data/auth_sessions.jsonl", "data/password_reset_grants.jsonl", "data/email_verification_grants.jsonl"})
+    def cross_account(files, _):
+        row = json.loads(files["data/reading_positions.jsonl"])
+        row["anchor_data"]["past"]["conversationId"] = str(conversations[1].id)
+        files["data/reading_positions.jsonl"] = (json.dumps(row) + "\n").encode()
+    crossed = repack(Path(artifact.storage_uri), tmp_path / "cross-account.cr", cross_account)
+    with pytest.raises(SystemArchiveError, match="crosses conversations"):
+        inspect_system_archive(crossed)
     engine, migrate = isolated_schema
     migrate("head")
     monkeypatch.setenv("ASSET_STORAGE_DIR", str(tmp_path / "target-assets"))
@@ -90,6 +105,15 @@ def test_system_v5_restores_new_account_ownership_and_requires_password_reset(ar
         for model in (ConversationAnnotation, ConversationNotebook, ReadingPosition):
             assert db.query(model).one().subject_key == str(restored_user.id)
             assert db.query(model).one().conversation_id == user_copy.id
+        position = db.query(ReadingPosition).one()
+        message = db.query(Message).one()
+        assert position.message_id == message.id
+        assert position.anchor_data["block_id"] == str(db.query(RenderBlock).filter_by(
+            message_version_id=message.current_version_id, block_index=0).one().id)
+        historical = db.query(MessageVersion).filter_by(message_id=message.id, version_number=1).one()
+        assert position.anchor_data["past"]["versionId"] == str(historical.id)
+        assert position.anchor_data["past"]["blockId"] == str(db.query(RenderBlock).filter_by(
+            message_version_id=historical.id, block_index=0).one().id)
         assert db.query(UserFeatureEntry).one().subject_key == str(restored_user.id)
         assert db.query(UserFeatureEntry).one().value["conversation_id"] == str(user_copy.id)
         assert db.query(AuthSession).count() == 0

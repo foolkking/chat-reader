@@ -7,6 +7,18 @@ and independent artifact/runtime checks. See
 Synthetic browser acceptance is not authenticated production or physical-device
 acceptance; the original November 8 implementation/audit records remain historical.
 
+<a id="restored-reader-locations"></a>
+## Reader locations after an archive restore
+
+Personal and system `.cr` restores allocate new message and version IDs.
+Render blocks are derived from each restored version. Before committing the
+restore receipt, reconnect saved positions and nested annotation and notebook
+locators by conversation, message, version and block index. Only a locator
+without a version can use the current one. If the block no longer exists,
+clear its obsolete ID and retain the offsets and index for Reader fallback.
+Preserve ordinary labels and provider metadata. Preflight rejects references
+whose declared message, version or conversation disagree.
+
 <a id="owner-turn-history"></a>
 ## Owner turn history and section reads
 

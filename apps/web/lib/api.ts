@@ -2431,6 +2431,7 @@ function normalizeShareUrl<T extends ShareRead>(share: T): T {
 
 export type ContinuationRevisionRead = {
   id: string; protocol_revision: string; declared_trust: string; created_at: string; members: Record<string, boolean>;
+  source_metadata?: { reader_links?: import("./offline-continuation").ContinuationReaderLinks };
 };
 export function queueAttachmentDownload(conversationId: string, attachmentIds: string[], requestKey: string) {
   return fetchJson<BackgroundTaskRead>(`/api/conversations/${encodeURIComponent(conversationId)}/attachment-downloads`, {

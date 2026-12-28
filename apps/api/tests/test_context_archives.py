@@ -6,6 +6,9 @@ import zipfile
 import pytest
 
 from app.models.user import User
+from app.models.background_job import BackgroundJob
+from app.models.message import Message
+from app.models.message_version import MessageVersion
 from app.models.context_continuation import ContinuationRevision, ContinuationState, ContextMemberObject, ContextBinding
 from app.services.assets.asset_store import get_asset_store
 from app.services.exporting.personal_archive import create_personal_archive
@@ -63,6 +66,65 @@ def test_personal_context_roundtrip_and_idempotency(archive_db):
     assert restore_personal_archive(db, path, owner_user_id=target.id, expected_digest=digest)['already_restored']
     db.commit()
     assert db.query(ContinuationRevision).count() == count
+    _verify_index_migration(db, users[0], conversations[0])
+
+
+def _verify_index_migration(db, owner, conversation):
+    from app.services.continuation_files import update_files
+    from app.services.offline_continuation import offline_continuation
+    from app.services.ownership import OwnershipScope
+    source = db.query(Message).filter_by(conversation_id=conversation.id).one()
+    old_version = db.query(MessageVersion).filter_by(message_id=source.id, version_number=1).one()
+    source_key, version_key = str(source.id), str(old_version.id)
+    index = json.dumps({
+        "chapters": [{"key_refs": [{"message_id": source_key, "version_id": version_key}]}],
+        "segments": [{"message_id": source_key, "message_version_id": str(source.current_version_id)},
+                     {"key_refs": [{"message_id": "external-reference"}, {"message_id": []}]}],
+        "quote": source_key,
+    }, indent=2).encode() + b"\n"
+    scope = OwnershipScope(owner.id)
+    update_files(db, conversation.id, scope, members={"index": index}, base_generation=4)
+    db.commit()
+
+    def migrate():
+        job = BackgroundJob(owner_user_id=owner.id, job_type="personal_archive_export")
+        db.add(job)
+        db.commit()
+        artifact = create_personal_archive(db, job_id=job.id, owner_user_id=owner.id)
+        db.commit()
+        path = Path(artifact.storage_uri)
+        result = restore_personal_archive(db, path, owner_user_id=owner.id,
+                                          expected_digest=inspect_personal_archive(path)["content_digest"])
+        db.commit()
+        return result["conversation_ids"]
+
+    def verify(cid):
+        import uuid
+        local = db.query(Message).filter_by(conversation_id=uuid.UUID(cid)).one()
+        previous = db.query(MessageVersion).filter_by(message_id=local.id, version_number=1).one()
+        snapshot = offline_continuation(db, local.conversation_id)
+        assert snapshot["members"]["index"]["text"].encode() == index
+        assert "reader_links" not in snapshot["metadata"]
+        assert snapshot["reader_links"] == {
+            "messages": {source_key: str(local.id)},
+            "message_versions": {version_key: str(previous.id), str(source.current_version_id): str(local.current_version_id)},
+        }
+        return local.conversation_id, snapshot
+
+    first, = migrate()
+    cid, snapshot = verify(first)
+    copies = migrate()
+    assert len(copies) == 2
+    for copy in copies:
+        verify(copy)
+    generation = snapshot["generation"]
+    for step, members in enumerate(({"current": b"# Edited"}, {"index": b"{}"}, {"index": index})):
+        row, _ = update_files(db, cid, scope, members=members, base_generation=generation + step)
+        db.commit()
+        if step == 1:
+            assert "reader_links" not in row.source_metadata
+        else:
+            assert row.source_metadata["reader_links"] == snapshot["reader_links"]
 
 
 def test_corrupt_context_member_rejected(archive_db, tmp_path):

@@ -18,6 +18,7 @@ from app.models.import_profile import ImportProfileGrant, ImportProfilePublicati
 from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.reading_position import ReadingPosition
+from app.models.render_block import RenderBlock
 from app.models.user import User
 from app.services.adaptive_import.profiles import match_profile
 from app.services.assets.asset_store import get_asset_store
@@ -61,6 +62,14 @@ def test_personal_restore_new_instance_has_real_foreign_keys_and_usable_formats(
         assert annotation.message_id == message.id and annotation.message_version_id == version.id
         assert notebook.blocks[0]["annotation_id"] == str(annotation.id)
         assert position.anchor_data["current_version_id"] == str(version.id)
+        current = db.query(RenderBlock).filter_by(message_version_id=version.id, block_index=1).one()
+        assert position.anchor_data["block_id"] == str(current.id)
+        assert annotation.metadata_["target"]["blockId"] == str(current.id)
+        assert annotation.metadata_["expired"]["block_id"] is None
+        previous = db.query(MessageVersion).filter_by(message_id=message.id, version_number=1).one()
+        old = db.query(RenderBlock).filter_by(message_version_id=previous.id, block_index=0).one()
+        assert position.anchor_data["history"][0]["renderBlockId"] == str(old.id)
+        assert position.anchor_data["history"][0]["messageVersionId"] == str(previous.id)
         attachment = db.query(Attachment).one()
         asset = db.get(AssetObject, attachment.asset_object_id)
         assert get_asset_store().resolve_key(asset.storage_key).read_bytes() == b"synthetic attachment"

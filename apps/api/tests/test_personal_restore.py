@@ -17,6 +17,7 @@ from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.project import Project
 from app.models.reading_position import ReadingPosition
+from app.models.render_block import RenderBlock
 from app.models.user import User
 from app.models.user_preference import UserPreference
 from app.models.user_skill import UserSkill
@@ -35,6 +36,7 @@ def restore_fixture(db):
     message = db.query(Message).filter_by(conversation_id=conversation.id).one()
     attachment = db.query(Attachment).filter_by(conversation_id=conversation.id).one()
     attachment.status, attachment.deleted_at = "available", None
+    attachment.metadata_ = {"versionId": "provider-revision", "blockId": "provider-part"}
     version = db.get(MessageVersion, message.current_version_id)
     version.display_text = f"# Synthetic heading\n\nSynthetic answer [file](cr-asset://{attachment.id})."
     annotation = db.query(ConversationAnnotation).filter_by(subject_key=str(owner.id)).one()
@@ -47,7 +49,22 @@ def restore_fixture(db):
     ]
     position = db.query(ReadingPosition).filter_by(subject_key=str(owner.id)).one()
     position.message_id = message.id
-    position.anchor_data = {"position_mode": "block-relative-v1", "current_version_id": str(version.id), "order_key": message.order_key, "ordinal": 0}
+    history = db.query(MessageVersion).filter_by(message_id=message.id, version_number=1).one()
+    position.block_index = 1
+    position.anchor_data = {
+        "position_mode": "block-relative-v1", "current_version_id": str(version.id),
+        "order_key": message.order_key, "ordinal": 0,
+        "version_id": str(version.id), "block_id": str(uuid.uuid4()), "character_offset": 4,
+        "reading_label": str(message.id),
+        "history": [{"messageId": str(message.id), "messageVersionId": str(history.id),
+                     "blockIndex": 0, "renderBlockId": str(uuid.uuid4())}],
+    }
+    annotation.metadata_ = {
+        "target": {"versionId": str(version.id), "blockId": str(uuid.uuid4()), "blockIndex": 1},
+        "past": {"versionId": str(history.id), "blocks": [{"render_block_id": str(uuid.uuid4()), "block_index": 0}]},
+        "custom": {"versionId": "literal"},
+        "expired": {"block_id": str(uuid.uuid4()), "block_index": 9999},
+    }
     db.commit()
     artifact = create_personal_archive(db, job_id=job.id, owner_user_id=owner.id)
     db.commit()
@@ -76,6 +93,9 @@ def repack(path, destination, mutate=None):
 
 def test_personal_restore_adds_data_remaps_references_and_is_durable_idempotent(archive_db, tmp_path):
     path, owner, original_conversation, old_attachment = restore_fixture(archive_db)
+    with zipfile.ZipFile(path) as source:
+        saved = json.loads(source.read("data/reading_positions.jsonl"))["anchor_data"]
+        assert saved["block_id"] and saved["history"][0]["renderBlockId"]
     preview = inspect_personal_archive(path)
     assert preview["counts"]["conversations"] == 1 and not preview["include_preferences_default"]
     before_profile_versions = archive_db.query(ImportProfileRevision).count()
@@ -98,6 +118,28 @@ def test_personal_restore_adds_data_remaps_references_and_is_durable_idempotent(
     assert notebook.blocks[0]["annotation_id"] == str(annotation.id)
     assert str(attachment.id) in notebook.blocks[1]["markdown"]
     assert position.message_id == message.id and position.anchor_data["current_version_id"] == str(current.id)
+    history = archive_db.query(MessageVersion).filter_by(message_id=message.id, version_number=1).one()
+    current_block = archive_db.query(RenderBlock).filter_by(message_version_id=current.id, block_index=1).one()
+    historical_block = archive_db.query(RenderBlock).filter_by(message_version_id=history.id, block_index=0).one()
+    assert position.anchor_data["block_id"] == str(current_block.id)
+    assert position.anchor_data["block_id"] != saved["block_id"]
+    assert position.anchor_data["version_id"] == str(current.id)
+    assert position.anchor_data["character_offset"] == 4
+    source = archive_db.query(Message).filter_by(conversation_id=original_conversation).one()
+    assert position.anchor_data["reading_label"] == str(source.id)
+    assert position.anchor_data["history"] == [{
+        "messageId": str(message.id), "messageVersionId": str(history.id),
+        "blockIndex": 0, "renderBlockId": str(historical_block.id),
+    }]
+    assert annotation.metadata_["target"] == {
+        "versionId": str(current.id), "blockId": str(current_block.id), "blockIndex": 1,
+    }
+    assert annotation.metadata_["expired"] == {"block_index": 9999, "block_id": None}
+    assert annotation.metadata_["past"] == {
+        "versionId": str(history.id), "blocks": [{"render_block_id": str(historical_block.id), "block_index": 0}],
+    }
+    assert annotation.metadata_["custom"] == {"versionId": "literal"}
+    assert attachment.metadata_ == {"versionId": "provider-revision", "blockId": "provider-part"}
     assert {annotation.subject_key, notebook.subject_key, position.subject_key} == {str(owner)}
     assert archive_db.query(ImportProfileGrant).filter_by(user_id=owner).count() == 1
     assert archive_db.query(ImportProfileRevision).count() == before_profile_versions

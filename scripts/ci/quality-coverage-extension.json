@@ -1282,7 +1282,7 @@
     },
     "tests/test_system_archive_postgres.py": {
       "previous_source_lf_sha256": "f69cbb7d7e83bc419af9d9e1dd37e75b78e7c693dbf33bde7bd67ea6198ff9cc",
-      "source_lf_sha256": "51caef9121fae83cab0a4d9e4f4c705455290dfc89cfcba8f2d0b4d1bd27c66b",
+      "source_lf_sha256": "11679204196ba2b8cdf5f611e19b839231e0598265056ab3f59aa6dd988546e1",
       "nodeids": [
         "tests/test_system_archive_postgres.py::test_system_v5_restores_new_account_ownership_and_requires_password_reset",
         "tests/test_system_archive_postgres.py::test_personal_export_executes_scoped_subqueries_on_postgresql",
@@ -1290,7 +1290,7 @@
         "tests/test_system_archive_postgres.py::test_system_configuration_and_assets_rollback_together[rollback]",
         "tests/test_system_archive_postgres.py::test_system_configuration_and_assets_rollback_together[commit_failure]"
       ],
-      "reason": "Follow newly allocated conversation IDs through ownership, reading position and annotation references. Explicitly merge system Skills; verify the PostgreSQL-held profile grant and target policy."
+      "reason": "Follow newly allocated conversation IDs through ownership, reading position and annotation references. Explicitly merge system Skills; verify the PostgreSQL-held profile grant and target policy. Check nested cross-account preflight rejection and current and historical anchors on a newly allocated account."
     },
     "tests/test_import_task_results.py": {
       "previous_source_lf_sha256": "8da65b5a9d41d0b2caa26c1fc8f9ceb0317a58e868b6e742788d71b499efd818",
@@ -1384,6 +1384,35 @@
         "tests/test_context_return.py::test_direct_return_accepts_plain_members_without_semantic_checks"
       ],
       "reason": "Extend return identity coverage through real admission, worker processing, repeated receipts and both stored members on a different conversation. Retain all previous cases and assertions."
+    },
+    "tests/test_personal_restore.py": {
+      "previous_source_lf_sha256": "872de11adc0ed92cdda4e0b9fd5e64454e37ebc7cb11ba6d9c4f98eab1c5a3d6",
+      "source_lf_sha256": "f4f09572c1ec4c02a39870fcad3404807c531568252a781502241ecadf1e0c42",
+      "nodeids": [
+        "tests/test_personal_restore.py::test_personal_restore_adds_data_remaps_references_and_is_durable_idempotent",
+        "tests/test_personal_restore.py::test_personal_restore_preferences_require_opt_in_and_advance_field_versions",
+        "tests/test_personal_restore.py::test_missing_attachment_survives_restore_export_restore_without_false_completeness",
+        "tests/test_personal_restore.py::test_personal_restore_failure_rolls_back_new_data_preferences_and_files",
+        "tests/test_personal_restore.py::test_missing_archive_bytes_cannot_claim_another_accounts_asset",
+        "tests/test_personal_restore.py::test_personal_restore_rejects_invalid_graph_and_changed_preview[reference]",
+        "tests/test_personal_restore.py::test_personal_restore_rejects_invalid_graph_and_changed_preview[mixed_owner]",
+        "tests/test_personal_restore.py::test_personal_restore_rejects_invalid_graph_and_changed_preview[skill_digest]",
+        "tests/test_personal_restore.py::test_personal_restore_rejects_invalid_graph_and_changed_preview[different_preview]",
+        "tests/test_personal_restore.py::test_personal_restore_distinguishes_code_examples_from_live_out_of_scope_links[True]",
+        "tests/test_personal_restore.py::test_personal_restore_distinguishes_code_examples_from_live_out_of_scope_links[False]"
+      ],
+      "reason": "Verify saved Reader anchors, nested historical IDs, unresolved blocks, literal labels, and opaque attachment metadata. Retain all existing assertions and cases."
+    },
+    "tests/test_personal_restore_postgres.py": {
+      "previous_source_lf_sha256": "a43341757741dae180095c594a21e3a62dfd96978b4039d9b75373ab069e3c3a",
+      "source_lf_sha256": "f6c3d63e60646a9adf128c87613087ec332ca1afed8db84b5f7f13b8052c97d0",
+      "nodeids": [
+        "tests/test_personal_restore_postgres.py::test_personal_restore_new_instance_has_real_foreign_keys_and_usable_formats",
+        "tests/test_personal_restore_postgres.py::test_concurrent_personal_restore_is_one_atomic_import",
+        "tests/test_personal_restore_postgres.py::test_outer_commit_failure_rolls_back_personal_restore_and_new_files",
+        "tests/test_personal_restore_postgres.py::test_restore_receipt_migration_round_trip"
+      ],
+      "reason": "Read restored current and previous block IDs and nested references from a new PostgreSQL session. Retain all existing assertions and cases."
     }
   },
   "settings_fixture_revisions": {
@@ -4796,7 +4825,7 @@
     },
     "tests/test_context_archives.py": {
       "previous_source_lf_sha256": "da7ef6e011d02ad5597328303e6791ad69b620b9cdf6c7a7f67ef935048ae430",
-      "source_lf_sha256": "c42eb7cb58604960fd4f3487e1c9c23117821181d3d5343f3d7f2ba8de5faf58",
+      "source_lf_sha256": "8e8226fd002728fdfeda5ea4c1177df018227bbf3bbef0ac5dbd1ee71ae56995",
       "previous_nodeids": [
         "tests/test_context_archives.py::test_personal_context_roundtrip_and_idempotency",
         "tests/test_context_archives.py::test_corrupt_context_member_rejected",
@@ -4817,7 +4846,7 @@
         "tests/test_context_archives.py::test_context_restore_repairs_only_verified_members_and_rolls_back[missing]",
         "tests/test_context_archives.py::test_context_restore_repairs_only_verified_members_and_rolls_back[same_length]"
       ],
-      "reason": "Exercise retained Context object repair and restore."
+      "reason": "Exercise retained Context object repair and restore. Exercise repeated online archive restoration of original and copied conversations, historical and current references, editing and offline navigation while preserving source bytes."
     },
     "tests/test_direct_export_snapshot_postgres.py": {
       "previous_source_lf_sha256": "8b7691a8ceba0d5f30e4470e666204c90407ded15a53f877937670045d50ab83",

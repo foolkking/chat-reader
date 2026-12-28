@@ -54,6 +54,9 @@ def offline_continuation(db, conversation_id):
                 'coverage', 'source_fingerprint', 'raw_tail_start_seq') if key in fields}
         except (ValueError, TypeError, PackageError):
             pass
+    # Private navigation aliases are not part of the exported Context metadata.
+    links = revision.source_metadata.get('reader_links')
     return {'version': 1, 'generation': state.generation, 'revision_id': str(revision.id),
+            **({'reader_links': links} if links else {}),
             'updated_at': state.updated_at.isoformat(), 'members': members, 'metadata': metadata,
             'system_validation': 'not_performed'}

@@ -1,3 +1,8 @@
+export type ContinuationReaderLinks = {
+  messages: Record<string, string>;
+  message_versions: Record<string, string>;
+};
+
 export type OfflineContinuation = {
   version: 1;
   generation: number;
@@ -5,6 +10,7 @@ export type OfflineContinuation = {
   updated_at: string;
   system_validation: "not_performed";
   metadata?: Record<string, unknown>;
+  reader_links?: ContinuationReaderLinks;
   members: Partial<Record<"current" | "index", { text: string; sha256: string; byte_size: number }>>;
 };
 
@@ -34,6 +40,14 @@ export async function readOfflineContinuation(value: unknown): Promise<OfflineCo
   }
   const metadata = data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
     ? Object.fromEntries(Object.entries(data.metadata).filter(([key]) => ["schema_version", "continuation_revision", "trust", "coverage", "source_fingerprint", "raw_tail_start_seq"].includes(key))) : {};
+  const links = data.reader_links;
+  if (links !== undefined) {
+    for (const map of [links?.messages, links?.message_versions]) {
+      if (!map || typeof map !== "object" || Array.isArray(map)
+          || !Object.values(map).every(id => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id))) return fail();
+    }
+  }
   return { version: 1, generation: data.generation, revision_id: data.revision_id,
+    ...(links ? { reader_links: links } : {}),
     updated_at: data.updated_at, system_validation: "not_performed", members, metadata };
 }

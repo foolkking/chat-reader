@@ -1,5 +1,20 @@
 # Context Package contract
 
+<a id="restored-index-links"></a>
+## Index navigation after a `.cr` restore
+
+Keep the exact user-supplied Current and Index bytes. A restored revision can
+carry `source_metadata.reader_links` for direct entries and `key_refs` in
+the Index. Resolve each message in the copied conversation and each version
+under its own message, including when both the original and a copy migrate
+again. Unknown and foreign targets receive no mapping. Editing the Index
+removes obsolete links. Restoring a retained Index reuses its own mapping.
+
+The private offline snapshot can carry optional `reader_links` outside
+the exported metadata. Older snapshots without this field still work.
+The online and offline Index views resolve these links only during navigation.
+Raw text, download bytes, validation status and external claims are unchanged.
+
 ## Recovery follow-up — worktree 2026-11-11 (not deployed)
 
 Failed `context_return` task reads may add `result.context_return_recovery`:

@@ -1,5 +1,7 @@
 # 文档导航
 
+- [归档恢复后的定位](system/READING_TOOLS_CONTRACT.md#restored-reader-locations) · [接续索引与重复迁移](system/CONTEXT_PACKAGE_CONTRACT.md#restored-index-links) · [4 GiB 同机对照、追加和并发读取](testing.md#capacity-76b8160f)
+
 - [Context 回传目标和冲突处理](system/CONTEXT_PACKAGE_CONTRACT.md#return-target) · [版本历史和章节目录](system/READING_TOOLS_CONTRACT.md#owner-turn-history) · [阅读、追加和并发对照](testing.md#reader-return-20261229)
 
 - [切换账户后断网启动](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#offline-shell-dependencies) · [离线冷启动的读回验证](testing.md#shell-return-20261229)

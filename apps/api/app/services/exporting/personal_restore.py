@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from collections import defaultdict
 from contextlib import nullcontext
 from itertools import islice
 from pathlib import Path
@@ -21,7 +22,10 @@ from app.services.assets.scanner import MimeDetector, scan_attachment, scan_stat
 from app.services.derived_rebuild import rebuild_conversation_derived_data
 from app.services.editing.attachment_reference_rewriter import rewrite_attachment_markdown
 from app.services.exporting.archive_configuration_restore import restore_configurations
-from app.services.exporting.archive_preflight import EMBEDDED_COLUMNS, EMBEDDED_REFERENCES, open_personal_archive, references_for
+from app.services.exporting.archive_preflight import (
+    EMBEDDED_COLUMNS, READER_BLOCK_KEYS, embedded_references, open_personal_archive, references_for,
+)
+from app.services.exporting.archive_reader_anchors import reconnect_reader_anchors
 from app.services.exporting.archive_transaction import lock_archive_publication, track_archive_object
 from app.services.exporting.system_archive import TABLE_MODELS, SystemArchiveError, _decode_payload
 from app.services.preferences import update_preferences
@@ -82,11 +86,15 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
             def target(name, source):
                 return uuid.uuid5(restore_id, f"{name}:{source}") if source is not None else None
             attachment_map = {uuid.UUID(source): target("attachments", source) for source in archive.ids["attachments"]}
-            def embedded(value):
-                if isinstance(value, list): return [embedded(item) for item in value]
+            pending_anchors = defaultdict(set)
+            def embedded(value, reader_row):
+                if isinstance(value, list): return [embedded(item, reader_row) for item in value]
                 if isinstance(value, dict):
-                    output = {key: embedded(item) for key, item in value.items()}
-                    for key, name in EMBEDDED_REFERENCES.items():
+                    if reader_row and not READER_BLOCK_KEYS.isdisjoint(value):
+                        model, column, row_id = reader_row
+                        pending_anchors[model, column].add(row_id)
+                    output = {key: embedded(item, reader_row) for key, item in value.items()}
+                    for key, name in embedded_references(value, reader=reader_row is not None).items():
                         if value.get(key) is not None: output[key] = str(target(name, value[key]))
                     return output
                 return value
@@ -109,7 +117,9 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
                     if "owner_user_id" in decoded: decoded["owner_user_id"] = owner_user_id
                     if "subject_key" in decoded: decoded["subject_key"] = str(owner_user_id)
                     for field in EMBEDDED_COLUMNS.get(name, ()):
-                        if field in decoded: decoded[field] = embedded(decoded[field])
+                        if field in decoded:
+                            reader_row = (model, field, decoded["id"]) if name != "attachments" else None
+                            decoded[field] = embedded(decoded[field], reader_row)
                     for field in ("display_text", "comment_markdown", "description_markdown", "summary"):
                         if isinstance(decoded.get(field), str):
                             decoded[field] = rewrite_attachment_markdown(decoded[field], attachment_map)
@@ -184,6 +194,7 @@ def restore_personal_archive(db: Session, path: Path, *, owner_user_id: uuid.UUI
             for index, source in enumerate(sorted(archive.ids["conversations"]), start=1):
                 rebuild_conversation_derived_data(db, target("conversations", source))
                 _report(progress_callback, "rebuilding", 75 + round(20 * index / max(1, archive.counts["conversations"])), index, archive.counts["conversations"])
+            reconnect_reader_anchors(db, pending_anchors, heartbeat=archive.heartbeat)
             result = {"restore_id": str(restore_id), "counts": archive.counts,
                 "project_ids": first_projects, "conversation_ids": first_conversations,
                 "missing_assets": archive.preview()["missing_assets"], "preferences_imported": bool(include_preferences and archive.counts["preferences"]),

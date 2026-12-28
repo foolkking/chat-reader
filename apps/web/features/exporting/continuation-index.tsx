@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
+import type { ContinuationReaderLinks } from "../../lib/offline-continuation";
 
 export type ContinuationReference = { messageId?: string; messageVersionId?: string; sequence?: number; blockIndex?: number };
 export type ContinuationNavigate = (reference: ContinuationReference) => Promise<boolean>;
@@ -19,7 +20,20 @@ function reference(value: unknown): ContinuationReference | undefined {
     blockIndex: typeof item.block_index === "number" && Number.isSafeInteger(item.block_index) && item.block_index >= 0 ? item.block_index : undefined };
 }
 
-export function IndexReading({ text, zh, onNavigate, viewState }: { text: string; zh: boolean; onNavigate?: ContinuationNavigate; viewState?: ContinuationViewState }) {
+function localReference(target: ContinuationReference, links?: ContinuationReaderLinks): ContinuationReference {
+  const { messageId, messageVersionId } = target;
+  if (!links || !messageId || !Object.hasOwn(links.messages, messageId)) return target;
+  return {
+    ...target, messageId: links.messages[messageId],
+    messageVersionId: messageVersionId && Object.hasOwn(links.message_versions, messageVersionId)
+      ? links.message_versions[messageVersionId] : messageVersionId,
+  };
+}
+
+export function IndexReading({ text, zh, onNavigate, viewState, readerLinks }: {
+  text: string; zh: boolean; onNavigate?: ContinuationNavigate; viewState?: ContinuationViewState;
+  readerLinks?: ContinuationReaderLinks;
+}) {
   const [query, setQuery] = useState(viewState?.indexQuery ?? "");
   const [count, setCount] = useState(25);
   const [pending, setPending] = useState<string | null>(null);
@@ -39,7 +53,7 @@ export function IndexReading({ text, zh, onNavigate, viewState }: { text: string
   const navigate = async (target: ContinuationReference, key: string) => {
     if (!onNavigate || pending) return;
     setPending(key); setError("");
-    try { if (!await onNavigate(target)) setError(zh ? "当前对话中无法定位此引用，索引已保留。" : "This reference could not be located in this conversation. The index is retained."); }
+    try { if (!await onNavigate(localReference(target, readerLinks))) setError(zh ? "当前对话中无法定位此引用，索引已保留。" : "This reference could not be located in this conversation. The index is retained."); }
     catch { setError(zh ? "定位失败，请重试。" : "Could not locate the reference. Retry."); }
     finally { setPending(null); }
   };

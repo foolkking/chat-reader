@@ -51,7 +51,8 @@ export function OfflineContinuationPanel({ conversationId, onNavigate, viewState
       : source
         ? <ContinuationFind zh={zh} contentKey={text}><pre className="whitespace-pre-wrap break-all font-mono text-sm leading-7">{text}</pre></ContinuationFind>
         : member === "index"
-          ? <IndexReading text={text} zh={zh} onNavigate={onNavigate} viewState={viewState} />
+          ? <IndexReading text={text} zh={zh} onNavigate={onNavigate} viewState={viewState}
+              readerLinks={conversation?.continuation?.reader_links} />
           : <ContinuationFind zh={zh} contentKey={text}><div className="max-w-prose text-base leading-7 [&_h2]:mt-8 [&_p]:my-4"><MarkdownRenderer text={text} isAssistant={false} /></div></ContinuationFind>;
   }
   return <section className="min-w-0 space-y-5">

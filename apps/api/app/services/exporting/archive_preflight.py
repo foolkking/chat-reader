@@ -36,6 +36,24 @@ EMBEDDED_COLUMNS = {
     "notebooks": ("blocks",), "reading_positions": ("anchor_data",),
     "annotations": ("metadata_",), "attachments": ("metadata_",),
 }
+READER_BLOCK_KEYS = frozenset(("block_id", "blockId", "render_block_id", "renderBlockId"))
+LOCATOR_REFERENCES = {**EMBEDDED_REFERENCES, "currentVersionId": "message_versions", "versionId": "message_versions"}
+
+
+def _has_block(value):
+    if isinstance(value, list):
+        return any(_has_block(item) for item in value)
+    return isinstance(value, dict) and (
+        not READER_BLOCK_KEYS.isdisjoint(value) or any(_has_block(item) for item in value.values())
+    )
+
+
+def embedded_references(value, *, reader):
+    # A locator can put its version on the parent of a list of blocks.
+    # Unrelated metadata and attachment-provider version IDs are opaque.
+    if reader and ("versionId" in value or "currentVersionId" in value) and _has_block(value):
+        return LOCATOR_REFERENCES
+    return EMBEDDED_REFERENCES
 
 
 def references_for(name, model, table_models=PERSONAL_TABLE_MODELS):
@@ -163,14 +181,25 @@ class PersonalArchive:
         if value is not None and (table is None or value not in self.ids[table]):
             raise SystemArchiveError("Archive contains a missing internal reference.")
 
-    def _embedded(self, value):
+    def _embedded(self, value, *, conversation=None, message=None):
         if isinstance(value, dict):
+            references = embedded_references(value, reader=conversation is not None)
+            message = value.get("message_id") or value.get("messageId") or message
             for key, item in value.items():
-                if key in EMBEDDED_REFERENCES:
-                    self._reference(EMBEDDED_REFERENCES[key], item)
-                self._embedded(item)
+                if key in references:
+                    table = references[key]
+                    self._reference(table, item)
+                    if conversation and item is not None:
+                        if table == "message_versions":
+                            parent = self.parents[table][item]
+                            if (message and parent != message) or self.parents["messages"][parent] != conversation:
+                                raise SystemArchiveError("Archive Reader version belongs to another message.")
+                        if ((table == "conversations" and item != conversation)
+                                or (table in {"messages", "annotations"} and self.parents[table][item] != conversation)):
+                            raise SystemArchiveError("Archive Reader state crosses conversations.")
+                self._embedded(item, conversation=conversation, message=message)
         elif isinstance(value, list):
-            for item in value: self._embedded(item)
+            for item in value: self._embedded(item, conversation=conversation, message=message)
 
     def _validate_references(self):
         from app.services.exporting.archive_user_features import validate_features
@@ -181,7 +210,8 @@ class PersonalArchive:
                 for field, table in references_for(name, model, self.table_models).items():
                     self._reference(table, row.get(field))
                 for field in EMBEDDED_COLUMNS.get(name, ()):
-                    self._embedded(row.get(field))
+                    self._embedded(row.get(field), conversation=row.get("conversation_id") if name != "attachments" else None,
+                                   message=row.get("message_id"))
                 if name in {"message_versions", "annotations", "notebooks", "conversations"}:
                     found = set()
                     for field in ("display_text", "comment_markdown", "description_markdown", "summary"):
