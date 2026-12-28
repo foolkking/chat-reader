@@ -366,3 +366,65 @@ def test_compact_pool_reclaims_only_surplus_idle_backends_and_reuses_empty_holde
         assert engine.pool.checkedout() == 0 and engine.pool.size() == 3
     finally:
         engine.dispose()
+
+
+def test_closed_object_estimate_requires_promotions_new_slab_and_the_same_leaf(tmp_path, monkeypatch):
+    from app.services.adaptive_import import memory_budget as budget
+
+    monkeypatch.setattr(memory.sys, "platform", "linux")
+    leaf = tmp_path / "compact"
+    leaf.mkdir()
+    monkeypatch.setattr(memory, "_current_memory_mounts",
+                        lambda: (True, [("cgroup2", tmp_path, tmp_path, leaf)]))
+    monkeypatch.setattr(memory, "_linux_host_available_bytes", lambda: 100 * MIB)
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal: 1048576 kB\n", encoding="ascii")
+    monkeypatch.setattr(memory, "open", lambda path, **kw: open(
+        meminfo if path == "/proc/meminfo" else path, **kw,
+    ), raising=False)
+    for directory in (tmp_path, leaf):
+        (directory / "memory.max").write_text(str(256 * MIB))
+        (directory / "memory.current").write_text(str(248 * MIB))
+    (tmp_path / "memory.current").write_text(str(230 * MIB))
+    stat = leaf / "memory.stat"
+    fields = dict(active_file=0, inactive_file=8, file=8, file_mapped=0, shmem=0,
+                  file_dirty=5, file_writeback=3, unevictable=0, kernel=52,
+                  slab_reclaimable=8, slab_unreclaimable=2)
+
+    def write(**overrides):
+        stat.write_text("".join(f"{k} {v * MIB}\n" for k, v in (fields | overrides).items()))
+
+    write()
+    cache = memory.ClosedObjectCache.start()
+    assert cache is not None
+    b = budget.SmallImportBudget(0, "commit", streaming=True, compact=True, admitted_anon=60 * MIB,
+                                 reserve_bytes=budget.COMPACT_RESERVE, object_cache=cache)
+    token = budget._active.set(b)
+    try:
+        write(slab_reclaimable=38)
+        budget.record_stream_write()
+        assert b._serial_available() == 8 * MIB
+        budget.record_stream_write(published_objects=1024)
+        assert b._serial_available() == 9 * MIB
+        budget.record_stream_write(published_objects=14000)
+        assert b._serial_available() == 18 * MIB
+        assert memory.available_memory_bytes(streaming=True) == 8 * MIB
+        assert memory.available_memory_bytes(compact_password=True) == 8 * MIB
+        write(slab_reclaimable=50)
+        assert b._serial_available() == 20 * MIB
+        for invalid in (dict(slab_reclaimable=7), dict(slab_reclaimable=51),
+                        dict(slab_reclaimable=38, slab_unreclaimable=-1)):
+            write(**invalid)
+            assert b._serial_available() == 8 * MIB
+        write(slab_reclaimable=38)
+        (tmp_path / "memory.current").write_text(str(249 * MIB))
+        (tmp_path / "memory.stat").write_text(stat.read_text())
+        assert b._serial_available() == 7 * MIB
+        assert memory.effective_total_memory_bytes() == 256 * MIB
+        measured = {k: int(v) for k, v in map(str.split, stat.read_text().splitlines())}
+        assert cache.estimate(leaf, measured) == 10 * MIB
+        assert cache.estimate(tmp_path, measured) == 0
+        stat.unlink()
+        assert memory.ClosedObjectCache.start() is None
+    finally:
+        budget._active.reset(token)

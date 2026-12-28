@@ -1,5 +1,7 @@
 # 文档导航
 
+- [4 GiB 同机对照、五人交错操作和千人排队](testing.md#compact-archive-20261228) · [独占提交的可用内存估算](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)
+
 - [多人混合操作与集中登录](testing.md#login-admission-20261228) · [无凭据等待与取消](system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission) · [后台并发与导出额度](system/ADMINISTRATIVE_QUOTAS.md)
 
 - [任务轮转、重启与混合队列实测](testing.md#worker-rotation-20261227) · [领取与预热规则](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽) · [内容扫描](system/CONTENT_CLEANUP_CONTRACT.md)

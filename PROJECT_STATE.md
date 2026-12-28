@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-28 小内存复测。** 开发分支[三档 70 阶段、五人交错操作及集中登录](docs/testing.md#compact-archive-20261228)已跑通。千人集中登录等待仍长。4 GiB 大包在 512 MiB 和 1 GiB 完成，256 MiB 提交时遇资源等待。后续对已关闭对象的内核缓存估算另验，生产未变。
+
 **2026-12-28 开发分支。** 项目导出与全站并发已对齐[账户有效额度](docs/system/ADMINISTRATIVE_QUOTAS.md)。低内存登录页支持[提交前等候与取消](docs/system/AUTHENTICATION_CONTRACT.md#waiting-before-password-submission)。[多人复测](docs/testing.md#login-admission-20261228)分别记录直接提交和先等候的负载，生产部署未变。
 
 **2026-12-27 开发分支。** [小内存实测](docs/testing.md#compact-web-20261227)中，`eea17879` 单核 256 MiB 容器完成五人读写、取包、集中登录和页面回访，512 MiB 容器完成 70 个操作阶段及页面回访。两档均需显式启用。256 MiB 插件预览和百人集中登录仍有阻断。后续[任务轮转实验](docs/testing.md#worker-rotation-20261227)中旧扫描首次处理提前 9.75 秒。生产启动方式未改。

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 记录[三档用时与失败阶段](testing.md#compact-archive-20261228)，说明[本地附件发布后的内核缓存估算边界](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)。
+
 2026-12-28 说明[三档 4 GiB 输入、合并启动和数据库计数口径](testing.md#compact-archive-20261228)。
 
 2026-12-28 补充合并启动时的[验密排队和互斥](system/AUTHENTICATION_CONTRACT.md#password-workspace-under-memory-pressure)、[磁盘分段准入和空闲连接回收](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)。

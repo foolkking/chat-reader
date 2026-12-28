@@ -91,12 +91,15 @@ def process_anonymous_memory_bytes() -> int | None:
     return None
 
 
-def available_memory_bytes(*, streaming: bool = False, compact_password: bool = False) -> int | None:
+def available_memory_bytes(*, streaming: bool = False, compact_password: bool = False,
+                           object_cache=None) -> int | None:
     if sys.platform.startswith("linux"):
         host_available = _linux_host_available_bytes()
         try:
             if compact_password:
                 cgroup_available = _linux_cgroup_available_bytes(compact_password=True)
+            elif streaming and object_cache is not None:
+                cgroup_available = _linux_cgroup_available_bytes(streaming=True, object_cache=object_cache)
             else:
                 cgroup_available = _linux_cgroup_available_bytes(streaming=True) if streaming else _linux_cgroup_available_bytes()
         except (OSError, ValueError):
@@ -219,7 +222,46 @@ def _memory_control_paths(filesystem, mount_point, current_dir):
     return current_dir / "memory.limit_in_bytes", current_dir / "memory.usage_in_bytes", parent
 
 
-def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False, compact_password=False):
+class ClosedObjectCache:
+    """Bound metadata reclaimed from cold, closed objects in one serial write."""
+
+    def __init__(self, leaf, baseline):
+        self.leaf = leaf
+        self.baseline = baseline
+        self.published = 0
+
+    @classmethod
+    def start(cls):
+        if not sys.platform.startswith("linux"):
+            return None
+        try:
+            _, mounts = _current_memory_mounts()
+            if len(mounts) != 1 or mounts[0][0] != "cgroup2":
+                return None
+            leaf = mounts[0][3]
+            with open(leaf / "memory.stat", encoding="ascii") as handle:
+                baseline = int(dict(line.split() for line in handle)["slab_reclaimable"])
+            return cls(leaf, baseline) if baseline >= 0 else None
+        except (OSError, KeyError, ValueError):
+            return None
+
+    def estimate(self, directory, values):
+        if directory != self.leaf or not self.published:
+            return 0
+        slab = values.get("slab_reclaimable", -1)
+        kernel = values.get("kernel", -1)
+        pinned = values.get("slab_unreclaimable", -1)
+        if pinned < 0 or slab <= self.baseline or kernel < slab + pinned:
+            return 0
+        # An ext4 pressure probe reclaimed about half the metadata of 15k
+        # closed files. Count at most a third of *new* reclaimable slab,
+        # never existing slab or more than 1 KiB per local promotion. Leave
+        # at least 4 MiB of the 16 MiB floor independent of metadata.
+        return min((slab - self.baseline) // 3, self.published * 1024, 12 << 20)
+
+
+def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False, compact_password=False,
+                                         object_cache=None):
     """Return a conservative estimate of reclaimable file cache.
 
     cgroup ``memory.current`` includes page cache. Large imports intentionally
@@ -261,6 +303,8 @@ def _linux_cgroup_reclaimable_file_bytes(current_dir, *, streaming=False, compac
             clean = max(clean, regular - keep - values["unevictable"] - dirty - writeback)
         else:
             clean = max(clean, regular - values["file_mapped"] - values["unevictable"] - dirty - writeback)
+            if object_cache is not None and regular >= 0:
+                clean += object_cache.estimate(current_dir, values)
     return clean
 
 
@@ -295,7 +339,7 @@ def pending_file_write_bytes() -> int:
 
 
 def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = False,
-                                  compact_password: bool = False) -> int | None:
+                                  compact_password: bool = False, object_cache=None) -> int | None:
     """Return the tightest visible cgroup memory headroom, when limited.
 
     `/proc/meminfo` reports host memory inside many containers. Prefer the
@@ -335,6 +379,10 @@ def _linux_cgroup_available_bytes(*, capacity: bool = False, streaming: bool = F
                             raise ValueError("Invalid cgroup memory usage.")
                         if compact_password and filesystem == "cgroup2" and current_dir == leaf:
                             reclaimable = _linux_cgroup_reclaimable_file_bytes(current_dir, compact_password=True)
+                        elif streaming and object_cache is not None and filesystem == "cgroup2" and current_dir == leaf:
+                            reclaimable = _linux_cgroup_reclaimable_file_bytes(
+                                current_dir, streaming=True, object_cache=object_cache,
+                            )
                         else:
                             reclaimable = _linux_cgroup_reclaimable_file_bytes(current_dir, streaming=streaming)
                         usage = max(0, usage - reclaimable)

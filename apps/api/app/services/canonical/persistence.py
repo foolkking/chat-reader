@@ -1000,8 +1000,8 @@ def _store_attachments(db, import_record, conversation, draft, verified_archives
         def flush():
             nonlocal pending_bytes, completed
             if pending:
-                _publish_attachments(db, import_record, store, pending)
-                record_stream_write()
+                published = _publish_attachments(db, import_record, store, pending)
+                record_stream_write(published_objects=published)
                 mapping.update(pending_ids)
                 cleanup.close()
                 completed += len(pending)
@@ -1132,6 +1132,7 @@ def _publish_attachments(db, import_record, store, pending):
     from app.services.assets.object_integrity import repair_locked_object, stored_bytes_match
 
     assets, inserted = _claim_zip_assets(db, store, pending)
+    published = 0
     lane = ((import_record.analysis_summary or {}).get("commit_options") or {}).get("image_lane_width")
     images = []
     for item in pending:
@@ -1155,6 +1156,8 @@ def _publish_attachments(db, import_record, store, pending):
                     asset.deleted_at = asset.storage_deleted_at = None
                 store.promote(staged.path, asset.storage_key)
                 track_archive_object(db, store, asset.storage_key)
+                if store.backend == "local":
+                    published += 1
                 item.staged = None
             else:
                 if (asset.status != "available" or asset.deleted_at is not None
@@ -1192,6 +1195,7 @@ def _publish_attachments(db, import_record, store, pending):
             warning = initialize_import_display(db, attachment, lane, scope)
             if warning:
                 import_record.warnings = list(dict.fromkeys([*(import_record.warnings or []), warning]))
+    return published
 
 
 _ASSET_UUID = re.compile(r"cr-asset://([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})")

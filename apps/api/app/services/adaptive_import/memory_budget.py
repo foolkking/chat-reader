@@ -22,7 +22,7 @@ from typing import BinaryIO
 
 from app.services.processing_quotas import get_settings, processing_quota
 from app.core.compact import COMPACT_FLOOR, COMPACT_RESERVE, current_workspace
-from app.core.memory import effective_total_memory_bytes, process_anonymous_memory_bytes, process_resident_memory_bytes
+from app.core.memory import ClosedObjectCache, effective_total_memory_bytes, process_anonymous_memory_bytes, process_resident_memory_bytes
 from app.core.memory import release_idle_heap as _release_idle_heap
 from app.services import uploads
 
@@ -56,6 +56,7 @@ class SmallImportBudget:
     admitted_anon: int | None = None
     compact: bool = False
     _batch_probes_left: int | None = field(default=None, init=False, repr=False)
+    object_cache: ClosedObjectCache | None = field(default=None, repr=False)
 
     @property
     def floor(self):
@@ -75,9 +76,15 @@ class SmallImportBudget:
         current = process_anonymous_memory_bytes()
         return current is not None and current - self.admitted_anon >= self.reserve_bytes - available
 
+    def _serial_available(self) -> int | None:
+        from app.core.memory import available_memory_bytes
+        if self.object_cache is not None and self.object_cache.published:
+            return available_memory_bytes(streaming=True, object_cache=self.object_cache)
+        return available_memory_bytes(streaming=True)
+
     def _wait_for_writeback(self, available: int | None, *, finishing: bool) -> int | None:
         """Recheck actual room after writes. Never count pending bytes as free."""
-        from app.core.memory import available_memory_bytes, pending_file_write_bytes
+        from app.core.memory import pending_file_write_bytes
         from app.services.execution_control import execution_checkpoint
 
         # Mid-commit stalls share a single allowance across all batches. Preserve
@@ -91,7 +98,7 @@ class SmallImportBudget:
                 break
             deficit = self.reserve_bytes - available - max(0, current - self.admitted_anon)
             if deficit <= 0:
-                return available_memory_bytes(streaming=True)
+                return self._serial_available()
             if pending_file_write_bytes() < deficit:
                 break
             if not finishing:
@@ -103,23 +110,28 @@ class SmallImportBudget:
                 control()
             # Never count a pending write as free. Re-read all limits and
             # the actual process footprint before allowing publication.
-            available = available_memory_bytes(streaming=True)
+            available = self._serial_available()
             if self.has_room(available):
                 break
         return available
 
     def checkpoint(self, *, finishing: bool = False) -> None:
-        available = uploads.available_memory_bytes(streaming=True) if self.compact else uploads.available_memory_bytes()
+        if self.object_cache is not None and self.object_cache.published:
+            available = self._serial_available()
+        else:
+            available = uploads.available_memory_bytes(streaming=True) if self.compact else uploads.available_memory_bytes()
         room = self.has_room(available)
         serial = self.streaming and self.admitted_anon is not None
         if serial and available is not None and not room:
-            from app.core.memory import available_memory_bytes
-            available = available_memory_bytes(streaming=True)
+            available = self._serial_available()
             room = self.has_room(available)
         if self.streaming and available is not None and not room:
             # Release completed units retained by cycles before giving up the slot.
-            import gc
-            gc.collect()
+            if self.compact:
+                _release_idle_heap()
+            else:
+                import gc
+                gc.collect()
             if serial:
                 from app.services.execution_control import execution_checkpoint
                 # Let transient writeback drain before rolling back an entire
@@ -128,7 +140,7 @@ class SmallImportBudget:
                     if delay:
                         time.sleep(delay)
                     execution_checkpoint()
-                    available = available_memory_bytes(streaming=True)
+                    available = self._serial_available()
                     room = self.has_room(available)
                     if available is None or room:
                         break
@@ -162,12 +174,15 @@ def current_budget() -> SmallImportBudget | None:
     return _active.get()
 
 
-def record_stream_write() -> None:
+def record_stream_write(*, published_objects: int = 0) -> None:
     """Only a supervised serial commit that flushed a batch can wait mid-stream."""
     budget = current_budget()
     if (budget is not None and budget.streaming and budget.stage == "commit"
-            and budget.admitted_anon is not None and budget._batch_probes_left is None):
-        budget._batch_probes_left = WRITEBACK_PROBES
+            and budget.admitted_anon is not None):
+        if budget._batch_probes_left is None:
+            budget._batch_probes_left = WRITEBACK_PROBES
+        if budget.object_cache is not None and published_objects > 0:
+            budget.object_cache.published += published_objects
 
 
 def _workspace_baseline(reserve: int) -> int | None:
@@ -433,6 +448,7 @@ def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact):
         token = _active.set(SmallImportBudget(
             baseline, stage, streaming=True, reserve_bytes=reserve, compact=compact,
             admitted_anon=admitted,
+            object_cache=ClosedObjectCache.start() if compact and not preview and stage == "commit" else None,
             scratch_directory=Path(get_settings().import_storage_dir).resolve() / str(record.id),
         ))
         try:

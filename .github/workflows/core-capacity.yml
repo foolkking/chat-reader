@@ -9,6 +9,10 @@ on:
         type: boolean
         default: false
         description: Measure the 4 GiB fixture with compact 256/512 MiB and the standard 1 GiB pair, including SQL counters
+      diagnose_compact_256:
+        type: boolean
+        default: false
+        description: Diagnose the complete 4 GiB workload on the compact 256 MiB stack only, without certifying the other tiers
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mib: [256, 512, 1024]
+        mib: ${{ fromJSON(inputs.diagnose_compact_256 && '[256]' || '[256, 512, 1024]') }}
     env:
       BASELINE_SHA: 53a62ffafbfa21fd1f57e6dc295cb65549abf18a
       TIER: ${{ matrix.mib }}
@@ -44,7 +48,7 @@ jobs:
           cd scripts/performance/capacity
           python3 -B -m unittest -v test_formats test_matrix
           options=()
-          if [[ "${{ inputs.stack_measurement }}" == true ]]; then
+          if [[ "${{ inputs.stack_measurement || inputs.diagnose_compact_256 }}" == true ]]; then
             options+=(--measure-sql)
             if [[ "$TIER" != 1024 ]]; then
               options+=(--compact-archive)
