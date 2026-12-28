@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 同步[搜索返回与我的分享跨页撤销](system/USER_FLOWS.md#reader-find-return)和[单核轮转、真实浏览器回归](testing.md#find-shares-20261228)。
+
 2026-12-28 同步[自动扫描与追加轮转](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)和[五人超时、三档归档与集中访问](testing.md#scan-turns-20261228)。
 
 2026-12-28 更新[单对话版本与作用范围](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#package-scope)、[解释器交接](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)和[单核测试数据](testing.md#offline-scope-20261228)。

@@ -1700,6 +1700,7 @@ export function ConversationReader({
           fallbackId: resolvedTargetId === messageIdDom ? undefined : messageIdDom,
           tokenIsCurrent,
           offset: resolvedAlignmentOffset,
+          keepBelowHeader: target.source === "search",
            characterOffset: exactVersionMatches && (resolvedTargetId === effectiveBlockId || Boolean(effectiveRenderBlockId)) ? effectiveCharacterOffset : undefined,
            endCharacterOffset: exactVersionMatches && (resolvedTargetId === effectiveBlockId || Boolean(effectiveRenderBlockId)) ? effectiveEndCharacterOffset : undefined,
            quote: resolvedTargetId === effectiveBlockId || Boolean(effectiveRenderBlockId) ? navigationQuote : null,
@@ -3570,7 +3571,7 @@ export function ConversationReader({
     setTogetherOpen(false);
     router.push(`/read-together?${new URLSearchParams({ left: conversationId, right: choice.conversationId, leftHref: returnTo, rightHref: choice.href, returnTo })}`);
   };
-  const navigationFailureMessage = navigationFailureCopyV2(navigationFailureReason, resolvedLocale, navigationTargetIsAttachment);
+  const navigationFailureMessage = navigationFailureCopy(navigationFailureReason, resolvedLocale, navigationTargetIsAttachment);
 
   return (
     <main className={`flex min-h-0 min-w-0 overflow-hidden bg-page text-primary ${libraryMode || workspace.embedded ? "h-full w-full flex-1" : "h-screen w-screen"}`}>
@@ -4433,26 +4434,7 @@ function buildReaderUrl(basePath: string, location: { conversationId: string; me
 }
 
 
-function _navigationFailureCopy(
-  reason: NavigationResult["reason"] | null,
-  locale: string,
-  attachment: boolean,
-): string {
-  if (locale === "zh-CN") {
-    if (attachment || reason === "attachment-not-found") return "附件引用已失效，当前正文已保留。";
-    if (reason === "ambiguous") return "存在多个可能位置，请选择具体引用。";
-    if (reason === "target-context-failed" || reason === "target-not-mounted") return "无法定位该消息，它可能已被删除或合并；当前正文已保留。";
-    if (reason === "block-not-found" || reason === "target-not-aligned" || reason === "stale-anchor") return "消息版本已变化，无法定位原始正文位置。";
-    return "无法加载目标内容，当前正文已保留。";
-  }
-  if (attachment || reason === "attachment-not-found") return "The attachment reference is no longer valid. The current reader content was preserved.";
-  if (reason === "ambiguous") return "Multiple matching positions were found. Choose a specific reference.";
-  if (reason === "target-context-failed" || reason === "target-not-mounted") return "Unable to locate this message. It may have been deleted or merged; the current reader content was preserved.";
-  if (reason === "block-not-found" || reason === "target-not-aligned" || reason === "stale-anchor") return "The message version changed, so the exact position could not be located.";
-  return "Unable to load the target content. The current reader content was preserved.";
-}
-
-function navigationFailureCopyV2(
+function navigationFailureCopy(
   reason: NavigationResult["reason"] | null,
   locale: string,
   attachment: boolean,
@@ -4461,16 +4443,18 @@ function navigationFailureCopyV2(
   // preserving compatibility with existing UI-contract checks.
   // 附件引用已失效，当前正文保持不变。
   if (locale === "zh-CN") {
-    if (attachment || reason === "attachment-not-found") return "\u9644\u4ef6\u5f15\u7528\u5df2\u5931\u6548\uff0c\u5f53\u524d\u6b63\u6587\u5df2\u4fdd\u7559\u3002";
-    if (reason === "ambiguous") return "\u5b58\u5728\u591a\u4e2a\u53ef\u80fd\u4f4d\u7f6e\uff0c\u8bf7\u9009\u62e9\u5177\u4f53\u5f15\u7528\u3002";
-    if (reason === "target-context-failed" || reason === "target-not-mounted") return "\u65e0\u6cd5\u5b9a\u4f4d\u8be5\u6d88\u606f\uff0c\u5b83\u53ef\u80fd\u5df2\u88ab\u5220\u9664\u6216\u5408\u5e76\uff1b\u5f53\u524d\u6b63\u6587\u5df2\u4fdd\u7559\u3002";
-    if (reason === "block-not-found" || reason === "target-not-aligned" || reason === "stale-anchor") return "\u6d88\u606f\u7248\u672c\u5df2\u53d8\u5316\uff0c\u65e0\u6cd5\u5b9a\u4f4d\u539f\u59cb\u6b63\u6587\u4f4d\u7f6e\u3002";
-    return "\u65e0\u6cd5\u52a0\u8f7d\u76ee\u6807\u5185\u5bb9\uff0c\u5f53\u524d\u6b63\u6587\u5df2\u4fdd\u7559\u3002";
+    if (attachment || reason === "attachment-not-found") return "附件引用已失效，当前正文已保留。";
+    if (reason === "ambiguous") return "存在多个可能位置，请选择具体引用。";
+    if (reason === "target-context-failed" || reason === "target-not-mounted") return "无法定位该消息，它可能已被删除或合并；当前正文已保留。";
+    if (reason === "target-not-aligned") return "未能将目标移到可见位置。请重试或打开所在消息。";
+    if (reason === "block-not-found" || reason === "stale-anchor") return "消息版本已变化，无法定位原始正文位置。";
+    return "无法加载目标内容，当前正文已保留。";
   }
   if (attachment || reason === "attachment-not-found") return "The attachment reference is no longer valid. The current reader content was preserved.";
   if (reason === "ambiguous") return "Multiple matching positions were found. Choose a specific reference.";
   if (reason === "target-context-failed" || reason === "target-not-mounted") return "Unable to locate this message. It may have been deleted or merged; the current reader content was preserved.";
-  if (reason === "block-not-found" || reason === "target-not-aligned" || reason === "stale-anchor") return "The message version changed, so the exact position could not be located.";
+  if (reason === "target-not-aligned") return "The target could not be brought into view. Retry or open its message.";
+  if (reason === "block-not-found" || reason === "stale-anchor") return "The message version changed, so the exact position could not be located.";
   return "Unable to load the target content. The current reader content was preserved.";
 }
 

@@ -90,7 +90,7 @@ export function ConversationSearchPanel({
   const continueAfter = useRef(initialState?.continueAfterKey);
   const pagingIntent = useRef(0);
   const autoActivate = useRef<{ key: string; scope: object } | null>(null);
-  const allowHover = useRef(true);
+  const allowHover = useRef(!initialState?.activeOccurrenceKey);
   const inputId = `conversation-search-input-${sourceKey}-${conversationId}`;
   const [query, setQuery] = useState(initialState?.query ?? "");
   const [debounced, setDebounced] = useState(initialState?.query.trim() ?? "");
@@ -101,7 +101,6 @@ export function ConversationSearchPanel({
   const [composing, setComposing] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(!compact);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const showDetails = !compact || detailsOpen;
   const [contentEpoch, setContentEpoch] = useState(0);
   const zh = resolvedLocale === "zh-CN";
   // Retire intent on the raw input, before the debounced query can catch up.
@@ -125,6 +124,9 @@ export function ConversationSearchPanel({
   };
   const close = () => { retireNavigation(); onClose(); };
   const currentNavigation = active && navigationFeedback?.scope === navigationScope ? navigationFeedback : null;
+  // Free the reading area before measuring the match. A failed navigation
+  // restores the same list and selection without losing the user's filters.
+  const showDetails = !compact || (detailsOpen && !currentNavigation?.pendingKey);
   const searchScope = useMemo(() => ({}), [conversationId, dataSource, debounced, documentType, role, sourceKey]);
   const retryPreparation = useRef<{ scope: typeof searchScope; prepare: () => Promise<void> } | null>(null);
   if (retryPreparation.current && retryPreparation.current.scope !== searchScope) retryPreparation.current = null;
@@ -210,7 +212,7 @@ export function ConversationSearchPanel({
   const visibleEnd = Math.min(occurrences.length, visibleStart + OCCURRENCES_PER_VIEW);
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (!active || !revealSelection.current || !list || selectedIndex < 0) return;
+    if (!active || !showDetails || !revealSelection.current || !list || selectedIndex < 0) return;
     const row = list.querySelector<HTMLElement>(`[data-find-index="${selectedIndex}"]`);
     if (!row) return;
     // Scroll only the results pane. Element.scrollIntoView can move the
@@ -219,7 +221,7 @@ export function ConversationSearchPanel({
     if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
     else if (item.bottom > bounds.bottom) list.scrollTop += Math.min(item.top - bounds.top, item.bottom - bounds.bottom);
     revealSelection.current = false;
-  }, [active, occurrences, selectedIndex]);
+  }, [active, occurrences, selectedIndex, showDetails]);
   useEffect(() => {
     onStateChange?.({ query, documentType, role, activeIndex: selectedIndex >= 0 ? selectedIndex : activeIndex, activeOccurrenceKey });
   }, [activeIndex, activeOccurrenceKey, documentType, onStateChange, query, role, selectedIndex]);
@@ -260,6 +262,10 @@ export function ConversationSearchPanel({
     if (external) { onOpenExternal?.(external); return; }
     const sequence = ++navigationScope.sequence;
     navigationScope.pendingKey = occurrence.key;
+    // Inserting the locating message can move another row under a stationary
+    // mouse. Keep the activated occurrence until the pointer really moves.
+    allowHover.current = false;
+    if (compact) revealSelection.current = true;
     const isCurrent = () => navigationScope.active && navigationScope.sequence === sequence;
     setNavigationFeedback({ scope: navigationScope, pendingKey: occurrence.key, failed: false });
     selectIndex(index);
@@ -313,7 +319,9 @@ export function ConversationSearchPanel({
     ? `${selectedIndex >= 0 && activeOccurrenceKey !== null ? selectedIndex + 1 : 0} / ${occurrences.length}${hasMoreResults ? "+" : ""}` : "";
 
   return (
-    <div data-testid="conversation-find" data-reader-find={compact ? "compact" : "panel"} className={`flex min-h-0 min-w-0 flex-col overflow-hidden bg-raised ${compact ? "max-h-[55dvh]" : "h-full flex-1"}`}>
+    <div data-testid="conversation-find" data-reader-find={compact ? "compact" : "panel"} className={`flex min-h-0 min-w-0 flex-col overflow-hidden bg-raised ${
+      !compact ? "h-full flex-1" : showDetails && (hasMoreResults || occurrences.length > OCCURRENCES_PER_VIEW) ? "h-[55dvh]" : "max-h-[55dvh]"
+    }`}>
       {showHeader ? <header className="flex items-center gap-2 border-b border-ui p-4"><Search className="h-4 w-4 text-secondary" /><h2 className="flex-1 text-base font-semibold text-primary">{zh ? "当前对话搜索" : "Search this conversation"}</h2><button type="button" onClick={close} className="flex h-11 w-11 items-center justify-center rounded-lg text-secondary hover:bg-subtle" aria-label={zh ? "关闭" : "Close"}><X className="h-4 w-4" /></button></header> : null}
       <div className={compact ? "border-b border-ui px-2 py-1" : "border-b border-ui p-4"}>
         <div className="flex items-center gap-1">
@@ -337,19 +345,19 @@ export function ConversationSearchPanel({
         </div>
         <div className="flex flex-wrap items-center gap-1 text-xs text-secondary">
           <span role="status" className="mr-auto">{query.trim() && (!currentResults || results.isFetching) ? (zh ? "正在查找…" : "Finding…") : countLabel ? `${countLabel} ${zh ? "处匹配" : "matches"}` : ""}</span>
-          {compact ? <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 hover:bg-subtle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(value => !value)}><List className="h-4 w-4" />{zh ? "结果" : "Results"}</button> : null}
+          {compact ? <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 hover:bg-subtle" aria-expanded={showDetails} disabled={Boolean(currentNavigation?.pendingKey)} onClick={() => { revealSelection.current = true; setDetailsOpen(value => !value); }}><List className="h-4 w-4" />{zh ? "结果" : "Results"}</button> : null}
           <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 hover:bg-subtle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(value => !value)}><SlidersHorizontal className="h-4 w-4" />{zh ? "筛选" : "Filters"}{role !== "all" || documentType !== "message" ? ` · ${Number(role !== "all") + Number(documentType !== "message")}` : ""}</button>
         </div>
         {filtersOpen ? <div className="flex flex-wrap gap-2 py-1">
           <label className="text-xs text-secondary">{zh ? "角色" : "Role"}<select value={role} onChange={event => { retireNavigation(); setRole(event.target.value); setActiveIndex(0); setActiveOccurrenceKey(null); }} className="ml-1 min-h-11 rounded-md border border-ui bg-surface px-2 text-sm text-primary"><option value="all">{zh ? "全部" : "All"}</option><option value="user">{zh ? "我" : "You"}</option><option value="assistant">ChatGPT</option></select></label>
           <label className="text-xs text-secondary">{zh ? "内容" : "Content"}<select value={documentType} onChange={event => { retireNavigation(); setDocumentType(event.target.value); setActiveIndex(0); setActiveOccurrenceKey(null); }} className="ml-1 min-h-11 rounded-md border border-ui bg-surface px-2 text-sm text-primary">{!bodyOnly ? <option value="all">{zh ? "全部" : "All"}</option> : null}<option value="message">{zh ? "正文" : "Messages"}</option><option value="heading">{zh ? "章节" : "Sections"}</option><option value="code">{zh ? "代码" : "Code"}</option>{!bodyOnly ? <><option value="annotation">{zh ? "批注" : "Annotations"}</option><option value="attachment">{zh ? "附件" : "Attachments"}</option></> : null}</select></label>
         </div> : null}
-        {compact && currentNavigation?.failed ? <p role="alert" className="py-2 text-xs text-[var(--danger)]">{zh ? "未能定位，阅读位置已保留。请重试或展开结果。" : "Could not locate this match. Your place is retained; retry or open results."}</p> : null}
+        {compact && !showDetails && currentNavigation?.failed ? <p role="alert" className="py-2 text-xs text-[var(--danger)]">{zh ? "未能定位，阅读位置已保留。请重试或展开结果。" : "Could not locate this match. Your place is retained; retry or open results."}</p> : null}
         {compact && currentResults && results.isError ? <button type="button" disabled={results.isFetching} className="min-h-11 text-sm text-[var(--danger)] underline" onClick={retrySearch}>{zh ? "查找失败，重试" : "Find failed. Retry"}</button> : null}
       </div>
       {showDetails && currentResults && !(bodyOnly && results.isError) && results.data ? <p className="px-4 py-2 text-xs text-secondary">{zh ? `已加载 ${new Set(results.data.pages.flatMap(page => page.items.map(item => item.document_id))).size} 条${documentType === "all" ? "匹配" : documentTypeLabel(documentType, true)}结果${hasMoreResults ? "，还有更多" : ""}` : `${new Set(results.data.pages.flatMap(page => page.items.map(item => item.document_id))).size} results loaded${hasMoreResults ? "; more available" : ""}`}{results.data.pages.some(page => page.items.some(item => item.matches_truncated)) ? (zh ? "；长消息每批前 100 处，可继续加载" : "; first 100 matches per batch in long messages; continue to load the rest") : ""}</p> : null}
       <div ref={listRef} hidden={!showDetails} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" onPointerMove={event => {
-        if (event.pointerType !== "mouse" || allowHover.current || (!event.movementX && !event.movementY)) return;
+        if (event.pointerType !== "mouse" || navigationScope.pendingKey || allowHover.current || (!event.movementX && !event.movementY)) return;
         allowHover.current = true;
         const row = (event.target as HTMLElement).closest<HTMLElement>("[data-find-index]");
         if (row) selectIndex(Number(row.dataset.findIndex));

@@ -35,7 +35,7 @@ const initial = { query: "synthetic", documentType: "message", role: "all", acti
 
 // Actual compiled panel/handlers; hooks, effects, query state, timers and
 // navigation are controlled adapters, not mounted React/browser/search evidence.
-function fixture({ items = [A, B], locale = "en-US", initialState = initial, navigate, mode = "remote" } = {}) {
+function fixture({ items = [A, B], locale = "en-US", initialState = initial, navigate, mode = "remote", compact = false } = {}) {
   const slots = [], effects = [], layouts = [], timers = new Map(), events = new EventTarget();
   const calls = { states: [], navigation: [], owners: [], events: [], closes: 0, writes: 0, nextPages: 0 };
   let cursor = 0, timer = 0, tree, options, rows = items, queryState = {};
@@ -67,7 +67,7 @@ function fixture({ items = [A, B], locale = "en-US", initialState = initial, nav
     },
   };
   const dataSource = { mode, searchConversation: () => { throw Error("Selection fixture must not issue a search"); } };
-  let props = { conversationId: "synthetic-conversation", sourceKey: "synthetic-source", dataSource, initialState,
+  let props = { conversationId: "synthetic-conversation", sourceKey: "synthetic-source", dataSource, initialState, compact,
     onStateChange: state => { calls.states.push(state); calls.events.push(["state", state]); },
     onNavigate: async (target, context, isCurrent) => {
       calls.navigation.push({ target, context }); calls.events.push(["navigate"]);
@@ -139,6 +139,16 @@ function fixture({ items = [A, B], locale = "en-US", initialState = initial, nav
       input().onKeyDown({ key, keyCode: 0, nativeEvent: { isComposing: false }, preventDefault() {}, ...extra }); render();
     },
     hover(index) { resultRows()[index].props.onMouseEnter(); render(); },
+    details() { return walk(tree).find(node => node.type === "button" && [node.props.children].flat().includes("Results")).props; },
+    listHidden() { return walk(tree).find(node => node.props.onPointerMove).props.hidden; },
+    move(index, movementX, pointerType = "mouse") {
+      const row = resultRows()[index];
+      walk(tree).find(node => node.props.onPointerMove).props.onPointerMove({
+        pointerType, movementX, movementY: 0,
+        target: { closest: () => ({ dataset: { findIndex: String(row.props["data-find-index"]) } }) },
+      });
+      render();
+    },
     click(index, { renderAfter = true } = {}) { resultRows()[index].props.onClick(); if (renderAfter) render(); },
     close() { walk(tree).find(node => node.type === "button" && /^(Close|关闭)$/.test(node.props["aria-label"])).props.onClick(); },
     pending() { return walk(tree).some(node => node.props.role === "status"
@@ -153,6 +163,54 @@ function fixture({ items = [A, B], locale = "en-US", initialState = initial, nav
     dispose() { for (const state of slots) state.cleanup?.(); timers.clear(); },
   };
 }
+
+for (const mode of ["offline", "remote"]) test(`${mode} compact results make room for the anchor and reopen at the same hit on failure`, async () => {
+  const hold = deferred();
+  const f = fixture({ mode, compact: true, navigate: () => hold.promise });
+  try {
+    assert.equal(f.listHidden(), true);
+    f.details().onClick(); f.render();
+    assert.equal(f.listHidden(), false);
+    f.click(1);
+    assert.equal(f.listHidden(), true);
+    assert.equal(f.details()["aria-expanded"], false);
+    assert.equal(f.details().disabled, true);
+    hold.resolve({ ok: false, targetId: "synthetic-B", reason: "target-not-aligned" });
+    await setImmediate(); f.render();
+    assert.equal(f.listHidden(), false);
+    assert.equal(f.details()["aria-expanded"], true);
+    assert.equal(f.details().disabled, false);
+    assert.deepEqual(f.selected(), ["Synthetic match B"]);
+    assert.equal(f.calls.navigation.length, 1);
+  } finally { f.dispose(); }
+});
+
+test("locating feedback cannot hover a different row under a stationary pointer or replace the returned match", async () => {
+  const hold = deferred(), f = fixture({ navigate: () => hold.promise });
+  let returned;
+  try {
+    f.click(1);
+    assert.equal(f.pending(), true);
+    f.hover(0);
+    f.move(0, 0);
+    f.move(0, 3);
+    assert.deepEqual(f.selected(), ["Synthetic match B"]);
+    hold.resolve({ ok: true, targetId: "synthetic-B" });
+    await setImmediate(); f.render();
+    returned = f.calls.states.at(-1);
+    assert.equal(returned.activeIndex, 1);
+    assert.equal(returned.activeOccurrenceKey, f.calls.navigation[0].context.occurrenceKeys[1]);
+  } finally { f.dispose(); }
+  const reopened = fixture({ initialState: returned });
+  try {
+    reopened.hover(0); reopened.move(0, 0); reopened.move(0, 10, "touch");
+    assert.deepEqual(reopened.selected(), ["Synthetic match B"]);
+    reopened.move(0, 3);
+    assert.deepEqual(reopened.selected(), ["Synthetic match A"]);
+    reopened.hover(1);
+    assert.deepEqual(reopened.selected(), ["Synthetic match B"]);
+  } finally { reopened.dispose(); }
+});
 
 test("unsupported pane result kinds are explicit links and Enter uses the guarded external dispatcher", async () => {
   const f = fixture({ items: [{ ...A, document_type: "attachment", attachment_id: "synthetic-file" }] });

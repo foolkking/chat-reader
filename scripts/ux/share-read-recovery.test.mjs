@@ -30,6 +30,7 @@ function find(node, predicate) {
 // React hooks, transport and unrelated children are doubles; retry timers are
 // accelerated after recording the actual configured delays. No browser claim.
 function fixture({ cached = false, locale = "en-US" } = {}) {
+  const confirmations = [];
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   const hooks = [], calls = [], delays = [], writes = [];
   let cursor = 0, observer, options, tree, read = async () => page, stop;
@@ -52,7 +53,7 @@ function fixture({ cached = false, locale = "en-US" } = {}) {
     } },
     "../lib/api": { ApiRequestError, getMyShares: input => { calls.push(input); return read(); }, revokeShares: input => { writes.push(input); return write(input); } },
     "./preferences-provider": { usePreferences: () => ({ resolvedLocale: locale }) },
-    "./interaction-dialog-provider": { useInteractionDialog: () => ({ confirm: async () => true }) },
+    "./interaction-dialog-provider": { useInteractionDialog: () => ({ confirm: async options => { confirmations.push(options); return true; } }) },
     "../features/sharing/share-status-details": { ShareStatusDetails: "ShareStatusDetails" },
     "../features/sharing/share-editor": { ShareEditor: "ShareEditor" },
     "../features/sharing/share-actions-menu": { ShareActionsMenu: "ShareActionsMenu" },
@@ -66,8 +67,84 @@ function fixture({ cached = false, locale = "en-US" } = {}) {
   const render = () => { cursor = 0; return tree = module.exports.MySharesPanel({ onDirtyChange: noop, onOpenConversation: noop }); };
   const button = label => { const result = find(tree, n => n.type === "button" && (n.props["aria-label"] ?? textOf(n)) === label); assert.ok(result, label); return result.props; };
   render();
-  return { calls, writes, delays, observer, client, render, button, setRead: fn => { read = fn; }, setWrite: fn => { write = fn; }, get options() { return options; },
+  return { calls, writes, delays, confirmations, observer, client, render, button, setRead: fn => { read = fn; }, setWrite: fn => { write = fn; }, get options() { return options; },
     dispose: () => { stop(); observer.destroy(); client.clear(); } };
+}
+
+function selectAcrossPages(f, length) {
+  const ids = Array.from({ length }, (_, n) => `synthetic-${n}`);
+  f.button("Manage multiple").onClick(); f.render();
+  for (let start = 0; start < length; start += 20) {
+    const items = ids.slice(start, start + 20).map(id => ({ ...page.items[0], id, title: id }));
+    f.client.setQueryData(f.options.queryKey, { items, total: length, has_more: start + 20 < length });
+    f.render();
+    const select = f.button("Select revocable on this page");
+    assert.equal(select.disabled, false);
+    select.onClick(); f.render();
+    assert.equal(f.button("Select revocable on this page").disabled, true);
+  }
+  return ids;
+}
+
+const acknowledge = ids => ({ results: ids.map(share_id => ({ share_id, status: "revoked" })) });
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test("one confirmation revokes all selected pages in order and retains only explicitly failed items", async () => {
+  const f = fixture({ cached: true });
+  try {
+    const ids = selectAcrossPages(f, 205);
+    let release;
+    f.setWrite(async batch => {
+      const response = acknowledge(batch);
+      if (f.writes.length === 1) response.results[12].status = "failed";
+      if (f.writes.length === 2) await new Promise(resolve => { release = resolve; });
+      return response;
+    });
+    f.button("Revoke 205 selected").onClick(); await tick();
+    assert.deepEqual(f.writes, [ids.slice(0, 100), ids.slice(100, 200)]);
+    assert.match(textOf(f.render()), /100 \/ 205/);
+    assert.equal(f.button("Clear selection").disabled, true);
+    release(); await tick();
+    assert.equal(f.confirmations.length, 1);
+    assert.equal(f.confirmations[0].title, "Revoke 205 shares?");
+    assert.deepEqual(f.writes.flat(), ids);
+    assert.deepEqual(f.writes.map(group => group.length), [100, 100, 5]);
+    assert.match(textOf(f.render()), /204 shares revoked/);
+    f.button("Revoke 1 selected").onClick(); await tick();
+    assert.deepEqual(f.writes[3], [ids[12]]);
+    assert.doesNotMatch(textOf(f.render()), /Retry item/);
+  } finally { f.dispose(); }
+});
+
+for (const defect of ["lost", "missing", "duplicate", "foreign", "unknown status", "session"]) {
+  test(`batch two ${defect}: never retry automatically or publish a false success for unsent shares`, async () => {
+    const f = fixture({ cached: true });
+    try {
+      const ids = selectAcrossPages(f, 205);
+      f.setWrite(async batch => {
+        const response = acknowledge(batch);
+        if (f.writes.length === 2) {
+          if (defect === "lost") throw Error("CONNECTION_FAILED");
+          if (defect === "session") throw failure(401);
+          if (defect === "missing") response.results.pop();
+          if (defect === "duplicate") response.results[2] = response.results[1];
+          if (defect === "foreign") response.results[2].share_id = ids[203];
+          if (defect === "unknown status") response.results[2].status = "pending";
+        }
+        return response;
+      });
+      f.button("Revoke 205 selected").onClick(); await tick();
+      const text = textOf(f.render());
+      assert.equal(f.writes.length, 2);
+      assert.match(text, /100 shares revoked/);
+      assert.match(text, /100 unconfirmed/);
+      assert.match(text, /5 not sent/);
+      if (defect === "session") assert.match(text, /session expired/);
+      assert.doesNotMatch(text, /other items were revoked|Synthetic transport detail/);
+      f.button("Revoke 105 selected").onClick(); await tick();
+      assert.deepEqual(f.writes.slice(2).flat(), ids.slice(100));
+    } finally { f.dispose(); }
+  });
 }
 
 test("confirmed revocation invalidates cached sibling pages before last-page recovery", async () => {

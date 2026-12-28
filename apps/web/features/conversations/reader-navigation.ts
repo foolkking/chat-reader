@@ -11,6 +11,8 @@ type NavigateMountedTargetOptions = {
   tokenIsCurrent?: () => boolean;
   offset?: number;
   alignmentTolerance?: number;
+  /** Search can resize the mobile toolbar while the text target is settling. */
+  keepBelowHeader?: boolean;
   characterOffset?: number;
   endCharacterOffset?: number;
   quote?: string | null;
@@ -116,6 +118,7 @@ async function navigateMountedTargetImpl({
   tokenIsCurrent = () => true,
   offset = 12,
   alignmentTolerance = 24,
+  keepBelowHeader,
   characterOffset,
   endCharacterOffset,
   quote,
@@ -137,6 +140,7 @@ async function navigateMountedTargetImpl({
           target: fallback,
           offset,
           alignmentTolerance,
+          keepBelowHeader,
           tokenIsCurrent,
           timeoutMs,
         });
@@ -168,6 +172,7 @@ async function navigateMountedTargetImpl({
     target,
     offset,
     alignmentTolerance,
+    keepBelowHeader,
     characterOffset: resolvedCharacterOffset,
     endCharacterOffset: resolvedEndCharacterOffset,
     quote: resolvedQuote,
@@ -304,14 +309,22 @@ export async function restoreScrollAnchor({
         return;
       }
       const rootTop = root?.getBoundingClientRect().top ?? 0;
-      const delta = target.getBoundingClientRect().top - (rootTop + anchor.offset);
+      const rect = target.getBoundingClientRect();
+      const delta = rect.top - (rootTop + anchor.offset);
+      // A short window may be at its real endpoint after a toolbar resizes.
+      // Rewriting the same clamped scrollTop every frame prevents settling.
+      // Never relax exact returns or count an obscured/offscreen row as stable.
+      const atVisibleEdge = !requireExact && root && Math.abs(delta) > 0.5 &&
+        (delta < 0 ? root.scrollTop === 0 : root.scrollTop === root.scrollHeight - root.clientHeight) &&
+        rect.bottom > rootTop + (Number.parseFloat(getComputedStyle(root).scrollPaddingTop) || 0) &&
+        rect.top < rootTop + root.clientHeight;
       // Native compositor motion can precede the passive wheel/touch token.
       // Check the physical fence again after geometry reads, before writing.
       if (!scrollIsCurrent()) {
         finish(false);
         return;
       }
-      if (Math.abs(delta) > 0.5) {
+      if (Math.abs(delta) > 0.5 && !atVisibleEdge) {
         if (root) root.scrollTop += delta;
         else window.scrollBy({ top: delta, behavior: "auto" });
         // Only our own actual (possibly clamped) correction advances this
@@ -485,6 +498,7 @@ async function stabilizeTargetAlignment({
   target,
   offset,
   alignmentTolerance,
+  keepBelowHeader,
   characterOffset,
   endCharacterOffset,
   quote,
@@ -497,6 +511,7 @@ async function stabilizeTargetAlignment({
   target: HTMLElement;
   offset: number;
   alignmentTolerance: number;
+  keepBelowHeader?: boolean;
   characterOffset?: number;
   endCharacterOffset?: number;
   quote?: string | null;
@@ -547,7 +562,10 @@ async function stabilizeTargetAlignment({
       const targetRect = target.getBoundingClientRect();
       const measured = Number.isFinite(targetRect.height) && targetRect.height > 0 &&
         (!wantsTextAnchor || !textRect || Boolean(textRect.width || textRect.height));
-      const aligned = measured && isAligned(root, target, offset, alignmentTolerance, alignmentRect);
+      const header = keepBelowHeader && root ? Number.parseFloat(getComputedStyle(root).scrollPaddingTop) || 0 : 0;
+      const readingOffset = header > 0 ? Math.max(offset, header + alignmentTolerance) : offset;
+      const aligned = measured && (!header || !root || header < root.clientHeight) &&
+        isAligned(root, target, readingOffset, alignmentTolerance, alignmentRect);
       if (aligned) {
         if (alignedSince === null) alignedSince = now;
         alignedFrames += 1;
@@ -563,7 +581,7 @@ async function stabilizeTargetAlignment({
         alignedSince = null;
         alignedFrames = 0;
         if (measured) {
-          scrollToAlignedPosition(root, target, offset, alignmentRect);
+          scrollToAlignedPosition(root, target, readingOffset, alignmentRect);
         }
       }
 

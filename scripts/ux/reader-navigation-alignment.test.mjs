@@ -121,6 +121,7 @@ function fixture({ height = 500, extent = 2000, contentTop = 600, targetHeight =
     cancelPosition: () => module.exports.cancelReaderPosition(windowScroll ? null : root),
     cancel: () => { current = false; },
     moveContent: delta => { contentTop += delta; },
+    resizeHeader: pixels => { paddingTop = pixels; },
     queuedFrames: () => frames.size,
     grow: size => { root.scrollHeight = size; for (const observer of observers) observer.action(); },
     restore(options = {}, onFrame = () => {}) {
@@ -249,6 +250,32 @@ for (const windowScroll of [false, true]) {
 test("a clamped but offscreen virtual target still fails", async () => {
   const f = fixture({ extent: 600, contentTop: 800, rangeInset: 20 });
   assert.deepEqual(await f.run(), { ok: false, targetId: f.target.id, reason: "target-not-aligned" });
+});
+
+test("search aligns the actual text below a resizing mobile toolbar, even from a clamped endpoint", async () => {
+  const f = fixture({ height: 900, extent: 2300, contentTop: 1358, rangeInset: 300, paddingTop: 622 });
+  f.root.scrollTop = 1400;
+  const result = await f.run({ keepBelowHeader: true }, frame => {
+    if (frame === 4) f.resizeHeader(680);
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.fallback, false);
+  const top = f.rangeRect().top - f.root.getBoundingClientRect().top;
+  assert.ok(top >= 680 && top < f.root.clientHeight);
+});
+
+test("a visible bottom anchor does not keep writing an impossible scroll correction for the full timeout", async () => {
+  const f = fixture({ height: 500, extent: 700, contentTop: 520 });
+  f.root.scrollTop = 200;
+  let frames = 0;
+  const restored = await f.restore({ minimumMs: 100, settleMs: 80, timeoutMs: 800 }, frame => {
+    frames++;
+    if (frame === 1) f.moveContent(37);
+  });
+  assert.equal(restored, true);
+  assert.equal(f.root.scrollTop, 200);
+  assert.ok(frames < 20);
+  assert.ok(f.writes.length <= 2);
 });
 
 test("a target covered by the mobile header cannot pass the endpoint exception", async () => {
