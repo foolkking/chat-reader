@@ -33,7 +33,10 @@ def template(change=lambda m: None, *, config_origin=NEUTRAL_ORIGIN, extra="", c
 
 def test_neutral_template_checks_entire_crc_privilege_envelope_and_original_key():
     validate_neutral_template(template(), "0.3.24")
+    validate_neutral_template(template(lambda m: m.update(incognito="split"), extra="private-storage.js"), "0.3.24")
     for change in (
+        lambda m: m.update(incognito="spanning"), lambda m: m.pop("incognito"),
+        lambda m: m.update(incognito="split"),  # Incomplete private-window package.
         lambda m: m.update(key="AAAA"), lambda m: m.update(version="0.3.25"),
         lambda m: m["permissions"].append("tabs"), lambda m: m["host_permissions"].append("<all_urls>"),
         lambda m: m.update(optional_permissions=["history"]), lambda m: m.update(update_url=ALIAS),

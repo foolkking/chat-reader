@@ -16,6 +16,7 @@ async function fixture(){
       ReaderClient:{trust:Promise.resolve(),json:(method,body)=>({method,body}),rememberSources:async()=>{},rememberedSource:async()=>false,
         request:async(_d,p)=>({json:async()=>p==="capabilities"?{protocol:1,import_profile:"reader-chat-v1",capture:true,resumable_capture:true,source_lookup:true}:
           p==="projects"?projects:p==="sources/status"?{conversation_id:binding}:assert.fail(p)})}});
+    env.ReaderStore=env.chrome.storage;
     for(const name of ["progress","routes","source-actions"])vm.runInContext(fs.readFileSync(path.join(__dirname,`../reader/${name}.js`),"utf8"),env);
     return {env,act:(kind,tab=1,id="source-A")=>env.ReaderSourceAction({kind},{tab:{id:tab},documentId:"doc"+tab},"/c/"+id,async()=>{})};
   }

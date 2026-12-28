@@ -118,7 +118,11 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
   }
   function closeMenu(focus=false){menu.hidden=true;toggle.setAttribute("aria-expanded","false");if(focus)toggle.focus();}
   globalThis.ReaderCloseSaveMenu=()=>{note.hidden=true;closeMenu();};
-  function menuAction(cn,en,action){const b=make("button","");b.textContent=L(cn,en);b.onclick=e=>{if(!e.isTrusted)return;closeMenu(true);action();};menu.append(b);}
+  function menuButton(cn,en,action){
+    const b=make("button","");b.type="button";b.textContent=L(cn,en);
+    b.onclick=e=>{if(!e.isTrusted)return;closeMenu(true);action();};
+    return b;
+  }
   async function panel(){if(globalThis.ReaderOpenLibrary){globalThis.ReaderOpenLibrary();return;}
     const r=await send("open-panel").catch(()=>null);if(!r?.ok){hint=messages.panel;paint();}}
   async function openImport(){
@@ -256,23 +260,29 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     else if(state==="cancelled"&&appendCancelled)void append();
     else if(["resume","paused"].includes(state))void send("resume-source").then(r=>r?.ok?refresh():panel()).catch(()=>refresh());
     else if(["cancelled","restart"].includes(state)&&chooseTarget){
-      closeMenu();menu.replaceChildren();
-      menuAction("按当前保存设置重新导入","Import again with current settings",doSave);
-      menuAction("查看或更改保存位置","Review or change destination",panel);
+      closeMenu();menu.replaceChildren(
+        menuButton("按当前保存设置重新导入","Import again with current settings",doSave),
+        menuButton("查看或更改保存位置","Review or change destination",panel));
       menu.hidden=false;toggle.setAttribute("aria-expanded","true");menu.firstElementChild.focus();
     }else if(["save","cancelled","restart","failed"].includes(state))void doSave();
     else if(state==="uncertain")void refresh(true);
     else void panel();};
   function fillMenu(){
-    const focused=menu.contains(shadow.activeElement)?shadow.activeElement.textContent:null;menu.replaceChildren();
+    // A receipt can arrive between pointerdown and click. Keep unchanged
+    // commands attached, including their keyboard focus and accessibility IDs.
+    const focused=menu.contains(shadow.activeElement)?shadow.activeElement:null;
+    const existing=new Map([...menu.children].map(b=>[b.textContent,b])),next=[];
+    function menuAction(cn,en,action){
+      const button=existing.get(L(cn,en))||menuButton(cn,en,action);
+      next.push(button);return button;
+    }
     if(!busy&&["append-ready","append-complete","append-partial","append-review","append-processed"].includes(state))
       menuAction("保存或更新当前对话","Save or update this conversation",doSave);
     if(!busy&&!["connect","reconnect","checking","unavailable"].includes(state))menuAction("选择消息追加到…","Select messages and append to…",append);
     if(!busy&&manualLookup&&["save","destination"].includes(state))
       menuAction("查找已存版本","Find saved version",()=>saved("find-saved"));
     if(!busy&&["previous","saved","copy","partial","update","changed-source"].includes(state)){
-      menuAction("打开已存版本","Open saved version",()=>saved("open-saved"));
-      menu.lastElementChild.dataset.openSaved="";
+      menuAction("打开已存版本","Open saved version",()=>saved("open-saved")).dataset.openSaved="";
     }
     // The host owns delivery after the archive is sealed. Closing this source page
     // must not pretend to cancel a request already acknowledged by Reader.
@@ -280,8 +290,10 @@ globalThis.ReaderSourceControl=({pathId,capture,cancel,probe})=>{
     if(!busy)menuAction("批量导入…","Batch import…",openImport);
     if(["connect","reconnect"].includes(state))menuAction("连接 Reader","Connect Reader",panel);
     if(!busy)menuAction("在此对话隐藏悬浮条","Hide toolbar for this chat",conceal);
+    for(const button of existing.values())if(!next.includes(button))button.remove();
+    next.forEach((button,i)=>{if(menu.children[i]!==button)menu.insertBefore(button,menu.children[i]||null);});
     if(!menu.childElementCount){closeMenu();return;}
-    if(focused)([...menu.children].find(b=>b.textContent===focused)||menu.firstElementChild)?.focus({preventScroll:true});
+    if(focused&&!menu.contains(focused))menu.firstElementChild.focus({preventScroll:true});
   }
   toggle.onclick=e=>{if(!e.isTrusted)return;note.hidden=true;if(!menu.hidden){closeMenu(true);return;}fillMenu();
     if(!menu.childElementCount){closeMenu(true);return;}

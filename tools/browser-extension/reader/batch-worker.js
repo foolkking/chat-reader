@@ -16,7 +16,7 @@ async function catalogueNames(scope,found,keys){
   if(!/^[a-f0-9]{64}$/.test(scope||""))return {groups:found.groups||{},evidence:found.evidence||{}};
   const cacheKey="reader-project-names:"+scope;
   return navigator.locks.request(cacheKey,async()=>{
-    const session=chrome.storage.session,prior=(await session.get(cacheKey))[cacheKey]||[];
+    const session=ReaderStore.session,prior=(await session.get(cacheKey))[cacheKey]||[];
     const cache=ReaderRoutes.projectNameCache(prior),evidence={...found.evidence};
     for(const key of keys)evidence[key]||={source:"missing",confidence:"none"};
     const result=cache.merge(scope,{groups:found.groups,evidence},found.at);
@@ -27,13 +27,13 @@ async function catalogueNames(scope,found,keys){
 }
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
   if(m?.kind==="batch-source-error"&&source(s)){
-    (async()=>{await ReaderClient.trust;const snapshot=await chrome.storage.local.get(["batchPlan","batchBacklog","jobs","device"]),{device}=snapshot;
+    (async()=>{await ReaderClient.trust;const snapshot=await ReaderStore.local.get(["batchPlan","batchBacklog","jobs","device"]),{device}=snapshot;
       const batchPlan=ReaderBatch.plans(snapshot).find(p=>p.items.some(i=>i.key===m.attempt&&ReaderBatch.executable(i)));
       if(!ReaderBatch.owned(batchPlan,device,READER_ORIGIN)||batchPlan.source.kind!=="web")return;
-      const c=(await chrome.storage.session.get("catalog:"+batchPlan.source.catalog))["catalog:"+batchPlan.source.catalog];
+      const c=(await ReaderStore.session.get("catalog:"+batchPlan.source.catalog))["catalog:"+batchPlan.source.catalog];
       if(!c||c.tab!==s.tab.id||c.nonce!==m.nonce)return;
       await navigator.locks.request("reader-jobs",async()=>{
-        const {device:live,jobs:now=[]}=await chrome.storage.local.get(["device","jobs"]);
+        const {device:live,jobs:now=[]}=await ReaderStore.local.get(["device","jobs"]);
         if(!ReaderBatch.owned(batchPlan,live,READER_ORIGIN))return;
         const j=now.find(j=>j.key===m.attempt&&j.batch===batchPlan.id&&j.device===device.id);
         // The capture host owns a more precise terminal fact; this notification is also possible
@@ -41,7 +41,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
         if(j&&!j.iid&&!j.packageReady&&["source-starting","reading"].includes(j.phase)){
           const diag=ReaderProgress.sourceDiagnostic(m.diagnostic,ReaderProgress.snapshot(j.step)?.stage||"source");
           Object.assign(j,{active:false,phase:diag.category==="cancelled"?"cancelled":"capture-interrupted",diagnostic:diag,finishedAt:Date.now()});
-          await chrome.storage.local.set({jobs:now});
+          await ReaderStore.local.set({jobs:now});
         }
       });
     })().catch(()=>{});return;
@@ -66,7 +66,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
       if(!await centerPage(s))return {};
       const list=tabs.filter(t=>{try{const u=new URL(t.url);return u.origin==="https://chatgpt.com"&&ReaderRoutes.eligible(u.pathname);}catch{return false;}});
       const win=s.tab?.windowId??(await chrome.windows?.getCurrent?.())?.id;
-      const key="launch-tab:"+win, hint=(await chrome.storage.session.get(key))[key];
+      const key="launch-tab:"+win, hint=(await ReaderStore.session.get(key))[key];
       return {tabs:list.map(t=>({id:t.id,title:String(t.title||"ChatGPT").slice(0,160),sameWindow:t.windowId===win,active:t.active===true,preferred:t.id===hint,lastAccessed:t.lastAccessed||0}))};
     }
     if(m.kind==="batch-discover"){
@@ -81,13 +81,13 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
       if(!await centerPage(s))throw Error("source-changed");
       const names=await catalogueNames(d.scope,{...d,at},keys),record={...d,...names,tab:tab.id,at};
       const binding={tab:tab.id,nonce:d.nonce,path:d.path,scope:d.scope,keys};
-      await chrome.storage.session.set({["catalog:"+catalog]:record,["name-watch:"+catalog]:binding});
-      if(!await centerPage(s)){await chrome.storage.session.remove(["catalog:"+catalog,"name-watch:"+catalog]);throw Error("source-changed");}
+      await ReaderStore.session.set({["catalog:"+catalog]:record,["name-watch:"+catalog]:binding});
+      if(!await centerPage(s)){await ReaderStore.session.remove(["catalog:"+catalog,"name-watch:"+catalog]);throw Error("source-changed");}
       return {...d,...names,observed:d.evidence||{},catalog};
     }
     if(m.kind==="batch-project-names"){
       if(!saveUuid(m.catalog))throw Error("source-changed");
-      const key="name-watch:"+m.catalog,binding=(await chrome.storage.session.get(key))[key];
+      const key="name-watch:"+m.catalog,binding=(await ReaderStore.session.get(key))[key];
       if(!binding?.scope)throw Error("source-changed");
       const tab=await chrome.tabs.get(binding.tab),url=new URL(tab.url);
       if(url.origin!=="https://chatgpt.com"||url.pathname!==binding.path)throw Error("source-changed");
@@ -99,7 +99,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
       if(!await centerPage(s))throw Error("source-changed");
       return {catalog:m.catalog,scope:binding.scope,namesRevision:changed.namesRevision,observed:changed.evidence||{},...names};
     }
-    const snapshot=await chrome.storage.local.get(["batchPlan","batchBacklog","device"]),{device}=snapshot;
+    const snapshot=await ReaderStore.local.get(["batchPlan","batchBacklog","device"]),{device}=snapshot;
     const plan=ReaderBatch.plans(snapshot).find(p=>p.id===m.plan);
     if(plan?.id!==m.plan||plan?.device!==device?.id||device?.origin!==READER_ORIGIN||plan.origin!==READER_ORIGIN||plan.user!==device.user||plan.source.kind!=="web")throw Error("owner-changed");
     const item=plan.items.find(i=>i.key===m.key&&ReaderBatch.executable(i));if(!item)throw Error("plan-invalid");
@@ -107,7 +107,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
     // and the fixed selection, never act on a cancelled or retargeted snapshot.
     const current=async()=>{
       if(!await centerPage(s))throw Error("source-changed");
-      const stored=await chrome.storage.local.get(["device","batchPlan","batchBacklog"]),now=stored.device,next=ReaderBatch.plans(stored).find(p=>p.id===m.plan);
+      const stored=await ReaderStore.local.get(["device","batchPlan","batchBacklog"]),now=stored.device,next=ReaderBatch.plans(stored).find(p=>p.id===m.plan);
       if(now?.id!==device.id||now.user!==device.user||now.origin!==device.origin||
         next?.id!==plan.id||next.device!==device.id||next.user!==device.user||next.origin!==READER_ORIGIN)throw Error("owner-changed");
       const row=next.items.find(i=>i.key===item.key);
@@ -118,8 +118,8 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
     const key=await sourceKey(item.id);
     return navigator.locks.request("reader-start:"+key,async()=>{
       await current();
-      const {jobs=[]}=await chrome.storage.local.get("jobs");
-      const c=(await chrome.storage.session.get("catalog:"+plan.source.catalog))["catalog:"+plan.source.catalog];
+      const {jobs=[]}=await ReaderStore.local.get("jobs");
+      const c=(await ReaderStore.session.get("catalog:"+plan.source.catalog))["catalog:"+plan.source.catalog];
       // Retained plans can still carry a project URL slug from an older client.
       const oldGroup=item.group?.startsWith("project:")&&ReaderRoutes.projectId(item.group.slice(8));
       if(!c||!c.scope||c.scope!==plan.source.scope||!c.rows.some(r=>r.id===item.id&&
@@ -144,20 +144,20 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
         mode:"save",attempt:item.key,expires:Date.now()+30000};
       if(t.replacementOf&&(!t.expected||t.expected.scope!==t.scope||t.expected.user!==t.user))throw Error("source-changed");
       try{
-        await chrome.storage.session.set({["ticket:"+ticket]:t});
+        await ReaderStore.session.set({["ticket:"+ticket]:t});
         await navigator.locks.request("reader-jobs",async()=>{
           await current();
-          const {device:now,jobs:list=[]}=await chrome.storage.local.get(["device","jobs"]);
+          const {device:now,jobs:list=[]}=await ReaderStore.local.get(["device","jobs"]);
           if(now?.id!==device.id||now.user!==device.user||now.origin!==device.origin)throw Error("owner-changed");
           const patch={device:device.id,batch:plan.id,sourceKey:key,title:item.title,phase:"source-starting",active:false};
           const before=list.find(j=>j.key===item.key);if(before)Object.assign(before,patch);else list.push({key:item.key,...patch});
-          await chrome.storage.local.set({jobs:list});
+          await ReaderStore.local.set({jobs:list});
         });
         await current();
         const r=await chrome.tabs.sendMessage(c.tab,{kind:"reader-batch-capture",id:item.id,path:c.path,scope:c.scope,nonce:c.nonce,
           ticket,attempt:item.key,textOnly:!plan.attachments,verifyOwner:!!t.replacementOf},{frameId:0});
         if(!r?.started)throw Error(r?.error||"source-changed");
-      }catch(e){await chrome.storage.session.remove("ticket:"+ticket);throw e;}
+      }catch(e){await ReaderStore.session.remove("ticket:"+ticket);throw e;}
       return {ok:true};
     });
   })().then(reply,e=>reply({error:["source-changed","source-busy","owner-changed","plan-invalid","upgrade-required","scope-unverified","receipt-invalid","reader-offline"].includes(e.message)?e.message:"source-unavailable"}));

@@ -84,7 +84,11 @@ def validate_neutral_template(archive: bytes, version: str) -> None:
             _need(m["permissions"] == ["identity", "storage", "offscreen", "downloads", "alarms"])
             _need(m["host_permissions"] == [NEUTRAL_ORIGIN + "/*", SOURCE, IMAGES + "/*"])
             _need(m["content_security_policy"] == {"extension_pages": _CSP, "sandbox": _SANDBOX})
-            _need(m["incognito"] == "not_allowed" and m["background"] == {"service_worker": "background.js"})
+            # Previously verified packages disabled private windows. A new package
+            # may opt into separate extension processes, never a shared worker.
+            _need(m["incognito"] in ("not_allowed", "split") and m["background"] == {"service_worker": "background.js"})
+            if m["incognito"] == "split":
+                _need("private-storage.js" in z.namelist())
             _need(m["sandbox"] == {"pages": ["static-sandbox.html"]})
             _need(m["web_accessible_resources"] == [
                 {"resources": ["frame.html"], "matches": [SOURCE], "use_dynamic_url": True}])

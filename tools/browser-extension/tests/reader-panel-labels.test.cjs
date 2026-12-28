@@ -2,6 +2,12 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const {JSDOM}=require("jsdom");
 const dir=path.join(__dirname,"../reader"),pid="00000000-0000-4000-8000-000000000001";
+test("only the browser manages private window access",()=>{
+  for(const surface of ["panel","center"]){
+    const source=["html","js"].map(ext=>fs.readFileSync(path.join(dir,`${surface}.${ext}`),"utf8")).join("\n");
+    assert.doesNotMatch(source,/isAllowedIncognitoAccess|private-(?:notice|access|manage|help)|:\/\/extensions\/\?id=/);
+  }
+});
 async function settle(check){for(let i=0;i<80;i++){if(check())return;await new Promise(r=>setTimeout(r,5));}assert.ok(check());}
 async function fixture(account={},capabilities={},sites){
   const dom=new JSDOM(fs.readFileSync(path.join(dir,"panel.html"),"utf8"),{url:"https://extension.example.test/panel.html",runScripts:"outside-only",pretendToBeVisual:true}),w=dom.window;
@@ -25,6 +31,7 @@ async function fixture(account={},capabilities={},sites){
   let onChanged;
   w.chrome={runtime:{getURL:f=>"chrome-extension://test/"+f,getManifest:()=>({version:"0.3.24"}),sendMessage:async()=>({ok:true})},
     storage:{local:storage,onChanged:{addListener(listener){onChanged=listener;}}}};
+  w.ReaderStore=w.chrome.storage;
   w.eval(["routes.js","glyphs.js","progress.js","panel-export.js","panel-jobs.js","panel.js"]
     .map(n=>fs.readFileSync(path.join(dir,n),"utf8")).join("\n"));
   try{await settle(()=>device?w.document.querySelector("#rows").children.length===1:!w.document.querySelector("#settings-label").hidden);}

@@ -1,7 +1,7 @@
 /* global ReaderClient, ReaderLocalArchive, ReaderProgress, ReaderBatch, READER_ORIGIN */
 (() => {
   const $=id=>document.getElementById(id),zh=navigator.language.startsWith("zh"),L=(c,e)=>zh?c:e;
-  const storage=chrome.storage.local,uuid=v=>typeof v==="string"&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(v);
+  const storage=ReaderStore.local,uuid=v=>typeof v==="string"&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(v);
   const el=(tag,copy,cls)=>{const n=document.createElement(tag);if(copy!=null)n.textContent=copy;if(cls)n.className=cls;return n;};
   const btn=(copy,fn)=>{const b=el("button",copy);b.onclick=()=>work(fn);return b;};
   const text=(id,c,e)=>$(id).textContent=L(c,e);
@@ -1281,7 +1281,7 @@
     if(result.scope!==plan.source.scope)throw Error("source-changed");
     await clearSource();source=result;await savePlan({source:{...plan.source,catalog:result.catalog,tab:result.tab}});await renderTasks();
   }));
-  chrome.storage.onChanged.addListener((changes,area)=>{
+  ReaderStore.onChanged.addListener((changes,area)=>{
     if(area!=="local")return;
     if(changes.device&&(changes.device.oldValue?.id!==changes.device.newValue?.id||changes.device.oldValue?.user!==changes.device.newValue?.user||changes.device.oldValue?.origin!==changes.device.newValue?.origin)){
       if(managingProjects)closeProjectManager();

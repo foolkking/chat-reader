@@ -47,6 +47,7 @@ async function statusFixture(details=true,preserveLocal=false){
       return {json:async()=>p==='capabilities'?{source_details:details,preserve_local_append:preserveLocal}:p==='sources/status'?body:
         {status:'committed',conversation_id:cid,...(details?{source_digest:digest}:{}),result:j.result}};}},
     chrome:{storage:{local:{get:async()=>local}},runtime:{onConnect:{addListener(){}}},tabs:{onActivated:{addListener(){}}}}});
+  c.ReaderStore=c.chrome.storage;
   vm.runInContext(read('source-actions.js'),c);
   const state=extra=>c.ReaderSourceAction({kind:'source-state',...extra},{tab:{id:1},documentId:'doc'},'/c/synthetic',async()=>{});
   return {state,j,saved,calls,local,excerptId,excerptStatus:v=>{excerptStatus=v;},set:value=>{body=value;}};

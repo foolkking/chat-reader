@@ -120,6 +120,7 @@ test("source project entry opens the same workspace without a new tab and preser
     chrome:{runtime:{id,getURL:n=>`chrome-extension://${id}/${n}`,onMessage:{addListener:f=>listeners.push(f)}},
       tabs:{get:async()=>tab,sendMessage:async(t,m,o)=>{sent.push({t,m,o});return {current:o.documentId==="original",ok:true};},create:async v=>{created.push(v);return v;},onRemoved:{addListener(){}}},
       action:{onClicked:{addListener(){}}}}});
+  c.ReaderStore=c.chrome.storage;
   vm.runInContext(script("routes.js"),c);vm.runInContext(script("surfaces.js"),c);
   const sender={id,frameId:0,documentId:"original",url:tab.url,tab},send=s=>new Promise(r=>listeners[0]({kind:"open-center",path:"/g/g-p-alpha/project"},s,r));
   assert.equal((await send(sender)).ok,true);assert.equal(created.length,0);

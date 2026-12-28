@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 补充[Chrome 无痕和 Edge InPrivate 的授权、存储与撤销](system/BROWSER_EXTENSION.md#private-windows)及分发兼容边界。
+
 2026-12-28 同步[目录移动和键盘焦点](system/USER_FLOWS.md#sidebar-drop-placement)及[离线重复定位、同机大包和多人等待](testing.md#placement-search-replay-20261228)。
 
 2026-12-28 同步[搜索返回与我的分享跨页撤销](system/USER_FLOWS.md#reader-find-return)和[单核轮转、真实浏览器回归](testing.md#find-shares-20261228)。

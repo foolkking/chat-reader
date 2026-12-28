@@ -61,6 +61,7 @@ async function fixture({plan=old,jobs=[],shared,search="",tabs=[],rows=[{id:"one
     }}};
   // Evaluate the selection model and controller in the same window: their Set
   // constructors must match. JSDOM also supplies that realm's URLSearchParams.
+  w.ReaderStore=w.chrome.storage;
   for(const file of ["routes.js","batch-model.js","center-selection.js","center-projects.js","project-manager.js","center.js"])w.eval(fs.readFileSync(path.join(dir,file),"utf8"));
   await until(()=>!w.document.querySelector("#resume-box").hidden||!plan);
   return {w,state,calls,requests,messages,removed,created,storage,shared,backend,close:()=>w.close(),

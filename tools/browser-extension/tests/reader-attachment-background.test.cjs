@@ -5,6 +5,7 @@ function fixture(){
   const env=vm.createContext({URL,Date,importScripts(){},chrome:{runtime:{id,getURL:p=>`chrome-extension://${id}/${p}`,onMessage:{addListener:f=>listeners.push(f)},onInstalled:event,onStartup:event},
     storage:{onChanged:event},alarms:{onAlarm:event},downloads:{onChanged:event,async download(options){downloads.push(options);return 9;}},
     tabs:{async get(){return {active,url:"https://chatgpt.com/c/synthetic",discarded:false};},async sendMessage(_id,_message,options){assert.equal(options.documentId,"document");return {current:confirmed};}}}});
+  env.ReaderStore=env.chrome.storage;
   for(const file of ["attachment-actions.js","background.js"])vm.runInContext(fs.readFileSync(path.join(__dirname,"../reader",file),"utf8"),env);
   const sender={id,tab:{id:1},documentId:"document",frameId:0,url:"https://chatgpt.com/c/synthetic",origin:"https://chatgpt.com",documentLifecycle:"active"};
   return {downloads,setActive:value=>{active=value;},setConfirmed:value=>{confirmed=value;},send:(patch={},who={})=>new Promise(resolve=>{

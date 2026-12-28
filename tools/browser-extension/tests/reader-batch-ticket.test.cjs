@@ -11,6 +11,7 @@ async function ticket(change){
   const env=vm.createContext({URL,Date,importScripts(){},navigator:{locks:{request:(_name,fn)=>fn()}},READER_ORIGIN:device.origin,liveBatch:async()=>true,ReaderClient:{trust:Promise.resolve(),boundDevice:async()=>device},
     chrome:{runtime:{id,getURL:p=>`chrome-extension://${id}/${p}`,onMessage:{addListener:f=>listeners.push(f)},onInstalled:event,onStartup:event},
       storage:{local:area({device,batchPlan:plan}),session:area({"ticket:t":t}),onChanged:event},alarms:{onAlarm:event},downloads:{onChanged:event}}});
+  env.ReaderStore=env.chrome.storage;
   vm.runInContext(source("batch-model.js"),env);vm.runInContext(source("background.js"),env);
   return new Promise(resolve=>listeners[0]({kind:"host-rpc",origin:device.origin,op:"ticket",ticket:"t",tab:1,doc:"doc"},{url:`chrome-extension://${id}/host.html`},resolve));
 }

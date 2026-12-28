@@ -30,7 +30,7 @@ function copyMember(src,dest){
   const text=path.basename(src)==="LICENSE" || /\.(?:js|css|html|md|txt)$/.test(src);
   fs.writeFileSync(dest,text?Buffer.from(b.toString("latin1").replace(/\r\n/g,"\n"),"latin1"):b,{flag:"wx"});
 }
-for (const name of ["background.js","client.js","source-actions.js","source-control.js","attachment-actions.js","append-picker.js","capture.js","glyphs.js","visible.js","static-raster.js","static-capture.js","static-dom.js","static-sandbox.js","static-sandbox.html","package.js","host.js","host.html","transfer-state.js",
+for (const name of ["background.js","private-storage.js","client.js","source-actions.js","source-control.js","attachment-actions.js","append-picker.js","capture.js","glyphs.js","visible.js","static-raster.js","static-capture.js","static-dom.js","static-sandbox.js","static-sandbox.html","package.js","host.js","host.html","transfer-state.js",
                     "progress.js","sha256.js","upload.js","source-file.js","routes.js","surface-state.js","surfaces.js","frame.html","frame.js","page-index.js","outline-tree.js","launcher.js","overlay.js","native-scroll.js","native-scroll-main.js","site-diagnostics.js",
                     "center.html","center.css","center.js","center-selection.js","center-projects.js","project-manager.js","batch-model.js","zip-source.js","archive-source.js","workspace.js","batch-worker.js",
                     "panel.html","panel.js","panel-jobs.js","panel-export.js","panel.css","vendor/fflate-0.8.3.js","vendor/fflate-LICENSE.txt"]){
@@ -62,7 +62,7 @@ fs.writeFileSync(path.join(out,"manifest.json"),JSON.stringify({
     extension_pages:"script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' "+sites.join(" ")+" https://images.openai.com",
     sandbox:"sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; frame-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   },
-  incognito:"not_allowed"
+  incognito:"split"
 },null,2));
 console.log(`Built private Reader extension ${id}`);
 if(zipRequested){

@@ -30,6 +30,7 @@ function fixture(){
           (t.active||m.requireForeground===false)};
       }}}
   });
+  env.ReaderStore=env.chrome.storage;
   for(const file of ["progress","source-actions","batch-model","background"])
     vm.runInContext(fs.readFileSync(path.join(__dirname,"../reader/"+file+".js"),"utf8"),env,{filename:file});
   function send(m,s){return new Promise(resolve=>{for(const listener of listeners)if(listener(m,s,resolve))return;resolve(null);});}

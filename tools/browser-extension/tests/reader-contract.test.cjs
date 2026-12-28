@@ -55,7 +55,7 @@ test("private package is origin-bound, has no generic tab/cookie permissions, an
   for(const origin of ["https://chatgpt.com.","https://images.openai.com","https://images.openai.com.:8443"])
     assert.notEqual(build(origin).status,0);
   assert.equal(build("https://reader.example.test").status,0);const m=JSON.parse(fs.readFileSync(path.join(out,"manifest.json")));
-  assert.deepEqual(m.host_permissions,["https://reader.example.test/*","https://chatgpt.com/*","https://images.openai.com/*"]);assert.equal(m.incognito,"not_allowed");
+  assert.deepEqual(m.host_permissions,["https://reader.example.test/*","https://chatgpt.com/*","https://images.openai.com/*"]);assert.equal(m.incognito,"split");
   assert.ok(!m.permissions.some(x=>["cookies","tabs","debugger","webRequest","scripting","<all_urls>"].includes(x))&&!m.externally_connectable);
   const text=name=>fs.readFileSync(path.join(out,name),"utf8");
   // Revised G5 contract: ordinary webpages may explicitly open an extension-
@@ -68,6 +68,14 @@ test("private package is origin-bound, has no generic tab/cookie permissions, an
   for(const imp of text(m.background.service_worker).matchAll(/importScripts\(([^)]+)\)/g))
     for(const ref of imp[1].matchAll(/"([^"]+)"/g))included.push(ref[1]);
   for(const name of included){assert.match(name,/^[\w/.-]+$/);assert.ok(fs.statSync(path.join(out,name)).isFile(),name);}
+  for(const name of ["panel.html","center.html","background.js"]){
+    const entry=text(name);
+    assert.ok(entry.indexOf("private-storage.js")>=0&&entry.indexOf("private-storage.js")<entry.indexOf("client.js"));
+  }
+  for(const name of ["background.js","surfaces.js","source-actions.js","batch-worker.js","panel.js","center.js"]){
+    assert.doesNotMatch(text(name),/chrome\.storage\b/,`${name} must use the active profile's store`);
+  }
+  assert.ok(!m.content_scripts.some(c=>c.js.some(file=>["client.js","private-storage.js"].includes(file))));
   assert.ok(included.includes("transfer-state.js")&&included.includes("source-actions.js")&&included.includes("append-picker.js"));
   for(const name of ["center.js","center.css","workspace.js","batch-worker.js","batch-model.js","zip-source.js","archive-source.js"])
     assert.ok(included.includes(name),"Missing import center resource: "+name);
@@ -156,6 +164,7 @@ test("without a retained local receipt, source status looks up only the open Cha
         },
       },
     });
+    env.ReaderStore=env.chrome.storage;
     vm.runInContext(fs.readFileSync(path.join(__dirname,"../reader/source-actions.js"),"utf8"),env);
     const invoke=async(k=kind,doc="document-1",id=sourceId,tab=4)=>JSON.parse(JSON.stringify(await env.ReaderSourceAction(
       {kind:k,path:`/c/${id}`},{tab:{id:tab},documentId:doc},`/c/${id}`,async()=>{})));
@@ -204,6 +213,19 @@ test("without a retained local receipt, source status looks up only the open Cha
   assert.ok(manual.requests.every(r=>r.deviceId==="device-1"));
   assert.deepEqual(manual.requests.map(r=>r.path),Array.from({length:3},()=>["capabilities","sources/status"]).flat());
 });
+test("a private client cannot fall back to shared credentials or jobs, including when IndexedDB fails",async()=>{
+  const vm=require("node:vm"),origin="https://reader.example.test",script=name=>fs.readFileSync(path.join(__dirname,"../reader",name),"utf8");
+  const access={async setAccessLevel({accessLevel}){assert.equal(accessLevel,"TRUSTED_CONTEXTS");}};
+  const shared=new Proxy(access,{get(target,key){if(key!=="setAccessLevel")assert.fail("accessed shared storage");return target[key];}});
+  const env=vm.createContext({READER_ORIGIN:origin,chrome:{extension:{inIncognitoContext:true},storage:{local:shared,session:shared}},
+    TextEncoder,navigator:{locks:{request:async(_,fn)=>fn()}},BroadcastChannel:class{},
+    indexedDB:{open(){throw Error("private storage unavailable");}}});
+  vm.runInContext(script("private-storage.js"),env);
+  vm.runInContext(script("client.js"),env);
+  await assert.rejects(env.ReaderClient.trust,/private storage unavailable/);
+  await assert.rejects(env.ReaderClient.boundDevice(),/private storage unavailable/);
+  await assert.rejects(vm.runInContext("ReaderStore.session.clear()",env),/private storage unavailable/);
+});
 test("changing the configured Reader origin forgets only the old device data, without any network request",async()=>{
   const vm=require("node:vm"),device={id:"fixture-device",origin:"https://previous.example.test"};
   const local={device,jobs:[{}],destination:{},exportJob:{},seenWarnings:["seen"],sourceLookupDevice:device.id,
@@ -229,6 +251,7 @@ test("source task display is attempt/account scoped and an extended append ticke
     ReaderClient:{trust:Promise.resolve(),rememberSources:async()=>{},rememberedSource:async()=>false,request:async(_id,path)=>({json:async()=>path==="capabilities"?
       {protocol:1,import_profile:"reader-chat-v1",capture:true,resumable_capture:true,selective_append:true,selective_append_ranges:extended}:
       {...receipt,conversation_id:"00000000-0000-4000-8000-000000000099"}})}});
+  env.ReaderStore=env.chrome.storage;
   for(const file of ["progress.js","source-actions.js"])vm.runInContext(fs.readFileSync(path.join(__dirname,"../reader",file),"utf8"),env);
   const sender={tab:{id:4},documentId:"synthetic-document"},invoke=async(kind,attempt)=>JSON.parse(JSON.stringify(await env.ReaderSourceAction(
     {kind,attempt},sender,"/c/synthetic-task",async()=>{})));

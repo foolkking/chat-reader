@@ -1,8 +1,9 @@
-/* global READER_ORIGIN */
+/* global READER_ORIGIN, ReaderPrivateStorage */
+const ReaderStore=chrome.extension?.inIncognitoContext?ReaderPrivateStorage():chrome.storage;
 globalThis.ReaderClient=(()=>{
-  const storage=chrome.storage.local,sites=globalThis.READER_SITES;
+  const storage=ReaderStore.local,sites=globalThis.READER_SITES;
   const scopedKeys=["device","destination","jobs","exportJob","seenWarnings","hiddenTasks","sourceLookupDevice","sourceChecks","batchPlan","batchBacklog","batchMappings","importTargets"];
-  const trust=Promise.all([storage,chrome.storage.session].map(s=>s.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"})))
+  const trust=Promise.all([chrome.storage.local,chrome.storage.session].map(s=>s.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"})))
     .then(()=>navigator.locks.request("reader-device",async()=>{
       const {device,readerInstanceOrigin}=await storage.get(["device","readerInstanceOrigin"]);
       // Bind once per execution context. A pending request always retains the
@@ -14,7 +15,7 @@ globalThis.ReaderClient=(()=>{
       if(changed||readerInstanceOrigin===undefined){
         // Legacy profiles can still hold unbound frame grants, tickets and catalogues.
         // Keep only explicitly attributable credentials on a same-site upgrade.
-        const session=chrome.storage.session,{access,pairing}=changed?{}:await session.get(["access","pairing"]);
+        const session=ReaderStore.session,{access,pairing}=changed?{}:await session.get(["access","pairing"]);
         await session.clear();
         if(device&&access?.origin===READER_ORIGIN&&access.device===device.id&&access.until>Date.now())await session.set({access});
         if(pairing?.origin===READER_ORIGIN&&pairing.until>Date.now())await session.set({pairing});
@@ -40,7 +41,7 @@ globalThis.ReaderClient=(()=>{
         if(device?.id!==expectedDevice)throw Error("owner-changed");
         const snapshot=await storage.get(["jobs","batchPlan","batchBacklog","exportJob"]);
         const {jobs=[],exportJob}=snapshot;
-        const session=chrome.storage.session,grants=await session.get(null);
+        const session=ReaderStore.session,grants=await session.get(null);
         if(grants.pairing?.until>Date.now()||Object.entries(grants).some(([key,t])=>key.startsWith("ticket:")&&t?.expires>Date.now())||
           exportJob&&!exportJob.aid||jobs.some(j=>!j.replacedBy&&(ReaderProgress.holdsSource(j)||ReaderProgress.watchReceipt(j)||
             ReaderProgress.scheduledCheck(j)||j.phase==="other-transfer"))||
@@ -62,7 +63,7 @@ globalThis.ReaderClient=(()=>{
   async function remember(body){
     await storage.set({device:{origin:READER_ORIGIN,id:body.device_id,user:body.user_id,name:body.account,
       email:typeof body.email==="string"?body.email:null,refresh:body.refresh_token}});
-    await chrome.storage.session.set({access:{origin:READER_ORIGIN,token:body.access_token,device:body.device_id,until:Date.now()+body.expires_in*1000-15000}});
+    await ReaderStore.session.set({access:{origin:READER_ORIGIN,token:body.access_token,device:body.device_id,until:Date.now()+body.expires_in*1000-15000}});
   }
   async function connect(){
     await trust;
@@ -80,7 +81,7 @@ globalThis.ReaderClient=(()=>{
   async function pair(action){
     await trust;
     return navigator.locks.request("reader-device",async()=>{
-      const session=chrome.storage.session, client=chrome.runtime.id;
+      const session=ReaderStore.session, client=chrome.runtime.id;
       const device=await boundDevice();
       let p=(await session.get("pairing")).pairing;
       if(p&&(p.origin!==READER_ORIGIN||Date.now()>=p.until)){await session.remove("pairing");p=null;}
@@ -112,7 +113,7 @@ globalThis.ReaderClient=(()=>{
   }
   async function lockedAccess(deviceId,rejected){
       const device=await boundDevice();if(!device||device.id!==deviceId)throw Error("Reconnect this Reader account.");
-      const {access}=await chrome.storage.session.get("access");
+      const {access}=await ReaderStore.session.get("access");
       if(access?.origin===READER_ORIGIN&&access.device===device.id&&access.until>Date.now()&&access.token!==rejected)return access.token;
       const body=await (await call("token",json("POST",{client:chrome.runtime.id,refresh:device.refresh}))).json();
       if(body.device_id!==device.id||body.user_id!==device.user)throw Error("Account changed.");await remember(body);return body.access_token;
@@ -134,7 +135,7 @@ globalThis.ReaderClient=(()=>{
     return navigator.locks.request("reader-device",async()=>{
       const device=await boundDevice();
       if(device?.origin===READER_ORIGIN){try{await call("device",{method:"DELETE",headers:{Authorization:"Bearer "+await lockedAccess(device.id)}});}catch(e){if(![401,403,404].includes(e.status))throw e;}}
-      await storage.remove(scopedKeys);await chrome.storage.session.clear();
+      await storage.remove(scopedKeys);await ReaderStore.session.clear();
     });
   }
   async function confirmProject(device,name){

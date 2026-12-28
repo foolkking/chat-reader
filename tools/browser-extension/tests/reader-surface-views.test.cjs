@@ -31,6 +31,7 @@ function fixture({batch=false,sidePanel=true}={}){
           return {ok:true,started:true};
         },
         create:async args=>{created.push(args);return args;},onRemoved:{addListener:fn=>{removed=fn;}}}}});
+  c.ReaderStore=c.chrome.storage;
   for(const file of ["routes.js","surfaces.js",...(batch?["batch-model.js","batch-worker.js"]:[])])
     vm.runInContext(fs.readFileSync(path.join(__dirname,"../reader",file),"utf8"),c);
   const top={id,tab:pages.get(1),frameId:0,documentId:"source-doc",url:pages.get(1).url};
@@ -108,6 +109,15 @@ test("popup: other webpages open the fixed private library without invoking side
   const f=fixture();await f.action(2);assert.deepEqual(f.opened,[]);
   assert.deepEqual(json(f.created),[{url:base+"panel.html"}]);assert.equal(f.sent.length,0);
   const missing=fixture({sidePanel:false});await missing.action(2);assert.deepEqual(json(missing.created),[{url:base+"panel.html"}]);
+});
+test("the private toolbar fallback explicitly opens a private library popup",async()=>{
+  const f=fixture(),made=[];
+  f.c.chrome.extension={inIncognitoContext:true};
+  f.c.chrome.windows={create:async opts=>{made.push(opts);return {id:101};}};
+  await f.action(2);
+  assert.equal(made.length,1);
+  assert.equal(made[0].url,base+"panel.html");
+  assert.equal(made[0].incognito,true);
 });
 test("popup: unavailable source falls back once, reuses only its own live library window",async()=>{
   const f=fixture(),windows=new Map(),made=[],focused=[];

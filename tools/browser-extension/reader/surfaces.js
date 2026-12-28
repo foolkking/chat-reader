@@ -17,7 +17,7 @@ async function liveParent(owner) {
 }
 async function authorizedFrame(s) {
   if (!framePage(s)) return null;
-  const key="frame:"+s.documentId, owner=(await chrome.storage.session.get(key))[key];
+  const key="frame:"+s.documentId, owner=(await ReaderStore.session.get(key))[key];
   return owner && privateView(owner.view) && owner.tab===s.tab.id && await liveParent(owner) ? owner : null;
 }
 async function sourceView(owner,view) {
@@ -28,7 +28,7 @@ async function libraryWindow(tab){
   // A fixed extension document, never an arbitrary URL or a page-supplied target.
   // Keep this fallback outside the webpage: it must not resize or navigate the source.
   return navigator.locks.request("reader-library-window",async()=>{
-    const store=chrome.storage.session,key="library-window",saved=(await store.get(key))[key];
+    const store=ReaderStore.session,key="library-window",saved=(await store.get(key))[key];
     if(chrome.windows&&Number.isSafeInteger(saved)){
       const win=await chrome.windows.get(saved,{populate:true}).catch(()=>null);
       if(win?.type==="popup"&&win.tabs?.some(t=>t.url===chrome.runtime.getURL("panel.html"))){
@@ -37,7 +37,8 @@ async function libraryWindow(tab){
       }
     }
     if(chrome.windows){
-      const win=await chrome.windows.create({url:chrome.runtime.getURL("panel.html"),type:"popup",width:540,height:740,focused:true});
+      const win=await chrome.windows.create({url:chrome.runtime.getURL("panel.html"),type:"popup",width:540,height:740,focused:true,
+        ...(chrome.extension?.inIncognitoContext?{incognito:true}:{})});
       if(Number.isSafeInteger(win?.id)){
         await store.set({[key]:win.id,...(Number.isSafeInteger(tab?.id)?{["launch-tab:"+win.id]:tab.id}:{})});return;
       }
@@ -45,7 +46,7 @@ async function libraryWindow(tab){
   });
 }
 chrome.action.onClicked.addListener(async tab => {
-  if(Number.isSafeInteger(tab?.id))void chrome.storage.session.set({["launch-tab:"+tab.windowId]:tab.id}).catch(()=>{});
+  if(Number.isSafeInteger(tab?.id))void ReaderStore.session.set({["launch-tab:"+tab.windowId]:tab.id}).catch(()=>{});
   try{
     const url=new URL(tab?.url);
     if(url.origin==="https://chatgpt.com"&&ReaderRoutes.eligible(url.pathname)){
@@ -62,15 +63,15 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
     await ReaderClient.trust;
     if (key==="panel-allowed") {
       if(!privatePage(s,"host.html"))return false;
-      const ownerKey="frame:"+m.doc, owner=(await chrome.storage.session.get(ownerKey))[ownerKey];
+      const ownerKey="frame:"+m.doc, owner=(await ReaderStore.session.get(ownerKey))[ownerKey];
       return !!(owner&&privateView(owner.view)&&owner.tab===m.tab&&await liveParent(owner));
     }
     if (key==="frame-claim" && framePage(s) && /^[\da-f-]{36}$/.test(m.ticket)) {
       return navigator.locks.request("reader-frame-ticket", async()=>{
-        const k="surface:"+m.ticket, owner=(await chrome.storage.session.get(k))[k];
+        const k="surface:"+m.ticket, owner=(await ReaderStore.session.get(k))[k];
         if(!owner||!privateView(owner.view)||owner.tab!==s.tab.id||owner.expires<Date.now()||!await liveParent(owner))return {};
-        if((await chrome.storage.session.get("frame:"+s.documentId))["frame:"+s.documentId])return {};
-        await chrome.storage.session.remove(k);await chrome.storage.session.set({["frame:"+s.documentId]:owner});
+        if((await ReaderStore.session.get("frame:"+s.documentId))["frame:"+s.documentId])return {};
+        await ReaderStore.session.remove(k);await ReaderStore.session.set({["frame:"+s.documentId]:owner});
         return {ok:true,view:owner.view,tab:owner.tab};
       });
     }
@@ -84,7 +85,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
     }
     if(key==="frame-ready"){
       const owner=await authorizedFrame(s);if(!owner)return {};
-      const k="surface-ui:"+owner.doc+":"+owner.view,state=(await chrome.storage.session.get(k))[k];
+      const k="surface-ui:"+owner.doc+":"+owner.view,state=(await ReaderStore.session.get(k))[k];
       return state?{active:state.active,settings:state.settings,revision:state.revision}:{};
     }
     if(key==="open-center"){
@@ -99,14 +100,14 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
     if(key==="surface-state"){
       if(!privateView(m.view)||typeof m.active!=="boolean"||!Number.isSafeInteger(m.revision)||m.revision<0)return {};
       return navigator.locks.request("reader-surface-state:"+owner.doc,async()=>{
-        const all=await chrome.storage.session.get(null);
+        const all=await ReaderStore.session.get(null);
         const stateKey="surface-ui:"+owner.doc+":"+m.view;
         if((all[stateKey]?.revision??-1)>m.revision)return {};
-        await chrome.storage.session.set({[stateKey]:{...owner,active:m.active,settings:m.active&&m.settings===true,revision:m.revision}});
+        await ReaderStore.session.set({[stateKey]:{...owner,active:m.active,settings:m.active&&m.settings===true,revision:m.revision}});
         for(const [k,v] of Object.entries(all)){
           if(!k.startsWith("frame:")||v.tab!==owner.tab||v.doc!==owner.doc||v.path!==owner.path||v.view!==m.view||(v.revision??-1)>m.revision)continue;
           if(!await liveParent(owner))return {};
-          await chrome.storage.session.set({[k]:{...v,revision:m.revision}});
+          await ReaderStore.session.set({[k]:{...v,revision:m.revision}});
           await chrome.tabs.sendMessage(owner.tab,{kind:"reader-surface-state",active:m.active,settings:m.active&&m.settings===true,revision:m.revision},
             {documentId:k.slice(6)}).catch(()=>{});
         }
@@ -118,29 +119,29 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
       if(Object.hasOwn(m,"position")){
         if(!valid(m.position))return {};
         const position={x:m.position.x,y:m.position.y};
-        await chrome.storage.local.set({launcherPosition:position});return {position};
+        await ReaderStore.local.set({launcherPosition:position});return {position};
       }
-      const p=(await chrome.storage.local.get("launcherPosition")).launcherPosition;
+      const p=(await ReaderStore.local.get("launcherPosition")).launcherPosition;
       return {position:valid(p)?{x:p.x,y:p.y}:null};
     }
     if(key==="frame-ticket"){
       // Omitted view keeps the original library caller compatible; explicit invalid values fail closed.
       owner.view=m.view===undefined?"library":m.view;if(!privateView(owner.view))return {};
-      const ticket=crypto.randomUUID(),store=chrome.storage.session,all=await store.get(null);
+      const ticket=crypto.randomUUID(),store=ReaderStore.session,all=await store.get(null);
       const stale=Object.entries(all).filter(([k,v])=>(k.startsWith("surface:")&&v.expires<Date.now())||
         ((k.startsWith("surface:")||k.startsWith("frame:")||k.startsWith("surface-ui:"))&&v.tab===owner.tab&&(v.doc!==owner.doc||v.path!==owner.path))).map(([k])=>k);
       if(stale.length)await store.remove(stale);await store.set({["surface:"+ticket]:owner});return {ticket};
     }
     if(key==="surface-tab"){
-      if(["outline","library","import"].includes(m.view))await chrome.storage.local.set({surfaceView:m.view});
-      return {view:(await chrome.storage.local.get("surfaceView")).surfaceView||"outline"};
+      if(["outline","library","import"].includes(m.view))await ReaderStore.local.set({surfaceView:m.view});
+      return {view:(await ReaderStore.local.get("surfaceView")).surfaceView||"outline"};
     }
     if(key==="open-center")return sourceView(owner,"import");
     return {};
   })().then(reply,()=>reply({}));return true;
 });
 chrome.tabs.onRemoved.addListener(async tab=>{
-  const store=chrome.storage.session,all=await store.get(null);
+  const store=ReaderStore.session,all=await store.get(null);
   const keys=Object.entries(all).filter(([k,v])=>(k.startsWith("surface:")||k.startsWith("frame:")||k.startsWith("surface-ui:"))&&v.tab===tab).map(([k])=>k);
   if(keys.length)await store.remove(keys);
 });

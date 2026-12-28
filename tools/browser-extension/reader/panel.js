@@ -1,6 +1,6 @@
 /* Native Reader client: catalog metadata only; the Reader webpage owns the document and its files. */
 const $=id=>document.getElementById(id), zh=navigator.language.startsWith("zh"), L=(cn,en)=>zh?cn:en,loc=L;
-const storage=chrome.storage.local, glyph=ReaderGlyph, uuid=s=>typeof s==="string"&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(s);
+const storage=ReaderStore.local, glyph=ReaderGlyph, uuid=s=>typeof s==="string"&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(s);
 const node=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x;};
 const label=(el,copy)=>{el.title=copy;el.setAttribute("aria-label",copy);};
 const icon=(el,name,copy)=>{el.replaceChildren(glyph(name));label(el,copy);};
@@ -447,7 +447,7 @@ $("q").oncompositionstart=()=>{composing=true;clearTimeout(timer);epoch++;catalo
 function schedule(){if(composing)return;clearTimeout(timer);epoch++;catalogController?.abort();timer=setTimeout(()=>load(true),180);}
 $("q").oninput=schedule;$("search").onsubmit=e=>{e.preventDefault();if(!composing)load(true);};
 $("filter").onchange=$("view").onchange=()=>load(true);$("more").onclick=()=>run($("more"),()=>load(false));
-chrome.storage.onChanged.addListener((c,area)=>{if(area!=="local")return;if(c.device&&(c.device.newValue?.id!==device?.id||c.device.newValue?.user!==device?.user||c.device.newValue?.origin!==device?.origin)){catalogController?.abort();epoch++;projects=[];caps={};options=null;
+ReaderStore.onChanged.addListener((c,area)=>{if(area!=="local")return;if(c.device&&(c.device.newValue?.id!==device?.id||c.device.newValue?.user!==device?.user||c.device.newValue?.origin!==device?.origin)){catalogController?.abort();epoch++;projects=[];caps={};options=null;
   preferences=null;preferencesRun++;hideDistribution();device=null;resetJobs();
   $("ai-options").hidden=$("source-lookup-setting").hidden=true;$("ai-status").textContent="";$("mapping-editor").replaceChildren();void init().catch(showError);return;}
   if(c.device){device=c.device.newValue;renderIdentity();}

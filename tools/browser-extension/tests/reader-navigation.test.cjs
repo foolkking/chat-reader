@@ -116,6 +116,7 @@ function grants(){
       storage:{session:storage,local:storage},action:{onClicked:{addListener(){}}},
       tabs:{async get(tab){return pages.get(tab);},async sendMessage(tab,m,options){const p=pages.get(tab);return {current:p?.doc===options.documentId&&new URL(p.url).pathname===m.path};},
         create:async v=>v,onRemoved:{addListener(){}}}}});
+  c.ReaderStore=c.chrome.storage;
   vm.runInContext(source("surfaces.js"),c);
   const send=(m,s)=>new Promise(resolve=>listeners[0](m,s,resolve));
   const top={id,tab:pages.get(1),frameId:0,documentId:"source-doc",url:pages.get(1).url};

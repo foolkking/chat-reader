@@ -1,5 +1,14 @@
 # Chat Reader 浏览器插件（桌面 Chrome / Edge 私有内测）
 
+<a id="private-windows"></a>
+### 在无痕窗口或 InPrivate 中使用（开发版本）
+
+在 Chrome 打开 `chrome://extensions/`，选择 Chat Reader 的「详情」，开启「在无痕模式下启用」。在 Edge 打开 `edge://extensions/`，进入 Chat Reader 的「详细信息」，开启「在 InPrivate 中允许」。这项权限只在浏览器中管理。打开隐私窗口后，刷新已打开的 ChatGPT 页面，使用短码单独连接 Reader。
+
+普通窗口保留原来的账户和任务。同一浏览器配置下的隐私窗口共用一份临时连接。关闭最后一个隐私窗口后，临时连接、来源、任务和暂存文件随隐私会话清除。请先等上传完成。已提交到 Reader 的内容和下载到电脑的文件会保留。要一并撤销服务端设备授权，请先在插件设置中选择「断开此设备」，或在 Reader 的「账号安全 → 浏览器插件」中撤销。
+
+安装包使用 `incognito: "split"`。Chrome 和 Edge 的 `chrome.storage.local` 与 `chrome.storage.session` 跨窗口共享，隐私模式的面板、导入中心和后台通过独立的 IndexedDB 存储并同步任务状态，附件和 ZIP 仍使用所在浏览会话的 OPFS。临时存储不可用时不回退到普通窗口。Reader 分发端接受原来的 `not_allowed` 包和含隐私存储模块的 `split` 包，拒绝共享后台的 `spanning` 包。升级部署时先更新 Reader 的分发校验，再提供新插件。
+
 <a id="device-import-recovery"></a>
 ### 原件保留与失败恢复（开发版本）
 

@@ -1,8 +1,8 @@
-importScripts("config.js","client.js","progress.js","batch-model.js","routes.js","surfaces.js","source-actions.js","batch-worker.js","attachment-actions.js");
+importScripts("config.js","private-storage.js","client.js","progress.js","batch-model.js","routes.js","surfaces.js","source-actions.js","batch-worker.js","attachment-actions.js");
 const HOST="host.html";
 async function host(){
   return navigator.locks.request("reader-host",async()=>{
-    if(!(await chrome.runtime.getContexts({contextTypes:["OFFSCREEN_DOCUMENT"],documentUrls:[chrome.runtime.getURL(HOST)]})).length)
+    if(!(await chrome.runtime.getContexts({contextTypes:["OFFSCREEN_DOCUMENT"],incognito:!!chrome.extension?.inIncognitoContext,documentUrls:[chrome.runtime.getURL(HOST)]})).length)
       await chrome.offscreen.createDocument({url:HOST,reasons:["BLOBS","IFRAME_SCRIPTING","WORKERS"],justification:"Selected conversation ZIP transfer and isolated static card rendering; no background page capture."});
   });
 }
@@ -44,13 +44,13 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
       const bound=await ReaderClient.boundDevice();
       if(m.op==="ticket"){
         const k="ticket:"+m.ticket;
-        const issued=(await chrome.storage.session.get(k))[k];
+        const issued=(await ReaderStore.session.get(k))[k];
         if(!issued||issued.tab!==m.tab||!m.doc||!issued.batch&&issued.doc!==m.doc)throw Error("Capture expired.");
         return navigator.locks.request("reader-start:"+issued.sourceKey,async()=>{
-          const t=(await chrome.storage.session.get(k))[k];
+          const t=(await ReaderStore.session.get(k))[k];
           if(!t||t.sourceKey!==issued.sourceKey)throw Error("Capture expired.");
-          await chrome.storage.session.remove(k);
-          const snapshot=await chrome.storage.local.get(["device","batchPlan","batchBacklog"]),{device}=snapshot;
+          await ReaderStore.session.remove(k);
+          const snapshot=await ReaderStore.local.get(["device","batchPlan","batchBacklog"]),{device}=snapshot;
           if(t.expires<Date.now()||t.tab!==m.tab||!m.doc||device?.origin!==READER_ORIGIN||t.origin!==READER_ORIGIN||
             t.device!==device.id||t.user!==device.user)throw Error("Capture expired.");
           if(t.batch){
@@ -63,7 +63,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
           }
           else if(t.doc!==m.doc||!await currentSource(t.tab,t.doc,t.path,false))throw Error("Capture expired.");
           if(!t.batch)await navigator.locks.request("reader-jobs",async()=>{
-            const {device:owner,jobs=[]}=await chrome.storage.local.get(["device","jobs"]);
+            const {device:owner,jobs=[]}=await ReaderStore.local.get(["device","jobs"]);
             if(owner?.id!==t.device||owner.user!==t.user||owner.origin!==READER_ORIGIN)throw Error("Capture expired.");
             const same=jobs.filter(j=>j.device===owner.id&&j.sourceKey===t.sourceKey&&j.mode===t.mode);
             if(same.some(j=>j.key!==t.attempt&&!j.replacedBy&&ReaderProgress.holdsSource(j)))throw Error("Capture already started.");
@@ -73,20 +73,20 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
             (reserved||jobs.at(-1)).ticketIssuedAt=Date.now();
             const prior=same.filter(j=>j.key!==t.attempt).at(-1);
             if(prior&&["attention","capture-interrupted","cancelled"].includes(prior.phase)&&!prior.replacedBy)prior.replacedBy=t.attempt;
-            await chrome.storage.local.set({jobs});
+            await ReaderStore.local.set({jobs});
           });
           return t;
         });
       }
       if(m.op==="device")return bound?.id||null;
-      if(m.op==="batch"){if(!bound)return null;const {batchPlan,batchBacklog=[]}=await chrome.storage.local.get(["batchPlan","batchBacklog"]);
+      if(m.op==="batch"){if(!bound)return null;const {batchPlan,batchBacklog=[]}=await ReaderStore.local.get(["batchPlan","batchBacklog"]);
         return {id:batchPlan?.id,retained:batchBacklog.map(p=>p.id)};}
       if(m.op==="source-current")return currentSource(m.tab,m.doc,m.path,false);
-      if(m.op==="jobs")return bound?(await chrome.storage.local.get("jobs")).jobs||[]:[];
+      if(m.op==="jobs")return bound?(await ReaderStore.local.get("jobs")).jobs||[]:[];
       if(m.op==="saveJobs")return navigator.locks.request("reader-device",async()=>{
-        const {device}=await chrome.storage.local.get("device"),id=device?.id;
+        const {device}=await ReaderStore.local.get("device"),id=device?.id;
         if(!id||m.device!==id||device.origin!==READER_ORIGIN)return false;
-        await chrome.storage.local.set({jobs:m.jobs.filter(j=>j.device===id)});return true;
+        await ReaderStore.local.set({jobs:m.jobs.filter(j=>j.device===id)});return true;
       });
       if(m.op==="download"){
         if(!bound||m.device!==bound.id)throw Error("Reader account changed.");
@@ -115,7 +115,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
   if(m?.kind==="wake"||m?.kind==="observe-tasks"){
     (async()=>{await ReaderClient.trust;if(m.origin!==READER_ORIGIN)return {};if(!privatePage(s,"panel.html")&&!await authorizedFrame(s)&&!await centerPage(s))return {};
       if(m.kind==="observe-tasks"){
-        const {jobs=[],device}=await chrome.storage.local.get(["jobs","device"]);
+        const {jobs=[],device}=await ReaderStore.local.get(["jobs","device"]);
         if(device?.origin===READER_ORIGIN){
           const stopped=jobs.filter(j=>j.device===device.id&&(ReaderProgress.watchReceipt(j)||j.packageReady&&!j.active));
           if(Array.isArray(m.keys)){const keys=new Set(m.keys);for(const j of stopped)if(keys.has(j.key))await observeReceipts(device.id,j.key,true);}
@@ -127,7 +127,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
 });
 async function wakePending(startup=false){
   await ReaderClient.trust;
-  const {jobs:ledger=[],device}=await chrome.storage.local.get(["jobs","device"]);
+  const {jobs:ledger=[],device}=await ReaderStore.local.get(["jobs","device"]);
   if(device?.origin!==READER_ORIGIN)return;
   const jobs=ledger.filter(j=>j.device===device.id);
   if(startup&&jobs.some(ReaderProgress.watchReceipt))await observeReceipts(device.id,undefined,true);
@@ -142,7 +142,7 @@ const resumePending=async()=>{await ReaderClient.trust;await chrome.alarms.creat
   await wakePending(true);};
 chrome.runtime.onInstalled.addListener(()=>resumePending().catch(()=>{}));
 chrome.runtime.onStartup.addListener(()=>resumePending().catch(()=>{}));
-chrome.storage.onChanged.addListener((changes,area)=>{
+ReaderStore.onChanged.addListener((changes,area)=>{
   if(area==="local"&&changes.device)
     chrome.runtime.sendMessage({kind:"reader-device-changed"}).catch(()=>{});
 });

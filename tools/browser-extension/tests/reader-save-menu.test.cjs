@@ -5,12 +5,12 @@ async function fixture(state="save",flags={}){
   Object.defineProperty(w.navigator,"language",{value:"zh-CN"});
   const observers=[],Observer=w.MutationObserver;
   w.MutationObserver=class extends Observer{constructor(cb){super(cb);observers.push(this);}};
-  let shadow,opened=0,captures=0,response={ok:true};
+  let shadow,opened=0,captures=0,response={ok:true},notify;
   const attach=w.Element.prototype.attachShadow;
   w.Element.prototype.attachShadow=function(o){return shadow=attach.call(this,o);};
   const requests=[];
   w.chrome={runtime:{sendMessage:async m=>{requests.push(m.kind);return m.kind==="source-state"?{state,...flags}:response;},
-    connect:()=>({onMessage:{addListener(){}},onDisconnect:{addListener(){}},disconnect(){}}),
+    connect:()=>({onMessage:{addListener(fn){notify=fn;}},onDisconnect:{addListener(){}},disconnect(){}}),
     onMessage:{addListener(){}}}};
   w.ReaderPageIndex={sample:()=>"",subscribe:()=>()=>{},layout:()=>({height:800}),observeLayout(){}};
   w.ReaderOpenLibrary=()=>{opened++;};
@@ -19,8 +19,28 @@ async function fixture(state="save",flags={}){
   await tick();
   const menu=()=>{shadow.querySelector(".toggle").onclick({isTrusted:true});return [...shadow.querySelector(".menu").children];};
   return {w,shadow,menu,requests,captures:()=>captures,opened:()=>opened,response:r=>response=r,
+    refresh:next=>{state=next;return notify({});},
     close:()=>{for(const observer of observers)observer.disconnect();w.close();}};
 }
+test("a late save receipt keeps the hide button and its focus through a menu update",async()=>{
+  const f=await fixture("save",{manualLookup:true});try{
+    const buttons=f.menu(),hide=buttons.find(b=>b.textContent==="在此对话隐藏悬浮条");
+    const find=buttons.find(b=>b.textContent==="查找已存版本");
+    hide.focus();await f.refresh("saved");
+    assert.equal(find.isConnected,false);
+    assert.ok(f.shadow.querySelector("[data-open-saved]"));
+    assert.equal(hide.isConnected,true);
+    assert.equal(f.shadow.activeElement,hide);
+    hide.onclick({isTrusted:true});
+    assert.ok(f.shadow.host.hasAttribute("data-concealed"));
+    f.shadow.querySelector(".restore button").onclick({isTrusted:true});
+    assert.equal(f.shadow.host.hasAttribute("data-concealed"),false);
+    assert.equal(f.shadow.activeElement,f.shadow.querySelector(".toggle"));
+    f.menu();await f.refresh("reconnect");
+    assert.ok(f.shadow.querySelector(".menu").hidden);
+    assert.equal(f.shadow.activeElement,f.shadow.querySelector(".toggle"));
+  }finally{f.close();}
+});
 test("menu keeps distinct tasks and not duplicated save, discovery, library or hide commands",async()=>{
   for(const state of ["save","update","current","partial","connect"]){
     const f=await fixture(state);try{
