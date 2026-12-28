@@ -42,6 +42,7 @@ import {
   getAttachmentUploadSession,
   getCapabilities,
   getConversationAttachments,
+  isAttachmentStagingBusy,
   queueAttachmentDownload,
   getTask,
   updateConversationAttachment,
@@ -152,7 +153,11 @@ function ConversationFilesWorkspace({
     const generation = authenticationGeneration();
     void readUploadReceipts(receiptScope).then(rows => {
       if (!active || generation !== authenticationGeneration()) return;
-      setUploadQueue(rows.map(({ receipt, file }) => ({ ...receipt, file, status: "unknown" as const })));
+      setUploadQueue(rows.map(({ receipt, file }) => ({
+        ...receipt, file,
+        status: receipt.status === "failed" && receipt.error === "busy" && receipt.uploadAttempted === false
+          && !!receipt.sessionId && !receipt.uploadItemId ? "failed" : "unknown",
+      })));
       setReceiptsReady(true);
     });
     return () => { active = false; };
@@ -311,7 +316,7 @@ function ConversationFilesWorkspace({
         if (!current() || generation !== uploadGeneration.current) break;
         try {
           if (!entry.file) throw new Error("Reselect the original file");
-          entry.status = "uploading"; publish(entry);
+          entry.status = "uploading"; entry.progress = 0; entry.error = undefined; publish(entry);
           if (!entry.sessionId) {
             if (entry.sessionAttempted) throw new Error("CHECK_RECEIPT_FIRST");
             entry.sessionAttempted = true; publish(entry); await rememberUpload(entry);
@@ -341,6 +346,15 @@ function ConversationFilesWorkspace({
           await finalizeUploadedEntries([entry], current);
         } catch (failure) {
           if (!current()) return;
+          if (!entry.uploadItemId && isAttachmentStagingBusy(failure, entry.sessionId)) {
+            entry.status = "failed";
+            entry.error = "busy";
+            entry.uploadAttempted = false;
+            entry.progress = 0;
+            publish(entry);
+            void rememberUpload(entry);
+            continue;
+          }
           // A lost response or interrupted transfer is not proof of rollback.
           // The check button reads this exact session/item before retrying.
           entry.status = "unknown";
@@ -425,14 +439,20 @@ function ConversationFilesWorkspace({
       const accepted = new Set(result.data?.map((item) => item.source_attachment_id).filter(Boolean));
       const checked = new Map<string, Partial<UploadEntry>>();
       for (const entry of uploadQueue.filter(item => item.status === "unknown")) {
-        if (entry.uploadItemId && accepted.has(entry.uploadItemId)) {
+        if (accepted.has(entry.uploadItemId ?? entry.itemRequestId ?? entry.id)) {
           checked.set(entry.id, { status: "committed" }); continue;
         }
         let session: AttachmentUploadSessionRead;
         try { session = await getAttachmentUploadSession(entry.sessionId ?? entry.sessionRequestId); }
         catch (failure) {
           if (failure instanceof ApiRequestError && failure.status === 404) {
-            checked.set(entry.id, { status: "failed", error: "absent", sessionAttempted: false }); continue;
+            // Keep the request identities. Retrying with a stale sessionId
+            // would lead straight back to the same failed receipt check.
+            checked.set(entry.id, {
+              status: "failed", error: "absent", sessionId: undefined, uploadItemId: undefined,
+              sessionAttempted: false, uploadAttempted: false, progress: 0,
+            });
+            continue;
           }
           throw failure;
         }
@@ -444,7 +464,7 @@ function ConversationFilesWorkspace({
         else if (receipt?.validation_status === "ready" && session.status === "open")
           checked.set(entry.id, { status: "uploaded", uploadItemId: receipt.id, sessionId: session.id, progress: 100 });
         else checked.set(entry.id, { status: "failed", error: receipt ? "rejected" : "absent",
-          sessionId: session.id, uploadAttempted: Boolean(receipt) });
+          sessionId: session.id, uploadItemId: receipt?.id, uploadAttempted: Boolean(receipt) });
       }
       setUploadQueue(queue => queue.map(entry => ({ ...entry, ...checked.get(entry.id) })));
       for (const entry of uploadQueue) if (checked.has(entry.id)) void rememberUpload({ ...entry, ...checked.get(entry.id) });
@@ -649,13 +669,16 @@ function ConversationFilesWorkspace({
         ) : null}
         {uploadQueue.filter((entry) => entry.status !== "committed").map((entry) => (
           <div key={entry.id} className="rounded border border-ui bg-surface p-2">
-            <UploadProgress name={entry.filename} value={entry.progress} />
-            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-secondary">
+            {entry.error === "busy" ? <p className="truncate text-xs text-primary" title={entry.filename}>{entry.filename}</p>
+              : <UploadProgress name={entry.filename} value={entry.progress} />}
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-secondary">
               <span>{entry.status === "uploading" ? (zh ? "上传中" : "Uploading")
                 : entry.status === "uploaded" ? (zh ? "已上传，尚未加入对话" : "Uploaded, not yet added")
                 : entry.status === "finalizing" ? (zh ? "正在加入对话…" : "Adding to conversation…")
                 : entry.status === "unknown" ? (zh ? "操作结果待确认，请先核对" : "Result unconfirmed; check first")
                 : entry.status === "failed" ? (entry.error === "expired" ? (zh ? "上传会话已过期，重试会建立新会话" : "Upload session expired; retry starts a new session")
+                  : entry.error === "busy" ? <span role="status">{zh ? "服务器繁忙，文件尚未保存。请稍后重试。" : "Server busy. The file was not saved. Retry shortly."}</span>
+                  : entry.error === "absent" ? (zh ? "未找到上传回执，可重试原文件。" : "No receipt found. Retry the original file.")
                   : entry.error === "rejected" ? (zh ? "文件校验未通过" : "File validation failed") : (zh ? "上传失败" : "Upload failed"))
                 : entry.status === "cancelled" ? (zh ? "已取消" : "Cancelled") : (zh ? "排队中" : "Queued")}</span>
               {entry.status === "failed" || entry.status === "cancelled" ? <div className="flex shrink-0 gap-1">

@@ -8,7 +8,7 @@ export type AttachmentDraftState = AttachmentDraft & {
   progress: number;
   itemId?: string;
   error?: string;
-  recoveryAction?: "replace_source";
+  recoveryAction?: "replace_source" | "retry_upload";
 };
 
 export type TransientUploadReference = {
@@ -44,7 +44,7 @@ export type MarkdownAttachmentReference = {
 export type AttachmentDraftCallbacks = {
   onProgress: (token: string, progress: number) => void;
   onComplete: (token: string, item: { id: string; attachmentId?: string }) => void;
-  onError: (token: string, message: string, recoveryAction?: "replace_source") => void;
+  onError: (token: string, message: string, recoveryAction?: AttachmentDraftState["recoveryAction"]) => void;
 };
 
 export function sourceAttachmentDropExtension(

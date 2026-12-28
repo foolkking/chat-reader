@@ -7,7 +7,7 @@ import { ensureSyntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirro
 import { Compartment } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { AlertCircle, CheckCircle2, ChevronDown, LoaderCircle, MoreHorizontal, Save, SaveAll, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, LoaderCircle, Save, SaveAll, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePreferences } from "../../components/preferences-provider";
 import type { AttachmentRead } from "../../lib/types";
@@ -215,7 +215,6 @@ export function EditMessageForm({
   const attachmentTrayListRef = useRef<HTMLDivElement | null>(null);
   const attachmentTokensRef = useRef<Set<string>>(new Set());
   const attachmentFailureTokensRef = useRef<Set<string>>(new Set());
-  const [attachmentActionToken, setAttachmentActionToken] = useState<string | null>(null);
   const savedToolbarSelectionRef = useRef<SavedToolbarSelection | null>(null);
   const toolbarSizeRef = useRef({ width: 420, height: 40 });
   const toolbarFrameRef = useRef<number | null>(null);
@@ -745,21 +744,6 @@ export function EditMessageForm({
     }
   }, []);
 
-  useEffect(() => {
-    if (!attachmentActionToken) return;
-    const closeOnOutside = (event: PointerEvent) => {
-      if (!(event.target as HTMLElement).closest("[data-attachment-action-menu='true']")) setAttachmentActionToken(null);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAttachmentActionToken(null);
-    };
-    document.addEventListener("pointerdown", closeOnOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [attachmentActionToken]);
   const handleEditorUpdate = useCallback((update: ViewUpdate) => {
     if (!update.docChanged && !update.selectionSet) return;
     if (update.docChanged) editorRevisionRef.current += 1;
@@ -1256,36 +1240,29 @@ export function EditMessageForm({
           <div className="mb-1 flex items-center justify-between gap-2" role="status" aria-live="polite"><span className="min-w-0 truncate text-secondary">{zh ? `附件 · ${visibleAttachmentDrafts.length} 个` : `Attachments · ${visibleAttachmentDrafts.length}`}{uploadingAttachmentCount > 0 ? (zh ? ` · ${uploadingAttachmentCount} 个上传中 · ${attachmentProgress}%` : ` · ${uploadingAttachmentCount} uploading · ${attachmentProgress}%`) : failedAttachmentCount > 0 ? (zh ? ` · ${failedAttachmentCount} 个失败` : ` · ${failedAttachmentCount} failed`) : (zh ? " · 已准备保存" : " · Ready to save")}</span><button type="button" onClick={() => setAttachmentTrayOpen((value) => !value)} className="min-h-8 shrink-0 rounded-md px-2 text-secondary hover:bg-surface" aria-expanded={attachmentTrayOpen}>{attachmentTrayOpen ? (zh ? "收起" : "Collapse") : (zh ? "展开" : "Expand")}</button></div>
           {attachmentTrayOpen ? <div className="mt-1 max-h-[min(22vh,176px)] overflow-y-auto overscroll-contain pr-1 max-sm:max-h-[min(30dvh,220px)]" ref={attachmentTrayListRef}>
           {visibleAttachmentDrafts.map((draft) => {
-            const retry = () => {
-              setAttachmentActionToken(null);
-              onAttachmentRetry?.(draft.token);
-            };
-            const remove = () => {
-              setAttachmentActionToken(null);
-              removeAttachmentDraft(draft);
-            };
+            const busy = draft.status === "error" && draft.recoveryAction === "retry_upload";
             const status = draft.status === "uploading"
               ? (zh ? `上传中 ${draft.progress}%` : `Uploading ${draft.progress}%`)
               : draft.status === "canonicalizing"
                 ? (zh ? "正在准备" : "Preparing")
                 : draft.status === "ready"
                   ? (zh ? "已完成" : "Complete")
+                  : busy ? (zh ? "服务器繁忙，文件尚未保存。请稍后重试。" : "Server busy. The file was not saved. Retry shortly.")
                   : (zh ? "上传失败" : "Upload failed");
-            return <div key={draft.token} className="relative flex h-10 items-center gap-2 border-t border-ui/60 max-sm:h-11" data-testid={`source-editor-upload-${draft.token}`} data-upload-status={draft.status} onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}>
+            return <div key={draft.token} className={`relative flex items-center gap-x-2 border-t border-ui/60 ${busy ? "min-h-11 flex-wrap pb-1" : "min-h-10 max-sm:min-h-11"}`} data-testid={`source-editor-upload-${draft.token}`} data-upload-status={draft.status} onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}>
               <span className="min-w-0 flex-1 truncate text-primary" title={draft.displayName}>{draft.displayName}</span>
-              <span className={`inline-flex shrink-0 items-center gap-1 ${draft.status === "error" ? "text-[var(--danger)]" : "text-secondary"}`}>
+              <span role={busy ? "status" : undefined} className={`inline-flex items-center gap-1 ${busy ? "order-last w-full text-secondary" : draft.status === "error" ? "shrink-0 text-[var(--danger)]" : "shrink-0 text-secondary"}`}>
                 {draft.status === "uploading" || draft.status === "canonicalizing" ? <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : draft.status === "ready" ? <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" /> : <AlertCircle className="h-3.5 w-3.5" />}
                 <span>{status}</span>
               </span>
-              {draft.status === "error" ? <button type="button" className="hidden min-h-8 shrink-0 rounded-md px-2 text-[var(--accent)] hover:bg-surface sm:inline-flex sm:items-center" onClick={retry}>{draft.recoveryAction === "replace_source" ? (zh ? "替换源文件" : "Replace source file") : (zh ? "重试" : "Retry")}</button> : null}
-              <button type="button" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-surface sm:inline-flex" aria-label={zh ? `移除 ${draft.displayName}` : `Remove ${draft.displayName}`} onClick={remove}><X className="h-3.5 w-3.5" /></button>
-              <div className="relative sm:hidden" data-attachment-action-menu="true">
-                <button type="button" className="inline-flex h-10 w-10 items-center justify-center rounded-md text-secondary hover:bg-surface" aria-label={zh ? `${draft.displayName} 的操作` : `Actions for ${draft.displayName}`} aria-expanded={attachmentActionToken === draft.token} onClick={() => setAttachmentActionToken((current) => current === draft.token ? null : draft.token)}><MoreHorizontal className="h-4 w-4" /></button>
-                {attachmentActionToken === draft.token ? <div className="absolute bottom-full right-0 z-20 mb-1 min-w-28 rounded-md border border-ui bg-raised p-1 shadow-lg">
-                  {draft.status === "error" ? <button type="button" className="min-h-10 w-full rounded px-3 text-left text-primary hover:bg-subtle" onClick={retry}>{draft.recoveryAction === "replace_source" ? (zh ? "替换源文件" : "Replace source file") : (zh ? "重试" : "Retry")}</button> : null}
-                  <button type="button" className="min-h-10 w-full rounded px-3 text-left text-[var(--danger)] hover:bg-[var(--danger-soft)]" onClick={remove}>{zh ? "移除" : "Remove"}</button>
-                </div> : null}
-              </div>
+              {draft.status === "error" ? <button type="button" className="inline-flex min-h-8 shrink-0 items-center rounded-md px-2 font-medium text-accent hover:bg-surface max-sm:min-h-11"
+                onClick={() => onAttachmentRetry?.(draft.token)}>
+                {draft.recoveryAction === "replace_source" ? (zh ? "替换源文件" : "Replace source file") : (zh ? "重试" : "Retry")}
+              </button> : null}
+              <button type="button" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-surface max-sm:h-11 max-sm:w-11"
+                aria-label={zh ? `移除 ${draft.displayName}` : `Remove ${draft.displayName}`} onClick={() => removeAttachmentDraft(draft)}>
+                <X className="h-3.5 w-3.5" />
+              </button>
               {draft.status === "uploading" ? <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full bg-ui"><span className="block h-full bg-[var(--accent)] transition-[width] motion-reduce:transition-none" style={{ width: `${draft.progress}%` }} /></span> : null}
             </div>;
           })}

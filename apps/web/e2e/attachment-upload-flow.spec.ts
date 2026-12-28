@@ -137,6 +137,125 @@ async function openConversationFiles(page: Page): Promise<void> {
   await expect(page.getByTestId("conversation-files-panel")).toBeVisible();
 }
 
+for (const surface of ["files", "editor"] as const) {
+  test(`busy attachment staging retries the same item once from ${surface}`, async ({ page }) => {
+    const { conversationId, messageId } = await createConversation(page.request);
+    const attempts: string[] = [];
+    let checks = 0;
+    try {
+      await page.route(/\/api\/attachment-upload-sessions\/[^/]+\/items\?request_id=/, async route => {
+        attempts.push(route.request().url());
+        if (attempts.length === 1) {
+          return route.fulfill({ status: 429, json: { detail: {
+            code: surface === "files" ? "UPLOAD_STAGING_BUSY" : "UPLOAD_QUEUE_FULL",
+          } } });
+        }
+        await route.continue();
+      });
+      page.on("request", request => {
+        if (request.method() === "GET" && /\/api\/attachment-upload-sessions\/[^/]+$/.test(request.url())) checks++;
+      });
+      await page.setViewportSize({ width: 375, height: 850 });
+      await page.goto(`/conversations/${conversationId}`);
+      if (surface === "files") await openConversationFiles(page);
+      else {
+        await page.locator(`#message-${messageId}`).getByTestId("mobile-message-actions-trigger").click();
+        await openSourceEditor(page, messageId);
+      }
+      await page.getByTestId(surface === "files" ? "conversation-files-upload-input" : "source-editor-attachment-input")
+        .setInputFiles({ name: "retry-busy.txt", mimeType: "text/plain", buffer: Buffer.from("synthetic") });
+      await expect(page.getByText(/服务器繁忙，文件尚未保存|Server busy\. The file was not saved/)).toBeVisible();
+      const retry = page.getByRole("button", {
+        name: surface === "files" ? /^(重试此文件|Retry this file)$/ : /^(重试|Retry)$/,
+      });
+      const saved = page.waitForResponse(response => response.request().method() === "POST"
+        && response.url().endsWith(`/api/conversations/${conversationId}/attachments`));
+      await retry.click();
+      expect((await saved).status()).toBe(201);
+      expect(checks).toBe(0);
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toBe(attempts[0]);
+      const response = await page.request.get(`/api/conversations/${conversationId}/attachments`);
+      expect(response.status()).toBe(200);
+      expect((await response.json()).items).toHaveLength(1);
+    } finally {
+      await deleteConversation(page.request, conversationId);
+    }
+  });
+
+  test(`a missing staging receipt releases the original ${surface} retry`, async ({ page }) => {
+    const { conversationId, messageId } = await createConversation(page.request);
+    const sessions: string[] = [];
+    const attempts: string[] = [];
+    try {
+      page.on("request", request => {
+        if (request.method() === "POST" && request.url().endsWith("/attachment-upload-sessions")) {
+          sessions.push(request.postDataJSON().request_id);
+        }
+      });
+      await page.route(/\/api\/attachment-upload-sessions\/[^/]+\/items\?request_id=/, async route => {
+        attempts.push(route.request().url());
+        if (attempts.length === 1) return route.fulfill({ status: 503, body: "Interrupted" });
+        await route.continue();
+      });
+      await page.route(/\/api\/attachment-upload-sessions\/[^/]+$/, route => route.fulfill({
+        status: 404, json: { detail: "Upload session not found." },
+      }), { times: 1 });
+      await page.goto(`/conversations/${conversationId}`);
+      if (surface === "files") await openConversationFiles(page);
+      else await openSourceEditor(page, messageId);
+      await page.getByTestId(surface === "files" ? "conversation-files-upload-input" : "source-editor-attachment-input")
+        .setInputFiles({ name: "missing-session.txt", mimeType: "text/plain", buffer: Buffer.from("synthetic") });
+      const checked = page.waitForResponse(response => response.request().method() === "GET"
+        && /\/api\/attachment-upload-sessions\/[^/]+$/.test(response.url()));
+      await page.getByRole("button", {
+        name: surface === "files" ? /^(核对提交结果|Check result)$/ : /^(重试|Retry)$/,
+      }).click();
+      expect((await checked).status()).toBe(404);
+      expect(attempts).toHaveLength(1);
+      const saved = page.waitForResponse(response => response.request().method() === "POST"
+        && response.url().endsWith(`/api/conversations/${conversationId}/attachments`));
+      await page.getByRole("button", {
+        name: surface === "files" ? /^(重试此文件|Retry this file)$/ : /^(重试|Retry)$/,
+      }).press("Enter");
+      expect((await saved).status()).toBe(201);
+      expect(sessions).toHaveLength(2);
+      expect(sessions[0]).toBeTruthy();
+      expect(sessions[1]).toBe(sessions[0]);
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toBe(attempts[0]);
+    } finally {
+      await deleteConversation(page.request, conversationId);
+    }
+  });
+}
+
+test("a generic 429 after item acceptance still requires reading the original receipt", async ({ page }) => {
+  const { conversationId } = await createConversation(page.request);
+  let attempts = 0;
+  try {
+    await page.route(/\/api\/attachment-upload-sessions\/[^/]+\/items\?request_id=/, async route => {
+      attempts++;
+      const accepted = await route.fetch();
+      expect(accepted.status()).toBe(201);
+      await route.fulfill({ status: 429, json: { detail: "Proxy busy" } });
+    });
+    await page.goto(`/conversations/${conversationId}`);
+    await openConversationFiles(page);
+    await page.getByTestId("conversation-files-upload-input").setInputFiles({
+      name: "uncertain.txt", mimeType: "text/plain", buffer: Buffer.from("synthetic acceptance"),
+    });
+    const panel = page.getByTestId("conversation-files-panel");
+    await expect(panel.getByRole("button", { name: /^(重试此文件|Retry this file)$/ })).toHaveCount(0);
+    await panel.getByRole("button", { name: /^(核对提交结果|Check result)$/ }).click();
+    await panel.getByRole("button", { name: /将已上传的 1 个文件加入对话|Add 1 uploaded files/ }).click();
+    await expect(panel.getByTestId("conversation-file-row")).toHaveCount(1);
+    expect(attempts).toBe(1);
+  } finally {
+    await deleteConversation(page.request, conversationId);
+  }
+});
+
 async function expectExactAttachmentOccurrence(page: Page, attachmentId: string, occurrenceKey: string): Promise<void> {
   await expect(page.getByTestId("conversation-files-panel")).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: /inline-image\.png|later-file\.txt/ })).toHaveCount(0);

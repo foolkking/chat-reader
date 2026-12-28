@@ -182,6 +182,14 @@ export async function getAttachmentUploadSession(sessionId: string): Promise<Att
   return withRequestDeadline(signal => fetchJson<AttachmentUploadSessionRead>(`/api/attachment-upload-sessions/${sessionId}`, { signal }));
 }
 
+/** Only these item-route rejections precede staging. A generic 429, a
+ * missing response or a failure while finalizing still needs a receipt. */
+export function isAttachmentStagingBusy(error: unknown, sessionId?: string) {
+  return !!sessionId && error instanceof ApiRequestError && error.status === 429
+    && error.path.split("?")[0] === `/api/attachment-upload-sessions/${sessionId}/items`
+    && (error.code === "UPLOAD_STAGING_BUSY" || error.code === "UPLOAD_QUEUE_FULL");
+}
+
 export function uploadAttachmentItem(
   sessionId: string,
   file: File,

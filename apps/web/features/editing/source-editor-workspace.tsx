@@ -9,7 +9,7 @@ import { measureImportImageLane } from "../import/image-import-lane";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { ApiRequestError, createAttachmentUploadSession, deleteAttachmentUploadItem, deleteConversationAttachment, editMessage, finalizeConversationAttachments, getAttachmentUploadSession, getMessage, getMessageSaveReceipt, getConversation, getConversationAttachments, getConversationReaderTurn, uploadAttachmentItem } from "../../lib/api";
 import { authenticationGeneration } from "../../lib/offline-access";
-import { getTask } from "../../lib/api";
+import { getTask, isAttachmentStagingBusy } from "../../lib/api";
 import { invalidateReaderIndexes } from "../../lib/reader-search-cache";
 import type { BackgroundTaskRead } from "../../lib/types";
 import type { AttachmentRead, MessageEditResponse, MessageListItem, NavigateTarget } from "../../lib/types";
@@ -251,12 +251,26 @@ export function SourceEditorWorkspace({
     } catch (error) {
       if (generation !== authenticationGeneration()) return;
       if (job.cancelled || (error instanceof DOMException && error.name === "AbortError")) return;
-      if (!job.sessionId && error instanceof ApiRequestError && error.status === 404) job.sessionAttempted = false;
+      // A receipt lookup can return 404 after temporary storage was swept.
+      // Reuse both request keys, but never restart an uncertain finalization.
+      if (error instanceof ApiRequestError && error.status === 404 && !job.itemId && !job.finalizeAttempted
+        && (!job.sessionId || error.path === `/api/attachment-upload-sessions/${job.sessionId}`)) {
+        job.sessionId = undefined;
+        job.sessionAttempted = false;
+        job.attempted = false;
+        void rememberUpload(job, "absent");
+      }
+      const busy = !job.itemId && isAttachmentStagingBusy(error, job.sessionId);
+      if (busy) {
+        job.attempted = false;
+        void rememberUpload(job, "busy");
+      }
       // Publish the retryable state only after the job is no longer in flight.
       // Otherwise the Retry control can render while this guard is still true,
       // making an immediate user retry a no-op.
       job.inFlight = false;
-      job.callbacks.onError(job.token, error instanceof Error ? error.message : "Attachment upload failed.", job.rejected ? "replace_source" : undefined);
+      job.callbacks.onError(job.token, error instanceof Error ? error.message : "Attachment upload failed.",
+        job.rejected ? "replace_source" : busy ? "retry_upload" : undefined);
     } finally {
       job.inFlight = false;
       job.cancel = undefined;
