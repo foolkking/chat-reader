@@ -261,6 +261,13 @@ class Contracts(unittest.TestCase):
         self.assertEqual(cycles["login_committed"]["verify_ms"]["p50"], 80.1)
         self.assertEqual(cycles["offline_fork_clean_exit"]["prepare_ms"]["max"], 9.1)
         self.assertEqual(cycles["login_other"], {"count": 1})
+        data = run_matrix.CycleMeasurements()
+        for category in ("auto_scan", "append", "import", "scan", "unsafe-value", ["unsafe-value"]):
+            data.observe(json.dumps(dict(event="data_worker_cycle", category=category, forked=False,
+                                         exited_cleanly=True, prepare_ms=125, claim_ms=-1, payload="unsafe-value")))
+        self.assertEqual(data.summary(), {
+            f"{category}_cold_clean_exit": {"count": 1, "prepare_ms": {"n": 1, "p50": 125, "p95": 125, "max": 125}}
+            for category in ("auto_scan", "append", "import", "scan")})
         worker = run_matrix.CycleMeasurements()
         for pending in (True, False, "unsafe-value"):
             worker.observe(json.dumps(dict(event="offline_worker_cycle", forked=True, exited_cleanly=False,

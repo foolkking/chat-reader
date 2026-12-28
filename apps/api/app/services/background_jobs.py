@@ -1361,7 +1361,11 @@ def process_background_job(
                     # Publish its cursor and requeue only if this worker still owns
                     # processing. A lost race rolls the whole chunk back.
                     now = datetime.now(timezone.utc)
-                    updated = db.query(BackgroundJob).filter(BackgroundJob.id == job_id, BackgroundJob.status == "processing").update({
+                    updated = db.query(BackgroundJob).filter(
+                        BackgroundJob.id == job_id, BackgroundJob.status == "processing",
+                        BackgroundJob.attempt_count == execution[0], BackgroundJob.started_at == execution[1],
+                        BackgroundJob.payload["execution_token"].as_string() == execution[2],
+                    ).update({
                         "payload": scan_payload, "status": "queued", "phase": "scanning",
                         "progress": min(99, int(result.get("processed", 0) * 100 / max(int(result.get("total", 1)), 1))),
                         "processed_items": int(result.get("processed", 0)), "total_items": int(result.get("total", 0)),

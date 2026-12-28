@@ -169,7 +169,7 @@ class CycleMeasurements:
         self.timings = {}
 
     def observe(self, text):
-        if not text.startswith("{") or ("offline_worker_cycle" not in text and '"verify_ms"' not in text):
+        if not text.startswith("{") or ("_worker_cycle" not in text and '"verify_ms"' not in text):
             return
         try:
             row = json.loads(text)
@@ -177,8 +177,13 @@ class CycleMeasurements:
             return
         if not isinstance(row, dict):
             return
-        if row.get("event") == "offline_worker_cycle" and type(row.get("forked")) is bool:
-            family = "offline_fork" if row["forked"] else "offline_cold"
+        if row.get("event") in ("offline_worker_cycle", "data_worker_cycle") and type(row.get("forked")) is bool:
+            category = "offline"
+            if row["event"] == "data_worker_cycle":
+                category = row.get("category")
+                if category not in ("auto_scan", "scan", "append", "import"):
+                    return
+            family = category + ("_fork" if row["forked"] else "_cold")
             outcome = "clean_exit" if row.get("exited_cleanly") is True else "failed_exit"
             if outcome == "failed_exit" and row.get("reconciliation_pending") is True:
                 self.outcomes[f"{family}_reconciliation_pending"] += 1

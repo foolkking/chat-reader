@@ -383,51 +383,49 @@ def create_scan(
         selection_start_offset, selection_end_offset = normalized_selection
     wanted_ids = set(conversation_ids)
     wanted_revision_ids = {revision.id for revision in revisions}
-    for existing in (
+    # Any exact match must contain this target at its current revision. Start
+    # from the indexed target instead of fetching the last 50 scans site-wide.
+    # Still compare the complete target and rule sets before reusing a job.
+    anchor = conversations[0]
+    candidates = (
         db.query(ContentCleanupScan)
-        .filter(ContentCleanupScan.status.in_(("QUEUED", "SCANNING", "READY", "APPLYING")))
+        .join(ContentCleanupScanTarget, ContentCleanupScanTarget.scan_id == ContentCleanupScan.id)
+        .filter(
+            ownership_scope.predicate(ContentCleanupScan),
+            ContentCleanupScanTarget.conversation_id == anchor.id,
+            ContentCleanupScanTarget.base_conversation_revision == anchor.offline_revision,
+            ContentCleanupScan.source == source,
+            ContentCleanupScan.scope_type == scope_type,
+            ContentCleanupScan.selection_message_id == selection_message_id,
+            ContentCleanupScan.selection_start_offset == selection_start_offset,
+            ContentCleanupScan.selection_end_offset == selection_end_offset,
+            ContentCleanupScan.status.in_(("QUEUED", "SCANNING", "READY", "APPLYING")),
+        )
         .order_by(ContentCleanupScan.created_at.desc())
-        .limit(0 if force_new else 50)
-        .all()
-    ):
+    )
+    for existing in (() if force_new else candidates.yield_per(16)):
         from app.services.cleanup_scan_state import scan_job, scan_status
-        if scan_status(existing, scan_job(db, existing)) in {"FAILED", "CANCELLED"}:
+        existing_job = scan_job(db, existing)
+        if existing_job is None or scan_status(existing, existing_job) in {"FAILED", "CANCELLED"}:
             continue
-        if existing.source != source or existing.scope_type != scope_type:
-            continue
-        existing_ids = {
-            row[0]
-            for row in db.query(ContentCleanupScanTarget.conversation_id)
+        target_revisions = {
+            row.conversation_id: row.base_conversation_revision
+            for row in db.query(ContentCleanupScanTarget.conversation_id, ContentCleanupScanTarget.base_conversation_revision)
             .filter(ContentCleanupScanTarget.scan_id == existing.id)
             .all()
         }
+        if target_revisions.keys() != wanted_ids or any(
+            target_revisions[item.id] != item.offline_revision for item in conversations
+        ):
+            continue
         existing_revision_ids = {
             row[0]
             for row in db.query(ContentCleanupScanRule.rule_revision_id)
             .filter(ContentCleanupScanRule.scan_id == existing.id)
             .all()
         }
-        same_selection = (
-            existing.selection_message_id == selection_message_id
-            and existing.selection_start_offset == selection_start_offset
-            and existing.selection_end_offset == selection_end_offset
-        )
-        if existing_ids == wanted_ids and existing_revision_ids == wanted_revision_ids and same_selection and existing.background_job_id is not None:
-            current_revisions = {
-                conversation.id: conversation.offline_revision
-                for conversation in conversations
-            }
-            target_revisions = {
-                row.conversation_id: row.base_conversation_revision
-                for row in db.query(ContentCleanupScanTarget)
-                .filter(ContentCleanupScanTarget.scan_id == existing.id)
-                .all()
-            }
-            if any(target_revisions.get(conversation_id) != revision for conversation_id, revision in current_revisions.items()):
-                continue
-            existing_job = db.get(BackgroundJob, existing.background_job_id)
-            if existing_job is not None:
-                return existing, existing_job
+        if existing_revision_ids == wanted_revision_ids:
+            return existing, existing_job
     scan = ContentCleanupScan(
         owner_user_id=ownership_scope.owner_user_id,
         source=source,
@@ -518,17 +516,24 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
         row[0]
         for row in query.with_entities(Message.id).order_by(Message.id.asc()).limit(chunk_size).all()
     ]
-    if not message_ids:
-        occurrence_count = db.query(ContentCleanupOccurrence).filter(ContentCleanupOccurrence.scan_id == scan_id).count()
+
+    def complete():
         scan.status = "READY"
         scan.progress = 100
         scan.completed_at = utc_now()
         scan.cursor_message_id = None
+        # The worker disables autoflush. Include occurrences from the final
+        # page in the same transaction as the token-fenced job publication.
+        db.flush()
+        occurrence_count = db.query(ContentCleanupOccurrence).filter(ContentCleanupOccurrence.scan_id == scan_id).count()
         db.query(ContentCleanupScanTarget).filter(ContentCleanupScanTarget.scan_id == scan_id).update(
             {ContentCleanupScanTarget.status: "READY"},
             synchronize_session=False,
         )
         return {"done": True, "processed": scan.processed_messages, "total": scan.total_messages, "occurrences": occurrence_count}
+
+    if not message_ids:
+        return complete()
 
     processed_in_chunk = 0
     last_message_id = None
@@ -647,6 +652,14 @@ def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250
         # Do not retain a prior full source string or its ORM row while the next
         # message is loaded. Occurrence rows contain only bounded match metadata.
         del row, message, version, _conversation, detection, detected_rows, partial_rows, deduped
+    if scan.source == "IMPORT" and scan.scope_type == "IMPORT_RESULT":
+        # A post-import scan is often a single short conversation. Check the
+        # live scoped cursor, even for an exactly full page or a stale total,
+        # before paying for a second interpreter merely to discover EOF.
+        more = query.with_entities(Message.id).filter(Message.id > last_message_id).first()
+        if more is None:
+            scan.processed_messages += processed_in_chunk
+            return complete()
     scan.cursor_message_id = last_message_id
     scan.processed_messages += processed_in_chunk
     scan.progress = min(99, int(scan.processed_messages * 100 / max(scan.total_messages, 1)))

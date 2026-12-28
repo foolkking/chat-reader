@@ -89,8 +89,13 @@ def _previous_owner(db, current):
     # If cleanup already removed the task, fall back to queue time.
     if current is None:
         return None
-    model = ImportRecord if current.task_kind == "import" else BackgroundJob
-    return db.query(model.owner_user_id).filter(model.id == current.task_id).first()
+    if current.task_kind == "import":
+        return db.query(ImportRecord.owner_user_id).filter(ImportRecord.id == current.task_id).first()
+    automatic = ((BackgroundJob.job_type == "content_noise_scan")
+                 & BackgroundJob.payload["parent_task_id"].as_string().is_not(None))
+    return db.query(BackgroundJob.owner_user_id, automatic.label("automatic_scan")).filter(
+        BackgroundJob.id == current.task_id,
+    ).first()
 
 
 def _turn_order(model, previous, primary_owner, eligible_at):
@@ -106,8 +111,13 @@ def _turn_order(model, previous, primary_owner, eligible_at):
         # the source cursor and win the cancellation/publication race.
         final_check = ((model.phase == "scanning") & (model.total_items > 0)
                        & (model.processed_items == model.total_items))
-        order.append((model.job_type == "content_noise_scan") & ~final_check
-                     & (model.queued_at > eligible_at - SCAN_YIELD_TIME))
+        yield_turn = ~final_check & (model.queued_at > eligible_at - SCAN_YIELD_TIME)
+        if getattr(previous, "automatic_scan", False):
+            # A batch of imports can age an entire backlog of automatic
+            # reviews at once. Give runnable foreground work the next turn.
+            # This is only a sort key: an idle queue still drains immediately.
+            yield_turn |= model.payload["parent_task_id"].as_string().is_not(None)
+        order.append((model.job_type == "content_noise_scan") & yield_turn)
     if primary_owner is not None:
         order.append(owner.is_not_distinct_from(primary_owner))
     if previous is not None:
@@ -267,6 +277,10 @@ def claim(db, *, partner=None, offline_only=False):
     current.stop_requested_at = current.stop_reason = current.finished_at = current.source_disposition = None
     db.info["supervised_execution"] = (task.attempt_count, now, token.hex if kind == "job" else None)
     db.info["offline_package"] = kind == "job" and task.job_type == "offline_package"
+    if kind == "import":
+        db.info["cycle_kind"] = "append" if task.source_profile == "native_conversation_append_v1" else "import"
+    elif task.job_type == "content_noise_scan":
+        db.info["cycle_kind"] = "auto_scan" if (task.payload or {}).get("parent_task_id") else "scan"
     db.commit()
     return kind, task.id, token
 
@@ -807,6 +821,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 parallel = db.info.get("parallel_candidate", bounded)
                                 execution = db.info.get("supervised_execution")
                                 offline = db.info.get("offline_package", False)
+                                cycle_kind = db.info.get("cycle_kind")
                                 legacy_recovery_needed = db.info.get("legacy_recovery_needed", True)
                             if template is not None and not identity:
                                 retire_idle()
@@ -837,9 +852,10 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 retire_idle()
                             else:
                                 prepared = _await_prepared(prepared, shutdown)
-                        if offline:
-                            structured_event(logger, logging.INFO, "offline_worker_cycle",
-                                forked=template is not None, exited_cleanly=previous_offline,
+                        if offline or cycle_kind:
+                            structured_event(logger, logging.INFO, "offline_worker_cycle" if offline else "data_worker_cycle",
+                                category="offline" if offline else cycle_kind,
+                                forked=template is not None, exited_cleanly=child.returncode == 0,
                                 reconciliation_pending=child.returncode == 2,
                                 prepare_ms=round(1000 * (prepared_at - preparation_start), 3),
                                 claim_ms=round(1000 * (delivery_at - prepared_at), 3),

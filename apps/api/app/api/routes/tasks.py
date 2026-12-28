@@ -263,7 +263,11 @@ def cancel_task(
             request_stop(db, control, disposition=payload.source_disposition if payload else "retain")
             db.commit()
             return _job_task(owned) if isinstance(owned, BackgroundJob) else _import_task(owned, db)
-    job = db.query(BackgroundJob).filter(BackgroundJob.id == job_id, ownership_scope.predicate(BackgroundJob)).with_for_update().populate_existing().one_or_none()
+    # Cancellation updates state, never the primary key. FOR NO KEY UPDATE
+    # still serializes writers but is compatible with a scan's foreign-key
+    # checks on this job while it prepares the last page for publication.
+    job = (db.query(BackgroundJob).filter(BackgroundJob.id == job_id, ownership_scope.predicate(BackgroundJob))
+           .with_for_update(key_share=True).populate_existing().one_or_none())
     if job is None:
         record = get_owned(db, ImportRecord, job_id, ownership_scope)
         if record is not None:

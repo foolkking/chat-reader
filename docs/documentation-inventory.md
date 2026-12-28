@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-28 同步[自动扫描与追加轮转](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)和[五人超时、三档归档与集中访问](testing.md#scan-turns-20261228)。
+
 2026-12-28 更新[单对话版本与作用范围](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#package-scope)、[解释器交接](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#两个有租约的执行槽)和[单核测试数据](testing.md#offline-scope-20261228)。
 
 2026-12-28 补充[大包提交与进度读回](system/ADAPTIVE_IMPORT_CONTRACT.md#commit-progress)，列明来源复核、阶段计量与执行槽检查边界。
