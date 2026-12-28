@@ -291,7 +291,7 @@
     "tests/test_extension_distribution.py": {
       "count": 2,
       "shard": 3,
-      "source_lf_sha256": "b7e936163209df5e03093346e53d3f202c56355608a490de4dd11e3f6025e06a"
+      "source_lf_sha256": "20efc9802f573cb2fbe77ff87343c3538661654c219867385ef8c8afdd178c7c"
     },
     "tests/test_extension_release_feed.py": {
       "count": 146,
@@ -431,7 +431,7 @@
     "tests/test_login_admission.py": {
       "count": 5,
       "shard": 3,
-      "source_lf_sha256": "cfd7dab6c2ab23549e8a2911ebaafbb93ce6a25c49588fb0e2ae6af95ea80f49"
+      "source_lf_sha256": "c374ca213f0742918f485a8c37fc640265715968e4fe919f36ab14e9beab2f86"
     },
     "tests/test_account_resources.py": {
       "count": 3,
