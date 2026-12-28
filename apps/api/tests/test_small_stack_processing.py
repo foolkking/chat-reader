@@ -691,6 +691,54 @@ def test_attachment_spool_closed_on_send_failure():
     assert body.closed
 
 
+@pytest.mark.parametrize("spec,header", [("2.3", None), ("2.4", "bytes=17-")])
+def test_attachment_reader_closed_immediately_on_disconnect(tmp_path, spec, header):
+    from starlette.requests import ClientDisconnect
+
+    from app.api.routes.attachments import _content_response
+
+    path = tmp_path / "large.bin"
+    with path.open("wb") as out:
+        out.truncate(3 * 1024 * 1024)
+    opened = []
+
+    def open_reader(mode):
+        opened.append(path.open(mode))
+        return opened[-1]
+
+    response = _content_response(
+        SimpleNamespace(stat=path.stat, open=open_reader),
+        "application/octet-stream", path.name, "GET", "attachment", header,
+    )
+    assert not opened
+    first_chunk = asyncio.Event()
+
+    async def receive():
+        await first_chunk.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(event):
+        if event["type"] == "http.response.body":
+            assert len(event["body"]) == 1024 * 1024
+            assert len(opened) == 1 and not opened[0].closed
+            first_chunk.set()
+            if spec == "2.4":
+                raise OSError("client left")
+            await asyncio.Event().wait()
+
+    async def run():
+        stream = response({"asgi": {"spec_version": spec}}, receive, send)
+        if spec == "2.4":
+            with pytest.raises(ClientDisconnect):
+                await asyncio.wait_for(stream, 5)
+        else:
+            await asyncio.wait_for(stream, 5)
+        # Check before asyncio.run finalizes any outstanding async generators.
+        assert first_chunk.is_set() and opened[0].closed
+
+    asyncio.run(run())
+
+
 @pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
                     reason="requires explicitly selected disposable PostgreSQL")
 def test_analysis_unit_progress_preserves_worker_wait_across_real_claims(controlled_analysis, monkeypatch):

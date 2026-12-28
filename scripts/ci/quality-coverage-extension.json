@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 30,
+      "count": 32,
       "shard": 1,
-      "source_lf_sha256": "a18d34a2341a20fd9dfba00543bc2a8538176a6683be287c6c8e4c0ac81317a4"
+      "source_lf_sha256": "40990843f8ec0996ca14a0474f782fc8cb36300ae43064ff0fea885cbeeb5acd"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5479,6 +5479,8 @@
       "tests/test_small_stack_processing.py::test_writeback_recheck_requires_serial_write_and_preserves_cancellation",
       "tests/test_small_stack_processing.py::test_linux_anonymous_pages_exclude_file_shared_and_unreadable",
       "tests/test_small_stack_processing.py::test_attachment_spool_closed_on_send_failure",
+      "tests/test_small_stack_processing.py::test_attachment_reader_closed_immediately_on_disconnect[2.3-None]",
+      "tests/test_small_stack_processing.py::test_attachment_reader_closed_immediately_on_disconnect[2.4-bytes=17-]",
       "tests/test_small_stack_processing.py::test_analysis_unit_progress_preserves_worker_wait_across_real_claims",
       "tests/test_small_stack_processing.py::test_standby_releases_private_pages_with_hysteresis",
       "tests/test_small_stack_processing.py::test_pressure_only_defers_preparation_until_work_is_due",

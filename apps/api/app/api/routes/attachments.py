@@ -2,7 +2,7 @@ import hashlib
 import re
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Generator
 from itertools import groupby
 from pathlib import Path
 from shutil import copyfileobj
@@ -286,20 +286,27 @@ def list_conversation_attachments(
         raise
 
 
-class _AttachmentListResponse(StreamingResponse):
-    def __init__(self, body, size):
-        self._body = body
-        super().__init__(
-            iter(lambda: body.read(64 * 1024), b""),
-            headers={"Content-Length": str(size)},
-            media_type="application/json",
-        )
+class _AttachmentStreamResponse(StreamingResponse):
+    def __init__(self, content, *, close: Callable[[], None], **kwargs):
+        super().__init__(content, **kwargs)
+        self._close = close
 
     async def __call__(self, scope, receive, send):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            self._body.close()
+            # An interrupted send can leave the sync iterator suspended at yield.
+            self._close()
+
+
+class _AttachmentListResponse(_AttachmentStreamResponse):
+    def __init__(self, body, size):
+        super().__init__(
+            iter(lambda: body.read(64 * 1024), b""),
+            close=body.close,
+            headers={"Content-Length": str(size)},
+            media_type="application/json",
+        )
 
 
 def _attachment_rows(db, conversation_id, scope):
@@ -803,8 +810,10 @@ def _content_response(
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     if method == "HEAD":
         return Response(status_code=status_code, media_type=mime_type, headers=headers)
-    return StreamingResponse(
-        _read_range(path, start, end),
+    reader = _read_range(path, start, end)
+    return _AttachmentStreamResponse(
+        reader,
+        close=reader.close,
         status_code=status_code,
         media_type=mime_type,
         headers=headers,
@@ -837,7 +846,7 @@ def _resolve_range(value: str | None, size: int) -> tuple[int, int, int]:
     return start, min(end, size - 1, start + MAX_RANGE_RESPONSE_BYTES - 1), 206
 
 
-def _read_range(path: Path, start: int, end: int) -> Iterator[bytes]:
+def _read_range(path: Path, start: int, end: int) -> Generator[bytes, None, None]:
     remaining = max(0, end - start + 1)
     with path.open("rb") as source:
         source.seek(start)

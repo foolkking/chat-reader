@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1403);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1403);
-  assert.equal(active.api.collected_count, 8413);
-  assert.equal(active.api.expected_passed, 8410);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1405);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1405);
+  assert.equal(active.api.collected_count, 8415);
+  assert.equal(active.api.expected_passed, 8412);
   assert.equal(active.api.additional_existing_cases, 146);
   assert.equal(Object.keys(active.api.collection_revisions).length, 61);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 30);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1257);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1259);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -55,7 +55,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_edit_copy_integrity.py", 8, 2],
     ["test_attachment_detach_offline.py", 4, 4],
     ["test_import_reentry.py", 20, 1],
-    ["test_small_stack_processing.py", 30, 1],
+    ["test_small_stack_processing.py", 32, 1],
     ["test_compact_server.py", 19, 4],
     ["test_login_admission.py", 5, 3],
     ["test_bundle_progress_postgres.py", 6, 2],
