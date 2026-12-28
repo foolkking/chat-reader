@@ -261,3 +261,55 @@ def test_real_launcher_uses_preparation_without_any_ci_or_environment_flag(monke
     monkeypatch.setattr(supervisor, "prepare_execution_child", prepare)
     supervisor.run_task_worker_forever(shutdown=loop.shutdown)
     assert any(event[0] == "prepared" for event in loop.events)
+
+
+@pytest.mark.parametrize("condition", ["ready", "low", "pressure", "launch_error", "lost_guard"])
+def test_windows_offline_handoff_never_overlaps_claims(monkeypatch, condition):
+    loop = Loop(monkeypatch, jobs=3)
+    identities = list(loop.jobs)
+    standby = []
+    monkeypatch.setattr(supervisor, "sys", SimpleNamespace(platform="win32", modules={}))
+    monkeypatch.setattr(supervisor, "reconcile_pending", lambda retire_idle=None: loop.reconcile())
+    monkeypatch.setattr(supervisor, "_room_for_standby", lambda *, running:
+        condition != "low" and not (condition == "pressure" and running))
+
+    def claim(db):
+        # The third legitimate winner can be a different job type.
+        db.info["offline_package"] = loop.completed < 2
+        return loop.claim(db)
+
+    def spawn(kind, ident, token):
+        if kind != "standby":
+            return loop.spawn(kind, ident, token)
+        assert loop.active_child.identity == identities[1]
+        assert not ident.int and not token.int
+        if condition == "launch_error":
+            raise OSError("synthetic unavailable")
+        standby.append(Process())
+        return standby[-1]
+
+    def supervise(child, token, reporter, shutdown):
+        if child not in standby:
+            return loop.supervise(child, token, reporter, shutdown)
+        assert loop.active_child is None and loop.held == {"guard"}
+        assert loop.events.index(("child_exited", identities[1][1])) < loop.events.index(("claim", identities[2]))
+        assert child.stdin.data == f"job\t{identities[2][1]}\t{identities[2][2]}\n".encode()
+        child.wait(timeout=2)
+        loop.completed += 1
+        loop.after_child()
+
+    def after_child():
+        if loop.completed == 2 and condition == "lost_guard":
+            loop.guards.append(False)
+        loop.shutdown.requested = loop.completed == 3
+
+    loop.after_child = after_child
+    monkeypatch.setattr(supervisor, "claim", claim)
+    monkeypatch.setattr(supervisor, "spawn", spawn)
+    monkeypatch.setattr(supervisor, "supervise", supervise)
+    loop.run()
+    assert loop.completed == 3
+    assert len(standby) == (0 if condition in {"low", "launch_error"} else 1)
+    if standby:
+        assert standby[0].stdin.closed and standby[0].returncode == 0
+        assert bool(standby[0].stdin.data) == (condition == "ready")

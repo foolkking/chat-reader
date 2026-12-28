@@ -85,11 +85,13 @@ class OfflinePackageError(ValueError):
 def build_catalog(
     db: Session,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
+    *,
+    conversation_id: uuid.UUID | None = None,
 ) -> OfflineCatalogResponse:
-    conversations = (
+    query = (
         db.query(Conversation)
         .options(
-            load_only(Conversation.id, Conversation.display_title, Conversation.offline_revision,
+            load_only(Conversation.id, Conversation.owner_user_id, Conversation.display_title, Conversation.offline_revision,
                       Conversation.updated_at, Conversation.message_count),
             selectinload(Conversation.project_links).joinedload(ProjectConversation.project),
             with_loader_criteria(Project, ownership_scope.predicate(Project), include_aliases=True),
@@ -100,8 +102,14 @@ def build_catalog(
             ownership_scope.predicate(Conversation),
         )
         .order_by(Conversation.sort_time.desc(), Conversation.id.asc())
-        .all()
     )
+    if conversation_id is not None:
+        query = query.filter(Conversation.id == conversation_id)
+    return _catalog_for_conversations(db, query.all())
+
+
+def _catalog_for_conversations(db: Session, conversations: list[Conversation]) -> OfflineCatalogResponse:
+    """Hash and estimate exactly the visible scope represented by this catalog."""
     items: list[OfflineCatalogConversation] = []
     estimates = estimate_catalog_bytes(db, conversations)
     project_rows: dict[uuid.UUID, tuple[Project, list[uuid.UUID], int]] = {}
@@ -119,15 +127,13 @@ def build_catalog(
                 updated_at=conversation.updated_at,
             )
         )
-        for relation in conversation.project_links:
-            if relation.project is None or relation.project.is_default or relation.project.is_archived:
-                continue
-            existing = project_rows.get(relation.project.id)
+        for project in _visible_projects(conversation):
+            existing = project_rows.get(project.id)
             if existing is None:
-                project_rows[relation.project.id] = (relation.project, [conversation.id], estimate)
+                project_rows[project.id] = (project, [conversation.id], estimate)
             else:
                 existing[1].append(conversation.id)
-                project_rows[relation.project.id] = (existing[0], existing[1], existing[2] + estimate)
+                project_rows[project.id] = (existing[0], existing[1], existing[2] + estimate)
     revisions = {item.id: item.revision for item in items}
     projects = [
         OfflineCatalogProject(
@@ -235,23 +241,23 @@ def select_conversations(
     # Server-created delivery artifacts are intentionally scoped to one
     # conversation. Project/all-library management belongs to the browser's
     # local Dexie library and must not create large server-side packages.
-    if scope != "conversation":
+    if scope != "conversation" or project_id is not None:
         raise OfflinePackageError("Server offline packages must target one conversation.", 422)
-    query = db.query(Conversation).filter(
+    if conversation_id is None:
+        raise OfflinePackageError("conversation_id is required.")
+    conversation = db.query(Conversation).filter(
+        Conversation.id == conversation_id,
         Conversation.deleted_at.is_(None),
         Conversation.status == "active",
         ownership_scope.predicate(Conversation),
-    )
-    if scope == "conversation":
-        if conversation_id is None:
-            raise OfflinePackageError("conversation_id is required.")
-        query = query.filter(Conversation.id == conversation_id)
-    else:
-        raise OfflinePackageError("Server offline packages must target one conversation.", 422)
-    conversations = query.order_by(Conversation.sort_time.desc(), Conversation.id.asc()).all()
-    if scope == "conversation" and not conversations:
+    ).one_or_none()
+    if conversation is None:
         raise OfflinePackageError("Conversation not found.", 404)
-    return conversations
+    return [conversation]
+
+
+def target_revisions(conversation_id: uuid.UUID, known: dict[uuid.UUID, int] | None) -> dict[uuid.UUID, int]:
+    return {conversation_id: known[conversation_id]} if known and conversation_id in known else {}
 
 
 def changed_conversations(
@@ -312,7 +318,7 @@ def _build_offline_package(
         project_id=project_id,
         ownership_scope=ownership_scope,
     )
-    base_revisions = known_revisions or {}
+    base_revisions = target_revisions(selected_conversations[0].id, known_revisions)
     conversations = changed_conversations(selected_conversations, base_revisions)
     # Fail before serializing bodies, but retain final byte checks below: the
     # filesystem does not participate in the database's repeatable-read snapshot.
@@ -354,7 +360,9 @@ def _build_offline_package(
             raise
         except (OSError, ValueError) as exc:
             raise OfflineDependencyError("OFFLINE_ASSET_IO", affected_count=1) from exc
-    catalog = build_catalog(db, ownership_scope)
+    # Include the target even for an empty delta. Never enumerate unrelated
+    # conversations, estimate their assets or place their IDs in the archive.
+    catalog = _catalog_for_conversations(db, selected_conversations)
     catalog_revision = catalog.revision
     total = max(len(conversations), 1)
     package_metadata = {
@@ -995,10 +1003,17 @@ def _iter_annotations_payload(db: Session, conversation_id: uuid.UUID, subject_k
         yield annotation_read(item).model_dump(mode="json")
 
 
-def _conversation_project(conversation: Conversation) -> tuple[uuid.UUID | None, str | None]:
+def _visible_projects(conversation: Conversation) -> Iterator[Project]:
     for relation in conversation.project_links:
-        if relation.project is not None and not relation.project.is_default and not relation.project.is_archived:
-            return relation.project.id, relation.project.name
+        project = relation.project
+        if (project is not None and project.owner_user_id == conversation.owner_user_id
+                and not project.is_default and not project.is_archived):
+            yield project
+
+
+def _conversation_project(conversation: Conversation) -> tuple[uuid.UUID | None, str | None]:
+    for project in _visible_projects(conversation):
+        return project.id, project.name
     return None, None
 
 

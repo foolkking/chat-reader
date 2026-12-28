@@ -1,5 +1,7 @@
 # 文档导航
 
+- [离线包的项目范围与版本](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#package-scope) · [单对话下载、大包进度与千人排队](testing.md#offline-scope-20261228)
+
 - [同源转发、长对话打印和离线 ZIP64 验证](testing.md#transfer-print-20261228) · [部署时保留流式请求](deployment.md#stream-api-requests)
 
 - [4 GiB 同机对照、五人交错操作和千人排队](testing.md#compact-archive-20261228) · [独占提交的可用内存估算](system/ADAPTIVE_IMPORT_CONTRACT.md#small-server-routing)

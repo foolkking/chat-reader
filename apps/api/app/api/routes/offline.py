@@ -47,28 +47,11 @@ def create_offline_package(
             subject_key=subject_key_from_request(request),
             ownership_scope=ownership_scope,
         )
-        catalog = build_catalog(db, ownership_scope)
-        if payload.scope == "conversation":
-            selected = next((item for item in catalog.conversations if item.id == payload.conversation_id), None)
-            estimate = (
-                selected.estimated_bytes
-                if selected and payload.known_revisions.get(selected.id) != selected.revision
-                else 0
-            )
-        elif payload.scope == "project":
-            selected_project = next((item for item in catalog.projects if item.id == payload.project_id), None)
-            project_ids = set(selected_project.conversation_ids) if selected_project else set()
-            estimate = sum(
-                item.estimated_bytes
-                for item in catalog.conversations
-                if item.id in project_ids and payload.known_revisions.get(item.id) != item.revision
-            )
-        else:
-            estimate = sum(
-                item.estimated_bytes
-                for item in catalog.conversations
-                if payload.known_revisions.get(item.id) != item.revision
-            )
+        catalog = build_catalog(db, ownership_scope, conversation_id=payload.conversation_id)
+        if not catalog.conversations:
+            raise OfflinePackageError("Conversation not found.", 404)
+        selected = catalog.conversations[0]
+        estimate = 0 if payload.known_revisions.get(selected.id) == selected.revision else selected.estimated_bytes
         db.commit()
         return OfflinePackageQueued(
             package_id=uuid.UUID(str(job.payload["package_id"])),

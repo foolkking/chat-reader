@@ -22,8 +22,7 @@ from app.models.conversation_event import ConversationEvent
 from app.models.export_artifact import ExportArtifact
 from app.models.message import Message
 from app.models.message_version import MessageVersion
-from app.models.project import Project
-from app.models.project_conversation import ProjectConversation
+from app.services.context_dependencies import conversation_project_context
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
 from app.services.assets.scanner import scan_status_allows_use
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
@@ -711,12 +710,7 @@ class _JsonlRecords:
 
 
 def _project_context(db: Session, conversation_id: uuid.UUID) -> dict[str, Any] | None:
-    row = (
-        db.query(Project)
-        .join(ProjectConversation, ProjectConversation.project_id == Project.id)
-        .filter(ProjectConversation.conversation_id == conversation_id, Project.is_default.is_(False))
-        .one_or_none()
-    )
+    row = conversation_project_context(db, conversation_id)
     if row is None:
         return None
     return {

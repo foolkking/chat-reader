@@ -42,10 +42,6 @@ class OfflinePackageCreate(BaseModel):
     def validate_scope_id(self) -> "OfflinePackageCreate":
         if self.scope == "conversation" and self.conversation_id is None:
             raise ValueError("conversation_id is required for conversation scope.")
-        if self.scope == "project" and self.project_id is None:
-            raise ValueError("project_id is required for project scope.")
-        if len(self.known_revisions) > 10_000:
-            raise ValueError("known_revisions contains too many conversations.")
         if any(revision < 0 for revision in self.known_revisions.values()):
             raise ValueError("known_revisions values must be non-negative.")
         return self

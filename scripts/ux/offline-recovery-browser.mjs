@@ -88,7 +88,7 @@ try {
       window.gateLocale = locale;
       document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.theme = theme; });
     }, { locale, theme });
-    let broken = true, interrupted = true;
+    let broken = true, interruption = "busy";
     const admissions = [], jobs = new Map();
     const conversations = Array.from({ length: 6 }, (_, i) => ({
       id: `synthetic-${i + 1}`, display_title: `Synthetic research conversation ${i + 1}`,
@@ -111,7 +111,8 @@ try {
       }
       if (path.endsWith("/download")) {
         const key = path.split("/").at(-2), input = jobs.get(key), id = input.conversation_id;
-        if (id === "synthetic-5" && interrupted) return route.fulfill({ status: 503, body: "Synthetic interruption" });
+        if (id === "synthetic-5" && interruption === "busy") return route.fulfill({ status: 503, body: "Synthetic server busy" });
+        if (id === "synthetic-5" && interruption === "network") return route.abort("connectionreset");
         if (id === "synthetic-2" && broken) return route.fulfill({ contentType: "application/zip", body: "not a package" });
         if (id === "synthetic-3" && input.include_assets !== "none") {
           return route.fulfill({ headers: { "content-type": "application/zip", "content-length": String(512 * 1024 * 1024 + 1) }, body: "bounded synthetic header" });
@@ -170,7 +171,21 @@ try {
       });
       const snapshot = () => page.evaluate(() => window.gate.snapshot());
       let state = await snapshot(), row = state.downloads.find(item => item.id === ids.first);
+      assert.equal(row.queuePaused, true); assert.equal(row.error, "SERVER_BUSY");
+      assert.equal(row.conversationCursor, 4); assert.equal(admissions.length, 5);
+      const pausedJob = row.jobId;
+      assert.ok(pausedJob);
+      assert.equal(state.downloads.find(item => item.id === ids.later).state, "queued");
+      // An interrupted connection is distinct from a valid 503 response.
+      // Neither failure should resubmit the already accepted package.
+      interruption = "network";
+      await page.evaluate(async id => {
+        await window.gate.retryOfflineDownload(id);
+        await window.gate.resumeOfflineDownloads(new AbortController().signal);
+      }, ids.first);
+      state = await snapshot(); row = state.downloads.find(item => item.id === ids.first);
       assert.equal(row.queuePaused, true); assert.equal(row.error, "NETWORK");
+      assert.equal(row.jobId, pausedJob); assert.equal(admissions.length, 5);
       assert.equal(row.conversationCursor, 4); assert.equal(row.conversationResults["synthetic-2"].error, "MALFORMED");
       assert.equal(row.conversationResults["synthetic-3"].error, "CAPACITY");
       assert.equal(state.downloads.find(item => item.id === ids.later).state, "queued");
@@ -190,7 +205,7 @@ try {
       await expect(failed).toContainText("Synthetic research conversation 3");
       await page.screenshot({ path: join(out, `${width}-${locale}-${theme}-paused.png`), fullPage: true });
       const retry = failed.getByRole("button", { name: /仅重试未完成项|Retry unfinished only/ });
-      interrupted = false;
+      interruption = null;
       await retry.focus(); await retry.press("Enter");
       await expect.poll(async () => (await snapshot()).downloads.find(item => item.id === ids.first).state).toBe("queued");
       await page.evaluate(() => window.gate.resumeOfflineDownloads(new AbortController().signal));
@@ -236,7 +251,7 @@ try {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(overflow <= 1, `horizontal overflow: ${overflow}`);
       results.push({ width, locale, theme, admissions: admissions.length, retained_old_v1_v2: true, queue_pause: true,
-        scoped_retries: true, actual_dexie_and_package_import: true, focus_return: true,
+        busy_then_disconnected: true, scoped_retries: true, actual_dexie_and_package_import: true, focus_return: true,
         default_no_originals: true, explicit_batch_review: true, cancel_admits_nothing: true, changed_scope_rejected: true });
     } catch (error) {
       await page.screenshot({ path: join(out, `${width}-${locale}-${theme}-failure.png`), fullPage: true });

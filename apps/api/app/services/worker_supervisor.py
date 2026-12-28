@@ -363,6 +363,10 @@ class PreparedExecution:
 def prepare_execution_child(shutdown, *, compact_serial=False):
     options = {"compact_serial": True} if compact_serial else {}
     child = PreparedExecution(spawn("standby", uuid.UUID(int=0), uuid.UUID(int=0), **options))
+    return _await_prepared(child, shutdown)
+
+
+def _await_prepared(child, shutdown):
     deadline = time.monotonic() + 5
     while not child.ready.wait(timeout=0.05):
         if shutdown.requested or time.monotonic() >= deadline:
@@ -372,6 +376,24 @@ def prepare_execution_child(shutdown, *, compact_serial=False):
         child.close()
         return None
     return child
+
+
+def _start_windows_handoff():
+    """Overlap only module loading on Windows, which has no fork template."""
+    if not _room_for_standby(running=False):
+        return None
+    process = None
+    try:
+        process = spawn("standby", uuid.UUID(int=0), uuid.UUID(int=0))
+        return PreparedExecution(process)
+    except (OSError, RuntimeError):
+        # A failed speculative launch must never interrupt supervision of the
+        # real execution. Closing the unused pipe also releases a late reader.
+        if process is not None:
+            process.stdin.close()
+            process.stdout.close()
+        logger.warning("worker_handoff_unavailable")
+        return None
 
 
 def _can_prepare_offline(running):
@@ -588,6 +610,8 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                and execution_guard is not None and sys.platform == "linux")
     if adaptive:
         prepare_child = prepare_execution_child
+    windows_handoff = (sys.platform == "win32" and execution_guard is None
+                       and (prepare_child is None or prepare_child is prepare_execution_child))
     # A standalone supervisor on a small Linux host can also amortize
     # interpreter startup across a burst. Only the pristine helper forks.
     # The guard on the 256 MiB combined launcher must remain exclusive.
@@ -700,7 +724,12 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                             continue
                         defer_preparation = False
                         preparation_start = time.monotonic()
-                        if adaptive and previous_offline and not template_unavailable:
+                        if windows_handoff and prepared is not None and previous_offline:
+                            if (not _room_for_standby(running=True)
+                                    or time.monotonic() - last_execution_exit_at >= HANDOFF_SECONDS):
+                                retire_idle()
+                                previous_offline = False
+                        if adaptive and sys.platform == "linux" and previous_offline and not template_unavailable:
                             if not _can_prepare_offline(template is not None) or not _offline_waiting(
                                 starting=template is None,
                             ):
@@ -794,9 +823,20 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                             prepared = None
                         else:
                             child = spawn(*identity)
+                        # Only overlap after two consecutive single-slot offline
+                        # jobs. A standby has no task, connection or lease and is
+                        # never activated before a fresh, fully guarded claim.
+                        if windows_handoff and previous_offline and offline and not parallel:
+                            prepared = _start_windows_handoff()
                         (supervise_pair if parallel and not guarded else supervise)(child, identity[2], reporter, shutdown)
                         last_execution_exit_at = time.monotonic()
                         previous_offline = offline and child.returncode == 0
+                        if windows_handoff and prepared is not None:
+                            if (not previous_offline or reporter.superseded or shutdown.requested
+                                    or not _room_for_standby(running=True)):
+                                retire_idle()
+                            else:
+                                prepared = _await_prepared(prepared, shutdown)
                         if offline:
                             structured_event(logger, logging.INFO, "offline_worker_cycle",
                                 forked=template is not None, exited_cleanly=previous_offline,

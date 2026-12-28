@@ -1316,6 +1316,36 @@
         "tests/test_import_task_results.py::test_import_results_do_not_inherit_conversations_from_another_owner[legacy-unowned]"
       ],
       "reason": "Retain all existing assertions and all 23 identities. Verify that cleaning staged originals preserves committed task links, filters obsolete review actions and does not expose deleted or transferred conversations. Check one event query per owner for multiple results."
+    },
+    "tests/test_offline_catalog_query_budget.py": {
+      "previous_source_lf_sha256": "211b1acb00367d0c485ac54ed295605800fe056116ff17cef2f151da02790f72",
+      "source_lf_sha256": "19cff6a1a092e70cf9b39f45fb7d78d331fc3970cf252c3a01d09593055116b1",
+      "nodeids": [
+        "tests/test_offline_catalog_query_budget.py::test_offline_catalog_characterization[47]",
+        "tests/test_offline_catalog_query_budget.py::test_offline_catalog_characterization[470]",
+        "tests/test_offline_catalog_query_budget.py::test_equal_sized_distinct_assets_are_counted_once_each",
+        "tests/test_offline_catalog_query_budget.py::test_catalog_preserves_owner_project_and_scalar_estimate_parity",
+        "tests/test_offline_catalog_query_budget.py::test_tag_membership_mapping_is_one_account_owned_query"
+      ],
+      "reason": "Keep full catalog budgets and verify single-conversation work, project isolation and actual offline and Context archive bytes."
+    },
+    "tests/test_offline_task_recovery.py": {
+      "previous_source_lf_sha256": "7b35812f46413898da727ea8bc7f9d10a1882a48803399699903b3eaac4f56d2",
+      "source_lf_sha256": "69331470391460f1fb8e2e1e3da12c310038f5a450fef8343bac5f5f9c20b206",
+      "nodeids": [
+        "tests/test_offline_task_recovery.py::test_owned_task_exposes_only_the_reusable_download_scope[conversation-none]",
+        "tests/test_offline_task_recovery.py::test_owned_task_exposes_only_the_reusable_download_scope[project-small]",
+        "tests/test_offline_task_recovery.py::test_owned_task_exposes_only_the_reusable_download_scope[all-all]",
+        "tests/test_offline_task_recovery.py::test_owned_task_exposes_only_the_reusable_download_scope[conversation-None]",
+        "tests/test_offline_task_recovery.py::test_legacy_or_unrelated_tasks_do_not_invent_a_download_target[offline_package-payload0]",
+        "tests/test_offline_task_recovery.py::test_legacy_or_unrelated_tasks_do_not_invent_a_download_target[offline_package-payload1]",
+        "tests/test_offline_task_recovery.py::test_legacy_or_unrelated_tasks_do_not_invent_a_download_target[offline_package-payload2]",
+        "tests/test_offline_task_recovery.py::test_legacy_or_unrelated_tasks_do_not_invent_a_download_target[offline_package-payload3]",
+        "tests/test_offline_task_recovery.py::test_legacy_or_unrelated_tasks_do_not_invent_a_download_target[offline_package-payload4]",
+        "tests/test_offline_task_recovery.py::test_legacy_or_unrelated_tasks_do_not_invent_a_download_target[conversation_export-payload5]",
+        "tests/test_offline_task_recovery.py::test_failed_task_target_requeues_real_bytes_and_never_grants_another_owner_access"
+      ],
+      "reason": "Exercise scoped 15k-revision retries, true target conflicts and matching receipt and archive revisions."
     }
   },
   "settings_fixture_revisions": {
@@ -5108,6 +5138,65 @@
         "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival"
       ],
       "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations."
+    },
+    "tests/test_prepared_worker_execution.py": {
+      "previous_source_lf_sha256": "a3dd2be6f5d05f014671c821136e8d982dc966fdc7586b808e2b75554069e9c2",
+      "source_lf_sha256": "029f43888cb7f175ab49a986c5558bbcf18810f8be033710be9ceae508f4dba3",
+      "nodeids": [
+        "tests/test_prepared_worker_execution.py::test_prepared_handoff_is_one_fenced_delivery_even_if_the_pipe_fails[False]",
+        "tests/test_prepared_worker_execution.py::test_prepared_handoff_is_one_fenced_delivery_even_if_the_pipe_fails[True]",
+        "tests/test_prepared_worker_execution.py::test_bad_prepared_identity_is_rejected_before_any_delivery[maintenance-00000000-0000-0000-0000-000000000001-00000000-0000-0000-0000-000000000002]",
+        "tests/test_prepared_worker_execution.py::test_bad_prepared_identity_is_rejected_before_any_delivery[job-invalid\\tidentity-00000000-0000-0000-0000-000000000002]",
+        "tests/test_prepared_worker_execution.py::test_bad_prepared_identity_is_rejected_before_any_delivery[import-00000000-0000-0000-0000-000000000001-invalid\\nidentity]",
+        "tests/test_prepared_worker_execution.py::test_unused_child_close_is_bounded_without_a_task_or_execution_stop[0-expected0]",
+        "tests/test_prepared_worker_execution.py::test_unused_child_close_is_bounded_without_a_task_or_execution_stop[1-expected1]",
+        "tests/test_prepared_worker_execution.py::test_unused_child_close_is_bounded_without_a_task_or_execution_stop[2-expected2]",
+        "tests/test_prepared_worker_execution.py::test_prepare_requires_the_actual_ready_protocol_and_never_a_synthetic_idle[False]",
+        "tests/test_prepared_worker_execution.py::test_prepare_requires_the_actual_ready_protocol_and_never_a_synthetic_idle[True]",
+        "tests/test_prepared_worker_execution.py::test_cold_preparation_stops_before_claim_or_heartbeat_registration",
+        "tests/test_prepared_worker_execution.py::test_runtime_is_prepared_before_initial_idle_and_activation_follows_real_claim_and_lease_release",
+        "tests/test_prepared_worker_execution.py::test_idle_preparation_is_retired_before_maintenance_and_not_kept_as_a_second_child",
+        "tests/test_prepared_worker_execution.py::test_lost_supervisor_guard_retires_the_idle_interpreter_before_backoff",
+        "tests/test_prepared_worker_execution.py::test_unknown_or_blocked_boundary_retires_preparation_before_original_backoff[database]",
+        "tests/test_prepared_worker_execution.py::test_unknown_or_blocked_boundary_retires_preparation_before_original_backoff[execution]",
+        "tests/test_prepared_worker_execution.py::test_stop_during_preparation_never_claims_a_task_or_registers_idle",
+        "tests/test_prepared_worker_execution.py::test_unavailable_readiness_keeps_original_backoff_without_idle_claim_or_fallback",
+        "tests/test_prepared_worker_execution.py::test_real_launcher_uses_preparation_without_any_ci_or_environment_flag",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[ready]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[low]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[pressure]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[launch_error]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[lost_guard]"
+      ],
+      "reason": "Test Windows single-use handoff under normal operation, pressure, loss of election and launch errors without overlapping any task leases.",
+      "previous_nodeids": [
+        "tests/test_prepared_worker_execution.py::test_prepared_handoff_is_one_fenced_delivery_even_if_the_pipe_fails[False]",
+        "tests/test_prepared_worker_execution.py::test_prepared_handoff_is_one_fenced_delivery_even_if_the_pipe_fails[True]",
+        "tests/test_prepared_worker_execution.py::test_bad_prepared_identity_is_rejected_before_any_delivery[maintenance-00000000-0000-0000-0000-000000000001-00000000-0000-0000-0000-000000000002]",
+        "tests/test_prepared_worker_execution.py::test_bad_prepared_identity_is_rejected_before_any_delivery[job-invalid\\tidentity-00000000-0000-0000-0000-000000000002]",
+        "tests/test_prepared_worker_execution.py::test_bad_prepared_identity_is_rejected_before_any_delivery[import-00000000-0000-0000-0000-000000000001-invalid\\nidentity]",
+        "tests/test_prepared_worker_execution.py::test_unused_child_close_is_bounded_without_a_task_or_execution_stop[0-expected0]",
+        "tests/test_prepared_worker_execution.py::test_unused_child_close_is_bounded_without_a_task_or_execution_stop[1-expected1]",
+        "tests/test_prepared_worker_execution.py::test_unused_child_close_is_bounded_without_a_task_or_execution_stop[2-expected2]",
+        "tests/test_prepared_worker_execution.py::test_prepare_requires_the_actual_ready_protocol_and_never_a_synthetic_idle[False]",
+        "tests/test_prepared_worker_execution.py::test_prepare_requires_the_actual_ready_protocol_and_never_a_synthetic_idle[True]",
+        "tests/test_prepared_worker_execution.py::test_cold_preparation_stops_before_claim_or_heartbeat_registration",
+        "tests/test_prepared_worker_execution.py::test_runtime_is_prepared_before_initial_idle_and_activation_follows_real_claim_and_lease_release",
+        "tests/test_prepared_worker_execution.py::test_idle_preparation_is_retired_before_maintenance_and_not_kept_as_a_second_child",
+        "tests/test_prepared_worker_execution.py::test_lost_supervisor_guard_retires_the_idle_interpreter_before_backoff",
+        "tests/test_prepared_worker_execution.py::test_unknown_or_blocked_boundary_retires_preparation_before_original_backoff[database]",
+        "tests/test_prepared_worker_execution.py::test_unknown_or_blocked_boundary_retires_preparation_before_original_backoff[execution]",
+        "tests/test_prepared_worker_execution.py::test_stop_during_preparation_never_claims_a_task_or_registers_idle",
+        "tests/test_prepared_worker_execution.py::test_unavailable_readiness_keeps_original_backoff_without_idle_claim_or_fallback",
+        "tests/test_prepared_worker_execution.py::test_real_launcher_uses_preparation_without_any_ci_or_environment_flag"
+      ],
+      "added_nodeids": [
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[ready]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[low]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[pressure]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[launch_error]",
+        "tests/test_prepared_worker_execution.py::test_windows_offline_handoff_never_overlaps_claims[lost_guard]"
+      ]
     }
   },
   "api_new_file_nodeids": {

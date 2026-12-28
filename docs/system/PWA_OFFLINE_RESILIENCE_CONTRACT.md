@@ -1,5 +1,14 @@
 # PWA and Offline Resilience Contract
 
+<a id="package-scope"></a>
+## 单对话包与目录版本（2026-12-28）
+
+`GET /api/offline/catalog` 返回当前账户的完整可下载目录。`POST /api/offline/packages` 只接受一个对话，受理回执与 `.crpkg` 中的 `catalog_revision` 分别按受理时、生成快照时的该对话及直属项目计算。只有一个可下载对话时，未发生修改的目录与包版本相同。其他对话的变化不再改变该包的版本。客户端按每个对话的 `offline_revision` 决定是否更新。
+
+旧设备可以发送完整的 `known_revisions`。键和值仍须满足 UUID、非负整数校验，只有目标项参与幂等比较、入队和打包。未变化的对话返回空增量。包中不列同项目的其他对话，项目归属与对话不一致时不导出该项目及其说明。Context 包和依赖摘要也检查同一归属。浏览器仍能读 v1、v2 和 v3 包，Dexie 库版本和既有副本不变。
+
+下载返回 429 或 503 时提示服务器忙，连接中断时提示检查网络。两种情况均暂停队列并保留已受理任务，用户重试时从当前项重新下载。制品过期时只重建相应的未完成项。
+
 <a id="copy-management"></a>
 ## 本机副本与空间管理 — 2026-12-12 本地候选
 
@@ -66,9 +75,9 @@ execution generation and the monitor's commit fence still govern publication.
 SQLite, legacy direct calls and other task types keep their reporting behavior.
 Process-exit observation and no-op recovery admission are documented in the
 [observability contract](OBSERVABILITY_CONTRACT.md), including the bounded
-healthy post-exit handoff window. All Windows original21-copy probes still
-fail60 seconds; unit/PG controls do not establish batch throughput. Fresh
-exact Linux CI and release gates remain required, not deployment acceptance.
+healthy post-exit handoff window. Early Windows 21-copy probes exceeded
+60 seconds. See the [later browser measurement](../testing.md#offline-scope-20261228)
+for the same test with single-use interpreter preparation.
 
 ## Per-conversation recovery — released 2026-11-11
 

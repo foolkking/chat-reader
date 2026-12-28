@@ -1,5 +1,6 @@
 """Owned task navigation and real failed-package recovery, without browser mocks."""
 import io
+import json
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -140,6 +141,15 @@ def test_failed_task_target_requeues_real_bytes_and_never_grants_another_owner_a
         assert new_id != failed_id
         repeated = client.post("/api/offline/packages", json={**target, "known_revisions": {}}, headers=headers)
         assert repeated.status_code == 202 and repeated.json()["job_id"] == str(new_id)
+        # Older devices may send all local revisions. Unrelated entries must
+        # neither change the admission key nor end up in the task or ZIP.
+        unrelated = {str(uuid.UUID(int=i)): i for i in range(15_000)}
+        large = client.post("/api/offline/packages", json={**target, "known_revisions": unrelated}, headers=headers)
+        assert large.status_code == 202 and large.json()["job_id"] == str(new_id)
+        changed = {**target, "known_revisions": {target["conversation_id"]: 0}}
+        assert client.post("/api/offline/packages", json=changed, headers=headers).status_code == 409
+        invalid = {**target, "known_revisions": {target["conversation_id"]: -1}}
+        assert client.post("/api/offline/packages", json=invalid, headers=headers).status_code == 422
         run(info["factory"], new_id)
         completed = client.get(f"/api/tasks/{new_id}").json()
         assert completed["status"] == "committed"
@@ -147,6 +157,9 @@ def test_failed_task_target_requeues_real_bytes_and_never_grants_another_owner_a
         assert download.status_code == 200
         with ZipFile(io.BytesIO(download.content)) as archive:
             assert archive.read(f"assets/objects/{info['assets'][0]}") == b"A" * 128
+            payload = json.loads(archive.read("package.json"))
+            assert payload["catalog_revision"] == retried.json()["catalog_revision"]
+            assert payload["base_revisions"] == {}
         with info["factory"]() as db:
             assert db.query(BackgroundJob).count() == 2
             assert db.get(BackgroundJob, failed_id).status == "failed"

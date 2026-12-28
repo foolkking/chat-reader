@@ -697,7 +697,7 @@ def queue_offline_package(
     subject_key: str = "local:default",
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> BackgroundJob:
-    from app.services.offline_packages import OfflinePackageError, changed_conversations, select_conversations
+    from app.services.offline_packages import OfflinePackageError, changed_conversations, select_conversations, target_revisions
     if scope != "conversation" or conversation_id is None or project_id is not None:
         raise OfflinePackageError("Server offline packages must target one conversation.", 422)
     conversations = select_conversations(
@@ -707,7 +707,7 @@ def queue_offline_package(
         project_id=project_id,
         ownership_scope=ownership_scope,
     )
-    base_revisions = known_revisions or {}
+    base_revisions = target_revisions(conversation_id, known_revisions)
     changed = changed_conversations(conversations, base_revisions)
     if idempotency_key:
         if len(idempotency_key) > 200:
@@ -729,7 +729,14 @@ def queue_offline_package(
             expected = {"scope": scope, "conversation_id": str(conversation_id) if conversation_id else None,
                 "project_id": str(project_id) if project_id else None,
                 "known_revisions": {str(key): value for key, value in base_revisions.items()}, "include_assets": include_assets}
-            if any(existing.payload.get(key) != value for key, value in expected.items()):
+            # Older receipts could include the entire device catalog. Only the
+            # selected conversation's base version affects this download.
+            previous = dict(existing.payload)
+            previous["known_revisions"] = {
+                key: value for key, value in (previous.get("known_revisions") or {}).items()
+                if key == str(conversation_id)
+            }
+            if any(previous.get(key) != value for key, value in expected.items()):
                 raise OfflinePackageError("Idempotency key was reused for a different download.", 409)
             return existing
     job = BackgroundJob(
@@ -748,9 +755,6 @@ def queue_offline_package(
             "known_revisions": {str(key): value for key, value in base_revisions.items()},
             "include_assets": include_assets,
             "subject_key": subject_key,
-            # Catalog generation is intentionally deferred to the worker. It
-            # performs per-conversation size estimation and must not block the
-            # interactive request that queues an offline download.
         },
         result={},
         idempotency_key=idempotency_key,
