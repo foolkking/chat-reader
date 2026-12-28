@@ -49,6 +49,25 @@ def fixture():
 
 
 class ApiShardTests(unittest.TestCase):
+    def test_shard_drops_only_classification_references_before_collecting(self):
+        from functools import lru_cache
+        from api_shard_plugin import ExecutionRecorder
+
+        caches = {name: lru_cache()(lambda override: True) for name in (
+            "_is_gen_callable_cached", "_is_async_gen_callable_cached",
+            "_is_coroutine_callable_cached", "unrelated",
+        )}
+        for classify in caches.values():
+            classify(object())
+        recorder = ExecutionRecorder(None)
+        observed = []
+        with patch.dict(sys.modules, {"fastapi.dependencies.models": SimpleNamespace(**caches)}), \
+                patch("api_shard_plugin.gc.collect", side_effect=lambda: observed.append(
+                    [cache.cache_info().currsize for cache in caches.values()])):
+            for name in ("a.py", "a.py", "b.py"):
+                recorder.pytest_runtest_setup(SimpleNamespace(path=Path(name)))
+        self.assertEqual(observed, [[0, 0, 0, 1]])
+
     def test_shard_collects_previous_module_cycles_once_at_the_boundary(self):
         from api_shard_plugin import ExecutionRecorder
 
@@ -64,9 +83,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8403)
-        self.assertEqual(plan["api"]["expected_passed"], 8400)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1247)
+        self.assertEqual(plan["api"]["collected_count"], 8408)
+        self.assertEqual(plan["api"]["expected_passed"], 8405)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1252)
         self.assertEqual(plan["api"]["additional_existing_cases"], 146)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 61)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -87,7 +106,7 @@ class ApiShardTests(unittest.TestCase):
             "test_reader_long_message_storage.py": 83,
             "test_extension_diagnostics.py": 40, "test_append_selection_ranges.py": 24,
             "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
-            "test_append_recovery.py": 7, "test_derived_rebuild_delete_postgres.py": 3,
+            "test_append_recovery.py": 7, "test_derived_rebuild_delete_postgres.py": 6,
             "test_extension_batch_recovery.py": 5, "test_extension_parallel.py": 5,
             "test_merge_search_publication_postgres.py": 2, "test_fixed_append_and_organize.py": 6, "test_scoped_quotas_and_grants.py": 11,
         }.items():
@@ -108,7 +127,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_login_transactions.py", 10, 3),
             ("test_login_transactions_postgres.py", 2, 4),
             ("test_append_write_batches.py", 11, 1),
-            ("test_import_source_spool.py", 8, 4),
+            ("test_import_source_spool.py", 9, 4),
             ("test_extension_attachment_quotas.py", 20, 4),
             ("test_append_create.py", 5, 2),
             ("test_auth_web_origins.py", 27, 1),
@@ -127,7 +146,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_background_parallel_postgres.py", 10, 3),
             ("test_core_input_regressions.py", 19, 4),
             ("test_performance_benchmark_fixture.py", 12, 1),
-            ("test_rehydrated_attachments.py", 12, 1),
+            ("test_rehydrated_attachments.py", 13, 1),
             ("test_source_lifecycle_regressions.py", 7, 2),
             ("test_storage_merge_regressions.py", 7, 4),
             ("test_support_limit_regressions.py", 7, 3),

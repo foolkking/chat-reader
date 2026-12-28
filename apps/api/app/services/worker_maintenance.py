@@ -52,10 +52,16 @@ def run_worker_maintenance(
             expire_incomplete(session_factory, permitted)
 
     def cleanup_assets():
-        from app.services.assets.lifecycle import cleanup_deleted_assets
+        from app.services.assets.lifecycle import CleanupCursor, cleanup_deleted_assets
         if permitted():
             with session_factory() as db:
-                cleanup_deleted_assets(db, limit=20, should_continue=permitted)
+                # A busy file must not block every later batch. Retry it on
+                # the next pass, keeping the existing shared time budget.
+                cursor = CleanupCursor()
+                while permitted():
+                    cleanup_deleted_assets(db, limit=20, should_continue=permitted, cursor=cursor)
+                    if not cursor.more:
+                        break
 
     def cleanup_offline():
         from app.core.config import get_settings

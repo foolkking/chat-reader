@@ -105,35 +105,25 @@ def search(
         return _find_in_reader(db, normalized_query, conversation_id, document_type, role,
                                status_scope, ownership_scope, limit, offset, match_offset, match_document_id)
 
-    rank_expr = literal(1.0)
     lowered_query = normalized_query.lower()
     like_query = f"%{_escape_like_pattern(lowered_query)}%"
-    base_query = (
-        db.query(SearchDocument, Conversation.display_title.label("conversation_title"), rank_expr.label("rank"))
-        .join(Conversation, Conversation.id == SearchDocument.conversation_id)
-        .filter(
-            ownership_scope.predicate(Conversation),
-            Conversation.deleted_at.is_(None),
-            _status_filter(status_scope),
-        )
-    )
-    if conversation_id is not None:
-        base_query = base_query.filter(SearchDocument.conversation_id == conversation_id)
-    if project_id is not None:
-        base_query = base_query.join(
-            ProjectConversation,
-            ProjectConversation.conversation_id == SearchDocument.conversation_id,
-        ).filter(ProjectConversation.project_id == project_id)
-    if document_type is not None:
-        base_query = base_query.filter(SearchDocument.document_type == document_type)
-    if role is not None:
-        base_query = base_query.filter(SearchDocument.role == role)
-    if date_from is not None:
-        base_query = base_query.filter(SearchDocument.created_at >= date_from)
-    if date_to is not None:
-        base_query = base_query.filter(SearchDocument.created_at <= date_to)
-
-    if db.bind is not None and db.bind.dialect.name == "postgresql":
+    terms = query_terms(normalized_query) if grouped or terms_mode else [normalized_query]
+    if grouped or terms_mode:
+        # Title eligibility is restricted to the title document. Messages must
+        # contain all terms in their own text, not in their copied title field.
+        text_match = and_(*(SearchDocument.search_text.ilike(f"%{_escape_like_pattern(term.lower())}%", escape="\\") for term in terms))
+        title_match = and_(SearchDocument.document_type == "conversation", *(
+            SearchDocument.title.ilike(f"%{_escape_like_pattern(term.lower())}%", escape="\\") for term in terms))
+        exact_title = and_(SearchDocument.document_type == "conversation", func.lower(SearchDocument.title) == " ".join(terms).lower())
+        rank_expr = case((exact_title, 100.0), (title_match, 80.0),
+                         (SearchDocument.document_type == "conversation", 10.0), else_=20.0)
+        if db.get_bind().dialect.name == "postgresql":
+            # Normalize to [0, 1): content relevance breaks ties without
+            # overruling a title match or rewarding the number of documents.
+            rank_expr = rank_expr + func.coalesce(func.ts_rank_cd(
+                SearchDocument.search_tsv, func.plainto_tsquery("simple", " ".join(terms)), 32), 0.0)
+        scoped_match = or_(text_match, title_match)
+    elif db.bind is not None and db.bind.dialect.name == "postgresql":
         use_text_query = not _needs_substring_first(normalized_query)
         tsquery = (
             func.plainto_tsquery("simple", normalized_query)
@@ -159,32 +149,7 @@ def search(
         filters = [text_match] if conversation_id is not None else [title_match, text_match]
         if use_text_query:
             filters.append(SearchDocument.search_tsv.op("@@")(tsquery))
-        base_query = (
-            db.query(SearchDocument, Conversation.display_title.label("conversation_title"), rank_expr.label("rank"))
-            .join(Conversation, Conversation.id == SearchDocument.conversation_id)
-            .filter(
-                ownership_scope.predicate(Conversation),
-                Conversation.deleted_at.is_(None),
-                _status_filter(status_scope),
-                or_(*filters),
-            )
-        )
-        if conversation_id is not None:
-            base_query = base_query.filter(SearchDocument.conversation_id == conversation_id)
-        if project_id is not None:
-            base_query = base_query.join(
-                ProjectConversation,
-                ProjectConversation.conversation_id == SearchDocument.conversation_id,
-            ).filter(ProjectConversation.project_id == project_id)
-        if document_type is not None:
-            base_query = base_query.filter(SearchDocument.document_type == document_type)
-        if role is not None:
-            base_query = base_query.filter(SearchDocument.role == role)
-        if date_from is not None:
-            base_query = base_query.filter(SearchDocument.created_at >= date_from)
-        if date_to is not None:
-            base_query = base_query.filter(SearchDocument.created_at <= date_to)
-        ordered_query = base_query.order_by(rank_expr.desc(), SearchDocument.created_at.desc(), SearchDocument.order_key.asc(), SearchDocument.id.asc())
+        scoped_match = or_(*filters)
     else:
         title_match = SearchDocument.title.ilike(like_query, escape="\\")
         text_match = SearchDocument.search_text.ilike(like_query, escape="\\")
@@ -196,63 +161,24 @@ def search(
             + case((text_match, 2.0), else_=0.0)
         )
         scoped_match = text_match if conversation_id is not None else or_(text_match, title_match)
-        base_query = (
-            db.query(SearchDocument, Conversation.display_title.label("conversation_title"), rank_expr.label("rank"))
-            .join(Conversation, Conversation.id == SearchDocument.conversation_id)
-            .filter(
-                ownership_scope.predicate(Conversation),
-                Conversation.deleted_at.is_(None),
-                _status_filter(status_scope),
-                scoped_match,
-            )
-        )
-        if conversation_id is not None:
-            base_query = base_query.filter(SearchDocument.conversation_id == conversation_id)
-        if project_id is not None:
-            base_query = base_query.join(
-                ProjectConversation,
-                ProjectConversation.conversation_id == SearchDocument.conversation_id,
-            ).filter(ProjectConversation.project_id == project_id)
-        if document_type is not None:
-            base_query = base_query.filter(SearchDocument.document_type == document_type)
-        if role is not None:
-            base_query = base_query.filter(SearchDocument.role == role)
-        if date_from is not None:
-            base_query = base_query.filter(SearchDocument.created_at >= date_from)
-        if date_to is not None:
-            base_query = base_query.filter(SearchDocument.created_at <= date_to)
-        ordered_query = base_query.order_by(rank_expr.desc(), SearchDocument.created_at.desc(), SearchDocument.order_key.asc(), SearchDocument.id.asc())
 
-    terms = query_terms(normalized_query) if grouped or terms_mode else [normalized_query]
-    if grouped or terms_mode:
-        # Title eligibility is restricted to the title document. Messages must
-        # contain all terms in their own text, not in their copied title field.
-        text_match = and_(*(SearchDocument.search_text.ilike(f"%{_escape_like_pattern(term.lower())}%", escape="\\") for term in terms))
-        title_match = and_(SearchDocument.document_type == "conversation", *(
-            SearchDocument.title.ilike(f"%{_escape_like_pattern(term.lower())}%", escape="\\") for term in terms))
-        exact_title = and_(SearchDocument.document_type == "conversation", func.lower(SearchDocument.title) == " ".join(terms).lower())
-        rank_expr = case((exact_title, 100.0), (title_match, 80.0),
-                         (SearchDocument.document_type == "conversation", 10.0), else_=20.0)
-        if db.get_bind().dialect.name == "postgresql":
-            # Normalize to [0, 1): content relevance breaks ties without
-            # overruling a title match or rewarding the number of documents.
-            rank_expr = rank_expr + func.coalesce(func.ts_rank_cd(
-                SearchDocument.search_tsv, func.plainto_tsquery("simple", " ".join(terms)), 32), 0.0)
-        ordered_query = db.query(SearchDocument).join(Conversation, Conversation.id == SearchDocument.conversation_id).filter(
-            ownership_scope.predicate(Conversation), Conversation.deleted_at.is_(None),
-            _status_filter(status_scope), or_(text_match, title_match))
-        if conversation_id is not None:
-            ordered_query = ordered_query.filter(Conversation.id == conversation_id)
-        if project_id is not None:
-            ordered_query = ordered_query.join(ProjectConversation, ProjectConversation.conversation_id == Conversation.id).filter(ProjectConversation.project_id == project_id)
-        if document_type is not None:
-            ordered_query = ordered_query.filter(SearchDocument.document_type == document_type)
-        if role is not None:
-            ordered_query = ordered_query.filter(SearchDocument.role == role)
-        if date_from is not None:
-            ordered_query = ordered_query.filter(SearchDocument.created_at >= date_from)
-        if date_to is not None:
-            ordered_query = ordered_query.filter(SearchDocument.created_at <= date_to)
+    # All search modes share the same account, catalog and time boundaries.
+    ordered_query = db.query(SearchDocument).join(
+        Conversation, Conversation.id == SearchDocument.conversation_id,
+    ).filter(
+        ownership_scope.predicate(Conversation), Conversation.deleted_at.is_(None),
+        _status_filter(status_scope), scoped_match,
+    )
+    if conversation_id is not None:
+        ordered_query = ordered_query.filter(SearchDocument.conversation_id == conversation_id)
+    if project_id is not None:
+        ordered_query = ordered_query.join(
+            ProjectConversation, ProjectConversation.conversation_id == Conversation.id,
+        ).filter(ProjectConversation.project_id == project_id)
+    if document_type is not None:
+        ordered_query = ordered_query.filter(SearchDocument.document_type == document_type)
+    if role is not None:
+        ordered_query = ordered_query.filter(SearchDocument.role == role)
     if pinned_only:
         ordered_query = ordered_query.filter(Conversation.project_links.any(and_(
             ProjectConversation.project_id == project_id, ProjectConversation.is_pinned.is_(True)
@@ -275,7 +201,17 @@ def search(
         ordered_query = ordered_query.filter(SearchDocument.conversation_id.in_(
             [uuid.UUID(value) for value in (tag.value or {}).get("conversation_ids", [])]
         ))
-    ordered_query = ordered_query.outerjoin(Message, Message.id == SearchDocument.message_id)
+    ordered_query = ordered_query.outerjoin(Message, and_(
+        Message.id == SearchDocument.message_id, Message.conversation_id == Conversation.id,
+    ))
+    if date_from is not None or date_to is not None:
+        # Undated imports and appends still have an immutable arrival time.
+        # A rebuild or an edit must never shift the date of an existing hit.
+        occurred = func.coalesce(SearchDocument.created_at, Message.created_in_system_at, Conversation.imported_at)
+        if date_from is not None:
+            ordered_query = ordered_query.filter(occurred >= date_from)
+        if date_to is not None:
+            ordered_query = ordered_query.filter(occurred <= date_to)
     if duplicate_of is not None:
         source = db.query(Message.content_hash).join(
             SearchDocument, SearchDocument.message_id == Message.id,

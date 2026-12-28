@@ -363,14 +363,14 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 return
             if not eligible(record, current):
                 return
-            from app.services.assets.lifecycle import delete_asset_files, release_import_assets
+            from app.services.assets.lifecycle import finish_local_asset_cleanup, release_import_assets
             if current.get("reason") == "committed":
                 # A successfully imported Attachment is canonical even when it
                 # is not currently linked from a message version. Only release
                 # the operational import lease; do not reclaim its asset.
-                storage_keys = []
+                pending_assets = []
             else:
-                storage_keys = release_import_assets(db, record.id)
+                pending_assets = release_import_assets(db, record.id)
             if current.get("reason") == "draft_expired":
                 _retire_expired_draft_metadata(record, current)
             else:
@@ -380,7 +380,7 @@ def finish_receipt(bind, import_id: uuid.UUID, root: Path, revision: str, remove
                 KEY: {**current, "state": "completed", "completed_at": datetime.now(timezone.utc).isoformat()}
             }
             db.commit()
-        delete_asset_files(storage_keys)
+            finish_local_asset_cleanup(db, pending_assets)
     except Exception as exc:
         # An unknown receipt write or file operation never restarts the import.
         # Keep enough state to retry without retaining source contents.

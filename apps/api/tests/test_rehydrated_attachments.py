@@ -1,6 +1,7 @@
 """Reimport must respect both object deletion receipts and storage ownership."""
 import hashlib
 import io
+import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from app.core.database import get_db
 from app.main import app
 from app.models.attachment import AssetObject, AssetObjectLease, Attachment
 from app.services.assets.asset_store import get_asset_store
+from app.services.assets.lifecycle import CleanupCursor, cleanup_deleted_assets
 from app.services.assets.scanner import ScanResult
 from app.services.exporting import personal_restore
 from app.services.exporting.system_archive import SystemArchiveError
@@ -20,6 +22,47 @@ from test_system_archive_integrity import archive_db  # noqa: F401
 
 DATA = b"Synthetic note"
 DIGEST = hashlib.sha256(DATA).hexdigest()
+
+
+def test_cleanup_pass_advances_past_busy_files_and_rechecks_leases(client, monkeypatch):
+    store = get_asset_store()
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    paths = []
+    try:
+        now = datetime.now(timezone.utc)
+        for index in range(1, 6):
+            key = store.object_key()
+            path = store.resolve_key(key, must_exist=False)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            body = bytes([index])
+            path.write_bytes(body)
+            paths.append(path)
+            db.add(AssetObject(id=uuid.UUID(int=index), sha256=hashlib.sha256(body).hexdigest(), byte_size=1,
+                               detected_mime_type="text/plain", storage_backend="local", storage_key=key,
+                               status="deleted", scan_status="clean", deleted_at=now))
+        db.commit()
+        original = type(store).delete_key
+
+        def busy(self, key):
+            if self.resolve_key(key, must_exist=False) in paths[:2]:
+                raise PermissionError("temporary lock")
+            original(self, key)
+
+        cursor = CleanupCursor()
+        with monkeypatch.context() as patch:
+            patch.setattr(type(store), "delete_key", busy)
+            assert cleanup_deleted_assets(db, limit=2, cursor=cursor) == 0 and cursor.more
+            db.add(AssetObjectLease(asset_object_id=uuid.UUID(int=3), holder_type="import", holder_id="active",
+                                    expires_at=now + timedelta(hours=1)))
+            db.commit()
+            assert cleanup_deleted_assets(db, limit=2, cursor=cursor) == 2
+            assert cleanup_deleted_assets(db, limit=2, cursor=cursor) == 0 and not cursor.more
+            assert [path.exists() for path in paths] == [True, True, True, False, False]
+        assert cleanup_deleted_assets(db, limit=20, cursor=CleanupCursor()) == 2
+        assert [path.exists() for path in paths] == [False, False, True, False, False]
+    finally:
+        dependency.close()
 
 
 def _tombstone(db):

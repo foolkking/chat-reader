@@ -74,6 +74,54 @@ def test_large_multipart_uses_one_owned_source_when_supported(tmp_path, monkeypa
     assert set(folder.iterdir()) == {existing, path}
 
 
+def test_large_append_records_staging_and_publication_bytes(tmp_path, monkeypatch, request):
+    """Exercise real multipart rollover without constructing the source in RAM."""
+    monkeypatch.setattr(storage, "get_settings", lambda: SimpleNamespace(import_storage_dir=tmp_path))
+    expected = hashlib.sha256()
+    block = bytes(range(256)) * 4096
+    size = 256 * len(block) + 4
+
+    async def chunks():
+        yield b'--part\r\nContent-Disposition: form-data; name="files"; filename="large.zip"\r\n\r\n'
+        for _ in range(256):
+            expected.update(block)
+            yield block
+        expected.update(b"tail")
+        yield b"tail\r\n--part--\r\n"
+
+    parser = AppendMultipartParser(
+        Headers({"Content-Type": "multipart/form-data; boundary=part"}), chunks(), source_dir=tmp_path.resolve())
+    form = asyncio.run(parser.parse())
+    handle = form["files"].file
+    identity = uuid.uuid4()
+    try:
+        assert parser.finished and isinstance(handle, storage.ImportSpool)
+        source = os.fstat(handle.fileno())
+        assert source.st_size == size
+        stored, digest = storage.save_import_file_stream(
+            identity, "large.zip", handle, max_bytes=size, check_disk=True,
+        )
+        path = tmp_path / str(identity) / stored.safe_filename
+        published = path.stat()
+        assert stored.byte_size == published.st_size == size
+        assert digest == expected.hexdigest()
+        with path.open("rb") as saved:
+            assert hashlib.file_digest(saved, "sha256").hexdigest() == digest
+        same = os.path.samestat(source, published)
+        assert same == handle._sealed
+        if handle._linkable:
+            assert same
+        request.node.user_properties.extend([
+            ("append_staged_bytes", source.st_size),
+            ("append_second_file_bytes", 0 if same else published.st_size),
+            ("append_same_inode", same),
+        ])
+    finally:
+        handle.close()
+    assert list(path.parent.iterdir()) == [path]
+    path.unlink()
+
+
 def test_interrupted_and_over_limit_sources_have_no_published_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "get_settings", lambda: SimpleNamespace(import_storage_dir=tmp_path))
     data = b"synthetic data" * 6000

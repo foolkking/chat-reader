@@ -7,11 +7,10 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from app.models.attachment import AssetObject, Attachment
+from app.models.attachment import Attachment
 from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
-from app.services.assets.asset_store import get_asset_store
-from app.services.assets.lifecycle import asset_object_has_live_references
+from app.services.assets.lifecycle import finish_local_asset_cleanup, mark_unreferenced_assets
 from app.services.ownership import OwnershipScope, get_owned
 from app.services.context_cleanup import detach_conversation_context, queue_context_cleanup
 from app.models.user_feature_entry import UserFeatureEntry
@@ -31,13 +30,6 @@ def delete_conversation_record(
     )
     if conversation is None:
         raise LookupError("Conversation not found.")
-    asset_ids = {
-        row[0]
-        for row in db.query(Attachment.asset_object_id).filter(
-            Attachment.conversation_id == conversation.id,
-            Attachment.asset_object_id.is_not(None),
-        ).all()
-    }
     # Derived rebuilds are best-effort work scheduled after edits. Cancel
     # queued work and ask processing work to stop before removing the
     # conversation. Committing this state first lets a worker observe the
@@ -49,12 +41,11 @@ def delete_conversation_record(
         .filter(
             BackgroundJob.job_type == "conversation_derived_rebuild",
             BackgroundJob.status.in_(("queued", "processing", "cancelling")),
+            BackgroundJob.payload["conversation_id"].as_string() == str(conversation_id),
         )
         .all()
     )
     for job in pending_rebuilds:
-        if str((job.payload or {}).get("conversation_id")) != str(conversation_id):
-            continue
         if job.status == "queued":
             job.status = "cancelled"
             job.phase = "cancelled"
@@ -120,16 +111,30 @@ def delete_conversation_record(
             entry.updated_at = now
     context_keys = detach_conversation_context(db, conversation.id)
     queue_context_cleanup(db, context_keys, owner_user_id=conversation.owner_user_id)
-    db.delete(conversation)
     db.flush()
-    removable_keys: list[str] = []
-    for asset_id in asset_ids:
-        if asset_object_has_live_references(db, asset_id):
-            continue
-        asset = db.get(AssetObject, asset_id)
-        if asset is not None:
-            removable_keys.append(asset.storage_key)
-            db.delete(asset)
+    objects = db.query(Attachment.asset_object_id).filter(
+        Attachment.conversation_id == conversation_id, Attachment.asset_object_id.is_not(None),
+    ).distinct().order_by(Attachment.asset_object_id)
+    pending = []
+    if db.get_bind().dialect.name == "postgresql":
+        # PostgreSQL owns the cascades. Never load message histories, render
+        # blocks or attachment bodies into the application to delete them.
+        while batch := objects.limit(250).all():
+            ids = [row[0] for row in batch]
+            db.query(Attachment).filter(
+                Attachment.conversation_id == conversation_id, Attachment.asset_object_id.in_(ids),
+            ).delete(synchronize_session=False)
+            marked = mark_unreferenced_assets(db, ids)
+            pending.extend(marked[:100 - len(pending)])
+        db.query(Conversation).filter_by(id=conversation_id).delete(synchronize_session="fetch")
+    else:
+        # Test and local databases may run without foreign key cascades.
+        ids = [row[0] for row in objects]
+        db.delete(conversation)
+        db.flush()
+        for start in range(0, len(ids), 250):
+            marked = mark_unreferenced_assets(db, ids[start:start + 250])
+            pending.extend(marked[:100 - len(pending)])
     db.commit()
     if cleanup_id:
         done = db.get(BackgroundJob, cleanup_id)
@@ -140,10 +145,4 @@ def delete_conversation_record(
             done.processed_items = 1
             done.completed_at = now
             db.commit()
-    for storage_key in removable_keys:
-        try:
-            get_asset_store().delete_key(storage_key)
-        except Exception:
-            # Database deletion is authoritative; periodic asset GC removes
-            # leftover bytes without failing the user-visible deletion.
-            pass
+    finish_local_asset_cleanup(db, pending)

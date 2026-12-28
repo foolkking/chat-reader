@@ -28,7 +28,7 @@ from app.models.context_continuation import ContextMemberObject
 from app.models.skill_bundle import SkillFileObject
 from app.models.support_request import SupportRequest
 from app.services.administration import record_admin_audit
-from app.services.assets.lifecycle import asset_object_has_live_references
+from app.services.assets.lifecycle import reclaimable_locked_ids
 from app.services.assets.asset_store import get_asset_store
 from app.services.auth import ROOT_ADMIN_USER_ID
 from app.services.access import disable_user
@@ -168,13 +168,12 @@ def execute_user_account_delete(
                     db.delete(attachment)
                 db.flush()
         db.flush()
-        for asset in assets:
-            if asset_object_has_live_references(db, asset.id):
-                preserved_assets += 1
-                continue
-            removable_keys.append(asset.storage_key)
-            db.delete(asset)
-            removed_assets += 1
+        removable = reclaimable_locked_ids(db, asset_ids)
+        preserved_assets += len(assets) - len(removable)
+        removed_assets += len(removable)
+        removable_keys.extend(asset.storage_key for asset in assets if asset.id in removable)
+        if removable:
+            db.query(AssetObject).filter(AssetObject.id.in_(removable)).delete(synchronize_session="fetch")
         db.flush()
     from app.services.context_cleanup import detach_conversation_context
     last_context_conversation = None

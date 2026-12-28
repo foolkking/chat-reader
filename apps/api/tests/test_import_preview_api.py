@@ -47,11 +47,16 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
 
     app.dependency_overrides[get_db] = override_get_db
 
-    with TestClient(app) as test_client:
-        yield test_client
-
-    app.dependency_overrides.clear()
-    get_settings.cache_clear()
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+        # FastAPI can cache the override callable past this test. Break its
+        # closure over the temporary database once all requests have ended.
+        del testing_session_local
+        engine.dispose()
 
 
 def test_preview_exporter_json_and_read_artifacts(client: TestClient) -> None:

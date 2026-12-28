@@ -456,13 +456,17 @@ def queue_conversation_batch_delete(
                     409, code="DELETE_REQUEST_CONFLICT",
                 )
             return previous
-    existing = db.query(Conversation.id).filter(
-        Conversation.id.in_(ordered_ids),
-        ownership_scope.predicate(Conversation),
-        Conversation.deleted_at.is_(None),
-    ).all()
-    if {row[0] for row in existing} != set(ordered_ids):
-        raise MessageEditError("One or more conversations were not found.", 404)
+    # One admission and one receipt, even when the selection exceeds the
+    # driver's bind parameter limit. No deletion is queued until all match.
+    for start in range(0, len(ordered_ids), 500):
+        batch = ordered_ids[start:start + 500]
+        matched = db.query(Conversation.id).filter(
+            Conversation.id.in_(batch),
+            ownership_scope.predicate(Conversation),
+            Conversation.deleted_at.is_(None),
+        ).count()
+        if matched != len(batch):
+            raise MessageEditError("One or more conversations were not found.", 404)
     job = BackgroundJob(
         id=uuid.uuid4(),
         owner_user_id=ownership_scope.owner_user_id,

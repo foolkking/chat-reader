@@ -179,9 +179,9 @@
       "source_lf_sha256": "9f08648155987f4bbb34dd0fc58a96b23cb787fd6dc2a6f4761604231268bcbf"
     },
     "tests/test_derived_rebuild_delete_postgres.py": {
-      "count": 3,
+      "count": 6,
       "shard": 2,
-      "source_lf_sha256": "31ac6f3199e5ff3c39e20240229584b0543df538f5a50f352107aa1fcf80e2a7"
+      "source_lf_sha256": "f3a2e6b7b579a2d31c6af97831fac80e92fe387e976cdd931524b17886667f93"
     },
     "tests/test_append_recovery.py": {
       "count": 7,
@@ -354,9 +354,9 @@
       "source_lf_sha256": "3479006426758a3bb2b3265774b7c8b9c64fb58eefc75d34e795bd3b60714a6a"
     },
     "tests/test_rehydrated_attachments.py": {
-      "count": 12,
+      "count": 13,
       "shard": 1,
-      "source_lf_sha256": "46ab6b81c2a742e9771fff034d5519e8e4a42cc4d0ad4f84c01c4d6c6993e314"
+      "source_lf_sha256": "58a4c60246a8f5e2807c97872e11ee7ee8c9de4404d26ddf2e1e83e4c42e0091"
     },
     "tests/test_source_lifecycle_regressions.py": {
       "count": 7,
@@ -404,9 +404,9 @@
       "source_lf_sha256": "5c9ccc91519e4541f4725fc2aad67d99b6e6d0658fd564928e5010e6f1128124"
     },
     "tests/test_import_source_spool.py": {
-      "count": 8,
+      "count": 9,
       "shard": 4,
-      "source_lf_sha256": "ace5826d1ec6cc0fe2fce019a82fa8296a0b4457b84bd6a6ef0379767fa238de"
+      "source_lf_sha256": "cc6b847ebf68112327ec9bf1bc00b4b979d861f2c47a8ae82e09308f70ea6efa"
     },
     "tests/test_compact_server.py": {
       "count": 19,
@@ -2882,7 +2882,7 @@
     },
     "tests/test_import_preview_api.py": {
       "previous_source_lf_sha256": "5ff037c26ffc77ac65aa230cc2dc6d4321c70e2e1c2537ac4303ae08ab15d90e",
-      "source_lf_sha256": "9a7205deb743c318e7b2e4ca63ee296b180902b6c1690d05df11d2e6de2d9aae",
+      "source_lf_sha256": "ab33f3c2902014fcf5164fd75123ecda278fbf14956e444897d10da229b148c6",
       "previous_nodeids": [
         "tests/test_import_preview_api.py::test_preview_exporter_json_and_read_artifacts",
         "tests/test_import_preview_api.py::test_preview_saves_raw_file",
@@ -2910,7 +2910,7 @@
         "tests/test_import_preview_api.py::test_synthetic_client_still_rejects_unadmitted_commits_and_preserves_retry[None]"
       ],
       "added_nodeids": [],
-      "reason": "Adapt preview assertions to the current disk-index and quota contract; preserve every prior node ID and order."
+      "reason": "Adapt preview assertions to the current disk-index and quota contract; preserve every prior node ID and order. Dispose the database after each synthetic fixture and release the cached dependency closure."
     },
     "tests/test_import_preview_exporter_combo.py": {
       "previous_source_lf_sha256": "bb3f4698c3be83964941efeb6ccbec4b5ba1d7b8a3a46cf7a3b134a34429ce52",
@@ -5415,6 +5415,7 @@
       "tests/test_performance_benchmark_fixture.py::test_attachment_fixture_rejects_invalid_dimensions[4-0-1]"
     ],
     "tests/test_rehydrated_attachments.py": [
+      "tests/test_rehydrated_attachments.py::test_cleanup_pass_advances_past_busy_files_and_rechecks_leases",
       "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[reclaimed]",
       "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[lease]",
       "tests/test_rehydrated_attachments.py::test_zip_reimport_recovers_only_a_reclaimed_object[pending]",
@@ -5552,6 +5553,7 @@
     "tests/test_import_source_spool.py": [
       "tests/test_import_source_spool.py::test_large_multipart_uses_one_owned_source_when_supported[False]",
       "tests/test_import_source_spool.py::test_large_multipart_uses_one_owned_source_when_supported[True]",
+      "tests/test_import_source_spool.py::test_large_append_records_staging_and_publication_bytes",
       "tests/test_import_source_spool.py::test_interrupted_and_over_limit_sources_have_no_published_bytes",
       "tests/test_import_source_spool.py::test_publish_failure_rewinds_only_for_supported_copy_fallback[18]",
       "tests/test_import_source_spool.py::test_publish_failure_rewinds_only_for_supported_copy_fallback[1]",

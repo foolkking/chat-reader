@@ -4,6 +4,7 @@ from __future__ import annotations
 import gc
 import json
 import os
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -57,6 +58,18 @@ def pytest_collection_modifyitems(config, items):
     config.hook.pytest_deselected(items=deselected)
 
 
+def release_dependency_caches():
+    """Release per-test override closures before collecting disposed fixtures."""
+    # FastAPI versions with callable classification caches hold a strong
+    # reference to each override, including its disposable SQLAlchemy engine
+    # and compiled statements. Only touch these caches in the test runner.
+    models = sys.modules.get("fastapi.dependencies.models")
+    for name in ("_is_gen_callable_cached", "_is_async_gen_callable_cached", "_is_coroutine_callable_cached"):
+        clear = getattr(getattr(models, name, None), "cache_clear", None)
+        if callable(clear):
+            clear()
+
+
 class ExecutionRecorder:
     def __init__(self, config):
         self.config = config
@@ -68,6 +81,7 @@ class ExecutionRecorder:
         # not inside an unrelated worker latency check. Normal GC stays on.
         if self._module != item.path:
             if self._module is not None:
+                release_dependency_caches()
                 gc.collect()
             self._module = item.path
 
