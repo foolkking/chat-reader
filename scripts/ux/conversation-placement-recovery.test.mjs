@@ -738,8 +738,20 @@ test("optional API signals preserve the legacy helper URLs, methods and payloads
   const compiled = ts.transpileModule(declarations.map(node => node.getText(ast)).join("\n"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
-  const calls = [], module = { exports: {} };
-  new Function("module", "exports", "fetchJson", compiled)(module, module.exports, async (url, init) => { calls.push({ url, init }); return []; });
+  const deadlines = {}, callers = [], calls = [], module = { exports: {} };
+  const deadlineSource = readFileSync(new URL("../../apps/web/lib/request-deadline.ts", import.meta.url), "utf8");
+  new Function("exports", ts.transpileModule(deadlineSource, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText)(deadlines);
+  let hold = false;
+  new Function("module", "exports", "fetchJson", "withRequestDeadline", compiled)(
+    module, module.exports,
+    async (url, init) => { calls.push({ url, init }); return hold ? new Promise(noop) : []; },
+    (run, signal) => {
+      callers.push(signal);
+      return deadlines.withRequestDeadline(run, signal);
+    },
+  );
   const input = { target_project_id: "synthetic-target", target_section: "normal", expected_offline_revision: 7 };
   const signal = new AbortController().signal;
   await module.exports.placeConversation("synthetic-id", input);
@@ -749,8 +761,21 @@ test("optional API signals preserve the legacy helper URLs, methods and payloads
   assert.equal(calls[0].url, "/api/conversations/synthetic-id/placement");
   assert.equal(calls[0].init.method, "PUT"); assert.deepEqual(JSON.parse(calls[0].init.body), input);
   assert.equal(calls[0].init.signal, undefined); assert.equal(calls[1].init.signal, signal);
-  assert.equal(calls[2].url, "/api/projects?sort=custom&direction=asc"); assert.equal(calls[2].init.signal, signal);
-  assert.equal(calls[3].url, "/api/projects"); assert.equal(calls[3].init.signal, undefined);
+  assert.equal(calls[2].url, "/api/projects?sort=custom&direction=asc"); assert.equal(callers[0], signal);
+  assert.equal(calls[3].url, "/api/projects"); assert.equal(callers[1], undefined);
+  assert.equal(callers.length, 2);
+  for (const call of calls.slice(2)) assert.equal(call.init.signal.aborted, false);
+  // The transport now gets its own bounded signal. A caller cancellation
+  // must still abort the fetch and settle a non-cooperative response read.
+  hold = true;
+  const cancel = new AbortController();
+  const pending = module.exports.getProjects({}, cancel.signal);
+  assert.equal(calls[4].init.signal.aborted, false);
+  cancel.abort();
+  await assert.rejects(pending, /REQUEST_ABORTED/);
+  assert.equal(calls[4].init.signal.aborted, true);
+  await assert.rejects(module.exports.getProjects({}, cancel.signal), /REQUEST_ABORTED/);
+  assert.equal(calls.length, 5);
 });
 for (const [path, prefix] of [["features/conversations/conversation-list.tsx", ""], ["features/projects/project-conversation-list.tsx", ""], ["features/projects/project-sidebar.tsx", ""]]) {
   test("source integration keeps one placement owner/surface outside moved rows: " + path, () => {

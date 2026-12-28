@@ -48,7 +48,7 @@ test("a newer classification preserves but cannot silently rebase old edits", ()
 
 test("unsaved ZIP classification guards import, overview navigation and outer dialog close", () => {
   assert.match(source, /overviewActionBusy = sessionActionBusy \|\| importing \|\| archiveDirty \|\| archiveBusy/);
-  assert.match(source, /data-testid="commit-import-button" disabled=\{!session\.can_import \|\| overviewActionBusy\}/);
+  assert.match(source, /data-testid="commit-import-button" disabled=\{!session\.can_import \|\| overviewActionBusy \|\| destinationPending\}/);
   assert.match(source, /disabled=\{overviewActionBusy\} onClick=\{onBack\}/);
   assert.match(source, /onMappingStateChange\?\.\(\{ dirty: mappingState\.dirty \|\| archiveDirty/);
   assert.match(source, /onStateChange\(archive\.artifact_id, \{ dirty, busy: saveMutation\.isPending \}\)/);

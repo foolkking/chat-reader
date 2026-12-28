@@ -285,6 +285,7 @@ for (const [code, injected] of Object.entries({
   await f.api.retryOfflineDownload(first.id); await f.run();
   assert.equal(f.row(first.id).state, "completed");
   assert.equal(f.imports.filter(id => id === "synthetic-1").length, 1);
+  if (injected.fetch) assert.equal(f.admissions.filter(item => item.body.conversation_id === "synthetic-2").length, 1);
   await f.run();
   assert.equal(f.row(later.id).state, "completed");
 });
@@ -400,9 +401,9 @@ test("a single-conversation download only inspects that local copy", async () =>
   assert.deepEqual(f.inspections, ["synthetic-2"]);
 });
 
-test("HTTP 410 during transfer expires one child, continues siblings and regenerates only the expired item", async () => {
+for (const status of [404, 410]) test(`HTTP ${status} during transfer expires one child, continues siblings and regenerates only the expired item`, async () => {
   const f = fixture(3), record = await f.enqueue();
-  f.failures.set("synthetic-2", { fetch: 410 });
+  f.failures.set("synthetic-2", { fetch: status });
   await f.run();
   assert.equal(f.row(record.id).error, "EXPIRED_ARTIFACT");
   assert.equal(f.row(record.id).queuePaused, false);
@@ -413,4 +414,44 @@ test("HTTP 410 during transfer expires one child, continues siblings and regener
   assert.equal(f.row(record.id).state, "completed");
   assert.deepEqual(f.imports, ["synthetic-1", "synthetic-3", "synthetic-2"]);
   assert.notEqual(f.admissions[1].key, f.admissions.at(-1).key);
+  assert.deepEqual(f.admissions.map(item => item.body.conversation_id), ["synthetic-1", "synthetic-2", "synthetic-3", "synthetic-2"]);
+});
+
+test("HTTP 403 during transfer requires scope review, not an automatic artifact rebuild", async () => {
+  const f = fixture(3), record = await f.enqueue();
+  f.failures.set("synthetic-2", { fetch: 403 });
+  await f.run();
+  const row = f.row(record.id);
+  assert.equal(row.error, "UNAVAILABLE_TARGET");
+  assert.equal(row.conversationCursor, 1);
+  await f.api.retryOfflineDownload(record.id);
+  await f.run();
+  assert.deepEqual(f.imports, ["synthetic-1"]);
+  assert.equal(f.admissions.length, 2);
+  f.catalog.conversations.splice(1, 1);
+  await f.api.retryOfflineDownloadWithReview(record.id, async review => {
+    assert.equal(review.unavailableCount, 1);
+    assert.deepEqual(review.targetConversationIds, ["synthetic-3"]);
+    return true;
+  });
+  await f.run();
+  assert.equal(f.row(record.id).state, "completed");
+  assert.deepEqual(f.imports, ["synthetic-1", "synthetic-3"]);
+});
+
+for (const status of [429, 503]) test(`HTTP ${status} during transfer pauses the queue and keeps the original package`, async () => {
+  const f = fixture(3), record = await f.enqueue();
+  f.failures.set("synthetic-2", { fetch: status });
+  await f.run(); await f.run();
+  const row = f.row(record.id);
+  assert.equal(row.error, "SERVER_BUSY");
+  assert.equal(row.queuePaused, true);
+  assert.equal(row.packageId, f.admissions[1].key);
+  assert.deepEqual(f.imports, ["synthetic-1"]);
+  f.failures.clear();
+  await f.api.retryOfflineDownload(record.id);
+  await f.run();
+  assert.equal(f.row(record.id).state, "completed");
+  assert.deepEqual(f.imports, ["synthetic-1", "synthetic-2", "synthetic-3"]);
+  assert.equal(f.admissions.length, 3);
 });

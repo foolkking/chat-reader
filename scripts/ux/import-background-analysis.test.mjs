@@ -176,6 +176,8 @@ function fixture({ resumeImportId, storedId, locale = "en-US", initialRead, lane
   mocks["./pasted-transcript"] = { ...pastedTranscript,
     pastedTranscriptByteLength: value => { calls.push(["pasteBytes"]); return pastedTranscript.pastedTranscriptByteLength(value); } };
   mocks["./import-workspace-copy"] = load("features/import/import-workspace-copy.ts", mocks, window);
+  mocks["../projects/project-error-copy"] = load("features/projects/project-error-copy.ts", mocks, window);
+  mocks["./import-project-creator"] = load("features/import/import-project-creator.tsx", mocks, window);
   const uploadHook = load("features/import/use-import-upload.ts", mocks, window);
   let actualUpload;
   mocks["./use-import-upload"] = { useImportUpload: (...args) => actualUpload = uploadHook.useImportUpload(...args) };

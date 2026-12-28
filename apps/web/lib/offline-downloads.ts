@@ -488,12 +488,8 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                 credentials: "same-origin", cache: "no-store", signal: AbortSignal.any([signal, headerSignal]),
               }), signal, 30_000);
               try {
-                if (response.status === 401) {
-                  notifyAuthenticationFailure(generation);
-                  throw new DownloadFailure("AUTH");
-                }
-                if ([403, 404, 410].includes(response.status)) throw new DownloadFailure("EXPIRED_ARTIFACT");
-                if (!response.ok) throw new DownloadFailure("NETWORK");
+                if (response.status === 401) notifyAuthenticationFailure(generation);
+                if (!response.ok) throw new DownloadFailure(artifactHttpFailure(response.status));
                 await check();
                 await importOfflinePackage(packageId, response, {
                   signal,
@@ -588,14 +584,17 @@ async function finishDownload(db: typeof offlineDb, record: OfflineDownload) {
     error: codes.size > 1 ? "PARTIAL" : codes.values().next().value ?? null, queuePaused: false });
 }
 
+function artifactHttpFailure(status: number): string {
+  if (status === 401) return "AUTH";
+  if (status === 403) return "UNAVAILABLE_TARGET";
+  if (status === 404 || status === 410) return "EXPIRED_ARTIFACT";
+  if (status === 429 || status === 503) return "SERVER_BUSY";
+  return "NETWORK";
+}
+
 function downloadFailureCode(error: unknown): string {
   if (error instanceof DownloadFailure || error instanceof OfflinePackageImportError) return error.code;
-  if (error instanceof ApiRequestError) {
-    if (error.status === 401) return "AUTH";
-    if (error.status === 403) return "UNAVAILABLE_TARGET";
-    if (error.status === 404) return "EXPIRED_ARTIFACT";
-    if (error.status === 429 || error.status === 503) return "SERVER_BUSY";
-  }
+  if (error instanceof ApiRequestError) return artifactHttpFailure(error.status);
   return "NETWORK";
 }
 
