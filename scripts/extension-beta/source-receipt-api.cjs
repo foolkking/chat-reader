@@ -29,8 +29,8 @@ with SessionLocal() as db:
  assert user.role=="USER"
  db.commit()
 `;
-const verifyPython=`
-import os, sys, uuid, hashlib, zipfile
+const fixtureSession=`
+import os, sys, uuid, hashlib, zipfile, json
 from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.models import _register_all_models
@@ -47,13 +47,13 @@ assert os.environ["APP_ENV"]=="test" and os.environ["PUBLIC_WEB_BASE_URL"]==os.e
 _register_all_models()
 with SessionLocal() as db:
  assert db.get_bind().url.database=="extension_beta"
- cv=db.get(Conversation,uuid.UUID(sys.argv[1])); u=db.get(User,cv.owner_user_id)
- assert u.normalized_email==os.environ["LAB_SOURCE_USER"] and u.role=="USER" and cv.message_count==2
- msgs=list(db.scalars(select(Message).where(Message.conversation_id==cv.id).order_by(Message.order_key)))
- assert [m.role for m in msgs]==["user","assistant"]
- versions=[db.get(MessageVersion,m.current_version_id) for m in msgs]
- saved,=db.scalars(select(Attachment).where(Attachment.conversation_id==cv.id))
- record=db.scalars(select(ImportRecord).where(ImportRecord.conversation_id==cv.id)).one()
+`;
+const previewPython=fixtureSession+`
+ from app.services.import_pipeline.draft_store import iter_import_draft
+ record=db.get(ImportRecord,uuid.UUID(sys.argv[1]))
+ u=db.get(User,record.owner_user_id)
+ assert u.normalized_email==os.environ["LAB_SOURCE_USER"] and u.role=="USER"
+ assert record.session_state=="READY" and not record.conversation_id
  original,=[f for f in record.artifacts if f.source_type==ARCHIVE_SOURCE_TYPE]
  derived,=[f for f in record.artifacts if f.source_type!=ARCHIVE_SOURCE_TYPE]
  with zipfile.ZipFile(_artifact_path(record,original)) as z:
@@ -63,12 +63,30 @@ with SessionLocal() as db:
   file=meta["assets"][0]["path"]; assert hashlib.sha256(z.read(file)).hexdigest()==sys.argv[2]
   member,=[m for m in archive_catalog(record,original.id)["members"] if m["path"]==file]
   raw=rows[0][1].strip(); label,question=raw.split("\\n\\n"); assert label.endswith("[sample.csv]("+file+")") and question=="Tide test question"
-  assert saved.import_id==record.id and saved.source_attachment_id==member["member_id"] and saved.resolution_status=="resolved"
   doc=z.read("conversation.md"); link=("]("+file+")").encode(); assert doc.count(link)==1
-  intermediate=doc.replace(link,("](cr-asset://"+member["member_id"]+")").encode())
-  assert _artifact_path(record,derived).read_bytes()==intermediate and hashlib.sha256(intermediate).hexdigest()==derived.sha256
-  expect=raw.replace("]("+file+")","](cr-asset://"+str(saved.id)+")")
-  assert versions[0].display_text.strip()==expect and versions[1].display_text.strip()==rows[1][1].strip()=="Tide test answer"
+  # The indexed reader preserves the source document and rewrites each verified draft row.
+  assert _artifact_path(record,derived).read_bytes()==doc and hashlib.sha256(doc).hexdigest()==derived.sha256
+  draft,=iter_import_draft(record,db=db)
+  question_row,answer_row=draft.messages
+  intermediate=raw.replace("]("+file+")","](cr-asset://"+member["member_id"]+")")
+  assert question_row.display_text.strip()==intermediate and answer_row.display_text.strip()==rows[1][1].strip()
+  assert rows[1][1].strip()=="Tide test answer"
+  print(json.dumps({"member":member["member_id"],"prefix":label[:-len(file)-1]}))
+`;
+const verifyPython=fixtureSession+`
+ cv=db.get(Conversation,uuid.UUID(sys.argv[1])); u=db.get(User,cv.owner_user_id)
+ assert u.normalized_email==os.environ["LAB_SOURCE_USER"] and u.role=="USER" and cv.message_count==2
+ msgs=list(db.scalars(select(Message).where(Message.conversation_id==cv.id).order_by(Message.order_key)))
+ assert [m.role for m in msgs]==["user","assistant"]
+ versions=[db.get(MessageVersion,m.current_version_id) for m in msgs]
+ saved,=db.scalars(select(Attachment).where(Attachment.conversation_id==cv.id))
+ record=db.scalars(select(ImportRecord).where(ImportRecord.conversation_id==cv.id)).one()
+ assert record.id==uuid.UUID(sys.argv[3]) and record.owner_user_id==u.id and record.status=="committed"
+ assert not record.artifacts and not record.draft_storage_uri and saved.import_id is None
+ assert saved.source_attachment_id==sys.argv[4] and saved.resolution_status=="resolved" and saved.status=="available"
+ expected=sys.argv[5]+"cr-asset://"+str(saved.id)+")\\n\\nTide test question"
+ assert versions[0].display_text.strip()==expected and versions[1].display_text.strip()=="Tide test answer"
+ assert all("only-a-synthetic-source-marker" not in v.display_text for v in versions)
  asset=saved.asset_object; assert asset.sha256==sys.argv[2]
  links=[list(db.scalars(select(MessageVersionAttachment.attachment_id).where(MessageVersionAttachment.message_version_id==m.current_version_id))) for m in msgs]
  assert links==[[saved.id],[]]
@@ -78,7 +96,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms)),wait=async(fn,ms=10000)=>{const
 const users=[],ctxs=[];let ctx,worker,panel,step="preflight",captures=0,external=0;
 function inside(code,env={},args=[]){
   const a=lab.fixtureArgs();
-  try{execFileSync("docker",[...a.slice(0,2),...Object.keys(env).flatMap(k=>["-e",k]),...a.slice(2),...args],
+  try{return execFileSync("docker",[...a.slice(0,2),...Object.keys(env).flatMap(k=>["-e",k]),...a.slice(2),...args],
     {input:code,env:{...process.env,...env},stdio:["pipe","pipe","pipe"],timeout:25000});}
   catch(cause){
     // Report only the fixed test program's line/type, never its command, arguments or raw exception.
@@ -117,11 +135,13 @@ async function pair(u){
 }
 async function main(){
   const a=await user(),b=await user();assert.notEqual(a.uid,b.uid);
-  ctx=await chromium.launchPersistentContext(path.join(dir,"new-profile"),{executablePath:binary,headless:false,
+  ctx=await chromium.launchPersistentContext(path.join(dir,"new-profile"),{executablePath:binary,headless:false,ignoreDefaultArgs:["--disable-extensions"],
     locale:label.startsWith("chrome-zh")?"zh-CN":"en-US",viewport:{width:375,height:700},args:["--headless=new","--no-first-run",
       "--disable-background-networking","--disable-sync","--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-      "--disable-extensions-except="+build,"--load-extension="+build]});
+      "--enable-unsafe-extension-debugging"]});
   report.browser=ctx.browser().version();
+  const session=await ctx.browser().newBrowserCDPSession();
+  assert.equal((await session.send("Extensions.loadUnpacked",{path:path.resolve(build)})).id,client);
   const mapping={};for(let i=0;i<2;i++){const id="fx-"+i,role=i?"assistant":"user";mapping[id]={id,parent:i?"fx-0":null,children:i?[]:["fx-1"],
     message:{id,author:{role},create_time:1740000000+i,content:{content_type:"text",parts:[i?"Tide test answer":"Tide test question"]},
       metadata:i?{}:{attachments:[{id:"synthetic-csv",name:"sample.csv",mime_type:"text/csv"}]}}};}
@@ -147,13 +167,58 @@ async function main(){
     const p=model.content;await chat.mouse.click((p[0]+p[4])/2,(p[1]+p[5])/2);}}
   const save=/^(?:保存到 Reader|Save to Reader)$/,old=/^(?:打开已存版本|Open saved version)$/;
   const find=async()=>{await button(/其他操作|Other actions/,true);await button(/查找已存版本|Find saved version/,true);};
+  // The offscreen document commits automatically. Pause only its first real
+  // commit so that successful cleanup cannot race the original ZIP checks.
+  // Keep a normal save on Chrome. On Edge, lose both acknowledgements after
+  // the server has accepted the bytes and then the completed transfer.
+  const interrupt=label.startsWith("edge-en");
+  let preview,probeError,transferKey;
+  const transfers=[];
+  session.on("Fetch.requestPaused",async ({requestId,request,responseStatusCode})=>{
+    try{
+      const url=new URL(request.url);
+      const transfer=/^\/api\/extension\/v1\/transfers\/([^/]+)(?:\/(chunks|finish))?$/.exec(url.pathname);
+      if(interrupt&&transfer&&request.method==="POST"){
+        assert.equal(url.origin,origin);
+        assert.ok(responseStatusCode>=200&&responseStatusCode<300);
+        transferKey??=transfer[1];assert.equal(transfer[1],transferKey);
+        const action=transfer[2]||"start";
+        transfers.push(action);
+        if(action==="chunks"||action==="finish"){
+          await session.send("Fetch.failRequest",{requestId,errorReason:"ConnectionReset"});
+        }else{
+          await session.send("Fetch.continueRequest",{requestId});
+        }
+        return;
+      }
+      if(request.method==="POST"){
+        assert.equal(url.origin,origin);
+        const [,iid]=/^\/api\/extension\/v1\/imports\/([0-9a-f-]{36})\/commit$/.exec(url.pathname);
+        assert.equal(preview,undefined);
+        preview={iid,...JSON.parse(inside(previewPython,{LAB_SOURCE_USER:a.email},[iid,assetSHA,srcid]))};
+        report.steps.push("verify-original-and-derived-before-commit");
+      }
+      await session.send("Fetch.continueRequest",{requestId});
+    }catch(e){
+      probeError=e;
+      await session.send("Fetch.failRequest",{requestId,errorReason:"Aborted"}).catch(()=>{});
+    }
+  });
+  const patterns=[{urlPattern:origin+"/api/extension/v1/imports/*/commit"}];
+  if(interrupt)patterns.push({urlPattern:origin+"/api/extension/v1/transfers/*",requestStage:"Response"});
+  await session.send("Fetch.enable",{patterns});
   step="actual-save";await button(save,true);
-  const cid=await wait(()=>worker.evaluate(async()=>{const j=(await chrome.storage.local.get("jobs")).jobs?.at(-1);
+  const cid=await wait(()=>{if(probeError)throw probeError;return worker.evaluate(async()=>{const j=(await chrome.storage.local.get("jobs")).jobs?.at(-1);
     if(j&&["review","attention","upload-rejected","reconnect","failed"].includes(j.phase))throw Error("Unexpected save stage: "+j.phase);
-    return j?.phase==="done"&&j.result?.completeness==="complete"&&j.cid||null;}),75000);
+    return j?.phase==="done"&&j.result?.completeness==="complete"&&j.cid||null;});},75000);
+  await session.send("Fetch.disable");await session.detach();assert.ok(preview);
+  if(interrupt){
+    assert.deepEqual(transfers,["start","chunks","start","finish"]);
+    report.steps.push("resume-lost-chunk-and-finish-without-reupload");
+  }
   assert.equal(captures,1);const owned=await a.api.get("/api/conversations/"+cid);assert.equal(owned.status(),200);
   assert.equal((await owned.json()).message_count,2);report.steps.push(step);
-  step="read-back-bytes-and-owner";inside(verifyPython,{LAB_SOURCE_USER:a.email},[cid,assetSHA,srcid]);
+  step="read-back-bytes-and-owner";inside(verifyPython,{LAB_SOURCE_USER:a.email},[cid,assetSHA,preview.iid,preview.member,preview.prefix]);
   assert.equal((await b.api.get("/api/conversations/"+cid)).status(),404);report.steps.push(step);
   await worker.evaluate(async cid=>{
     const js=(await chrome.storage.local.get("jobs")).jobs||[];if(js.length!==1||js[0].cid!==cid)throw Error("Unexpected lab receipt ledger");
@@ -162,8 +227,18 @@ async function main(){
     await chrome.storage.local.set({jobs:[]});
   },cid);
   const lookups=()=>worker.evaluate(()=>fixtureLookups);
+  step="known-save-after-clearing-receipt";
+  await chat.goto(site+source);await button(/^(?:检查并更新|Check for updates)$/);
+  await button(/其他操作|Other actions/,true);await button(old);await chat.keyboard.press("Escape");
+  assert.equal(await lookups(),1);report.steps.push(step);
+  step="forget-lookup-hints";
+  await worker.evaluate(async()=>{
+    const {sourceChecks}=await chrome.storage.local.get("sourceChecks");
+    if(!sourceChecks?.keys?.length||!sourceChecks.keys.every(k=>/^[a-f0-9]{64}$/.test(k)))throw Error("Invalid source set");
+    await chrome.storage.local.remove("sourceChecks");fixtureLookups=0;
+  });report.steps.push(step);
   step="default-private";await chat.reload();await button(save);assert.equal(await lookups(),0);report.steps.push(step);
-  step="manual-resolves-owner";await find();await button(old);assert.equal(await lookups(),1);report.steps.push(step);
+  step="manual-resolves-owner";await find();await button(old);await chat.keyboard.press("Escape");assert.equal(await lookups(),1);report.steps.push(step);
   step="switch-device-in-place";await pair(b);await button(save);assert.equal(await lookups(),1);report.steps.push(step);
   step="actual-foreign-negative";await find();await button(/^(?:保存到 Reader|Save to Reader) · (?:没有可打开的已存版本。|No accessible saved version\.)$/);
   assert.equal(await lookups(),2);assert.equal(captures,1);assert.equal(external,0);report.steps.push(step);
