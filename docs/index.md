@@ -1,5 +1,9 @@
 # 文档导航
 
+- [2026-12-29 Reader `v0.1.84/0074` 上线、插件 `0.3.30` 和双域验证](deployment.md#production-84) · [宿主登记和回退边界](system/ONLINE_UPDATES.md)
+
+- [单核整栈耗时、集中登录、分批读写和 ZIP64 超额重试](testing.md#core-c5a531ff) · [账户容量如何结算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)
+
 - [程序更新确认及回执恢复](system/ONLINE_UPDATES.md#confirm-program-job) · [三档容量与集中登录](testing.md#runtime-690edc91)
 
 - [按账户查找和调整](system/ADMINISTRATIVE_QUOTAS.md#account-picker) · [后台归档恢复、目录分页和整栈复测](testing.md#archive-queue-20261229)

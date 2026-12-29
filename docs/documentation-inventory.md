@@ -1,5 +1,9 @@
 # Markdown 文档台账
 
+2026-12-29 同步[项目状态](../PROJECT_STATE.md)、[生产部署](deployment.md#production-84)、[更新和回退](system/ONLINE_UPDATES.md)及[导航](index.md)。区分双域实测、隔离签名演练和实际宿主的旧登记。
+
+2026-12-29 在[测试记录](testing.md#core-c5a531ff)区分同机对照、集中登录和轮换写入，补充两档扩容及 ZIP64 恢复。同步[批写的容量结算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)和[导航](index.md)。
+
 2026-12-29 记录[新增正文基线的差量写入](system/READING_TOOLS_CONTRACT.md#new-message-baseline)、[十万条以上读回、接续提示计时和低内存复测](testing.md#large-reading-baseline)。接口和归档结构保持不变。
 
 2026-12-29 记录[低内存导出互斥、容量失败、集中登录与跨时区管理回归](testing.md#compact-download-workspace)，区分修复前整栈观测和本地复验。
