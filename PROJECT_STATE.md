@@ -1,12 +1,12 @@
 # Project State
 
-**2026-12-29 生产运行 Reader `v0.1.85/0074`，提交 `4076ed7e7bf735375c95453ba6ea744e48a81f1c`。** 插件仍为 `reader-v0.3.30`。主域、别名和宿主更新器登记的版本一致，检查更新成功。人工回退指向 `.84`，没有网页快切或回滚授权。见[双域与部署核验](docs/deployment.md#production-85)及[登记流程](docs/system/ONLINE_UPDATES.md#manual-registration)。
+**2026-12-30 生产运行 Reader `v0.1.86/0074`，提交 `b10588dd7e1bdc52cc6655f1863b073ac553f7ba`。** 插件仍为 `reader-v0.3.30`。主域、别名和宿主更新器登记一致，检查更新成功。人工程序回退指向 `.85`，没有网页快切或回滚授权。见[双域与部署核验](docs/deployment.md#production-86)及[登记流程](docs/system/ONLINE_UPDATES.md#manual-registration)。
 
 [导入最低新增容量检查](docs/system/ADMINISTRATIVE_QUOTAS.md#import-minimum)已上线。与 `.84` 同机对照，8.60 GB ZIP64 超额反馈在 512 MiB、1 GiB 档分别缩短 65.4%、47.5%。[三档测量和多人读写](docs/testing.md#core-4076ed7e)仍显示单核千人集中登录排队较久。
 
-**生产差分备份未启用。** [R2 整批容量检查](docs/system/CORE_BACKUP.md#r2-admission)已通过隔离测试，现有空间无法容纳新基线，已保留旧恢复点。生产未切换 WAL 模式、建立复制槽或执行回收。
+**生产差分备份未启用。** [R2 只读核验](docs/system/CORE_BACKUP.md#r2-admission)确认剩一份 0072 加密归档，不覆盖后续新增数据。新基线能否放入当前余量尚未复测。生产仍用 `wal_level=replica`，无逻辑复制槽。
 
-**2026-12-29 晚间维护。** [清理旧制品和在线压实索引](docs/deployment.md#production-85)后，系统盘可用 14.08 GB。开发分支 `a71aaea7` 减少了空闲进程和重复索引写入，尚未部署。[对照结果](docs/testing.md#idle-20261229)保留了冷启动代价和 Linux 待命进程检查失败。
+`.86` 已上线[离线副本选择与重试](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#copy-management)、按需加载路由、空闲进程释放和搜索去重写入。见[内存、窄屏和 Reader 复测](docs/testing.md#release-86)及[早期冷启动对照](docs/testing.md#idle-20261229)。
 
 ## 版本发布前的检查记录
 

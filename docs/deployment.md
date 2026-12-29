@@ -1,5 +1,14 @@
 # 生产部署
 
+<a id="production-86"></a>
+## Reader v0.1.86 上线核验（2026-12-30，UTC+8）
+
+提交 `b10588dd7e1bdc52cc6655f1863b073ac553f7ba`。[完整验收与失败记录](testing.md#release-86)对应分支 `52574691285/2`、标签资格 `52585807289/1` 和签名发布 `52585765429/1`。核验 7 个制品、两份 Ed25519 签名、镜像配置和层顺序。镜像包 182,434,906 字节，SHA-256 为 `69f610e2eb416d2207f9f95981e8525493e266f5f12aa4d6f76bea053b8d7c59`。更新证明为 `full / unproven_changes`，本次人工预载并切换程序。
+
+首次预检遇到一个活动事务，未进入维护。重新确认空闲后，在线核对 10,336 个活动附件和 9,833 个在册文件的 SHA-256。目录身份扫描覆盖 9,837 个文件。03:25:59.943 进入维护，排空后再次核对文件身份、引用和写入计数。只重建 API、worker、Web，03:26:40.138 恢复访问，单调时钟测得 40.197 秒。数据库 `20261219_0074`、PostgreSQL 启动时间、五个卷、业务表行数和受保护配置均未变化。新 worker 心跳正常，无重启和 OOM，复核附件零异常。
+
+主域 `chat.king.2bd.net` 和别名 `foolkkk.cv` 经客户端默认网络和服务器公网出口分别完成 14 项检查，含同域跳转、登录、权限、API 健康、旧状态页和构建标记。应用内浏览器打开两站登录页均聚焦邮箱，未提交凭据。[宿主登记](system/ONLINE_UPDATES.md#manual-registration)核准现役 `.86`、人工回退 `.85`。API 容器以非特权身份读取状态、检查更新、再次读状态均为 200，没有更高候选。未执行网页回滚或恢复数据，仅核对现有 [R2 恢复点](system/CORE_BACKUP.md#r2-admission)。
+
 <a id="stream-api-requests"></a>
 当前模板的 API 与 worker 共用 `api-environment`。`MAX_IMPORT_FILE_SIZE_MB` 用于初始化分项策略。已有实例以已保存的策略和账户覆盖为准，容量模式不叠加该分项上限。旧示例中的 `MAX_ADAPTIVE_IMPORT_TOTAL_MB` 和 `MAX_ATTACHMENT_FILE_SIZE_MB` 不参与当前分项计算。`UPLOAD_MEMORY_RESERVE_MB` 是部分解析路径的资源保护参数，不代表可上传的文件大小。
 

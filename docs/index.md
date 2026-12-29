@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-30 Reader `v0.1.86/0074` 上线、双域验证和人工回退](deployment.md#production-86) · [两轮 CI、内存与 Reader 性能复测](testing.md#release-86)
+
 - [导入前核对净新增容量](system/ADMINISTRATIVE_QUOTAS.md#import-minimum) · [宿主登记核对](system/ONLINE_UPDATES.md#manual-registration) · [R2 整批容量检查](system/CORE_BACKUP.md#r2-admission)
 
 - [2026-12-29 Reader `v0.1.85/0074` 上线和双域验证](deployment.md#production-85) · [宿主登记和回退边界](system/ONLINE_UPDATES.md) · [上次插件 `0.3.30` 发布](deployment.md#production-84)
