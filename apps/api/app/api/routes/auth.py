@@ -431,6 +431,8 @@ def read_capabilities(request: Request, db: Session = Depends(get_db)) -> dict:
     limits = scoped_policy(db, getattr(context, "user_id", None))
     result["maximum_import_size_mb"] = limits["import_size_mb"]
     result["maximum_merge_message_count"] = limits["merge_message_count"]
+    if policy.storage_quota_enabled:
+        result["maximum_storage_bytes"] = limits["storage_bytes"]
     result["limit_hard_bounds"] = limit_bounds()
     result.update({spec[0]: limits[key] for key, spec in EXTRA.items()})
     result["support_mail_available"] = mail_available(db)

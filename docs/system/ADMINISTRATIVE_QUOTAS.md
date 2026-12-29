@@ -1,5 +1,12 @@
 # 管理员额度合同
 
+<a id="effective-capacity"></a>
+## 保存与读回
+
+管理员向 `PUT /api/admin/features` 发送变更的字段和读取时的 `base_revision`。只读字段、未知名称和类型错误会使整次请求返回 422，已保存的值和修订号保持不变。版本冲突返回 409，重新读取后核对差异再提交。已有客户端仍可只发送部分可写字段。
+
+容量模式下，`GET /api/admin/features` 的 `maximum_storage_bytes` 是全站默认值。登录账户的 `GET /api/auth/capabilities` 同名字段返回该账户生效的上限，与 `GET /api/me/storage` 的 `limit_bytes` 一致。单独设置为 0 表示不限，清空覆盖才会继承默认值。切回分项管理时沿用已保存的分项值。
+
 <a id="account-picker"></a>
 ## 按账户调整限制与插件授权
 

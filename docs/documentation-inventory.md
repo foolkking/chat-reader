@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 补充[管理员设置整批校验和账户容量读回](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)。沿用已有接口与数据结构。
+
 2026-12-29 同步[程序更新确认及回执恢复](system/ONLINE_UPDATES.md#confirm-program-job)和[三档容量、集中登录与更新面板回归](testing.md#runtime-690edc91)。
 
 2026-12-29 同步[账户选择器的分页和权限](system/ADMINISTRATIVE_QUOTAS.md#account-picker)、[归档进度的事务边界与实测](testing.md#archive-queue-20261229)。接口沿用管理员目录，完整视图仍为默认值。

@@ -189,6 +189,7 @@ def resolve_policy(row, override):
     if row.storage_quota_enabled:
         from app.services.processing_quotas import capacity_limits
         capacity_limits(v)
+        v["storage_bytes"] = value("storage_bytes", "maximum_storage_bytes")
     return v
 
 

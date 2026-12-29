@@ -70,3 +70,68 @@ def test_rechecking_then_another_remote_update_conflicts_again(auth_client):
         result = auth_client.put("/api/admin/features", json={"base_revision": base, "maximum_merge_message_count": 1700})
         assert result.status_code == 409
         assert auth_client.get("/api/admin/features").json()["maximum_merge_message_count"] == limit
+
+
+def test_invalid_policy_patch_cannot_partially_apply_or_report_success(auth_client):
+    assert owner_login(auth_client).status_code == 200
+    path = "/api/admin/features"
+    original = auth_client.get(path).json()
+    change = {"base_revision": original["revision"], "allow_user_import": not original["allow_user_import"]}
+    for invalid in (
+        {"maximum_import_sizes_mb": 1},  # typo
+        {"deployment_bounds": {}},       # read-only response data
+        {"allow_share_links": "false"},
+        {"export_retention_minutes": True},
+    ):
+        response = auth_client.put(path, json={**change, **invalid})
+        assert response.status_code == 422, invalid
+        assert auth_client.get(path).json()["revision"] == original["revision"]
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(AdminAuditLog).filter_by(action="GLOBAL_FEATURE_CHANGED").count() == 0
+    corrected = auth_client.put(path, json={**change, "maximum_import_size_mb": 1})
+    assert corrected.status_code == 200
+    saved = auth_client.get(path).json()
+    assert saved["allow_user_import"] == change["allow_user_import"]
+    assert saved["maximum_import_size_mb"] == 1
+    assert saved["revision"] != original["revision"]
+
+
+def test_capabilities_follow_account_storage_and_preserve_inactive_transfer_settings(auth_client):
+    from test_support_requests import sign_in, user
+
+    client = auth_client
+    owner, token = user(client)
+    _, other = user(client)
+    features = "/api/admin/features"
+    overrides = f"/api/admin/users/{owner}/limit-overrides"
+
+    def change_limits(revision, limits):
+        response = client.put(overrides, headers={"Idempotency-Key": f"storage-{revision}"}, json={
+            "base_revision": revision, "limits": limits, "reason": "Synthetic storage check",
+        })
+        assert response.status_code == 200
+        return response.json()
+
+    def check(token, limit):
+        sign_in(client, token)
+        caps = client.get("/api/auth/capabilities").json()
+        assert caps["storage_quota_enabled"] is True
+        assert caps["maximum_storage_bytes"] == client.get("/api/me/storage").json()["limit_bytes"] == limit
+        assert caps["maximum_import_size_mb"] == caps["maximum_plugin_size_mb"] == 0
+
+    assert owner_login(client).status_code == 200
+    assert client.put(features, json={"storage_quota_enabled": False, "maximum_import_size_mb": 1,
+                                      "maximum_plugin_size_mb": -1}).status_code == 200
+    change_limits(0, {"import_size_mb": 7})
+    assert client.put(features, json={"storage_quota_enabled": True, "maximum_storage_bytes": 2**34}).status_code == 200
+    for revision, limit in enumerate((1, 0, None), start=1):
+        changed = change_limits(revision, {"storage_bytes": limit})
+        assert changed["approved"]["import_size_mb"] == 7
+        check(token, 2**34 if limit is None else limit)
+        check(other, 2**34)
+        assert owner_login(client).status_code == 200
+        assert client.get(features).json()["maximum_storage_bytes"] == 2**34
+    assert client.put(features, json={"storage_quota_enabled": False}).status_code == 200
+    sign_in(client, token)
+    caps = client.get("/api/auth/capabilities").json()
+    assert caps["maximum_import_size_mb"] == caps["maximum_plugin_size_mb"] == 7

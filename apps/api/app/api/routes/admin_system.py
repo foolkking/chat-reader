@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status, File, Form, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -155,6 +155,10 @@ def change_browser_grant(owner: uuid.UUID, device_id: uuid.UUID, body: GrantChan
 
 
 class FeaturePolicyUpdate(BaseModel):
+    # A misspelled or read-only field must fail the whole patch before any
+    # other setting is applied. Older clients can still send partial updates.
+    model_config = ConfigDict(extra="forbid", strict=True)
+
     base_revision: str | None = Field(default=None, min_length=1, max_length=128)
     allow_share_links: bool | None = None
     allow_public_share: bool | None = None
