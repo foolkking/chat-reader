@@ -2,9 +2,11 @@
 from datetime import datetime, timedelta, timezone
 import gzip
 import hashlib
+import io
 from pathlib import Path
 import secrets
 import uuid
+import zipfile
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -578,6 +580,71 @@ def test_retained_retry_uses_current_account_capacity_and_rolls_back_unpublished
     assert c.get(f"/api/tasks/{iid}").json()["status"] == "committed"
     with auth_middleware.SessionLocal() as db:
         assert db.query(Conversation).count() == 1
+
+
+def test_zip_capacity_before_staging_and_exact_owner_reuse(paired, monkeypatch):
+    from app.models.attachment import AssetObject, Attachment
+    from app.services import account_storage
+    from app.services.assets.asset_store import LocalAssetStore
+
+    c, _, _ = paired
+    payload = secrets.token_bytes(65537)
+    staged = []
+    stage_asset = LocalAssetStore.stage
+
+    def observed(self, *args, **kwargs):
+        staged.append(1)
+        return stage_asset(self, *args, **kwargs)
+
+    monkeypatch.setattr(LocalAssetStore, "stage", observed)
+
+    def limit(n):
+        with auth_middleware.SessionLocal() as db:
+            policy = db.get(InstanceFeaturePolicy, 1)
+            policy.storage_quota_enabled = True
+            policy.maximum_storage_bytes = n
+            db.commit()
+
+    def upload(label):
+        original, _ = _attachment_zip(count=2)
+        stream = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(stream, "w") as dest:
+            for name in src.namelist():
+                data = payload if name.endswith(".bin") else src.read(name).replace(b"Question", label)
+                dest.writestr(name, data)
+        result = c.post(SESSIONS, files={"files": ("capacity.zip", stream.getvalue(), "application/zip")})
+        assert result.status_code == 201
+        iid = result.json()["import_id"]
+        drive_analysis()
+        assert c.post(f"/api/imports/{iid}/commit", json={}).status_code == 202
+        run(iid)
+        return iid
+
+    limit(len(payload) - 1)
+    iid = upload(b"Question")
+    failure = c.get(f"/api/tasks/{iid}").json()["failure"]
+    assert failure["code"] == "ACCOUNT_STORAGE_EXCEEDED"
+    assert not staged
+    with auth_middleware.SessionLocal() as db:
+        assert not db.query(Conversation).count() and not db.query(AssetObject).count()
+        record = db.get(ImportRecord, uuid.UUID(iid))
+        assert record.artifacts and record.draft_storage_uri
+        owner = record.owner_user_id
+    assert not list(Path(get_settings().import_storage_dir).rglob(".append-assets-*.sqlite"))
+    limit(len(payload) + 2048)
+    assert c.post(f"/api/tasks/{iid}/retry").json()["status"] == "queued"
+    run(iid)
+    assert c.get(f"/api/tasks/{iid}").json()["status"] == "committed"
+    with auth_middleware.SessionLocal() as db:
+        parts = account_storage.usage(db, owner)
+        assert parts["attachments"] == len(payload)
+    limit(sum(parts.values()) + parts["messages"])
+    second = upload(b"Question".upper())
+    assert c.get(f"/api/tasks/{second}").json()["status"] == "committed"
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(Conversation).count() == 2 and db.query(Attachment).count() == 4
+        assert db.query(AssetObject).count() == 1
+        assert account_storage.summary(db, owner)["used_bytes"] == sum(parts.values()) + parts["messages"]
 
 
 @pytest.mark.parametrize("change_after_queue", [False, True])

@@ -269,6 +269,15 @@ def before_bulk_write(db: Session, table_name: str | None) -> None:
         _start(db)
 
 
+def import_budget(db, owner):
+    """A lower-bound check can only use a measured, locked write baseline."""
+    before = db.info.get(_BEFORE, {}).get(owner)
+    if before is None or owner is None or db.info.get(_OWNER) != owner:
+        return None
+    limit = policy(db, owner)["limit_bytes"]
+    return (before, limit) if limit else None
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _bulk(state):
     if state.is_insert or state.is_update or state.is_delete:

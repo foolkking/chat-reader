@@ -14,6 +14,8 @@ from sqlalchemy import insert, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.services.processing_quotas import get_settings
+from app.services.account_storage import StorageExceeded
+from app.services.canonical.import_capacity import check_new_conversation, message_bytes
 from app.models.conversation import Conversation
 from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
@@ -180,6 +182,7 @@ class PersistableConversation:
     description_markdown: str | None = None
     context_restore: dict = field(default_factory=dict)
     stream_records: object | None = field(default=None, repr=False)
+    minimum_message_bytes: int | None = field(default=None, repr=False, compare=False)
 
 
 ProgressCallback = Callable[[str, int, int, int], None]
@@ -328,6 +331,9 @@ def commit_import_preview(
                 conversation_ids.append(conversation.id)
                 total_messages += conversation.message_count
                 all_warnings.extend(conversation_draft.warnings)
+            except StorageExceeded:
+                db.rollback()
+                raise
             except Exception as exc:
                 from app.services.task_errors import import_failure_from_exception
                 failure_code = import_failure_from_exception(exc, stage="commit")["code"]
@@ -452,8 +458,22 @@ def _from_exporter_draft(draft: CanonicalDraftConversation) -> PersistableConver
         def convert(message):
             return _from_exporter_draft(replace(draft, messages=[message], stream_records=None,
                                                source_refs=[], attachments=[], annotations=[], notebooks=[])).messages[0]
+        from app.services.processing_quotas import capacity_mode
+
+        minimum = 0
+
+        def measured():
+            nonlocal minimum
+            rewrites = bool(draft.attachments)
+            for message in draft.messages:
+                minimum += message_bytes(message, rewrites=rewrites)
+                yield message
+
+        measure = capacity_mode()
+        digest = conversation_hash(measured() if measure else draft.messages)
         return replace(header, messages=MappedSequence(draft.messages, convert),
-                       content_hash=conversation_hash(draft.messages), stream_records=draft.stream_records)
+                       content_hash=digest, stream_records=draft.stream_records,
+                       minimum_message_bytes=minimum if measure else None)
     messages = [
         PersistableMessage(
             role=message.role,
@@ -685,6 +705,7 @@ def _persist_conversation(
     conversation._defer_plugin_order = defer_order
     db.add(conversation)
     db.flush()
+    check_new_conversation(db, import_record, draft, verified_archive_sources)
 
     attachment_progress, message_progress = _persistence_progress(
         progress_callback, draft, processed_before, total_messages,

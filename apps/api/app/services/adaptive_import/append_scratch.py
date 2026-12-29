@@ -9,7 +9,7 @@ from app.services.adaptive_import.bounded_io import checkpoint, release_file_cac
 
 
 @contextmanager
-def attachment_ids(directory):
+def attachment_scratch(directory):
     # Only an owned file in the already verified import directory; never a
     # persistent schema, canonical state or proof of an append succeeding.
     with tempfile.NamedTemporaryFile(dir=directory, prefix=".append-assets-", suffix=".sqlite", delete=False) as file:
@@ -19,6 +19,24 @@ def attachment_ids(directory):
         connection = sqlite3.connect(path)
         connection.execute("PRAGMA cache_size=-512")
         connection.execute("PRAGMA journal_mode=OFF")
+        yield connection, path
+    except sqlite3.Error as exc:
+        if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+            from app.services.adaptive_import.contracts import AdaptiveImportError
+            raise AdaptiveImportError(
+                "IMPORT_STORAGE_FULL", "Import storage is full. Saved source files are retained.",
+                layer="file", action="retry",
+            ) from exc
+        raise
+    finally:
+        if connection is not None:
+            connection.close()
+        path.unlink(missing_ok=True)
+
+
+@contextmanager
+def attachment_ids(directory):
+    with attachment_scratch(directory) as (connection, path):
         connection.execute("CREATE TABLE ids (source TEXT PRIMARY KEY, target TEXT NOT NULL)")
         connection.commit()
 
@@ -56,15 +74,3 @@ def attachment_ids(directory):
                 checkpoint()
 
         yield Mapping()
-    except sqlite3.Error as exc:
-        if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
-            from app.services.adaptive_import.contracts import AdaptiveImportError
-            raise AdaptiveImportError(
-                "IMPORT_STORAGE_FULL", "Import storage is full. Saved source files are retained.",
-                layer="file", action="retry",
-            ) from exc
-        raise
-    finally:
-        if connection is not None:
-            connection.close()
-        path.unlink(missing_ok=True)
