@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 36,
+      "count": 37,
       "shard": 1,
-      "source_lf_sha256": "6f5ea16c7fc8f8bfb91b95e24ee694f8e3eb2c9bb98720a1265c56a788380e5c"
+      "source_lf_sha256": "7fd801d634d646f58dc68e594841350b4313d3ea4ce5f417bcbbf2f9381e1f7b"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5720,6 +5720,7 @@
       "tests/test_small_stack_processing.py::test_pressure_only_defers_preparation_until_work_is_due",
       "tests/test_small_stack_processing.py::test_shared_host_only_keeps_the_child_during_a_real_handoff",
       "tests/test_small_stack_processing.py::test_idle_child_release_does_not_cause_another_cold_start",
+      "tests/test_small_stack_processing.py::test_standalone_worker_reserves_sibling_api_space_on_host_only_when_safe",
       "tests/test_small_stack_processing.py::test_standalone_pressure_does_not_starve_maintenance_or_legacy_recovery",
       "tests/test_small_stack_processing.py::test_cold_queue_hint_distinguishes_backoff_and_legacy_recovery",
       "tests/test_small_stack_processing.py::test_batched_spool_keeps_duplicate_ids_complex_messages_and_long_bodies_separate",

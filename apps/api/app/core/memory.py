@@ -157,6 +157,13 @@ def effective_total_memory_bytes() -> int | None:
     return min(total, limit) if limit is not None else total
 
 
+def linux_host_available_bytes() -> int | None:
+    """Physical headroom for sibling services, never a container admission budget."""
+    if not sys.platform.startswith("linux"):
+        return None
+    return _linux_host_available_bytes()
+
+
 def _linux_host_available_bytes() -> int | None:
     try:
         with open("/proc/meminfo", encoding="ascii") as handle:

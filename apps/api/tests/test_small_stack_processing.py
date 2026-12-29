@@ -855,6 +855,7 @@ def test_shared_host_only_keeps_the_child_during_a_real_handoff(monkeypatch):
 
 
 def test_idle_child_release_does_not_cause_another_cold_start(monkeypatch):
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 640 << 20)
     monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 383 << 20)
     assert not supervisor._room_for_idle_child(running=True)
     monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 447 << 20)
@@ -862,6 +863,32 @@ def test_idle_child_release_does_not_cause_another_cold_start(monkeypatch):
     assert supervisor._room_for_idle_child(running=True)
     monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 448 << 20)
     assert supervisor._room_for_idle_child(running=False)
+
+
+def test_standalone_worker_reserves_sibling_api_space_on_host_only_when_safe(monkeypatch):
+    mib = 1024**2
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 320 * mib)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 264 * mib)
+    monkeypatch.setattr(supervisor, "linux_host_available_bytes", lambda: 448 * mib)
+    assert supervisor._room_for_idle_child(running=False)
+    assert supervisor._room_for_standby(running=False)
+    monkeypatch.setattr(supervisor, "linux_host_available_bytes", lambda: 447 * mib)
+    assert not supervisor._room_for_idle_child(running=False)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 208 * mib)
+    monkeypatch.setattr(supervisor, "linux_host_available_bytes", lambda: 384 * mib)
+    assert supervisor._room_for_idle_child(running=True)
+    for host in (383 * mib, None):
+        monkeypatch.setattr(supervisor, "linux_host_available_bytes", lambda: host)
+        assert not supervisor._room_for_idle_child(running=True)
+    monkeypatch.setattr(supervisor, "linux_host_available_bytes", lambda: 2048 * mib)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 191 * mib)
+    assert not supervisor._room_for_idle_child(running=True)
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 640 * mib)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 280 * mib)
+    assert not supervisor._room_for_idle_child(running=False)
+    assert not supervisor._room_for_idle_child(running=True)
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: None)
+    assert not supervisor._room_for_idle_child(running=False)
 
 
 def test_standalone_pressure_does_not_starve_maintenance_or_legacy_recovery(monkeypatch):

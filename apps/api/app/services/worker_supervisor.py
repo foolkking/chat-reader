@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
-from app.core.memory import available_memory_bytes, effective_total_memory_bytes
+from app.core.memory import available_memory_bytes, effective_total_memory_bytes, linux_host_available_bytes
 from app.core.observability import structured_event
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
@@ -54,10 +54,24 @@ def _room_for_standby(*, running):
 
 
 def _room_for_idle_child(*, running):
-    # Outside a burst, leave a second workspace for the API on shared hosts.
-    # Freeing the child alone must not immediately pay for starting it again.
+    # Leave a second workspace for the API on shared hosts. Charge a fresh
+    # interpreter only on entry so retiring one cannot trigger a respawn.
     available = available_memory_bytes()
-    return available is not None and available >= 2 * WORKSPACE_BYTES + (0 if running else INTERPRETER_BYTES)
+    startup = 0 if running else INTERPRETER_BYTES
+    if available is None or available < WORKSPACE_BYTES + startup:
+        return False
+    shared = 2 * WORKSPACE_BYTES + startup
+    if available >= shared:
+        return True
+    # A standalone worker's own cgroup need not fit the sibling API. Only
+    # split the reserves if the group has room for a whole workspace and
+    # its existing charges fit the supervisor/child budget. Still check the
+    # full shared reserve on the host and normal standby admission below.
+    total = effective_total_memory_bytes()
+    if total is None or not 0 <= total - available <= 2 * INTERPRETER_BYTES - startup:
+        return False
+    host = linux_host_available_bytes()
+    return host is not None and host >= shared
 
 
 def _queue_state():

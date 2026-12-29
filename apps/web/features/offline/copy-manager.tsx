@@ -286,9 +286,11 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
             <span role="status" className="font-medium tabular-nums">{t(`已选 ${chosen.length}`, `${chosen.length} selected`)}
               {hiddenCount > 0 && <span className="text-xs font-normal text-secondary">{t(`（含筛选外 ${hiddenCount}）`, ` (${hiddenCount} hidden)`)}</span>}
               {view === "storage" && sizes && t(` · 附件 ${inventoryBytes(total(chosen, "files"))}`, ` · Files ${inventoryBytes(total(chosen, "files"))}`)}</span>
-            {hiddenCount > 0 &&
-              <button className="min-h-10 text-[var(--link)]" disabled={busy} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button>}
-            <button disabled={busy} onClick={() => { setSelected(new Set()); focusFilters(); }} className="min-h-10 text-secondary">{t("取消选择", "Deselect")}</button>
+            <div className="flex min-w-0 items-stretch gap-2 sm:gap-3">
+              {hiddenCount > 0 &&
+                <button className="min-h-10 text-[var(--link)]" disabled={busy} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button>}
+              <button disabled={busy} onClick={() => { setSelected(new Set()); focusFilters(); }} className="min-h-10 text-secondary">{t("取消选择", "Deselect")}</button>
+            </div>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {view !== "storage" && <button disabled={noNetwork} className={primary} onClick={() => void act(available ? "download" : "update", chosen)}>
