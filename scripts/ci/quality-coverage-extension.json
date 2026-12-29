@@ -5435,6 +5435,41 @@
         "tests/test_context_package_runtime.py::test_context_reader_uses_scoped_archive_limits_without_leaking_to_other_readers"
       ],
       "reason": "Enforce owner-specific Context archive budgets in both quota modes, preserving standalone defaults and checking real ZIP failures."
+    },
+    "tests/test_web_feature_completion.py": {
+      "previous_source_lf_sha256": "1a1eaddada73f507d6e55a3e77ef16d8f3815d59f1dcc7cc74e1e258ae56b142",
+      "source_lf_sha256": "7143a06cb30e60ea7877889d78ac898127901a1528a1ea4d0c6168d5f4b4cce1",
+      "previous_nodeids": [
+        "tests/test_web_feature_completion.py::test_share_preview_is_scoped_private_and_has_no_creation_side_effects",
+        "tests/test_web_feature_completion.py::test_frozen_share_preserves_original_blocks_and_scope_after_edit",
+        "tests/test_web_feature_completion.py::test_frozen_unsupported_options_reject_without_orphan_rows[include_annotations]",
+        "tests/test_web_feature_completion.py::test_frozen_unsupported_options_reject_without_orphan_rows[include_notebook]",
+        "tests/test_web_feature_completion.py::test_frozen_unsupported_options_reject_without_orphan_rows[allow_export]",
+        "tests/test_web_feature_completion.py::test_expired_frozen_payload_is_reclaimed_and_cannot_be_reenabled",
+        "tests/test_web_feature_completion.py::test_new_message_baseline_is_explicit_and_compares_identity_not_edits",
+        "tests/test_web_feature_completion.py::test_tags_normalize_names_keep_empty_tags_and_reject_foreign_members",
+        "tests/test_web_feature_completion.py::test_reading_baseline_includes_all_batches_and_excludes_deleted_messages",
+        "tests/test_web_feature_completion.py::test_frozen_attachment_rejection_is_explicit_and_preview_has_no_orphans",
+        "tests/test_web_feature_completion.py::test_compare_title_search_is_owner_scoped_and_treats_wildcards_literally"
+      ],
+      "nodeids": [
+        "tests/test_web_feature_completion.py::test_share_preview_is_scoped_private_and_has_no_creation_side_effects",
+        "tests/test_web_feature_completion.py::test_frozen_share_preserves_original_blocks_and_scope_after_edit",
+        "tests/test_web_feature_completion.py::test_frozen_unsupported_options_reject_without_orphan_rows[include_annotations]",
+        "tests/test_web_feature_completion.py::test_frozen_unsupported_options_reject_without_orphan_rows[include_notebook]",
+        "tests/test_web_feature_completion.py::test_frozen_unsupported_options_reject_without_orphan_rows[allow_export]",
+        "tests/test_web_feature_completion.py::test_expired_frozen_payload_is_reclaimed_and_cannot_be_reenabled",
+        "tests/test_web_feature_completion.py::test_new_message_baseline_is_explicit_and_compares_identity_not_edits",
+        "tests/test_web_feature_completion.py::test_tags_normalize_names_keep_empty_tags_and_reject_foreign_members",
+        "tests/test_web_feature_completion.py::test_reading_baseline_includes_all_batches_and_excludes_deleted_messages",
+        "tests/test_web_feature_completion.py::test_frozen_attachment_rejection_is_explicit_and_preview_has_no_orphans",
+        "tests/test_web_feature_completion.py::test_compare_title_search_is_owner_scoped_and_treats_wildcards_literally",
+        "tests/test_web_feature_completion.py::test_reading_baseline_above_100k_only_changes_membership_deltas"
+      ],
+      "added_nodeids": [
+        "tests/test_web_feature_completion.py::test_reading_baseline_above_100k_only_changes_membership_deltas"
+      ],
+      "reason": "Exercise an explicit reading baseline above 100,000 visible messages and verify unchanged rows, deletion and restoration without re-insertion."
     }
   },
   "api_new_file_nodeids": {

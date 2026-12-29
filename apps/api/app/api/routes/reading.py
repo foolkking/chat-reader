@@ -104,8 +104,7 @@ def put_new_message_baseline(
         return result
     except ReadingContentError as exc:
         db.rollback()
-        status_code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE if "too large" in str(exc) else status.HTTP_404_NOT_FOUND
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post("/api/conversations/{conversation_id}/reading-position/sync", response_model=ReadingPositionSyncResponse)

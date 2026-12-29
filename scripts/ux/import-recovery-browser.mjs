@@ -493,6 +493,9 @@ try {
       const contextScreenshot = `context-${width}-${locale}-${theme}.png`;
       await page.screenshot({ path: join(out, contextScreenshot), fullPage: true });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1);
+      // install() alone still advances with wall time. Freeze before the save
+      // so runner latency cannot consume the last 200 ms of the notice.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
       await continuation.getByRole("button", { name: /保存上传文件|Save uploaded files/ }).click();
       const savedNotice = continuation.getByRole("status").filter({ hasText: locale === "zh-CN" ? "文件已更新。" : "Files updated." });
       await expect(savedNotice).toBeVisible();
@@ -501,6 +504,7 @@ try {
       await expect(savedNotice).toBeVisible();
       await page.clock.fastForward(300);
       await expect(savedNotice).toHaveCount(0);
+      await page.clock.resume();
       await expect(continuation.getByRole("heading", { name: /更新接续文件|Update continuation files/ })).toBeVisible();
       assert.equal(writes.length, beforeReselection + 1);
       assert.match(writes.at(-1).body, /Newly selected synthetic continuation/);

@@ -104,11 +104,11 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8454)
-        self.assertEqual(plan["api"]["expected_passed"], 8451)
+        self.assertEqual(plan["api"]["collected_count"], 8455)
+        self.assertEqual(plan["api"]["expected_passed"], 8452)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1289)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 155)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 65)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 156)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 66)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
             "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
             "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order",
@@ -194,6 +194,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_background_parallel_postgres.py", 3, 7, 10, 3),
             ("test_diagnostics_safety.py", 25, 10, 35, 3),
             ("test_export_memory_bounds.py", 23, 7, 30, 3),
+            ("test_web_feature_completion.py", 11, 1, 12, 1),
             ("test_plain_export_recovery.py", 17, 3, 20, 1),
             ("test_system_archive_tasks.py", 6, 5, 10, 3),
             ("test_recovery_consistency_postgres.py", 2, 6, 8, 1),

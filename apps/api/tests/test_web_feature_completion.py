@@ -215,3 +215,42 @@ def test_compare_title_search_is_owner_scoped_and_treats_wildcards_literally(aut
     assert len(auth_client.get("/api/conversations", params={"q": "NOTES"}).json()) == 2
     register(auth_client, "compare-search-other")
     assert auth_client.get("/api/conversations", params={"q": "Synthetic"}).json() == []
+
+
+def test_reading_baseline_above_100k_only_changes_membership_deltas(auth_client: TestClient):
+    from app.models.reading_content_baseline import ReadingContentBaselineMessage as Member
+
+    register(auth_client, "baseline-large")
+    source = conversation(auth_client, "Synthetic long conversation")
+    cid = UUID(source["id"])
+    path = f"/api/conversations/{cid}/new-messages"
+    assert auth_client.post(path + "/baseline").json()["message_count"] == 2
+    with auth_middleware.SessionLocal() as db:
+        original = dict(db.query(Member.message_id, Member.id).all())
+        assert len(original) == 2
+        for start in range(0, 100_000, 1000):
+            db.execute(Message.__table__.insert(), [
+                dict(conversation_id=cid, role="assistant", order_key=f"large-{i:06d}", is_deleted=i == 0)
+                for i in range(start, start + 1000)
+            ])
+        db.commit()
+
+    captured = auth_client.post(path + "/baseline")
+    assert captured.status_code == 200, captured.text
+    assert captured.json()["message_count"] == 100_001
+    assert auth_client.get(path).json()["new_message_count"] == 0
+    with auth_middleware.SessionLocal() as db:
+        assert dict(db.query(Member.message_id, Member.id).filter(Member.message_id.in_(original)).all()) == original
+        hidden = db.query(Message).filter_by(conversation_id=cid, order_key="large-000000").one()
+        removed = db.query(Message).filter_by(conversation_id=cid, order_key="large-000001").one()
+        hidden_id, removed_id = hidden.id, removed.id
+        hidden.is_deleted, removed.is_deleted = False, True
+        db.commit()
+
+    assert auth_client.get(path).json()["new_message_count"] == 1
+    assert auth_client.post(path + "/baseline").json()["message_count"] == 100_001
+    assert auth_client.get(path).json()["new_message_count"] == 0
+    with auth_middleware.SessionLocal() as db:
+        assert db.query(Member).filter_by(message_id=hidden_id).count() == 1
+        assert db.query(Member).filter_by(message_id=removed_id).count() == 0
+        assert dict(db.query(Member.message_id, Member.id).filter(Member.message_id.in_(original)).all()) == original

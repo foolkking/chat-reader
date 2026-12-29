@@ -7,6 +7,13 @@ and independent artifact/runtime checks. See
 Synthetic browser acceptance is not authenticated production or physical-device
 acceptance; the original November 8 implementation/audit records remain historical.
 
+<a id="new-message-baseline"></a>
+## 新增正文的比较基线
+
+只有用户主动保存时，`POST /api/conversations/{conversation_id}/new-messages/baseline` 才更新当前账户、当前对话的比较集合。首次保存包括全部未删除的消息。再次保存仅移除已不可见的成员、补入新增或恢复的成员。按照消息身份比较，修改正文不算新增。读取、预览和跳转均不重置基线。
+
+服务在对话锁和同一事务内由数据库更新成员关系，无需把全部消息编号读到 API。取消原来的 100,000 条硬上限。返回值是当前完整集合的大小。其他账户和已删除的对话仍返回 404。数据结构和归档格式不变。
+
 <a id="restored-reader-locations"></a>
 ## Reader locations after an archive restore
 
