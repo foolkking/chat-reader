@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 同步[独立文本来源](system/ADAPTIVE_IMPORT_CONTRACT.md#standalone-transcript)、[上传代理与部署选项](deployment.md#stream-api-requests)和[大文件复测](testing.md#standalone-transcript-20261229)。
+
 2026-12-29 同步[附件失败与重试](system/ADAPTIVE_IMPORT_CONTRACT.md#attachment-recovery)、[插件任务提示](system/BROWSER_EXTENSION.md#attachment-recovery)、[完整 CI、容量和多人测量](testing.md#capacity-dbdbd73e)、项目状态和导航。
 
 2026-12-29 同步[批量 ZIP 识别与回导](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#canjson-batch)、[导出和导入入口](system/USER_FLOWS.md)、[完整 CI 基线和本地复测](testing.md#batch-reimport-20261229)、项目状态和导航。

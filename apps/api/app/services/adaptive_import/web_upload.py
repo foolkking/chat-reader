@@ -157,11 +157,17 @@ def _write(path, offset, size, upload, checksum):
         raise HTTPException(422, {'code': 'IMPORT_CHUNK_INVALID'})
     path.parent.mkdir(exist_ok=True, parents=True)
     require_upload_space(path.parent, size)
-    with path.open('r+b' if path.exists() else 'xb') as handle:
-        if handle.seek(0, os.SEEK_END) < offset:
+    # The session lock serializes writers. Opening the growing file for
+    # reading on every part is expensive on Windows. Only _verify needs to
+    # read the source, once the last part is durable.
+    with path.open('ab' if path.exists() else 'xb') as handle:
+        end = handle.seek(0, os.SEEK_END)
+        if end < offset:
             raise HTTPException(409, {'code': 'IMPORT_CHUNK_INVALID'})
         # Only an unacknowledged suffix can be overwritten after a lost COMMIT.
-        handle.seek(offset)
+        if end > offset:
+            handle.truncate(offset)
+            handle.seek(offset)
         actual = hashlib.sha256()
         while size:
             data = upload.file.read(min(65536, size))
@@ -173,7 +179,6 @@ def _write(path, offset, size, upload, checksum):
         if upload.file.read(1) or actual.hexdigest() != checksum:
             handle.truncate(offset)
             raise HTTPException(422, {'code': 'IMPORT_CHUNK_INVALID'})
-        handle.truncate()
         release_file_cache(handle, written=True)
 
 

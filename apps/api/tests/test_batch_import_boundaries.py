@@ -30,7 +30,7 @@ from app.services.canonical.persistence import CommitImportError, commit_import_
 from app.services.extension_results import public_failure
 from app.services.ownership import OwnershipScope
 from app.services.projects.project_service import create_project
-from test_adaptive_import_api import _create
+from test_adaptive_import_api import _complete_analysis, _create, _json_bytes, _save_family_mapping, _save_mapping
 from test_conversation_batch_export import queue, run, state  # noqa: F401
 from test_import_preview_api import client  # noqa: F401
 from test_reader_extension import ROWS, package
@@ -263,3 +263,168 @@ def test_commit_receipt_belongs_to_the_attempt_that_wrote_it(client, import_fact
             assert result.status_code == (400 if failure == "unclassified" else 500)
             assert status.json()["status"] == "failed" and record.completed_at
             assert record.analysis_summary["failure"]["code"] == "TASK_FAILED"
+
+
+@pytest.mark.parametrize("extension", ["TXT", "html", "htm"])
+def test_transcript_unknown_length_roundtrip(client, extension):
+    question = "问 Ω $x^2$ & 文字"
+    answer = "答 🪶\n\n```mermaid\nflowchart LR\nA-->B\n```"
+    if extension == "TXT":
+        content = f"## User\n\n{question}\n\n## Assistant\n\n{answer}"
+    else:
+        content = (
+            '<html><head><title>Not a title</title></head><body>'
+            '<article data-message-author-role="user">问 Ω $x^2$ &amp; 文字</article>'
+            '<div aria-hidden="true"><div>not a message</div></div><script>private()</script>'
+            '<article data-message-author-role="assistant"><p>答 🪶</p>'
+            '<pre><code class="language-mermaid">flowchart LR<br>A--&gt;B</code></pre></article>'
+            '</body></html>'
+        )
+    raw = content.encode("utf-8-sig")
+    name = f"示例 #1.{extension}"
+    url = "/api/adaptive-import/sessions"
+    form = client.build_request("POST", url, files={"files": (name, raw, "text/plain")})
+    body = form.read()
+    response = client.post(url, headers={"Content-Type": form.headers["content-type"]},
+                           content=(body[i:i + 37] for i in range(0, len(body), 37)))
+    assert "content-length" not in response.request.headers
+    assert response.status_code == 201, response.text
+    session = _complete_analysis(client, response.json())
+    assert session["groups"][0]["files"][0]["filename"] == name
+    root = Path(get_settings().import_storage_dir) / session["import_id"]
+    assert not list(root.glob(".html-*"))
+    assert any(f.read_bytes() == raw for f in root.iterdir() if f.is_file())
+    session = _save_mapping(client, session)
+    assert session["can_import"] and session["message_count"] == 2
+    result = client.post(f"/api/imports/{session['import_id']}/commit")
+    assert result.status_code == 200, result.text
+    cid, = result.json()["conversation_ids"]
+    items = client.get(f"/api/conversations/{cid}/message-window").json()["items"]
+    assert [item["current_version"]["display_text"] for item in items] == [question, answer]
+    assert not root.exists()
+
+
+def test_html_failure_is_local_to_its_group_and_can_be_replaced(client):
+    raw = "一行普通文本，保留 Unicode Ω".encode()
+    session = _create(client, [
+        ("same.txt", raw, "text/plain"),
+        ("same.html", b"<script>only()</script>", "text/html"),
+    ])
+    good, = [f for f in session["families"] if f["resolution_status"] != "INVALID"]
+    if good["resolution_status"] == "UNKNOWN":
+        session = _save_family_mapping(client, session, good, "Plain text")
+    assert session["state"] == "RESOLVING" and not session["can_import"]
+    bad, = [g for g in session["groups"] if g["diagnostics"]]
+    assert bad["diagnostics"][0]["code"] == "HTML_TRANSCRIPT_INVALID"
+    iid = session["import_id"]
+    repair = client.put(f"/api/adaptive-import/sessions/{iid}/artifacts/{bad['files'][0]['artifact_id']}",
+                        files={"file": ("corrected.htm", b"<p>second</p>", "text/html")})
+    assert repair.status_code == 200, repair.text
+    session = repair.json()
+    assert session["import_id"] == iid and session["can_import"] and session["conversation_count"] == 2
+    ids = client.post(f"/api/imports/{iid}/commit").json()["conversation_ids"]
+    assert len(set(ids)) == 2
+    windows = [client.get(f"/api/conversations/{cid}/message-window").json()["items"] for cid in ids]
+    assert [[m["current_version"]["display_text"] for m in window] for window in windows] == [[raw.decode()], ["second"]]
+
+
+def test_loose_transcripts_do_not_steal_json_companion_and_can_be_regrouped(client):
+    session = _create(client, [
+        ("same.json", _json_bytes(), "application/json"),
+        ("same.txt", b"## User\n\nHello\n\n## Assistant\n\nWorld", "text/plain"),
+        ("same.htm", b"<h2>User</h2>Hello<h2>Assistant</h2>World", "text/html"),
+        ("same.md", b"## User\n\nHello\n\n## Assistant\n\nWorld", "text/markdown"),
+    ])
+    assert [g["mode"] for g in session["groups"]] == ["JSON_MARKDOWN", "MARKDOWN", "MARKDOWN"]
+    assert [f["filename"] for f in session["groups"][0]["files"]] == ["same.json", "same.md"]
+    ids = {f["filename"]: f["artifact_id"] for g in session["groups"] for f in g["files"]}
+    url = f"/api/adaptive-import/sessions/{session['import_id']}/groups"
+
+    def regroup(pairs):
+        return client.put(url, json={"groups": [{"artifact_ids": [ids[name] for name in pair]} for pair in pairs]})
+
+    invalid = regroup([["same.json"], ["same.txt", "same.htm"], ["same.md"]])
+    assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "GROUP_AMBIGUOUS"
+    result = regroup([["same.json", "same.htm"], ["same.txt"], ["same.md"]])
+    assert result.status_code == 200, result.text
+    session = result.json()
+    assert [f["filename"] for f in session["groups"][0]["files"]] == ["same.json", "same.htm"]
+    assert all(g["grouping_status"] == "RESOLVED" for g in session["groups"])
+    assert all(f["resolution_status"] != "INVALID" for f in session["families"])
+
+
+def test_html_stream_boundaries_hidden_code_links_and_cleanup(tmp_path, monkeypatch):
+    from app.services.adaptive_import import html_transcript as html
+
+    monkeypatch.setattr(html, "CHUNK_BYTES", 31)
+    path = tmp_path / "text.htm"
+    hidden = "discard" * 400
+    path.write_text(
+        f"<head><script>{hidden}</script></head><!--{hidden}--><p>Hello"
+        '<a href=" javascript:alert(1)">!</a></p><div hidden>ignore</div>'
+        '<a href="files/演示 (1).txt">[文档]</a><img alt="A]" src="assets/one.svg">'
+        '<img alt="web" src="https://example.invalid/image.png">'
+        '<pre><code class="language-md">```\n## Assistant\n```</code></pre>',
+        encoding="utf-8",
+    )
+    with html.markdown_projection(path) as converted:
+        assert converted.read_text("utf-8") == (
+            "Hello!\n\n[\\[文档\\]](<files/演示 (1).txt>)![A\\]](assets/one.svg)"
+            "[web](https://example.invalid/image.png)\n\n````md\n```\n## Assistant\n```\n````"
+        )
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("raw", [
+    b"<script>no body</script>", b"<p>begin</p><pre>unterminated",
+    b"<p>begin</p><!--hidden", b'<img src="data:text/html,not-local">', b"<p>\xff</p>",
+])
+def test_invalid_html_never_publishes_partial_projection(tmp_path, raw):
+    from app.services.adaptive_import.html_transcript import markdown_projection
+
+    path = tmp_path / "text.html"
+    path.write_bytes(raw)
+    with pytest.raises(AdaptiveImportError) as caught, markdown_projection(path):
+        pytest.fail("an incomplete transcript escaped its parsing unit")
+    assert caught.value.code == ("MARKDOWN_ENCODING_INVALID" if b"\xff" in raw else "HTML_TRANSCRIPT_INVALID")
+    assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == raw
+
+
+def test_html_does_not_turn_resource_wait_into_invalid_input(tmp_path, monkeypatch):
+    from app.services.adaptive_import import html_transcript as html
+    from app.services.uploads import UploadLimitError
+
+    path = tmp_path / "example.html"
+    path.write_text("<pre>code</pre>", encoding="utf-8")
+    pressure = UploadLimitError("IMPORT_MEMORY_PRESSURE", "waiting", status_code=429)
+
+    def wait():
+        raise pressure
+
+    monkeypatch.setattr(html, "checkpoint", wait)
+    with pytest.raises(UploadLimitError) as caught, html.markdown_projection(path):
+        pytest.fail("resource pressure must interrupt projection")
+    assert caught.value is pressure and list(tmp_path.iterdir()) == [path]
+
+
+def test_resumed_part_replaces_only_unacknowledged_suffix(tmp_path):
+    from fastapi import HTTPException
+    from app.services.adaptive_import import web_upload
+
+    path = tmp_path / "sample.html"
+    path.write_bytes(b"start-unacknowledged")
+
+    def transfer(offset, data, digest=None):
+        upload = SimpleNamespace(size=len(data), file=io.BytesIO(data))
+        web_upload._write(path, offset, len(data), upload, digest or hashlib.sha256(data).hexdigest())
+
+    transfer(6, b"new")
+    assert path.read_bytes() == b"start-new"
+    with pytest.raises(HTTPException) as caught:
+        transfer(10, b"gap")
+    assert caught.value.status_code == 409 and path.read_bytes() == b"start-new"
+    with pytest.raises(HTTPException) as caught:
+        transfer(9, b"wrong", "0" * 64)
+    assert caught.value.status_code == 422 and path.read_bytes() == b"start-new"
+    transfer(9, b"-end")
+    assert path.read_bytes() == b"start-new-end"

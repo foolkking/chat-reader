@@ -1,5 +1,7 @@
 # 文档导航
 
+- [TXT、HTML 与文件分组](system/ADAPTIVE_IMPORT_CONTRACT.md#standalone-transcript) · [大文件、分片续传和网关实测](testing.md#standalone-transcript-20261229)
+
 - [附件校验、替换与重试](system/ADAPTIVE_IMPORT_CONTRACT.md#attachment-recovery) · [三档大包和多人操作](testing.md#capacity-dbdbd73e)
 
 - [整包回导和附件边界](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#canjson-batch) · [384 个对话的写入和读回对照](testing.md#batch-reimport-20261229)

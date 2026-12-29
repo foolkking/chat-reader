@@ -860,7 +860,7 @@ function GroupResolver({ session, sessionAction, sessionActionBusy, forced, onCl
           <ArrowLeft className="h-3.5 w-3.5" />{forced ? tr("取消本次导入") : tr("返回导入概览")}
         </button>
         <h3 id="group-resolver-title" className="text-lg font-semibold text-primary">{tr("确认文件组合")}</h3>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-secondary">{tr("把属于同一段对话的 JSON 与 Markdown 设为相同组合编号。一个组合最多包含一个 JSON 和一个 Markdown；单文件也可以独立导入。")}</p>
+        <p className="mt-1 max-w-2xl text-sm leading-6 text-secondary">{tr("同一段对话的文件填相同编号。每组可放一个 JSON 和一个正文文件（Markdown、TXT 或 HTML），也可单独导入。")}</p>
       </header>
       <div className="divide-y divide-ui border-y border-ui">
         {files.map((file) => (
@@ -891,8 +891,8 @@ function validateGrouping(files: AdaptiveImportGroup["files"], assignments: Reco
   }
   for (const [key, grouped] of buckets) {
     const jsonCount = grouped.filter((file) => [".json", ".jsonl", ".gz"].includes(file.extension.toLowerCase())).length;
-    const markdownCount = grouped.filter((file) => [".md", ".markdown"].includes(file.extension.toLowerCase())).length;
-    if (grouped.length > 2 || jsonCount > 1 || markdownCount > 1) return tr("组合 {0} 不是有效组合：最多放入一个 JSON 和一个 Markdown。", key);
+    const markdownCount = grouped.filter((file) => [".md", ".markdown", ".txt", ".html", ".htm"].includes(file.extension.toLowerCase())).length;
+    if (grouped.length > 2 || jsonCount > 1 || markdownCount > 1) return tr("组合 {0} 最多可放一个 JSON 和一个正文文件（Markdown、TXT 或 HTML）。", key);
   }
   return null;
 }
@@ -952,10 +952,11 @@ export function DiagnosticLine({ diagnostic, locatable = true }: { diagnostic: P
 
 function diagnosticMessage(diagnostic: Pick<AdaptiveImportDiagnostic, "code" | "message">, tr: ImportCopy): string {
   const messages: Record<string, string> = {
+    HTML_TRANSCRIPT_INVALID: tr("未能读取完整的 HTML 正文。请替换为含对话正文的静态页面、Markdown 或 TXT 文件。"),
     JSON_INVALID: tr("JSON 文件不完整、编码错误或语法无效。请替换为修正后的文件，或不导入这一项。"),
     NO_MESSAGE_STRUCTURE: tr("没有找到可确认的消息结构。可以替换文件，或调整文件组合后重试。"),
-    MARKDOWN_ENCODING_INVALID: tr("Markdown 不是有效的 UTF-8 文本。请转换编码后替换文件。"),
-    MARKDOWN_EMPTY: tr("Markdown 文件没有可导入内容。请替换文件，或不导入这一项。"),
+    MARKDOWN_ENCODING_INVALID: tr("文本编码无效。请转换为 UTF-8 后替换文件。"),
+    MARKDOWN_EMPTY: tr("文件没有可导入的正文。请替换文件，或不导入这一项。"),
     MARKDOWN_FENCE_UNCLOSED: tr("Markdown 中有未闭合的代码块。请修正后替换文件。"),
     GROUP_AMBIGUOUS: tr("这些文件不能安全组成一个对话。请调整文件组合。"),
     SOURCE_MISSING: tr("临时源文件已丢失。请替换该文件或重新选择。"),
@@ -964,7 +965,7 @@ function diagnosticMessage(diagnostic: Pick<AdaptiveImportDiagnostic, "code" | "
 }
 
 function invalidFamilyTitle(family: AdaptiveImportFamily, tr: ImportCopy): string {
-  return family.source_mode === "JSON_MARKDOWN" ? tr("无法分析的 JSON + Markdown") : family.source_mode === "MARKDOWN" ? tr("无法分析的 Markdown") : tr("无法分析的 JSON");
+  return family.source_mode === "JSON_MARKDOWN" ? tr("无法分析的 JSON + Markdown") : family.source_mode === "MARKDOWN" ? tr("无法分析的正文") : tr("无法分析的 JSON");
 }
 
 function familyDisplayName(family: AdaptiveImportFamily, tr: ImportCopy): string {

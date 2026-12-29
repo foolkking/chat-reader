@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-29 开发分支。** 独立 [TXT 和静态 HTML](docs/system/ADAPTIVE_IMPORT_CONTRACT.md#standalone-transcript) 支持预览、配对与修复。网页分片写入仅在文件收齐后读回校验，见[同机大文件对照和代理验证](docs/testing.md#standalone-transcript-20261229)。生产未变。
+
 **2026-12-29 开发分支。** [附件校验和失败恢复](docs/system/ADAPTIVE_IMPORT_CONTRACT.md#attachment-recovery)区分包损坏、安全拦截与扫描服务故障，提交后丢失回执会核对原任务。[上一版的三档大包和多账号测量](docs/testing.md#capacity-dbdbd73e)显示千人集中登录仍有明显等待。尚未发布。
 
 **2026-12-29 开发分支。** 对话和项目[批量导出的 ZIP 可整包导入](docs/system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#canjson-batch)，按导出编号预览，确认后写入所选项目。见[384 个对话的读回和耗时对照](docs/testing.md#batch-reimport-20261229)。生产未变。

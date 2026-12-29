@@ -1,6 +1,10 @@
 # 生产部署
 
 <a id="stream-api-requests"></a>
+当前模板的 API 与 worker 共用 `api-environment`。`MAX_IMPORT_FILE_SIZE_MB` 用于初始化分项策略。已有实例以已保存的策略和账户覆盖为准，容量模式不叠加该分项上限。旧示例中的 `MAX_ADAPTIVE_IMPORT_TOTAL_MB` 和 `MAX_ATTACHMENT_FILE_SIZE_MB` 不参与当前分项计算。`UPLOAD_MEMORY_RESERVE_MB` 是部分解析路径的资源保护参数，不代表可上传的文件大小。
+
+在隔离 Linux 环境安装 nginx 后运行 `python scripts/verify-context-upload-proxy.py`。测试会把模板和两个 include 放入临时配置，仅监听本机并向合成接收端发送数据。它验证完整站点的路由优先级、分片传输和控制接口的默认请求体上限。上线仍需核对主域和别名实际加载的配置。
+
 **同源上传。** Nginx 按部署模板把数据入口转发给 FastAPI。开发环境或仅通过 Web 端口访问时，`apps/web/proxy.ts` 将 `/api/` 排除在页面中间件外，`patches/next@16.4.5.patch` 让外部 rewrite 直接转发请求流。仅排除中间件仍会复制并截断超过 10 MiB 的请求。Next 升级后须在全新安装目录验证 CommonJS 和 ESM 两套分发文件、锁文件和 `node --test scripts/ux/upstream-mutation-proxy.test.mjs`。保留 FastAPI 授权、配额和归档校验，以及 Nginx 对普通小请求的限制。
 
 **2026-12-27 生产运行 Reader `v0.1.83`，数据库 `20261219_0074`。** [签名镜像和部署回执](evidence/production-deploy-2026-12-27/reader-v0.1.83.json)记录两端校验、维护窗口及主域和别名检查。程序证明为 `full / unproven_changes`。人工核实同 schema、任务及存储接口、配置和工作负载后，经 SSH 预载签名镜像。停写后复核 9,827 个在册文件的 SHA-256，替换三个应用容器。先启 API 和 worker，核对健康与版本后启动 Web。维护用时 76.633 秒，其中停写后的存储扫描为 48.981 秒。PostgreSQL 未重启，五个卷、十张业务表的行数和受保护配置不变。两域外部检查共 14 项通过，未做生产登录写入测试。

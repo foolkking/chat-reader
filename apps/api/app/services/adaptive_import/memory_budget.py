@@ -303,7 +303,7 @@ def bounded_markdown_session(record) -> bool:
     originals = list(record.artifacts)
     return bool(originals) and all(
         item.source_type == "adaptive_source"
-        and (getattr(item, "file_extension", None) or "").casefold() in {".md", ".markdown"}
+        and (getattr(item, "file_extension", None) or "").casefold() in {".md", ".markdown", ".txt", ".html", ".htm"}
         for item in originals
     )
 
@@ -316,7 +316,7 @@ def streaming_document(item) -> bool:
         "chat_reader_canjson_v1",
         "chat_reader_canjson_v2",
     } and (getattr(item, "file_extension", None) or "").casefold() in {
-        ".json", ".jsonl", ".gz", ".md", ".markdown",
+        ".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm",
     }
 
 

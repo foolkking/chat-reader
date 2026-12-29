@@ -822,7 +822,7 @@ export function ImportPanel({
       && (session.failure ?? failure)?.retryable === true;
     const showAnalysisFailure = (analysisFailed || attachmentFailed) && !missing;
     const failureExplainsOutcome = showAnalysisFailure && failureMessage && (
-      failureCode === "CANJSON_BATCH_INVALID" || failureCode === "CANJSON_MESSAGE_LIMIT"
+      failureCode === "CANJSON_BATCH_INVALID" || failureCode === "CANJSON_MESSAGE_LIMIT" || failureCode === "HTML_TRANSCRIPT_INVALID"
       || failureCode === "READER_PACKAGE_INVALID" || attachmentFailed
       || failureCode === "CANJSON_LINE_LIMIT" || failureCode === "ZIP_INVALID" || failureCode === "ZIP_CRC_INVALID"
     );
@@ -1008,9 +1008,9 @@ export function ImportPanel({
       >
         {!conversionOpen && !files.length ? <><UploadCloud className="mx-auto h-6 w-6 text-secondary" aria-hidden="true" />
         <p className="mt-3 text-sm font-medium text-primary">{tr("拖放文件到这里")}</p>
-        <p className="my-2 text-xs text-secondary">{tr("或")}</p></> : null}
+        <p className="my-2 text-xs text-secondary">{mode === "adaptive" ? "JSON · Markdown · TXT · HTML · ZIP" : tr("或")}</p></> : null}
         <label className={`btn-secondary inline-flex min-h-11 focus-within:ring-2 focus-within:ring-[var(--focus)] items-center justify-center px-4 text-sm font-medium ${busy ? "cursor-wait opacity-50" : "cursor-pointer"}`}>
-          {mode === "adaptive" ? (files.length ? (zh ? "添加文件" : "Add files") : tr("选择 JSON / Markdown / ZIP 文件")) : tr("选择 .cr 归档")}
+          {mode === "adaptive" ? (files.length ? (zh ? "添加文件" : "Add files") : tr("选择文件")) : tr("选择 .cr 归档")}
           <input ref={fileInputRef} disabled={busy} data-dialog-initial-focus="true" key={mode} type="file" data-testid="import-file-input" multiple={mode === "adaptive"} className="sr-only" accept={mode === "adaptive" ? ".json,.jsonl,.gz,.md,.markdown,.txt,.html,.htm,.zip" : ".cr"} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = "";
             const replace = replaceSelectionRef.current; replaceSelectionRef.current = false;
@@ -1227,7 +1227,7 @@ function validateFiles(files: File[], mode: ImportMode, tr: ImportCopy, maxFiles
   if (mode === "archive") return files.length === 1 && extensions[0] === ".cr" ? null : tr(".cr 归档必须单独导入。");
   if (extensions.includes(".cr")) return tr("请在设置的数据与备份中恢复 .cr 归档。");
   if (files.some((file) => file.name.toLowerCase() === "skill.md")) return tr("这是 Skill 文件，请在设置的 Skill 管理中上传。");
-  if (extensions.some((extension) => ![".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"].includes(extension))) return tr("仅支持 JSON、Markdown、ZIP 或文本源文件。");
+  if (extensions.some((extension) => ![".json", ".jsonl", ".gz", ".md", ".markdown", ".txt", ".html", ".htm", ".zip"].includes(extension))) return tr("请选择 JSON、Markdown、TXT、HTML 或 ZIP 文件。");
   if (maxFiles > 0 && files.length > maxFiles) return tr("一次最多分析 {0} 个文件。", maxFiles);
   return null;
 }

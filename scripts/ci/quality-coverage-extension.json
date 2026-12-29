@@ -449,9 +449,9 @@
       "source_lf_sha256": "25ec095567174dcabcc08f511fda02df1cf18936852217abc1841c15420ff004"
     },
     "tests/test_batch_import_boundaries.py": {
-      "count": 13,
+      "count": 26,
       "shard": 2,
-      "source_lf_sha256": "7e2e55e17df92e6b9d7e7f6380b19cbd599769d5e7b245c1e794fa9a3525a363"
+      "source_lf_sha256": "2c47262510b3003d780c4938f64218b3ccc2672934cc0bbdc6af97267f08c43b"
     }
   },
   "api_fixture_revisions": {
@@ -5765,7 +5765,20 @@
       "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[unclassified]",
       "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[database]",
       "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[superseded]",
-      "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[lost_ack]"
+      "tests/test_batch_import_boundaries.py::test_commit_receipt_belongs_to_the_attempt_that_wrote_it[lost_ack]",
+      "tests/test_batch_import_boundaries.py::test_transcript_unknown_length_roundtrip[TXT]",
+      "tests/test_batch_import_boundaries.py::test_transcript_unknown_length_roundtrip[html]",
+      "tests/test_batch_import_boundaries.py::test_transcript_unknown_length_roundtrip[htm]",
+      "tests/test_batch_import_boundaries.py::test_html_failure_is_local_to_its_group_and_can_be_replaced",
+      "tests/test_batch_import_boundaries.py::test_loose_transcripts_do_not_steal_json_companion_and_can_be_regrouped",
+      "tests/test_batch_import_boundaries.py::test_html_stream_boundaries_hidden_code_links_and_cleanup",
+      "tests/test_batch_import_boundaries.py::test_invalid_html_never_publishes_partial_projection[<script>no body</script>]",
+      "tests/test_batch_import_boundaries.py::test_invalid_html_never_publishes_partial_projection[<p>begin</p><pre>unterminated]",
+      "tests/test_batch_import_boundaries.py::test_invalid_html_never_publishes_partial_projection[<p>begin</p><!--hidden]",
+      "tests/test_batch_import_boundaries.py::test_invalid_html_never_publishes_partial_projection[<img src=\"data:text/html,not-local\">]",
+      "tests/test_batch_import_boundaries.py::test_invalid_html_never_publishes_partial_projection[<p>\\xff</p>]",
+      "tests/test_batch_import_boundaries.py::test_html_does_not_turn_resource_wait_into_invalid_input",
+      "tests/test_batch_import_boundaries.py::test_resumed_part_replaces_only_unacknowledged_suffix"
     ]
   }
 }

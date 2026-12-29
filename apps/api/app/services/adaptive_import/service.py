@@ -6,7 +6,7 @@ import shutil
 import stat
 import uuid
 from collections import defaultdict
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -305,9 +305,12 @@ def _reraise_unrecoverable_source_error(record: ImportRecord, exc: Exception) ->
     limit = exc if isinstance(exc, CanJsonLimitError) else exc.__cause__
     if isinstance(limit, CanJsonLimitError):
         raise AdaptiveImportError(limit.code, str(limit), layer="normalization") from limit
-    # A mapping cannot repair a broken member of a fixed-format export.
-    # Keep the original ZIP available for replacement, never a partial draft.
-    if isinstance(exc, AdaptiveImportError) and exc.code in {"CANJSON_BATCH_INVALID", "READER_PACKAGE_INVALID"}:
+    # A mapping cannot repair a broken fixed-format export or extract text
+    # from an unsupported HTML page. Retain the original for replacement.
+    if isinstance(exc, AdaptiveImportError) and (
+        exc.code in {"CANJSON_BATCH_INVALID", "READER_PACKAGE_INVALID"}
+        or (exc.code == "HTML_TRANSCRIPT_INVALID" and len(record.input_groups) == 1)
+    ):
         raise exc
 
 
@@ -363,8 +366,11 @@ def _analyze_session(db: Session, record: ImportRecord, *, progress_callback=Non
     total_groups = len(resolved_groups)
     for group_index, group in enumerate(resolved_groups, start=1):
         try:
-            with processing_unit("recognition", group_index, total_groups), analysis_unit(record, _group_artifacts(record, group)):
-                analysis = analyze_documents(_group_documents(record, group))
+            with processing_unit("recognition", group_index, total_groups), _document_unit(record, group) as documents:
+                try:
+                    analysis = analyze_documents(documents)
+                finally:
+                    del documents
             group.profile_resolution = {
                 "analysis": {
                     "mode": analysis.mode,
@@ -403,8 +409,7 @@ def _analyze_session(db: Session, record: ImportRecord, *, progress_callback=Non
 
     for (mode, digest), entries in buckets.items():
         representative, family_groups = entries
-        with analysis_unit(record, _group_artifacts(record, family_groups[0])):
-            documents = _group_documents(record, family_groups[0])
+        with _document_unit(record, family_groups[0]) as documents:
             try:
                 dedicated_archive = repair_profile is None and _family_is_dedicated_archive(record, family_groups)
                 # This owned, validated ZIP profile already overrides ordinary
@@ -500,7 +505,7 @@ def resolve_grouping(db: Session, record: ImportRecord, groups: list[dict[str, A
             raise AdaptiveImportError("GROUP_AMBIGUOUS", "ZIP documents remain independent of loose JSON/Markdown pairs.", layer="grouping")
         mode = _mode_for_artifacts(artifacts)
         if mode is None:
-            raise AdaptiveImportError("GROUP_AMBIGUOUS", "Each group needs at most one JSON and one Markdown file.", layer="grouping")
+            raise AdaptiveImportError("GROUP_AMBIGUOUS", "Use at most one JSON and one transcript per group.", layer="grouping")
         db.add(ImportInputGroup(
             import_id=record.id, mode=mode, artifact_ids=ids,
             display_name=payload.get("display_name") or " + ".join(item.filename for item in artifacts),
@@ -1219,11 +1224,12 @@ def _canceled_session_transaction_ended(db: Session, transaction) -> None:
 
 def _build_initial_groups(db: Session, record: ImportRecord, *, artifacts: list[SourceArtifact] | None = None) -> None:
     artifacts = _groupable_artifacts(record) if artifacts is None else artifacts
-    # ZIP dependency groups never pair with an unrelated loose JSON source,
-    # even when a selected archive contains only one Markdown document.
+    # Only a real Markdown companion is eligible for automatic JSON pairing.
+    # A text transcript or HTML page is its own source even with the same stem.
     loose_sources = []
     for artifact in artifacts:
-        if artifact.source_type not in {ARCHIVE_SOURCE_TYPE, ARCHIVE_DOCUMENT_SOURCE_TYPE}:
+        if (artifact.source_type not in {ARCHIVE_SOURCE_TYPE, ARCHIVE_DOCUMENT_SOURCE_TYPE}
+                and (artifact.file_extension or "").casefold() not in {".txt", ".html", ".htm"}):
             loose_sources.append(artifact)
             continue
         db.add(ImportInputGroup(
@@ -1357,8 +1363,7 @@ def evaluate_family(record: ImportRecord, family: ImportStructureFamily, mapping
     for group in family_groups:
         documents = drafts = sample = None
         try:
-            with analysis_unit(record, _group_artifacts(record, group)):
-                documents = _group_documents(record, group)
+            with _document_unit(record, group) as documents:
                 drafts = normalize_builtin(builtin_key, documents) if builtin_key else normalize_group(documents, mapping_spec or {}, profile_name)
                 if any(document.reader_archive is not None or document.context_manifest is not None for document in documents):
                     drafts = _enrich_archive_drafts(record, group, drafts)
@@ -1461,10 +1466,9 @@ def _prepare_plan(db: Session, record: ImportRecord, *, progress_callback=None) 
                 else None
             )
             mapping = revision.mapping_spec if revision else family.mapping_draft
-            with processing_unit("draft", index, len(record.input_groups)), analysis_unit(record, _group_artifacts(record, group)):
-                documents = drafts = draft = None
+            with processing_unit("draft", index, len(record.input_groups)), _document_unit(record, group) as documents:
+                drafts = draft = None
                 try:
-                    documents = _group_documents(record, group)
                     drafts = (
                         normalize_builtin(family.matched_profile_key, documents)
                         if family.matched_profile_key
@@ -1517,8 +1521,8 @@ def rebuild_session_preview(db: Session, record: ImportRecord, *, progress_callb
 
 def _analysis_for_family(record: ImportRecord, family: ImportStructureFamily) -> AnalysisResult:
     group = family.groups[0]
-    with analysis_unit(record, _group_artifacts(record, group)):
-        analysis = analyze_documents(_group_documents(record, group))
+    with _document_unit(record, group) as documents:
+        analysis = analyze_documents(documents)
     if analysis.signature_digest != family.signature_digest:
         raise AdaptiveImportError("ANALYSIS_CHANGED", "Source analysis changed; reanalyze before saving the mapping.", layer="analysis")
     return analysis
@@ -1535,6 +1539,30 @@ def _group_artifacts(record: ImportRecord, group: ImportInputGroup) -> list[Sour
     return result
 
 
+@contextmanager
+def _document_unit(record: ImportRecord, group: ImportInputGroup):
+    artifacts = _group_artifacts(record, group)
+    with analysis_unit(record, artifacts), ExitStack() as scratch:
+        documents = _group_documents(record, group)
+        for index, artifact in enumerate(artifacts):
+            if artifact.source_type != "adaptive_source" or not artifact.filename.casefold().endswith((".html", ".htm")):
+                continue
+            from app.services.adaptive_import.html_transcript import markdown_projection
+            from app.services.adaptive_import.memory_budget import streaming_budget
+
+            # Never modify the source, filename or fingerprint. The projection
+            # lives through consumption of lazy drafts, including on rollback.
+            source = documents[index]
+            path = scratch.enter_context(markdown_projection(source.path))
+            # Synchronous repairs can still use a v1 writer which requires
+            # materialized messages. Match the selected Markdown reader.
+            if streaming_budget():
+                documents[index] = replace(source, extension=".md", path=path)
+            else:
+                documents[index] = replace(source, extension=".md", path=None, content=path.read_bytes())
+        yield documents
+
+
 def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[SourceDocument]:
     result = []
     for artifact in _group_artifacts(record, group):
@@ -1543,6 +1571,9 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
             raise AdaptiveImportError(failure["code"], failure["message"], layer=failure["layer"],
                                       action="replace_source", details=failure.get("details"))
         path = _source_path(record, artifact)
+        extension = (artifact.file_extension or _extension(artifact.filename)).casefold()
+        if artifact.source_type == "adaptive_source" and extension == ".txt":
+            extension = ".md"
         reader_archive = None
         context_manifest = None
         source_id = (artifact.parsed_summary or {}).get("archive_artifact_id")
@@ -1562,6 +1593,7 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
             require_analysis_memory_headroom(path.stat().st_size)
         streamed = (
             reader_archive is not None
+            or (artifact.source_type == "adaptive_source" and extension in {".html", ".htm"})
             or streaming and (
                 context_manifest is not None
                 or artifact.source_type == ARCHIVE_DOCUMENT_SOURCE_TYPE
@@ -1569,7 +1601,7 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
             )
         )
         result.append(SourceDocument(
-            artifact_id=str(artifact.id), filename=artifact.filename, extension=artifact.file_extension or _extension(artifact.filename),
+            artifact_id=str(artifact.id), filename=artifact.filename, extension=extension,
             content=b"" if streamed else path.read_bytes(), path=path if streamed else None, reader_archive=reader_archive,
             context_manifest=context_manifest, canjson_batch_member=batch_member,
         ))
@@ -1578,7 +1610,7 @@ def _group_documents(record: ImportRecord, group: ImportInputGroup) -> list[Sour
 
 def _mode_for_artifacts(artifacts: list[SourceArtifact]) -> str | None:
     json_count = sum((item.file_extension or "").casefold() in {".json", ".jsonl", ".gz"} for item in artifacts)
-    markdown_count = sum((item.file_extension or "").casefold() in {".md", ".markdown"} for item in artifacts)
+    markdown_count = sum((item.file_extension or "").casefold() in {".md", ".markdown", ".txt", ".html", ".htm"} for item in artifacts)
     if json_count > 1 or markdown_count > 1 or json_count + markdown_count != len(artifacts):
         return None
     if json_count and markdown_count:
@@ -1657,6 +1689,7 @@ def _handling_reason_for_error(error: AdaptiveImportError) -> dict[str, str]:
         "SOURCE_UNSUPPORTED": ("UNSUPPORTED_SOURCE_TYPE", "文件类型不属于标准导入格式", "当前文件类型没有可用的确定性解析器。", "OPEN_RESCUE"),
         "JSON_INVALID": ("INVALID_JSON", "JSON 无法解析", "语法或编码错误无法通过字段映射解决。", "OPEN_RESCUE"),
         "MARKDOWN_ENCODING_INVALID": ("INVALID_ENCODING", "文本编码无法读取", "请先转换为 UTF-8 文本，或使用 Conversation Rescue。", "OPEN_RESCUE"),
+        "HTML_TRANSCRIPT_INVALID": ("INVALID_HTML", "无法分析的正文", "", "OPEN_RESCUE"),
     }
     code, title, detail, action = details.get(error.code, ("NOT_MAPPABLE", "暂不可映射", "当前结构不足以安全生成 Conversation。", "OPEN_RESCUE"))
     return {"code": code, "title": title, "detail": detail, "recovery_action": action}

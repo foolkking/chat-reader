@@ -233,7 +233,7 @@ const english: Record<string, string | ((...values: Count[]) => string)> = {
   "选择一组采用该格式的代表性源文件。验证成功后会保存新版本，旧版本继续可用。": "Choose representative sources for this format. Successful validation saves a new version while retaining earlier versions.", "选择对话源文件。已知格式会直接准备导入；陌生结构只需设置一次，以后会自动识别。": "Choose your conversation files. Known formats are ready to import. Map an unfamiliar structure once to recognize it in future imports.",
   "导入类型": "Import type", "已知与已学习格式": "Built-in and learned formats", ".cr 归档": ".cr archive", "恢复 Chat Reader 归档": "Restore a Chat Reader archive", "修复只接受 JSON / Markdown": "Repair accepts JSON / Markdown sources", "拖放文件到这里": "Drop files here", "或": "or",
   "选择 JSON / Markdown 文件": "Choose JSON / Markdown files", "选择 .cr 归档": "Choose a .cr archive", "支持单 JSON、单 Markdown、JSON + Markdown 及批量文件": "Supports JSON, Markdown, paired files and batches", ".cr 使用独立归档恢复流程": ".cr files use the archive restore flow", "当前单文件上限：": "Current limit per file: ", "无法读取导入限制。": "Import limits are unavailable.", "重试": "Retry", "正在读取导入限制…": "Reading import limits…",
-  "选择 JSON / Markdown / ZIP 文件": "Choose JSON / Markdown / ZIP files", "仅支持 JSON、Markdown、ZIP 或文本源文件。": "Choose JSON, Markdown, text, or ZIP source files.", "ZIP 内容": "ZIP contents", "可在导入前确认文档、附件和排除项": "Review documents, attachments, and exclusions before import", "个文档": " documents", "个附件": " attachments", "项排除": " excluded", "条提示": " notices", "查看 ZIP 内容": "View ZIP contents", "查看内容": "View contents", "收起内容": "Collapse contents", "正在读取 ZIP 内容…": "Reading ZIP contents…", "导入为对话": "Import as conversation", "导入为附件": "Import as attachment", "排除": "Exclude", "附件归属对话": "Attachment conversation(s)", "分类": "Classification", "次引用": " references", "只保存发生变化的分类；资源文件仍从原 ZIP 安全读取。": "Only changed classifications are saved; resources are read safely from the original ZIP.", "保存 ZIP 分类": "Save ZIP classification", "正在读取…": "Reading…", "读取其余 {0} 项": "Read the remaining {0} items",
+  "请选择 JSON、Markdown、TXT、HTML 或 ZIP 文件。": "Choose JSON, Markdown, TXT, HTML or ZIP files.", "ZIP 内容": "ZIP contents", "可在导入前确认文档、附件和排除项": "Review documents, attachments, and exclusions before import", "个文档": " documents", "个附件": " attachments", "项排除": " excluded", "条提示": " notices", "查看 ZIP 内容": "View ZIP contents", "查看内容": "View contents", "收起内容": "Collapse contents", "正在读取 ZIP 内容…": "Reading ZIP contents…", "导入为对话": "Import as conversation", "导入为附件": "Import as attachment", "排除": "Exclude", "附件归属对话": "Attachment conversation(s)", "分类": "Classification", "次引用": " references", "只保存发生变化的分类；资源文件仍从原 ZIP 安全读取。": "Only changed classifications are saved; resources are read safely from the original ZIP.", "保存 ZIP 分类": "Save ZIP classification", "正在读取…": "Reading…", "读取其余 {0} 项": "Read the remaining {0} items",
   "正在识别格式": "Recognizing formats…", "分析并继续": "Analyze & continue", "检查归档": "Check archive", "恢复归档": "Restore archive", "系统中已有相同归档。默认会创建副本，不覆盖原记录。": "This archive already exists. By default, restoring creates a copy and preserves the original.", "打开已有对话": "Open existing conversation",
   "ZIP 内容已变化，未保存的选择已保留。请重新读取并核对后再保存。": "ZIP contents changed. Your unsaved selections are preserved. Reload and review before saving.",
   "重新读取 ZIP 内容": "Reload ZIP contents",
@@ -286,15 +286,16 @@ const english: Record<string, string | ((...values: Count[]) => string)> = {
   "隐私提示：外部大模型可能会读取源文件中的对话内容。Chat Reader 不会代替你向第三方服务上传文件，请自行确认隐私范围。": "The external model may read the conversation in your source. Chat Reader does not send files to third parties for you. Choose what you want to share.",
   "替换当前文件": "Replace current file", "稍后处理": "Do this later", "替换 {0}": "Replace {0}", "替换文件": "Replace file", "这个导入会话需要恢复": "This import session needs recovery",
   "源文件仍然保留。可以使用当前分析器重新检查，或先调整文件组合。": "Your source files are retained. Analyze them again or adjust their grouping first.", "调整组合": "Adjust groups", "重新分析": "Analyze again", "对话组合 {0}": "Conversation group {0}",
-  "取消本次导入": "Cancel this import", "确认文件组合": "Confirm file groups", "把属于同一段对话的 JSON 与 Markdown 设为相同组合编号。一个组合最多包含一个 JSON 和一个 Markdown；单文件也可以独立导入。": "Give the JSON and Markdown files of the same conversation the same group number. Each group can contain at most one of each. Single files can also be imported independently.",
-  "组合": "Group", "{0} 的组合编号": "Group number for {0}", "正在重新分析": "Analyzing…", "确认组合并继续": "Confirm groups & continue", "请为每个文件填写组合编号。": "Enter a group number for every file.", "组合 {0} 不是有效组合：最多放入一个 JSON 和一个 Markdown。": "Group {0} is invalid: use at most one JSON and one Markdown file.",
+  "取消本次导入": "Cancel this import", "确认文件组合": "Confirm file groups", "同一段对话的文件填相同编号。每组可放一个 JSON 和一个正文文件（Markdown、TXT 或 HTML），也可单独导入。": "Use the same number for files from one conversation. Pair one JSON with one transcript (Markdown, TXT or HTML), or import each file separately.",
+  "组合": "Group", "{0} 的组合编号": "Group number for {0}", "正在重新分析": "Analyzing…", "确认组合并继续": "Confirm groups & continue", "请为每个文件填写组合编号。": "Enter a group number for every file.", "组合 {0} 最多可放一个 JSON 和一个正文文件（Markdown、TXT 或 HTML）。": "Group {0} can contain at most one JSON and one transcript (Markdown, TXT or HTML).",
   "准备导入": "Ready to import", "需要恢复": "Recovery needed", "{0} 项待处理": "{0} items need attention", "兼容": "Compatible", "结构变化": "Structure changed", "需要选择": "Choose a format", "需要设置": "Mapping needed", "需要修复": "Repair needed",
   "定位：": "Locate: ", "位置：": "Location: ",
+  "未能读取完整的 HTML 正文。请替换为含对话正文的静态页面、Markdown 或 TXT 文件。": "Could not read the full HTML transcript. Replace it with a static page containing the conversation, Markdown or a TXT file.",
   "JSON 文件不完整、编码错误或语法无效。请替换为修正后的文件，或不导入这一项。": "The JSON file is incomplete or has invalid encoding or syntax. Replace it with a corrected file, or exclude it.",
   "没有找到可确认的消息结构。可以替换文件，或调整文件组合后重试。": "No reliable message structure was found. Replace the file or adjust file groups, then retry.",
-  "Markdown 不是有效的 UTF-8 文本。请转换编码后替换文件。": "The Markdown is not valid UTF-8 text. Convert its encoding and replace the file.", "Markdown 文件没有可导入内容。请替换文件，或不导入这一项。": "The Markdown file has no importable content. Replace it or exclude it.",
+  "文本编码无效。请转换为 UTF-8 后替换文件。": "Convert the file to UTF-8 and replace it.", "文件没有可导入的正文。请替换文件，或不导入这一项。": "The file has no text to import. Replace it or exclude it.",
   "Markdown 中有未闭合的代码块。请修正后替换文件。": "The Markdown has an unclosed code fence. Correct it and replace the file.", "这些文件不能安全组成一个对话。请调整文件组合。": "These files cannot safely form one conversation. Adjust the file groups.", "临时源文件已丢失。请替换该文件或重新选择。": "The temporary source is missing. Replace it or choose files again.",
-  "无法分析的 JSON + Markdown": "Unrecognized JSON + Markdown", "无法分析的 Markdown": "Unrecognized Markdown", "无法分析的 JSON": "Unrecognized JSON", "未知 JSON + Markdown 格式": "Unknown JSON + Markdown format", "未知 Markdown 格式": "Unknown Markdown format", "未知 JSON 格式": "Unknown JSON format", "第 {0} 行": "Line {0}", "文本文件": "Text file",
+  "无法分析的 JSON + Markdown": "Unrecognized JSON + Markdown", "无法分析的正文": "Unrecognized transcript", "无法分析的 JSON": "Unrecognized JSON", "未知 JSON + Markdown 格式": "Unknown JSON + Markdown format", "未知 Markdown 格式": "Unknown Markdown format", "未知 JSON 格式": "Unknown JSON format", "第 {0} 行": "Line {0}", "文本文件": "Text file",
 };
 
 export type ImportCopy = (key: string, ...values: Array<string | number>) => string;
@@ -350,6 +351,10 @@ export function importFailureMessage(
   if (code === "SOURCE_MISSING") return zh ? "源文件不可用，请检查并更换来源。" : "Source files are unavailable. Review and replace them.";
   if (Object.hasOwn(quotaReasons, code)) return quotaReasons[code][zh ? 0 : 1];
   if (attachmentFailureCode(code)) return attachmentFailures[code][zh ? 0 : 1];
+  if (code === "HTML_TRANSCRIPT_INVALID") {
+    return zh ? "无法从 HTML 安全读取完整对话，未导入任何内容。请替换为包含正文的静态页面、Markdown 或 TXT 文件。"
+      : "The HTML could not be read safely as a complete conversation. Nothing was imported. Replace it with a static page containing the text, Markdown, or a TXT file.";
+  }
   if (code === "READER_PACKAGE_INVALID") {
     const details = value?.details as { reason?: unknown; entry_index?: unknown } | undefined;
     const index = details?.entry_index;
