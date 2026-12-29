@@ -258,7 +258,8 @@ func run() error {
 		e.st.Fingerprint = fp
 		return e.save()
 	}
-	if !configCommand(os.Args[1]) && os.Args[1] != "control" && os.Args[1] != "audit-hardening" && os.Args[1] != "enroll-hardening" && os.Args[1] != "refresh-recovery" {
+	registration := os.Args[1] == "audit-registration" || os.Args[1] == "accept-registration"
+	if !registration && !configCommand(os.Args[1]) && os.Args[1] != "control" && os.Args[1] != "audit-hardening" && os.Args[1] != "enroll-hardening" && os.Args[1] != "refresh-recovery" {
 		return errors.New("unknown command")
 	}
 	if err = readJSON(stateRoot+"/state.json", &e.st); err != nil {
@@ -266,6 +267,9 @@ func run() error {
 	}
 	if e.st.Current.Repository != c.Repository || e.st.Current.RepoID != c.RepoID {
 		return errors.New("enrolled source changed")
+	}
+	if registration {
+		return e.registrationCommand(os.Args[1] == "audit-registration")
 	}
 	if configCommand(os.Args[1]) {
 		return e.configurationCommand(os.Args[1])

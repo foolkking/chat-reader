@@ -1725,7 +1725,35 @@ class Host:
             need(exact(f / "alias-authorized-open").read_text() == self.fp)
         self.reopen(self.new)
 
+    def registration(self):
+        """Attest an already deployed pair. No image, data or ingress changes."""
+        need(self.dir is None and not os.path.lexists(str(GATE)))
+        need(not self.old.get("installed_roles") and not self.new.get("installed_roles"))
+        need(self.old["schema"] == self.new["schema"] == self.schema())
+        for name, release in (("current-images.env", self.old), ("rollback-images.env", self.new)):
+            need(exact(self.pointer / name).read_bytes() == self.pointertext(release).encode())
+        self.exclusive()
+        self.exact_env(self.old, self.resolved(self.old))
+        self.fp = self.fingerprint()
+        if len(self.origins) == 2:
+            self.registered_gateway()
+        else:
+            need(len(self.origins) == 1 and self.gateway_expected is None)
+        for role in ROLES:
+            self.image(role, self.new)
+            self.unpatched(self.ctr(role))
+        self.health(self.old)
+        self.program_public(self.old)
+        database = self.sql("SELECT system_identifier,oid FROM pg_control_system(),pg_database "
+                            "WHERE datname=current_database() AND NOT pg_is_in_recovery()")
+        need(re.fullmatch(r"[0-9]+\|[0-9]+", database))
+        binding = [self.fp, database, self.protected(), [self.ctr(k) for k in ROLES + ("postgres",)]]
+        need(not os.path.lexists(str(GATE)) and self.inventory().fingerprint() == self.fp)
+        return json.dumps({"fingerprint": self.fp, "instance": sha(json.dumps(binding, sort_keys=True).encode())})
+
     def do(self, op):
+        if op == "registration":
+            return self.registration()
         if op == "alias-discard":
             need(self.dir is None and not GATE.exists() and self.old == self.new and len(self.origins) == 2)
             self.alias_old()
@@ -2064,13 +2092,13 @@ if __name__ == "__main__":
         req = distinct_json(sys.stdin.read())
         lockpath = JOBS.parent / "adapter.lock"
         inherited = req.get("inherited_adapter_lock") is True
-        if operation in GATEWAY_OPS or operation.startswith("alias-"):
+        if operation in GATEWAY_OPS or operation.startswith("alias-") or operation == "registration":
             need(inherited and os.geteuid() == 0)
         with (os.fdopen(3, "rb") if inherited else lockpath.open("a")) as lock:
             if inherited:
                 need(os.geteuid() == 0 and os.path.samestat(os.fstat(3), lockpath.lstat()))
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | (fcntl.LOCK_NB if inherited else 0))
-            no_job = operation in GATEWAY_OPS + ("alias-plan", "alias-discard", "enroll", "audit-hardening", "enroll-hardening", "refresh-recovery")
+            no_job = operation in GATEWAY_OPS + ("alias-plan", "alias-discard", "enroll", "audit-hardening", "enroll-hardening", "refresh-recovery", "registration")
             result = Host(req, no_job).do(operation)
         if result:
             print(result)

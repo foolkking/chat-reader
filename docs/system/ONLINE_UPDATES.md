@@ -8,6 +8,16 @@
 
 **升级 0072 → 0074 需要独立维护。** 网页只执行受签名证明约束的同数据格式应用更新和回滚。数据库、附件和切换期间写入的对话保持最新。跨版本维护、灾备恢复和旧数据回收均需单独操作。详见[迁移部署边界](../deployment.md#storage-0074)和[日常使用与容量边界](#管理员日常使用)。
 
+<a id="manual-registration"></a>
+## 人工部署后核对宿主登记
+
+宿主 CLI 的 `audit-registration` 和 `accept-registration` 只接纳已人工部署、已验证的程序版本对。它们不运行迁移、重建容器、改写网关或恢复数据。使用经发布验签的整套工具，停止控制进程以释放协调锁，保持状态回执进程和业务服务在线。两条命令均须 root 身份，同时持有协调锁和适配器锁。
+
+1. 在私有配置目录中分别放入现役版和回退版的签名 `update-v1.json`，命名为 `registration-active.json`、`registration-rollback.json`，签名文件名追加 `.sig`。若有旧 Candidate，还需其完整匹配的 `registration-candidate.json` 和签名。文件须为 root 持有的 0600 普通文件，目录为 0700。永远不要移除原登记或候选引用的制品。
+2. 运行 `updater audit-registration`。核对两份指针、签名版本、配置与卷指纹、数据库身份、运行镜像、主域和已登记别名。当前部署必须比登记和候选更新，回退版必须与现役版同 schema 和 ABI。拒绝配置漂移、混装、活动作业、待确认准备、未完成的配置操作和维护围栏。
+3. 独立复核输出中的版本及摘要后，将审核通过的 JSON 存为 `registration-approval.json`，只将 `expires` 从 0 改为未来 24 小时内的 Unix 秒。`updater accept-registration` 在替换前重测全部条件。保留 `registration-<原登记摘要>.before.json`、`.intent.json` 和 `.done`。意外中断时仅可在原始前态或精确后态、证据齐全且批准仍有效时重跑。出现第三种状态时保留现场并停查。
+4. 重新启动控制服务，核对状态中的现役版本和候选检查。历史 Candidate、作业和快速切换授权不随登记迁移。回退指针仅供人工维护，网页回滚仍须有已完成程序切换留下的签名版本对和对应计划。登记操作不会生成该授权。
+
 <a id="registered-ingress"></a>
 ## 已登记实例增加或替换一个 HTTPS 登录别名（候选，须先验签新版工具包）
 

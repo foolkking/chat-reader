@@ -77,6 +77,55 @@ class RootRefusalDiagnostic(unittest.TestCase):
                 raise
 
 
+class Registration(unittest.TestCase):
+    def test_observation_binds_both_images_ingress_and_primary_without_cutover(self):
+        with tempfile.TemporaryDirectory() as directory:
+            h = Mock(spec=host.Host)
+            h.dir, h.pointer = None, Path(directory).resolve()
+            h.old = {"schema": "0074", "revision": "active"}
+            h.new = {"schema": "0074", "revision": "fallback"}
+            h.origins = (MAIN, ALIAS)
+            h.schema.return_value = "0074"
+            h.sql.return_value = "12345|67890"
+            h.fingerprint.return_value = h.inventory.return_value.fingerprint.return_value = "a" * 64
+            h.protected.return_value = {"postgres": {"data": "db"}}
+            h.ctr.side_effect = lambda role: role
+            h.pointertext.side_effect = lambda r: r["revision"]
+            current, previous = h.pointer / "current-images.env", h.pointer / "rollback-images.env"
+            current.write_bytes(b"active")
+            previous.write_bytes(b"fallback")
+            with patch.object(host, "GATE", h.pointer / "maintenance"):
+                result = json.loads(host.Host.registration(h))
+                self.assertEqual(result["fingerprint"], h.fingerprint.return_value)
+                self.assertEqual(len(result["instance"]), 64)
+                h.registered_gateway.assert_called_once()
+                h.exact_env.assert_called_once()
+                h.health.assert_called_once_with(h.old)
+                h.program_public.assert_called_once_with(h.old)
+                self.assertEqual([call.args for call in h.image.call_args_list],
+                                 [(role, h.new) for role in host.ROLES])
+                self.assertEqual(h.unpatched.call_count, 3)
+                h.sql.return_value = "12345|67891"
+                self.assertNotEqual(json.loads(host.Host.registration(h))["instance"], result["instance"])
+                for failure in ("missing-primary", "drift", "schema", "alias", "gate", "rollback"):
+                    with self.subTest(failure=failure):
+                        h.sql.return_value = "" if failure == "missing-primary" else "12345|67890"
+                        h.inventory.return_value.fingerprint.return_value = ("b" if failure == "drift" else "a") * 64
+                        h.schema.return_value = "0073" if failure == "schema" else "0074"
+                        h.registered_gateway.side_effect = ValueError if failure == "alias" else None
+                        if failure == "gate":
+                            host.GATE.touch()
+                        if failure == "rollback":
+                            previous.write_bytes(b"other")
+                        with self.assertRaises(ValueError):
+                            host.Host.registration(h)
+                        host.GATE.unlink(missing_ok=True)
+                self.assertEqual(current.read_bytes(), b"active")
+                self.assertEqual(previous.read_bytes(), b"other")
+                h.up.assert_not_called()
+                h.commit_pointers.assert_not_called()
+
+
 class Gateway(unittest.TestCase):
     def setUp(self):
         self.posix = patch.object(g, "Path", P)
