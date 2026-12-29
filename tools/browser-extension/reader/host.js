@@ -580,7 +580,9 @@ chrome.runtime.onConnect.addListener(port=>{
         if(!Array.isArray(m.images)||m.images.some(p=>!assets.has(p)))throw Error("Invalid image reference");
         if(t.mode==="append"&&usedAssets.size!==assets.size)throw Error("Only selected resources can be sent");
         meta.partial=!!m.partial;meta.images=m.images;report.update({stage:"package",done:0});
-        const zip=await archive.finish(assets,report.update);archive=null;
+        const zip=await archive.finish(assets,report.update,()=>{
+          if(closed)throw Error("Source closed before package handoff.");
+        });archive=null;
         if(closed||await rpc("device")!==t.device||!t.batch&&!await rpc("source-current",{tab:t.tab,doc:t.doc,path:t.path}))throw Error("Source tab or account changed.");
         for await(const [name] of dir)if(name!=="import.zip")await dir.removeEntry(name);
         if(closed)throw Error("Source closed before package handoff.");

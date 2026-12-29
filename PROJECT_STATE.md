@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-29 开发分支。** [运行状态里的更新确认](docs/system/ONLINE_UPDATES.md#confirm-program-job)只接受可验证的程序计划，丢失回执后可重新核对。见[上次提交的整栈和多人实测](docs/testing.md#runtime-690edc91)。宿主登记与线上程序仍有差异，尚未切换生产。
+
 **2026-12-29 开发分支。** 管理员[按账户调整限制与授权](docs/system/ADMINISTRATIVE_QUOTAS.md#account-picker)按页查找身份。受监督的个人和系统归档恢复合并进度写入，保留逐项取消检查。见[同机恢复、千人目录及上一版三档实测](docs/testing.md#archive-queue-20261229)。千人集中登录仍需排队。生产未变。
 
 **2026-12-29 开发分支。** 独立 [TXT 和静态 HTML](docs/system/ADAPTIVE_IMPORT_CONTRACT.md#standalone-transcript) 支持预览、配对与修复。网页分片写入仅在文件收齐后读回校验，见[同机大文件对照和代理验证](docs/testing.md#standalone-transcript-20261229)。生产未变。

@@ -97,6 +97,88 @@ test("ZIP rejects traversal, symlinks, duplicated names and corrupt contents bef
   await assert.rejects(async()=>source.extract(source.members.get("one"),await dir.getFileHandle("out")),/archive-format/);
   assert.equal(dir.files.has("out"),false);
 });
+function measuredFile(blob) {
+  const reads=[];
+  return {size:blob.size,reads,slice(start,end){reads.push(end-start);return blob.slice(start,end);}};
+}
+test("a classic ZIP with exactly 65535 entries needs no ZIP64 locator and uses bounded catalogue reads",async()=>{
+  // Fixed-width empty entries keep the fixture small and independent of any writer's ZIP64 policy.
+  const count=65535,offset=count*35,length=count*51,end=offset+length;
+  const data=Buffer.alloc(end+22);
+  for(let i=0;i<count;i++){
+    const at=i*35,central=offset+i*51,name=String(i).padStart(5,"0");
+    data.writeUInt32LE(0x04034b50,at);data.writeUInt16LE(20,at+4);
+    data.writeUInt16LE(5,at+26);data.write(name,at+30);
+    data.writeUInt32LE(0x02014b50,central);data.writeUInt16LE(20,central+6);
+    data.writeUInt16LE(5,central+28);data.writeUInt32LE(at,central+42);data.write(name,central+46);
+  }
+  data.writeUInt32LE(0x06054b50,end);data.writeUInt16LE(count,end+8);data.writeUInt16LE(count,end+10);
+  data.writeUInt32LE(length,end+12);data.writeUInt32LE(offset,end+16);
+  const file=measuredFile(new Blob([data])),source=await ReaderZipSource.open(file);
+  assert.equal(source.members.size,count);assert.equal(source.members.get("65534").at,offset-35);
+  assert.ok(file.reads.length<32);assert.ok(file.reads.every(size=>size<=256*1024));
+  data.writeUInt16LE(count-1,end+8);
+  await assert.rejects(()=>ReaderZipSource.open(new Blob([data])),/archive-format/);
+  data.writeUInt16LE(count,end+8);data.writeUInt32LE(0xffffffff,end+16);
+  await assert.rejects(()=>ReaderZipSource.open(new Blob([data])),/archive-format/);
+});
+test("ZIP64 reads offsets above 4 GiB exactly and rejects inconsistent end records",async()=>{
+  // Model an unselected prefix without allocating it. All offsets below are absolute.
+  const at=2**32+37,local=Buffer.alloc(31),entry=Buffer.alloc(59),wide=Buffer.alloc(56);
+  const locator=Buffer.alloc(20),end=Buffer.alloc(22);
+  local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt16LE(1,26);local.write("a",30);
+  entry.writeUInt32LE(0x02014b50);entry.writeUInt16LE(45,6);entry.writeUInt16LE(1,28);
+  entry.writeUInt16LE(12,30);entry.writeUInt32LE(0xffffffff,42);entry.write("a",46);
+  entry.writeUInt16LE(1,47);entry.writeUInt16LE(8,49);entry.writeBigUInt64LE(BigInt(at),51);
+  wide.writeUInt32LE(0x06064b50);wide.writeBigUInt64LE(44n,4);wide.writeUInt16LE(45,14);
+  wide.writeBigUInt64LE(1n,24);wide.writeBigUInt64LE(1n,32);wide.writeBigUInt64LE(59n,40);
+  wide.writeBigUInt64LE(BigInt(at+31),48);
+  locator.writeUInt32LE(0x07064b50);locator.writeBigUInt64LE(BigInt(at+90),8);locator.writeUInt32LE(1,16);
+  end.writeUInt32LE(0x06054b50);end.writeUInt16LE(1,8);end.writeUInt16LE(1,10);
+  end.writeUInt32LE(59,12);end.writeUInt32LE(0xffffffff,16);
+  function file(){
+    const suffix=new Blob([Buffer.alloc(65557),local,entry,wide,locator,end]);
+    const base=at-65557;
+    return {size:base+suffix.size,slice(start,stop){assert.ok(start>=base);return suffix.slice(start-base,stop-base);}};
+  }
+  const z=await ReaderZipSource.open(file()),member=z.members.get("a");
+  assert.equal(member.at,at);
+  assert.equal((await z.extract(member,await folder().getFileHandle("out"))).size,0);
+  wide.writeBigUInt64LE(45n,4);
+  await assert.rejects(()=>ReaderZipSource.open(file()),/archive-format/);
+});
+test("stored and deflated members use bounded I/O and retain all bytes across input and output boundaries",async()=>{
+  const input=require("node:crypto").randomBytes(1024*1024+101);
+  for(const [level,bytes] of [[0,input],[6,input],[6,Buffer.alloc(5*1024*1024+37,97)]]){
+    const file=measuredFile(new Blob([fflate.zipSync({"文件.bin":bytes},{level})]));
+    const source=await ReaderZipSource.open(file),parts=[],reports=[];
+    const handle={async createWritable(){return {
+      async write(b){assert.ok(b.byteLength<=256*1024);parts.push(Uint8Array.from(b));},
+      async close(){},async abort(){assert.fail("unexpected abort");}
+    };},async getFile(){return Buffer.concat(parts);}};
+    const result=await source.extract(source.members.get("文件.bin"),handle,e=>reports.push(e.done));
+    assert.deepEqual(result,bytes);assert.equal(reports.at(-1),bytes.length);
+    assert.ok(file.reads.length<20);assert.ok(file.reads.every(size=>size<=256*1024));
+    assert.ok(parts.length<=Math.ceil(bytes.length/(256*1024)));
+  }
+});
+test("pausing a selected archive interrupts the current asset and the final package without a sealed ZIP",async()=>{
+  const c=chat("pause");
+  c.mapping.n1.message.metadata={attachments:[{id:"file-large",name:"data.bin"}]};
+  const file=zip({"conversations.json":JSON.stringify([c]),"file-large-data.bin":Buffer.alloc(4*1024*1024,65)});
+  const source=await ReaderLocalArchive.open(file,folder());
+  for(const stage of ["asset","package"]){
+    const dir=folder();let paused=false,events=0;
+    await assert.rejects(()=>source.build(c.id,dir,{
+      check(){if(paused)throw new DOMException("Paused","AbortError");},
+      report(step){if(step.stage===stage){events++;paused=true;}}
+    }),{name:"AbortError"});
+    assert.equal(events,1);assert.equal(dir.files.has("import.zip"),false);
+    if(stage==="asset")assert.equal(dir.files.has("asset-1"),false);
+  }
+  const result=await source.build(c.id,folder());
+  assert.equal(result.partial,false);
+});
 test("catalogue rejects duplicate source identities and aborted reads retain no claimed result",async()=>{
   await assert.rejects(()=>ReaderLocalArchive.open(new Blob([JSON.stringify([chat(),chat()])]),folder()),/source-format/);
   let n=0;await assert.rejects(()=>ReaderLocalArchive.open(new Blob([JSON.stringify([chat()])]),folder(),()=>{if(++n>2)throw Error("cancelled");}),/cancelled/);

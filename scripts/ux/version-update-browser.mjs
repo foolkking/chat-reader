@@ -16,7 +16,7 @@ export async function exerciseUpdatePanel({ page, panel, expect, width, locale, 
     target: "v0.1.50", target_id: "b".repeat(64), archive_bytes: 179142280, notes: "Example release " + "x".repeat(600),
     job: { action: "prepare", id: "c".repeat(32), phase: "refused", reason: "insufficient_space" } };
   const writes = [];
-  let offline = false, stale = false, fenced = false, denied = false;
+  let offline = false, stale = false, fenced = false, denied = false, lostBeforeStart = false;
   const read = () => ({ ...state, job: { ...state.job } });
   await page.route("**/api/app-info", route => route.fulfill({ json: { api_version: "0.1.0", revision: "a".repeat(40) } }));
   await page.route("**/api/admin/updates**", route => {
@@ -31,7 +31,8 @@ export async function exerciseUpdatePanel({ page, panel, expect, width, locale, 
         const intent = r.postDataJSON();
         assert.equal(intent.expected, state.revision);
         assert.equal(intent.target, state.target_id);
-        state.job = { action: op, id: intent.id, phase: op === "apply" ? "backup" : "downloading" };
+        if (lostBeforeStart) return route.abort("failed");
+        state.job = { action: op, id: intent.id, phase: op === "apply" ? "program-switch" : "downloading" };
         if (op === "apply") {
           assert.equal(intent.preparation, state.preparation);
           fenced = true;
@@ -66,22 +67,48 @@ export async function exerciseUpdatePanel({ page, panel, expect, width, locale, 
   assert.equal(await step.locator("span").first().evaluate(el => getComputedStyle(el).animationName), reduced ? "none" : "version-stage-pulse");
   await shot("download");
   Object.assign(state, { prepared: true, preparation: state.job.id, download_ms: 1400, ready_ms: 4200,
-    plan: { mode: "full", reason: "mutable_host" }, last_full_ms: 362000 });
+    plan: { mode: "full", reason: "mutable_host" }, last_full_ms: 362000,
+    previous: "v0.1.47", previous_id: "d".repeat(64), rollback_plan: { mode: "full" } });
   state.job.phase = "prepared";
   await page.clock.fastForward(1100);
   const restart = button(/重启并升级|Restart to upgrade/);
+  const rollback = button(/回滚到|Roll back to/);
+  const reloadPanel = async () => { await toggle.click(); await toggle.click(); };
+  await expect(section.getByText(/网页更新不可用|Web update unavailable/)).toBeVisible();
+  await expect(restart).toHaveCount(0);
+  await expect(rollback).toHaveCount(0);
+  await expect(section.getByText(/验证通过，等待确认重启|Verified. Ready to restart/)).toHaveCount(0);
+  await shot("manual-maintenance");
+  assert.deepEqual(writes, ["ticket", "prepare"]);
+  state.plan = { mode: "program", roles: ["web", "api"] };
+  state.rollback_plan = { mode: "program", roles: ["web"] };
+  state.preparation = undefined;
+  await reloadPanel();
+  await expect(rollback).toBeVisible();
+  await expect(restart).toHaveCount(0);
+  await rollback.click();
+  await expect(section.getByText(/仅换程序|Program-only update/)).toBeVisible();
+  await button(/取消|Cancel/).click(); await expect(rollback).toBeFocused();
+  state.preparation = state.job.id;
+  state.plan.roles = ["worker"];
+  await reloadPanel();
+  await expect(section.getByText(/网页更新不可用|Web update unavailable/)).toBeVisible();
+  await expect(restart).toHaveCount(0);
+  state.plan.roles = ["api", "web"];
+  await reloadPanel();
   await expect(restart).toBeVisible(); await restart.click();
+  await expect(section.getByText(/API \+ Web/)).toBeVisible();
   await shot("confirm");
   await button(/取消|Cancel/).click(); await expect(restart).toBeFocused();
   await page.keyboard.press("Enter");
   await button(/确认重启|Confirm restart/).click();
-  await expect(step).toHaveText(zh ? "备份" : "Backup"); await shot("backup");
+  await expect(step).toHaveText(zh ? "切换" : "Switch"); await shot("program-switch");
   await toggle.click(); await toggle.click(); await expect(step).toBeVisible();
   stale = true; await page.clock.fastForward(1200);
   await expect(section.getByRole("status")).toHaveText(zh ? "正在重新连接" : "Reconnecting");
   await expect(section.getByText(/更新完成|Update complete/)).toHaveCount(0);
   offline = true; stale = false; await page.clock.fastForward(3000); await shot("offline");
-  offline = false; state.job.phase = "health";
+  offline = false; state.job.phase = "program-health";
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await expect(step).toHaveText(zh ? "复核" : "Verify");
   state.job.phase = "succeeded"; await page.clock.fastForward(1200);
@@ -91,6 +118,30 @@ export async function exerciseUpdatePanel({ page, panel, expect, width, locale, 
   await expect(section.getByRole("status")).toHaveText(zh ? "更新完成" : "Update complete");
   await expect(button(/刷新页面|Reload page/)).toBeVisible(); await shot("success");
   assert.deepEqual(writes, ["ticket", "prepare", "ticket", "apply"]);
+  // Existing maintenance remains observable even though a new full switch cannot be requested here.
+  await toggle.click(); state.job.phase = "backup"; state.plan = { mode: "full" }; await toggle.click();
+  await expect(step).toHaveText(zh ? "备份" : "Backup"); await shot("backup");
+  state.job.phase = "health"; await page.clock.fastForward(1200);
+  await expect(step).toHaveText(zh ? "复核" : "Verify");
+  state.job.phase = "succeeded"; await page.clock.fastForward(1200);
+  await expect(button(/刷新页面|Reload page/)).toBeVisible();
+  // A lost request can also leave the host on an unrelated, successful job.
+  // That old success must never count as this request's acknowledgement.
+  state.target = "v0.1.51"; state.target_id = "e".repeat(64); state.plan = undefined;
+  lostBeforeStart = true; await reloadPanel();
+  await button(/下载并验证|Download and verify/).click();
+  await expect(section.getByRole("status")).toHaveText(zh ? "正在重新连接" : "Reconnecting");
+  await page.clock.fastForward(3000);
+  await expect(section.getByRole("alert")).toContainText(zh ? "未找到本次操作" : "No matching operation");
+  await expect(section.getByText(/更新完成|Update complete/)).toHaveCount(0);
+  await expect(button(/重新获取状态|Refresh status/)).toBeVisible();
+  await shot("unconfirmed");
+  await button(/重新获取状态|Refresh status/).click();
+  await expect(section.getByText("v0.1.50", { exact: true })).toBeVisible();
+  await expect(section.getByText(/更新完成|Update complete/)).toHaveCount(0);
+  await expect(button(/刷新页面|Reload page/)).toHaveCount(0);
+  await expect(button(/下载并验证|Download and verify/)).toBeEnabled();
+  assert.deepEqual(writes, ["ticket", "prepare", "ticket", "apply", "ticket", "prepare"]);
   await toggle.click(); state.job.phase = "recovery_required"; await toggle.click();
   await expect(section.getByRole("alert")).toContainText(zh ? "人工恢复" : "Manual recovery");
   await expect(section.getByRole("button")).toHaveCount(0);

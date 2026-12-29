@@ -5,7 +5,7 @@ import { ArrowRight, Check, CircleAlert, CircleCheck, CloudOff, Download, Loader
 import { usePreferences } from "./preferences-provider";
 import { readAppInfo, type AppInfo } from "../lib/auth-client";
 import { buildRevision } from "../lib/help-diagnostics";
-import { useVersionUpdate, type Action, type Job, type Plan } from "./use-version-update";
+import { canRunUpdate, useVersionUpdate, type Action, type Job, type Plan } from "./use-version-update";
 
 type Copy = (zh: string, en: string) => string;
 const secondary = "btn-secondary min-h-11 px-3 text-sm disabled:opacity-60";
@@ -28,6 +28,7 @@ const failures: Record<string, [string, string]> = {
   UPDATER_UNAVAILABLE: ["宿主机更新器未接入或暂不可用，请检查服务连接。", "The host updater is unavailable. Check the service connection."],
   UPDATE_CHECK_FAILED: ["无法核验发布源，请检查网络和签名配置后重试。", "Could not verify the release source. Check connectivity and signing configuration."],
   UPDATE_STATE_CHANGED: ["更新状态已变化，请核对当前版本后重试。", "Update state changed. Review the current version before retrying."],
+  JOB_CHANGED: ["未找到本次操作的回执。请重新获取状态并核对当前版本，再决定是否重试。", "No matching operation was found. Refresh status and check the installed version before retrying."],
   ACCESS_DENIED: ["当前会话无权管理更新，请恢复管理员访问权限。", "Administrator access is required. Restore access and retry."],
 };
 const phases: Record<string, [string, string]> = {
@@ -72,14 +73,11 @@ function Progress({ job, copy, offline, program, reconnect }: { job: Job; copy: 
   </div>;
 }
 
-function Confirmation({ plan, copy, last }: { plan?: Plan; copy: Copy; last?: number }) {
-  if (plan?.mode === "program") return <>
+function Confirmation({ plan, copy }: { plan: Plan; copy: Copy }) {
+  return <>
     <p className="text-sm"><strong>{copy("仅换程序", "Program-only update")}</strong> · {plan.roles?.map(r => r === "api" ? "API" : "Web").join(" + ")}</p>
     <p>{copy("不备份或修改数据，不运行迁移；数据库和文件保持最新。后台任务继续运行，失败时只恢复应用程序。进行中的请求可能延长切换时间。", "No data backup, data changes or migrations. The database and files stay current. The worker stays online; failures restore application code only. In-flight requests may extend the switch.")}</p>
   </>;
-  return <><p className="text-sm"><strong>{copy("网页更新不可用", "Web update unavailable")}</strong></p>
-    <p>{copy("此操作需要修改数据或执行完整维护。网页更新只接受同一数据格式与 ABI 的签名应用切换；请通过单独的人工维护流程处理。", "This operation would change data or require full maintenance. Web updates accept only signed application transitions with unchanged data format and ABI. Handle this through a separate, explicitly operated maintenance process.")}</p>
-    {last ? <p>{copy(`上次完整维护约 ${Math.ceil(last / 60000)} 分钟；此耗时不用于网页应用更新。`, `Last full maintenance took about ${Math.ceil(last / 60000)} min; it does not apply to web application updates.`)}</p> : null}</>;
 }
 
 export function VersionUpdatePanel({ onTrackingChange }: { onTrackingChange: (tracking: boolean) => void }) {
@@ -101,6 +99,11 @@ export function VersionUpdatePanel({ onTrackingChange }: { onTrackingChange: (tr
   const web = buildRevision(process.env.NEXT_PUBLIC_BUILD_REVISION)?.slice(0, 12);
   const api = buildRevision(app?.revision)?.slice(0, 12);
   const inFlight = !!active || busy === "prepare" || busy === "apply" || busy === "rollback";
+  const ready = !!state && canRunUpdate(state, "apply");
+  const prepare = !!state && canRunUpdate(state, "prepare");
+  const rollback = !!state && canRunUpdate(state, "rollback");
+  const plan = action && state && canRunUpdate(state, action)
+    ? action === "rollback" ? state.rollback_plan : state.plan : undefined;
   useEffect(() => { onTrackingChange(inFlight); }, [inFlight, onTrackingChange]);
   const confirm = (kind: "apply" | "rollback") => {
     setAction(kind);
@@ -127,22 +130,28 @@ export function VersionUpdatePanel({ onTrackingChange }: { onTrackingChange: (tr
           <p className="text-xs leading-5">{failures[issue] ? copy(...failures[issue]) : copy("无法确认更新状态，请重新获取。", "Could not confirm the update state. Refresh status.")}</p></div></div>}
         {job?.phase === "restored" && <p role="alert">{copy("切换未完成，已恢复原程序并核验数据库。", "Switch failed. The original program was restored and the database verified.")}</p>}
         {state?.blocked && <p role="alert">{state.blocked === "program_transition_required" ? copy(...failures.program_transition_required) : copy("此版本与当前数据库或扩展不兼容，不能升级。", "This release is incompatible with the current database or extensions.")}</p>}
-        {state?.prepared && !issue && <div><p role="status" className="font-medium text-[var(--link)]">{copy("验证通过，等待确认重启", "Verified. Ready to restart.")}</p><p className="mt-1 text-xs text-secondary">{copy("传输", "Transfer")} {((state.download_ms ?? 0) / 1000).toFixed(1)} s · {copy("含验证总计", "Total with verification")} {((state.ready_ms ?? 0) / 1000).toFixed(1)} s</p></div>}
-        {job?.phase === "succeeded" && !checked && !issue && <div className="version-phase flex items-center gap-2 font-medium text-[var(--link)]"><CircleCheck className="size-4" aria-hidden="true" /><p role="status">{job.action === "rollback" ? copy("回滚完成", "Rollback complete") : copy("更新完成", "Update complete")}</p></div>}
+        {state?.target_id && !issue && !recovery && !state.blocked && !ready && !prepare && <div role="alert" className="grid gap-1 rounded-lg bg-subtle p-3">
+          <strong>{copy("网页更新不可用", "Web update unavailable")}</strong>
+          <p className="text-xs leading-5 text-secondary">{state.plan?.mode === "full"
+            ? copy("此版本需要单独维护。请联系服务器管理员，当前服务仍在运行。", "This version requires separate maintenance. Contact the server administrator. The current service stays online.")
+            : copy("无法确认要替换的程序。请重新检查更新，若仍不可用，请核对宿主更新器。", "The application switch could not be verified. Check for updates again. If this persists, check the host updater.")}</p>
+        </div>}
+        {state && ready && !issue && <div><p role="status" className="font-medium text-[var(--link)]">{copy("验证通过，等待确认重启", "Verified. Ready to restart.")}</p><p className="mt-1 text-xs text-secondary">{copy("传输", "Transfer")} {((state.download_ms ?? 0) / 1000).toFixed(1)} s · {copy("含验证总计", "Total with verification")} {((state.ready_ms ?? 0) / 1000).toFixed(1)} s</p></div>}
+        {completedHere && !checked && !issue && <div className="version-phase flex items-center gap-2 font-medium text-[var(--link)]"><CircleCheck className="size-4" aria-hidden="true" /><p role="status">{job?.action === "rollback" ? copy("回滚完成", "Rollback complete") : copy("更新完成", "Update complete")}</p></div>}
         {checked && !state?.target && !issue && <p role="status">{copy("已是最新版本", "Up to date")}</p>}
       </>}
-      {action ? <div className="grid gap-2 rounded-lg bg-subtle p-3 text-xs leading-5">
+      {action && plan ? <div className="grid gap-2 rounded-lg bg-subtle p-3 text-xs leading-5">
         <p className="text-sm font-medium">{action === "apply" ? copy("重启并切换到", "Restart into") : copy("确认回滚到", "Roll back to")} <strong>{action === "apply" ? state?.target : state?.previous}</strong>{copy("？", "?")}</p>
-        <Confirmation copy={copy} plan={action === "rollback" ? state?.rollback_plan : state?.plan} last={state?.last_full_ms} />
+        <Confirmation copy={copy} plan={plan} />
         <div className="mt-1 flex flex-wrap gap-2"><button type="button" disabled={!!busy} className={primary} onClick={() => start(action)}>{action === "apply" ? copy("确认重启", "Confirm restart") : copy("确认回滚", "Confirm rollback")}</button>
           <button type="button" className={secondary} onClick={() => { setAction(null); requestAnimationFrame(() => controls.current?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.focus()); }}>{copy("取消", "Cancel")}</button></div>
       </div> : !inFlight && !recovery && <div ref={controls} className="flex flex-wrap gap-2">
         {completedHere && <button type="button" className={primary} onClick={() => window.location.reload()}><RefreshCw aria-hidden="true" className="size-4" />{copy("刷新页面", "Reload page")}</button>}
-        {state?.target_id && !state.blocked && !error && <button type="button" data-action="apply" disabled={!!busy} className={primary} onClick={() => state.prepared ? confirm("apply") : start("prepare")}>
-          {!state.prepared && <Download aria-hidden="true" className="size-4" />}{state.prepared ? copy("重启并升级…", "Restart to upgrade…") : copy("下载并验证", "Download and verify")}</button>}
+        {(ready || prepare) && !error && <button type="button" data-action="apply" disabled={!!busy} className={primary} onClick={() => ready ? confirm("apply") : start("prepare")}>
+          {!ready && <Download aria-hidden="true" className="size-4" />}{ready ? copy("重启并升级…", "Restart to upgrade…") : copy("下载并验证", "Download and verify")}</button>}
         {(state || error) && <button type="button" className={secondary} disabled={!!busy} onClick={() => void run(error && error !== "UPDATE_CHECK_FAILED" ? "read" : "check")}>
           {busy ? copy("正在检查…", "Checking…") : error && error !== "UPDATE_CHECK_FAILED" ? copy("重新获取状态", "Refresh status") : copy("检查更新", "Check for updates")}</button>}
-        {state?.previous_id && !error && <button type="button" data-action="rollback" className="btn-ghost min-h-11 px-2 text-sm text-secondary" disabled={!!busy} onClick={() => confirm("rollback")}>{copy("回滚到", "Roll back to")} {state.previous}…</button>}
+        {state && rollback && !error && <button type="button" data-action="rollback" className="btn-ghost min-h-11 px-2 text-sm text-secondary" disabled={!!busy} onClick={() => confirm("rollback")}>{copy("回滚到", "Roll back to")} {state.previous}…</button>}
       </div>}
     </div>
     <div className="flex min-w-0 flex-wrap items-start gap-x-5 text-xs text-secondary">

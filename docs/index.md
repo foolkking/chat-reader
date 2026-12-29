@@ -1,5 +1,7 @@
 # 文档导航
 
+- [程序更新确认及回执恢复](system/ONLINE_UPDATES.md#confirm-program-job) · [三档容量与集中登录](testing.md#runtime-690edc91)
+
 - [按账户查找和调整](system/ADMINISTRATIVE_QUOTAS.md#account-picker) · [后台归档恢复、目录分页和整栈复测](testing.md#archive-queue-20261229)
 
 - [TXT、HTML 与文件分组](system/ADAPTIVE_IMPORT_CONTRACT.md#standalone-transcript) · [大文件、分片续传和网关实测](testing.md#standalone-transcript-20261229)

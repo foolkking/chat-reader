@@ -94,11 +94,12 @@ globalThis.ReaderLocalArchive=(()=>{
       const meta={id,title:row.title,lineage:"tree",images:[],partial:false};
       const losses={files:0,interactions:0,links:0},writer=await ReaderArchive.writer(output,meta),missing=new Set();let count=0,fileCount=0,unidentified=false;
       async function stage(a){
+        guard();
         const member=memberFor(a.ref,a.name);let path=member&&seen.get(member.name);
         if(member&&!path){
           path="assets/"+(++fileCount)+"-"+FastTextExporter.archiveName(member.name.split("/").at(-1));
           const handle=await output.getFileHandle("asset-"+fileCount,{create:true});
-          try{await zip.extract(member,handle,p=>progress({stage:"asset",files:fileCount,done:p.done,total:p.total}));}
+          try{await zip.extract(member,handle,p=>progress({stage:"asset",files:fileCount,done:p.done,total:p.total}),guard);}
           catch(e){
             if(e.message==="archive-format")throw Object.assign(Error("Archive attachment failed integrity checks"),{code:"SOURCE_ATTACHMENT_FAILED"});
             throw e;
@@ -161,7 +162,7 @@ globalThis.ReaderLocalArchive=(()=>{
           await writer.end();progress({stage:"messages",done:++count});
         }
         losses.interactions+=ReaderProgress.contentWarnings(data,!attachments);meta.partial=Object.values(losses).some(Boolean);meta.images=[...images];
-        const archive=await writer.finish(assets,progress);return {file:archive,sha256:meta.zipDigest,partial:meta.partial,losses,coverage:{version:1,files:missing.size,unidentified}};
+        const archive=await writer.finish(assets,progress,guard);return {file:archive,sha256:meta.zipDigest,partial:meta.partial,losses,coverage:{version:1,files:missing.size,unidentified}};
       }catch(e){await writer.abort();throw e;}
     }
     const evidence={};

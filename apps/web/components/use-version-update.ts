@@ -17,6 +17,22 @@ const base = "/api/admin/updates";
 const statusPath = "/__updates/status";
 const message = (e: unknown) => e instanceof Error ? e.message : "UNCONFIRMED";
 
+// The host verifies signatures and the installed pair. Older hosts can still
+// advertise a full maintenance plan, which this panel must never submit.
+export function canRunUpdate(state: State, action: Action): boolean {
+  const rollback = action === "rollback";
+  const target = rollback ? state.previous_id : state.target_id;
+  if (!target || !/^[a-f0-9]{64}$/.test(target) || !/^[a-f0-9]{64}$/.test(state.revision)
+    || target === state.revision || !(rollback ? state.previous : state.target)
+    || state.job?.phase === "recovery_required" || (!rollback && state.blocked)) return false;
+  if (action === "prepare") return !state.prepared && !state.plan;
+  if (action === "apply" && (!state.prepared || !/^[a-f0-9]{32}$/.test(state.preparation ?? ""))) return false;
+  const plan = rollback ? state.rollback_plan : state.plan;
+  return plan?.mode === "program" && Array.isArray(plan.roles) && plan.roles.length > 0
+    && plan.roles.every(role => role === "web" || role === "api")
+    && new Set(plan.roles).size === plan.roles.length;
+}
+
 function request<T>(path: string, signal: AbortSignal, data?: unknown): Promise<T> {
   return withRequestDeadline(async next => {
     const res = await fetch(path, {
@@ -41,7 +57,10 @@ export function useVersionUpdate() {
   const [checked, setChecked] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [completedHere, setCompletedHere] = useState(false);
+  // Keep the expected ID across a lost receipt and a manual refresh. The host
+  // can still be reporting a successful job from before this request.
+  const [trackedId, setTrackedId] = useState<string>();
+  const completedHere = !!trackedId && state?.job?.id === trackedId && state.job.phase === "succeeded";
   const command = useRef<AbortController | null>(null);
   const active = state?.job && !finished.has(state.job.phase) ? state.job : null;
   const id = active?.id, operation = active?.action;
@@ -59,7 +78,7 @@ export function useVersionUpdate() {
     const controller = new AbortController();
     const { signal } = controller;
     const expectedHash = jobHash(id);
-    let timer: number, failures = 0;
+    let timer: number, failures = 0, mismatches = 0;
     // Poll serially. A replacement cookie in another tab must never complete this job.
     // The application can be offline for the full backup, migration and switch.
     async function poll() {
@@ -71,6 +90,7 @@ export function useVersionUpdate() {
         }
         if (signal.aborted) return;
         if (snapshot && (!finished.has(snapshot.phase) || snapshot.phase === "recovery_required")) {
+          mismatches = 0;
           const { phase, reason, timings_ms } = snapshot;
           setState(prev => prev?.job && prev.job.id === id ? { ...prev, job: { ...prev.job, phase, reason, timings_ms } } : prev);
           setDisconnected(false);
@@ -80,11 +100,19 @@ export function useVersionUpdate() {
           // installed release. Reconcile against the root-only state as it returns.
           const current = await request<State>(base, signal);
           if (signal.aborted) return;
-          if (!current.job || current.job.id !== id) throw new Error("JOB_CHANGED");
+          if (!current.job || current.job.id !== id) {
+            // A dropped acknowledgement may precede the host's journal write.
+            // Give it a second read, then let the administrator reconcile by
+            // hand. Never poll a different job forever or replay the POST.
+            if (++mismatches < 2) throw new Error("JOB_CHANGED");
+            setTrackedId(id); setState(null); setDisconnected(false); setError("JOB_CHANGED");
+            return;
+          }
+          mismatches = 0;
           setState(current);
           setDisconnected(false);
           if (finished.has(current.job.phase)) {
-            setCompletedHere(current.job.phase === "succeeded");
+            setTrackedId(id);
             return;
           }
         }
@@ -114,25 +142,29 @@ export function useVersionUpdate() {
       if (kind === "read" || kind === "check") {
         const value = kind === "read" ? await request<State>(base, signal) : await request<State>(base + "/check", signal, {});
         if (!signal.aborted) {
+          if (active && value.job?.id !== active.id) {
+            setTrackedId(active.id); setState(null); setDisconnected(false); setError("JOB_CHANGED");
+            return;
+          }
           setState(value); setChecked(kind === "check"); setDisconnected(false);
-          if (active && value.job?.id === active.id && value.job.phase === "succeeded") setCompletedHere(true);
+          if (active) setTrackedId(active.id);
         }
         return;
       }
       const target = kind === "rollback" ? state?.previous_id : state?.target_id;
-      if (!state || !target) return;
+      if (!state || !target || !canRunUpdate(state, kind)) return;
       const nextId = crypto.randomUUID().replaceAll("-", "");
       // Receipt must arrive before the host may fence the application. Never retry a POST.
       const ticket = await request<{ ready: boolean }>(base + "/ticket", signal, { id: nextId });
       if (!ticket.ready || signal.aborted) throw new Error("TICKET_UNAVAILABLE");
       submitted = { id: nextId, action: kind, phase: "unconfirmed", target };
-      setCompletedHere(false);
+      setTrackedId(nextId);
       const result = await request<State>(base + "/" + kind, signal, {
         id: nextId, expected: state.revision, target,
         ...(kind === "apply" && state.preparation ? { preparation: state.preparation } : {}),
       });
       if (result.job?.id !== nextId) throw new Error("UNCONFIRMED");
-      if (!signal.aborted) { setState(result); setCompletedHere(result.job.phase === "succeeded"); }
+      if (!signal.aborted) setState(result);
     } catch (e) {
       if (signal.aborted) return;
       const code = message(e);

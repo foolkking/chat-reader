@@ -80,14 +80,19 @@ globalThis.ReaderArchive = (() => {
       await index.write(enc.encode(JSON.stringify(item)+"\n"));await body.write(newline);
       position+=bytes+2;prev=row.id;row=hash=null;count++;
     }
-    async function finish(assets,report=()=>{}){
+    async function finish(assets,report=()=>{},check=()=>{}){
+      check();
       if(row||!count)throw Error("Incomplete message stream");
       await body.close();await index.close();
       const output=await dir.getFileHandle("import.zip",{create:true}),out=buffered(await output.createWritable());
       let written=0;const archiveHash=new ReaderSHA256(),directory=[];
       async function emit(part){
         written+=part.length;if(!Number.isSafeInteger(written))throw Error("archive-format");
-        for(let p=0;p<part.length;p+=CHUNK)await out.write(part.subarray(p,p+CHUNK));archiveHash.update(part);
+        for(let p=0;p<part.length;p+=CHUNK){
+          check();
+          await out.write(part.subarray(p,p+CHUNK));
+        }
+        archiveHash.update(part);
       }
       async function member(path,file,computeRoot=false){
         const name=enc.encode(path),size=file.size,at=written;
@@ -95,6 +100,7 @@ globalThis.ReaderArchive = (() => {
         await emit(zipHeader({name,size,at},false));
         let digest=new Uint8Array(32),crc=MAX32;
         for(let p=0;p<size;p+=CHUNK){
+          check();
           const part=new Uint8Array(await file.slice(p,p+CHUNK).arrayBuffer());
           if(part.length!==Math.min(size-p,CHUNK))throw Error("archive-format");
           if(computeRoot)digest=await nextRoot(digest,part);
@@ -116,7 +122,7 @@ globalThis.ReaderArchive = (() => {
         const start=written;
         for(const entry of directory)await emit(zipHeader(entry,true));
         for(const part of trailer(directory.length,start,written-start))await emit(part);
-        await out.close();report({stage:"package",done:written});
+        check();await out.close();report({stage:"package",done:written});
         meta.zipDigest=archiveHash.hex();
         return output.getFile();
       }catch(e){await out.abort().catch(()=>{});throw e;}
