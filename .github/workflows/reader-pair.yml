@@ -1,0 +1,44 @@
+name: Reader ZIP64 quota paired measurement
+on:
+  push:
+    branches: [codex/reader-pair-4076ed7e]
+permissions:
+  contents: read
+jobs:
+  pairs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        mib: [512, 1024]
+    env:
+      TIER: ${{ matrix.mib }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - name: Same host, opposite ordering, full ZIP64 recovery and reference checks
+        env:
+          MATRIX_HOST_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$MATRIX_HOST_CLASS" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 4076ed7e7bf735375c95453ba6ea744e48a81f1c
+          git diff --exit-code HEAD^ HEAD -- apps packages tools deploy
+          export RUNNER_ENVIRONMENT="$MATRIX_HOST_CLASS"
+          export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
+          git worktree add --detach "$RUNNER_TEMP/v84" c5a531ff0db23b7992aecc3413136fbfd6279379
+          test "$(git -C "$RUNNER_TEMP/v84" rev-parse HEAD)" = c5a531ff0db23b7992aecc3413136fbfd6279379
+          cd scripts/performance/capacity
+          python3 -B -m unittest -v test_matrix test_users test_operations test_formats
+          READER_EXTRA=combined python3 -B -u paired_quota.py
+      - name: Retain both workloads and any partial failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: quota-pair-${{ matrix.mib }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quota-pair-${{ matrix.mib }}/
+          if-no-files-found: error
