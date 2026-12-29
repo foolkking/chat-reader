@@ -4379,7 +4379,7 @@
     },
     "tests/test_export_memory_bounds.py": {
       "previous_source_lf_sha256": "bae87e2b0861ef2c5dcc41fb50a9207bddb67d4a8e5c08b30dfccd4981a9551e",
-      "source_lf_sha256": "f7a66dddbcf70622f627d2c997860b0741ce3ae365886c9dbde881a41f47b04b",
+      "source_lf_sha256": "7236e8caca1683bc54ca5def89cb81a4509973ea84ea93bf7976a0bbad20bb81",
       "previous_nodeids": [
         "tests/test_export_memory_bounds.py::test_cr_export_does_not_retain_all_historical_bodies",
         "tests/test_export_memory_bounds.py::test_legacy_markdown_download_spools_without_retaining_all_bodies",
@@ -4434,7 +4434,8 @@
         "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[source_refs.jsonl-_import_source_refs-row4]",
         "tests/test_export_memory_bounds.py::test_archive_bulk_import_flushes_by_bytes_not_just_record_count[events.jsonl-_import_events-row5]",
         "tests/test_export_memory_bounds.py::test_failed_cr_export_removes_its_private_staging_file",
-        "tests/test_export_memory_bounds.py::test_search_index_flushes_long_bodies_before_500_documents"
+        "tests/test_export_memory_bounds.py::test_search_index_flushes_long_bodies_before_500_documents",
+        "tests/test_export_memory_bounds.py::test_compact_download_preparation_yields_before_client_reads"
       ],
       "added_nodeids": [
         "tests/test_export_memory_bounds.py::test_large_selection_streams_messages_and_attachments_in_order_without_per_asset_queries",
@@ -4442,9 +4443,10 @@
         "tests/test_export_memory_bounds.py::test_canjson_attachment_refs_match_exported_history_and_only_live_owner_anchors",
         "tests/test_export_memory_bounds.py::test_json_chunks_match_original_wire_bytes_for_large_escaped_unicode",
         "tests/test_export_memory_bounds.py::test_stale_or_cross_message_version_cannot_leak_body_or_silently_shorten_selection",
-        "tests/test_export_memory_bounds.py::test_large_annotation_selection_uses_one_membership_parameter_and_rejects_stale_rows"
+        "tests/test_export_memory_bounds.py::test_large_annotation_selection_uses_one_membership_parameter_and_rejects_stale_rows",
+        "tests/test_export_memory_bounds.py::test_compact_download_preparation_yields_before_client_reads"
       ],
-      "reason": "Check paged export queries, live attachment ownership, Unicode chunking and stale-row rejection."
+      "reason": "Check paged export queries, live attachment ownership, Unicode chunking and stale-row rejection. Exercise compact export admission before checkout and release before delivery, on error and timeout."
     },
     "tests/test_prepared_export_response.py": {
       "previous_source_lf_sha256": "a7ce12572b837579402ff68f540bfe4097e35a94aea3b1de9caf9e8336542e1a",
@@ -5344,7 +5346,7 @@
     },
     "tests/test_admin_users.py": {
       "previous_source_lf_sha256": "8bf8bb6179435638d377ed1a9661c8bba96546a461e6fee1e2902da4d93f3b95",
-      "source_lf_sha256": "68539f3838c373e8617a615de9c8b75e0cd41e844310a35b1575d716f8ab79e8",
+      "source_lf_sha256": "5c20cdf3b9aec353d204e50b1e7933fe25d4fe07122246ee28aece684fc95b8d",
       "previous_nodeids": [
         "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[approve-False-ACTIVE-APPROVED-True]",
         "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[approve-True-PENDING-APPROVED-False]",
@@ -5365,7 +5367,7 @@
       "added_nodeids": [
         "tests/test_admin_users.py::test_account_picker_pages_only_public_identity_without_loading_usage"
       ],
-      "reason": "Verify bounded identity pages with literal search and root access, no content statistics."
+      "reason": "Verify bounded identity pages with literal search and root access, no content statistics. Compare the exact persisted instant across UTC, offset-aware PostgreSQL and naive UTC SQLite timestamps."
     },
     "tests/test_system_archive_tasks_postgres.py": {
       "previous_source_lf_sha256": "1222291cbe66a4bf1bbbaecf6b710474ef90c990c533a0945b7667f96985ab73",
@@ -5396,7 +5398,7 @@
     },
     "tests/test_feature_policy_recovery.py": {
       "previous_source_lf_sha256": "f7acf85ce9306b115decc8e79fe91539c4a6044bdf96ad7f1e93e8533c7f07ce",
-      "source_lf_sha256": "027b898460b78da8997c1849353adca6089df2eb945e5969f781664a56a73db3",
+      "source_lf_sha256": "deed01a8dff9b694853f6a68f581b1b12fb642bfbefd7d72f3f6f93747abd878",
       "previous_nodeids": [
         "tests/test_feature_policy_recovery.py::test_stale_policy_rejects_without_reopening_permissions_or_audit",
         "tests/test_feature_policy_recovery.py::test_default_revision_stable_through_rolled_back_reads_and_noop",
@@ -5417,7 +5419,7 @@
         "tests/test_feature_policy_recovery.py::test_capabilities_follow_account_storage_and_preserve_inactive_transfer_settings",
         "tests/test_feature_policy_recovery.py::test_complete_policy_snapshot_restores_only_writable_fields"
       ],
-      "reason": "Reject invalid partial policy writes atomically and check storage overrides against both authenticated capabilities and actual account limits through mode changes. Verify strict full snapshot restoration, metadata isolation and explicit conflict checks."
+      "reason": "Reject invalid partial policy writes atomically and check storage overrides against both authenticated capabilities and actual account limits through mode changes. Verify strict full snapshot restoration, metadata isolation and explicit conflict checks. Compare the exact persisted instant across UTC, offset-aware PostgreSQL and naive UTC SQLite timestamps."
     },
     "tests/test_context_package_runtime.py": {
       "previous_source_lf_sha256": "6c4b8f7b365bc64966c46f8c70121255ba713a700f80b09909e2c171856b9bf3",

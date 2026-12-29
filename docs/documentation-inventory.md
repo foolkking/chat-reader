@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 记录[低内存导出互斥、容量失败、集中登录与跨时区管理回归](testing.md#compact-download-workspace)，区分修复前整栈观测和本地复验。
+
 2026-12-29 补充[管理员设置整批校验、快照恢复和账户容量读回](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)，说明 Context 服务端账户额度与独立 Skill 默认值的适用范围。沿用已有接口与数据结构。
 
 2026-12-29 同步[程序更新确认及回执恢复](system/ONLINE_UPDATES.md#confirm-program-job)和[三档容量、集中登录与更新面板回归](testing.md#runtime-690edc91)。

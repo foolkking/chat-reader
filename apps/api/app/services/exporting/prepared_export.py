@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
+from app.core.compact import current_workspace
 from app.schemas.export import ExportOptions, StreamingExportResult
 from app.services.exporting.archive_transaction import archive_read_snapshot
 from app.services.exporting.selection_scope import uuid_members
@@ -23,6 +24,24 @@ from app.services.exporting.export_service import (
     export_conversation_markdown_v2,
     _get_conversation, _safe_filename, _subject_key_for_conversation,
 )
+
+
+@contextmanager
+def _preparation_workspace():
+    # Only the combined low-memory launcher shares space with a scan process.
+    # Queue before opening a snapshot and release before serving a slow client.
+    guard = current_workspace.get()
+    if guard is None:
+        yield
+        return
+    if guard.web_drain is not None:
+        guard.web_drain.set()
+    if not guard.acquire(timeout=8):
+        raise ExportError("The server is busy preparing another task. Please retry the download.", 503)
+    try:
+        yield
+    finally:
+        guard.release()
 
 
 class PreparedExportContent(Iterator[bytes]):
@@ -55,7 +74,7 @@ def prepare_annotation_export(db: Session, conversation_id: UUID, *, annotation_
     from app.models.annotation import ConversationAnnotation
     stream = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     try:
-        with archive_read_snapshot(db) as snapshot:
+        with _preparation_workspace(), archive_read_snapshot(db) as snapshot:
             conversation = _get_conversation(snapshot, conversation_id)
             query = annotation_query(snapshot, conversation_id, _subject_key_for_conversation(conversation))
             if annotation_ids is not None:
@@ -141,7 +160,7 @@ def prepare_direct_export(db: Session, conversation_id: UUID, options: ExportOpt
     stream = None
     try:
         stream = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
-        with _direct_snapshot(db, conversation_id, scope, options) as snapshot:
+        with _preparation_workspace(), _direct_snapshot(db, conversation_id, scope, options) as snapshot:
             maximum = get_settings().bundle_max_expanded_bytes
             result = exporter(snapshot, conversation_id, options, record_event=False)
             with closing(_iter_content_chunks(result.content)) as chunks:

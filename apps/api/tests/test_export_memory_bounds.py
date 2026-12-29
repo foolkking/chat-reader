@@ -540,3 +540,61 @@ def test_search_index_flushes_long_bodies_before_500_documents(archive_db, monke
     assert result.indexed_count == len(saved) == 34
     assert sum(batches) == 34 and max(batches) <= 4, batches
     assert any("Synthetic-032-v3:" in row.plain_text for row in saved)
+
+
+def test_compact_download_preparation_yields_before_client_reads(archive_db, monkeypatch):
+    from threading import Event, Thread
+    from app.core.compact import compact_workspace
+    from app.services.exporting import prepared_export
+
+    cid, _ = seed_export(archive_db, count=2, versions=1)
+    archive_db.rollback()
+    drain = Event()
+    with compact_workspace(web_drain=drain) as guard:
+        original = prepared_export.archive_read_snapshot
+        observations = []
+
+        @contextmanager
+        def snapshot(db):
+            # A competing supervisor must be excluded before snapshot checkout.
+            acquired = []
+
+            def supervisor():
+                acquired.append(guard.acquire(0))
+                if acquired[-1]:
+                    guard.release()
+
+            thread = Thread(target=supervisor)
+            thread.start()
+            thread.join(2)
+            assert acquired == [False]
+            observations.append(drain.is_set())
+            with original(db) as value:
+                yield value
+
+        monkeypatch.setattr(prepared_export, "archive_read_snapshot", snapshot)
+        for kind in ("canjson_v2", "markdown_v2", "annotations"):
+            drain.clear()
+            if kind == "annotations":
+                result = prepare_annotation_export(archive_db, cid)
+            else:
+                result = prepare_direct_export(archive_db, cid, ExportOptions(format=kind, message_ids=[]))
+            try:
+                assert guard._owner is None and not guard._pending
+                assert b"".join(result.content)
+            finally:
+                result.content.close()
+                archive_db.rollback()
+        assert observations == [True, True, True]
+
+        with pytest.raises(export_service.ExportError) as missing:
+            prepare_annotation_export(archive_db, uuid.uuid4())
+        assert missing.value.status_code == 404
+        assert guard._owner is None and not guard._pending
+        archive_db.rollback()
+
+        monkeypatch.setattr(guard, "acquire", lambda timeout: False)
+        with pytest.raises(export_service.ExportError) as error:
+            prepare_direct_export(archive_db, cid, ExportOptions(format="canjson_v2", message_ids=[]))
+        assert error.value.status_code == 503
+        assert len(observations) == 4 and not archive_db.in_transaction()

@@ -9,7 +9,8 @@ from test_auth import auth_client, owner_login  # noqa: F401
 def same_policy(actual, expected):
     # SQLite loses timezone metadata; PostgreSQL preserves the UTC offset.
     for value in (actual, expected):
-        value["updated_at"] = datetime.fromisoformat(value["updated_at"]).replace(tzinfo=timezone.utc)
+        instant = datetime.fromisoformat(value["updated_at"])
+        value["updated_at"] = instant.replace(tzinfo=timezone.utc) if instant.tzinfo is None else instant.astimezone(timezone.utc)
     assert actual == expected
 
 

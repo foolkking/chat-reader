@@ -11,6 +11,11 @@ from test_auth import auth_client, owner_login  # noqa: F401
 from test_admin_system import _normal_user_session
 
 
+def _utc_instant(value):
+    instant = datetime.fromisoformat(value)
+    return instant.replace(tzinfo=timezone.utc) if instant.tzinfo is None else instant.astimezone(timezone.utc)
+
+
 @pytest.mark.parametrize("action,verification_required,expected_status,expected_approval,can_login", [
     ("approve", False, "ACTIVE", "APPROVED", True),
     ("approve", True, "PENDING", "APPROVED", False),
@@ -34,7 +39,7 @@ def test_review_acknowledges_the_persisted_account_without_bypassing_verificatio
     persisted = auth_client.get(f"/api/admin/access/users/{target}").json()
     acknowledged = dict(result["user"])
     # SQLite strips timezone metadata on read; compare the actual UTC instant.
-    assert datetime.fromisoformat(acknowledged.pop("approval_reviewed_at")).replace(tzinfo=timezone.utc) == datetime.fromisoformat(persisted.pop("approval_reviewed_at")).replace(tzinfo=timezone.utc)
+    assert _utc_instant(acknowledged.pop("approval_reviewed_at")) == _utc_instant(persisted.pop("approval_reviewed_at"))
     assert acknowledged == persisted
     assert result["user"]["approval_status"] == expected_approval
     assert result["user"]["can_login"] is can_login
