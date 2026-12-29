@@ -72,6 +72,13 @@ const defaults=Object.fromEntries(quotaFields.map(([key,column,,,,,value])=>[col
 let policy={...defaults,storage_quota_enabled:false,maximum_storage_bytes:0,transfer_override_accounts:2,allow_share_links:true,allow_public_share:true,allow_share_password:true,allow_user_skills:true,allow_skill_import:true,allow_user_import:true,maximum_import_size_mb:500,maximum_merge_message_count:1000,export_retention_minutes:30,export_release_on_close:true,revision:"synthetic",updated_at:"2026-12-06T00:00:00Z",deployment_bounds:{}};
 let account={revision:1,approved:{import_size_mb:null,merge_message_count:null},effective:{import_size_mb:500,merge_message_count:1000},hard_bounds:{import_size_mb:2147483647,merge_message_count:2147483647},extra_approved:Object.fromEntries(quotaFields.map(([key])=>[key,null])),extra_effective:Object.fromEntries(quotaFields.map(([key,,,,,,value])=>[key,Math.max(0,value)]))};
 const writes=[],errors=[];
+const accounts = [
+  {id:"synthetic-user",email:"reader@example.test",display_name:null},
+  ...Array.from({length:40},(_,i)=>({id:`account-${i}`,email:`person-${i}@example.test`,display_name:`Reader ${i}`})),
+];
+accounts[40].display_name = "Synthetic reader with a long account name ".repeat(4);
+const accountReads = [];
+let failDirectory = false;
 policy.maximum_append_size_mb = policy.maximum_plugin_size_mb = 64;
 let nextSave = "success";
 const { chromium, expect } = require("@playwright/test");
@@ -94,7 +101,15 @@ try {
     if(outcome==="lost")return route.abort("failed");
    }
    value=policy;
-  }else if(url.pathname==="/api/admin/access/users") value=[{id:"synthetic-user",email:"reader@example.test",display_name:null}];
+  }else if(url.pathname==="/api/admin/access/users/page"){
+   const params=url.searchParams, q=params.get("q"), offset=Number(params.get("offset")), limit=Number(params.get("limit"));
+   assert.equal(params.get("view"),"identity");
+   assert.equal(limit,20);
+   accountReads.push({q,offset});
+   if(failDirectory){failDirectory=false;return route.fulfill({status:503,json:{}});}
+   const found=accounts.filter(u=>`${u.email} ${u.display_name??""}`.includes(q));
+   value={offset,limit,total:found.length,items:found.slice(offset,offset+limit)};
+  }
   else if(url.pathname.endsWith("/limit-overrides")){
    if(req.method()==="PUT"){const p=req.postDataJSON();writes.push(p);account={...account,revision:account.revision+1,approved:{import_size_mb:p.limits.import_size_mb,merge_message_count:p.limits.merge_message_count},extra_approved:{...account.extra_approved,...p.limits}}}
    value=account;
@@ -147,13 +162,40 @@ try {
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.screenshot({path:join(out,"narrow.png"),fullPage:true});
+ assert.equal(accountReads.length,0);
  await page.locator("summary").filter({hasText:"按账户调整限制与插件授权"}).click();
- await page.getByLabel("选择账户").selectOption("synthetic-user");
+ const picker=page.getByLabel("选择账户"), searchAccounts=page.getByRole("searchbox",{name:"搜索账户"});
+ await expect(searchAccounts).toBeVisible();
+ await expect(picker.locator("option")).toHaveCount(21);
+ await page.getByRole("button",{name:"下一页",exact:true}).press("Enter");
+ await expect(page.getByText("21–40 / 41",{exact:true})).toBeVisible();
+ await searchAccounts.fill("person-39@");
+ await expect(picker.locator("option")).toHaveCount(2);
+ await expect(picker.locator("option[value='account-39']")).toHaveCount(1);
+ await searchAccounts.clear();
+ await expect(searchAccounts).toBeFocused();
+ await picker.selectOption("synthetic-user");
  await page.locator("summary").filter({hasText:"账户限额调整"}).click();
  const override=page.getByRole("spinbutton",{name:"单文件导入（MiB）",exact:true});
  await expect(override).toHaveValue("");
  await override.fill("0");
  await page.getByLabel("调整原因").fill("Synthetic quota verification");
+ await searchAccounts.fill("missing@");
+ await expect(page.getByText("没有匹配的账户",{exact:true})).toBeVisible();
+ await expect(picker).toHaveValue("synthetic-user");
+ failDirectory=true;
+ await searchAccounts.fill("person-39@");
+ await page.getByRole("button",{name:"重新读取账户"}).click();
+ await expect(picker).toBeEnabled();
+ await picker.selectOption("account-39");
+ await page.getByRole("dialog").getByRole("button",{name:"取消",exact:true}).click();
+ await expect(picker).toHaveValue("synthetic-user");
+ await expect(override).toHaveValue("0");
+ await expect(page.getByLabel("调整原因")).toHaveValue("Synthetic quota verification");
+ assert.deepEqual(accountReads.slice(-2),[{q:"person-39@",offset:0},{q:"person-39@",offset:0}]);
+ assert.equal(writes.length,2);
+ await picker.evaluate(el=>el.scrollIntoView({block:"center"}));
+ await page.screenshot({path:join(out,"account-search.png")});
  await page.getByRole("button",{name:"保存限制",exact:true}).click();
  await page.getByRole("dialog").getByRole("button",{name:"保存限制",exact:true}).click();
  await expect(page.getByRole("button",{name:"保存限制",exact:true})).toBeDisabled();
@@ -304,6 +346,30 @@ try {
  await page.getByRole("button",{name:"确认切换",exact:true}).click();
  await dirty(false);
  assert.deepEqual(writes[11],{base_revision:"next",storage_quota_enabled:false});
+ assert.equal(writes.length,12);
+ for(const [locale,width] of [["en",375],["en",1280],["zh-CN",375],["zh-CN",1280]]){
+  const zh=locale==="zh-CN";
+  await page.setViewportSize({width,height:860});
+  await page.getByRole("button",{name:"Toggle panel"}).click();
+  await page.evaluate(value=>{window.gateLocale=value;},locale);
+  await page.getByRole("button",{name:"Toggle panel"}).click();
+  const heading=page.locator("summary").filter({hasText:zh?"按账户调整限制与插件授权":"Account limits and browser grants"});
+  await heading.press("Enter");
+  const field=page.getByRole("searchbox",{name:zh?"搜索账户":"Search accounts"});
+  const choice=page.getByRole("combobox",{name:zh?"选择账户":"Select account",exact:true});
+  await field.fill("person-39@");
+  await expect(choice.locator("option[value='account-39']")).toHaveCount(1);
+  await expect(choice).toHaveValue("");
+  await choice.selectOption("account-39");
+  await expect(page.getByText("person-39@example.test",{exact:true})).toBeVisible();
+  await field.clear();
+  await expect(choice.locator("option")).toHaveCount(22);
+  await expect(choice).toHaveValue("account-39");
+  await expect(field).toBeFocused();
+  await field.evaluate(el=>el.scrollIntoView({block:"center"}));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:join(out,`account-${locale}-${width}.png`)});
+ }
  assert.equal(writes.length,12);
  assert.deepEqual(errors,[]);
  writeFileSync(join(out,"result.json"),JSON.stringify({at:new Date().toISOString(),fields:quotaFields.length,checks:["all fields grouped once","20 GiB global save","unlimited save","keyboard details","390px no overflow","account zero distinct from inherit","real confirmation dialog","archive-only removal, undo and save","typed and pasted signed limits","empty, malformed and out-of-range drafts blocked","conflict and lost response reconciliation","hidden drafts excluded","account capacity transition, one byte and 4.5 GiB"],requests:writes.length,errors},null,2));

@@ -91,6 +91,34 @@ def test_directory_filters_are_literal_paginated_and_root_only(auth_client):
     assert isinstance(auth_client.get("/api/admin/access/users").json(), list)
 
 
+def test_account_picker_pages_only_public_identity_without_loading_usage(auth_client, monkeypatch):
+    from app.services import admin_users
+
+    url = "/api/admin/access/users/page"
+    _, token = _normal_user_session(auth_client)
+    auth_client.cookies.set("chat_reader_session", token)
+    assert auth_client.get(url, params={"view": "identity"}).status_code == 404
+    assert owner_login(auth_client).status_code == 200
+    with auth_middleware.SessionLocal() as db:
+        db.add_all(User(normalized_email=f"picker-{i}@example.test", display_name=f"合成 %_Team {i}")
+                   for i in range(43))
+        db.add(User(normalized_email="other@example.test", display_name="合成 AnotherTeam"))
+        db.commit()
+    stats_calls = []
+    monkeypatch.setattr(admin_users, "user_rows", lambda *_: stats_calls.append("unexpected account statistics"))
+    addresses = []
+    for offset, count in [(0, 20), (20, 20), (40, 3), (60, 0)]:
+        page = auth_client.get(url, params={"q": "%_team", "offset": offset, "view": "identity"}).json()
+        assert (page["total"], page["offset"], page["limit"], len(page["items"])) == (43, offset, 20, count)
+        assert all(set(row) == {"id", "email", "display_name"} for row in page["items"])
+        addresses.extend(row["email"] for row in page["items"])
+    assert sorted(addresses) == sorted(f"picker-{i}@example.test" for i in range(43))
+    exact = auth_client.get(url, params={"q": "PICKER-42@", "view": "identity"}).json()
+    assert exact["total"] == 1 and exact["items"][0]["display_name"] == "合成 %_Team 42"
+    assert auth_client.get(url, params={"view": "anything"}).status_code == 422
+    assert not stats_calls
+
+
 def test_deletion_idempotency_persisted_state_session_lock_and_retry(auth_client, monkeypatch):
     target, token = _normal_user_session(auth_client)
     other, _ = _normal_user_session(auth_client)

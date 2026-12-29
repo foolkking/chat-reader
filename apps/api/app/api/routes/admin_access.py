@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -115,10 +116,11 @@ def list_user_page(
     state: str = Query(default="ALL", pattern="^(ALL|ACTIVE|DISABLED|PENDING|UNVERIFIED|REJECTED)$"),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
+    view: Literal["full", "identity"] = "full",
     db: Session = Depends(get_db),
 ) -> dict:
     _admin(request, db)
-    return users_page(db, q=q, state=state, offset=offset, limit=limit)
+    return users_page(db, q=q, state=state, offset=offset, limit=limit, identity_only=view == "identity")
 
 
 @router.get("/users/{user_id}")

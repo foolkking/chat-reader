@@ -3,6 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier, Event
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event, inspect, text
@@ -107,6 +108,73 @@ def test_late_system_restore_cancellation_rolls_back_identity_configuration_and_
         assert db.query(SystemBackupRecord).one().status == "CANCELLED"
         assert db.query(ArchiveRestoreAccount).count() == 2  # Review remains resumable.
     assert not [path for path in Path(get_settings().asset_storage_dir).rglob("*") if path.is_file()]
+
+
+@pytest.mark.parametrize("mode", ["supervised", "direct", "cancel"])
+def test_restore_progress_preserves_checks_and_uses_conversation_total(system_restore_target, monkeypatch, mode):
+    from app.services import background_jobs, worker_supervisor
+    from app.services.exporting import system_archive_jobs
+
+    engine, owner, preview_id, digest, revision = system_restore_target
+    with Session(engine) as db:
+        job_id = queue_system_restore(db, owner=owner, preview_id=preview_id, expected_digest=digest,
+                                      base_revision=revision).id
+        db.commit()
+        assert worker_supervisor.claim(db)[:2] == ("job", job_id)
+        execution = db.info["supervised_execution"]
+    clock = SimpleNamespace(value=10.0)
+    monkeypatch.setattr(background_jobs, "time", SimpleNamespace(monotonic=lambda: clock.value))
+    real_restore, real_check = system_archive_jobs.restore_system_archive, background_jobs.business_progress
+    checks, transactions = [], []
+
+    def observe(signature):
+        checks.append(signature)
+        real_check(signature)
+
+    def progress_writes(_connection, _cursor, statement, *_):
+        # Artifact cleanup and cancellation also lock jobs. Count the actual
+        # standalone progress writes, excluding terminal state transitions.
+        sql = " ".join(statement.lower().split()).partition(" where ")[0]
+        if sql.startswith("update background_jobs set ") and "processed_items" in sql and "status" not in sql:
+            assert "heartbeat_at" in sql and "total_items" in sql
+            transactions.append(clock.value)
+
+    def restore(*args, **kwargs):
+        for i in range(1, 101):
+            if i == 51:
+                clock.value += 1
+            kwargs["progress_callback"]("restoring_assets", 7, i, 100)
+        result = real_restore(*args, **kwargs)
+        if mode == "cancel":
+            with Session(engine) as cancelling:
+                request_background_job_cancellation(cancelling.get(BackgroundJob, job_id))
+                cancelling.commit()
+        return result
+
+    monkeypatch.setattr(background_jobs, "business_progress", observe)
+    monkeypatch.setattr(system_archive_jobs, "restore_system_archive", restore)
+    event.listen(engine, "before_cursor_execute", progress_writes)
+    try:
+        process_background_job(job_id, sessionmaker(bind=engine),
+                               expected_execution=None if mode == "direct" else execution)
+    finally:
+        event.remove(engine, "before_cursor_execute", progress_writes)
+    assert [s[2] for s in checks if s[0] == "restoring_assets" and s[3] == 100] == list(range(1, 101))
+    if mode == "direct":
+        assert len(transactions) == len(checks)
+    else:
+        assert transactions == [10.0, 11.0]
+    with Session(engine) as db:
+        task = db.get(BackgroundJob, job_id)
+        if mode == "cancel":
+            assert task.status == "cancelled"
+            assert db.query(Conversation).count() == db.query(ArchiveRestoreReceipt).count() == 0
+            assert db.query(User).count() == 1
+            assert not any(p.is_file() for p in Path(get_settings().asset_storage_dir).rglob("*"))
+        else:
+            assert task.status == "committed" and task.progress == 100
+            assert task.processed_items == task.total_items == db.query(Conversation).count() == 2
+            assert db.query(ArchiveRestoreReceipt).count() == 1
 
 
 def test_system_archive_choice_migration_round_trip(isolated_schema):

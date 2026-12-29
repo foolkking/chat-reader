@@ -16,6 +16,7 @@ export type AdminUser = {
 export type RegistrationPolicy = { registration_mode: "CLOSED" | "INVITE_ONLY" | "OPEN"; require_admin_approval: boolean; email_verification_enabled: boolean; password_reset_enabled: boolean; smtp_configured: boolean; revision: string };
 export type RegistrationPolicyPatch = Partial<Omit<RegistrationPolicy, "smtp_configured" | "revision">>;
 export type AdminUserUpdate = { id: string; status: AdminUserStatus; user: AdminUser };
+export type AccountIdentity = Pick<AdminUser, "id" | "email" | "display_name">;
 
 export class AdminRequestError extends Error {
   constructor(message: string, public readonly status: number, public readonly code?: string) { super(message); this.name = "AdminRequestError"; }
@@ -91,7 +92,7 @@ export const adminApi = {
   withdrawImportFormat: (id: string) => request<void>(`/api/admin/import-formats/${id}/publication`, { method: "DELETE" }),
   userPage: (q = "", state = "ALL", offset = 0, signal?: AbortSignal) => request<Page<AdminUser>>(`/api/admin/access/users/page?limit=20&offset=${offset}&q=${encodeURIComponent(q)}&state=${encodeURIComponent(state)}`, { signal: adminAccountSignal(signal) }),
   user: (id: string, signal?: AbortSignal) => request<AdminUser>(`/api/admin/access/users/${id}`, { signal: adminAccountSignal(signal) }),
-  users: () => request<AdminUser[]>("/api/admin/access/users"),
+  accountChoices: (q: string, offset: number, signal: AbortSignal) => request<Page<AccountIdentity>>(`/api/admin/access/users/page?view=identity&limit=20&offset=${offset}&q=${encodeURIComponent(q)}`, { signal: adminAccountSignal(signal) }),
   setUserStatus: (id: string, status: "ACTIVE" | "DISABLED") => request<AdminUserUpdate>(`/api/admin/access/users/${id}/status`, { ...json("PATCH", { status }), signal: adminAccountSignal() }),
   approveUser: (id: string) => request<AdminUserUpdate>(`/api/admin/access/users/${id}/approve`, { method: "POST", signal: adminAccountSignal() }),
   rejectUser: (id: string) => request<AdminUserUpdate>(`/api/admin/access/users/${id}/reject`, { method: "POST", signal: adminAccountSignal() }),

@@ -48,7 +48,8 @@ def user_rows(db: Session, rows: list[User]) -> list[dict]:
     } for row in rows]
 
 
-def users_page(db: Session, *, q: str, state: str, offset: int, limit: int) -> dict:
+def users_page(db: Session, *, q: str, state: str, offset: int, limit: int,
+               identity_only: bool = False) -> dict:
     query = db.query(User)
     if q.strip():
         # Search literal text: '%' and '_' must not expand the administrator's scope.
@@ -66,6 +67,12 @@ def users_page(db: Session, *, q: str, state: str, offset: int, limit: int) -> d
     }
     if state in predicates:
         query = query.filter(predicates[state])
-    total = query.count()
-    rows = query.order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit).all()
-    return {"items": user_rows(db, rows), "total": total, "offset": offset, "limit": limit}
+    total = query.with_entities(func.count(User.id)).scalar()
+    page = query.order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit)
+    if identity_only:
+        # Picking an account doesn't require inventorying its private content.
+        items = [{"id": str(uid), "email": email, "display_name": name}
+                 for uid, email, name in page.with_entities(User.id, User.normalized_email, User.display_name)]
+    else:
+        items = user_rows(db, page.all())
+    return {"items": items, "total": total, "offset": offset, "limit": limit}

@@ -1003,9 +1003,11 @@ def process_background_job(
                 job.job_type == "conversation_export"
                 and payload.get("export_format") in {"markdown_bundle", "canjson_bundle"}
             )
+            archive_restore = job.job_type in {"personal_archive_restore", "system_archive_restore"}
             coalesce_package_progress = (
                 db.get_bind().dialect.name == "postgresql"
-                and (job.job_type in {"offline_package", "attachment_batch_download"} or attachment_bundle_job)
+                and (job.job_type in {"offline_package", "attachment_batch_download"}
+                     or attachment_bundle_job or archive_restore)
                 and expected_execution is not None
             )
             package_progress_published_at: float | None = None
@@ -1718,7 +1720,10 @@ def process_background_job(
                 # count messages, assets, then one package. Do not pair a stale
                 # in-memory message total with the final package total (e.g. 2/1).
                 committed_values.update(processed_items=1, total_items=1)
-            elif job.job_type == "personal_search_backfill":
+            elif job.job_type == "personal_search_backfill" or archive_restore:
+                # A restore may have last reported an asset or message count.
+                # Its committed unit is conversations, even if the final
+                # progress snapshot fell inside the supervisor's sample window.
                 committed_values["total_items"] = processed_items
             superseded_ids = list(getattr(package, "_superseded_ids", [])) if job.job_type == "offline_package" else []
             if is_sqlite and job.job_type not in {"content_noise_scan", "adaptive_import_analysis"}:

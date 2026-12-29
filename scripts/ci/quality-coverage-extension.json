@@ -5341,6 +5341,58 @@
         "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order"
       ],
       "reason": "Verify placement in unclassified and project scopes, stale neighbor rollback, pin boundaries, descending readback and dense rank normalization."
+    },
+    "tests/test_admin_users.py": {
+      "previous_source_lf_sha256": "8bf8bb6179435638d377ed1a9661c8bba96546a461e6fee1e2902da4d93f3b95",
+      "source_lf_sha256": "68539f3838c373e8617a615de9c8b75e0cd41e844310a35b1575d716f8ab79e8",
+      "previous_nodeids": [
+        "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[approve-False-ACTIVE-APPROVED-True]",
+        "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[approve-True-PENDING-APPROVED-False]",
+        "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[reject-False-DISABLED-REJECTED-False]",
+        "tests/test_admin_users.py::test_status_acknowledges_real_revocation_and_pending_enable",
+        "tests/test_admin_users.py::test_directory_filters_are_literal_paginated_and_root_only",
+        "tests/test_admin_users.py::test_deletion_idempotency_persisted_state_session_lock_and_retry"
+      ],
+      "nodeids": [
+        "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[approve-False-ACTIVE-APPROVED-True]",
+        "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[approve-True-PENDING-APPROVED-False]",
+        "tests/test_admin_users.py::test_review_acknowledges_the_persisted_account_without_bypassing_verification[reject-False-DISABLED-REJECTED-False]",
+        "tests/test_admin_users.py::test_status_acknowledges_real_revocation_and_pending_enable",
+        "tests/test_admin_users.py::test_directory_filters_are_literal_paginated_and_root_only",
+        "tests/test_admin_users.py::test_account_picker_pages_only_public_identity_without_loading_usage",
+        "tests/test_admin_users.py::test_deletion_idempotency_persisted_state_session_lock_and_retry"
+      ],
+      "added_nodeids": [
+        "tests/test_admin_users.py::test_account_picker_pages_only_public_identity_without_loading_usage"
+      ],
+      "reason": "Verify bounded identity pages with literal search and root access, no content statistics."
+    },
+    "tests/test_system_archive_tasks_postgres.py": {
+      "previous_source_lf_sha256": "1222291cbe66a4bf1bbbaecf6b710474ef90c990c533a0945b7667f96985ab73",
+      "source_lf_sha256": "578c43deb01d06e4003d74ed851dd17924f45c7e2725e17d93528c57645b053f",
+      "previous_nodeids": [
+        "tests/test_system_archive_tasks_postgres.py::test_system_restore_concurrent_confirmation_and_real_worker",
+        "tests/test_system_archive_tasks_postgres.py::test_late_system_restore_cancellation_rolls_back_identity_configuration_and_files",
+        "tests/test_system_archive_tasks_postgres.py::test_system_archive_choice_migration_round_trip",
+        "tests/test_system_archive_tasks_postgres.py::test_system_export_concurrent_request_is_idempotent",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_waits_for_preferences_without_inverting_table_lock_order"
+      ],
+      "nodeids": [
+        "tests/test_system_archive_tasks_postgres.py::test_system_restore_concurrent_confirmation_and_real_worker",
+        "tests/test_system_archive_tasks_postgres.py::test_late_system_restore_cancellation_rolls_back_identity_configuration_and_files",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_progress_preserves_checks_and_uses_conversation_total[supervised]",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_progress_preserves_checks_and_uses_conversation_total[direct]",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_progress_preserves_checks_and_uses_conversation_total[cancel]",
+        "tests/test_system_archive_tasks_postgres.py::test_system_archive_choice_migration_round_trip",
+        "tests/test_system_archive_tasks_postgres.py::test_system_export_concurrent_request_is_idempotent",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_waits_for_preferences_without_inverting_table_lock_order"
+      ],
+      "added_nodeids": [
+        "tests/test_system_archive_tasks_postgres.py::test_restore_progress_preserves_checks_and_uses_conversation_total[supervised]",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_progress_preserves_checks_and_uses_conversation_total[direct]",
+        "tests/test_system_archive_tasks_postgres.py::test_restore_progress_preserves_checks_and_uses_conversation_total[cancel]"
+      ],
+      "reason": "Check supervised restore progress writes, full direct progress and late cancellation rollback with real PostgreSQL."
     }
   },
   "api_new_file_nodeids": {
