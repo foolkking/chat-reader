@@ -7,6 +7,13 @@ from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 
+def defer_routes(capacity: int | None, available: int | None) -> bool:
+    # A shared machine can have a large physical capacity but very little
+    # headroom at startup. Only the timing of imports depends on this sample.
+    return ((capacity is not None and capacity <= 1 << 30)
+            or (available is not None and available <= 512 << 20))
+
+
 # Original registration order, router export, and first path segments. These
 # segments only trigger loading. FastAPI still matches paths, methods and data.
 GROUPS = (

@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 32,
+      "count": 36,
       "shard": 1,
-      "source_lf_sha256": "40990843f8ec0996ca14a0474f782fc8cb36300ae43064ff0fea885cbeeb5acd"
+      "source_lf_sha256": "6f5ea16c7fc8f8bfb91b95e24ee694f8e3eb2c9bb98720a1265c56a788380e5c"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -5484,6 +5484,25 @@
         "tests/test_web_feature_completion.py::test_reading_baseline_above_100k_only_changes_membership_deltas"
       ],
       "reason": "Exercise an explicit reading baseline above 100,000 visible messages and verify unchanged rows, deletion and restoration without re-insertion."
+    },
+    "tests/test_search_correctness_postgres.py": {
+      "previous_source_lf_sha256": "118d47204de88111c650467535355fe75cc185b950b7bc2c70f2c4b77f95f976",
+      "source_lf_sha256": "35e5c4697a4b6520a70ac8cc75a1d2d5152c1d6866d9b0cc0df414c961b7acc0",
+      "previous_nodeids": [
+        "tests/test_search_correctness_postgres.py::test_literal_wildcards_do_not_expand_through_postgres_fts_or_like",
+        "tests/test_search_correctness_postgres.py::test_search_page_materializes_only_page_bodies"
+      ],
+      "nodeids": [
+        "tests/test_search_correctness_postgres.py::test_personal_and_annotation_vectors_are_written_once_and_repaired_on_demand",
+        "tests/test_search_correctness_postgres.py::test_rename_updates_each_changed_row_once_and_preserves_attachment_names",
+        "tests/test_search_correctness_postgres.py::test_literal_wildcards_do_not_expand_through_postgres_fts_or_like",
+        "tests/test_search_correctness_postgres.py::test_search_page_materializes_only_page_bodies"
+      ],
+      "added_nodeids": [
+        "tests/test_search_correctness_postgres.py::test_personal_and_annotation_vectors_are_written_once_and_repaired_on_demand",
+        "tests/test_search_correctness_postgres.py::test_rename_updates_each_changed_row_once_and_preserves_attachment_names"
+      ],
+      "reason": "Keep both existing PostgreSQL search cases. Check single-write vector updates, skipped unchanged rows, repair, rollback and rename isolation."
     }
   },
   "api_new_file_nodeids": {
@@ -5681,6 +5700,7 @@
       "tests/test_small_stack_processing.py::test_password_workspace_bounds_parallel_hash_and_verify",
       "tests/test_small_stack_processing.py::test_auth_import_does_not_allocate_a_password_workspace",
       "tests/test_small_stack_processing.py::test_missing_account_still_verifies_once_and_always_rejects",
+      "tests/test_small_stack_processing.py::test_defer_routes_on_a_busy_shared_host_as_well_as_a_small_stack",
       "tests/test_small_stack_processing.py::test_deferred_api_has_all_eager_operations_in_original_order",
       "tests/test_small_stack_processing.py::test_cold_api_uses_auth_dependency_validation_and_method_matching",
       "tests/test_small_stack_processing.py::test_every_registered_path_loads_all_matching_groups_before_method_selection",
@@ -5698,6 +5718,9 @@
       "tests/test_small_stack_processing.py::test_analysis_unit_progress_preserves_worker_wait_across_real_claims",
       "tests/test_small_stack_processing.py::test_standby_releases_private_pages_with_hysteresis",
       "tests/test_small_stack_processing.py::test_pressure_only_defers_preparation_until_work_is_due",
+      "tests/test_small_stack_processing.py::test_shared_host_only_keeps_the_child_during_a_real_handoff",
+      "tests/test_small_stack_processing.py::test_idle_child_release_does_not_cause_another_cold_start",
+      "tests/test_small_stack_processing.py::test_standalone_pressure_does_not_starve_maintenance_or_legacy_recovery",
       "tests/test_small_stack_processing.py::test_cold_queue_hint_distinguishes_backoff_and_legacy_recovery",
       "tests/test_small_stack_processing.py::test_batched_spool_keeps_duplicate_ids_complex_messages_and_long_bodies_separate",
       "tests/test_small_stack_processing.py::test_directory_streams_across_cursor_and_spool_boundaries",

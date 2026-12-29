@@ -4,16 +4,15 @@ import logging
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.annotation import ConversationAnnotation
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.search_document import SearchDocument
-from app.models.import_record import utc_now
 from app.core.observability import structured_event
 from app.services.execution_control import business_progress
+from app.services.search.document_write import sync_text_document
 
 ANNOTATION_NAMESPACE = uuid.UUID("7e6f2f90-7e5b-4cb3-bf82-4f7fd2b1a6b8")
 _BODY_READ_BATCH_SIZE = 8
@@ -37,37 +36,30 @@ def annotation_document_id(annotation_id: uuid.UUID) -> uuid.UUID:
 
 def sync_annotation_document(db: Session, annotation: ConversationAnnotation) -> str:
     """Upsert one annotation document, or remove it when deleted/empty."""
-    document_id = annotation_document_id(annotation.id)
-    existing = db.get(SearchDocument, document_id)
+    action = sync_text_document(
+        db, annotation_document_id(annotation.id), "annotation", _annotation_values(db, annotation),
+    )
+    if action != "skipped":
+        db.flush()
+    return action
+
+
+def _annotation_values(db: Session, annotation: ConversationAnnotation) -> dict | None:
     if annotation.is_deleted:
-        if existing is not None and existing.document_type == "annotation":
-            db.delete(existing)
-            db.flush()
-            return "deleted"
-        return "skipped"
+        return None
     conversation = db.get(Conversation, annotation.conversation_id)
     if conversation is None or conversation.deleted_at is not None:
-        if existing is not None and existing.document_type == "annotation":
-            db.delete(existing)
-            db.flush()
-            return "deleted"
-        return "skipped"
-    message = db.get(Message, annotation.message_id) if annotation.message_id else None
+        return None
     comment = (annotation.comment_markdown or "").strip()
     quote = (annotation.quote or "").strip()
     plain_text = " ".join(part for part in (comment, quote) if part).strip()
     if not plain_text:
-        if existing is not None and existing.document_type == "annotation":
-            db.delete(existing)
-            db.flush()
-            return "deleted"
-        return "skipped"
-    values = {
-        "id": document_id,
+        return None
+    message = db.get(Message, annotation.message_id) if annotation.message_id else None
+    return {
         "conversation_id": annotation.conversation_id,
         "message_id": annotation.message_id,
         "message_version_id": annotation.message_version_id,
-        "document_type": "annotation",
         "role": None,
         "title": conversation.display_title,
         "plain_text": plain_text,
@@ -89,28 +81,6 @@ def sync_annotation_document(db: Session, annotation: ConversationAnnotation) ->
             "end_offset": annotation.end_offset,
         },
     }
-    if existing is None:
-        db.add(SearchDocument(**values, indexed_at=utc_now()))
-        db.flush()
-        _refresh_annotation_vector(db, document_id)
-        return "created"
-    if existing.document_type != "annotation":
-        raise ValueError(f"Search document id collision for annotation {annotation.id}")
-    if all(getattr(existing, key) == value for key, value in values.items() if key != "id"):
-        return "skipped"
-    for key, value in values.items():
-        if key != "id":
-            setattr(existing, key, value)
-    existing.indexed_at = utc_now()
-    db.flush()
-    _refresh_annotation_vector(db, document_id)
-    return "updated"
-
-
-def _refresh_annotation_vector(db: Session, document_id: uuid.UUID) -> None:
-    if db.get_bind().dialect.name == "postgresql":
-        db.execute(text("UPDATE search_documents SET search_tsv=to_tsvector('simple', search_text) "
-                        "WHERE id=:id AND document_type='annotation'"), {"id": document_id})
 
 
 def sync_annotations_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> AnnotationIndexResult:

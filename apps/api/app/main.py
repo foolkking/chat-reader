@@ -4,10 +4,10 @@ from fastapi.responses import JSONResponse
 
 from app.api.processing_policy import ContentRequestBudget, request_processing_policy
 from app.api.request_slots import request_slot
-from app.api.route_groups import ReaderAPI
+from app.api.route_groups import ReaderAPI, defer_routes
 from app.core.auth_middleware import AuthenticationMiddleware
 from app.core.config import get_settings
-from app.core.memory import effective_total_memory_bytes
+from app.core.memory import available_memory_bytes, effective_total_memory_bytes
 from app.core.observability import RequestObservabilityMiddleware
 from app.services.account_storage import StorageExceeded, StoragePolicyChanged
 from app.services.app_info import API_VERSION
@@ -17,9 +17,8 @@ from app.services.uploads import configure_multipart_parser
 settings = get_settings()
 configure_multipart_parser(settings)
 
-capacity = effective_total_memory_bytes()
 app = ReaderAPI(
-    deferred=capacity is not None and capacity <= 1024**3,
+    deferred=defer_routes(effective_total_memory_bytes(), available_memory_bytes()),
     dependencies=[Depends(request_slot)],
     processing_dependency=Depends(request_processing_policy),
     title="chat-reader API",

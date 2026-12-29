@@ -319,6 +319,16 @@ def test_missing_account_still_verifies_once_and_always_rejects(monkeypatch):
     db.commit.assert_not_called()
 
 
+def test_defer_routes_on_a_busy_shared_host_as_well_as_a_small_stack():
+    from app.api.route_groups import defer_routes
+
+    assert defer_routes(1024 << 20, None)
+    assert defer_routes(1870 << 20, 280 << 20)
+    assert defer_routes(None, 512 << 20)
+    assert not defer_routes(1870 << 20, 513 << 20)
+    assert not defer_routes(None, None)
+
+
 def test_deferred_api_has_all_eager_operations_in_original_order():
     from app.api.route_groups import GROUPS, ReaderAPI, load_router, segment
 
@@ -808,6 +818,74 @@ def test_pressure_only_defers_preparation_until_work_is_due(monkeypatch):
     assert events.count("prepared") == events.count("activate") == events.count("claim") == 1
     assert events.index("poll_wait") < events.index("prepared") < events.index("claim") < events.index("activate")
     assert loop.completed == 1 and not loop.held
+
+
+def test_shared_host_only_keeps_the_child_during_a_real_handoff(monkeypatch):
+    loop, prepare, children = _prepared_loop(monkeypatch, jobs=1, stop_after_waits=5)
+    spec = SimpleNamespace(name="app.workers.import_worker")
+    monkeypatch.setattr(supervisor, "sys", SimpleNamespace(
+        platform="linux", modules={"__main__": SimpleNamespace(__spec__=spec)},
+    ))
+    monkeypatch.setattr(supervisor, "prepare_execution_child", prepare)
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 640 << 20)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 280 << 20)
+    probes = []
+
+    def hint():
+        probes.append(loop.wait_count)
+        return loop.wait_count == 1 and bool(loop.jobs), False
+
+    def wait(seconds):
+        loop.wait(seconds)
+        if loop.wait_count == 2:
+            loop.clock += supervisor.HANDOFF_SECONDS
+        if loop.wait_count >= 3:
+            assert not any(child.alive for child in children)
+
+    monkeypatch.setattr(supervisor, "_queue_state", hint)
+    monkeypatch.setattr(supervisor, "_standalone_backlog", lambda: False)
+    loop.shutdown.wait = wait
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown)
+    events = [e[0] for e in loop.events]
+    assert events.index("poll_wait") < events.index("prepared") < events.index("claim") < events.index("activate")
+    assert events.count("prepared") == 2 and events.count("retire_prepared") == 1
+    assert events.count("claim") == 2 and loop.completed == 1 and not loop.held
+    assert probes == [0, 1, 2, 3, 4]
+    assert ("poll_wait", 0.25) in loop.events
+
+
+def test_idle_child_release_does_not_cause_another_cold_start(monkeypatch):
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 383 << 20)
+    assert not supervisor._room_for_idle_child(running=True)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 447 << 20)
+    assert not supervisor._room_for_idle_child(running=False)
+    assert supervisor._room_for_idle_child(running=True)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: 448 << 20)
+    assert supervisor._room_for_idle_child(running=False)
+
+
+def test_standalone_pressure_does_not_starve_maintenance_or_legacy_recovery(monkeypatch):
+    loop, prepare, children = _prepared_loop(monkeypatch, stop_after_waits=4)
+    spec = SimpleNamespace(name="app.workers.import_worker")
+    monkeypatch.setattr(supervisor, "sys", SimpleNamespace(
+        platform="linux", modules={"__main__": SimpleNamespace(__spec__=spec)},
+    ))
+    monkeypatch.setattr(supervisor, "prepare_execution_child", prepare)
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 640 << 20)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: (512 if not loop.wait_count else 200) << 20)
+    monkeypatch.setattr(supervisor, "_standalone_backlog", lambda: False)
+    monkeypatch.setattr(supervisor, "_queue_state", lambda: (False, loop.wait_count == 2))
+
+    def wait(seconds):
+        loop.wait(seconds)
+        if loop.wait_count == 2:
+            assert all(not c.alive for c in children)
+            loop.clock += 31
+
+    loop.shutdown.wait = wait
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown)
+    assert [e[1] for e in loop.events if e[0] == "spawn"] == ["maintenance", "recovery"]
+    assert len(children) == 1 and not children[0].alive and not loop.held
 
 
 def test_cold_queue_hint_distinguishes_backoff_and_legacy_recovery(tmp_path, monkeypatch):

@@ -1,13 +1,11 @@
 """Owner-only notebook/description search, maintained in the writing transaction."""
 import uuid
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.annotation import ConversationNotebook
 from app.models.conversation import Conversation
-from app.models.search_document import SearchDocument
-from app.models.import_record import utc_now
+from app.services.search.document_write import sync_text_document
 
 NAMESPACE = uuid.UUID("0ccbbfa4-333e-440f-9734-8f507d826b9d")
 
@@ -24,26 +22,14 @@ def sync_personal_content(db: Session, conversation: Conversation) -> None:
     ) if notebook else ""
     for kind, body in (("description", conversation.description_markdown or ""), ("notebook", notebook_text)):
         document_id = uuid.uuid5(NAMESPACE, f"{conversation.id}:{kind}")
-        existing = db.get(SearchDocument, document_id)
         if conversation.deleted_at or not body.strip():
-            if existing:
-                db.delete(existing)
+            sync_text_document(db, document_id, kind, None)
             continue
-        values = dict(
-            conversation_id=conversation.id, document_type=kind,
+        sync_text_document(db, document_id, kind, dict(
+            conversation_id=conversation.id,
             title=conversation.display_title, plain_text=body, search_text=body,
             source_type=conversation.source_type, source_profile=conversation.source_profile,
             created_at=notebook.updated_at if kind == "notebook" and notebook else conversation.updated_at,
-            metadata_={"subject_key": subject}, indexed_at=utc_now(),
-        )
-        if existing is None:
-            db.add(SearchDocument(id=document_id, **values))
-        else:
-            for name, value in values.items():
-                setattr(existing, name, value)
+            metadata_={"subject_key": subject},
+        ))
     db.flush()
-    if db.get_bind().dialect.name == "postgresql":
-        db.execute(text(
-            "UPDATE search_documents SET search_tsv = to_tsvector('simple', coalesce(search_text, '')) "
-            "WHERE conversation_id = :id AND document_type IN ('notebook', 'description')"
-        ), {"id": conversation.id})

@@ -34,6 +34,8 @@ SCAN_YIELD_TIME = timedelta(minutes=1)
 HANDOFF_SECONDS = 5
 RESOURCE_ERRORS = {errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ENOSPC}
 MIB = 1024**2
+INTERPRETER_BYTES = 64 * MIB
+WORKSPACE_BYTES = (128 + 64) * MIB
 
 
 def _room_for_standby(*, running):
@@ -45,13 +47,17 @@ def _room_for_standby(*, running):
     # The supervisor and a prepared child each have about 55 MiB of private
     # pages. Leave room for the parser reserve and one workspace. Use a wider
     # restart threshold so an idle child cannot cause its own respawn loop.
-    interpreter = 64 * MIB
-    reserve = 128 * MIB
-    workspace = 64 * MIB
-    if total < 2 * interpreter + reserve + workspace:
+    if total < 2 * INTERPRETER_BYTES + WORKSPACE_BYTES:
         return False
-    floor = min(total // 2, reserve + workspace)
-    return available >= floor + (0 if running else interpreter)
+    floor = min(total // 2, WORKSPACE_BYTES)
+    return available >= floor + (0 if running else INTERPRETER_BYTES)
+
+
+def _room_for_idle_child(*, running):
+    # Outside a burst, leave a second workspace for the API on shared hosts.
+    # Freeing the child alone must not immediately pay for starting it again.
+    available = available_memory_bytes()
+    return available is not None and available >= 2 * WORKSPACE_BYTES + (0 if running else INTERPRETER_BYTES)
 
 
 def _queue_state():
@@ -760,14 +766,29 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 elif not _can_prepare_offline(running=True):
                                     retire_idle()
                                     previous_offline = False
+                        # A cold standalone worker only needs one cheap queue
+                        # probe per idle poll. A real completion, never a poll
+                        # or maintenance pass, opens the brief warm handoff.
+                        queue_hint = None
+                        if (adaptive and spec.name == "app.workers.import_worker"
+                                and template is None and not compact_template
+                                and (last_execution_exit_at is None
+                                     or preparation_start - last_execution_exit_at >= HANDOFF_SECONDS)
+                                and not _room_for_idle_child(running=prepared is not None)):
+                            queue_hint = _queue_state()
+                            due, legacy_recovery_needed = queue_hint
+                            if not due:
+                                retire_idle()
+                                defer_preparation = True
                         # A dedicated worker can run an isolated task directly
                         # in its prepared process. Keeping a fork parent as well
                         # adds copy-on-write pages with no startup time to save.
                         # Switch only between jobs, never discard a ready child.
-                        if (reuse_standby and not template_unavailable and not previous_offline
+                        if (not defer_preparation and reuse_standby and not template_unavailable and not previous_offline
                                 and prepared is None
                                 and (compact_template or template is not None or _standalone_backlog())):
-                            due, legacy_recovery_needed = _queue_state()
+                            queue_hint = queue_hint if queue_hint is not None else _queue_state()
+                            due, legacy_recovery_needed = queue_hint
                             prepare_compact(due)
                             defer_preparation = not due
                         if shutdown.requested or reporter.superseded:
@@ -775,7 +796,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         if not defer_preparation and prepare_child is not None and template is None:
                             if prepared is not None and prepared.process.poll() is not None:
                                 retire_idle()
-                            if adaptive and not _room_for_standby(running=prepared is not None):
+                            if adaptive and queue_hint is None and not _room_for_standby(running=prepared is not None):
                                 due, legacy_recovery_needed = _queue_state()
                                 if not due:
                                     retire_idle()

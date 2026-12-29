@@ -6,7 +6,7 @@ import tracemalloc
 
 import pytest
 from sqlalchemy.orm import Session
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from app.models.conversation import Conversation
 from app.models.search_document import SearchDocument
@@ -18,6 +18,114 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
     reason="requires explicitly selected disposable PostgreSQL",
 )
+
+
+def test_personal_and_annotation_vectors_are_written_once_and_repaired_on_demand(isolated_schema):
+    from app.models.annotation import ConversationAnnotation, ConversationNotebook
+    from app.services.search.annotation_indexer import sync_annotation_document
+    from app.services.search.personal_content_indexer import sync_personal_content
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    writes = []
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def count_writes(connection, cursor, statement, parameters, context, many):
+        sql = " ".join(statement.lower().split())
+        if sql.startswith(("insert into search_documents", "update search_documents", "delete from search_documents")):
+            writes.append((cursor.rowcount, "to_tsvector" in sql))
+
+    with Session(engine, autoflush=False) as db:
+        conversation = Conversation(owner_user_id=LEGACY_OWNER_USER_ID, title="Synthetic", display_title="Synthetic",
+            source_type="manual", source_profile="manual", parser_version="test", description_markdown="descriptionfirst")
+        db.add(conversation)
+        db.flush()
+        notebook = ConversationNotebook(conversation_id=conversation.id, subject_key=str(LEGACY_OWNER_USER_ID),
+            title="Notebook", blocks=[{"markdown": "notebookfirst"}])
+        annotation = ConversationAnnotation(conversation_id=conversation.id, subject_key=str(LEGACY_OWNER_USER_ID),
+            comment_markdown="commentfirst", quote="selected")
+        db.add_all([notebook, annotation])
+        db.flush()
+        sync_personal_content(db, conversation)
+        assert sync_annotation_document(db, annotation) == "created"
+        db.commit()
+        assert writes == [(1, True)] * 3
+        writes.clear()
+        sync_personal_content(db, conversation)
+        assert sync_annotation_document(db, annotation) == "skipped"
+        assert not writes
+
+        annotation.color = "blue"
+        assert sync_annotation_document(db, annotation) == "updated"
+        assert writes == [(1, False)]
+        writes.clear()
+        annotation.comment_markdown = "commentsecond"
+        notebook.blocks = [{"markdown": "notebooksecond"}]
+        db.flush()
+        sync_personal_content(db, conversation)
+        assert sync_annotation_document(db, annotation) == "updated"
+        assert writes == [(1, True)] * 2
+        vectors = text("SELECT document_type FROM search_documents "
+                       "WHERE search_tsv @@ plainto_tsquery('simple', :word)")
+        for term, kind in (("notebooksecond", "notebook"), ("commentsecond", "annotation"),
+                           ("descriptionfirst", "description"), ("selected", "annotation")):
+            assert db.scalars(vectors, {"word": term}).all() == [kind]
+        for term in ("notebookfirst", "commentfirst"):
+            assert not db.scalars(vectors, {"word": term}).all()
+
+        db.execute(text("UPDATE search_documents SET search_tsv = NULL WHERE document_type <> 'notebook'"))
+        writes.clear()
+        sync_personal_content(db, conversation)
+        assert sync_annotation_document(db, annotation) == "updated"
+        assert writes == [(1, True)] * 2
+        assert db.scalar(text("SELECT count(*) FROM search_documents WHERE search_tsv IS NOT NULL")) == 3
+        annotation.is_deleted = True
+        conversation.description_markdown = None
+        sync_personal_content(db, conversation)
+        assert sync_annotation_document(db, annotation) == "deleted"
+        assert db.scalars(text("SELECT document_type FROM search_documents")).all() == ["notebook"]
+        db.rollback()
+        assert db.scalars(vectors, {"word": "commentfirst"}).all() == ["annotation"]
+        assert db.scalars(vectors, {"word": "notebookfirst"}).all() == ["notebook"]
+        assert db.scalars(vectors, {"word": "descriptionfirst"}).all() == ["description"]
+
+
+def test_rename_updates_each_changed_row_once_and_preserves_attachment_names(isolated_schema):
+    from app.services.search.document_write import sync_conversation_title
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    with Session(engine) as db:
+        conversation = Conversation(owner_user_id=LEGACY_OWNER_USER_ID, title="Old", display_title="Old",
+            first_user_message="preamble", summary="synopsis", source_type="manual",
+            source_profile="manual", parser_version="test")
+        db.add(conversation)
+        db.flush()
+        for kind, title in (("conversation", "Old"), ("message", None), ("attachment", "file.pdf"),
+                            ("heading", "NewTitle")):
+            db.add(SearchDocument(conversation_id=conversation.id, document_type=kind, title=title,
+                                  plain_text=kind, search_text=kind))
+        db.flush()
+        writes = []
+
+        @event.listens_for(engine, "after_cursor_execute")
+        def track(connection, cursor, statement, parameters, context, many):
+            if statement.lower().startswith("update search_documents"):
+                writes.append(cursor.rowcount)
+
+        conversation.title = conversation.display_title = "NewTitle"
+        sync_conversation_title(db, conversation)
+        assert writes == [1, 1]
+        writes.clear()
+        sync_conversation_title(db, conversation)
+        assert sum(writes) == 0
+        db.commit()
+        assert dict(db.execute(text("SELECT document_type, title FROM search_documents")).all()) == {
+            "conversation": "NewTitle", "message": "NewTitle", "heading": "NewTitle", "attachment": "file.pdf",
+        }
+        assert db.scalar(text("SELECT count(*) FROM search_documents WHERE document_type = 'conversation' "
+                              "AND search_tsv @@ to_tsquery('simple', 'newtitle & preamble & synopsis')")) == 1
+        assert db.scalar(text("SELECT search_text FROM search_documents WHERE document_type = 'message'")) == "message"
 
 
 def test_literal_wildcards_do_not_expand_through_postgres_fts_or_like(isolated_schema) -> None:
