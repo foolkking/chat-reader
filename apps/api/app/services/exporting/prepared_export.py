@@ -16,6 +16,7 @@ from app.services.exporting.selection_scope import uuid_members
 from app.services.exporting.export_service import (
     ExportError,
     _iter_content_chunks,
+    _message_count_statement,
     _STREAM_CHUNK_BYTES,
     _write_export_event,
     export_conversation_canjson_v2,
@@ -128,8 +129,15 @@ def _direct_snapshot(db, conversation_id, scope, options):
                    Conversation.source_profile, Conversation.created_at, Conversation.updated_at]
         if options.include_description:
             columns.append(Conversation.description_markdown)
+        query = select(Conversation, InstanceFeaturePolicy, UserLimitOverride)
+        # Use canonical current versions, never the denormalized conversation
+        # count. A correlated subquery runs only for the authorized row.
+        transaction = snapshot.info.get("archive_read_transaction")
+        count_markdown = transaction is not None and options.format == "markdown_v2" and not options.message_ids
+        if count_markdown:
+            query = query.add_columns(_message_count_statement(Conversation.id).correlate(Conversation).scalar_subquery())
         row = snapshot.execute(
-            select(Conversation, InstanceFeaturePolicy, UserLimitOverride)
+            query
             .select_from(Conversation)
             .options(load_only(*columns))
             .outerjoin(InstanceFeaturePolicy, InstanceFeaturePolicy.id == 1)
@@ -139,6 +147,8 @@ def _direct_snapshot(db, conversation_id, scope, options):
         ).one_or_none()
         if row is None:
             raise ExportError("Conversation not found.", 404)
+        if count_markdown:
+            snapshot.info["direct_markdown_count"] = (conversation_id, transaction, row[3])
         # Keep the authorized conversation in the identity map for the serializer.
         with processing_values(resolve_policy(row[1], row[2])):
             yield snapshot

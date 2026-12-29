@@ -93,6 +93,24 @@ def _load_selected_turn(
     base: Query,
     anchor_message_id: uuid.UUID | None,
 ) -> _SelectedTurn | None:
+    user_roles = ("user", "prompt", "human")
+    if anchor_message_id is None:
+        # Only message metadata, from the same owner/share scope. One lookahead
+        # row distinguishes a complete short conversation from a partial turn.
+        prefix = base.order_by(Message.order_key.asc()).limit(9).all()
+        if not prefix:
+            return _SelectedTurn([], 0, 0, 0, None, None)
+        complete = len(prefix) < 9
+        # A later prompt can change the grouping of an all-assistant prefix.
+        # In that case the indexed path below must check the entire scope.
+        if complete or any(m.role.lower() in user_roles for m in prefix):
+            first_end = reader_turn_ranges([(m.role, m.turn_index, m.standalone_answer) for m in prefix])[0][1]
+            if complete or first_end < len(prefix):
+                return _SelectedTurn(
+                    prefix[:first_end], 0, first_end, len(prefix) if complete else base.count(),
+                    None, prefix[first_end].id if first_end < len(prefix) else None,
+                )
+
     total_messages = base.count()
     if total_messages == 0:
         return _SelectedTurn([], 0, 0, 0, None, None)
@@ -100,7 +118,7 @@ def _load_selected_turn(
     anchor = (
         base.filter(Message.id == anchor_message_id).one_or_none()
         if anchor_message_id is not None
-        else base.order_by(Message.order_key.asc()).first()
+        else prefix[0]
     )
     if anchor is None:
         raise ValueError("Anchor message not found.")
@@ -108,7 +126,6 @@ def _load_selected_turn(
     # A user/prompt/human message starts a turn in the canonical Reader
     # contract. Use case-insensitive SQL predicates so imported role casing
     # does not force a fallback to full-message loading.
-    user_roles = ("user", "prompt", "human")
     has_user_role = base.filter(func.lower(Message.role).in_(user_roles)).first() is not None
     if has_user_role:
         boundary = or_(func.lower(Message.role).in_(user_roles),

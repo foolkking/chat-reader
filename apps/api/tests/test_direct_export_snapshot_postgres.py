@@ -97,7 +97,9 @@ def test_authorized_direct_export_uses_one_policy_snapshot_and_only_resolves_ref
 
     event.listen(engine, "before_cursor_execute", capture)
     try:
-        assert "Synthetic text" in export()
+        data = export()
+        assert "Synthetic text" in data and "message_count: 1\n" in data
+        assert len(statements) == 2  # authorized header with live count, then a single bounded batch
         assert sum("FROM conversations " in sql for sql in statements) == 1
         assert not any("description_markdown" in sql or "FROM attachments" in sql for sql in statements)
         with Session(engine) as db:

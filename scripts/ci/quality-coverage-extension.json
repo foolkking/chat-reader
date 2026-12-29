@@ -455,6 +455,20 @@
     }
   },
   "api_fixture_revisions": {
+    "tests/test_observability.py": {
+      "previous_source_lf_sha256": "8437ec5637c16ec76ed85d6d1e215fe5ca78b9197e8e0e8a572c22a625776b9f",
+      "source_lf_sha256": "3e92cbf45df80de54d3c41f71e99ec2d75eb559be194e9b4712aa00749a22421",
+      "nodeids": [
+        "tests/test_observability.py::test_request_id_headers_error_correlation_and_server_ownership",
+        "tests/test_observability.py::test_structured_log_uses_route_template_and_redacts_request_material",
+        "tests/test_observability.py::test_query_observability_uses_bounded_families_and_duration_buckets",
+        "tests/test_observability.py::test_logging_failure_does_not_block_business_request",
+        "tests/test_observability.py::test_structured_event_is_emitted_without_preconfigured_root_logger",
+        "tests/test_observability.py::test_structured_event_redacts_sensitive_fields_paths_and_nested_payloads",
+        "tests/test_observability.py::test_api_image_disables_uvicorn_raw_access_log"
+      ],
+      "reason": "Check body forwarding, repeated headers, cancellation and post-start failures in the request correlation case."
+    },
     "tests/test_owner_auth_script.py": {
       "previous_source_lf_sha256": "1f24c4818eb35d98acb21ac292e3ce7d1e74eabf8f719025dcfca16011948b39",
       "source_lf_sha256": "8159b12274d4d87aac2fbc8eff26ef1d43329e2e4979d9bba408006b96e07f25",
@@ -1359,7 +1373,7 @@
     },
     "tests/test_reader_performance_api.py": {
       "previous_source_lf_sha256": "53080f3bdb51340cf761a97f6317be961c52c80d43c41848344dbf71a4938a59",
-      "source_lf_sha256": "284448be790a889d93124743d1f963da65c638cdec3b399b77bef058160a2ec5",
+      "source_lf_sha256": "bc4b7e7b1121eb2bba4ca4cfee8a5c358f7ac1e5eed74108b9aa10d6c69d9925",
       "nodeids": [
         "tests/test_reader_performance_api.py::test_message_window_paginates_and_includes_current_page_blocks",
         "tests/test_reader_performance_api.py::test_reader_turn_returns_a_complete_turn_and_all_blocks",
@@ -3658,7 +3672,7 @@
     },
     "tests/test_admin_quota_migration_postgres.py": {
       "previous_source_lf_sha256": "52390c933c8a2e2deb364699f3e7075ba81591c02936549342b1a4bb4a2065df",
-      "source_lf_sha256": "d098e9d8343ac49266499917b0e911eadc89b07079ea5606e1e143235e784e00",
+      "source_lf_sha256": "7fd108ebd106f116d01e68caa18621c2377bbddd2f25b3101906ca25d07ab2e9",
       "previous_nodeids": [
         "tests/test_admin_quota_migration_postgres.py::test_quota_upgrade_preserves_explicit_values_and_refuses_lossy_downgrade",
         "tests/test_admin_quota_migration_postgres.py::test_upgrade_materializes_custom_parser_environment_once"
@@ -4857,7 +4871,7 @@
     },
     "tests/test_direct_export_snapshot_postgres.py": {
       "previous_source_lf_sha256": "8b7691a8ceba0d5f30e4470e666204c90407ded15a53f877937670045d50ab83",
-      "source_lf_sha256": "54c97214c256b143af3625b6856d9f16722f34fd13c17aba0918469d7e1b242d",
+      "source_lf_sha256": "dd43916df8555de6c32ccb3c7b335dd42b6eabb6f35e2055a52429750f263a4f",
       "previous_nodeids": [
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown-none]",
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown_v2-none]",

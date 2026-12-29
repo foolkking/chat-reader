@@ -50,6 +50,7 @@ def test_message_window_paginates_and_includes_current_page_blocks(client: TestC
 
 
 def test_reader_turn_returns_a_complete_turn_and_all_blocks(client: TestClient) -> None:
+    from sqlalchemy import event
     long_text = "# Deep answer\n\n" + ("A long line with **formatting**.\n\n" * 700)
     preview = client.post(
         "/api/imports/preview",
@@ -73,6 +74,26 @@ def test_reader_turn_returns_a_complete_turn_and_all_blocks(client: TestClient) 
     )
     conversation_id = client.post(f"/api/imports/{preview.json()['import_id']}/commit").json()["conversation_ids"][0]
     messages = client.get(f"/api/conversations/{conversation_id}/messages", params={"limit": 20}).json()
+
+    statements = []
+    with next(app.dependency_overrides[get_db]()) as db:
+        engine = db.get_bind()
+
+    def capture(_conn, _cursor, sql, *_):
+        if "FROM messages" in sql:
+            statements.append(sql)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        initial = client.get(f"/api/conversations/{conversation_id}/reader-turn")
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert initial.status_code == 200
+    assert len(statements) == 1 and "LIMIT" in statements[0]
+    assert initial.json() == client.get(
+        f"/api/conversations/{conversation_id}/reader-turn", params={"anchor_message_id": messages[0]["id"]},
+    ).json()
+    assert initial.json()["next_anchor_message_id"] == messages[2]["id"]
 
     response = client.get(
         f"/api/conversations/{conversation_id}/reader-turn",

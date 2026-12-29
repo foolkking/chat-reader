@@ -79,7 +79,12 @@ def export_conversation_markdown_v2(
     attachment_names: dict[uuid.UUID, str] | None = None,
 ) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    message_count = _validate_message_ids(db, conversation.id, options.message_ids)
+    count = db.info.get("direct_markdown_count")
+    if (not options.message_ids and count is not None and count[0] == conversation.id
+            and count[1] is db.get_transaction() and count[1].is_active):
+        message_count = count[2]
+    else:
+        message_count = _validate_message_ids(db, conversation.id, options.message_ids)
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
     header = _snapshot_header(db, conversation, message_count)
@@ -177,7 +182,10 @@ def _markdown_v2_parts(
             yield "\n"
 
         history_for = _history_rows(cursors, stream_db, conversation_id, options) if options.include_versions else None
-        for rows in _current_message_batches(stream_db, conversation_id, options.message_ids, markdown=True):
+        for rows in _current_message_batches(
+            stream_db, conversation_id, options.message_ids, markdown=True,
+            snapshot_count=count if header is not None else None,
+        ):
             for row in rows:
                 marker = {
                     "id": str(row["message_id"]),
@@ -551,7 +559,8 @@ def _text_range(value: str, start: int, end: int) -> Iterator[str]:
         yield value[offset:min(offset + step, end)]
 
 
-def _message_batches(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID], statement, batch_size: int):
+def _message_batches(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID], statement,
+                     batch_size: int, *, snapshot_count: int | None = None):
     # Bind a selection once, even when the caller consumes thousands of batches.
     statement = (
         statement.join(MessageVersion, _current_version_match())
@@ -560,6 +569,16 @@ def _message_batches(db: Session, conversation_id: uuid.UUID, message_ids: list[
     )
     if message_ids:
         statement = statement.where(uuid_members(db, Message.id, message_ids))
+    # Avoid a named server cursor and separate FETCH/CLOSE round trips if
+    # this exact read-only snapshot proved the result fits in one batch.
+    if snapshot_count is not None and snapshot_count <= batch_size:
+        with closing(db.execute(statement.limit(batch_size + 1))) as result:
+            rows = result.mappings().all()
+        if len(rows) != snapshot_count:
+            raise ExportError("Export snapshot changed. Please retry the download.", 409)
+        if rows:
+            yield rows
+        return
     with closing(db.execute(statement.execution_options(yield_per=batch_size))) as result:
         yield from result.mappings().partitions(batch_size)
 
@@ -571,6 +590,7 @@ def _current_message_batches(
     batch_size: int = 8,
     *,
     markdown: bool = False,
+    snapshot_count: int | None = None,
 ) -> Iterator[list[dict]]:
     columns = (Message.id.label("message_id"), Message.role, Message.order_key,
                Message.created_at.label("message_created_at"), MessageVersion.display_text)
@@ -584,7 +604,8 @@ def _current_message_batches(
     )
     statement = select(*columns) if markdown else select(*columns, *metadata)
     ordinal = 0
-    for rows in _message_batches(db, conversation_id, message_ids, statement, batch_size):
+    for rows in _message_batches(db, conversation_id, message_ids, statement, batch_size,
+                                 snapshot_count=snapshot_count):
         batch = []
         for row in rows:
             ordinal += 1
@@ -1258,10 +1279,14 @@ def _validate_message_ids(db: Session, conversation_id: uuid.UUID, message_ids: 
     return valid_count
 
 
-def _message_count(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> int:
-    statement = select(func.count(Message.id)).join(MessageVersion, _current_version_match()).where(
+def _message_count_statement(conversation_id):
+    return select(func.count(Message.id)).join(MessageVersion, _current_version_match()).where(
         Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
     )
+
+
+def _message_count(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> int:
+    statement = _message_count_statement(conversation_id)
     if message_ids:
         statement = statement.where(uuid_members(db, Message.id, message_ids))
     return int(db.scalar(statement) or 0)

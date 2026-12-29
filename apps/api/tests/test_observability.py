@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import uuid
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -36,7 +38,50 @@ def _test_app() -> FastAPI:
     return app
 
 
-def test_request_id_headers_error_correlation_and_server_ownership(caplog) -> None:
+async def _check_stream_correlation(monkeypatch):
+    from types import SimpleNamespace
+    from app.core import auth_middleware
+    from app.core.observability import current_request_id, login_metrics
+
+    monkeypatch.setattr(auth_middleware, "get_settings", lambda: SimpleNamespace(auth_enabled=True))
+    cookies = [(b"set-cookie", b"one=1"), (b"set-cookie", b"two=2")]
+    start = {"type": "http.response.start", "status": 200, "headers": cookies, "trailers": True}
+    part = {"type": "http.response.body", "body": b"first", "more_body": True}
+    request = {"type": "http.request", "body": b"source", "more_body": True}
+    before = current_request_id(), login_metrics.get()
+
+    for error in (RuntimeError, asyncio.CancelledError):
+        sent = []
+        scope = {"type": "http", "method": "GET", "path": "/api/auth/login", "headers": [], "query_string": b""}
+
+        async def receive():
+            return request
+
+        async def send(message):
+            sent.append(message)
+
+        async def stream(scope, receive, send):
+            assert await receive() is request
+            assert current_request_id() == scope["state"]["request_id"]
+            assert login_metrics.get() is not None
+            await send(start)
+            await send(part)
+            assert sent[-1] is part
+            raise error()
+
+        app = RequestObservabilityMiddleware(auth_middleware.AuthenticationMiddleware(stream))
+        with pytest.raises(error):
+            await app(scope, receive, send)
+        assert (current_request_id(), login_metrics.get()) == before
+        assert len(sent) == 2 and sent[0]["trailers"] is True and sent[1] is part
+        headers = sent[0]["headers"]
+        assert [h for h in headers if h[0] == b"set-cookie"] == cookies
+        assert dict(headers)[b"cache-control"] == b"no-store"
+        assert dict(headers)[b"x-request-id"].decode() == scope["state"]["request_id"]
+        assert len(cookies) == 2
+
+
+def test_request_id_headers_error_correlation_and_server_ownership(caplog, monkeypatch) -> None:
     caplog.set_level(logging.INFO, logger="chat_reader.request")
     with TestClient(_test_app()) as client:
         responses = [
@@ -54,6 +99,7 @@ def test_request_id_headers_error_correlation_and_server_ownership(caplog) -> No
         assert request_id in caplog.text
     assert responses[-1].json()["request_id"] == responses[-1].headers["X-Request-ID"]
     assert "sensitive-message-body" not in caplog.text
+    asyncio.run(_check_stream_correlation(monkeypatch))
 
 
 def test_structured_log_uses_route_template_and_redacts_request_material(caplog) -> None:

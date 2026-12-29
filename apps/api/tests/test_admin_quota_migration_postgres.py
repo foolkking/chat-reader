@@ -115,6 +115,28 @@ def test_storage_settlement_serializes_last_byte_and_releases_after_rollback(iso
         db.query(Conversation).filter_by(owner_user_id=owner).one().description_markdown = ""
         db.commit()
         assert summary(db, owner)["used_bytes"] == 0
+
+    # Appending to a clean, existing conversation can start with a COPY.
+    # No pending ORM changes may be needed to start quota settlement.
+    from app.models.message import Message
+    from app.services.canonical.persistence import PersistableMessage, _persist_messages
+
+    with Session(engine) as db:
+        conversation = db.query(Conversation).filter_by(owner_user_id=owner).one()
+        watch_account(db, owner)
+        messages = [
+            PersistableMessage(role="user", plain_text="x", display_text="x", order_key=str(i),
+                               turn_index=i, created_at=None, content_hash="a" * 64, edit_type="import",
+                               warnings=[], source_message_id=str(i))
+            for i in range(2)
+        ]
+        _persist_messages(conversation, messages, db)
+        with pytest.raises(StorageExceeded) as rejected:
+            db.commit()
+        assert rejected.value.details == {"used_bytes": 0, "added_bytes": 2, "limit_bytes": 1, "shortage_bytes": 1}
+        db.rollback()
+        assert db.query(Message).count() == 0
+        assert summary(db, owner)["used_bytes"] == 0
     assert write(False) == "ok"
 
     # Unlimited accounts still take their own settlement lock, but must not

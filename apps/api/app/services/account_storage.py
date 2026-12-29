@@ -261,15 +261,18 @@ def _before_flush(db, context, instances):
         _start(db)
 
 
-@event.listens_for(Session, "do_orm_execute")
-def _bulk(state):
-    if not (state.is_insert or state.is_update or state.is_delete):
-        return
-    db = state.session
+def before_bulk_write(db: Session, table_name: str | None) -> None:
+    """Measure usage before the first ORM statement or driver-level COPY."""
     if _OWNER not in db.info or db.info[_OWNER] in db.info.get(_BEFORE, {}):
         return
-    if getattr(getattr(state.statement, "table", None), "name", None) in _TABLES:
+    if table_name in _TABLES:
         _start(db)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _bulk(state):
+    if state.is_insert or state.is_update or state.is_delete:
+        before_bulk_write(state.session, getattr(getattr(state.statement, "table", None), "name", None))
 
 
 @event.listens_for(Session, "before_commit")

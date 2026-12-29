@@ -12,8 +12,6 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from starlette.middleware.base import RequestResponseEndpoint
-    from starlette.requests import Request
     from starlette.responses import Response
     from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -181,43 +179,61 @@ class RequestObservabilityMiddleware:
     """Assign a server-owned request ID and emit one sanitized completion event."""
 
     def __init__(self, app: ASGIApp):
-        # A worker imports structured_event too, but never processes ASGI requests.
-        from app.core.http_middleware import ReaderHTTPMiddleware
-        self._http = ReaderHTTPMiddleware(app, dispatch=self.dispatch)
+        self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        await self._http(scope, receive, send)
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        # Workers also import structured_event. Keep HTTP imports on the API side.
+        from app.core.http_middleware import on_response_start
 
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         request_id = str(uuid.uuid4())
         token: Token[str | None] = _request_id.set(request_id)
-        request.state.request_id = request_id
-        login = LoginMetrics() if request.scope["path"] == "/api/auth/login" else None
+        scope.setdefault("state", {})["request_id"] = request_id
+        login = LoginMetrics() if scope["path"] == "/api/auth/login" else None
         login_token = login_metrics.set(login) if login is not None else None
         started = time.perf_counter()
-        response: Response
+        sent_start = False
         error_class: str | None = None
+
+        def prepare(response: Response) -> None:
+            nonlocal sent_start
+            sent_start = True
+            response.headers["X-Request-ID"] = request_id
+            duration_ms = round((time.perf_counter() - started) * 1000, 3)
+            self._record(scope, response.status_code, duration_ms, login, error_class)
+
+        forward = on_response_start(send, prepare)
         try:
-            response = await call_next(request)
-        except Exception as exc:  # The response stays safe; raw exception text is not logged.
+            await self.app(scope, receive, forward)
+            if not sent_start:
+                raise RuntimeError("Missing HTTP response.")
+        except Exception as exc:
+            # Once a stream starts the status is final. Propagate disconnects
+            # and stream failures instead of trying to send another response.
+            if sent_start:
+                raise
             from starlette.responses import JSONResponse
             error_class = type(exc).__name__
             response = JSONResponse(
                 status_code=500,
                 content={"detail": "Internal server error.", "request_id": request_id},
             )
+            await response(scope, receive, forward)
         finally:
-            duration_ms = round((time.perf_counter() - started) * 1000, 3)
             if login_token is not None:
                 login_metrics.reset(login_token)
+            _request_id.reset(token)
 
-        route = request.scope.get("route")
+    @staticmethod
+    def _record(scope: Scope, status: int, duration_ms: float, login: LoginMetrics | None,
+                error_class: str | None) -> None:
+        route = scope.get("route")
         route_template = getattr(route, "path", None) or "unmatched"
-        response.headers["X-Request-ID"] = request_id
         fields: dict[str, Any] = {
-            "method": request.method,
+            "method": scope["method"],
             "route_template": route_template,
-            "status": response.status_code,
+            "status": status,
             "duration_ms": duration_ms,
         }
         endpoint_family = _query_endpoint_family(route_template)
@@ -228,13 +244,9 @@ class RequestObservabilityMiddleware:
             fields["error_class"] = error_class
         if login is not None:
             fields.update(asdict(login))
-        try:
-            structured_event(
-                request_logger,
-                logging.ERROR if response.status_code >= 500 else logging.INFO,
-                "api_request_completed",
-                **fields,
-            )
-        finally:
-            _request_id.reset(token)
-        return response
+        structured_event(
+            request_logger,
+            logging.ERROR if status >= 500 else logging.INFO,
+            "api_request_completed",
+            **fields,
+        )

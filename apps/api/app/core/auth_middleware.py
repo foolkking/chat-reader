@@ -5,13 +5,13 @@ from datetime import timedelta
 
 from fastapi import Request
 from sqlalchemy.exc import SQLAlchemyError
-from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.request_slots import short_query
 from app.core.config import Settings, get_settings
 from app.core.database import SessionLocal
-from app.core.http_middleware import LOGIN_POLL_PATH, ReaderHTTPMiddleware
+from app.core.http_middleware import LOGIN_POLL_PATH, on_response_start
 from app.core.web_origins import match_request_web_origin
 from app.services.auth import SESSION_COOKIE_NAME, SESSION_PRESENCE_COOKIE_NAME, SessionAuthentication, authenticate_session, session_rejection_reason
 
@@ -27,10 +27,26 @@ PUBLIC_PATHS = frozenset({
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
-class AuthenticationMiddleware(ReaderHTTPMiddleware):
+def _prevent_caching(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+
+
+class AuthenticationMiddleware:
     """Protect every non-infrastructure route when single-owner auth is enabled."""
 
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        result = await self._authorize(Request(scope, receive), send)
+        if isinstance(result, Response):
+            return await result(scope, receive, send)
+        await self.app(scope, receive, result)
+
+    async def _authorize(self, request: Request, send: Send) -> Response | Send:
         settings = get_settings()
         # A physically separate router. Never substitute an extension grant for
         # a web session or allow a web cookie to authorize extension RPCs.
@@ -56,12 +72,9 @@ class AuthenticationMiddleware(ReaderHTTPMiddleware):
                     return _json_error(exc.status_code, exc.detail)
                 except SQLAlchemyError:
                     return _json_error(503, "Authentication service unavailable.")
-            response = await call_next(request)
-            response.headers["Cache-Control"] = "no-store"
-            response.headers["Pragma"] = "no-cache"
-            return response
+            return on_response_start(send, _prevent_caching)
         if not settings.auth_enabled:
-            return await call_next(request)
+            return send
 
         path = request.url.path
         if request.method not in SAFE_METHODS and path != "/api/internal/diagnostics":
@@ -73,11 +86,9 @@ class AuthenticationMiddleware(ReaderHTTPMiddleware):
         # unlock before returning any content.
         public_image_read = request.method in {"GET", "HEAD"} and re.fullmatch(r"/api/public-images/[A-Za-z0-9_-]{43}", path)
         if path in PUBLIC_PATHS or path.startswith("/api/shared/") or public_image_read or path == "/api/internal/diagnostics" or request.method == "OPTIONS":
-            response = await call_next(request)
             if path.startswith("/api/auth/") or path.startswith("/api/shared/"):
-                response.headers["Cache-Control"] = "no-store"
-                response.headers["Pragma"] = "no-cache"
-            return response
+                return on_response_start(send, _prevent_caching)
+            return send
 
         token = request.cookies.get(SESSION_COOKIE_NAME)
         try:
@@ -103,9 +114,12 @@ class AuthenticationMiddleware(ReaderHTTPMiddleware):
 
         request.state.auth = authentication.context
         request.state.session_authentication = authentication
-        response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Pragma"] = "no-cache"
+        return on_response_start(send, lambda response: self._session_headers(response, authentication, token, settings))
+
+    @staticmethod
+    def _session_headers(response: Response, authentication: SessionAuthentication,
+                         token: str | None, settings: Settings) -> None:
+        _prevent_caching(response)
         # Password changes can revoke this session and clear its cookies in
         # the route. A sliding refresh must not overwrite that explicit clear.
         route_sets_session = any(
@@ -136,7 +150,6 @@ class AuthenticationMiddleware(ReaderHTTPMiddleware):
             response.headers["X-Chat-Reader-Session-Expires"] = (
                 authentication.session.last_activity_at + timedelta(seconds=settings.auth_inactivity_timeout_seconds)
             ).isoformat()
-        return response
 
 
 def _authenticate_request(token: str | None, settings: Settings, touch: bool = True) -> SessionAuthentication | None:

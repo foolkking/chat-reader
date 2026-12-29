@@ -58,6 +58,9 @@ def _insert_matching_rows(
     table_name = model.__table__.name.replace('"', '""')
     column_sql = ", ".join(f'"{column.name.replace(chr(34), chr(34) * 2)}"' for column in columns)
     sql = f'COPY "{table_name}" ({column_sql}) FROM STDIN'
+    # psycopg COPY does not fire SQLAlchemy's do_orm_execute event.
+    from app.services.account_storage import before_bulk_write
+    before_bulk_write(db, model.__table__.name)
     driver_connection = db.connection().connection.driver_connection
 
     with driver_connection.cursor().copy(sql) as copy:
