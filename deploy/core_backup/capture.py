@@ -265,7 +265,7 @@ def acknowledge(db, name, point):
 def capture(dsn, store, assets, *, compact=False):
     assets = exact_dir(assets)
     require(not assets.is_relative_to(store.root) and not store.root.is_relative_to(assets), 'invalid_config')
-    with psycopg.connect(dsn, autocommit=True) as db:
+    with psycopg.connect(dsn, autocommit=True) as db, store.writing(assets):
         require(db.execute('SHOW wal_level').fetchone()[0] == 'logical', 'logical_required')
         require(db.execute('SHOW server_encoding').fetchone()[0] == 'UTF8', 'invalid_encoding')
         require(db.execute('SELECT pg_try_advisory_lock(hashtext(%s))', ('crb:' + store.name,)).fetchone()[0], 'busy')
@@ -303,6 +303,7 @@ def capture(dsn, store, assets, *, compact=False):
                 point['sequences'] = {table: list(snapshot.execute(
                     f'SELECT last_value,is_called FROM public.{table}_id_seq').fetchone())
                     for table in ('instance_feature_policies', 'instance_access_settings')}
+            store.prepare(point, previous)
             require(catalog(db) == schema and slot_status(db, store.name)[0] == prior, 'slot_gap')
             publication(db, store.name, schema, False)
             # No destructive read from the slot. A crash after publish is retried by acknowledge above.

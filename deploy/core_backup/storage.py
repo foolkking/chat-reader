@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -74,7 +75,24 @@ class Store:
         self.aead, self.address_key = AESGCM(material[:32]), material[32:]
         self.written = 0
         self.sizes = {}
+        self.pending = None
         self.pattern = re.compile(re.escape(self.prefix) + '(block|point-[0-9]{16})-([0-9a-f]{64})')
+
+    @contextmanager
+    def writing(self, assets):
+        """Do not spend a nearly full remote quota on an incomplete generation."""
+        if not self.r2:
+            yield
+            return
+        scratch = Path(tempfile.gettempdir()).resolve()
+        require(not scratch.is_relative_to(self.root) and not scratch.is_relative_to(assets), 'invalid_config')
+        self.remaining = self.available()
+        with tempfile.TemporaryDirectory(dir=scratch, prefix='reader-core-') as directory:
+            self.pending = Path(directory)
+            try:
+                yield
+            finally:
+                self.pending = None
 
     def available(self):
         if self.r2:
@@ -97,7 +115,9 @@ class Store:
     def read(self, name):
         path = self.path(name)
         require(path.is_file(), 'missing_block')
-        raw = path.read_bytes()
+        return self._decode(name, path.read_bytes())
+
+    def _decode(self, name, raw):
         try:
             data = zlib.decompress(self.aead.decrypt(raw[:12], raw[12:], name.encode()))
         except Exception as exc:
@@ -109,25 +129,21 @@ class Store:
         name = self.prefix + kind + '-' + self.address(data)
         path = self.path(name)
         if not path.exists():
+            if self.pending is not None and (self.pending / name).exists():
+                return name
             nonce = os.urandom(12)
             raw = nonce + self.aead.encrypt(nonce, zlib.compress(data, 3), name.encode())
+            if self.pending is not None:
+                require(kind == 'block', 'invalid_name')
+                require(self.remaining >= len(raw), 'insufficient_space')
+                self.remaining -= len(raw)
+                with (self.pending / name).open('xb') as out:
+                    out.write(raw)
+                self.sizes[name] = len(raw)
+                return name
             require(self.available() >= len(raw), 'insufficient_space')
             if self.r2:
-                # The upload helper preserves the basename. Never create files on the mount.
-                stage = Path('/root') / name
-                with stage.open('xb') as stream:
-                    try:
-                        stream.write(raw)
-                        stream.flush()
-                        os.fsync(stream.fileno())
-                        subprocess.run(['r2-upload', str(stage)], check=True, timeout=1800,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    finally:
-                        stage.unlink(missing_ok=True)
-                for _ in range(30):
-                    if path.is_file() and path.stat().st_size == len(raw):
-                        break
-                    time.sleep(1)
+                self._upload(name, raw)
             else:
                 with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as tmp:
                     try:
@@ -144,6 +160,26 @@ class Store:
         require(self.read(name) == data, 'integrity_error')
         self.sizes[name] = path.stat().st_size
         return name
+
+    def _upload(self, name, raw):
+        # The helper preserves the basename and serializes quota checks. Never
+        # write through the mount, including for a retry after a lost receipt.
+        stage = Path('/root') / name
+        with stage.open('xb') as stream:
+            try:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+                subprocess.run(['r2-upload', str(stage)], check=True, timeout=1800,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            finally:
+                stage.unlink(missing_ok=True)
+        for _ in range(30):
+            path = self.path(name)
+            if path.is_file() and path.stat().st_size == len(raw):
+                return
+            time.sleep(1)
+        raise BackupError('target_unavailable')
 
     def blocks(self, stream):
         result, buf = [], bytearray()
@@ -187,10 +223,35 @@ class Store:
             if deep:
                 self.read(name)
 
+    def prepare(self, point, previous):
+        if self.pending is None:
+            return
+        # Include the encrypted manifest, including its final size index. No
+        # upload at all if the complete set cannot fit. Recheck each transfer
+        # because unrelated files may have arrived since this calculation.
+        sizes = {**(previous or {}).get('sizes', {}), **self.sizes}
+        point['sizes'] = {name: sizes[name] for name in self.dependencies(point)}
+        manifest_size = 12 + len(zlib.compress(encoded(point), 3)) + 16
+        missing = sorted(p.name for p in self.pending.iterdir())
+        require(self.latest()[1] == previous, 'forked_history')
+        require(self.available() >= manifest_size + sum(point['sizes'][n] for n in missing), 'insufficient_space')
+        for name in missing:
+            raw = (self.pending / name).read_bytes()
+            require(len(raw) == point['sizes'][name], 'integrity_error')
+            self._decode(name, raw)
+            if not self.path(name).exists():
+                require(self.available() >= manifest_size + len(raw), 'insufficient_space')
+                self._upload(name, raw)
+                self.written += len(raw)
+            self.read(name)
+            (self.pending / name).unlink()
+        self.pending = None
+
     def publish(self, point, previous):
         sizes = {**(previous or {}).get('sizes', {}), **self.sizes}
         point['sizes'] = {name: sizes[name] for name in self.dependencies(point)}
         self.check(point)
+        require(self.latest()[1] == previous, 'forked_history')
         name = self.put(encoded(point), f"point-{point['generation']:016d}")
         require(self.latest() == (name, point), 'target_unavailable')
         return name

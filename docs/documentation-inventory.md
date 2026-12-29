@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 同步[导入容量检查](system/ADMINISTRATIVE_QUOTAS.md#import-minimum)、[宿主登记接纳](system/ONLINE_UPDATES.md#manual-registration)和 [R2 暂存及容量检查](system/CORE_BACKUP.md#r2-admission)，在[项目状态](../PROJECT_STATE.md)和[导航](index.md)区分开发能力与生产状态。
+
 2026-12-29 同步[项目状态](../PROJECT_STATE.md)、[生产部署](deployment.md#production-84)、[更新和回退](system/ONLINE_UPDATES.md)及[导航](index.md)。区分双域实测、隔离签名演练和实际宿主的旧登记。
 
 2026-12-29 在[测试记录](testing.md#core-c5a531ff)区分同机对照、集中登录和轮换写入，补充两档扩容及 ZIP64 恢复。同步[批写的容量结算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)和[导航](index.md)。

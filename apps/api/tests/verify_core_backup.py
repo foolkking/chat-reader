@@ -212,6 +212,90 @@ def test_schedule_disabled_key_isolation_and_r2_limits(tmp_path, monkeypatch):
     assert list(root.iterdir()) == [key]
 
 
+def test_r2_prepares_complete_generation_and_only_ships_new_encrypted_chunks(tmp_path, monkeypatch):
+    root, assets = tmp_path / 'target', tmp_path / 'assets'
+    root.mkdir()
+    assets.mkdir()
+    (root / 'unrelated').write_bytes(b'keep')
+    key = os.urandom(32)
+    monkeypatch.setattr(storage.os.path, 'ismount', lambda path: path == root)
+    transfers = []
+
+    def receive(store, name, raw):
+        assert not (root / name).exists()
+        assert storage.used_bytes(root) + len(raw) <= store.capacity
+        transfers.append(name)
+        (root / name).write_bytes(raw)
+
+    monkeypatch.setattr(storage.Store, '_upload', receive)
+    body = os.urandom(1024)
+
+    def point(n, data):
+        return dict(slot='crb_test', format=1, generation=n, base={'messages': data}, segments=[], assets={})
+
+    store = storage.Store(root, 'crb_test', key, r2=True, capacity=1200)
+    with pytest.raises(storage.BackupError, match='insufficient_space'), store.writing(assets):
+        block = store.put(body)
+        assert block == store.put(body)
+        directory = store.pending
+        assert body not in (directory / block).read_bytes()
+        store.prepare(point(1, [block]), None)  # block fits, complete point does not
+    assert not directory.exists() and not transfers and store.latest() == (None, None)
+    store = storage.Store(root, 'crb_test', key, r2=True)
+    with store.writing(assets):
+        first = point(1, [store.put(body)])
+        assert not transfers
+        store.prepare(first, None)
+        assert transfers == [block] and store.latest() == (None, None)
+        marker = store.publish(first, None)
+    assert transfers == [block, marker] and store.read(block) == body
+    transfers.clear()
+    with store.writing(assets):
+        second = point(2, [store.put(body), store.put(b'new')])
+        store.prepare(second, first)
+        assert store.latest() == (marker, first)
+        new_marker = store.publish(second, first)
+    assert transfers == [second['base']['messages'][1], new_marker]
+    assert store.latest() == (new_marker, second) and (root / 'unrelated').read_bytes() == b'keep'
+    store.check(second, deep=True)
+    with pytest.raises(storage.BackupError, match='drill_required'):
+        store.reclaim(new_marker, apply=True)
+
+
+def test_r2_shortage_preserves_prior_point_and_slot_and_cleans_failed_first_cut(isolated_schema, tmp_path, monkeypatch):  # noqa: F811
+    engine, migrate = isolated_schema
+    migrate('head')
+    root, assets = tmp_path / 'mount', tmp_path / 'assets'
+    root.mkdir()
+    assets.mkdir()
+    dsn = engine.url.set(drivername='postgresql').render_as_string(hide_password=False)
+    name = 'crb_space_' + uuid.uuid4().hex[:16]
+    key = os.urandom(32)
+    monkeypatch.setattr(storage.os.path, 'ismount', lambda path: path == root)
+    monkeypatch.setattr(storage.Store, '_upload', lambda *args: pytest.fail('partial generation uploaded'))
+    with psycopg.connect(dsn, autocommit=True) as db:
+        try:
+            small = storage.Store(root, name, key, r2=True, capacity=1)
+            with pytest.raises(storage.BackupError, match='insufficient_space'):
+                capture.capture(dsn, small, assets)
+            assert not db.execute('SELECT 1 FROM pg_replication_slots WHERE slot_name=%s', (name,)).fetchone()
+            assert not list(root.iterdir())
+            local = storage.Store(root, name, key)
+            first = capture.capture(dsn, local, assets)
+            marker = local.latest()[0]
+            db.execute("UPDATE users SET status='ACTIVE'")
+            small.capacity = storage.used_bytes(root) + 1
+            with pytest.raises(storage.BackupError, match='insufficient_space'):
+                capture.capture(dsn, small, assets)
+            assert capture.slot_status(db, name)[0] == first['end']
+            assert small.latest() == (marker, first)
+            second = capture.capture(dsn, local, assets)
+            assert second['prior'] == first['end'] and second['generation'] == 2
+        finally:
+            db.execute('SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots '
+                       'WHERE slot_name=%s AND database=current_database() AND NOT active', (name,))
+
+
 def test_mailbox_deduplicates_and_exposes_only_operational_fields(isolated_schema, tmp_path):  # noqa: F811
     from app.services.core_backup_status import snapshot
     from app.models.administration import AdminAuditLog

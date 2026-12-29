@@ -1,5 +1,7 @@
 # Project State
 
+开发分支增加[新对话导入的最低容量检查](docs/system/ADMINISTRATIVE_QUOTAS.md#import-minimum)、[人工部署后的宿主登记核对](docs/system/ONLINE_UPDATES.md#manual-registration)及 [R2 整批容量检查](docs/system/CORE_BACKUP.md#r2-admission)。生产登记与差分备份启用情况以下方实际部署记录为准。
+
 **2026-12-29 生产运行 Reader `v0.1.84/0074`，插件发布 `reader-v0.3.30`。** 两个标签都指向 `c5a531ff0db23b7992aecc3413136fbfd6279379`。主域和别名的 Web、API 版本一致。应用镜像已替换，程序回退指向 `.83`。[部署核验与限制](docs/deployment.md#production-84)记录了别名的直连超时、宿主更新器登记偏差和旧数据恢复点。暂勿使用该宿主的网页更新或回滚。
 
 [单核测试](docs/testing.md#core-c5a531ff)覆盖三档整栈、分批写入、集中登录、ZIP64 和配额恢复。1 GiB 同机大包用时下降 29.7%。千人集中登录仍需排队，大包可能在提交末段才提示容量不足。
