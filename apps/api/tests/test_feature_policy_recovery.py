@@ -135,3 +135,34 @@ def test_capabilities_follow_account_storage_and_preserve_inactive_transfer_sett
     sign_in(client, token)
     caps = client.get("/api/auth/capabilities").json()
     assert caps["maximum_import_size_mb"] == caps["maximum_plugin_size_mb"] == 7
+
+
+def test_complete_policy_snapshot_restores_only_writable_fields(auth_client):
+    assert owner_login(auth_client).status_code == 200
+    path = "/api/admin/features"
+    snapshot = auth_client.get(path).json()
+    altered = auth_client.put(path, json={"allow_user_import": not snapshot["allow_user_import"]})
+    assert altered.status_code == 200
+    current = altered.json()
+    assert current["revision"] != snapshot["revision"]
+    partial = {key: value for key, value in snapshot.items() if key != "allow_share_links"}
+    for body in (partial, {**snapshot, "maximum_import_sizes_mb": 2},
+                 {**snapshot, "allow_share_links": "false"}):
+        assert auth_client.put(path, json=body).status_code == 422
+    stale = auth_client.put(path, json={**snapshot, "base_revision": snapshot["revision"]})
+    assert stale.status_code == 409
+    assert auth_client.get(path).json()["revision"] == current["revision"]
+
+    restored = auth_client.put(path, json=snapshot)
+    assert restored.status_code == 200
+    assert restored.json()["revision"] == snapshot["revision"]
+    assert restored.json()["allow_user_import"] == snapshot["allow_user_import"]
+    forged = {**snapshot, "revision": "fake", "deployment_bounds": {},
+              "updated_at": None, "transfer_override_accounts": -1}
+    noop = auth_client.put(path, json=forged)
+    assert noop.status_code == 200
+    same_policy(noop.json(), restored.json())
+    with auth_middleware.SessionLocal() as db:
+        rows = db.query(AdminAuditLog).filter_by(action="GLOBAL_FEATURE_CHANGED").all()
+        assert len(rows) == 2
+        assert all(row.event_metadata["changed_fields"] == ["allow_user_import"] for row in rows)

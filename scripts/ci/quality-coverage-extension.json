@@ -5396,7 +5396,7 @@
     },
     "tests/test_feature_policy_recovery.py": {
       "previous_source_lf_sha256": "f7acf85ce9306b115decc8e79fe91539c4a6044bdf96ad7f1e93e8533c7f07ce",
-      "source_lf_sha256": "ed095de33ff1e6bfc6ea606d916ddb2724fa42a928e0f88ad4aac0d899bc9f23",
+      "source_lf_sha256": "027b898460b78da8997c1849353adca6089df2eb945e5969f781664a56a73db3",
       "previous_nodeids": [
         "tests/test_feature_policy_recovery.py::test_stale_policy_rejects_without_reopening_permissions_or_audit",
         "tests/test_feature_policy_recovery.py::test_default_revision_stable_through_rolled_back_reads_and_noop",
@@ -5409,13 +5409,30 @@
         "tests/test_feature_policy_recovery.py::test_legacy_partial_write_and_result_check_do_not_repeat_changes",
         "tests/test_feature_policy_recovery.py::test_rechecking_then_another_remote_update_conflicts_again",
         "tests/test_feature_policy_recovery.py::test_invalid_policy_patch_cannot_partially_apply_or_report_success",
-        "tests/test_feature_policy_recovery.py::test_capabilities_follow_account_storage_and_preserve_inactive_transfer_settings"
+        "tests/test_feature_policy_recovery.py::test_capabilities_follow_account_storage_and_preserve_inactive_transfer_settings",
+        "tests/test_feature_policy_recovery.py::test_complete_policy_snapshot_restores_only_writable_fields"
       ],
       "added_nodeids": [
         "tests/test_feature_policy_recovery.py::test_invalid_policy_patch_cannot_partially_apply_or_report_success",
-        "tests/test_feature_policy_recovery.py::test_capabilities_follow_account_storage_and_preserve_inactive_transfer_settings"
+        "tests/test_feature_policy_recovery.py::test_capabilities_follow_account_storage_and_preserve_inactive_transfer_settings",
+        "tests/test_feature_policy_recovery.py::test_complete_policy_snapshot_restores_only_writable_fields"
       ],
-      "reason": "Reject invalid partial policy writes atomically and check storage overrides against both authenticated capabilities and actual account limits through mode changes."
+      "reason": "Reject invalid partial policy writes atomically and check storage overrides against both authenticated capabilities and actual account limits through mode changes. Verify strict full snapshot restoration, metadata isolation and explicit conflict checks."
+    },
+    "tests/test_context_package_runtime.py": {
+      "previous_source_lf_sha256": "6c4b8f7b365bc64966c46f8c70121255ba713a700f80b09909e2c171856b9bf3",
+      "source_lf_sha256": "34efc420bd7138c32ba60586faad93d02cbca8ea326e8e90bd1e8c2c7ba157f8",
+      "previous_nodeids": [
+        "tests/test_context_package_runtime.py::test_actual_context_export_is_readable_by_acquisition"
+      ],
+      "nodeids": [
+        "tests/test_context_package_runtime.py::test_actual_context_export_is_readable_by_acquisition",
+        "tests/test_context_package_runtime.py::test_context_reader_uses_scoped_archive_limits_without_leaking_to_other_readers"
+      ],
+      "added_nodeids": [
+        "tests/test_context_package_runtime.py::test_context_reader_uses_scoped_archive_limits_without_leaking_to_other_readers"
+      ],
+      "reason": "Enforce owner-specific Context archive budgets in both quota modes, preserving standalone defaults and checking real ZIP failures."
     }
   },
   "api_new_file_nodeids": {

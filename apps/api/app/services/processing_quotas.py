@@ -108,12 +108,14 @@ def processing_values(values):
     settings = _parser_settings(deployment_settings(), {
         setting: values[name] * unit for name, (setting, unit) in SETTING_FIELDS.items()
     })
-    shared = None
-    if values.get("storage_quota_enabled"):
-        shared = PackageLimits(entries=settings.bundle_max_entries, member=settings.bundle_max_object_bytes,
-                               expanded=settings.bundle_max_expanded_bytes, catalog=values["archive_catalog_mb"] * 1024**2,
-                               buffered=values["archive_catalog_mb"] * 1024**2, line=settings.canjson_max_line_bytes,
-                               ratio=settings.bundle_max_compression_ratio)
+    # Both modes must use the authenticated owner's budget. Leaving this unset
+    # makes the embedded Context reader silently use the standalone Skill limits.
+    catalog = values["archive_catalog_mb"] * 1024**2
+    shared = PackageLimits(
+        entries=settings.bundle_max_entries, member=settings.bundle_max_object_bytes,
+        expanded=settings.bundle_max_expanded_bytes, catalog=catalog, buffered=catalog,
+        line=settings.canjson_max_line_bytes, ratio=settings.bundle_max_compression_ratio,
+    )
     token = package_limits.set(shared)
     first, second = _settings.set(settings), _quotas.set(values)
     try:

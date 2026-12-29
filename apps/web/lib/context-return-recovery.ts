@@ -43,9 +43,11 @@ export function contextReturnFailureMessage(task: BackgroundTaskRead, zh: boolea
       return zh ? "回传包或接续文件未通过格式校验，已保存的内容未改变。请检查文件后重新选择，也可分别上传 Current 和 Index。"
         : "The package or continuation files failed format validation. Saved content is unchanged. Check and select the files again, or upload Current and Index separately.";
     case "CONTEXT_RETURN_TOO_LARGE":
+      return zh ? "回传包的大小或文件数超过限制，已保存的内容未改变。请分别上传 Current 和 Index，或联系管理员核对归档额度。"
+        : "The package exceeds a size or file count limit. Saved content is unchanged. Upload Current and Index separately or ask an administrator to review archive limits.";
     case "CONTEXT_MEMBER_TOO_LARGE":
-      return zh ? "回传内容超过大小限制，已保存的内容未改变。请缩小内容，或分别上传 Current 和 Index。"
-        : "The returned content exceeds the size limit. Saved content is unchanged. Reduce it, or upload Current and Index separately.";
+      return zh ? "接续文件过大，已保存的内容未改变。请将 Current 缩至 1 MiB 以内、Index 缩至 8 MiB 以内后重试。"
+        : "The continuation file is too large. Saved content is unchanged. Reduce Current to 1 MiB or less and Index to 8 MiB or less, then retry.";
     case "CONTEXT_MEMBER_UNAVAILABLE":
       return zh ? "已保存的接续文件暂时无法读取。请先核对，必要时重新选择 Current 和 Index；持续失败请管理员检查存储。"
         : "Saved continuation files cannot be read. Review them and select Current and Index again if needed; ask an administrator to check persistent storage failures.";

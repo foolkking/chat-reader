@@ -196,14 +196,26 @@ def extract_direct_files(path, *, conversation_id=None):
         with PackageSource(path) as source:
             if not source.exists('manifest.json') or not source.exists('conversation.canjsonl'):
                 raise ContinuationError('CONTEXT_RETURN_INVALID')
+            if (source.zip_resource_summary()['max_compression_ratio'] or 0) > source.limits.ratio:
+                raise ContinuationError('CONTEXT_RETURN_INVALID')
+            if source.byte_size('manifest.json') > source.limits.catalog:
+                raise ContinuationError('CONTEXT_RETURN_TOO_LARGE', 413)
             _check_return_target(load_protocol_json(source.read_text('manifest.json')), conversation_id)
             members = {}
             for name, filename in (('current', 'current.md'), ('index', 'index.json')):
                 member = 'continuation/' + filename
                 if source.exists(member):
+                    if source.byte_size(member) > MEMBER_LIMITS[name]:
+                        raise ContinuationError('CONTEXT_MEMBER_TOO_LARGE', 413)
                     members[name] = source.read_bytes(member, max_bytes=MEMBER_LIMITS[name])
             return checked_members(members)
     except ContinuationError:
         raise
-    except (PackageError, BadZipFile, OSError, ValueError, UnicodeError):
+    except PackageError as exc:
+        # The shared standalone reader uses one exception type. Map only its
+        # explicit archive budget failures, never a malformed or unsafe path.
+        if str(exc) in {"package resource limit exceeded", "package member resource limit exceeded"}:
+            raise ContinuationError('CONTEXT_RETURN_TOO_LARGE', 413) from None
+        raise ContinuationError('CONTEXT_RETURN_INVALID') from None
+    except (BadZipFile, OSError, ValueError, UnicodeError):
         raise ContinuationError('CONTEXT_RETURN_INVALID') from None

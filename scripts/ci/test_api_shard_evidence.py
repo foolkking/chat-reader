@@ -104,11 +104,11 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8451)
-        self.assertEqual(plan["api"]["expected_passed"], 8448)
+        self.assertEqual(plan["api"]["collected_count"], 8453)
+        self.assertEqual(plan["api"]["expected_passed"], 8450)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1289)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 152)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 64)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 154)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 65)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
             "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
             "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order",
