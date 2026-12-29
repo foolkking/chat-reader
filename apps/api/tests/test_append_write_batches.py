@@ -29,7 +29,11 @@ def append_client(request):
     return request.getfixturevalue("paired")[0], auth_middleware.SessionLocal
 
 
-def test_selected_short_and_oversized_messages_use_bounded_writes_and_reads(request):
+def test_selected_short_and_oversized_messages_use_bounded_writes_and_reads(request, monkeypatch):
+    from app.models.message import Message
+    from app.models.message_version import MessageVersion
+    from app.services.canonical import persistence
+
     client, factory = append_client(request)
     source, destination = target(client), target(client)
     count = 124
@@ -38,6 +42,15 @@ def test_selected_short_and_oversized_messages_use_bounded_writes_and_reads(requ
     original = contents(destination)
     upload, fields = stage(client, source, messages)
     stats = {"inserts": 0, "version_reads": 0}
+    batches = {Message: [], MessageVersion: []}
+    insert_rows = persistence.insert_rows
+
+    def observe_batch(db, model, batch):
+        if model in batches:
+            batches[model].append(len(batch))
+        return insert_rows(db, model, batch)
+
+    monkeypatch.setattr(persistence, "insert_rows", observe_batch)
 
     def observe(_conn, _cursor, statement, *_):
         sql = " ".join(statement.lower().split())
@@ -50,6 +63,8 @@ def test_selected_short_and_oversized_messages_use_bounded_writes_and_reads(requ
         approved = {**body, "receipt": approval["receipt"]}
         assert client.post(endpoint(iid, "confirm"), json=approved).status_code == 202
         stats.update(inserts=0, version_reads=0)
+        for sizes in batches.values():
+            sizes.clear()
         engine = factory.kw["bind"]
         event.listen(engine, "before_cursor_execute", observe)
         try:
@@ -57,6 +72,10 @@ def test_selected_short_and_oversized_messages_use_bounded_writes_and_reads(requ
         finally:
             event.remove(engine, "before_cursor_execute", observe)
         assert 0 < stats["inserts"] < count // 4
+        assert batches[Message] == batches[MessageVersion]
+        assert all(0 < size <= 25 for size in batches[Message])
+        # The long message still takes the separate streaming path.
+        assert count * 3 // 4 < sum(batches[Message]) < count
         replay = client.post(endpoint(iid, "confirm"), json=approved)
         assert replay.status_code == 200 and replay.json()["result"]["added"] == count
 
@@ -76,6 +95,9 @@ def test_selected_short_and_oversized_messages_use_bounded_writes_and_reads(requ
     assert copied[-1][3].startswith(f"Synthetic ranged row {count - 1} ")
     with factory() as db:
         destination_id = uuid.UUID(destination)
+        imported = db.query(Message).filter_by(conversation_id=destination_id).all()
+        assert len(imported) == count + 2
+        assert all(m.created_in_system_at and not m.is_deleted for m in imported)
         assert db.get(Conversation, destination_id).turn_count == count // 2 + 1
         assert db.query(AppendItem).filter_by(conversation_id=destination_id).count() == count
         assert db.query(SourceMessageRef).filter_by(source_profile="native_conversation_append_v1").count() == count

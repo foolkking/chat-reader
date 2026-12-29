@@ -18,7 +18,7 @@ from app.models.conversation import Conversation
 from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
 from app.models.conversation_event import ConversationEvent
-from app.models.import_record import ImportRecord
+from app.models.import_record import ImportRecord, utc_now
 from app.models.message import Message
 from app.services.canonical.turns import count_turns
 from app.models.message_version import MessageVersion
@@ -853,6 +853,8 @@ def _persist_messages(
                     "order_key": draft.order_key,
                     "turn_index": draft.turn_index,
                     "created_at": draft.created_at,
+                    "created_in_system_at": utc_now(),
+                    "is_deleted": False,
                     "current_version_id": current_version_id,
                     "created_by": "import",
                     "source_type": "import",
@@ -865,12 +867,15 @@ def _persist_messages(
             if not draft.source_message_id or draft.source_message_id not in preserved_source_message_ids:
                 source_ref_rows.append(_default_source_ref(conversation, draft, message_id))
 
-        db.execute(insert(Message), message_rows)
-        db.execute(insert(MessageVersion), version_rows)
+        # The parent conversation has already been flushed. COPY runs on the
+        # same transaction, bypassing Python column defaults, so provide those
+        # explicitly and publish parents before their versions and references.
+        insert_rows(db, Message, message_rows)
+        insert_rows(db, MessageVersion, version_rows)
         for block_batch in _batches(block_rows, 500):
             insert_rows(db, RenderBlock, block_batch)
         if source_ref_rows:
-            db.execute(insert(SourceMessageRef), source_ref_rows)
+            insert_rows(db, SourceMessageRef, source_ref_rows)
         completed += len(batch)
         processed = processed_before + completed
         progress = 10 + round(65 * processed / max(total_messages, 1))
@@ -889,6 +894,7 @@ def _default_source_ref(conversation, draft, message_id):
         "parent_node_id": draft.parent_node_id, "child_node_ids": draft.child_node_ids,
         "is_primary_path": draft.is_primary_path,
         "raw_metadata": {"warnings": draft.warnings, **draft.raw_metadata},
+        "created_at": utc_now(),
     }
 
 
