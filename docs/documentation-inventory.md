@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 补充[离线资料库的选择范围、批量清理和状态重试](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#copy-management)。
+
 2026-12-29 记录[生产在线维护](deployment.md#production-85)及开发分支的[个人搜索写入与空闲进程策略](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)、[内存与任务耗时对照](testing.md#idle-20261229)。生产继续运行 `.85`。
 
 2026-12-29 补充[三档实测与同机 ZIP64 对照](testing.md#core-4076ed7e)、[Reader `.85` 双域部署](deployment.md#production-85)、[宿主登记与快切边界](system/ONLINE_UPDATES.md#manual-registration)和 [R2 容量核对](system/CORE_BACKUP.md#r2-admission)。同步[项目状态](../PROJECT_STATE.md)及[导航](index.md)，保留 `.84` 记录。

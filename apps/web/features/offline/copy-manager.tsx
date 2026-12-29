@@ -27,6 +27,8 @@ type Props = {
   refresh: () => void;
   downloadLabel?: string;
   downloadStatusError: boolean;
+  readingDownloadStatus: boolean;
+  onRetryDownloadStatus: () => void;
 };
 
 const control = "min-h-10 min-w-0 max-w-full rounded-md border border-ui bg-surface px-2 text-sm text-primary";
@@ -34,13 +36,16 @@ const secondary = "btn-secondary min-h-10 px-3 text-sm";
 const primary = "btn-primary min-h-10 px-3 text-sm";
 const pageSize = 40;
 
-export function CopyManager({ initial, copies, catalog, catalogError, online, mode, actions, onMode, onOpen, onClose, refresh, downloadLabel, downloadStatusError }: Props) {
+export function CopyManager({ initial, copies, catalog, catalogError, online, mode, actions, onMode, onOpen, onClose, refresh,
+  downloadLabel, downloadStatusError, readingDownloadStatus, onRetryDownloadStatus }: Props) {
   const zh = usePreferences().resolvedLocale === "zh-CN";
   const t = (cn: string, en: string) => zh ? cn : en;
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const statusFilter = useRef<HTMLSelectElement>(null);
   const actionOpener = useRef<HTMLButtonElement>(null);
+  const retryFocused = useRef(false);
   const [view, setView] = useState(initial);
   const [query, setQuery] = useState("");
   const [project, setProject] = useState("");
@@ -66,6 +71,12 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
     actionOpener.current = null;
     if (button?.isConnected && document.activeElement === document.body) button.focus();
   }, [busy]);
+
+  useLayoutEffect(() => {
+    if (downloadStatusError || !retryFocused.current) return;
+    retryFocused.current = false;
+    if (document.activeElement === document.body) search.current?.focus();
+  }, [downloadStatusError]);
 
   useEffect(() => {
     const db = offlineDb;
@@ -101,12 +112,13 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
   const all = filtered.length > 0 && filtered.every(row => selected.has(row.id));
   const visibleSelected = listed.filter(row => selected.has(row.id)).length;
   const hiddenCount = chosen.length - visibleSelected;
-  const cleanupBlocked = busy || pendingError || (view === "storage" && (!sizes || hiddenCount > 0));
+  const cleanupBlocked = busy || pendingError || hiddenCount > 0 || (view === "storage" && !sizes);
   const total = (items: InventoryRow[], field: "files" | "records") => items.reduce((n, row) => n + (sizes?.get(row.id)?.[field] ?? 0), 0);
   const cached = chosen.filter(row => sizes?.get(row.id)?.available);
   const noNetwork = !canDownload || busy;
   const resetList = () => { setLimit(pageSize); list.current?.scrollTo(0, 0); };
-  const clearFilters = () => { setProject(""); setQuery(""); setFilter(""); resetList(); statusFilter.current?.focus(); };
+  const focusFilters = () => (statusFilter.current ?? search.current)?.focus();
+  const clearFilters = () => { setProject(""); setQuery(""); setFilter(""); resetList(); focusFilters(); };
   function changeView(next: InventoryView) {
     if (next === view) return;
     if (available !== (next === "download")) { setSelected(new Set()); setProject(""); setQuery(""); }
@@ -132,8 +144,13 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
   async function act(kind: CopyAction, items: InventoryRow[], policy = mode) {
     const trigger = document.activeElement;
     actionOpener.current = trigger instanceof HTMLButtonElement && root.current?.contains(trigger) ? trigger : null;
-    if (await actions.run(kind, items, policy, sizes ? total(items, "files") : undefined)) {
-      setSelected(new Set());
+    const handled = await actions.run(kind, items, policy, sizes ? total(items, "files") : undefined);
+    if (handled.length) {
+      setSelected(previous => {
+        const next = new Set(previous);
+        for (const id of handled) next.delete(id);
+        return next;
+      });
       if (kind === "remove" || kind === "clear") setAttempt(value => value + 1);
     }
   }
@@ -162,7 +179,7 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
         </div>}
         {view === "storage" && !measuring && measurement?.summary && <OfflineSpaceSummary summary={measurement.summary} />}
         <div className="grid grid-cols-2 gap-2 py-3 sm:flex sm:flex-wrap">
-          <input type="search" value={query} className={`${control} col-span-2 w-full grow sm:w-44`} placeholder={t("搜索对话标题或项目", "Search titles or projects")}
+          <input ref={search} type="search" value={query} className={`${control} col-span-2 w-full grow sm:w-44`} placeholder={t("搜索对话标题或项目", "Search titles or projects")}
             aria-label={t("搜索对话标题或项目", "Search titles or projects")} onChange={e => { setQuery(e.target.value); resetList(); }} />
           <select className={`${control} ${available ? "" : "col-span-2"} sm:w-40`} aria-label={t("筛选项目", "Filter project")} value={activeProject} onChange={e => { setProject(e.target.value); resetList(); }}>
             <option value="">{t("全部项目", "All projects")}</option>
@@ -246,31 +263,43 @@ export function CopyManager({ initial, copies, catalog, catalogError, online, mo
         </ul>
         {limit < listed.length && <button className={`${secondary} mt-2 w-full`} onClick={() => setLimit(n => n + pageSize)}>{t(`继续显示（剩余 ${listed.length - limit}）`, `Show more (${listed.length - limit} left)`)}</button>}
         {!filtered.length && !waiting && (!available || canDownload) && <div className="space-y-3 py-8 text-center text-secondary">
-          {query || activeProject || filter ? <><p>{t("没有匹配的对话", "No matching conversations")}</p><button className={secondary} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button></>
+          {query || activeProject || filter ? <><p>{t("没有匹配的对话", "No matching conversations")}</p>{!hiddenCount && <button className={secondary} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button>}</>
             : available ? t("没有尚未下载的对话", "No more conversations to download")
             : <><p>{t("本机还没有对话", "No local conversations yet")}</p><button disabled={!online} className={primary} onClick={() => changeView("download")}>{t("选择要下载的对话", "Choose conversations")}</button></>}
         </div>}
       </div>
       {(notice || busy || downloadLabel || downloadStatusError || chosen.length > 0) && <footer className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-ui p-3 sm:px-5">
-        {downloadStatusError && <p role="alert">{t("无法读取下载状态，请在侧栏重试。", "Could not read download status. Retry in the sidebar.")}</p>}
+        {downloadStatusError && <div className="flex items-center gap-3 rounded-md bg-[var(--danger-soft)] px-3 py-1 text-xs text-[var(--danger)]">
+          <p role="alert" className="min-w-0 flex-1 py-1">{t("无法读取下载状态，下载可能仍在继续。", "Cannot read download status. Downloads may still be running.")}</p>
+          <button type="button" className="min-h-11 max-w-[40%] font-medium underline underline-offset-2"
+            aria-disabled={readingDownloadStatus} onClick={() => {
+              if (readingDownloadStatus) return;
+              retryFocused.current = true;
+              onRetryDownloadStatus();
+            }}>{readingDownloadStatus ? t("正在读取…", "Checking…") : t("重试状态读取", "Retry status read")}</button>
+        </div>}
         {notice && !(downloadStatusError && notice.jobs) && <p className={`[overflow-wrap:anywhere] ${notice.error ? "text-[var(--danger)]" : "text-secondary"}`} role={notice.error ? "alert" : "status"}>{notice.message}</p>}
         {busy && <p role="status">{t("正在核对所选对话…", "Checking selection…")}</p>}
         {downloadLabel && !notice?.jobs && <p role="status" className="truncate text-xs text-secondary">{downloadLabel}</p>}
-        {!!chosen.length && <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{t(`已选 ${chosen.length}`, `${chosen.length} selected`)}
-            {hiddenCount > 0 && t(`（含筛选外 ${hiddenCount}）`, ` (${hiddenCount} hidden)`)}
-            {view === "storage" && sizes && t(` · 附件 ${inventoryBytes(total(chosen, "files"))}`, ` · Files ${inventoryBytes(total(chosen, "files"))}`)}</span>
-          {view === "storage" && hiddenCount > 0 && (filtered.length > 0 || waiting) &&
-            <button className="min-h-10 text-[var(--link)]" disabled={busy} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button>}
-          <button disabled={busy} onClick={() => { setSelected(new Set()); if (view === "storage") statusFilter.current?.focus(); }} className="mr-auto min-h-10 px-1 text-secondary">{t("取消选择", "Deselect")}</button>
-          {view !== "storage" && <button disabled={noNetwork} className={primary} onClick={() => void act(available ? "download" : "update", chosen)}>
-            {available ? t("下载所选", "Download selected") : t("更新所选", "Update selected")}</button>}
-          {view === "storage" && <>
-            <button disabled={noNetwork || !sizes || !chosen.some(row => sizes.get(row.id)?.missing)} className={secondary}
-              onClick={() => void act("update", chosen.filter(row => sizes?.get(row.id)?.missing), "all")}>{t("补齐附件", "Get missing files")}</button>
-            <button disabled={cleanupBlocked || !cached.length} className={secondary} onClick={() => void act("clear", cached)}>{t("仅清附件", "Clear files only")}</button>
-          </>}
-          {!available && <button className="min-h-10 px-2 text-[var(--danger)]" disabled={cleanupBlocked} onClick={() => void act("remove", chosen)}>{t("移除本机副本", "Remove copies")}</button>}
+        {!!chosen.length && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="mr-auto flex flex-wrap items-center gap-x-2 sm:gap-x-3">
+            <span role="status" className="font-medium tabular-nums">{t(`已选 ${chosen.length}`, `${chosen.length} selected`)}
+              {hiddenCount > 0 && <span className="text-xs font-normal text-secondary">{t(`（含筛选外 ${hiddenCount}）`, ` (${hiddenCount} hidden)`)}</span>}
+              {view === "storage" && sizes && t(` · 附件 ${inventoryBytes(total(chosen, "files"))}`, ` · Files ${inventoryBytes(total(chosen, "files"))}`)}</span>
+            {hiddenCount > 0 &&
+              <button className="min-h-10 text-[var(--link)]" disabled={busy} onClick={clearFilters}>{t("清除筛选", "Clear filters")}</button>}
+            <button disabled={busy} onClick={() => { setSelected(new Set()); focusFilters(); }} className="min-h-10 text-secondary">{t("取消选择", "Deselect")}</button>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {view !== "storage" && <button disabled={noNetwork} className={primary} onClick={() => void act(available ? "download" : "update", chosen)}>
+              {available ? t("下载所选", "Download selected") : t("更新所选", "Update selected")}</button>}
+            {view === "storage" && <>
+              <button disabled={noNetwork || !sizes || !chosen.some(row => sizes.get(row.id)?.missing)} className={secondary}
+                onClick={() => void act("update", chosen.filter(row => sizes?.get(row.id)?.missing), "all")}>{t("补齐附件", "Get missing files")}</button>
+              <button disabled={cleanupBlocked || !cached.length} className={secondary} onClick={() => void act("clear", cached)}>{t("仅清附件", "Clear files only")}</button>
+            </>}
+            {!available && <button className="min-h-10 px-2 text-[var(--danger)]" disabled={cleanupBlocked} onClick={() => void act("remove", chosen)}>{t("移除本机副本", "Remove copies")}</button>}
+          </div>
         </div>}
       </footer>}
     </div>

@@ -103,6 +103,7 @@ export function LibraryShell() {
     refreshError: false,
   });
   const [downloadStatusError, setDownloadStatusError] = useState(false);
+  const [readingDownloadStatus, setReadingDownloadStatus] = useState(false);
   const [downloadStatusRetry, setDownloadStatusRetry] = useState(0);
   const completedDownloadsRef = useRef("");
   const reloadSequenceRef = useRef(0);
@@ -411,9 +412,11 @@ export function LibraryShell() {
 
   useEffect(() => {
     let active = true;
-    setDownloadStatusError(false);
+    // Keep the error (and any stale batch counts hidden) until the read succeeds.
+    setReadingDownloadStatus(true);
     const subscription = liveQuery(() => listOfflineDownloads()).subscribe({ next: (records) => {
       if (!active) return;
+      setReadingDownloadStatus(false);
       setDownloadStatusError(false);
       setDownloadRecords(records);
       // A newer attempt for the same scope supersedes its older failure.
@@ -437,6 +440,7 @@ export function LibraryShell() {
         label: (zh ? { queued: "排队中", generating: "正在生成离线包", downloading: "正在下载", writing: "正在写入离线资料库" } : { queued: "Queued", generating: "Generating package", downloading: "Downloading", writing: "Writing offline copy" })[current.state as "queued"] } : null);
     }, error: () => {
       if (!active) return;
+      setReadingDownloadStatus(false);
       setDownloadStatusError(true);
       setDownload(null);
       setDownloadFailure(null);
@@ -687,7 +691,8 @@ export function LibraryShell() {
     <main className="flex h-screen w-screen overflow-hidden bg-page text-primary" data-library-navigation-ready={String(appliedRequestedId === requestedId)}>
       {manager && <CopyManager initial={manager} copies={conversations} catalog={catalogQuery.data} online={online}
         catalogError={catalogQuery.isError} actions={copyActions} mode={assetMode} onMode={updateAssetMode}
-        downloadStatusError={downloadStatusError}
+        downloadStatusError={downloadStatusError} readingDownloadStatus={readingDownloadStatus}
+        onRetryDownloadStatus={() => setDownloadStatusRetry(attempt => attempt + 1)}
         downloadLabel={download ? `${download.label} · ${download.progress}%` : undefined}
         onClose={() => { copyActions.clearNotice(); setManager(null); }}
         onOpen={id => { setManager(null); copyActions.clearNotice(); openConversation(id); }}

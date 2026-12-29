@@ -41,12 +41,13 @@ export function useCopyActions(zh: boolean, downloads: OfflineDownload[]) {
   const t = (cn: string, en: string) => zh ? cn : en;
   const clearNotice = () => setNotice(null);
 
-  async function run(kind: CopyAction, rows: InventoryRow[], mode: OfflineAssetMode, fileBytes?: number) {
-    if (!rows.length || locked.current) return false;
+  // Only the copies actually queued or changed should leave a multi-selection.
+  async function run(kind: CopyAction, rows: InventoryRow[], mode: OfflineAssetMode, fileBytes?: number): Promise<string[]> {
+    if (!rows.length || locked.current) return [];
     locked.current = true;
     setBusy(true);
     clearNotice();
-    const finish = (message: string, error = false) => { setNotice({ message, error }); return !error; };
+    const unchanged = (message: string, error = true): string[] => { setNotice({ message, error }); return []; };
     try {
       const access = captureOfflineAccess();
       const selection = rows.map(({ id, copy }) => ({
@@ -55,9 +56,9 @@ export function useCopyActions(zh: boolean, downloads: OfflineDownload[]) {
       if (kind === "download" || kind === "update") {
         const review = await reviewCopySelection(selection, mode);
         const n = review.targets.length;
-        if (!n) return finish(review.unavailable
-          ? t("所选对话在服务器上不可用，本机副本已保留。", "Selected conversations are unavailable online. Local copies were kept.")
-          : t("所选对话已满足当前下载范围。", "The selection is already up to date."), true);
+        if (!n) return review.unavailable
+          ? unchanged(t(`${review.unavailable} 个对话在线不可用。本机副本已保留。`, `${review.unavailable} unavailable online. Local copies were kept.`))
+          : unchanged(t("所选对话已满足当前下载范围。", "The selection is already up to date."), false);
         const files = mode === "none" ? t("正文及附件信息", "Text and file details")
           : mode === "small" ? t("含 10 MiB 以内的附件", "With files up to 10 MiB") : t("含全部可用附件", "With all available files");
         const estimate = inventoryBytes(review.targets.reduce((sum, row) => sum + row.remote.estimated_bytes, 0));
@@ -68,10 +69,10 @@ export function useCopyActions(zh: boolean, downloads: OfflineDownload[]) {
           description: `${files} · ${t(`完整内容估算 ${estimate}，实际流量可能更小。`, `Full content estimate ${estimate}. Actual transfer may be smaller.`)}`
             + (skipped ? t(` 跳过 ${skipped} 个，其中 ${review.unavailable} 个在线不可用。`, ` Skipping ${skipped}, including ${review.unavailable} unavailable.`) : ""),
           confirmLabel: verb,
-        })) return false;
+        })) return [];
         const queued = await enqueueCopySelection(review);
         setNotice({ message: t(`已加入下载队列 ${queued.length} 个。`, `${queued.length} queued.`), error: false, jobs: new Set(queued) });
-        return true;
+        return review.targets.map(({ item }) => item.id);
       }
 
       const ids = rows.map(item => item.id);
@@ -86,23 +87,24 @@ export function useCopyActions(zh: boolean, downloads: OfflineDownload[]) {
           + (fileBytes !== undefined ? t(` 涉及已缓存附件 ${inventoryBytes(fileBytes)}。`, ` Cached files: ${inventoryBytes(fileBytes)}.`) : "")
           + (rows.some(item => !item.remote) ? t(" 部分原件在线状态未知，可能无法重新下载。", "Some originals may not be available for download again.") : ""),
         confirmLabel: filesOnly ? t("仅清附件", "Clear files") : t("移除本机副本", "Remove local copies"), danger: true,
-      })) return false;
+      })) return [];
       assertOfflineAccess(access);
       if (filesOnly) await clearOfflineAttachmentCache(ids, before.fingerprint, selection);
       else await removeOfflineConversations(ids, before.fingerprint, selection);
-      return finish(filesOnly ? t(`已清除 ${ids.length} 个对话的附件缓存。`, `Cleared files for ${ids.length} conversations.`)
-        : t(`已移除 ${ids.length} 个本机副本。`, `Removed ${ids.length} local copies.`));
+      setNotice({ error: false, message: filesOnly ? t(`已清除 ${ids.length} 个对话的附件缓存。`, `Cleared files for ${ids.length} conversations.`)
+        : t(`已移除 ${ids.length} 个本机副本。`, `Removed ${ids.length} local copies.`) });
+      return ids;
     } catch (cause) {
-      if (cause instanceof OfflinePendingChangesError) return finish(t(
+      if (cause instanceof OfflinePendingChangesError) return unchanged(t(
         `仍有 ${cause.count} 项未同步修改。请在「离线与同步」处理或取消选择相关对话，本机副本已保留。`,
-        `${cause.count} unsynced changes remain. Resolve them in Offline & sync or deselect those conversations. Copies were kept.`), true);
+        `${cause.count} unsynced changes remain. Resolve them in Offline & sync or deselect those conversations. Copies were kept.`));
       if (cause instanceof OfflineDownloadInProgressError || (cause instanceof Error && cause.message === "OFFLINE_SELECTION_BUSY")) {
-        return finish(t("下载任务尚未结束，请先等待完成或在「离线与同步」处理。", "Wait for downloads to finish or review them in Offline & sync."), true);
+        return unchanged(t("下载任务尚未结束，请先等待完成或在「离线与同步」处理。", "Wait for downloads to finish or review them in Offline & sync."));
       }
       if (cause instanceof OfflinePendingChangedError || (cause instanceof Error && cause.message === "OFFLINE_TARGET_SCOPE_CHANGED")) {
-        return finish(t("所选范围已变化，请刷新后重新选择。", "The selection changed. Refresh and review it again."), true);
+        return unchanged(t("所选范围已变化，请刷新后重新选择。", "The selection changed. Refresh and review it again."));
       }
-      return finish(t("操作未完成，请核对本机副本和网络后重试。", "Operation incomplete. Check local copies and your connection, then retry."), true);
+      return unchanged(t("操作未完成，请核对本机副本和网络后重试。", "Operation incomplete. Check local copies and your connection, then retry."));
     } finally {
       locked.current = false;
       setBusy(false);

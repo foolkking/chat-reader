@@ -35,11 +35,14 @@
 
 选择下载或更新先核对账户、本机时间与版本、远端范围和估算；确认后复核，通过后在同一事务
 写入逐对话任务。取消不入队。保留设置中的全量操作、清单、原有队列暂停与重试语义。
+跨筛选下载和更新保留全部勾选，确认入队后仅取消已入队对话的勾选。单行清理也只取消实际处理的
+副本。若选择包含筛选外的对话，「已下载」和「空间管理」暂停批量移除和批量清附件，清除筛选
+即可复核所选范围。下载状态读取失败时可在管理器内重试，保留筛选和选择，不重新提交下载。
 管理器与侧栏清理只影响本机，未同步修改先到「离线与同步」处理；确认期间新增草稿、替换
 副本或存在阻塞下载时不执行清理。清理后通知打开的资料库刷新，不在通知中发送对话数据。
 
 实现入口：`apps/web/features/offline/copy-manager.tsx`、`use-copy-actions.ts`；
-回归见 `apps/web/e2e/library-offline.spec.ts`。合成目录与 ZIP 用例不认证生产账号或发布。
+回归见 `apps/web/e2e/library-offline.spec.ts` 和 `apps/web/e2e/offline-copy-manager.spec.ts`。合成目录与 ZIP 用例不认证生产账号或发布。
 
 ## Explicit content download scope — local candidate, 2026-12-08
 
