@@ -18,6 +18,12 @@ from truth import COUNTS, HEADER, ROWS, PROFILE, Spec, Truth, Reject, check, fie
 from wire import Count, blocks, consume, gzip_data
 
 
+_extra = os.environ.get('READER_EXTRA')
+if _extra and _extra != 'users':
+    from scale_input import EXPECTED, source
+    N, EACH, LENGTH, SHA, replay = source(_extra)
+
+
 PG_ACTIVITY = """
 SELECT json_build_object(
     'clients', count(*),
@@ -361,7 +367,12 @@ class Probe:
             data = self.get(sessions, "POST", status=201, headers=headers, stream=body)
             check(result.get("sha256") == SHA, "upload.hash")
             self.run.log("fixture", **result)
-            spec = Spec("large", tuple(hashes), EACH, LENGTH, SHA)
+            if _extra and _extra != 'users':
+                spec = Spec('synthetic', tuple(hashes), EACH, LENGTH, SHA)
+                check(result == EXPECTED[_extra] and spec.ledger == EXPECTED[_extra]['asset_ledger']
+                      and spec.n == N, 'extra.receipt')
+            else:
+                spec = Spec("large", tuple(hashes), EACH, LENGTH, SHA)
             sid = str(uid(data["import_id"]))
             source = one(data["sources"], "source")
             fields(source, dict(byte_size=LENGTH), "source")
