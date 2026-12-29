@@ -394,9 +394,9 @@
       "source_lf_sha256": "8d145c0233cb1390a6aacbb9f18f868221b44054108e50a83c15b6fefb5f15fa"
     },
     "tests/test_import_reentry.py": {
-      "count": 20,
+      "count": 21,
       "shard": 1,
-      "source_lf_sha256": "ebcff28de39035bce866eb7ad122aa312e800556f50b1e0b38915e2f7fc2feac"
+      "source_lf_sha256": "f6565243de2b20ad76bc79118c96526ad1d4e8f864fd83dc70570b980fa74a1e"
     },
     "tests/test_append_write_batches.py": {
       "count": 11,
@@ -5752,6 +5752,7 @@
       "tests/test_import_reentry.py::test_draft_only_cleanup_cannot_be_converted_to_abandonment_by_retry",
       "tests/test_import_reentry.py::test_retained_stop_still_expires_at_absolute_source_deadline",
       "tests/test_import_reentry.py::test_retained_retry_uses_current_account_capacity_and_rolls_back_unpublished_rows",
+      "tests/test_import_reentry.py::test_zip_capacity_before_staging_and_exact_owner_reuse",
       "tests/test_import_reentry.py::test_v2_zip_stop_keeps_polling_light_and_revalidates_at_each_write_boundary[False]",
       "tests/test_import_reentry.py::test_v2_zip_stop_keeps_polling_light_and_revalidates_at_each_write_boundary[True]"
     ],
