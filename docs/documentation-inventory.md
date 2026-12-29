@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-29 补充[三档实测与同机 ZIP64 对照](testing.md#core-4076ed7e)、[Reader `.85` 双域部署](deployment.md#production-85)、[宿主登记与快切边界](system/ONLINE_UPDATES.md#manual-registration)和 [R2 容量核对](system/CORE_BACKUP.md#r2-admission)。同步[项目状态](../PROJECT_STATE.md)及[导航](index.md)，保留 `.84` 记录。
+
 2026-12-29 同步[导入容量检查](system/ADMINISTRATIVE_QUOTAS.md#import-minimum)、[宿主登记接纳](system/ONLINE_UPDATES.md#manual-registration)和 [R2 暂存及容量检查](system/CORE_BACKUP.md#r2-admission)，在[项目状态](../PROJECT_STATE.md)和[导航](index.md)区分开发能力与生产状态。
 
 2026-12-29 同步[项目状态](../PROJECT_STATE.md)、[生产部署](deployment.md#production-84)、[更新和回退](system/ONLINE_UPDATES.md)及[导航](index.md)。区分双域实测、隔离签名演练和实际宿主的旧登记。

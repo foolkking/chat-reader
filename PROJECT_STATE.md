@@ -1,10 +1,10 @@
 # Project State
 
-开发分支增加[新对话导入的最低容量检查](docs/system/ADMINISTRATIVE_QUOTAS.md#import-minimum)、[人工部署后的宿主登记核对](docs/system/ONLINE_UPDATES.md#manual-registration)及 [R2 整批容量检查](docs/system/CORE_BACKUP.md#r2-admission)。生产登记与差分备份启用情况以下方实际部署记录为准。
+**2026-12-29 生产运行 Reader `v0.1.85/0074`，提交 `4076ed7e7bf735375c95453ba6ea744e48a81f1c`。** 插件仍为 `reader-v0.3.30`。主域、别名和宿主更新器登记的版本一致，检查更新成功。人工回退指向 `.84`，没有网页快切或回滚授权。见[双域与部署核验](docs/deployment.md#production-85)及[登记流程](docs/system/ONLINE_UPDATES.md#manual-registration)。
 
-**2026-12-29 生产运行 Reader `v0.1.84/0074`，插件发布 `reader-v0.3.30`。** 两个标签都指向 `c5a531ff0db23b7992aecc3413136fbfd6279379`。主域和别名的 Web、API 版本一致。应用镜像已替换，程序回退指向 `.83`。[部署核验与限制](docs/deployment.md#production-84)记录了别名的直连超时、宿主更新器登记偏差和旧数据恢复点。暂勿使用该宿主的网页更新或回滚。
+[导入最低新增容量检查](docs/system/ADMINISTRATIVE_QUOTAS.md#import-minimum)已上线。与 `.84` 同机对照，8.60 GB ZIP64 超额反馈在 512 MiB、1 GiB 档分别缩短 65.4%、47.5%。[三档测量和多人读写](docs/testing.md#core-4076ed7e)仍显示单核千人集中登录排队较久。
 
-[单核测试](docs/testing.md#core-c5a531ff)覆盖三档整栈、分批写入、集中登录、ZIP64 和配额恢复。1 GiB 同机大包用时下降 29.7%。千人集中登录仍需排队，大包可能在提交末段才提示容量不足。
+**生产差分备份未启用。** [R2 整批容量检查](docs/system/CORE_BACKUP.md#r2-admission)已通过隔离测试，现有空间无法容纳新基线，已保留旧恢复点。生产未切换 WAL 模式、建立复制槽或执行回收。
 
 ## 版本发布前的检查记录
 

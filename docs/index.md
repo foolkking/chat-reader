@@ -2,9 +2,9 @@
 
 - [导入前核对净新增容量](system/ADMINISTRATIVE_QUOTAS.md#import-minimum) · [宿主登记核对](system/ONLINE_UPDATES.md#manual-registration) · [R2 整批容量检查](system/CORE_BACKUP.md#r2-admission)
 
-- [2026-12-29 Reader `v0.1.84/0074` 上线、插件 `0.3.30` 和双域验证](deployment.md#production-84) · [宿主登记和回退边界](system/ONLINE_UPDATES.md)
+- [2026-12-29 Reader `v0.1.85/0074` 上线和双域验证](deployment.md#production-85) · [宿主登记和回退边界](system/ONLINE_UPDATES.md) · [上次插件 `0.3.30` 发布](deployment.md#production-84)
 
-- [单核整栈耗时、集中登录、分批读写和 ZIP64 超额重试](testing.md#core-c5a531ff) · [账户容量如何结算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)
+- [单核整栈耗时、集中登录、分批读写和 ZIP64 同机对照](testing.md#core-4076ed7e) · [账户容量如何结算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)
 
 - [程序更新确认及回执恢复](system/ONLINE_UPDATES.md#confirm-program-job) · [三档容量与集中登录](testing.md#runtime-690edc91)
 
