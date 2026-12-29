@@ -1,0 +1,44 @@
+name: Additional Reader capacity experiment
+on:
+  push:
+    branches: [codex/reader-extra-e9ab98f8]
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 175
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [count, file, combined, users]
+        mib: [512, 1024]
+    env:
+      READER_EXTRA: ${{ matrix.profile }}
+      TIER: ${{ matrix.mib }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Pin the application and run the additional synthetic workload
+        env:
+          MATRIX_HOST_CLASS: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$MATRIX_HOST_CLASS" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = e9ab98f8dc7df1b27ff9b39b50f94d398b1b8c1d
+          git diff --exit-code HEAD^ HEAD -- apps packages tools deploy
+          export RUNNER_ENVIRONMENT="$MATRIX_HOST_CLASS"
+          export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
+          cd scripts/performance/capacity
+          env -u READER_EXTRA python3 -B -m unittest -v test_matrix test_users test_operations test_formats
+          python3 -B -u exercise_scale.py
+      - name: Retain every result including partial failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: extra-${{ matrix.profile }}-${{ matrix.mib }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/extra-${{ matrix.profile }}-${{ matrix.mib }}/
+          if-no-files-found: error
