@@ -17,6 +17,21 @@ class RenderBlockRead(BaseModel):
     render_priority: int
 
 
+def version_blocks_for_detail(version, blocks) -> list[dict]:
+    """Legacy detail and window responses also expose blocks inside the version.
+
+    Use already loaded, unhydrated rows. Never copy attachment URLs, access
+    data or occurrence metadata into this compatibility field.
+    """
+    if version.blocks:
+        return version.blocks
+    return [
+        {"block_index": block.block_index, "block_type": block.block_type,
+         "plain_text": block.plain_text, "data": block.data, "char_count": block.char_count}
+        for block in blocks
+    ]
+
+
 class MessageVersionRead(BaseModel):
     id: UUID
     version_number: int

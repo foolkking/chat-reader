@@ -34,7 +34,7 @@ from app.schemas.editing import (
     MessageVersionSelectRequest,
 )
 from app.schemas.attachment import MessageVersionAttachmentRead
-from app.schemas.message import MessageDetail, MessageVersionRead, RenderBlockRead
+from app.schemas.message import MessageDetail, MessageVersionRead, RenderBlockRead, version_blocks_for_detail
 from app.services.editing.message_edit_service import (
     MessageEditError,
     edit_message,
@@ -124,7 +124,7 @@ def _get_message_detail(
         order_key=message.order_key,
         turn_index=message.turn_index,
         created_at=message.created_at,
-        current_version=_version_read(version) if version else None,
+        current_version=_version_read(version, blocks) if version else None,
         render_blocks=[_block_read(block, occurrences.get(block.block_index, [])) for block in blocks],
         block_count=message.block_count,
         char_count=message.char_count,
@@ -729,7 +729,7 @@ def _edit_response(
         current_version_id=current_version_id,
         version_number=version_number,
         message=_get_message_detail(message.id, db),
-        message_version=_version_read(current_version),
+        message_version=_version_read(current_version, blocks),
         render_blocks=[_block_read(block, occurrences.get(block.block_index, [])) for block in blocks],
         attachment_occurrences=attachment_occurrences,
         conversation_attachment_summary=attachment_summary,
@@ -800,13 +800,13 @@ def _apply_removed_attachment_actions(db: Session, message: Message, actions) ->
     db.query(AttachmentPublicLink).filter(AttachmentPublicLink.attachment_id.in_(detach_ids)).delete(synchronize_session=False)
 
 
-def _version_read(version: MessageVersion) -> MessageVersionRead:
+def _version_read(version: MessageVersion, blocks: list[RenderBlock]) -> MessageVersionRead:
     return MessageVersionRead(
         id=version.id,
         version_number=version.version_number,
         plain_text=version.plain_text,
         display_text=version.display_text,
-        blocks=version.blocks,
+        blocks=version_blocks_for_detail(version, blocks),
         edit_type=version.edit_type,
         created_at=version.created_at,
         created_by=version.created_by,

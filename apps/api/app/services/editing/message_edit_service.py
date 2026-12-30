@@ -1021,16 +1021,9 @@ def _replace_version_content(
     db.query(RenderBlock).filter(RenderBlock.message_version_id == version.id).delete(synchronize_session=False)
     version.plain_text = text
     version.display_text = text
-    version.blocks = [
-        {
-            "block_index": index,
-            "block_type": block.block_type,
-            "plain_text": block.plain_text,
-            "data": block.data,
-            "char_count": block.char_count,
-        }
-        for index, block in enumerate(block_drafts)
-    ]
+    # Match canonical imports. RenderBlock is written in this transaction,
+    # including for historical versions, and owns the render projection.
+    version.blocks = []
     version.edit_type = "manual_replace"
     version.edit_reason = edit_reason
     version.content_hash = content_hash(text, message.role)
@@ -1087,16 +1080,6 @@ def _create_version(
     block_drafts = build_basic_render_blocks(text)
     if timings is not None:
         timings["markdown_parse_ms"] = round((time.perf_counter() - parse_started) * 1000, 3)
-    blocks_payload = [
-        {
-            "block_index": index,
-            "block_type": block.block_type,
-            "plain_text": block.plain_text,
-            "data": block.data,
-            "char_count": block.char_count,
-        }
-        for index, block in enumerate(block_drafts)
-    ]
     new_hash = content_hash(text, message.role)
     version = MessageVersion(
         id=uuid.uuid4(),
@@ -1104,7 +1087,7 @@ def _create_version(
         version_number=next_version_number,
         plain_text=plain,
         display_text=text,
-        blocks=blocks_payload,
+        blocks=[],
         edit_type=edit_type,
         edit_reason=edit_reason,
         created_by=created_by,

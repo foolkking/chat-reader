@@ -541,3 +541,162 @@ def test_pg_heading_patch_preserves_anchors_across_pages_and_rollback(projection
         assert not inspect_projection(db, cid).counts
         rebuild_search_and_toc_for_conversation(db, cid)
         assert [r[1:] for r in snapshot()] == [r[1:] for r in compacted]
+
+
+def test_pg_rebuild_keeps_current_and_historical_blocks_and_repairs_partial_data(projection_client):
+    import hashlib
+
+    from app.models.attachment import MessageVersionAttachment
+    from app.models.message_version import MessageVersion
+    from app.models.render_block import RenderBlock
+    from app.services.derived_rebuild import rebuild_conversation_derived_data
+    from app.services.editing.message_edit_service import edit_message, select_message_version
+    from app.services.search.projection_check import inspect_projection
+
+    client, factory = projection_client
+    cid = _fixture(client)
+    tail = contents(str(cid))[-1]
+    base = f'/api/conversations/{cid}'
+    anchor = client.get(base + '/toc').json()['items'][0]
+    old_locator = {k: anchor[k] for k in ('message_id', 'message_version_id', 'render_block_id', 'block_index')}
+    assert client.put(base + '/reading-position', json={**{
+        k: anchor[k] for k in ('message_id', 'block_index')}, 'scroll_offset': 23,
+        'anchor_data': {'block_id': anchor['render_block_id']}}).status_code == 200
+    before_position = client.get(base + '/reading-position').json()
+    long_body = '# Chapter\n\n' + '正文和公式 $x^2$\n\n' * 140 + '```py\nprint(42)\n```'
+    with factory() as db:
+        v2 = edit_message(db, tail.id, long_body).current_version.id
+        result = edit_message(db, tail.id, long_body + '\n\nLast', save_mode='replace_current',
+                              base_version_id=v2, base_content_hash=hashlib.sha256(long_body.encode()).hexdigest())
+        assert result.current_version.id == v2 and not result.current_version.blocks
+        v3 = edit_message(db, tail.id, '# Current\n\nCurrent body').current_version.id
+        db.commit()
+        assert not inspect_projection(db, cid).counts
+
+        def snapshot():
+            versions = db.execute(select(MessageVersion.id, MessageVersion.message_id, MessageVersion.display_text,
+                MessageVersion.version_number, MessageVersion.based_on_version_id,
+                MessageVersion.plain_text).order_by(MessageVersion.id)).all()
+            blocks = db.execute(select(RenderBlock.id, RenderBlock.message_version_id, RenderBlock.block_index,
+                RenderBlock.block_type, RenderBlock.plain_text, RenderBlock.data).order_by(RenderBlock.id)).all()
+            references = db.execute(select(MessageVersionAttachment.id, MessageVersionAttachment.attachment_id,
+                MessageVersionAttachment.message_version_id, MessageVersionAttachment.block_index,
+                MessageVersionAttachment.display_order, MessageVersionAttachment.occurrence_key)
+                .order_by(MessageVersionAttachment.id)).all()
+            return versions, blocks, references
+
+        expected = snapshot()
+        assert len(expected[0]) == 6 and len(expected[1]) > 140 and len(expected[2]) == 1
+        historical = next(row for row in expected[1] if row.message_version_id == v2 and row.block_index == 1)
+        db.get(RenderBlock, historical.id).plain_text = 'corrupt'
+        db.get(RenderBlock, historical.id).data = {'text': 'stale projection'}
+        db.add(RenderBlock(message_version_id=v3, block_index=99999, block_type='paragraph', data={}))
+        db.commit()
+        broken = snapshot()
+        assert broken != expected
+        def abort(phase, *_):
+            if phase == 'rebuilding_versions':
+                raise InterruptedError
+        with pytest.raises(InterruptedError):
+            rebuild_conversation_derived_data(db, cid, progress_callback=abort)
+        db.rollback()
+        assert snapshot() == broken
+        for committed in (True, False):
+            rebuilt = rebuild_conversation_derived_data(db, cid, commit_batches=committed)
+            db.commit()
+            assert rebuilt.rebuilt_versions == 6 and rebuilt.rebuilt_blocks == len(expected[1])
+            assert snapshot() == expected and not inspect_projection(db, cid).counts
+        # Recreate a genuinely missing block. A missing ID cannot be inferred
+        # from text, but surviving references and the canonical location stay intact.
+        db.delete(db.get(RenderBlock, historical.id))
+        db.flush()
+        rebuild_conversation_derived_data(db, cid)
+        db.commit()
+        versions, blocks, refs = snapshot()
+        assert versions == expected[0] and refs == expected[2]
+        assert len(blocks) == len(expected[1])
+        assert sorted((b[1:] for b in blocks), key=lambda r: r[:2]) == sorted(
+            (b[1:] for b in expected[1]), key=lambda r: r[:2])
+        assert len({b.id for b in expected[1]} - {b.id for b in blocks}) == 1
+        select_message_version(db, tail.id, tail.current_version_id)
+        db.commit()
+    assert client.get(base + '/reading-position').json() == before_position
+    assert client.post(base + '/resolve-locator', json=old_locator).json()['status'] == 'EXACT'
+    page = client.get(base + '/message-window', params={'include_blocks': True}).json()
+    assert page['items'][-1]['current_version']['blocks'][0]['plain_text'] == 'Chapter'
+
+
+def test_pg_concurrent_byte_settlement_and_detached_history_charge(projection_client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.models.administration import InstanceFeaturePolicy
+    from app.models.annotation import ConversationNotebook
+    from app.models.attachment import Attachment, MessageVersionAttachment
+    from app.services.account_storage import StorageExceeded, usage, watch_account
+
+    client, factory = projection_client
+    first, second = _fixture(client), uuid.UUID(target(client))
+    with factory() as db:
+        owner = db.get(Conversation, first).owner_user_id
+        # An empty notebook still contributes its title, exactly once.
+        db.add(ConversationNotebook(conversation_id=first, subject_key=str(owner), title='笔记', blocks=[]))
+        literal = '字\0tail ' + r'\u0000'
+        db.add(ConversationNotebook(conversation_id=first, subject_key=str(owner), title=None, is_conflict=True,
+                                    blocks=[{'markdown': literal}]))
+        db.flush()
+        initial = usage(db, owner)
+        assert initial['notes'] == 6 + len(literal.encode()) and initial['attachments'] > 0
+        policy = db.get(InstanceFeaturePolicy, 1) or InstanceFeaturePolicy(id=1)
+        policy.storage_quota_enabled = True
+        policy.maximum_storage_bytes = sum(initial.values()) + 7
+        db.add(policy)
+        db.commit()
+
+    barrier = Barrier(2)
+    def write(cid):
+        with factory() as db:
+            watch_account(db, owner)
+            db.add(ConversationNotebook(conversation_id=cid, subject_key=str(owner), title='题',
+                blocks=[{'markdown': '🌍'}, {'markdown': ''}, {'type': 'divider'}], is_conflict=True))
+            barrier.wait(timeout=15)
+            try:
+                db.commit()
+                return 'saved'
+            except StorageExceeded as exc:
+                db.rollback()
+                assert exc.details['added_bytes'] == exc.details['shortage_bytes'] == 7
+                return 'full'
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        assert sorted(workers.map(write, (first, second))) == ['full', 'saved']
+    with factory() as db:
+        assert usage(db, owner) == {**initial, 'notes': initial['notes'] + 7}
+        assert any(n.blocks == [{'markdown': literal}] for n in db.query(ConversationNotebook))
+        watch_account(db, owner)
+        # A metadata-only flush must neither charge nor exempt later writes.
+        db.get(Conversation, first).offline_revision += 1
+        db.flush()
+        assert 'storage.before' not in db.info
+        db.get(Conversation, first).description_markdown = 'x'
+        with pytest.raises(StorageExceeded) as over:
+            db.commit()
+        db.rollback()
+        assert over.value.details['shortage_bytes'] == 1
+        link = db.query(MessageVersionAttachment).one()
+        vid, aid = link.message_version_id, link.attachment_id
+        db.get(Attachment, aid).status = 'detached'
+        db.commit()
+        assert usage(db, owner)['attachments'] == initial['attachments']
+        db.delete(link)
+        db.commit()
+        assert usage(db, owner)['attachments'] == 0
+        db.get(InstanceFeaturePolicy, 1).maximum_storage_bytes -= 1
+        db.commit()
+        # A link-only write can make the detached object billable again.
+        db.add(MessageVersionAttachment(message_version_id=vid, attachment_id=aid))
+        with pytest.raises(StorageExceeded) as over:
+            db.commit()
+        db.rollback()
+        assert over.value.details['shortage_bytes'] == 1
+        assert usage(db, owner) == {**initial, 'notes': initial['notes'] + 7, 'attachments': 0}
+        assert db.query(MessageVersionAttachment).count() == 0

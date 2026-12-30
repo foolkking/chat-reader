@@ -6,12 +6,12 @@ Reads, previews, analysis, transfer and exports do not acquire this lock.
 """
 import hashlib
 
-from sqlalchemy import LargeBinary, cast, event, func, select, text
+from sqlalchemy import JSON, LargeBinary, Text, case, cast, column, event, func, inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.models.administration import InstanceFeaturePolicy
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
-from app.models.attachment import AssetObject, Attachment
+from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
 from app.models.context_continuation import ContextMemberObject, ContinuationRevision
 from app.models.conversation import Conversation
 from app.models.message import Message
@@ -82,13 +82,32 @@ def skill_hashes(owner):
 
 
 def usage(db, owner):
+    sqlite = db.get_bind().dialect.name == "sqlite"
+
     def size(col):
-        if db.get_bind().dialect.name == "sqlite":
+        if sqlite:
             return func.length(cast(col, LargeBinary))
         return func.octet_length(col)
 
     owned = select(Conversation.id).where(Conversation.owner_user_id == owner)
     refs = asset_refs([owner])
+    # Sum within each notebook. Joining the expanded blocks to all notebooks
+    # would count its title once per block and drop titles on empty notebooks.
+    # PostgreSQL cannot extract JSON NUL into text, and SQLite can truncate
+    # at that byte. A one-byte stand-in keeps both escaped NUL and literal
+    # backslash sequences the same UTF-8 size. Never change the stored JSON.
+    raw = cast(ConversationNotebook.blocks, Text)
+    countable = func.replace(raw, r"\u0000", r"\u0001")
+    if sqlite:
+        blocks = func.json_each(countable).table_valued("value")
+        markdown = func.json_extract(blocks.c.value, "$.markdown")
+    else:
+        source = case((func.strpos(raw, r"\u0000") > 0, cast(countable, JSON)), else_=ConversationNotebook.blocks)
+        blocks = func.json_array_elements(source).table_valued(column("value", JSON))
+        markdown = blocks.c.value["markdown"].as_string()
+    body_bytes = (select(func.sum(size(markdown))).select_from(blocks)
+                  .correlate(ConversationNotebook).scalar_subquery())
+    notebook_bytes = func.coalesce(size(ConversationNotebook.title), 0) + func.coalesce(body_bytes, 0)
     # One snapshot and one round trip for the independent totals. Joining the
     # collections to each other would multiply versions by attachments.
     queries = (
@@ -101,14 +120,12 @@ def usage(db, owner):
         select(func.sum(SkillFileObject.byte_size)).where(SkillFileObject.sha256.in_(skill_hashes(owner))),
         select(func.sum(UserSkill.byte_size)).where(UserSkill.subject_key == str(owner), UserSkill.bundle_revision == 0),
         select(func.sum(AssetObject.byte_size)).join(refs, refs.c.asset == AssetObject.id),
+        select(func.sum(notebook_bytes)).where(ConversationNotebook.conversation_id.in_(owned)),
     )
     totals = db.execute(select(*(query.scalar_subquery() for query in queries))).one()
-    messages, descriptions, notes, context, members, skills, attachments = (int(n or 0) for n in totals)
-    for title, blocks in db.execute(select(ConversationNotebook.title, ConversationNotebook.blocks).where(
-            ConversationNotebook.conversation_id.in_(owned)).execution_options(yield_per=20)):
-        notes += len((title or "").encode()) + sum(len((b.get("markdown") or "").encode()) for b in blocks)
+    messages, descriptions, notes, context, members, skills, attachments, notebooks = (int(n or 0) for n in totals)
     return {"attachments": attachments, "messages": messages + descriptions,
-            "notes": notes, "context": context, "skills": members + skills}
+            "notes": notes + notebooks, "context": context, "skills": members + skills}
 
 
 class ImportEstimate:
@@ -182,10 +199,32 @@ def largest(db, owner, offset, limit):
     return {"items": list(items.values()), "has_more": len(objects) > limit}
 
 
-_CONTENT = (Conversation, Message, MessageVersion, Attachment, ConversationAnnotation,
+_CONTENT = (Conversation, Message, MessageVersion, Attachment, MessageVersionAttachment, ConversationAnnotation,
             ConversationNotebook, ContinuationRevision, UserSkill, SkillBundleRevision,
             SkillBundleMember)
 _TABLES = {model.__tablename__ for model in _CONTENT}
+# Only these fields on existing rows participate in usage(). Keep all
+# inserts, deletes, relationship moves, bulk writes and other models guarded.
+_BILLED_FIELDS = {
+    Conversation: ("id", "owner_user_id", "description_markdown"),
+    Message: ("id", "conversation_id"),
+    MessageVersion: ("id", "message_id", "display_text"),
+}
+
+
+def _affects_usage(item):
+    if not isinstance(item, _CONTENT):
+        return False
+    fields = _BILLED_FIELDS.get(type(item))
+    if not fields:
+        return True
+    state = inspect(item)
+    # A relationship assignment can defer synchronizing the foreign key
+    # until after before_flush. History inspection must not lazy load it.
+    return (any(state.attrs[key].history.has_changes() for key in fields)
+            or any(state.attrs[rel.key].history.has_changes() for rel in state.mapper.relationships))
+
+
 _OWNER = "storage.owner"
 _BEFORE = "storage.before"
 
@@ -257,7 +296,8 @@ def _start(db):
 def _before_flush(db, context, instances):
     if _OWNER not in db.info or db.info[_OWNER] in db.info.get(_BEFORE, {}):
         return
-    if any(isinstance(item, _CONTENT) for rows in (db.new, db.dirty, db.deleted) for item in rows):
+    if (any(isinstance(item, _CONTENT) for rows in (db.new, db.deleted) for item in rows)
+            or any(_affects_usage(item) for item in db.dirty)):
         _start(db)
 
 

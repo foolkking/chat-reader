@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-import uuid
 import time
+import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from struct import Struct
+from tempfile import SpooledTemporaryFile
 
-from sqlalchemy import select
+from sqlalchemy import LargeBinary, Text, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
@@ -22,6 +25,9 @@ from app.services.import_pipeline.canonical_draft import (
 )
 from app.services.search.search_indexer import rebuild_search_and_toc_for_conversation
 from app.services.editing.message_edit_service import refresh_conversation_stats
+
+_KEY = Struct('!16sQ')
+_PAGE_BYTES = 512 * 1024
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,91 @@ def _lock_rebuild_target(db: Session, conversation_id: uuid.UUID) -> None:
         raise ValueError("Conversation not found.")
 
 
+@contextmanager
+def _version_pages(db, conversation_id, enabled):
+    """Freeze the work list before the first commit, without retaining all IDs.
+
+    A server-side cursor cannot survive the worker's commit boundaries. Only
+    fixed-width keys and lengths, never message bodies, enter the spool.
+    """
+    if not enabled:
+        yield 0, ()
+        return
+    from app.services.adaptive_import.memory_budget import checkpoint
+
+    body = MessageVersion.display_text
+    size = (func.octet_length(body) if db.get_bind().dialect.name == "postgresql"
+            else func.length(body.cast(LargeBinary)))
+    stmt = (select(MessageVersion.id, size)
+            .join(Message, Message.id == MessageVersion.message_id)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.order_key, MessageVersion.version_number))
+    with SpooledTemporaryFile(max_size=64 * 1024) as spool:
+        with db.execute(stmt, execution_options={"yield_per": 256}) as keys:
+            for n, (vid, length) in enumerate(keys):
+                if n % 256 == 0:
+                    checkpoint()
+                spool.write(_KEY.pack(vid.bytes, length))
+        total = spool.tell() // _KEY.size
+        spool.seek(0)
+
+        def pages():
+            batch, used = [], 0
+            while record := spool.read(_KEY.size):
+                key, length = _KEY.unpack(record)
+                if batch and (len(batch) == 50 or used + length > _PAGE_BYTES):
+                    yield batch
+                    batch, used = [], 0
+                batch.append(uuid.UUID(bytes=key))
+                used += length
+            if batch:
+                yield batch
+
+        yield total, pages()
+
+
+def _sync_blocks(db, projections):
+    """Keep the ID for each surviving version/index pair, writing only changes."""
+    from app.services.adaptive_import.memory_budget import checkpoint
+
+    postgres = db.get_bind().dialect.name == "postgresql"
+    if postgres:
+        from sqlalchemy.dialects.postgresql import JSONB, insert
+        comparison_type = JSONB
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+        comparison_type = Text
+    table = RenderBlock.__table__
+    old = table.c
+    stmt = insert(table)
+    new = stmt.excluded
+    fields = ("block_type", "plain_text", "char_count", "collapsed_by_default", "render_priority")
+    changed = or_(*(old[name].is_distinct_from(new[name]) for name in fields),
+                  old.data.cast(comparison_type).is_distinct_from(new.data.cast(comparison_type)))
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[old.message_version_id, old.block_index],
+        set_={**{name: new[name] for name in fields}, "data": new.data, "sanitized_html": None,
+              "estimated_height": None, "measured_height": None},
+        where=changed,
+    )
+    batch, size, lengths = [], 0, {}
+    for version_id, blocks in projections:
+        lengths[version_id] = len(blocks)
+        for index, block in enumerate(blocks):
+            batch.append({"id": uuid.uuid4(), "message_version_id": version_id, **_block_payload(index, block)})
+            size += len((block.plain_text or "").encode())
+            if size >= _PAGE_BYTES or len(batch) == 128:
+                db.execute(stmt, batch)
+                checkpoint()
+                batch, size = [], 0
+    if batch:
+        db.execute(stmt, batch)
+    keep = case(*((RenderBlock.message_version_id == vid, length) for vid, length in lengths.items()))
+    db.query(RenderBlock).filter(RenderBlock.message_version_id.in_(lengths), or_(
+        RenderBlock.block_index < 0, RenderBlock.block_index >= keep,
+    )).delete(synchronize_session=False)
+
+
 def rebuild_conversation_derived_data(
     db: Session,
     conversation_id: uuid.UUID,
@@ -57,70 +148,52 @@ def rebuild_conversation_derived_data(
 
     stage_ms = {}
     started = time.perf_counter()
-    version_ids = [
-        row[0]
-        for row in (
-            db.query(MessageVersion.id)
-            .join(Message, Message.id == MessageVersion.message_id)
-            .filter(Message.conversation_id == conversation_id)
-            .order_by(Message.order_key, MessageVersion.version_number)
-            .all()
-        )
-    ] if rebuild_versions else []
-    total = len(version_ids)
-    rebuilt_versions = 0
-    rebuilt_blocks = 0
-    for offset in range(0, total, 50):
-        batch_ids = version_ids[offset : offset + 50]
-        rows = (
-            db.query(MessageVersion, Message)
-            .join(Message, Message.id == MessageVersion.message_id)
-            .filter(MessageVersion.id.in_(batch_ids))
-            .all()
-        )
-        for version, message in rows:
-            blocks = build_basic_render_blocks(version.display_text)
-            version.plain_text = "\n\n".join(block.plain_text or "" for block in blocks).strip()
-            version.content_hash = content_hash(version.display_text, message.role)
-            version.blocks = [_block_payload(index, block) for index, block in enumerate(blocks)]
-            version.normalizer_version = NORMALIZER_VERSION
-            version.markdown_parser_version = MARKDOWN_PARSER_VERSION
-            version.block_builder_version = BLOCK_BUILDER_VERSION
-            version.search_document_version = SEARCH_DOCUMENT_VERSION
-            db.query(RenderBlock).filter(RenderBlock.message_version_id == version.id).delete(synchronize_session=False)
-            for index, block in enumerate(blocks):
-                db.add(
-                    RenderBlock(
-                        id=uuid.uuid4(),
-                        message_version_id=version.id,
-                        block_index=index,
-                        block_type=block.block_type,
-                        plain_text=block.plain_text,
-                        data=block.data,
-                        char_count=block.char_count,
-                        collapsed_by_default=block.collapsed_by_default,
-                        render_priority=block.render_priority,
-                    )
-                )
-            if message.current_version_id == version.id:
-                message.content_hash = version.content_hash
-                message.block_count = len(blocks)
-                message.char_count = len(version.display_text)
-                message.is_heavy = message.char_count > 12000 or message.block_count > 80
-            rebuilt_versions += 1
-            rebuilt_blocks += len(blocks)
-        db.flush()
-        # Long rebuilds must not hold message/render-block locks for the
-        # lifetime of the worker task.  The worker opts into a commit at each
-        # bounded batch so interactive deletion can cancel and proceed at a
-        # batch boundary.  Callers that need one transaction retain the
-        # previous default.
-        if commit_batches:
-            db.commit()
-        if progress_callback:
-            progress_callback("rebuilding_versions", min(85, 10 + round(75 * rebuilt_versions / max(total, 1))), rebuilt_versions, total)
-        if commit_batches:
-            _lock_rebuild_target(db, conversation_id)
+    rebuilt_versions = rebuilt_blocks = 0
+    with _version_pages(db, conversation_id, rebuild_versions) as (total, pages):
+        for batch_ids in pages:
+            rows = (db.query(MessageVersion, Message)
+                    .join(Message, Message.id == MessageVersion.message_id)
+                    .filter(Message.conversation_id == conversation_id, MessageVersion.id.in_(batch_ids))
+                    .all())
+            if len(rows) != len(batch_ids):
+                raise ValueError("Conversation versions changed during rebuild.")
+            projections = []
+            for version, message in rows:
+                blocks = build_basic_render_blocks(version.display_text)
+                # Manual edits and raw-text imports index the exact Markdown.
+                # Flattening it on a later rebuild drops headings' markers,
+                # fence languages and link destinations. A rewritten archive
+                # body no longer equals its original text and must be rederived.
+                if version.plain_text != version.display_text:
+                    version.plain_text = "\n\n".join(block.plain_text or "" for block in blocks).strip()
+                version.content_hash = content_hash(version.display_text, message.role)
+                version.blocks = []
+                version.normalizer_version = NORMALIZER_VERSION
+                version.markdown_parser_version = MARKDOWN_PARSER_VERSION
+                version.block_builder_version = BLOCK_BUILDER_VERSION
+                version.search_document_version = SEARCH_DOCUMENT_VERSION
+                projections.append((version.id, blocks))
+                if message.current_version_id == version.id:
+                    message.content_hash = version.content_hash
+                    message.block_count = len(blocks)
+                    message.char_count = len(version.display_text)
+                    message.is_heavy = message.char_count > 12000 or message.block_count > 80
+                rebuilt_versions += 1
+                rebuilt_blocks += len(blocks)
+            _sync_blocks(db, projections)
+            del projections, rows, blocks
+            db.flush()
+            # Let interactive deletion cancel at a committed batch boundary.
+            if commit_batches:
+                db.commit()
+            if progress_callback:
+                progress_callback("rebuilding_versions", min(85, 10 + round(75 * rebuilt_versions / max(total, 1))), rebuilt_versions, total)
+            if commit_batches:
+                _lock_rebuild_target(db, conversation_id)
+    if rebuild_versions:
+        for obj in list(db.identity_map.values()):
+            if isinstance(obj, RenderBlock):
+                db.expire(obj)
 
     # Derived indexes and render blocks are rebuilt asynchronously after the
     # user mutation has committed. They must not create a second conversation

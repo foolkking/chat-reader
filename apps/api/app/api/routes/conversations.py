@@ -53,6 +53,7 @@ from app.schemas.message import (
     MessageListItem,
     MessageVersionRead,
     RenderBlockRead,
+    version_blocks_for_detail,
     ResolvedLocatorResponse,
     ReaderTurnResponse,
 )
@@ -1359,7 +1360,7 @@ def _message_read(
         order_key=message.order_key,
         turn_index=message.turn_index,
         created_at=message.created_at,
-        current_version=_version_read(version, truncate=truncate_content) if version else None,
+        current_version=_version_read(version, blocks, truncate=truncate_content) if version else None,
         render_blocks=blocks,
         block_count=message.block_count,
         char_count=message.char_count,
@@ -1376,13 +1377,13 @@ def _current_version(message: Message, db: Session) -> MessageVersion | None:
     return db.get(MessageVersion, message.current_version_id)
 
 
-def _version_read(version: MessageVersion, *, truncate: bool = False) -> MessageVersionRead:
+def _version_read(version: MessageVersion, blocks: list[RenderBlockRead], *, truncate: bool = False) -> MessageVersionRead:
     return MessageVersionRead(
         id=version.id,
         version_number=version.version_number,
         plain_text=version.plain_text[:500] if truncate else version.plain_text,
         display_text=version.display_text[:500] if truncate else version.display_text,
-        blocks=[] if truncate else version.blocks,
+        blocks=[] if truncate else version_blocks_for_detail(version, blocks),
         edit_type=version.edit_type,
         created_at=version.created_at,
         created_by=version.created_by,
