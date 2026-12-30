@@ -1,5 +1,7 @@
 # 文档导航
 
+- [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+
 - [0074 逻辑复制切换与双域核验](deployment.md#production-86-wal) · [核心数据备份和隔离恢复](system/CORE_BACKUP.md#r2-admission)
 
 - [2026-12-30 Reader `v0.1.86/0074` 上线、双域验证和人工回退](deployment.md#production-86) · [两轮 CI、内存与 Reader 性能复测](testing.md#release-86)

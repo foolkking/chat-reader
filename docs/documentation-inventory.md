@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 新增[深度优化清单](execution/DEEP_OPTIMIZATION_2026-12-30.md)，统一追踪十二个专项的范围与验收证据，从[项目状态](../PROJECT_STATE.md)及[导航](index.md)进入。
+
 2026-12-30 补充[逻辑复制切换](deployment.md#production-86-wal)、[生产备份和隔离恢复](system/CORE_BACKUP.md#r2-admission)，同步[网页更新边界](system/ONLINE_UPDATES.md)、[项目状态](../PROJECT_STATE.md)和[导航](index.md)。
 
 2026-12-30 同步 [Reader `.86` 部署](deployment.md#production-86)、[验收与失败记录](testing.md#release-86)、[worker 内存预留](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)、[宿主登记](system/ONLINE_UPDATES.md)及 [R2 单份归档余量](system/CORE_BACKUP.md#r2-admission)，更新[项目状态](../PROJECT_STATE.md)和[导航](index.md)。

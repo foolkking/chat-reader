@@ -1,5 +1,7 @@
 # Project State
 
+本轮开发按[深度优化清单](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md)逐项验收。清单中的目标与下方已部署能力分开记录。
+
 **2026-12-30 生产运行 Reader `v0.1.86/0074`，提交 `b10588dd7e1bdc52cc6655f1863b073ac553f7ba`。** 插件仍为 `reader-v0.3.30`。主域、别名和宿主更新器登记一致，检查更新成功。人工程序回退指向 `.85`，没有网页快切或回滚授权。见[双域与部署核验](docs/deployment.md#production-86)及[登记流程](docs/system/ONLINE_UPDATES.md#manual-registration)。
 
 [导入最低新增容量检查](docs/system/ADMINISTRATIVE_QUOTAS.md#import-minimum)已上线。与 `.84` 同机对照，8.60 GB ZIP64 超额反馈在 512 MiB、1 GiB 档分别缩短 65.4%、47.5%。[三档测量和多人读写](docs/testing.md#core-4076ed7e)仍显示单核千人集中登录排队较久。
