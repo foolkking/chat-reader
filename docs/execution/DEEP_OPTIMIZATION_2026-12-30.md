@@ -56,11 +56,8 @@
 [管理与执行边界、普通文件回导](#quota-formats)已在本地核对。[插件跨界包](#quota-transfer)和[清理选择](#quota-scan)已本地验收。保留第 12 组的整栈原始规模。
 
 - [ ] 07.04 核对编辑、合并、拆分、正文、批注、附件、分享与批处理。逐项处置历史 3,000、200,000、60 MiB、20,000、10,000 等边界。
-  - 07.04b 核对分享预览、保存、筛选、排序和大批量选择经过的 SQL 参数及请求体路径，分别与配置、代理对照。
-    - 07.04b.1 65,537 条真实消息选区，预览、保存、访问、目录、批注和附件逐路径核查。仅选择后几轮时，核对首条正文、嵌套统计和访客实际可读范围，含旧固定快照。
-    - 07.04b.2 将 65,537 个不同对话加入同一标签，按标签筛选及排序。覆盖全局、项目内、项目排序、旧排序接口和当前锚点接口。逐项核对顺序、修订、输入无效时的原子性与查询次数。
-    - 07.04b.3 对分享预览、单个及批量导出分别测有长度与分块 JSON，等值、超 1 字节、解除限额、鉴权、模板与应用路由一致性。不得放宽二进制上传与其他路径。
-    - 07.04b.4 固定分享在同样的 1,025 条消息下比较数据库查询次数、耗时及峰值，核对逐条版本、渲染块顺序、缺失版本的事务回滚，并保留固定分享的文本与配额边界。
+  - 07.04c 验证邻接消息合并与对话合并在已设最大值、0、等值、超 1 条、账户覆盖时的实际执行。3,001 条同角色消息对照数据库读写量、正文顺序、历史、附件及范围外拒绝。核对部分实时分享在手动合并后不扩大可见内容。
+  - 07.04d 覆盖 200,001 字符编辑、插入与拆分，20,001 字符批注、同步和笔记，验证现有资料不因后续调低额度而不可读。核查附件引用校验及批处理超大选区，区分预览、内部批次、显式旧值和隐含阻断。
 - [ ] 07.05 直接、批量、Context、个人和系统 `.cr` 导出与恢复、离线生成同验。验证导出可重入、完整引用、无静默截断。
 - [ ] 07.06 日常管理聚焦每用户容量及重要全站并发，功能授权和安全高级项独立。旧显式值提供可见迁移选择，不静默覆盖。
 - [ ] 07.07 零不限、继承、覆盖、等值、超一单位、修订冲突和并发重验贯穿所有入口。用户可见剩余量、拒绝原因及下一步一致。
@@ -464,3 +461,22 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 - PG17.10 `python -m pytest -q --tb=short tests/test_cleanup_scan_requests_postgres.py`，原实现 2 失败 1 过，25.72 秒，退出 1。限 1 仍接纳全库，65,537 个选项展开参数导致 500。修复后 3 过 34.06 秒。补充复用回执、归属变更等断言后运行 `tests/test_cleanup*.py` 及 `tests/test_content_cleanup.py` 共 39 文件，3,700 过 1 跳，827.96 秒，退出 0。Windows 无法创建符号链接，单跑 `-rs` 确认原跳过。Linux 镜像 `sha256:9b3289ce75af7761349b31d50b20de99ceca21e8401289f02213dd7a213b04a7`，1 核、256 MiB、禁 swap、断网，独立执行 `tests/test_cleanup_execution.py` 15 过，86.46 秒，退出 0。
 - 独立 Web 副本 `corepack pnpm run lint`、`corepack pnpm run typecheck`、`corepack pnpm --filter web build` 退出 0。补测试后 lint 和 typecheck 再过。PG16.16、API、worker 与生产模式 Web，`pw07.ps1 -id pages1` 2 过 22.2 秒，`-id complete1` 运行 settings-global-scan-recovery、settings-rescan-recovery、settings-noise-navigation、content-cleanup 四套 Playwright，37 过 8.3 分钟，退出 0。含 375/768/1440px，查看了 375px 空状态和长标题选中截图。刷新后仅凭回执查询，丢失选区不改发全库请求。
 - `node --test scripts/ci/quality-coverage-extension.test.mjs` 5 过 6.365 秒，`python -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py` 10 过 4.58 秒，退出 0。API 收集 8,475 项，设置 470 项保持，未运行远端 CI。
+
+<a id="quota-share"></a>
+### 07.04 分享与目录
+
+- 07.04b 核对分享预览、保存、筛选、排序和大批量选择经过的 SQL 参数及请求体路径，分别与配置、代理对照。
+  - 07.04b.1 65,537 条真实消息选区，预览、保存、访问、目录、批注和附件逐路径核查。仅选择后几轮时，核对首条正文、嵌套统计和访客实际可读范围，含旧固定快照。
+  - 07.04b.2 将 65,537 个不同对话加入同一标签，按标签筛选及排序。覆盖全局、项目内、项目排序、旧排序接口和当前锚点接口。逐项核对顺序、修订、输入无效时的原子性与查询次数。
+  - 07.04b.3 对分享预览、单个及批量导出分别测有长度与分块 JSON，等值、超 1 字节、解除限额、鉴权、模板与应用路由一致性。不得放宽二进制上传与其他路径。
+  - 07.04b.4 固定分享在同样的 1,025 条消息下比较数据库查询次数、耗时及峰值，核对逐条版本、渲染块顺序、缺失版本的事务回滚，并保留固定分享的文本与配额边界。
+
+2026-12-31 01:56–02:32 +08:00，Windows、PG17.10 独立测试库。Reader `42586f9a772ccef7570b27d8329a48fd5b8feeca` → `421de8236e7f965b0d5ac55212d87fdbafcc42c5`。中间批次的应用差异分别用 `git diff --binary -- apps/api/app | git patch-id --stable` 标明。以下配对是单次隔离样本。`measure07.ps1` 对 FastAPI TestClient 请求前后取 `perf_counter`、Python `tracemalloc` 峰值与 SQLAlchemy `before_cursor_execute` 计数，不含浏览器、数据库内存或整套服务负载。
+
+- `search17.ps1 -id share07base` 跑 `tests/test_my_shares_postgres.py` 两个新增选区用例。65,537 个不同消息 ID 预览出现 500，另一个夹具一次发四条给仅接受一对的手动创建接口，422。2 失败，21.30 秒。改用创建后插入第二轮，`share07base2` 在只选第二轮时复现首问仍出现在摘要中。模板缺路由，定长与无长度请求超 1 字节仍返回 200。4 失败，14.61 秒。以上退出 1。`share07fix1` 重跑全部 5 项，37.43 秒，退出 0。管理员值 65,536 拒绝，65,537 接纳，逐项检查预览、发布、访客读取、目录、批注、附件不存在和错误选区。节选摘要在新旧固定分享及实时分享中隐藏首问，内外统计吻合。普通整对话分享保持原语义。
+- 固定分享 `test_frozen_share_batches_versions_and_blocks_and_rolls_back_missing_content`。1,025 条，513 轮，合成块倒序写入。`5405b403dfa189292882f0d76f98e8e54a4075c5` 基线两次 `2068 < 80` 失败，12.38 / 17.29 秒，第一次采样插件被测试环境参数覆盖，第二次显式 `-p measure07`。第一次优化 `selectinload` 与 `yield_per` 组合触发 ORM `unique()` 异常，原场景和单独诊断均 500，8.18 / 8.60 秒，均退出 1。改为保留缺失版本的外连接，每 128 条按块索引读回。`frozen07fix2` 1 过，9.95 秒，退出 0。成功请求 5.1735 → 1.2122 秒，读取 2,068 → 27，Python 峰值 11,085,941 → 8,507,396 字节。末条缺版本仍返回 409 且没有新增快照，4.0864 → 0.5866 秒，读取 2,063 → 26，峰值 4,915,684 → 4,062,413 字节。逐项校验 ID、版本及块内容与顺序。固定快照仍要容纳最终 JSON，并未变成全程常量内存。
+- `proxy07.ps1` 使用 `sha256:5af4440fbc2f6b181fb11ce3603b672f222d575fcf944c41035e2cc62d1a798d`、Nginx 1.26.3、单核 256 MiB 禁 swap、容器断网、回环合成上游，运行 `python scripts/verify-context-upload-proxy.py`。旧模板在 61 MiB + 1 字节分享预览上 413，退出 1。候选 14 条定长及分块路径均逐字节验摘要，6 个旁路拒绝，原 521 / 21 MiB 等断言保留，退出 0。API 另用真实 JSON 在 1 MiB、1 MiB + 1 字节以及值 0 下核对 3 个端点和身份。未检查线上代理。
+- `search17.ps1 -id sort07base1` 在 `tests/test_navigation_search_postgres.py` 中复现 65,537 个对话写标签 500、1,025 条排序 UPDATE 1,026 次，2 失败，31.28 秒。`measure07.ps1 -id sort07base2` 在更新条数断言再次失败，12.49 秒。均退出 1。`sort07fix1` 同一 1,025 条初始化全局排序 2.4212 → 0.3179 秒，UPDATE 1,026 → 3 次，Python 峰值 3,087,399 → 2,898,040 字节。项目内初始化 0.3880 秒，3 次 UPDATE。两种重放均 409，无写入。1 过 12.03 秒。`sort07large1` 实际写入 65,537 个不同对话、项目和关联，正反序及标签分页逐项读回，选择无效时事务未改顺序。1 过 89.21 秒，均退出 0。
+- `sort07full1` 增加标签成员移除及改名断言后，34 过 1 失败，224.04 秒，退出 1。原 `test_tag_merge_unions_members_redirects_saved_search_and_preserves_conversations` 暴露原目标成员修订仍是 6。普通编辑只改变受影响的副本，合并改为对并集更新一次。`sort07full2` 应用差异 `3e3267e5f367c3f14dd76893657382f88c663eaf`，原断言及全部 15 文件 80 过 328.22 秒，退出 0。文件为 `test_{reading_tools_tags,navigation_search_postgres,navigation_sort,projects_api,project_settings,optimization_workflows,user_feature_entries_api,user_feature_entries_postgres,offline_catalog_query_budget,offline_revision_postgres,default_project_postgres,extension_projects,extension_projects_postgres,account_storage,project_export_scope}.py`。
+- `share07full1` 启动时应用差异 `269ef5cd10c1a6341f15e75f3e56c9b76407174b`，后续有目录修改。`python -m pytest -q --tb=short -x --basetemp <独立目录>` 选取当时 `test_*shar*.py`、`test_attachment_*.py`、`test_reader_*.py`、`test_message_editing_api.py`、`test_admin_upload_quotas.py`、`test_support_limit_regressions.py` 共 29 文件。398 过 1 跳，796.34 秒。Windows 无符号链接创建权限，另用 07.04a 相同 Linux 镜像、单核 256 MiB 禁 swap 断网执行 `test_attachment_storage_integrity.py`，14 过，83.13 秒。均退出 0。PG16.16 本地认证实例 `settings-shares.spec.ts` 11 过 1.2 分钟，独立无登录夹具 `pdfjs-share.spec.ts` 和 `share-drawer-focus.spec.ts` 3 过 16.6 秒，包含 PDF Range、实际 worker、键盘焦点和移动页面。两组 Playwright 均退出 0。
+- `python -m pytest --collect-only -q` 收集 `test_my_shares_postgres.py`、`test_admin_upload_quotas.py` 和 `test_navigation_search_postgres.py` 43 项，5.05 秒。使用实际 nodeid 扩展调度清册，8,482 项，预期通过 8,479，原 3 跳不变。`node --test scripts/ci/quality-coverage-extension.test.mjs` 5 过 1.525 秒，`python -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py` 10 过 3.23 秒。均退出 0，清册数量不代表执行通过数。

@@ -1,6 +1,7 @@
 # 文档导航
 
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+- [分享、排序与正文额度](system/ADMINISTRATIVE_QUOTAS.md#selection-budget) · [大选区、快照与代理实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-share)
 - [清理选区和传输合同](system/ADMINISTRATIVE_QUOTAS.md#scan-scope) · [插件 ZIP64 与 PostgreSQL 读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-transfer) · [清理范围与回执验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-scan)
 - [开发版任务等待与恢复](system/BACKEND_AND_API.md#task-waits) · [批次与执行槽](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-turns) · [资源和退出诊断](system/OBSERVABILITY_CONTRACT.md#worker-pressure) · [队列与接管实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-local)
 - [开发版局部编辑、并发统计和中断重试补验](execution/DEEP_OPTIMIZATION_2026-12-30.md#history-races)
