@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
 from app.models.message import Message
+from app.models.message_version import MessageVersion
 from app.models.project import Project
 from app.models.project_conversation import ProjectConversation
 from app.models.render_block import RenderBlock
@@ -201,9 +202,9 @@ def search(
         ordered_query = ordered_query.filter(SearchDocument.conversation_id.in_(
             [uuid.UUID(value) for value in (tag.value or {}).get("conversation_ids", [])]
         ))
-    ordered_query = ordered_query.outerjoin(Message, and_(
-        Message.id == SearchDocument.message_id, Message.conversation_id == Conversation.id,
-    ))
+    fold_messages = (not grouped and not terms_mode and conversation_id is None
+                     and duplicate_of is None and document_type in (None, "message"))
+    ordered_query = _with_valid_locators(ordered_query)
     if date_from is not None or date_to is not None:
         # Undated imports and appends still have an immutable arrival time.
         # A rebuild or an edit must never shift the date of an existing hit.
@@ -213,9 +214,9 @@ def search(
         if date_to is not None:
             ordered_query = ordered_query.filter(occurred <= date_to)
     if duplicate_of is not None:
-        source = db.query(Message.content_hash).join(
-            SearchDocument, SearchDocument.message_id == Message.id,
-        ).join(Conversation, Conversation.id == SearchDocument.conversation_id).filter(
+        source = _with_valid_locators(db.query(Message.content_hash).select_from(SearchDocument).join(
+            Conversation, Conversation.id == SearchDocument.conversation_id,
+        )).filter(
             SearchDocument.id == duplicate_of, SearchDocument.document_type == "message",
             ownership_scope.predicate(Conversation), Conversation.deleted_at.is_(None),
         ).first()
@@ -224,62 +225,29 @@ def search(
         ordered_query = ordered_query.filter(
             SearchDocument.document_type == "message", Message.content_hash == source.content_hash,
         )
-    # Group metadata in SQL; only page bodies enter Python. The representative
-    # uses exactly the existing rank/date/order/id tie-breaks.
-    folded = and_(
-        literal(not grouped and not terms_mode and conversation_id is None and duplicate_of is None),
-        SearchDocument.document_type == "message",
-        Message.content_hash.is_not(None), Message.content_hash != "",
-    )
-    group_key = cast(SearchDocument.conversation_id, String) if grouped else case((folded, Message.content_hash), else_=cast(SearchDocument.id, String))
-    group_type = literal("conversation") if grouped else SearchDocument.document_type
-    ordering = [rank_expr.desc(), SearchDocument.created_at.desc(), SearchDocument.order_key.asc(), SearchDocument.id.asc()]
-    ranked = ordered_query.order_by(None).with_entities(
-        SearchDocument.id.label("document_id"),
-        SearchDocument.document_type,
-        SearchDocument.conversation_id,
-        SearchDocument.message_id,
-        Conversation.display_title.label("conversation_title"),
-        rank_expr.label("rank"),
-        SearchDocument.created_at, SearchDocument.order_key, group_key.label("group_key"),
-        group_type.label("group_type"),
-        Conversation.imported_at.label("imported_at"),
-        func.coalesce(Conversation.sort_time, Conversation.imported_at).label("content_updated"),
-        func.row_number().over(partition_by=[group_type, group_key], order_by=ordering).label("position"),
-    ).subquery()
-    counts = db.query(
-        ranked.c.group_type, ranked.c.group_key,
-        (func.count() if grouped else func.count(func.distinct(ranked.c.conversation_id))).label("occurrences"),
-    ).group_by(ranked.c.group_type, ranked.c.group_key).subquery()
-    representatives = db.query(ranked).filter(ranked.c.position == 1)
-    total = representatives.count()
-    page_rows = representatives.join(counts, and_(
-        counts.c.group_type == ranked.c.group_type, counts.c.group_key == ranked.c.group_key,
-    )).with_entities(
-        ranked.c.document_id, ranked.c.document_type, ranked.c.conversation_id, ranked.c.message_id,
-        ranked.c.conversation_title, ranked.c.rank, counts.c.occurrences,
-    ).order_by(
-        *([ranked.c.imported_at.desc()] if sort == "imported" else [ranked.c.content_updated.desc()] if sort == "content_updated" else []),
-        ranked.c.rank.desc(), ranked.c.created_at.desc(), ranked.c.order_key.asc(), ranked.c.document_id.asc(),
-    ).offset(offset).limit(limit).all()
-    documents = {
-        document.id: document
-        for document in db.query(SearchDocument)
-        .filter(SearchDocument.id.in_([row[0] for row in page_rows]))
-        .all()
-    }
+    page_rows, total = _ranked_page(ordered_query, rank_expr, grouped, fold_messages, sort, offset, limit)
+    # Carry only identifiers and scores through the sort. Fetch titles under
+    # the same account and locator checks when loading the page bodies.
+    documents, titles = {}, {}
+    page_query = db.query(SearchDocument, Conversation.display_title).join(
+        Conversation, Conversation.id == SearchDocument.conversation_id,
+    ).filter(SearchDocument.id.in_([row.document_id for row in page_rows]),
+             ownership_scope.predicate(Conversation), Conversation.deleted_at.is_(None), _status_filter(status_scope))
+    for document, title in _with_valid_locators(page_query):
+        documents[document.id] = document
+        titles[document.id] = title
     block_texts_by_version = _page_blocks(db, documents.values())
     items = [
         _build_search_result(
             document,
-            conversation_title=conversation_title,
+            conversation_title=titles[document_id],
             normalized_query=terms[0] if grouped or terms_mode else normalized_query,
             rank=rank,
             occurrence_count=occurrence_count,
             block_texts_by_version=block_texts_by_version,
             db=db,
         )
-        for document_id, _, _, _, conversation_title, rank, occurrence_count in page_rows
+        for document_id, rank, occurrence_count, _ in page_rows
         if (document := documents.get(document_id)) is not None
     ]
     if grouped:
@@ -290,6 +258,82 @@ def search(
         items = [replace(item, hit_count=item.occurrence_count, occurrence_count=1,
                          conversation_status=metadata[item.conversation_id][0], project_name=metadata[item.conversation_id][1]) for item in items]
     return SearchResultPage(query=normalized_query, items=items, limit=limit, offset=offset, total=total, has_more=offset + len(items) < total)
+
+
+def _with_valid_locators(query):
+    # Historical annotations may legitimately point to a non-current
+    # version. Never read a foreign version's blocks via a stale document.
+    historical = query.session.query(MessageVersion.id).filter(
+        MessageVersion.id == SearchDocument.message_version_id,
+        MessageVersion.message_id == Message.id,
+    ).exists()
+    return query.outerjoin(Message, and_(
+        Message.id == SearchDocument.message_id, Message.conversation_id == Conversation.id,
+    )).filter(
+        or_(SearchDocument.message_id.is_(None), Message.id.is_not(None)),
+        or_(SearchDocument.message_version_id.is_(None),
+            SearchDocument.message_version_id == Message.current_version_id, historical),
+    )
+
+
+def _ranked_page(query, rank, grouped, fold_messages, sort, offset, limit):
+    """Filter and score once. Only global message hits need a distinct conversation count."""
+    db = query.session
+    sort_time = (Conversation.imported_at if sort == "imported" else
+                 func.coalesce(Conversation.sort_time, Conversation.imported_at) if sort == "content_updated"
+                 else None)
+    order = [rank.desc(), SearchDocument.created_at.desc(), SearchDocument.order_key.asc(), SearchDocument.id.asc()]
+    fields = [SearchDocument.id.label("document_id"), rank.label("rank"),
+              SearchDocument.created_at, SearchDocument.order_key]
+    if sort_time is not None:
+        fields.append(sort_time.label("sort_time"))
+    if not grouped and not fold_messages:
+        # The group key is already unique. A window over each document plus
+        # a second scan to count that document would always return one.
+        representatives = query.with_entities(*fields, literal(1).label("occurrences"))
+    else:
+        if grouped:
+            key = SearchDocument.conversation_id
+            ranked = query.with_entities(
+                *fields, func.row_number().over(partition_by=key, order_by=order).label("position"),
+                func.count().over(partition_by=key).label("occurrences"),
+            ).subquery()
+            representatives = db.query(ranked).filter(ranked.c.position == 1)
+            occurrences = ranked.c.occurrences
+        else:
+            folded = and_(SearchDocument.document_type == "message",
+                          Message.content_hash.is_not(None), Message.content_hash != "")
+            key = case((folded, Message.content_hash), else_=cast(SearchDocument.id, String))
+            kind = SearchDocument.document_type
+            # Distinct conversations, not the number of identical answers.
+            # Share one ranked candidate set between counts and selection.
+            ranked = query.with_entities(
+                *fields, SearchDocument.conversation_id, key.label("group_key"), kind.label("group_type"),
+                func.row_number().over(partition_by=[kind, key], order_by=order).label("position"),
+            ).cte("ranked_hits")
+            counts = db.query(
+                ranked.c.group_type, ranked.c.group_key,
+                func.count(func.distinct(ranked.c.conversation_id)).label("occurrences"),
+            ).group_by(ranked.c.group_type, ranked.c.group_key).subquery()
+            representatives = db.query(ranked).join(counts, and_(
+                counts.c.group_type == ranked.c.group_type, counts.c.group_key == ranked.c.group_key,
+            )).filter(ranked.c.position == 1)
+            occurrences = counts.c.occurrences
+        columns = [ranked.c.document_id, ranked.c.rank, ranked.c.created_at, ranked.c.order_key, occurrences]
+        if sort_time is not None:
+            columns.append(ranked.c.sort_time)
+        representatives = representatives.with_entities(*columns)
+
+    # Count before sorting for the requested page. A small LIMIT must not
+    # induce a nested lookup for every candidate just to compute that count.
+    hits = representatives.add_columns(func.count().over().label("total")).subquery().c
+    ordering = ([hits.sort_time.desc()] if sort_time is not None else []) + [
+        hits.rank.desc(), hits.created_at.desc(), hits.order_key.asc(), hits.document_id.asc()]
+    rows = (db.query(hits.document_id, hits.rank, hits.occurrences, hits.total)
+            .order_by(*ordering).offset(offset).limit(limit).all())
+    # An out-of-range page has no row to carry the count.
+    total = rows[0].total if rows else representatives.count() if offset or not limit else 0
+    return rows, total
 
 
 def _page_blocks(db: Session, documents: Iterable[SearchDocument]) -> dict[uuid.UUID, list[tuple[int, str, uuid.UUID]]]:
@@ -342,7 +386,7 @@ def _find_in_reader(db: Session, query: str, conversation_id: uuid.UUID, documen
         (SearchDocument.document_type == "attachment", contains(SearchDocument.search_text)),
         else_=contains(SearchDocument.plain_text),
     )
-    docs = docs.filter(eligible)
+    docs = _with_valid_locators(docs).filter(eligible)
     total = docs.count()
     rows = docs.order_by(SearchDocument.order_key.asc().nullslast(), SearchDocument.id).offset(offset).limit(limit).all()
     texts = _page_blocks(db, (doc for doc, _, _ in rows))

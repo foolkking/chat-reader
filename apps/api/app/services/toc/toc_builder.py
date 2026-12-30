@@ -34,6 +34,9 @@ def appended_suffix(message_ids):
 def rebuild_headings_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> TocBuildResult:
     suffix = appended_suffix(message_ids)
     if message_ids is not None and suffix is None:
+        if db.get_bind().dialect.name == "postgresql":
+            from app.services.toc.heading_patch import patch_headings
+            return TocBuildResult(1, patch_headings(db, conversation_id, message_ids))
         return _update_message_headings(db, conversation_id, message_ids)
     from app.services.adaptive_import.disk_counter import heading_counts
     with heading_counts() as counts:

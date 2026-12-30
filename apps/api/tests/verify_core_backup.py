@@ -23,10 +23,12 @@ from test_system_archive_integrity import seed_archive_source
 from verify_search_projection import (  # noqa: F401
     auth_client, paired, pg_client, projection_client,
     test_pg_compare_import_extension_edit_merge_split_and_delete,
+    test_pg_heading_patch_preserves_anchors_across_pages_and_rollback,
     test_pg_identical_counts_duplicate_wrong_placement_append_and_recovery,
     test_pg_rank_navigation_share_and_offline_match_after_rebuild,
     test_pg_read_only_dry_run_atomic_cancellation_stale_scope_and_repair,
     test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaired,
+    test_pg_search_page_count_sort_ties_and_wrong_conversation,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'deploy'))

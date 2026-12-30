@@ -5,11 +5,7 @@ against the original blocks. A deep pass also checks vectors and text extracts.
 Never return conversation content in the diagnostic result.
 """
 from collections import Counter
-from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
-from hashlib import sha256
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import uuid
 
 from sqlalchemy import Text, and_, func, or_, text
@@ -22,6 +18,7 @@ from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.render_block import RenderBlock
 from app.models.search_document import SearchDocument as Document
+from app.services.adaptive_import.disk_counter import heading_counts
 from app.services.assets.asset_store import LocalAssetStore
 from app.services.search.document_write import _vector
 from app.services.toc.toc_builder import _heading_level, _heading_source_rows, _heading_text, _unique_slug
@@ -121,33 +118,6 @@ def _merge(result, kind, expected, actual):
             left, right = next(expected, None), next(actual, None)
 
 
-@contextmanager
-def _slug_counts():
-    from app.services.adaptive_import.disk_counter import _disk_counts
-
-    with ExitStack() as resources:
-        class Counts:
-            def __init__(self):
-                self.cache = {}
-                self.disk = None
-
-            def get(self, key, default):
-                return (self.disk or self.cache).get(sha256(key.encode()).hexdigest(), default)
-
-            def __setitem__(self, key, value):
-                if self.disk is None and len(self.cache) >= 512:
-                    root = resources.enter_context(TemporaryDirectory(prefix='reader-index-review-'))
-                    # Only fixed-width digests go to this disposable file.
-                    # Keep cancellation checks independent of writeback.
-                    self.disk = resources.enter_context(_disk_counts(Path(root), commit_every=2048))
-                    for digest, count in self.cache.items():
-                        self.disk[digest] = count
-                    self.cache.clear()
-                (self.disk or self.cache)[sha256(key.encode()).hexdigest()] = value
-
-        yield Counts()
-
-
 def _postgres_toc(db, cid, through, result):
     """Compare by block identity, not locale-dependent Python string order.
 
@@ -176,7 +146,7 @@ def _postgres_toc(db, cid, through, result):
     """), dict(cid=cid, through=through), execution_options={'yield_per': 64})
     seen = -1
     ordinal = 0
-    with _slug_counts() as counts:
+    with heading_counts() as counts:
         for mid, vid, pos, idx, raw, level, index, hmid, hvid, hpos, hidx, body, depth, rank, slug, legacy in rows:
             title = (raw or '').strip()
             if not title or index == seen:
@@ -213,7 +183,7 @@ def _toc(db, cid, through, result):
         if through is not None:
             rows = rows.filter(Message.order_key <= through)
         ordinal = 0
-        with _slug_counts() as counts:
+        with heading_counts() as counts:
             for index, row in enumerate(rows.yield_per(16)):
                 title = _heading_text(row.data, row.plain_text)
                 if not title:

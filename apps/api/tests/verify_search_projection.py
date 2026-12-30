@@ -418,3 +418,126 @@ def test_pg_rank_navigation_share_and_offline_match_after_rebuild(projection_cli
         db.commit()
     assert not review_page(factory.kw['bind'])['differences']
     assert before == snapshot()
+
+
+def test_pg_search_page_count_sort_ties_and_wrong_conversation(projection_client):
+    from app.services.ownership import OwnershipScope
+    from app.services.search.search_service import search
+
+    client, factory = projection_client
+    first, second = _fixture(client), uuid.UUID(target(client))
+    # The two identical replies are folded into one global result. Provide
+    # another distinct reply so even the role filter must cross a page.
+    _append(client, second, ROWS + [('user', 'Follow-up'), ('assistant', '重复 another answer')])
+    with factory() as db:
+        scope = OwnershipScope(db.get(Conversation, first).owner_user_id)
+        for filters, expected in (({'conversation_id': first}, 3), ({'grouped': True}, 2),
+                                  ({'terms_mode': True}, 7), ({}, 6),
+                                  ({'document_type': 'heading'}, 4), ({'role': 'assistant'}, 2)):
+            for sort in ('relevance', 'imported', 'content_updated'):
+                def page(offset, size):
+                    return search(db, '重复', ownership_scope=scope, sort=sort, offset=offset, limit=size, **filters)
+
+                baseline = page(0, 50)
+                assert baseline.total == len(baseline.items) == expected, (filters, sort, baseline.total)
+                if filters.get('role'):
+                    assert sorted(hit.occurrence_count for hit in baseline.items) == [1, 2]
+                if filters.get('grouped'):
+                    assert sorted(hit.hit_count for hit in baseline.items) == [3, 4]
+                paged = []
+                for i in range(baseline.total):
+                    result = page(i, 1)
+                    assert result.total == baseline.total and result.has_more == (i + 1 < baseline.total)
+                    paged.extend(result.items)
+                assert paged == baseline.items
+                past = page(baseline.total + 1, 1)
+                assert past.total == baseline.total and not past.items and not past.has_more
+        # A stale reference can point at a real message owned by a different
+        # conversation. The global page must not publish its invalid locator.
+        foreign = db.query(Message).filter_by(conversation_id=second).first()
+        misplaced = db.query(SearchDocument).filter_by(conversation_id=first, document_type='code').one()
+        local = misplaced.message_id
+        misplaced.message_version_id = foreign.current_version_id
+        for mid in (local, foreign.id):
+            misplaced.message_id = mid
+            db.flush()
+            result = search(db, 'print', document_type='code', ownership_scope=scope, offset=0, limit=10)
+            assert result.total == 1 and result.items[0].conversation_id == second
+            found = search(db, 'print', document_type='code', ownership_scope=scope, offset=0, limit=10,
+                           reader_find=True, conversation_id=first)
+            assert found.total == 0 and found.items == []
+
+
+def test_pg_heading_patch_preserves_anchors_across_pages_and_rollback(projection_client, monkeypatch):
+    from app.models.render_block import RenderBlock
+    from app.services.editing.message_edit_service import edit_message
+    from app.services.search.projection_check import inspect_projection
+    from app.services.toc import heading_patch
+
+    client, factory = projection_client
+    cid = _fixture(client)
+    with factory() as db:
+        head, middle, _, end = db.scalars(select(Message.id).where(
+            Message.conversation_id == cid).order_by(Message.order_key)).all()
+
+        def snapshot():
+            return db.execute(select(
+                Heading.id, Heading.message_id, Heading.message_version_id, Heading.render_block_id,
+                Heading.block_index, Heading.heading_index, Heading.level, Heading.text,
+                Heading.slug, Heading.order_key,
+            ).where(Heading.conversation_id == cid).order_by(Heading.heading_index)).all()
+
+        initial = snapshot()
+        edit_message(db, end, ROWS[1][1] + '\n\nchanged body', rebuild_derived=False)
+        rebuild_search_and_toc_for_conversation(db, cid, message_ids=[end])
+        edited = snapshot()
+        assert [h.id for h in edited] == [h.id for h in initial]
+        assert all(a.message_version_id != b.message_version_id and a.render_block_id != b.render_block_id
+                   and a[4:] == b[4:] for a, b in zip(initial, edited))
+        assert not inspect_projection(db, cid).counts
+        # Include an empty block, a legacy fallback slug and a repeat on the
+        # far side of both the cursor page and the on-disk counter boundary.
+        for i, title in enumerate([f'Title {n}' for n in range(520)] + ['', '🔥', '重复'], 100):
+            db.add(RenderBlock(message_version_id=edited[0].message_version_id, block_index=i,
+                               block_type='heading', plain_text=title, data={'level': 4}))
+        db.flush()
+        rebuild_search_and_toc_for_conversation(db, cid)
+        before = snapshot()
+        assert len(before) == 525 and before[-2].slug == 'heading-524' and before[-1].slug == '重复-3'
+        db.commit()
+
+        def add():
+            edit_message(db, middle, '## 重复\n\n# New\n\n' + 'Long paragraph. ' * 1024, rebuild_derived=False)
+            rebuild_search_and_toc_for_conversation(db, cid, message_ids=[middle])
+
+        write = heading_patch._write
+        def interrupted(*args):
+            write(*args)
+            raise InterruptedError
+        with monkeypatch.context() as patch:
+            patch.setattr(heading_patch, '_write', interrupted)
+            with pytest.raises(InterruptedError):
+                add()
+            db.rollback()
+        assert snapshot() == before and not inspect_projection(db, cid).counts
+        add()
+        moved = snapshot()
+        assert len(moved) == 527 and [h.id for h in moved[2:]] == [h.id for h in before]
+        assert moved[-2].slug == 'heading-526' and moved[-1].slug == '重复-4'
+        assert not inspect_projection(db, cid).counts
+        # An order change must use the new message positions, even when a
+        # heading belongs to another, otherwise untouched message.
+        db.get(Message, end).order_key = '0'
+        db.flush()
+        rebuild_search_and_toc_for_conversation(db, cid, message_ids=select(Message.id).where(Message.id == head))
+        reordered = snapshot()
+        assert [row.id for row in reordered] == [h.id for h in moved[2:] + moved[:2]]
+        assert not inspect_projection(db, cid).counts
+        db.get(Message, middle).is_deleted = True
+        db.flush()
+        rebuild_search_and_toc_for_conversation(db, cid, message_ids=[middle])
+        compacted = snapshot()
+        assert [row.id for row in compacted] == [h.id for h in before]
+        assert not inspect_projection(db, cid).counts
+        rebuild_search_and_toc_for_conversation(db, cid)
+        assert [r[1:] for r in snapshot()] == [r[1:] for r in compacted]
