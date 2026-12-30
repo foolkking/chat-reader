@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import func, select, update, or_
+from sqlalchemy import select, text, update, or_
 from sqlalchemy.orm import Session, aliased
 
 from app.models.conversation import Conversation
@@ -15,7 +15,7 @@ from app.models.attachment import Attachment, AssetDerivative, AssetObject, Mess
 from app.services.database.bulk_insert import insert_rows
 from app.services.execution_control import business_progress
 from app.services.assets.asset_store import get_asset_store
-from app.services.toc.toc_builder import _heading_text, appended_suffix, rebuild_headings_for_all, rebuild_headings_for_conversation
+from app.services.toc.toc_builder import appended_suffix, rebuild_headings_for_all, rebuild_headings_for_conversation
 from app.services.search.annotation_indexer import sync_annotations_for_conversation
 from app.services.search.personal_content_indexer import sync_personal_content
 from app.services.adaptive_import.memory_budget import streaming_budget
@@ -74,6 +74,49 @@ def initial_index_content(db: Session, conversation: Conversation) -> InitialInd
         db.query(ConversationNotebook.id).filter_by(conversation_id=cid).exists(),
     ).one()
     return InitialIndexContent(cid, *present)
+
+
+def _heading_document(conversation, heading):
+    search_text = f"{heading.text} {conversation.display_title}".strip()
+    return {
+        "id": uuid.uuid4(),
+        "conversation_id": conversation.id,
+        "message_id": heading.message_id,
+        "message_version_id": heading.message_version_id,
+        "document_type": "heading",
+        "title": conversation.display_title,
+        "plain_text": heading.text,
+        "search_text": search_text,
+        "source_type": conversation.source_type,
+        "source_profile": conversation.source_profile,
+        "order_key": heading.order_key,
+        "metadata_": {
+            "heading_index": heading.heading_index,
+            "block_index": heading.block_index,
+            "render_block_id": str(heading.render_block_id) if heading.render_block_id else None,
+            "slug": heading.slug,
+        },
+    }
+
+
+def sync_heading_documents(db: Session, conversation: Conversation) -> None:
+    """Manual TOC refresh must preserve unrelated message and attachment documents."""
+    from app.services.search.projection_check import heading_search_changed
+    if not heading_search_changed(db, conversation):
+        return
+    db.query(SearchDocument).filter_by(conversation_id=conversation.id, document_type="heading").delete(
+        synchronize_session=False)
+    batch, chars = [], 0
+    for heading in db.query(Heading).filter_by(conversation_id=conversation.id).yield_per(_read_batch()):
+        row = _heading_document(conversation, heading)
+        batch.append(row)
+        chars += len(row["plain_text"]) + len(row["search_text"])
+        if len(batch) >= _MAX_DOCUMENT_ROWS or chars >= _MAX_DOCUMENT_TEXT_CHARS:
+            insert_rows(db, SearchDocument, batch)
+            batch, chars = [], 0
+    if batch:
+        insert_rows(db, SearchDocument, batch)
+    db.flush()
 
 
 def rebuild_search_documents_for_conversation(
@@ -189,29 +232,9 @@ def rebuild_search_documents_for_conversation(
         heading_query = heading_query.filter(Heading.message_id.in_(message_ids))
     headings = heading_query.yield_per(1 if streaming_budget() else 500)
     for heading in headings if initial is None or initial.headings else ():
-        search_text = f"{heading.text} {conversation.display_title}".strip()
-        document_rows.append(
-            {
-                "id": uuid.uuid4(),
-                "conversation_id": conversation.id,
-                "message_id": heading.message_id,
-                "message_version_id": heading.message_version_id,
-                "document_type": "heading",
-                "title": conversation.display_title,
-                "plain_text": heading.text,
-                "search_text": search_text,
-                "source_type": conversation.source_type,
-                "source_profile": conversation.source_profile,
-                "order_key": heading.order_key,
-                "metadata_": {
-                    "heading_index": heading.heading_index,
-                    "block_index": heading.block_index,
-                    "render_block_id": str(heading.render_block_id) if heading.render_block_id else None,
-                    "slug": heading.slug,
-                },
-            }
-        )
-        document_text_chars += len(heading.text) + len(search_text)
+        document = _heading_document(conversation, heading)
+        document_rows.append(document)
+        document_text_chars += len(heading.text) + len(document["search_text"])
         indexed_count += 1
         publish_batch()
 
@@ -273,13 +296,7 @@ def rebuild_search_documents_for_conversation(
     if message_filter is not None:
         attachment_rows = attachment_rows.filter(message_filter)
     for row in attachment_rows:
-        extracted = ""
-        if row.extract_status == "available":
-            try:
-                with get_asset_store().resolve_key(row.extract_storage_key).open("rb") as source:
-                    extracted = source.read(256 * 1024).decode("utf-8", errors="replace")
-            except (OSError, ValueError):
-                extracted = ""
+        extracted = _attachment_excerpt(row)
         search_text = " ".join(
             value for value in [row.display_name, row.original_filename, extracted] if value
         ).strip()
@@ -345,61 +362,42 @@ def _code_text(data, plain_text):
     return (plain_text or str(data.get("text") or "")).strip()
 
 
-def _prefix_is_complete(db: Session, conversation_id: uuid.UUID, after: str) -> bool:
-    """Check structural gaps without transferring old messages or object bytes."""
-    if not after:
-        return True
-    prefix = (Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
-              Message.order_key <= after)
-    headings, first, last = db.query(
-        func.count(), func.min(Heading.heading_index), func.max(Heading.heading_index),
-    ).filter(Heading.conversation_id == conversation_id).one()
-    if headings and (first != 0 or last != headings - 1):
-        return False
-    documents = db.query(
-        SearchDocument.document_type, func.count(), func.count(SearchDocument.search_tsv),
-    ).filter(SearchDocument.conversation_id == conversation_id,
-             SearchDocument.document_type.in_(("message", "heading", "code", "attachment"))
-             ).group_by(SearchDocument.document_type)
-    indexed = {}
-    for kind, count, vectors in documents:
-        if db.get_bind().dialect.name == "postgresql" and count != vectors:
-            return False
-        indexed[kind] = count
-    if indexed.get("heading", 0) != headings:
-        return False
-    if indexed.get("message", 0) != db.query(Message.id).filter(*prefix).count():
-        return False
-    blocks = db.query(RenderBlock.block_type, func.count()).select_from(Message).join(
-        RenderBlock, RenderBlock.message_version_id == Message.current_version_id,
-    ).filter(*prefix, RenderBlock.block_type.in_(("heading", "code")))
-    counts = dict(blocks.group_by(RenderBlock.block_type).all())
-    for kind in ("heading", "code"):
-        count = counts.get(kind, 0)
-        if indexed.get(kind, 0) == count:
-            continue
-        if indexed.get(kind, 0) > count:
-            return False
-        # A blank heading or empty fenced block legitimately has no document.
-        # Consult block text only for the affected kind, one row at a time.
-        rows = blocks.with_entities(RenderBlock.data, RenderBlock.plain_text).filter(RenderBlock.block_type == kind)
-        text = _heading_text if kind == "heading" else _code_text
-        expected = sum(bool(text(data if isinstance(data, dict) else {}, plain))
-                       for data, plain in rows.yield_per(1))
-        if expected != indexed.get(kind, 0):
-            return False
-    links = (_attachment_sources(db.query(func.count()), conversation_id)
-             .filter(Message.order_key <= after).scalar())
-    return indexed.get("attachment", 0) == links
+def _attachment_excerpt(row, *, store=None):
+    if row.extract_status == "available":
+        try:
+            with (store or get_asset_store()).resolve_key(row.extract_storage_key).open("rb") as source:
+                return source.read(256 * 1024).decode("utf-8", errors="replace")
+        except (OSError, ValueError):
+            if store is not None:
+                # A maintenance preview must not turn unreadable derivatives
+                # into permission to discard existing searchable text.
+                raise
+            pass
+    return ""
 
 
 def rebuild_search_and_toc_for_conversation(db: Session, conversation_id: uuid.UUID, *, message_ids=None) -> SearchIndexResult:
     suffix = appended_suffix(message_ids)
-    if suffix is not None and not _prefix_is_complete(
-        db, conversation_id, suffix.get_execution_options()["reader_append_after"],
-    ):
-        # The append and repair share the destination lock and transaction.
-        message_ids = None
+    if suffix is not None and (after := suffix.get_execution_options()["reader_append_after"]):
+        from app.services.search.projection_check import inspect_projection
+        drift = inspect_projection(db, conversation_id, through=after, deep=False)
+        if drift.invalid_source:
+            raise ValueError("Cannot index a missing or foreign current version.")
+        if drift.messages and not drift.whole:
+            # An orphan projection cannot be addressed via a valid message
+            # selection. Never follow a foreign reference to build its body.
+            owned = db.query(Message.id).filter(Message.conversation_id == conversation_id,
+                                                Message.id.in_(drift.messages)).count()
+            drift.whole = owned != len(drift.messages)
+        if drift.whole:
+            message_ids = None
+        elif drift.messages:
+            # The caller still holds the destination lock. Include the damaged
+            # prefix keys and suffix in one write, preserving unaffected IDs.
+            message_ids = select(Message.id).where(
+                Message.conversation_id == conversation_id,
+                or_(suffix.whereclause, Message.id.in_(drift.messages)),
+            )
     toc_result = rebuild_headings_for_conversation(db, conversation_id, message_ids=message_ids)
     search_result = rebuild_search_documents_for_conversation(db, conversation_id, message_ids=message_ids)
     return SearchIndexResult(
@@ -411,6 +409,28 @@ def rebuild_search_and_toc_for_conversation(db: Session, conversation_id: uuid.U
 
 def _sync_navigation_metadata(db, conversation_id):
     """Repair only shifted navigation fields, without rereading/indexing bodies."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("""
+            UPDATE search_documents d SET order_key=m.order_key,turn_index=m.turn_index
+            FROM messages m
+            WHERE d.conversation_id=:cid AND m.conversation_id=:cid AND d.message_id=m.id
+              AND NOT m.is_deleted AND d.document_type<>'heading'
+              AND (d.order_key IS DISTINCT FROM m.order_key OR d.turn_index IS DISTINCT FROM m.turn_index)
+        """), {"cid": conversation_id})
+        db.execute(text("""
+            UPDATE search_documents d SET order_key=h.order_key,turn_index=NULL,
+                metadata=CAST(d.metadata AS jsonb) || jsonb_build_object('heading_index',h.heading_index,
+                    'slug',h.slug,'render_block_id',h.render_block_id)
+            FROM headings h
+            WHERE d.conversation_id=:cid AND h.conversation_id=:cid AND d.document_type='heading'
+              AND d.message_id=h.message_id AND d.message_version_id=h.message_version_id
+              AND d.metadata->>'block_index'=CAST(h.block_index AS text)
+              AND (d.order_key IS DISTINCT FROM h.order_key OR d.turn_index IS NOT NULL
+                   OR d.metadata->>'heading_index' IS DISTINCT FROM CAST(h.heading_index AS text)
+                   OR d.metadata->>'slug' IS DISTINCT FROM h.slug
+                   OR d.metadata->>'render_block_id' IS DISTINCT FROM CAST(h.render_block_id AS text))
+        """), {"cid": conversation_id})
+        return
     headings = {(h.message_id, h.block_index): h for h in db.query(
         Heading.message_id, Heading.block_index, Heading.heading_index, Heading.slug, Heading.render_block_id,
     ).filter_by(conversation_id=conversation_id)}

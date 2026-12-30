@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from app.models.conversation import Conversation
 from app.models.conversation_event import ConversationEvent
 from app.models.message import Message
-from app.services.toc.toc_builder import rebuild_headings_for_all, rebuild_headings_for_conversation
+from app.services.ownership import OwnershipScope, get_owned
+from app.services.search.search_indexer import sync_heading_documents
+from app.services.toc.toc_builder import rebuild_headings_for_conversation
 
 
 @dataclass(frozen=True)
@@ -30,9 +32,10 @@ def refresh_toc_data(
     refresh_dialogue_index: bool,
     refresh_section_toc: bool,
     section_scope: str,
+    ownership_scope: OwnershipScope,
     progress_callback=None,
 ) -> TocRefreshResult:
-    conversation = db.get(Conversation, conversation_id)
+    conversation = get_owned(db, Conversation, conversation_id, ownership_scope)
     if conversation is None or conversation.deleted_at is not None:
         raise ValueError("Conversation not found.")
     if not refresh_dialogue_index and not refresh_section_toc:
@@ -56,23 +59,26 @@ def refresh_toc_data(
 
     section_conversation_count = 0
     heading_count = 0
-    if refresh_section_toc and section_scope == "all_conversations":
-        def report_sections(processed: int, total: int) -> None:
+    if refresh_section_toc:
+        # Recheck ownership at execution and on every target. Queue totals
+        # alone cannot define the set the worker is allowed to touch.
+        targets = db.query(Conversation.id).filter(
+            ownership_scope.predicate(Conversation), Conversation.deleted_at.is_(None),
+            Conversation.status.in_(("active", "archived")),
+        )
+        if section_scope == "current_conversation":
+            targets = targets.filter(Conversation.id == conversation_id)
+        total = targets.count()
+        if progress_callback:
+            progress_callback("rebuilding_section_toc", 25, 0, total)
+        for (cid,) in targets.order_by(Conversation.id).with_for_update(key_share=True).yield_per(16):
+            result = rebuild_headings_for_conversation(db, cid)
+            sync_heading_documents(db, db.get(Conversation, cid))
+            section_conversation_count += result.conversation_count
+            heading_count += result.heading_count
             if progress_callback:
-                progress = 25 + round(65 * processed / max(total, 1))
-                progress_callback("rebuilding_section_toc", progress, processed, total)
-
-        result = rebuild_headings_for_all(db, progress_callback=report_sections)
-        section_conversation_count = result.conversation_count
-        heading_count = result.heading_count
-    elif refresh_section_toc:
-        if progress_callback:
-            progress_callback("rebuilding_section_toc", 55, 0, 1)
-        result = rebuild_headings_for_conversation(db, conversation_id)
-        section_conversation_count = result.conversation_count
-        heading_count = result.heading_count
-        if progress_callback:
-            progress_callback("rebuilding_section_toc", 90, 1, 1)
+                progress = 25 + round(65 * section_conversation_count / max(total, section_conversation_count, 1))
+                progress_callback("rebuilding_section_toc", progress, section_conversation_count, total)
 
     db.add(
         ConversationEvent(

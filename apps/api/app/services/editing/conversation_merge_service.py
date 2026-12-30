@@ -22,6 +22,7 @@ from app.services.assets.scanner import scan_status_allows_use
 from app.services.editing.merge_attachment_recovery import MergeAttachmentRecovery, recover_occurrence_batch
 from app.services.import_pipeline.canonical_draft import content_hash, normalize_text
 from app.services.search.search_indexer import rebuild_search_documents_for_conversation
+from app.services.toc.toc_builder import _heading_level, _heading_text, _unique_slug
 from app.services.editing.attachment_reference_rewriter import (
     assert_attachment_ids_mapped,
     attachment_markdown_ids,
@@ -145,17 +146,7 @@ def copy_conversation_history(
         total_messages=total,
         progress_callback=progress_callback,
     )
-    heading_count = _insert_headings(
-        db,
-        target=target,
-        sources=sources,
-        message_id_map=message_id_map,
-        version_id_map=version_id_map,
-        block_id_map=block_id_map,
-        message_order={plan.source_id: plan.order_key for plan in plans},
-        total_messages=total,
-        progress_callback=progress_callback,
-    )
+    heading_count = _insert_headings(db, target, plans, version_id_map, progress_callback)
 
     _update_target_stats(db, target, plans)
     db.flush()
@@ -948,73 +939,73 @@ def _insert_annotations(
     return copied
 
 
-def _insert_headings(
-    db: Session,
-    *,
-    target: Conversation,
-    sources: Sequence[Conversation],
-    message_id_map: dict[uuid.UUID, uuid.UUID],
-    version_id_map: dict[uuid.UUID, uuid.UUID],
-    block_id_map: dict[uuid.UUID, uuid.UUID],
-    message_order: dict[uuid.UUID, str],
-    total_messages: int,
-    progress_callback: MergeProgressCallback | None,
-) -> int:
-    slug_counts: dict[str, int] = {}
-    output: list[dict] = []
-    heading_index = 0
-    for selected, source_order in _ordered_sources(sources, Heading.conversation_id):
-        rows = (
-            db.query(
-                Heading.id,
-                Heading.message_id,
-                Heading.message_version_id,
-                Heading.render_block_id,
-                Heading.block_index,
-                Heading.level,
-                Heading.text,
-                Heading.slug,
-                Heading.metadata_,
-                Heading.created_at,
-            )
-            .filter(selected)
-            .order_by(source_order, Heading.heading_index, Heading.id)
-            .yield_per(MERGE_BATCH_SIZE)
-        )
-        for row in rows:
-            if row.message_id not in message_id_map or row.message_version_id not in version_id_map:
+def _merged_heading_rows(db, target, plans):
+    """Read rewritten current blocks in destination order, even with a stale source TOC."""
+    for batch in _batches(plans, MERGE_BATCH_SIZE):
+        order = {p.source_id: p.order_key for p in batch}
+        destination = case(order, value=Heading.message_id)
+        originals = (db.query(Heading, destination, MessageVersion.block_builder_version)
+                     .join(Message, Message.id == Heading.message_id)
+                     .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+                     .filter(Heading.message_id.in_(list(order)), Heading.conversation_id == Message.conversation_id,
+                             Heading.message_version_id == Message.current_version_id,
+                             MessageVersion.message_id == Message.id)
+                     .order_by(destination, Heading.block_index, Heading.heading_index).yield_per(32))
+        by_order = {p.order_key: p for p in batch}
+        blocks = (db.query(Message.order_key, RenderBlock)
+                  .join(RenderBlock, RenderBlock.message_version_id == Message.current_version_id)
+                  .filter(Message.conversation_id == target.id, RenderBlock.block_type == 'heading',
+                          Message.order_key.between(batch[0].order_key, batch[-1].order_key))
+                  .order_by(Message.order_key, RenderBlock.block_index).yield_per(32))
+        previous, current = iter(originals), iter(blocks)
+        old, new = next(previous, None), next(current, None)
+        while old or new:
+            old_key = (old[1], old[0].block_index) if old else None
+            new_key = (new[0], new[1].block_index) if new else None
+            if not new or old and old_key < new_key:
+                # Some legacy versions stored standalone headings only.
+                if old[0].render_block_id is None and old[2].startswith('legacy'):
+                    yield by_order[old[1]], None, old[0]
+                old = next(previous, None)
+            else:
+                source = old[0] if old_key == new_key else None
+                yield by_order[new[0]], new[1], source
+                new = next(current, None)
+                if source:
+                    old = next(previous, None)
+
+
+def _insert_headings(db, target, plans, version_id_map, progress_callback):
+    from app.services.adaptive_import.disk_counter import heading_counts
+
+    output, size, count = [], 0, 0
+    with heading_counts() as counts:
+        for index, (plan, block, source) in enumerate(_merged_heading_rows(db, target, plans)):
+            title = _heading_text(block.data, block.plain_text) if block else source.text
+            if not title:
                 continue
-            base_slug = (row.slug or f"heading-{heading_index}").strip() or f"heading-{heading_index}"
-            slug_counts[base_slug] = slug_counts.get(base_slug, 0) + 1
-            slug = base_slug if slug_counts[base_slug] == 1 else f"{base_slug}-{slug_counts[base_slug]}"
-            metadata = dict(row.metadata_ or {})
-            metadata["merged_from_heading_id"] = str(row.id)
-            output.append(
-                {
-                    "id": uuid.uuid4(),
-                    "conversation_id": target.id,
-                    "message_id": message_id_map[row.message_id],
-                    "message_version_id": version_id_map[row.message_version_id],
-                    "render_block_id": block_id_map.get(row.render_block_id),
-                    "block_index": row.block_index,
-                    "heading_index": heading_index,
-                    "level": row.level,
-                    "text": row.text,
-                    "slug": slug,
-                    "order_key": message_order[row.message_id],
-                    "created_at": row.created_at,
-                    "metadata_": metadata,
-                }
-            )
-            heading_index += 1
-            if len(output) >= MERGE_BATCH_SIZE:
+            slug = _unique_slug(title, index, counts)
+            output.append({
+                "id": uuid.uuid4(), "conversation_id": target.id, "message_id": plan.target_id,
+                "message_version_id": version_id_map[plan.source_current_version_id],
+                "render_block_id": block.id if block else None,
+                "block_index": block.block_index if block else source.block_index,
+                "heading_index": count, "level": _heading_level(block.data) if block else source.level,
+                "text": title, "slug": slug, "order_key": plan.order_key,
+                "created_at": source.created_at if source else utc_now(),
+                "metadata_": {**(source.metadata_ or {}), "merged_from_heading_id": str(source.id)} if source else {},
+            })
+            count += 1
+            size += len(title.encode()) + len(slug.encode())
+            if len(output) >= MERGE_BATCH_SIZE or size >= 256 * 1024:
                 insert_rows(db, Heading, output)
                 output.clear()
-                _report(progress_callback, "headings", 78, total_messages, total_messages)
+                size = 0
+                _report(progress_callback, "headings", 78, len(plans), len(plans))
     if output:
         insert_rows(db, Heading, output)
-    _report(progress_callback, "headings", 80, total_messages, total_messages)
-    return heading_index
+    _report(progress_callback, "headings", 80, len(plans), len(plans))
+    return count
 
 
 def _update_target_stats(

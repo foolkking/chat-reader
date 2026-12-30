@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import psycopg
 from psycopg import sql
 import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -19,6 +20,14 @@ from app.models.attachment import AssetObject, Attachment
 from app.models.auth import AuthPrincipal
 from test_import_profile_postgres import isolated_schema  # noqa: F401
 from test_system_archive_integrity import seed_archive_source
+from verify_search_projection import (  # noqa: F401
+    auth_client, paired, pg_client, projection_client,
+    test_pg_compare_import_extension_edit_merge_split_and_delete,
+    test_pg_identical_counts_duplicate_wrong_placement_append_and_recovery,
+    test_pg_rank_navigation_share_and_offline_match_after_rebuild,
+    test_pg_read_only_dry_run_atomic_cancellation_stale_scope_and_repair,
+    test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaired,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'deploy'))
 try:
@@ -144,6 +153,14 @@ def test_snapshot_delta_recovery_and_wal_acknowledgement(isolated_schema, tmp_pa
             assert report['objects'] == 2 and report['lsn'] == current['end']
             assert (tmp_path / target / 'assets' / key).read_bytes() == body
             assert (tmp_path / target / 'assets' / first_key).read_bytes() == (assets / first_key).read_bytes()
+            from scripts.check_search_projection import review_page
+            restored_engine = create_engine(engine.url.set(database=target))
+            try:
+                review = review_page(restored_engine)
+                assert not review['differences'] and not review['confirmation']
+                assert review['totals']['historical_references'] == review['totals']['historical_versions'] == 1
+            finally:
+                restored_engine.dispose()
             with psycopg.connect(url.set(database=target).render_as_string(hide_password=False)) as restored:
                 for table, columns in current['schema']['columns'].items():
                     query = sql.SQL('SELECT {} FROM public.{} ORDER BY {}').format(capture.fields(columns),

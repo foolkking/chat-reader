@@ -1,0 +1,389 @@
+"""Disposable PostgreSQL recovery checks run by the host-backup integration gate."""
+import json
+import os
+import uuid
+
+import pytest
+from sqlalchemy import event, select, text
+from sqlalchemy.engine import make_url
+
+from app.models.conversation import Conversation
+from app.models.heading import Heading
+from app.models.message import Message
+from app.models.search_document import SearchDocument
+from app.services.search.search_indexer import rebuild_search_and_toc_for_conversation
+from test_import_profile_postgres import isolated_schema  # noqa: F401
+from test_reader_extension import paired  # noqa: F401
+from test_selective_append_postgres import pg_client  # noqa: F401
+from test_selective_append import contents, endpoint, review, run, stage, target
+
+
+@pytest.fixture
+def projection_client(request):
+    assert os.environ.get('SETTINGS_POSTGRES_INTEGRATION') == '1'
+    assert make_url(os.environ['DATABASE_URL']).host in ('127.0.0.1', 'localhost', '::1')
+    return request.getfixturevalue('pg_client')
+
+
+@pytest.fixture
+def auth_client(projection_client):
+    return projection_client[0]
+
+
+def _append(client, cid, rows, *, start=0):
+    iid, fields = stage(client, str(cid), rows)
+    body = {**fields, 'indexes': list(range(start, len(rows)))}
+    body['receipt'] = review(client, iid, body)['receipt']
+    assert client.post(endpoint(iid, 'confirm'), json=body).status_code == 202
+    run(iid)
+    receipt = client.post(endpoint(iid, 'confirm'), json=body)
+    assert receipt.status_code == 200 and receipt.json()['result']['added'] == len(rows) - start
+
+
+ROWS = [('user', 'Synthetic [file](assets/report.csv)'),
+        ('assistant', '# Chapter\n\n```python\nprint(12)\n```\n\n## 重复\n\n## 重复')]
+
+
+def _fixture(client):
+    cid = uuid.UUID(target(client))
+    _append(client, cid, ROWS)
+    return cid
+
+
+def test_pg_read_only_dry_run_atomic_cancellation_stale_scope_and_repair(projection_client):
+    from scripts.check_search_projection import ReviewError, review_page
+    client, factory = projection_client
+    engine = factory.kw['bind']
+    cid = _fixture(client)
+    before = contents(str(cid))
+    clean = review_page(engine, verify_files=True)
+    assert not clean['differences'] and not clean['confirmation']
+    assert clean['totals']['verified_objects'] == clean['totals']['current_references'] == 1
+    assert client.patch(f'/api/conversations/{cid}', json={'title': 'Synthetic renamed 标题'}).status_code == 200
+    assert not review_page(engine)['differences']
+    with factory() as db:
+        docs = db.query(SearchDocument).filter_by(conversation_id=cid)
+        preserved = docs.filter_by(message_id=before[0][0]).one().id
+        chapter = db.query(Heading).filter_by(conversation_id=cid, heading_index=1).one()
+        chapter.slug = 'wrong-anchor'
+        docs.filter_by(document_type='code').one().search_text = 'private stale text'
+        docs.filter_by(document_type='attachment').one().order_key = 'wrong-position'
+        db.execute(text("UPDATE search_documents SET search_tsv=to_tsvector('simple','wrong') "
+                        "WHERE document_type='message' AND message_id=:mid"), {'mid': before[1][0]})
+        db.commit()
+    reads = []
+
+    def trace(_connection, _cursor, statement, *_args):
+        reads.append(statement.strip().split()[0].upper())
+
+    event.listen(engine, 'before_cursor_execute', trace)
+    try:
+        first = review_page(engine)
+    finally:
+        event.remove(engine, 'before_cursor_execute', trace)
+    assert set(reads) <= {'SELECT', 'SET'} and first['dry_run'] and first['confirmation']
+    assert all(value not in json.dumps(first) for value in (str(cid), 'private stale text', 'wrong-anchor'))
+    assert first['differences'] == {'code.content': 1, 'code.vector': 1, 'message.vector': 1,
+                                    'attachment.navigation': 1, 'toc.navigation': 1, 'heading.navigation': 1}
+    # Changing the same row twice leaves its category, count, owner, canonical
+    # content hash and offline revision unchanged. A preview is still stale.
+    with factory() as db:
+        db.query(SearchDocument).filter_by(conversation_id=cid, document_type='code').one().search_text = 'changed again'
+        db.commit()
+    with pytest.raises(ReviewError, match='revision changed'):
+        review_page(engine, confirm=first['confirmation'])
+    first = review_page(engine)
+    with factory() as db:
+        db.get(Conversation, cid).offline_revision += 1
+        db.commit()
+    with pytest.raises(ReviewError, match='revision changed'):
+        review_page(engine, confirm=first['confirmation'])
+    fresh = review_page(engine)
+    stops = iter([False, False, True])
+    with pytest.raises(ReviewError, match='Cancelled'):
+        review_page(engine, confirm=fresh['confirmation'], cancelled=lambda: next(stops))
+    assert review_page(engine)['differences'] == first['differences']
+    fixed = review_page(engine, confirm=fresh['confirmation'])
+    assert fixed['totals']['repaired'] == 1 and not fixed['dry_run']
+    assert review_page(engine)['differences'] == {}
+    with pytest.raises(ReviewError, match='revision changed'):
+        review_page(engine, confirm=fresh['confirmation'])
+    assert contents(str(cid)) == before
+    with factory() as db:
+        assert db.get(SearchDocument, preserved).message_id == before[0][0]
+
+
+def test_pg_identical_counts_duplicate_wrong_placement_append_and_recovery(projection_client):
+    from app.models.render_block import RenderBlock
+    from app.services.search.projection_check import inspect_projection
+    from scripts.check_search_projection import review_page
+
+    client, factory = projection_client
+    cid = _fixture(client)
+    engine = factory.kw['bind']
+    with factory() as db:
+        tail = db.query(Message).filter_by(conversation_id=cid).order_by(Message.order_key.desc()).first()
+        for index, kind in enumerate(('code', 'heading'), tail.block_count):
+            db.add(RenderBlock(message_version_id=tail.current_version_id, block_type=kind, block_index=index,
+                               plain_text=' \t\n\u3000', data={}))
+        db.flush()
+        assert not inspect_projection(db, cid).counts
+        assert not inspect_projection(db, cid, through=tail.order_key, deep=False).counts
+        db.add(SearchDocument(conversation_id=cid, message_id=tail.id, message_version_id=tail.current_version_id,
+                              document_type='code', plain_text='extraneous', search_text='extraneous',
+                              metadata_={'render_block_id': str(uuid.uuid4())}))
+        db.flush()
+        assert inspect_projection(db, cid).counts['code.extra'] == 1
+        db.rollback()
+        docs = db.query(SearchDocument).filter_by(conversation_id=cid)
+        messages = docs.filter_by(document_type='message').order_by(SearchDocument.order_key).all()
+        messages[0].message_id = messages[1].message_id
+        messages[0].message_version_id = messages[1].message_version_id
+        docs.filter_by(document_type='attachment').one().search_text = 'wrong attachment'
+        docs.filter_by(document_type='code').one().plain_text = 'wrong code'
+        chapter = docs.filter_by(document_type='heading').first()
+        chapter.metadata_ = {**chapter.metadata_, 'block_index': 999}
+        db.commit()
+    report = review_page(engine)
+    for category in ('message.missing', 'message.duplicate', 'attachment.content', 'code.content', 'heading.navigation'):
+        assert report['differences'][category] == 1, report
+    _append(client, cid, ROWS + [('user', 'Second question'), ('assistant', '## 重复\n\n对照')], start=2)
+    assert not review_page(engine)['differences']
+    with factory() as db:
+        # Corrupt both copies of the same anchor so that comparing search
+        # metadata to the cached TOC alone would not detect the error.
+        h = db.query(Heading).filter_by(conversation_id=cid, heading_index=0).one()
+        chapter = db.query(SearchDocument).filter_by(conversation_id=cid, document_type='heading').filter(
+            SearchDocument.metadata_['heading_index'].as_integer() == 0).one()
+        h.slug = 'incorrect-slug'
+        chapter.metadata_ = {**chapter.metadata_, 'slug': h.slug}
+        db.flush()
+        tail = db.scalar(select(Message.order_key).filter_by(conversation_id=cid).order_by(Message.order_key.desc()))
+        assert inspect_projection(db, cid, through=tail, deep=False).headings
+        db.rollback()
+        h = db.query(Heading).filter_by(conversation_id=cid, heading_index=0).one()
+        h.level = 6
+        db.flush()
+        assert inspect_projection(db, cid, through=tail, deep=False).headings
+        db.rollback()
+
+        def projection():
+            return list(db.execute(select(SearchDocument.document_type, SearchDocument.order_key,
+                SearchDocument.message_id, SearchDocument.message_version_id, SearchDocument.search_text,
+                SearchDocument.search_tsv).where(SearchDocument.conversation_id == cid)
+                .order_by(SearchDocument.document_type, SearchDocument.order_key, SearchDocument.search_text)))
+
+        daily = projection()
+        rebuild_search_and_toc_for_conversation(db, cid)
+        assert projection() == daily
+    assert len(contents(str(cid))) == 6
+
+
+def test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaired(projection_client, tmp_path, monkeypatch):
+    from app.core.config import get_settings
+    from app.models.attachment import AssetDerivative, AssetObject, MessageVersionAttachment
+    from app.models.background_job import BackgroundJob
+    from app.services.assets.asset_store import get_asset_store
+    from scripts.check_search_projection import ReviewError, review_page
+
+    client, factory = projection_client
+    cid, other = _fixture(client), uuid.UUID(target(client))
+    engine = factory.kw['bind']
+    first = review_page(engine, limit=1)
+    assert first['next_offset'] == 1 and first['resume']
+    with pytest.raises(ReviewError, match='boundary moved'):
+        review_page(engine, offset=1, limit=1, resume='stale')
+    second = review_page(engine, offset=1, limit=1, resume=first['resume'])
+    assert second['next_offset'] is None and second['totals']['scanned'] == 1
+    with factory() as db:
+        link = db.query(MessageVersionAttachment).one()
+        original = link.block_index
+        link.block_index = 999
+        db.commit()
+        broken = review_page(engine)
+        assert broken['differences'] == {'source.attachment_block': 1} and not broken['confirmation']
+        link.block_index = original
+        derivative = AssetObject(sha256='a' * 64, byte_size=22, detected_mime_type='text/plain',
+                                 storage_key='extracts/synthetic', status='available')
+        original_asset = db.query(AssetObject).one()
+        db.add(derivative)
+        db.flush()
+        entry = AssetDerivative(source_asset_object_id=original_asset.id, derivative_asset_object_id=derivative.id,
+                                derivative_type='text_extract', generator='fixture', generator_version='1')
+        db.add(entry)
+        db.commit()
+        empty = tmp_path / 'must-stay-absent'
+        with monkeypatch.context() as settings:
+            settings.setenv('ASSET_STORAGE_DIR', str(empty))
+            get_settings.cache_clear()
+            damaged = review_page(engine)
+            assert damaged['differences']['source.unreadable_extract'] == 1
+            assert not damaged['confirmation'] and not empty.exists()
+        get_settings.cache_clear()
+        db.delete(entry)
+        db.flush()
+        db.delete(derivative)
+        db.commit()
+    with factory() as db:
+        job = BackgroundJob(job_type='conversation_derived_rebuild', owner_user_id=db.get(Conversation, other).owner_user_id,
+                            payload={'conversation_id': str(other)})
+        db.add(job)
+        db.commit()
+        row = db.query(AssetObject).filter_by(status='available').one()
+        get_asset_store().resolve_key(row.storage_key).write_bytes(b'damaged synthetic file')
+        pending = review_page(engine, verify_files=True)
+        assert pending['totals']['pending'] == 1 and pending['totals']['blocked'] == 1
+        assert pending['differences'] == {'source.object_bytes': 1} and not pending['confirmation']
+        job.status = 'committed'
+        victim = db.query(Message).filter_by(conversation_id=other).first()
+        victim.current_version_id = db.query(Message).filter_by(conversation_id=cid).first().current_version_id
+        db.commit()
+    blocked = review_page(engine, verify_files=True)
+    assert blocked['totals']['blocked'] == 2 and blocked['differences']['source.current_version'] == 1
+    assert not blocked['confirmation']
+
+
+def test_pg_compare_import_extension_edit_merge_split_and_delete(projection_client, paired, monkeypatch):
+    from app.core.config import get_settings
+    from background_job_test_utils import process_queued_jobs
+    from scripts.check_search_projection import review_page
+    from test_reader_extension import commit, submit
+    from test_split_merge_api import _commit_messages
+
+    client, factory = projection_client
+    _, grant, _ = paired
+    engine = factory.kw['bind']
+
+    def check(stage):
+        report = review_page(engine, verify_files=True)
+        assert not report['totals'].get('pending') and not report['differences'], (stage, report)
+        return report['totals']
+
+    with monkeypatch.context() as settings:
+        settings.setenv('IMPORT_COMMIT_INLINE', 'true')
+        get_settings.cache_clear()
+        source = _commit_messages(client, 'Synthetic', [
+            {'role': 'Prompt', 'say': 'Synthetic question'},
+            {'role': 'Response', 'say': '# Standalone\n\n## 重复\n\n```text\nvalue\n```'},
+        ])
+    get_settings.cache_clear()
+    assert check('ordinary')['scanned'] == 1
+    iid, review_data = submit(client, grant, ROWS)
+    other = commit(client, grant, iid, review_data)
+    assert check('extension')['verified_objects'] == 1
+    iid, review_data = submit(client, grant, ROWS + [('user', 'Added'), ('assistant', '# After append')])
+    assert review_data['action'] == 'append' and commit(client, grant, iid, review_data) == other
+    check('extension append')
+    tail = contents(other)[-1]
+    assert client.patch(f'/api/messages/{tail.id}', json={
+        'content_markdown': '# After editing\n\n```py\nprint(3)\n```',
+        'base_version_id': str(tail.current_version_id),
+    }).status_code == 200
+    assert review_page(engine)['totals']['pending'] == 1
+    assert process_queued_jobs()
+    assert check('edit')['historical_versions'] == 1
+    sources = contents(source), contents(other)
+    merge = client.post('/api/conversations/merge', json={
+        'conversation_ids': [source, other], 'title': 'Combined',
+    })
+    assert merge.status_code == 202
+    jid = merge.json()['job_id']
+    process_queued_jobs(until_job_id=jid)
+    task = client.get(f'/api/tasks/{jid}').json()
+    assert task['status'] == 'committed'
+    merged = task['result']['conversation_id']
+    assert check('merge')['scanned'] == 3
+    repeated = [h['slug'] for h in client.get(f'/api/conversations/{merged}/toc').json()['items']
+                if h['text'] == '重复']
+    assert repeated == ['重复', '重复-2', '重复-3']
+    rows = contents(merged)
+    split = client.post(f'/api/conversations/{merged}/split', json={
+        'start_message_id': str(rows[2].id), 'end_message_id': str(rows[-1].id), 'title': 'Selected',
+    })
+    assert split.status_code == 200
+    assert check('split')['scanned'] == 4
+    assert client.delete(f'/api/messages/{rows[-1].id}').status_code == 200
+    assert process_queued_jobs()
+    assert check('delete')['scanned'] == 4
+    assert sources == (contents(source), contents(other))
+    # A copy made while the source TOC is incomplete must still index the
+    # destination's current blocks. The copy must not repair the source.
+    from app.services.search.projection_check import inspect_projection
+    with factory() as db:
+        db.query(Heading).filter_by(conversation_id=uuid.UUID(source), heading_index=0).delete()
+        db.commit()
+    retry = client.post('/api/conversations/merge', json={
+        'conversation_ids': [source, other], 'title': 'Independent copy',
+    })
+    assert retry.status_code == 202
+    jid = retry.json()['job_id']
+    process_queued_jobs(until_job_id=jid)
+    task = client.get(f'/api/tasks/{jid}').json()
+    assert task['status'] == 'committed'
+    with factory() as db:
+        assert not inspect_projection(db, uuid.UUID(task['result']['conversation_id'])).counts
+        assert inspect_projection(db, uuid.UUID(source)).counts['toc.missing'] == 1
+
+
+def test_pg_rank_navigation_share_and_offline_match_after_rebuild(projection_client):
+    from zipfile import ZipFile
+    from app.models.background_job import BackgroundJob
+    from app.services.offline_packages import build_offline_package
+    from app.services.ownership import OwnershipScope
+    from app.services.search.search_service import search
+    from scripts.check_search_projection import review_page
+
+    client, factory = projection_client
+    cid = _fixture(client)
+    message = contents(str(cid))[-1]
+    base = f'/api/conversations/{cid}'
+    share = client.post(base + '/shares', json={
+        'scope': 'selected_messages', 'selected_message_ids': [str(message.id)], 'content_mode': 'live',
+    })
+    assert share.status_code == 200
+    shared = f"/api/shared/{share.json()['token']}/find"
+    anchor = client.get(base + '/toc').json()['items'][0]
+    assert client.put(base + '/reading-position', json={
+        'message_id': str(message.id), 'block_index': anchor['block_index'], 'scroll_offset': 17,
+    }).status_code == 200
+
+    def snapshot():
+        location = {k: anchor[k] for k in ('message_id', 'message_version_id', 'render_block_id', 'block_index')}
+        assert client.post(base + '/resolve-locator', json=location).json()['status'] == 'EXACT'
+        public = client.post(shared, json={'q': '重复'}).json()['items']
+        assert public and all(row['message_id'] == str(message.id) for row in public)
+        assert client.post(shared, json={'q': 'Synthetic'}).json()['items'] == []
+        with factory() as db:
+            owner = db.get(Conversation, cid).owner_user_id
+            scope = OwnershipScope(owner)
+            assert search(db, '重复', ownership_scope=OwnershipScope(uuid.uuid4()), limit=20, offset=0).total == 0
+            hits = []
+            for word, filters in [('重复', {}), ('print', {'document_type': 'code'}),
+                                  ('report.csv', {'document_type': 'attachment'}),
+                                  ('Chapter', {'role': 'assistant'})]:
+                page = search(db, word, ownership_scope=scope, conversation_id=cid, limit=20, offset=0, **filters)
+                assert page.total == len(page.items) > 0
+                hits.append([(x.rank, x.document_type, x.message_id, x.order_key) for x in page.items])
+                hits.append(sorted(str((x.render_block_id, x.block_index, x.attachment_id)) for x in page.items))
+            job = BackgroundJob(job_type='offline_package', owner_user_id=owner)
+            db.add(job)
+            db.flush()
+            artifact = build_offline_package(db, job_id=job.id, package_id=uuid.uuid4(), scope='conversation',
+                conversation_id=cid, project_id=None, subject_key=str(owner), ownership_scope=scope)
+            db.commit()
+            with ZipFile(artifact.storage_uri) as package:
+                assert package.testzip() is None
+                saved = json.loads(package.read('package.json'))['conversations'][0]
+        assert len(saved['headings']) == 3 and saved['reading_position']['scroll_offset'] == 17
+        assert {row['document_type'] for row in saved['search_documents']} >= {'attachment', 'code', 'heading'}
+        def stable(row):
+            return json.dumps({k: v for k, v in row.items() if k != 'id'}, sort_keys=True)
+        return (hits, client.get(base + '/reading-position').json(), [stable(h) for h in saved['headings']],
+                sorted(stable(d) for d in saved['search_documents']), saved['messages'])
+
+    before = snapshot()
+    with factory() as db:
+        rebuild_search_and_toc_for_conversation(db, cid)
+        db.commit()
+    assert not review_page(factory.kw['bind'])['differences']
+    assert before == snapshot()

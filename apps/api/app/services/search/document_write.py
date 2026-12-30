@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import bindparam, func, literal_column, or_
+from sqlalchemy import bindparam, case, func, literal_column, or_
 from sqlalchemy.orm import Session, defer, load_only
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -60,13 +60,21 @@ def sync_text_document(db: Session, document_id: uuid.UUID, kind: str, values: d
 
 
 def sync_conversation_title(db: Session, conversation: Conversation) -> None:
-    """Attachment titles are filenames. Only the conversation body embeds its title."""
+    """Both the conversation and headings embed the title in their search text."""
     documents = db.query(SearchDocument).filter(SearchDocument.conversation_id == conversation.id)
     title = conversation.display_title
     changed_title = SearchDocument.title.is_distinct_from(title)
+    heading = SearchDocument.document_type == "heading"
+    heading_body = func.trim(SearchDocument.plain_text + " " + title)
+    updates = {
+        SearchDocument.title: title,
+        SearchDocument.search_text: case((heading, heading_body), else_=SearchDocument.search_text),
+    }
+    if db.get_bind().dialect.name == "postgresql":
+        updates[SearchDocument.search_tsv] = case((heading, _vector(heading_body)), else_=SearchDocument.search_tsv)
     documents.filter(
         SearchDocument.document_type.notin_(("attachment", "conversation")), changed_title,
-    ).update({SearchDocument.title: title}, synchronize_session=False)
+    ).update(updates, synchronize_session=False)
     title_text = " ".join(part for part in (
         conversation.title, title, conversation.first_user_message, conversation.summary,
     ) if part)

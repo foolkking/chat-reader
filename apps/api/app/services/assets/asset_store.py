@@ -51,10 +51,11 @@ class AssetStore(ABC):
 
 class LocalAssetStore(AssetStore):
     backend = "local"
-    def __init__(self, root: Path | None = None) -> None:
+    def __init__(self, root: Path | None = None, *, initialize: bool = True) -> None:
         self.root = (root or Path(get_settings().asset_storage_dir)).resolve()
-        for name in ("objects", "derivatives", "quarantine", "temp"):
-            (self.root / name).mkdir(parents=True, exist_ok=True)
+        if initialize:
+            for name in ("objects", "derivatives", "quarantine", "temp"):
+                (self.root / name).mkdir(parents=True, exist_ok=True)
 
     def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
         from app.services.adaptive_import.memory_budget import streaming_budget

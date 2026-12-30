@@ -452,6 +452,11 @@
       "count": 26,
       "shard": 2,
       "source_lf_sha256": "2c47262510b3003d780c4938f64218b3ccc2672934cc0bbdc6af97267f08c43b"
+    },
+    "tests/test_search_consistency.py": {
+      "count": 3,
+      "shard": 2,
+      "source_lf_sha256": "05caa15297ab13da48effcc0af327f13aee9c030c456203ba60b77572c4837ab"
     }
   },
   "api_fixture_revisions": {
@@ -5947,6 +5952,11 @@
       "tests/test_batch_import_boundaries.py::test_invalid_html_never_publishes_partial_projection[<p>\\xff</p>]",
       "tests/test_batch_import_boundaries.py::test_html_does_not_turn_resource_wait_into_invalid_input",
       "tests/test_batch_import_boundaries.py::test_resumed_part_replaces_only_unacknowledged_suffix"
+    ],
+    "tests/test_search_consistency.py": [
+      "tests/test_search_consistency.py::test_real_rename_matches_recovered_heading_search",
+      "tests/test_search_consistency.py::test_same_counts_wrong_content_cannot_certify_an_append_prefix",
+      "tests/test_search_consistency.py::test_account_toc_repair_keeps_other_owners_and_updates_heading_search"
     ]
   }
 }

@@ -44,7 +44,7 @@ def heading_counts():
 
 
 @contextmanager
-def _disk_counts(directory):
+def _disk_counts(directory, *, commit_every=16):
     path = directory / f".heading-counts-{uuid.uuid4().hex}.sqlite"
     connection = sqlite3.connect(path)
     try:
@@ -64,10 +64,11 @@ def _disk_counts(directory):
                 connection.execute("INSERT INTO counts VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                                    (key, value))
                 self.writes += 1
-                if self.writes % 16 == 0:
+                if self.writes % commit_every == 0:
                     connection.commit()
                     with path.open("rb") as source:
                         release_file_cache(source)
+                if self.writes % 16 == 0:
                     checkpoint()
         yield Counter()
     finally:

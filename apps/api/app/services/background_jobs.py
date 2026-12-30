@@ -620,6 +620,7 @@ def queue_toc_refresh(
     if refresh_section_toc and section_scope == "all_conversations":
         total_items = db.query(Conversation).filter(
             Conversation.deleted_at.is_(None),
+            Conversation.status.in_(("active", "archived")),
             ownership_scope.predicate(Conversation),
         ).count()
     job = BackgroundJob(
@@ -1501,6 +1502,8 @@ def process_background_job(
                 report("publishing", 99, processed_items, max(processed_items, 1), job_result)
             elif job.job_type == "conversation_derived_rebuild":
                 conversation_id = uuid.UUID(payload["conversation_id"])
+                if get_owned(db, Conversation, conversation_id, job_scope) is None:
+                    raise ValueError("Conversation not found.")
                 result = rebuild_conversation_derived_data(
                     db,
                     conversation_id,
@@ -1528,6 +1531,7 @@ def process_background_job(
                     refresh_dialogue_index=bool(payload.get("refresh_dialogue_index", True)),
                     refresh_section_toc=bool(payload.get("refresh_section_toc", True)),
                     section_scope=str(payload.get("section_scope") or "current_conversation"),
+                    ownership_scope=job_scope,
                     progress_callback=report,
                 )
                 job_result = {
