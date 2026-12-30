@@ -545,7 +545,9 @@ lookahead 之前共同筛选。2026-10-28 CI 修复撤回复合标签路径：�
 编辑默认生成新 MessageVersion；第一版永久不可覆盖或删除，第二版及以后可通过显式 `replace_current` 原地覆盖。版本选择只更新单消息 `current_version_id`，版本删除在需要时先回退当前版本，并重定位或标记批注。上述写操作会更新 message/conversation 派生字段、offline revision、blocks、headings 和 SearchDocument，并写审计事件。MessageVersion 记录 normalizer、Markdown parser、block builder 和 search document 版本；幂等 derived rebuild 任务可升级历史派生数据和旧 hash。
 
 <a id="history-copy"></a>
-### 开发版合并和拆分
+### 开发版编辑、合并和拆分
+
+编辑、恢复版本、新建或替换消息、相邻消息合并及单消息拆分将变化的消息 ID 交给局部索引。空白编辑直接拒绝。异步统计保留原对话摘要算法，按顺序流式读取当前正文。PostgreSQL 发布前通过 `FOR NO KEY UPDATE` 核对离线修订。若有编辑已经提交，在锁内重新读取一次，避免旧统计覆盖新内容。派生刷新本身不增加离线修订。见[并发与中断补验](../execution/DEEP_OPTIMIZATION_2026-12-30.md#history-races)。
 
 `range_copy` 复制包含起止消息的连续区间，`boundary_copy` 在指定消息之后拆成两份，`discrete_copy` 按原顺序复制点选消息。原连续区间接口仍可用。三种模式都校验空结果、重复 ID、跨对话 ID、非法边界和目标项目。Reader 每页取 100 条摘要，按序号或消息锚点获取页外端点。`dialogue-index` 和预览返回 `source_revision`，新客户端提交时带回该值。来源发生变化时返回 409，须重新选择。
 

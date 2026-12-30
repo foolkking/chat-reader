@@ -1,5 +1,7 @@
 # Project State
 
+开发版[局部编辑和统计发布](docs/system/BACKEND_AND_API.md#history-copy)在写回前核对并发修订。已通过[事务中断、重试与 15,000 轮补验](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#history-races)。追加复测曾出现一次未确定具体原因的资源错误，保留在配额专项。生产未变更。
+
 开发版[合并与拆分](docs/system/BACKEND_AND_API.md#history-copy)保留所选消息的完整版本、批注与定位，大拆分可在后台执行。原生追加复用目标账户已有对象。[15,000 轮配对实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#history-local)显示拆分和追加的 SQL 大幅减少，小对话合并有慢样本，长追加仍持锁。尚未上线。
 
 开发版[消息版本和渲染块](docs/system/DATA_AND_STORAGE.md#version-projection)减少重复正文，重建保留已有块标识。[账户容量](docs/system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)对历史附件重新关联也执行结算。已在隔离库验证旧程序读回，见[空间、写入和耗时对照](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-write)。未调整生产库。
