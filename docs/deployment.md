@@ -1,5 +1,40 @@
 # 生产部署
 
+<a id="database-roles"></a>
+## 开发版生产模板的数据库身份切换
+
+此节适用于带 `scripts.database_roles` 的新镜像与配套 `docker-compose.production.yml`。线上 `.86` 还在使用原配置。旧站点不可仅替换 Compose 文件。日常网页切换程序不执行以下步骤。
+
+| 连接 | 职责 |
+|---|---|
+| PostgreSQL 初始化管理员 | 只在 PostgreSQL 容器与一次性角色准备步骤使用。既有集群沿用原登录，禁止改 `POSTGRES_USER` 冒充迁移。 |
+| `reader_migrator` | 拥有审核过的 98 张表及 2 条序列。在 `public` 中执行 Alembic、授予已审核的权限、初始化管理员，进程结束即退出。 |
+| `reader_api` | 业务读写与认证，仅读 worker 心跳。可读取备份控制表及修改 `requested`。 |
+| `reader_worker` | 后台读写、导入和恢复、心跳。不读登录会话、重置和配对授权或备份控制表。恢复与删除需要新增和删除认证主体，不可更新密码。插件行锁仅授予 `device_name` 单列更新权限。 |
+| 宿主备份 | 新安装可单独准备 `reader_backup`，既有专用身份保持原样。见[备份身份](system/CORE_BACKUP.md#backup-role)。 |
+
+只适用于独立的 PostgreSQL 集群与专用业务库。角色名在集群内唯一，角色注释绑定数据库 OID。拒绝接管不同数据库的同名角色、未知表或所有者、额外成员关系和未审核权限。先检查数据库上的 `PUBLIC` 授权、默认授权和其他使用者。准备时将收回本库 `PUBLIC` 对 `pg_control_system()` 的执行权。若现有备份依赖它，先由 DBA 确认专用身份有显式授权。业务服务使用 PostgreSQL 事务锁、行锁、归档表锁和 COPY，解析用的临时表在本地 SQLite。新业务表须显式核对运行角色和备份清单，不给未来所有对象自动授权。
+
+1. 为 `READER_MIGRATOR_DB_PASSWORD`、`READER_API_DB_PASSWORD`、`READER_WORKER_DB_PASSWORD` 生成独立秘密，与 `POSTGRES_PASSWORD` 分离。更新站点私有配置并在准备进程环境中安全注入下面 `-e` 所列四个变量，保持与该配置一致。URL 只带用户名，`PGPASSWORD` 传原始密码，含特殊字符时按 Compose 的单引号规则保护。不可输出解析后的配置或执行 shell 跟踪。运行 `check` 只检查，`prepare` 和 `adopt` 不重置已有密码。
+2. 新装先启动空 PostgreSQL。旧站点核对当前 `0074`、镜像、卷、有效恢复点、备份身份和槽水位。保留原配置、镜像及数据回退集。先预检，再排空并停止应用写入与迁移，协调宿主备份避开锁竞争，保留 PostgreSQL 和复制槽。所有命令使用站点自己的项目名、环境文件和覆盖文件。
+
+```sh
+dc() { docker compose --env-file .env.production -f docker-compose.production.yml "$@"; }
+roles() {
+  dc run --rm -T -e POSTGRES_USER -e POSTGRES_PASSWORD \
+    -e READER_API_DB_PASSWORD -e READER_WORKER_DB_PASSWORD \
+    migrate python -m scripts.database_roles "$1"
+}
+dc config --quiet
+# Empty installation only
+dc up -d --no-build postgres
+roles check
+```
+
+3. `empty` 时执行 `roles prepare`。仅在已核准的 `adoption_required` 维护窗口执行 `roles adopt`。`managed` 表示既有角色通过预检。角色创建与归属变更在单个事务内，锁超时、异常对象及错误授权会回滚。提交后另用三个真实登录核对，连接失败时先检查凭据和 `roles check` 结果，不盲目重复接管。
+4. 执行 `dc run --rm -T migrate`、`roles check`，核对单 head 和管理员状态。清除准备进程的额外环境变量。按站点原有镜像登记及网络配置仅重建 API、worker 和 Web。新连接验证身份。核对 `pg_stat_activity` 中三个角色的活动连接，迁移退出后应只剩两个运行角色。检查 HTTP、认证、worker 心跳、队列、双域、备份请求与下一次增量恢复。配置指纹改变后须重新核对更新器登记和签名授权。
+5. 如切换失败，先停止新应用进程。事务未提交时核对原所有者。若已提交且仍为原 `0074`，原初始化超级用户可用原配置恢复服务，保留新角色待查。先确认旧备份身份能继续读取，禁止按名称批量改属、删角色、删槽或回退业务数据。若 schema 已变化，进入独立迁移恢复流程。
+
 <a id="production-86-wal"></a>
 ## 0074 逻辑复制切换（2026-12-30，UTC+8）
 

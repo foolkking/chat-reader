@@ -1,5 +1,7 @@
 # 部署与运行环境
 
+开发版生产 Compose 将 API、worker 和迁移凭据分开。新装与既有 `0074` 实例先按[数据库身份切换](../deployment.md#database-roles)准备并验证角色。宿主备份[独立配置](CORE_BACKUP.md#backup-role)。生产 `.86` 尚未切换。
+
 ## 当前生产：排序／搜索／导入26b35501 / 0062 — 2026-11-18
 
 已按新授权部署精确26b35501，数据库单head为`20261117_0062`。
@@ -826,8 +828,8 @@ The 2026-08-09 Adaptive Viewer rollout used GitHub Actions run `31294947752` for
 | 变量 | 所有者 | 用途 |
 | --- | --- | --- |
 | `APP_NAME`, `APP_ENV` | API/worker | 服务名称和环境 |
-| `DATABASE_URL` | migrate/API/worker | PostgreSQL 连接 |
-| `POSTGRES_DB/USER/PASSWORD` | Compose | 数据库初始化/连接 |
+| `DATABASE_URL`、`PGPASSWORD`、`READER_DATABASE_ROLE` | migrate/API/worker | 生产模板分服务注入，用户名固定，密码来自各自的 `READER_MIGRATOR_DB_PASSWORD`、`READER_API_DB_PASSWORD`、`READER_WORKER_DB_PASSWORD` |
+| `POSTGRES_DB/USER/PASSWORD` | Compose | 专用数据库初始化与一次性准备，运行期应用不接收初始化密码 |
 | `CORS_ORIGINS` | API | 直接跨域请求 origin |
 | `PUBLIC_WEB_BASE_URL` | API | Share 等公开 URL base |
 | `MAX_IMPORT_FILE_SIZE_MB` | API | 导入大小上限 |

@@ -1,6 +1,6 @@
 # Project State
 
-本轮开发按[深度优化清单](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md)逐项验收。清单中的目标与下方已部署能力分开记录。
+本轮按[深度优化清单](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md)逐项验收。开发版[数据库身份分离](docs/deployment.md#database-roles)已通过[本地切换和退回演练](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)，尚未切换生产。
 
 **2026-12-30 生产运行 Reader `v0.1.86/0074`，提交 `b10588dd7e1bdc52cc6655f1863b073ac553f7ba`。** 插件仍为 `reader-v0.3.30`。主域、别名和宿主更新器登记一致，检查更新成功。人工程序回退指向 `.85`，没有网页快切或回滚授权。见[双域与部署核验](docs/deployment.md#production-86)及[登记流程](docs/system/ONLINE_UPDATES.md#manual-registration)。
 

@@ -1,6 +1,7 @@
 # 文档导航
 
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+- [开发版数据库身份切换与回退](deployment.md#database-roles) · [新装专用备份账号](system/CORE_BACKUP.md#backup-role) · [隔离演练结果](execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)
 
 - [0074 逻辑复制切换与双域核验](deployment.md#production-86-wal) · [核心数据备份和隔离恢复](system/CORE_BACKUP.md#r2-admission)
 

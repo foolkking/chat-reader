@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 更新开发版[部署流程](deployment.md#database-roles)、[环境变量](system/DEPLOYMENT_AND_ENVIRONMENT.md)、[备份角色](system/CORE_BACKUP.md#backup-role)和[角色演练记录](execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)。生产仍按 `.86` 的既有角色运行。
+
 2026-12-30 新增[深度优化清单](execution/DEEP_OPTIMIZATION_2026-12-30.md)，统一追踪十二个专项的范围与验收证据，从[项目状态](../PROJECT_STATE.md)及[导航](index.md)进入。
 
 2026-12-30 补充[逻辑复制切换](deployment.md#production-86-wal)、[生产备份和隔离恢复](system/CORE_BACKUP.md#r2-admission)，同步[网页更新边界](system/ONLINE_UPDATES.md)、[项目状态](../PROJECT_STATE.md)和[导航](index.md)。

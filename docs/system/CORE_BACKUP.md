@@ -25,7 +25,14 @@
 
 ## 宿主启动
 
-备份进程启动时会执行 `CREATE SCHEMA IF NOT EXISTS`。即使已预建控制表，专用角色仍需目标数据库的 `CREATE` 权限。可由维护角色预建 publication，再给备份角色 `REPLICATION`、核心表及版本表的读取权限、两条设置序列的读取权限和 `pg_control_system()` 执行权限。备份角色应能维护自己的控制表，不需要超级用户、建库、建角色或更新业务表的权限。
+<a id="backup-role"></a>
+### 备份身份
+
+生产 `.86` 的宿主程序启动时执行 `CREATE SCHEMA IF NOT EXISTS`，仍需要目标数据库的 `CREATE` 权限。开发版检测已有控制 schema 后直接使用，允许 DBA 预建并让备份角色拥有它。升级宿主程序并验证前不得收回旧权限。
+
+新装按[身份切换](../deployment.md#database-roles)完成迁移后，可在隔离的宿主维护环境中用 libpq 的连接配置指向专用数据库。以 DBA 身份单独注入新秘密 `READER_BACKUP_DB_PASSWORD`，运行 `python -m deploy.core_backup.provision --name reader_core`。名称须与备份配置一致。工具会核对 `public` 白名单、publication 及槽归属，准备 `reader_backup`、控制表、API 单列授权及专用 publication，验证实际登录。此操作不启用调度，不建立或推进复制槽，不重置已有密码。不接管已有其他身份的控制 schema。既有实例沿用原宿主账号和恢复链。
+
+专用角色只需核心表及版本表的读取权限、两条设置序列读取权限、`pg_control_system()` 执行权限和 `REPLICATION`。后者具备集群级复制能力，SQL 只读白名单不能替代主机隔离、连接来源约束及凭据保护。备份服务不要继承 DBA 或应用环境，单独配置连接和加密密钥。恢复使用另一台隔离主机的管理员连接。
 
 使用当前仓库根目录，Linux x86_64 Python 3.11 环境先安装 API 锁定运行依赖（含 psycopg、cffi、SQLAlchemy、Alembic），再运行
 `python -m pip install --no-deps --require-hashes -r deploy/core_backup/requirements.lock`。
