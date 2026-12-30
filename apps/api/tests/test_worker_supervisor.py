@@ -206,6 +206,9 @@ def test_completed_child_immediately_checks_empty_queue_then_backs_off(monkeypat
 @pytest.mark.parametrize("blocked_at", ["guard", "reconciliation", "execution", "database"])
 def test_unavailable_scheduling_boundary_keeps_poll_and_never_claims(monkeypatch, blocked_at):
     loop = Loop(monkeypatch, jobs=1, stop_after_waits=3)
+    pauses = []
+    monkeypatch.setattr(supervisor, "structured_event",
+                        lambda _, level, event, **values: pauses.append((event, values)))
     if blocked_at == "guard":
         loop.guards.extend([False] * 3)
     elif blocked_at == "reconciliation":
@@ -217,6 +220,11 @@ def test_unavailable_scheduling_boundary_keeps_poll_and_never_claims(monkeypatch
     loop.run()
     assert loop.wait_count == 3 and loop.completed == 0
     assert not any(event[0] in {"claim", "spawn"} for event in loop.events)
+    expected = {"guard": "supervision_lease", "execution": "execution_lease",
+                "reconciliation": "reconciliation", "database": "database"}[blocked_at]
+    reasons = [values["reason"] for event, values in pauses if event == "worker_scheduling_paused"]
+    assert reasons == [expected]  # an unchanged busy lease must not flood the log
+    assert "synthetic database" not in repr(pauses)
 
 
 @pytest.mark.parametrize("blocked_at", ["guard", "reconciliation", "execution", "database"])
@@ -284,6 +292,9 @@ def test_busy_queue_still_runs_bounded_single_lane_maintenance_and_checks_lease(
 
 def test_spawn_error_backs_off_instead_of_busy_retrying_claimed_work(monkeypatch):
     loop = Loop(monkeypatch, jobs=1, stop_after_waits=3)
+    pauses = []
+    monkeypatch.setattr(supervisor, "structured_event",
+                        lambda _, level, event, **values: pauses.append((event, values)))
     loop.spawn_error = True
     loop.reconciliations.extend(
         [True, OSError(errno.ENOMEM, "Cannot allocate memory"), OSError(errno.ENOMEM, "Cannot allocate memory")]
@@ -297,6 +308,10 @@ def test_spawn_error_backs_off_instead_of_busy_retrying_claimed_work(monkeypatch
         ("poll_wait", 2.0),
         ("poll_wait", 4.0),
     ]
+    assert [(v["reason"], v["retry_after_seconds"]) for event, v in pauses if event == "worker_scheduling_paused"] == [
+        ("memory", 1.0), ("memory", 2.0), ("memory", 4.0),
+    ]
+    assert "Cannot allocate memory" not in repr(pauses)
 
 
 def test_resource_backoff_is_bounded_and_resets_after_recovery(monkeypatch):
@@ -569,3 +584,124 @@ def test_standalone_backlog_includes_only_due_rows_across_both_queues(monkeypatc
         db.exec_driver_sql("DELETE FROM imports")
         db.exec_driver_sql("INSERT INTO background_jobs VALUES (4, 'queued', NULL)")
     assert supervisor._standalone_backlog()
+
+
+def test_pressure_reasons_use_only_known_signals_and_back_off_on_exhaustion(monkeypatch):
+    from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeout
+
+    class DatabaseFailure(Exception):
+        def __init__(self, state):
+            super().__init__("sensitive server response")
+            self.sqlstate = state
+
+    def failure(state):
+        return OperationalError("sensitive sql", {}, DatabaseFailure(state))
+
+    cases = [
+        (OSError(errno.ENOSPC, "private"), "disk"),
+        (OSError(errno.EMFILE, "private"), "file_descriptors"),
+        (OSError(errno.EAGAIN, "private"), "process_resources"),
+        (OSError(errno.EIO, "private"), "system_io"),
+        (supervisor.subprocess.TimeoutExpired("private command", 1), "child_timeout"),
+        (PoolTimeout("private connection"), "connection_pool"),
+        (failure("08006"), "connection"),
+        (failure("53300"), "connection_limit"),
+        (failure("53100"), "disk"),
+        (failure("53200"), "memory"),
+        (failure("55P03"), "lock_unavailable"),
+        (failure("57014"), "database"),
+        (failure(None), "database"),
+    ]
+    for error, expected in cases:
+        assert supervisor._scheduling_reason(error) == expected
+
+    loop = Loop(monkeypatch, jobs=1, stop_after_waits=4)
+    loop.reconciliations.extend([failure("53300"), failure("53300"), failure("53100"), failure("08006")])
+    loop.run()
+    assert [e[1] for e in loop.events if e[0] == "poll_wait"] == [1.0, 2.0, 4.0, 1.0]
+    assert not any(event[0] in {"claim", "spawn"} for event in loop.events)
+
+    # A claimed partner whose process failed to start still owns its slot.
+    # Neither repeat the claim nor interrupt the healthy primary during a
+    # reconciliation outage. Once recovered, reset the probe delay.
+    calls, clock = [], [0]
+    partner = ("job", uuid.uuid4(), uuid.uuid4())
+
+    def admit(db, **kwargs):
+        calls.append(("claim", clock[0]))
+        return partner if clock[0] == 0 else None
+
+    def unable_to_start(*args):
+        raise OSError(errno.ENOMEM, "sensitive command line")
+
+    def reconcile(slot, factory, retire):
+        assert slot == supervisor.SECONDARY
+        calls.append(("reconcile", clock[0]))
+        if clock[0] <= 3:
+            raise failure("53300")
+        return True
+
+    def monitor(*args, on_tick):
+        for second in range(1, 10):
+            clock[0] = second
+            on_tick()
+
+    monkeypatch.setattr(supervisor, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(supervisor, "spawn", unable_to_start)
+    monkeypatch.setattr(supervisor, "claim", admit)
+    monkeypatch.setattr(supervisor, "reconcile_slot", reconcile)
+    monkeypatch.setattr(supervisor, "supervise", monitor)
+    supervisor.supervise_pair(SimpleNamespace(poll=lambda: None), uuid.uuid4(),
+                              SimpleNamespace(superseded=False), SimpleNamespace(requested=False))
+    assert calls == [("claim", 0), ("reconcile", 1), ("reconcile", 3), ("reconcile", 7),
+                     ("claim", 7), ("claim", 8), ("claim", 9)]
+    calls.clear()
+    clock[0] = 0
+    child = SimpleNamespace(terminate=lambda: calls.append(("terminate", clock[0])),
+                            wait=lambda timeout: calls.append(("wait", timeout)))
+
+    def unavailable():
+        raise RuntimeError("thread unavailable")
+
+    monkeypatch.setattr(supervisor, "spawn", lambda *_: child)
+    monkeypatch.setattr(supervisor, "threading",
+                        SimpleNamespace(Thread=lambda **_: SimpleNamespace(start=unavailable)))
+    supervisor.supervise_pair(SimpleNamespace(poll=lambda: None), uuid.uuid4(),
+                              SimpleNamespace(superseded=False), SimpleNamespace(requested=False))
+    assert calls == [("claim", 0), ("terminate", 0), ("wait", 2),
+                     ("reconcile", 1), ("reconcile", 3), ("reconcile", 7),
+                     ("claim", 7), ("claim", 8), ("claim", 9)]
+
+
+def test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill(monkeypatch, tmp_path):
+    from app.core import memory
+
+    mount = ("cgroup2", None, None, tmp_path)
+    monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(memory, "_current_memory_mounts", lambda: (None, [mount]))
+    cpu, events = tmp_path / "cpu.stat", tmp_path / "memory.events"
+    cpu.write_text("nr_throttled 10\nthrottled_usec 200\n")
+    events.write_text("oom 5\noom_kill 2\n")
+    before = memory.worker_pressure_snapshot()
+    assert before is not None
+    events.write_text("oom 5\noom_kill 3\n")
+    cpu.write_text("nr_throttled 11\nthrottled_usec 20200\n")
+    observed = []
+    monkeypatch.setattr(supervisor, "structured_event",
+                        lambda _, level, event, **values: observed.append((event, values)))
+    supervisor._observe_exit(before, 137, "primary", None)
+    event, meta = observed.pop()
+    assert event == "worker_execution_exit" and meta["exit_code"] == 137
+    assert meta["cgroup_throttled_us"] == 20_000 and meta["cgroup_oom_kills"] == 1
+    assert meta["reason"] == "abnormal_exit"
+    assert str(tmp_path) not in repr(meta)
+    events.write_text("oom_kill 0\n")
+    cpu.write_text("throttled_usec bad\n")
+    supervisor._observe_exit(before, -9, "primary", "stalled")
+    _, meta = observed.pop()
+    assert meta["reason"] == "stalled" and "cgroup_oom_kills" not in meta and "cgroup_throttled_us" not in meta
+    events.unlink()
+    cpu.unlink()
+    assert memory.worker_pressure_snapshot() is None
+    supervisor._observe_exit(None, 0, "primary", None)
+    assert not observed

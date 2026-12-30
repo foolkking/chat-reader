@@ -327,6 +327,38 @@ def _current_memory_mounts():
     return resolve(cgroups, mountinfo)
 
 
+def worker_pressure_snapshot():
+    """Sample only the current cgroup's counters. Neither identifies a victim."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        _, mounts = _current_memory_mounts()
+    except (OSError, ValueError):
+        return None
+    for filesystem, _, _, leaf in mounts:
+        if filesystem != "cgroup2":
+            continue
+        counters = {}
+        for filename, field, label in (
+            ("cpu.stat", "throttled_usec", "cgroup_throttled_us"),
+            ("memory.events", "oom_kill", "cgroup_oom_kills"),
+        ):
+            try:
+                with open(leaf / filename, encoding="ascii") as handle:
+                    for line in handle:
+                        key, value = line.split()
+                        if key == field:
+                            current = int(value)
+                            if current >= 0:
+                                counters[label] = current
+                            break
+            except (OSError, ValueError):
+                continue
+        if counters:
+            return leaf, counters
+    return None
+
+
 def pending_file_write_bytes() -> int:
     """A hint for choosing whether to wait. These pages are still charged."""
     if not sys.platform.startswith("linux"):

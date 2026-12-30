@@ -11,11 +11,13 @@ import threading
 import time
 import uuid
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError, TimeoutError as PoolTimeout
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
-from app.core.memory import available_memory_bytes, effective_total_memory_bytes, linux_host_available_bytes
+from app.core.memory import (
+    available_memory_bytes, effective_total_memory_bytes, linux_host_available_bytes, worker_pressure_snapshot,
+)
 from app.core.observability import structured_event
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
@@ -31,10 +33,48 @@ STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
 RESOURCE_RETRY_MAX_SECONDS = 30.0
 HANDOFF_SECONDS = 5
-RESOURCE_ERRORS = {errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ENOSPC}
+RESOURCE_ERRORS = {
+    errno.EAGAIN: "process_resources", errno.ENOMEM: "memory", errno.EMFILE: "file_descriptors",
+    errno.ENFILE: "file_descriptors", errno.ENOSPC: "disk",
+}
+if hasattr(errno, "EDQUOT"):
+    RESOURCE_ERRORS[errno.EDQUOT] = "disk"
+BACKOFF_REASONS = {*RESOURCE_ERRORS.values(), "connection_pool", "connection_limit"}
 MIB = 1024**2
 INTERPRETER_BYTES = 64 * MIB
 WORKSPACE_BYTES = (128 + 64) * MIB
+
+
+def _scheduling_reason(error):
+    # Never include command lines, SQL, connection strings or driver messages.
+    if isinstance(error, OSError):
+        return RESOURCE_ERRORS.get(error.errno, "system_io")
+    if isinstance(error, PoolTimeout):
+        return "connection_pool"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "child_timeout"
+    state = getattr(getattr(error, "orig", None), "sqlstate", None)
+    if getattr(error, "connection_invalidated", False) or (isinstance(state, str) and state.startswith("08")):
+        return "connection"
+    return {
+        "53100": "disk", "53200": "memory", "53300": "connection_limit", "55P03": "lock_unavailable",
+    }.get(state, "database")
+
+
+def _observe_exit(before, code, slot, reason):
+    if not code and not reason:
+        return
+    counters = {}
+    after = worker_pressure_snapshot() if before else None
+    if after and before[0] == after[0]:
+        for key, previous in before[1].items():
+            if key in after[1] and after[1][key] >= previous:
+                counters[key] = after[1][key] - previous
+    # A 137 exit alone cannot distinguish an OOM kill from another SIGKILL.
+    # The cgroup also includes other processes. Only report the two facts.
+    level = logging.INFO if reason in {"user", "shutdown"} else logging.WARNING
+    structured_event(logger, level, "worker_execution_exit", slot=slot, exit_code=code,
+                     reason=reason or ("reconciliation_pending" if code == 2 else "abnormal_exit"), **counters)
 
 
 def _room_for_standby(*, running):
@@ -490,9 +530,11 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
               stall_seconds=STALL_SECONDS, grace_seconds=STOP_GRACE_SECONDS, on_tick=None, slot=SLOT):
     """Monitor one fenced identity. Optional partner admission uses an independent lease."""
     stop_started = None
+    stop_reason = None
+    pressure_before = worker_pressure_snapshot()
     unavailable_reported = False
     pressure_checked = 0.0
-    while child.poll() is None:
+    while (exit_code := child.poll()) is None:
         try:
             with factory() as db:
                 bound_worker_transaction(db)
@@ -526,35 +568,40 @@ def supervise(child, token, reporter, shutdown, *, factory=SessionLocal,
                                 request_stop(db, control, "parallel_resource")
                     if control.stop_requested_at and stop_started is None:
                         stop_started = time.monotonic()
+                        stop_reason = control.stop_reason if control.stop_reason in {
+                            "user", "shutdown", "stalled", "parallel_resource", "supervisor_replaced",
+                        } else "stop_requested"
                     if locked:
                         db.commit()
                 unavailable_reported = False
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
             # Scheduling stays paused. A stop already observed still has its
             # finite local grace period even when PostgreSQL goes offline.
             if not unavailable_reported:
-                logger.warning("execution_control_unavailable")
+                structured_event(logger, logging.WARNING, "execution_control_unavailable", reason=_scheduling_reason(exc))
                 unavailable_reported = True
         if (shutdown.requested or reporter.superseded) and stop_started is None:
             stop_started = time.monotonic()
+            stop_reason = "shutdown"
         if stop_started is not None and time.monotonic() - stop_started >= grace_seconds:
             child.terminate()
             try:
-                child.wait(timeout=2)
+                exit_code = child.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 child.kill()
-                child.wait(timeout=5)
-            return
+                exit_code = child.wait(timeout=5)
+            break
         # Keep the same control-check interval while running, but wake on OS
         # exit instead of adding an unconditional idle delay. The scheduling
         # loop must still verify reconciliation and the PostgreSQL lease.
         if on_tick and stop_started is None:
             on_tick()
         try:
-            child.wait(timeout=0.25)
-            return
+            exit_code = child.wait(timeout=0.25)
+            break
         except subprocess.TimeoutExpired:
             pass
+    _observe_exit(pressure_before, exit_code, slot, stop_reason)
 
 
 def reconcile_slot(slot, factory, retire_idle):
@@ -599,30 +646,56 @@ def reconcile_pending(factory=SessionLocal, *, retire_idle=None):
 def supervise_pair(child, token, reporter, shutdown):
     """One election; at most one partner, and no maintenance until both exit."""
     thread = None
-    last = None
+    reconcile_required = False
+    next_probe = None
+    backoff = 0
+
     def admit():
-        nonlocal thread, last
+        nonlocal thread, reconcile_required, next_probe, backoff
         now = time.monotonic()
-        if thread and not thread.is_alive():
-            thread.join()
-            # Releasing a process is not releasing its lease. Reconcile before
-            # another partner can reuse this slot, including crash/stop paths.
-            if not reconcile_slot(SECONDARY, SessionLocal, None):
-                return
-            thread = None
-        if thread or shutdown.requested or reporter.superseded or (last is not None and now-last < 1):
+        if shutdown.requested or reporter.superseded or (next_probe is not None and now < next_probe):
             return
-        last = now
+        if thread:
+            if thread.is_alive():
+                return
+            thread.join()
+            thread = None
+        next_probe = now + 1
         try:
+            # A failed spawn has a durable claim too. Do not issue another
+            # claim while it is being fenced, even when no thread was started.
+            if reconcile_required:
+                if not reconcile_slot(SECONDARY, SessionLocal, None):
+                    return
+                reconcile_required = False
             with SessionLocal() as db:
                 second = claim(db, partner=token)
             if second:
+                reconcile_required = True
                 # Spawn on the elected thread (Linux parent-death signal).
                 other = spawn(*second)
-                thread = threading.Thread(target=supervise, args=(other, second[2], reporter, shutdown), kwargs={"slot": SECONDARY})
-                thread.start()
-        except (SQLAlchemyError, OSError):
-            logger.warning("partner_admission_deferred")
+                try:
+                    monitor = threading.Thread(target=supervise, args=(other, second[2], reporter, shutdown),
+                                               kwargs={"slot": SECONDARY})
+                    monitor.start()
+                except (RuntimeError, OSError) as exc:
+                    # A child without a monitor must not keep writing. Its
+                    # final outcome is still decided under the database lease.
+                    other.terminate()
+                    try:
+                        other.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        other.kill()
+                        other.wait(timeout=5)
+                    raise OSError(errno.EAGAIN, "Partner monitor unavailable") from exc
+                thread = monitor
+            backoff = 0
+        except (SQLAlchemyError, OSError) as exc:
+            reason = _scheduling_reason(exc)
+            backoff = min(RESOURCE_RETRY_MAX_SECONDS, max(1, backoff * 2)) if reason in BACKOFF_REASONS else 0
+            next_probe = time.monotonic() + max(1, backoff)
+            structured_event(logger, logging.WARNING, "partner_admission_deferred",
+                             reason=reason, retry_after_seconds=max(1, backoff))
     try:
         # Begin the partner's cold start before the first monitor round trip.
         # claim() checks the primary token, cancellation and slot policy.
@@ -674,6 +747,14 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     standby_ready_at = None
     reporter_started = False
     resource_retry_seconds = 0.0
+    previous_pause = None
+
+    def record_pause(reason, delay):
+        nonlocal previous_pause
+        if previous_pause != (reason, delay):
+            previous_pause = (reason, delay)
+            level = logging.INFO if reason in {"supervision_lease", "execution_lease", "reconciliation"} else logging.WARNING
+            structured_event(logger, level, "worker_scheduling_paused", reason=reason, retry_after_seconds=delay)
 
     def retire_idle():
         nonlocal prepared, template
@@ -719,6 +800,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                 with execution_guard or nullcontext(), session_lease(engine, SUPERVISION_LOCK) as guard:
                     if guard is None:
                         retire_idle()
+                        record_pause("supervision_lease", settings.import_worker_poll_seconds)
                         shutdown.wait(settings.import_worker_poll_seconds)
                         continue
                     reconciled = (
@@ -726,6 +808,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         if prepared is not None or template is not None else reconcile_pending()
                     )
                     if not reconciled:
+                        record_pause("reconciliation", settings.import_worker_poll_seconds)
                         shutdown.wait(settings.import_worker_poll_seconds)
                         continue
                     # A continuous user queue must not starve already-authorized
@@ -759,6 +842,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                     with session_lease(engine, EXECUTION_LOCK) as idle_lease:
                         if idle_lease is None:
                             retire_idle()
+                            record_pause("execution_lease", settings.import_worker_poll_seconds)
                             shutdown.wait(settings.import_worker_poll_seconds)
                             continue
                         defer_preparation = False
@@ -868,6 +952,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 previous_offline = False
                                 if needs_regular_child:
                                     continue
+                    previous_pause = None
                     if identity:
                         reporter.set_busy(identity[0], identity[1], execution=execution)
                         delivery_at = time.monotonic()
@@ -957,17 +1042,15 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                 # After a failed fork, reconciliation still owns the claimed
                 # execution. Back off only on resource exhaustion. In
                 # particular a lease outage keeps its ordinary poll interval.
-                resource_failure = isinstance(exc, OSError) and exc.errno in RESOURCE_ERRORS
+                reason = _scheduling_reason(exc)
+                resource_failure = reason in BACKOFF_REASONS
                 if resource_failure:
                     resource_retry_seconds = min(
                         RESOURCE_RETRY_MAX_SECONDS,
                         max(1.0, idle_poll_seconds, resource_retry_seconds * 2),
                     )
                     idle_poll_seconds = max(idle_poll_seconds, resource_retry_seconds)
-                logger.warning(
-                    "worker_scheduling_paused",
-                    extra={"retry_after_seconds": idle_poll_seconds, "os_error": getattr(exc, "errno", None)},
-                )
+                record_pause(reason, idle_poll_seconds)
             finally:
                 if not resource_failure:
                     resource_retry_seconds = 0.0
