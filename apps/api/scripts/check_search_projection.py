@@ -5,9 +5,11 @@ import argparse
 from collections import Counter
 import hashlib
 import hmac
+from itertools import groupby
 import json
 from pathlib import Path
 import time
+import uuid
 
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -37,6 +39,86 @@ class ReviewError(RuntimeError):
 
 def _hash(value):
     return hashlib.sha256(json.dumps(value, default=str, sort_keys=True).encode()).hexdigest()
+
+
+def _attachment_placements(db, cid, drift, totals):
+    """Independently compare source uses, actual blocks and links, one version at a time.
+
+    A join starting at the links cannot find a version that lost every link.
+    Read the three streams by version, including historical and deleted messages.
+    """
+    from app.services.editing.attachment_reference_rewriter import (
+        attachment_block_ids, attachment_source_references, markdown_reference_context,
+    )
+    from app.services.editing.merge_attachment_recovery import _occurrence_counts
+
+    link = MessageVersionAttachment
+    candidates = (select(MessageVersion.id)
+                  .join(Message, Message.id == MessageVersion.message_id)
+                  .where(Message.conversation_id == cid, or_(
+                      MessageVersion.display_text.ilike('%cr-asset://%'),
+                      select(RenderBlock.id).where(RenderBlock.message_version_id == MessageVersion.id,
+                          RenderBlock.block_type.in_(('image', 'attachment'))).correlate(MessageVersion).exists(),
+                      select(link.id).where(link.message_version_id == MessageVersion.id,
+                          link.block_index.is_not(None)).correlate(MessageVersion).exists())))
+    versions = db.execute(select(MessageVersion.id, MessageVersion.message_id, MessageVersion.display_text)
+                          .where(MessageVersion.id.in_(candidates)).order_by(MessageVersion.id)
+                          .execution_options(yield_per=2))
+    blocks = db.execute(select(RenderBlock.message_version_id, RenderBlock.block_index, RenderBlock.block_type,
+                               RenderBlock.plain_text, RenderBlock.data, RenderBlock.sanitized_html)
+                        .where(RenderBlock.message_version_id.in_(candidates))
+                        .order_by(RenderBlock.message_version_id, RenderBlock.block_index)
+                        .execution_options(yield_per=8))
+    links = db.execute(select(link.message_version_id, link.attachment_id, link.block_index)
+                       .where(link.message_version_id.in_(candidates))
+                       .order_by(link.message_version_id, link.display_order, link.id)
+                       .execution_options(yield_per=128))
+
+    def groups(rows):
+        stream = groupby(rows, key=lambda row: row.message_version_id)
+        current = next(stream, None)
+
+        def take(vid):
+            nonlocal current
+            if current is None or current[0] != vid:
+                return []
+            data = list(current[1])
+            current = next(stream, None)
+            return data
+        return take
+
+    take_blocks, take_links = groups(blocks), groups(links)
+    for vid, mid, body in versions:
+        rows, actual = take_blocks(vid), take_links(vid)
+        projections = [dict(row._mapping) for row in rows]
+        context = markdown_reference_context(body, blocks=projections)
+        projected = {b['block_index']: attachment_block_ids(b, context) for b in projections}
+        expected, uses = _occurrence_counts(rows, projected, context)
+        actual_ids = [row.attachment_id for row in actual]
+        totals['source_occurrences'] += sum(uses.values())
+        by_block = Counter((row.block_index, row.attachment_id) for row in actual)
+        for row in actual:
+            if (row.block_index in projected
+                    and row.attachment_id not in projected[row.block_index]):
+                drift.add('source.attachment_placement', mid)
+        needed = Counter()
+        for index, counts in expected.items():
+            needed.update(counts)
+            for asset, count in counts.items():
+                if by_block[index, asset] > count:
+                    drift.add('source.attachment_placement', mid)
+        missing = (needed | uses) - Counter(actual_ids)
+        for _ in range(sum(missing.values())):
+            drift.add('source.attachment_missing_link', mid)
+        if uses and uses == Counter(actual_ids):
+            ordered = []
+            for occurrence in attachment_source_references(body):
+                try:
+                    ordered.append(uuid.UUID(occurrence.identifier))
+                except ValueError:
+                    continue
+            if ordered != actual_ids:
+                drift.add('source.attachment_order', mid)
 
 
 def _sources(db, conversation, drift, totals, *, verify_files):
@@ -110,6 +192,7 @@ def _sources(db, conversation, drift, totals, *, verify_files):
             drift.add('source.object_bytes', mid)
         else:
             totals['verified_objects'] += 1
+    _attachment_placements(db, cid, drift, totals)
 
 
 def _busy(db, conversation):

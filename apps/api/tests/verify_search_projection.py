@@ -198,6 +198,37 @@ def test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaire
     with factory() as db:
         link = db.query(MessageVersionAttachment).one()
         original = link.block_index
+        from app.models.render_block import RenderBlock
+        from app.services.editing.message_edit_service import edit_message
+        from app.models.message_version import MessageVersion
+        version = db.get(MessageVersion, link.message_version_id)
+        mid, asset_id = version.message_id, link.attachment_id
+        edit_message(db, mid, f'First paragraph\n\n[first](cr-asset://{asset_id})\n\n[second](cr-asset://{asset_id})')
+        db.commit()
+        assert not review_page(engine)['differences']
+        current = db.get(Message, mid).current_version_id
+        links = db.query(MessageVersionAttachment).filter_by(message_version_id=current).order_by(
+            MessageVersionAttachment.display_order).all()
+        assert len(links) == 2
+        assert db.query(RenderBlock).filter_by(message_version_id=current, block_index=0).one()
+        position = links[0].block_index
+        links[0].block_index = 0
+        db.commit()
+        misplaced = review_page(engine)
+        assert misplaced['differences']['source.attachment_placement'] == 1 and not misplaced['confirmation']
+        links[0].block_index = position
+        db.delete(links[1])
+        db.commit()
+        missing = review_page(engine)
+        assert missing['differences']['source.attachment_missing_link'] == 1 and not missing['confirmation']
+        db.delete(links[0])
+        db.commit()
+        absent = review_page(engine)
+        assert absent['differences']['source.attachment_missing_link'] == 2 and not absent['confirmation']
+        db.add_all([MessageVersionAttachment(message_version_id=current, attachment_id=asset_id,
+                                             display_order=index, block_index=index + 1) for index in range(2)])
+        db.commit()
+        assert not review_page(engine)['differences']
         link.block_index = 999
         db.commit()
         broken = review_page(engine)
@@ -217,7 +248,7 @@ def test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaire
             settings.setenv('ASSET_STORAGE_DIR', str(empty))
             get_settings.cache_clear()
             damaged = review_page(engine)
-            assert damaged['differences']['source.unreadable_extract'] == 1
+            assert damaged['differences']['source.unreadable_extract'] == 2
             assert not damaged['confirmation'] and not empty.exists()
         get_settings.cache_clear()
         db.delete(entry)
