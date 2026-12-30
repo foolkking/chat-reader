@@ -26,6 +26,7 @@ from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 from app.services.exporting.archive_transaction import archive_read_snapshot, track_archive_object
 from app.services.exporting.export_service import (
     ExportOptions, ExportError, _ATTACHMENT_BATCH_SIZE, _STREAM_CHUNK_BYTES, _iter_content_chunks,
+    _checked_canjson_lines as _checked_canjson_lines,
     _attachment_link_statement, _json_chunks, _write_export_event, export_conversation_canjson_v2, export_conversation_markdown_v2,
 )
 from app.services.ownership import OwnershipScope
@@ -190,14 +191,14 @@ def _write_bundle(db, conversation, temporary, bundle_format, export_options, pr
                 budget=budget,
             )
         else:
-            result = export_conversation_canjson_v2(db, conversation.id, export_options, record_event=False,
-                object_paths=object_paths)
-            if result.message_count > get_settings().canjson_max_messages:
-                raise ExportError("ATTACHMENT_EXPORT_LIMIT", 413)
+            result = export_conversation_canjson_v2(
+                db, conversation.id, export_options, record_event=False, object_paths=object_paths,
+                limits=settings, limit_error="ATTACHMENT_EXPORT_LIMIT",
+            )
             checksums["conversation.canjsonl"] = _write_stream(
                 archive,
                 "conversation.canjsonl",
-                _checked_canjson_lines(result.content, settings.canjson_max_line_bytes),
+                result.content,
                 budget=budget,
             )
 
@@ -290,25 +291,6 @@ def _current_attachments(db: Session, conversation_id: uuid.UUID):
     )
     with closing(db.execute(statement)) as rows:
         yield from rows
-
-
-def _checked_canjson_lines(chunks: Iterable[bytes], limit: int) -> Iterator[bytes]:
-    # The reader counts the final newline and the embedded object descriptor.
-    # Validate the final wire bytes without retaining or decoding a whole record.
-    size = 0
-    with closing(_iter_content_chunks(chunks)) as source:
-        for chunk in source:
-            start = 0
-            while start < len(chunk):
-                end = chunk.find(b"\n", start)
-                stop = len(chunk) if end < 0 else end + 1
-                size += stop - start
-                if size > limit:
-                    raise ExportError("ATTACHMENT_EXPORT_LIMIT", 413)
-                if end >= 0:
-                    size = 0
-                start = stop
-            yield chunk
 
 
 def _asset_chunks(source: Path, expected_size: int):

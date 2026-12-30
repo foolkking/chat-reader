@@ -1,6 +1,7 @@
 # 文档导航
 
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+- [导出、下载与恢复](system/ADMINISTRATIVE_QUOTAS.md#export-integrity) · [长选区、项目 ZIP、消息版本与回导验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-export)
 - [合并、正文和批注同步](system/ADMINISTRATIVE_QUOTAS.md#mutation-budget) · [实时分享边界、批量附件和同步回执实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-edit)
 - [分享、排序与正文额度](system/ADMINISTRATIVE_QUOTAS.md#selection-budget) · [大选区、快照与代理实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-share)
 - [清理选区和传输合同](system/ADMINISTRATIVE_QUOTAS.md#scan-scope) · [插件 ZIP64 与 PostgreSQL 读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-transfer) · [清理范围与回执验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-scan)

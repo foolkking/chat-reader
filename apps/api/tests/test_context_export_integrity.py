@@ -239,3 +239,79 @@ def test_large_source_streams_bodies_and_jsonl_and_cancels_without_residue(bundl
                     if row["order_key"].startswith("large-"):
                         assert row["current_version"]["content_markdown"] == body
             assert count == 602
+
+
+@pytest.mark.parametrize("case", ["null", "missing", "wrong_message"])
+def test_context_checks_version_ownership_and_preserves_reading_positions(bundle_state, case):
+    info = bundle_state
+    first, second = info["messages"]
+    with info["factory"]() as db:
+        row = db.get(Message, first)
+        row.current_version_id = {"null": None, "missing": uuid.uuid4(),
+                                  "wrong_message": db.get(Message, second).current_version_id}[case]
+        db.commit()
+
+        def generate(start):
+            return context.create_context_package(
+                db, conversation_id=info["sources"][0], job_id=uuid.uuid4(),
+                scope_kind="reading_scope" if start else "full_conversation", start_message_id=start,
+                subject_key=str(info["owners"][0]), ownership_scope=OwnershipScope(info["owners"][0]),
+                output_directory=info["root"], record_artifact=False,
+            )
+
+        for start in (None, first):
+            with pytest.raises(context.ContextPackageError, match="^EXPORT_MESSAGE_INCOMPLETE$"):
+                generate(start)
+            assert not list(info["root"].rglob("*"))
+        with zipfile.ZipFile(generate(second).storage_uri) as archive:
+            assert archive.testzip() is None
+            records = [json.loads(line) for line in archive.read("conversation.canjsonl").splitlines()]
+            messages = [item for item in records if item["record_type"] == "message"]
+            assert records[0]["selection"]["first_message_seq"] == 2
+            assert records[-1]["message_count"] == len(messages) == 1
+            assert messages[0]["seq"] == 2 and messages[0]["id"] == str(second)
+            assert messages[0]["current_version"]["content_markdown"] == "SYNTHETIC-BEFORE-0-1"
+            assert not any(name.startswith("assets/") for name in archive.namelist())
+
+
+@pytest.mark.parametrize("fmt", [
+    "batch", "markdown_v2", "canjson_v2", "canjson_bundle", "markdown_bundle", "context_package",
+])
+def test_incomplete_export_never_publishes_and_same_job_recovers_after_repair(state, bundle_state, fmt):
+    from app.services.background_jobs import retry_background_job
+    from app.services.task_errors import public_task_error
+    from test_conversation_batch_export import queue as queue_batch
+    from test_plain_export_recovery import queue as queue_plain
+
+    info = bundle_state
+    if fmt == "batch":
+        identity = queue_batch(state, ids=info["sources"][1::-1])  # fail after writing a healthy ZIP member
+    elif fmt in {"markdown_v2", "canjson_v2"}:
+        identity = queue_plain(state, options={"format": fmt})
+    else:
+        identity = queue(info, fmt)
+    with info["factory"]() as db:
+        row = db.get(Message, info["messages"][1])
+        version_id = row.current_version_id
+        row.current_version_id = None
+        db.commit()
+    run(info["factory"], identity)
+    assert_failed(info, identity)
+    with info["factory"]() as db:
+        job = db.get(BackgroundJob, identity)
+        assert public_task_error(job.error_message) == "EXPORT_MESSAGE_INCOMPLETE"
+        db.get(Message, info["messages"][1]).current_version_id = version_id
+        retry_background_job(job)
+        db.commit()
+    run(info["factory"], identity)
+    with info["factory"]() as db:
+        assert db.get(BackgroundJob, identity).status == "committed"
+        artifact = db.query(ExportArtifact).one()
+        assert artifact.job_id == identity
+        with zipfile.ZipFile(artifact.storage_uri) as archive:
+            assert archive.testzip() is None
+            contents = [archive.read(name) for name in archive.namelist() if name.endswith((".jsonl", ".canjsonl", ".md"))]
+            matches = [body for body in contents if b"SYNTHETIC-BEFORE-0-0" in body]
+            assert len(matches) == 1
+            assert matches[0].count(b"SYNTHETIC-BEFORE-0-0") == matches[0].count(b"SYNTHETIC-BEFORE-0-1") == 1
+            assert matches[0].index(b"SYNTHETIC-BEFORE-0-0") < matches[0].index(b"SYNTHETIC-BEFORE-0-1")

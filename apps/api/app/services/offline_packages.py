@@ -661,7 +661,7 @@ def _write_conversation_payload(
             if progress_callback and (processed % _MESSAGE_BATCH_SIZE == 0 or processed == message_count):
                 progress_callback("packaging_messages", processed, message_count)
     if processed != message_count:
-        raise OfflinePackageError("Offline message snapshot is incomplete.")
+        raise OfflinePackageError("OFFLINE_MESSAGE_INCOMPLETE")
     if not message_count and progress_callback:
         progress_callback("packaging_messages", 1, 1)
     output.write(b"]")
@@ -814,6 +814,8 @@ def _message_payloads(db: Session, conversation_id: uuid.UUID, subject_key: str)
             messages.execution_options(yield_per=_MESSAGE_BATCH_SIZE // 2)
         )))
         for message, version in rows:
+            if version is None:
+                raise OfflinePackageError("OFFLINE_MESSAGE_INCOMPLETE")
             yield {
                 "id": message.id,
                 "conversation_id": message.conversation_id,

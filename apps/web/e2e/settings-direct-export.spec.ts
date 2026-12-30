@@ -73,6 +73,14 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
       await page.screenshot({ path: info.outputPath(`download-retry-${width}-${locale}.png`) });
       await page.unroute(pattern, failed);
 
+      const incomplete = (route: Route) => route.fulfill({ status: 409, json: { detail: "EXPORT_MESSAGE_INCOMPLETE" } });
+      await page.route(pattern, incomplete);
+      await panel.getByRole("button", { name: /重试下载|Retry download/ }).click();
+      await expect(panel.getByRole("alert")).toContainText(locale === "zh-CN" ? "部分消息的当前版本不可用" : "Some current message versions are unavailable");
+      await expect(panel.getByRole("button", { name: /在后台生成|Generate a ZIP/ })).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.unroute(pattern, incomplete);
+
       const held = await holdExport(page, pattern);
       try {
         await panel.getByRole("button", { name: /重试下载|Retry download/ }).click();

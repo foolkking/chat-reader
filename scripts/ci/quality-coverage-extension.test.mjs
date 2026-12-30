@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1487);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1487);
-  assert.equal(active.api.collected_count, 8497);
-  assert.equal(active.api.expected_passed, 8494);
-  assert.equal(active.api.additional_existing_cases, 179);
-  assert.equal(Object.keys(active.api.collection_revisions).length, 72);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1509);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1509);
+  assert.equal(active.api.collected_count, 8519);
+  assert.equal(active.api.expected_passed, 8516);
+  assert.equal(active.api.additional_existing_cases, 200);
+  assert.equal(Object.keys(active.api.collection_revisions).length, 75);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 32);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1308);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1309);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -76,7 +76,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_json_disk_index.py", 9, 1],
     ["test_updater_backup_config.py", 4, 1],
     ["test_web_import_chunks.py", 15, 3],
-    ["test_export_selection_requests.py", 7, 2],
+    ["test_export_selection_requests.py", 8, 2],
     ["test_append_capacity_quotas.py", 5, 2],
     ["test_archive_capacity_recovery.py", 24, 3],
     ["test_background_parallel.py", 14, 2],
@@ -99,7 +99,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_bounded_zip_streaming.py", 51, 9, 60, 3],
     ["test_import_analysis_postgres.py", 23, 1, 24, 2],
     ["test_offline_asset_integrity.py", 5, 4, 9, 4],
-    ["test_offline_snapshot_postgres.py", 4, 1, 5, 1],
+    ["test_offline_snapshot_postgres.py", 4, 2, 6, 1],
     ["test_adaptive_import_api.py", 72, 2, 74, 3],
     ["test_archive_export_limits.py", 16, 2, 18, 3],
     ["test_admin_upload_quotas.py", 25, 9, 34, 4],
@@ -108,7 +108,11 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_my_shares_postgres.py", 2, 3, 5, 2],
     ["test_navigation_search_postgres.py", 4, 2, 6, 2],
     ["test_context_archives.py", 5, 2, 7, 3],
-    ["test_direct_export_snapshot_postgres.py", 5, 3, 8, 2],
+    ["test_direct_export_snapshot_postgres.py", 5, 4, 9, 2],
+    ["test_context_export_integrity.py", 26, 9, 35, 4],
+    ["test_conversation_batch_export.py", 17, 7, 24, 2],
+    ["test_export_retention.py", 21, 3, 24, 2],
+    ["test_system_archive_integrity.py", 27, 2, 29, 3],
     ["test_offline_revision_postgres.py", 5, 2, 7, 2],
     ["test_reader_locator_api.py", 2, 1, 3, 3],
     ["test_attachment_bundle.py", 21, 5, 26, 2],
@@ -246,6 +250,9 @@ test("reviewed Settings navigation adaptation preserves all original native case
   assert.ok(systemBackup.cases.every(item => item.timeout === 90_000));
   const bulk = schedule.settings_fixture_revisions["settings-batch-export.spec.ts"];
   assert.equal(bulk.cases.length, 7);
+  const direct = schedule.settings_fixture_revisions["settings-direct-export.spec.ts"];
+  assert.equal(direct.cases.length, 10);
+  assert.ok([...bulk.cases, ...direct.cases].every(item => item.timeout === 90_000));
   const signout = schedule.settings_fixture_revisions["settings-pending-signout.spec.ts"];
   assert.deepEqual(signout.cases.map(item => item.title).sort(), [
     "pending signout: discard failure", "pending signout: export", "pending signout: password", "pending signout: sync",

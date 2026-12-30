@@ -807,7 +807,7 @@ function taskFailureMessage(task: BackgroundTaskRead, zh: boolean): string {
   }
   if (task.job_type === "offline_package") return offlineDownloadFailureMessage(offlineGenerationFailureCode(raw), zh, false);
   if (task.job_type === "context_validation") return zh ? "此流程已停用，请在上下文接续中直接更新文件。" : "This workflow is retired. Update files directly in Context continuation.";
-  if (task.job_type === "conversation_batch_export" || /^(PLAIN|ATTACHMENT|CONTEXT)_EXPORT_/.test(raw)) return batchExportError(raw, zh);
+  if (task.job_type === "conversation_batch_export" || raw === "EXPORT_MESSAGE_INCOMPLETE" || /^(PLAIN|ATTACHMENT|CONTEXT)_EXPORT_/.test(raw)) return batchExportError(raw, zh);
   if (/^(?:personal|system)_archive_/.test(task.job_type)) return archiveError(raw, zh);
 
   const detail = raw.toLocaleLowerCase();

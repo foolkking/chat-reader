@@ -129,7 +129,7 @@ def regenerate_export(db, artifact, ownership_scope, key):
     return job
 
 
-def owned_export(db, artifact_id, ownership_scope, *, lock=False):
+def owned_export(db, artifact_id, ownership_scope, *, lock=False, for_download=False):
     from fastapi import HTTPException
 
     query = select(ExportArtifact).where(ExportArtifact.id == artifact_id)
@@ -143,7 +143,25 @@ def owned_export(db, artifact_id, ownership_scope, *, lock=False):
         raise HTTPException(404, "Export not found.")
     if job.status != "committed":
         raise HTTPException(409, "Export artifact is not ready.")
+    if for_download and job.job_type in {"conversation_export", "conversation_batch_export"}:
+        _require_download_sources(db, job, artifact, ownership_scope)
     return artifact
+
+
+def _require_download_sources(db, job, artifact, scope):
+    """Check current visibility at both lease reservation and byte delivery."""
+    from fastapi import HTTPException
+    from app.services.exporting.conversation_batch import require_receipt_sources
+    from app.services.exporting.export_service import ExportError
+
+    try:
+        require_receipt_sources(db, job, scope, conversation_id=artifact.conversation_id)
+    except ExportError as exc:
+        # Neither a malformed receipt nor a revoked member can authorize a
+        # partial download or reveal the identity of an unavailable source.
+        if exc.status_code == 403:
+            raise HTTPException(403, "Export account unavailable.") from exc
+        raise HTTPException(404, "Export not found.") from exc
 
 
 def require_available(artifact, *, now=None):

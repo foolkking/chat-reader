@@ -356,8 +356,20 @@ def test_changed_or_outside_file_is_held(exports):
 
 
 def test_http_range_download_releases_lease_and_usage_has_owner_boundary(exports):
+    from app.models.conversation import Conversation
+
     factory, root, make, owners = exports
-    identity, path, _ = make(expires=datetime.now(timezone.utc) + timedelta(minutes=3))
+    identity, path, job_id = make(expires=datetime.now(timezone.utc) + timedelta(minutes=3))
+    # The generic retention fixture has no source. Real conversation exports
+    # must also authorize the current source when a Range request arrives.
+    with factory() as db:
+        conversation = Conversation(owner_user_id=owners[0], title="Range", display_title="Range",
+                                    source_type="manual", source_profile="test", parser_version="test")
+        db.add(conversation)
+        db.flush()
+        db.get(ExportArtifact, identity).conversation_id = conversation.id
+        db.get(BackgroundJob, job_id).payload = {"conversation_id": str(conversation.id)}
+        db.commit()
     application = FastAPI()
     application.include_router(router)
     current = [OwnershipScope(owners[0])]
@@ -509,3 +521,14 @@ def test_regenerate_preserves_options_creates_real_zip_and_replays_one_job(clien
         new = db.get(BackgroundJob, uuid.UUID(rebuilt.json()["job_id"]))
         assert {key: new.payload[key] for key in old.payload} == old.payload
         assert db.query(ExportArtifactLease).count() == 0
+
+
+def test_source_less_conversation_artifact_cannot_be_claimed_or_downloaded(exports):
+    factory, _, make, owners = exports
+    identity, path, _ = make(expires=datetime.now(timezone.utc) + timedelta(minutes=3))
+    with factory() as db:
+        with pytest.raises(HTTPException) as error:
+            owned_export(db, identity, OwnershipScope(owners[0]), lock=True, for_download=True)
+        assert error.value.status_code == 404
+        assert db.query(ExportArtifactLease).count() == 0
+        assert path.read_bytes() == BODY

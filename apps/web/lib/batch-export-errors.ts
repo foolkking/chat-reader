@@ -10,6 +10,8 @@ export function batchExportFailureCode(error: unknown): string {
     if (error.status === 401 || error.status === 403) return "BATCH_EXPORT_ACCOUNT_UNAVAILABLE";
     if (error.status === 404) return "BATCH_EXPORT_SOURCE_UNAVAILABLE";
     if (error.status === 409) return "BATCH_EXPORT_REQUEST_CONFLICT";
+    // Older and current FastAPI submissions can return a string detail.
+    if ((error.status === 413 || error.status === 422) && error.message === "BATCH_EXPORT_LIMIT") return "BATCH_EXPORT_LIMIT";
     if (error.status >= 400 && error.status < 500) return "BATCH_EXPORT_REQUEST_REJECTED";
   }
   return "BATCH_EXPORT_UNCONFIRMED";
@@ -18,13 +20,16 @@ export function batchExportFailureCode(error: unknown): string {
 export function batchExportError(code: string | null | undefined, zh: boolean): string {
   if (code?.startsWith("CONTEXT_SPLIT_")) return zh ? "有文件或目录无法放入单包，未删减内容。请检查大附件并明确排除，或关闭分包后重新生成。" : "A file or index cannot fit one part. Nothing was removed. Review large attachments and exclude explicitly, or turn splitting off.";
   switch (code) {
+    case "EXPORT_MESSAGE_INCOMPLETE": return zh
+      ? "部分消息的当前版本不可用，未生成文件。请刷新对话后重试。若仍失败，请联系管理员检查消息版本。"
+      : "Some current message versions are unavailable. No file was created. Refresh the conversation and retry. If this continues, ask an administrator to check the message versions.";
     case "PLAIN_EXPORT_SOURCE_UNAVAILABLE": return zh ? "对话已删除或不可访问，请返回列表确认。" : "This conversation is no longer available. Check your list.";
     case "PLAIN_EXPORT_ACCOUNT_UNAVAILABLE": return zh ? "账户不可用，请重新登录。" : "Your account is unavailable. Sign in again.";
     case "PLAIN_EXPORT_LIMIT": return zh ? "内容超过服务器大小限制。原选项已保留，请减少附加内容或选择更小的范围；后台导出不会绕过上限。" : "The content exceeds the server limit. Your options are retained; reduce secondary content or select a smaller scope. Background export cannot bypass the limit.";
     case "PLAIN_EXPORT_STORAGE_UNAVAILABLE": return zh ? "导出存储暂时不可用，未发布不完整文件。可稍后重试。" : "Export storage is temporarily unavailable. No incomplete file was published; try again later.";
     case "BATCH_EXPORT_SOURCE_UNAVAILABLE": return zh ? "部分对话已删除或不可访问，请刷新列表后重新选择。" : "Some conversations are unavailable. Refresh the list and select again.";
     case "BATCH_EXPORT_ACCOUNT_UNAVAILABLE": return zh ? "账户不可用，请重新登录。" : "Your account is unavailable. Sign in again.";
-    case "BATCH_EXPORT_LIMIT": return zh ? "导出超过大小限制，请减少所选对话后重试。" : "This export exceeds the size limit. Select fewer conversations and retry.";
+    case "BATCH_EXPORT_LIMIT": return zh ? "导出超过数量或大小上限。请减少所选对话，或联系管理员调整上限。" : "This export exceeds a count or size limit. Select fewer conversations or ask an administrator to adjust the limit.";
     case "BATCH_EXPORT_STORAGE_UNAVAILABLE": return zh ? "导出空间暂时不可用，请稍后重试。" : "Export storage is temporarily unavailable. Retry later.";
     case "BATCH_EXPORT_REQUEST_CONFLICT": return zh ? "导出请求状态发生冲突。当前选择已保留，请刷新列表后重新选择。" : "The export request conflicted with another request. Your selection is retained; refresh the list and select again.";
     case "BATCH_EXPORT_REQUEST_REJECTED": return zh ? "导出请求未被接受。当前选择已保留，请刷新列表后重试。" : "The export request was not accepted. Your selection is retained; refresh the list and retry.";

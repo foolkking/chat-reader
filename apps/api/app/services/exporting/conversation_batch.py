@@ -25,12 +25,9 @@ JOB_TYPE = "conversation_batch_export"
 FORMAT = "chat-reader-conversation-batch"
 
 
-def _require_sources(db, ids, scope, *, review_missing=False):
+def _require_sources(db, ids, scope, *, review_missing=False, check_limit=True):
     if not ids or len(ids) != len(set(ids)):
         raise ExportError("Select distinct conversations.", 422)
-    cap = product_quota(db, scope.owner_user_id, "export_batch_count")
-    if cap and len(ids) > cap:
-        raise ExportError("BATCH_EXPORT_LIMIT", 422)
     if scope.owner_user_id is not None:
         user = db.get(User, scope.owner_user_id, populate_existing=True)
         if user is None or not user.can_login:
@@ -40,17 +37,39 @@ def _require_sources(db, ids, scope, *, review_missing=False):
     available = found == set(ids)
     if not available and not review_missing:
         raise ExportError("BATCH_EXPORT_SOURCE_UNAVAILABLE", 404)
+    # A receipt starts no work. A lowered quota must not hide the outcome of
+    # a previous submission, but revoked access must still hide its contents.
+    if check_limit:
+        cap = product_quota(db, scope.owner_user_id, "export_batch_count")
+        if cap and len(ids) > cap:
+            raise ExportError("BATCH_EXPORT_LIMIT", 422)
     return available
 
 
+def require_receipt_sources(db, job, scope, *, conversation_id=None):
+    """A retained receipt never grants access to a transferred source."""
+    try:
+        if job.job_type == JOB_TYPE:
+            ids = [uuid.UUID(value) for value in job.payload["conversation_ids"]]
+        elif conversation_id is not None and job.payload["conversation_id"] == str(conversation_id):
+            ids = [conversation_id]
+        else:
+            raise ValueError
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ExportError("BATCH_EXPORT_SOURCE_UNAVAILABLE", 404) from exc
+    _require_sources(db, ids, scope, check_limit=False)
+
+
 def queue_conversation_batch_export(db, *, conversation_ids, idempotency_key, ownership_scope,
-                                    project_scope=None, entry_limit=None):
+                                    project_scope=None, entry_limit=None, recover_receipt=False):
     from app.services.exporting.project_scope import check_project_scope
     existing = _existing(db, ownership_scope.owner_user_id, JOB_TYPE, idempotency_key)
     ids = [str(value) for value in conversation_ids]
     origin = project_scope.model_dump(mode="json", exclude_none=True) if project_scope else None
     if existing is not None:
-        _require_sources(db, conversation_ids, ownership_scope)
+        # HTTP replay recovers a possibly lost response. Internal submit and
+        # regenerate operations always require the current admission policy.
+        _require_sources(db, conversation_ids, ownership_scope, check_limit=not recover_receipt)
         if existing.payload.get("conversation_ids") != ids or existing.payload.get("project_scope") != origin:
             raise ExportError("This request key was already used for a different selection.", 409)
         return existing
@@ -78,6 +97,7 @@ def queue_conversation_batch_export(db, *, conversation_ids, idempotency_key, ow
     job = BackgroundJob(id=uuid.uuid4(), owner_user_id=ownership_scope.owner_user_id,
         job_type=JOB_TYPE, status="queued", phase="queued", total_items=len(ids),
         progress=0, processed_items=0, payload={"conversation_ids": ids, "source_label": source_label,
+            **({"include_legacy_unowned": True} if ownership_scope.include_legacy_unowned else {}),
             **({"project_scope": origin, "project_name": project_name} if origin else {})}, result={},
         idempotency_key=idempotency_key)
     db.add(job)
@@ -116,7 +136,10 @@ def create_conversation_batch_export(db, *, job, ownership_scope, progress_callb
                     conversation = get_owned(snapshot, Conversation, conversation_id, ownership_scope)
                     name = f"{index + 1:03}-{_safe_name(conversation.display_title)}.canonical.jsonl"
                     entries.append(name)
-                    result = export_conversation_canjson_v2(snapshot, conversation_id, options, record_event=False)
+                    result = export_conversation_canjson_v2(
+                        snapshot, conversation_id, options, record_event=False,
+                        limits=settings, limit_error="BATCH_EXPORT_LIMIT",
+                    )
                     counts.append(result.message_count)
                     chunks = iter(result.content)
                     try:

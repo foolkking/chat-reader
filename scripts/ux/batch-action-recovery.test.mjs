@@ -66,7 +66,7 @@ function findButton(surface, label) {
   return button;
 }
 
-function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), limit = 5000) {
+function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), limit = 5000, checkReceipt) {
   const runtime = hooks(), window = windowFixture(), writes = [];
   const data = new Map();
   window.sessionStorage = { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k) };
@@ -83,7 +83,7 @@ function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), l
       },
       useQueryClient: () => ({ setQueryData: noop, invalidateQueries: async () => {} }),
     },
-    "../../lib/api": { ApiRequestError, queueConversationBatchExport: async (ids, key, signal) => {
+    "../../lib/api": { ApiRequestError, getBatchExportRequest: (key, signal) => checkReceipt(key, signal, ApiRequestError), queueConversationBatchExport: async (ids, key, signal) => {
       writes.push({ ids, key, signal }); return outcome();
     } },
     "../../lib/batch-export-errors": { batchExportFailureCode, batchExportError: code => code },
@@ -135,6 +135,46 @@ test("an invalid oversized selection does not discard a previous export's safe r
     assert.equal(f.writes.length, 2);
     assert.equal(f.writes[1].key, f.writes[0].key);
     assert.deepEqual(f.writes[1].ids, f.writes[0].ids);
+  } finally { f.dispose(); }
+});
+
+test("an inaccessible export receipt can be discarded explicitly without replaying an old or new selection", async () => {
+  const reads = [];
+  const f = exportFixture(async () => { throw new Error("Lost response"); }, 2, async (key, _, ApiError) => {
+    reads.push(key);
+    throw Object.assign(new ApiError("BATCH_EXPORT_SOURCE_UNAVAILABLE"), { status: 404 });
+  });
+  try {
+    await f.render().submit(["former"]);
+    await f.render().submit(["current"]);
+    assert.deepEqual(reads, [f.writes[0].key]);
+    assert.equal(f.writes.length, 1);
+    const notice = f.render().feedback;
+    assert.match(renderToStaticMarkup(notice), /BATCH_EXPORT_SOURCE_UNAVAILABLE/);
+    findButton(notice, "Discard previous request").onClick();
+    assert.equal(f.render().feedback, null);
+    assert.equal(f.writes.length, 1);
+    await f.render().submit(["current"]);
+    assert.deepEqual(f.writes[1].ids, ["current"]);
+    assert.notEqual(f.writes[1].key, f.writes[0].key);
+  } finally { f.dispose(); }
+});
+
+test("a rejected selection offers Tasks only when an earlier request still needs checking", async () => {
+  const f = exportFixture(async () => { throw new Error("Lost response"); }, 1, async () => { throw new Error("Offline"); });
+  try {
+    await f.render().submit(["one", "two"]);
+    assert.doesNotMatch(renderToStaticMarkup(f.render().feedback), /View tasks/);
+    await f.render().submit(["one"]);
+    await f.render().submit(["one", "two"]);
+    const notice = f.render().feedback;
+    findButton(notice, "View tasks");
+    findButton(notice, "Check previous export").onClick();
+    await setImmediate();
+    const pending = renderToStaticMarkup(f.render().feedback);
+    assert.match(pending, /Check previous export/);
+    assert.doesNotMatch(pending, /Discard previous request/);
+    assert.equal(f.writes.length, 1);
   } finally { f.dispose(); }
 });
 

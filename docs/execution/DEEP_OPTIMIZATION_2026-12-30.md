@@ -55,19 +55,26 @@
 
 [管理与执行边界、普通文件回导](#quota-formats)已在本地核对。[插件跨界包](#quota-transfer)和[清理选择](#quota-scan)已本地验收。保留第 12 组的整栈原始规模。
 
-[节选分享、排序与代理](#quota-share)和[编辑、合并、批注与附件](#quota-edit)已本地通过。07.05 的失败链见[导出核对](#quota-export)。
+[节选分享、排序与代理](#quota-share)和[编辑、合并、批注与附件](#quota-edit)已本地通过。[07.05 导出、回导与下载权限](#quota-export)已本地验收。
 
-- [ ] 07.05 直接、批量、Context、个人和系统 `.cr` 导出与恢复、离线生成同验。验证导出可重入、完整引用、无静默截断。
-  - 07.05a 单对话正文和选区分别核对 Markdown、JSON、Canonical、附件包及压缩格式。验证超长选区、同名附件、重复引用、相对路径、下载取消和快照中途变化。
-  - 07.05b 跨页多选和整项目批量导出，核对消息与对话数各自生效范围。验证重复提交、任务恢复、取消、重新下载、归属变更和真实 ZIP 清单。
-  - 07.05c Context 全部、节选和分卷逐一解压、校验、回导。核对正文、哈希、重复引用、缺失和损坏卷、原有格式保护、配额恢复与旧制品清理。
-  - 07.05d 个人和系统 `.cr` 逐项核对预检、源与目标限额、权限、合并映射、保留历史与重复恢复。配置调整后原任务重试，核查失败无半成品。
-  - 07.05e 单对话离线包实际生成和读取，核对下载配置、清单、对象、阅读位置、过期与重复请求。第 08 组的差分更新和第 12 组整栈规模单独验收。
 - [ ] 07.06 日常管理聚焦每用户容量及重要全站并发，功能授权和安全高级项独立。旧显式值提供可见迁移选择，不静默覆盖。
+  - 07.06a 新装、保留旧分项值、已启用容量三种起点，对照全站配置、账户覆盖、用户实际生效值和 worker 上限。区分停用但保留的旧值、仍生效的独立约束和安全检查。
+  - 07.06b 首屏直接设置容量和全站后台并发。功能授权、临时保留、格式安全、账户特例各有明确入口。仍生效的旧限制可发现、可逐项检查，默认折叠不等于停用。
+  - 07.06c 切换前说明影响和已有特例。核对取消、提交、刷新、恢复分项、部分输入未完成、请求冲突和回执丢失。只提交明确选择，不丢弃未保存的输入，不静默归零。
+  - 07.06d 比较中文和英文窄屏、桌面、键盘操作和实际保存结果。验证容量已满仍可读、导出和清理，单槽仍约束有双槽覆盖的账户。
 - [ ] 07.07 零不限、继承、覆盖、等值、超一单位、修订冲突和并发重验贯穿所有入口。用户可见剩余量、拒绝原因及下一步一致。
+  - 07.07a 分别验证默认、清空继承、显式 0、正数、跟随单文件和恢复旧值。对比页面显示、API 请求、入队、执行、结算与重新生成，区分恢复旧回执和新操作。
+  - 07.07b 两个会话并发占用最后的空间，降额后重试、撤销、回滚、重复写入已去重对象。对照账本与业务记录，失败不扣两次。
+  - 07.07c 直接及后台导出遇到上限时保留当前选择和设置。未改变条件不盲目重发，额度变化后能在原位置重新核对并继续。对照中英文、管理员修改、刷新及离线同步积压，检查一条失败是否拖住其余条目。
 - [ ] 07.08 网页与插件统一写前临时盘检查，覆盖多片竞争、空间不足、配额耗尽、断网、续传去重、取消和清理。
+  - 07.08a 检查网页普通与自适应上传、插件单条和批量、追加、附件上传的写入目录及文件系统。写前计入同时在途片，平台缺少 `EDQUOT` 时原始错误仍可区分。
+  - 07.08b 写前通过后再注入短写、空间耗尽和配额异常。核对临时文件、已确认偏移、摘要、重传、放弃、租约和恢复后的实际可用空间。
 - [ ] 07.09 保留目录穿越、链接、解压膨胀、格式、哈希、扫描与所有权校验。附件缺失可定位、修复和重试，禁借资源检查绕过授权。
+  - 07.09a 嵌套目录、软链、重复成员、异常比例、摘要错误、扫描中和隔离对象分别核对。覆盖跨账户同哈希和授权变化，失败响应不得泄露来源或私有路径。
+  - 07.09b 核查附件完整性检查及修复使用的超长标识列表、SQL 参数、重复引用和历史版本。定位受影响消息，修复后重试，未损坏的内容保持原样。
 - [ ] 07.10 同账户同内容跨入口对照，实际解压、重新导入并读回。验证超额无残留、调整额度后原任务成功且仅上传一次。
+  - 07.10a 固定同一份合成正文、附件与引用顺序，记录网页、插件、追加、导出、Context、归档和离线每条路径可承载的字段。按各格式实际承诺核对，单独列出明确排除的内容及原因。
+  - 07.10b 对照每次提交的请求数、上传字节、落盘对象数、任务和业务行数，核对降额、提高、原任务重试与同键重放。失败、未执行和资源受限样本独立保留。
 
 ### 08 离线差分更新
 
@@ -509,4 +516,25 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 <a id="quota-export"></a>
 ### 07.05 导出与回导 · 2026-12-31 北京时间
 
+- [x] 07.05 直接、批量、Context、个人和系统 `.cr` 导出与恢复、离线生成同验。验证导出可重入、完整引用、无静默截断。
+  - 07.05a 单对话正文和选区分别核对 Markdown、JSON、Canonical、附件包及压缩格式。验证超长选区、同名附件、重复引用、相对路径、下载取消和快照中途变化。
+  - 07.05b 跨页多选和整项目批量导出，核对消息与对话数各自生效范围。验证重复提交、任务恢复、取消、重新下载、归属变更和真实 ZIP 清单。
+  - 07.05c Context 全部、节选和分卷逐一解压、校验、回导。核对正文、哈希、重复引用、缺失和损坏卷、原有格式保护、配额恢复与旧制品清理。
+  - 07.05d 个人和系统 `.cr` 逐项核对预检、源与目标限额、权限、合并映射、保留历史与重复恢复。配置调整后原任务重试，核查失败无半成品。
+  - 07.05e 单对话离线包实际生成和读取，核对下载配置、清单、对象、阅读位置、过期与重复请求。第 08 组的差分更新和第 12 组整栈规模单独验收。
+
 - `86d017a0ea328738b415022ef98e8ccfe6c2d6c5`，在独立 SQLite 夹具分别执行 `python -m pytest -q --tb=short --basetemp <独立目录>`。03:37 `test_scope07context.py` 6 失败 2 过 62.91 秒，退出 1。整段和阅读起点两种选择，第二条当前版本为空或悬挂时漏一条，误指第一条版本时重复第一条，正常包通过 ZIP CRC 与 JSONL 核对。03:42 `test_scope07exports.py` 10 失败 57.23 秒，退出 1。四种已授权直接导出在错误指针下返回单条成功，六种后台导出在入队后清空第二条版本仍发布制品。未涉及生产数据。
+- 后续本地基线 `dc40baec9a93c68e45140fde527cc7cb277cb1c1`。Windows、SQLite、PostgreSQL 17.10 隔离 schema。以下临时及常规专项使用 `python -m pytest -q --tb=short --basetemp <独立目录>`，扩展组加 `-x -rs`。失败退出 1，通过退出 0。工作树摘要用 `git diff -- <范围> | git patch-id --stable`。最终 API 应用范围 `apps/api/app` 为 `771e539a070546acdd3f700818938f476cfcd3fd`。
+- `out07fix1` 20 过 41.27 秒。转入正式用例后 `out07fix2` 8 过 2 失败 24.40 秒，检查 ZIP 时遗漏 `.canjsonl` 后缀，解压确认两条正文各一次，补后缀及顺序断言后 `out07fix3` 11 过 27.77 秒。对照完整范围和起读点，起点前的异常不阻断有效节选。授权 Markdown 快径仍严格要求 2 条 SELECT。
+- `out07limitsbase` 3 失败 8.26 秒。CanJSON 普通下载和批量未逐对话执行条数与 UTF-8 行上限，降额挡住旧回执。修复后 `out07limits1` 3 过 8.05 秒。早期 `out07full1` 扩展 23 文件，302 过 1,268.96 秒，应用摘要 `9f3cbe2d229526fe38f7a1dee18289c11120a0c4`，未包含后续授权修改。
+- `out07archbase` 5 失败 4 过 49.51 秒。个人及系统 `.cr`、离线包会打包无效当前版本。修复后 `out07archfix1` 9 过 55.51 秒，应用摘要 `13825cb30d3385346416e924cc086dc8a3599142`。`out07archfix2` 3 过 22.69 秒。重算归档摘要与 CRC 仍拒绝跨消息指针，保留合法历史和已删除行，生成失败后上一离线包字节不变。
+- 04:12:57 `out07archfull1` 210 过 1 失败 1 跳过 1,169.86 秒。原 PostgreSQL 夹具插入 501 条无版本活动消息，保留异常导出和无文件断言，再补 501 个真实版本执行原有并发写入。读回归档 502 条消息、503 个版本，数据库已有 503 条消息，逐条校验归属、顺序和正文。04:34:23 至 04:55:57 `out07archfull2` 232 过 1 跳过 1,280.01 秒。`POSTGRES_EXPORT_INTEGRATION=1` 在已迁移的独立 PostgreSQL 16.16 单跑 `test_cr_archive_postgres.py::test_cr_attachment_lookup_does_not_distinct_json_entities_on_postgresql`，1 过 5.49 秒。32 文件为 `tests/test_{system_archive_postgres,archive_capacity_recovery,archive_export_limits,cr_archive_description,cr_archive_postgres,cr_archive,offline_annotations_api,offline_asset_integrity,offline_catalog_query_budget,offline_context_anchors,offline_context_preflight,offline_context_recovery,offline_download_leases,offline_download_postgres,offline_progress_publication_postgres,offline_revision_postgres,offline_snapshot_postgres,offline_task_recovery,optimization_archives,personal_archive_auth,personal_archive_jobs_postgres,personal_archive_jobs,personal_archive,skill_bundle_archives_postgres,skill_bundle_archives,support_archives,system_archive_accounts,system_archive_api,system_archive_configuration,system_archive_integrity,system_archive_tasks_postgres,system_archive_tasks}.py`。包含配置、映射、权限、容量失败及原任务重试，离线模式、去重和下载租约。
+- `out07legacybase` 4 失败 38.89 秒，`out07deliverybase` 4 失败 36.58 秒。旧无属主对话节选漏用授权人覆盖，执行时丢失受理范围，来源转移后旧下载仍返回 200。`out07legacyfix1` 8 过 70.05 秒，应用摘要 `4bc8a130030863087eb770e04dcfa7523cb8f93b`。`out07range1` 2 过 1 失败 25.03 秒，原 Range 夹具只有裸制品。补真实来源及缺来源拒绝后 `out07range2` 6 过 40.15 秒。核对转移前两次下载、转移前领凭据后转移仍拒绝取字节。`out07modebase` 1 失败 9.50 秒，内部重新提交错误沿用了 HTTP 旧回执豁免。分离重放与重新提交后 `out07modefix1` 10 过 63.64 秒。
+- 04:42 `test_out07large.py` 两项 93.99 秒。PostgreSQL 每批 1,000 写入 65,537 条消息与各自版本，倒序显式选择，限 65,536 拒绝。覆盖等值、显式 0、容量模式保留旧覆盖 1 时，分别用 6 条 SELECT，准备 gzip 12.420、12.974、13.786 秒。逐行解压核对序号、消息 ID、正文、SHA-256、尾行和 EOF，共 13.450、14.035、15.033 秒。SQLite 走项目预览、POST、同键重放、worker、两次 GET 及 ZIP CRC。503 个对话，限 502 拒绝且无任务，限 503 按逆序手选和整项目各读回 503 个成员和 505 条正文，逐成员核对名称、身份和顺序，6.419、6.007 秒。为并行回归时样本，不作性能对照。
+- 04:52 `test_out07repeated.py` 2 过 28.25 秒。Context 全量和起读点分别解压、检查清单逐文件哈希、重复提交同一回导并从数据库读回。两个同名记录共用一个对象，正文顺序 A、B、A，三个出现位置、对应键、顺序、重映射链接及文件原字节均一致。分卷反序回导、缺卷和损坏卷另由 `test_context_parts.py` 覆盖。
+- 直接导出首轮 `corepack pnpm exec playwright test --config=playwright.config.ts e2e/settings-direct-export.spec.ts --max-failures=1` 10 过 30.9 秒。04:44 批量导出 375 中文返回 `422 BATCH_EXPORT_LIMIT`，误报通用拒绝，浏览器 1 失败。改为只识别明确额度错误，保留选择。截图发现无任务也提供查看入口，旧请求被撤权后无法放弃。`node --test scripts/ux/batch-action-recovery.test.mjs` 11 过 2 失败 1.386 秒，修复后 13 过 0.819 秒。断网继续保留原回执，来源不可用可手动放弃，无自动重发。
+- `out07full2` 04:39 至 05:04，315 过 1,519.40 秒。`tests/test_{attachment_bundle,conversation_batch_export,conversation_batch_export_postgres,direct_export_snapshot_postgres,export_api,export_memory_bounds,export_selection_requests,plain_export_postgres,plain_export_recovery,prepared_export_response,project_export_scope,export_retention,export_retention_postgres,context_export_integrity,context_export_options,context_export_postgres,context_continuation_export,context_parts,context_external_roundtrip,context_default_skill_interop,context_package_import,context_package_runtime,scoped_quotas_and_grants,storage_merge_regressions}.py` 与 `test_account_operations.py::test_project_and_batch_share_current_archive_limits_before_queueing`。与 `out07archfull2` 同期运行，不能将墙钟差异解释为版本性能变化。
+- 05:00:33 至 05:07:49，`out07position` 61 过 425.06 秒，`tests/test_{offline_snapshot_postgres,admin_quota_migration_postgres,feature_policy_recovery,feature_policy_postgres,owner_auth_script,account_storage,background_parallel_postgres,storage_merge_regressions,scoped_quotas_and_grants}.py`。增加从恢复后真实离线包核对账户位置、版本、块和偏移，另一读者的私有标记未出现。配额部分也用于 07.06。
+- 认证浏览器环境为本机独立 PostgreSQL 16.16、API、单监督 worker、Next 生产构建和 Chromium。`corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/settings-{archive-recovery,attachment-export,batch-export,direct-export,export-retention,offline-recovery}.spec.ts`，04:50:53 至 05:10:16，`out07e2` 55 过 19.3 分钟。随后对批量和直接导出两个文件复测。`out07e3` 1 过 1 失败、15 未运行，17.9 秒，新增撤权断言同时匹配到 Next 空播报节点和业务提示，另有一条测试外错误报告。按实际业务文案定位，`out07e4` 17 过 1.7 分钟。375 中文截图仍显示下滚时超额提示不在视口内，单凭 `toBeVisible()` 未能发现。
+- 11 个 API 文件 `python -m pytest -q --collect-only` 实收 158 → 180，旧节点及顺序完全保留。两个 Settings 文件经 Playwright `--list --reporter=json` 核对 17 项身份、标题、列和超时。清册 8,519 项，预期通过 8,516，保留原 3 项跳过，未修改基础排程与合同。`node --test scripts/ci/quality-coverage-extension.test.mjs scripts/ux/batch-action-recovery.test.mjs scripts/ux/batch-selection-progress.test.mjs` 21 过 1.022 秒。`python -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py` 10 过 3.44 秒。均退出 0，未运行远端 CI。
+- 05:16 至 05:19:04，`out07e5` 在固定选择栏展示批量反馈，375 中文浅色和英文暗色截图均可见拒绝原因和选区。增加导出按钮、额度拒绝和未确认提示在视口内的断言。`corepack pnpm run lint`、`corepack pnpm run typecheck`、`corepack pnpm --filter web build` 及同命令重测批量和直接导出 17 项均退出 0，浏览器 1.6 分钟。Web 及 `scripts/ux/batch-action-recovery.test.mjs` 变更摘要 `50803fa4609b19b051377777f62d6fed2b005e2e`，不含构建缓存。新代码未在生产或远端运行。

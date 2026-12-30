@@ -251,7 +251,7 @@ def queue_conversation_export(
         # Replays above return their original receipt even after an edit.
         # A new selection must be complete both now and in the worker snapshot.
         from app.services.exporting.export_service import _validate_message_ids
-        _validate_message_ids(db, conversation.id, selected_ids)
+        _validate_message_ids(db, conversation.id, selected_ids, quota_owner_id=ownership_scope.owner_user_id)
     job = BackgroundJob(
         id=uuid.uuid4(),
         owner_user_id=ownership_scope.owner_user_id,
@@ -264,6 +264,8 @@ def queue_conversation_export(
         payload={
             **intent,
             "title": conversation.display_title,
+            **({"include_legacy_unowned": True}
+               if ownership_scope.include_legacy_unowned and conversation.owner_user_id is None else {}),
         },
         result={},
         idempotency_key=idempotency_key,
@@ -1039,7 +1041,10 @@ def process_background_job(
             payload = job.payload or {}
             job_scope = OwnershipScope(
                 job.owner_user_id,
-                include_legacy_unowned=job.owner_user_id is None,
+                include_legacy_unowned=job.owner_user_id is None or (
+                    job.job_type in {"conversation_export", "conversation_batch_export"}
+                    and payload.get("include_legacy_unowned") is True
+                ),
             )
             is_sqlite = db.get_bind().dialect.name == "sqlite"
             attachment_bundle_job = (

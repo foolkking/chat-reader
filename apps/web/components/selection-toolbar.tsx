@@ -38,6 +38,7 @@ export function SelectionToolbar({
   loadedOnly = false,
   selectedInView,
   primaryAction,
+  feedback,
   busy = false,
   className = "",
   context = "conversation",
@@ -54,6 +55,7 @@ export function SelectionToolbar({
   loadedOnly?: boolean;
   selectedInView?: number;
   primaryAction?: React.ReactNode;
+  feedback?: React.ReactNode;
   busy?: boolean;
   className?: string;
   context?: "conversation" | "project";
@@ -171,6 +173,7 @@ export function SelectionToolbar({
           {children}
         </div>
       </div>
+      {feedback && <div className="max-h-[35dvh] min-w-0 basis-full overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">{feedback}</div>}
     </div>
   );
 }

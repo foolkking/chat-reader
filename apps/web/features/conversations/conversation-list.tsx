@@ -630,8 +630,8 @@ export function ConversationList({
       {readError}
       {sortError ? <p role="alert" className="text-sm text-[var(--danger)]">{resolvedLocale === "zh-CN" ? "排序未保存，请检查当前列表范围后重试。" : "Order was not saved. Check the current list scope and retry."}</p> : null}
       {sortBoundaryNotice ? <p role="status" className="text-sm text-secondary">{zh ? "不能跨置顶优先级拖拽；置顶对话优先按置顶时间排序。可先取消置顶，再自定义排序。" : "Cannot drag across pin priorities; pinned conversations sort by pin time first. Unpin them before customizing their order."}</p> : null}
-      {batchExport.feedback}
       {selectionMode ? <SelectionToolbar
+        feedback={batchExport.feedback}
         loadedOnly={conversationsQuery.hasNextPage}
         selectedCount={selectedConversationIds.size}
         selectedInView={selectedMergeConversations.length}
@@ -727,7 +727,7 @@ export function ConversationList({
               }
             }}
           />
-      </SelectionToolbar> : null}
+      </SelectionToolbar> : batchExport.feedback}
       {selectionMode ? <>
         {batchExport.overLimit(selectedConversationIds.size) ? <p role="status" className="text-sm text-secondary">{zh?`单次最多导出 ${batchExport.selectionLimit} 条，请缩小选择。`:`Select at most ${batchExport.selectionLimit} conversations per export.`}</p> : null}
         {selectedMergeConversations.length < selectedConversationIds.size ? <p className="text-xs text-secondary">{zh?"翻页或排序不会取消勾选；请先加载所选对话再移动、合并或删除。":"Items outside this view stay selected. Load them before moving, merging or deleting."}</p> : null}

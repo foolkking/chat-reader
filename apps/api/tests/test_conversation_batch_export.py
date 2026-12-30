@@ -401,3 +401,202 @@ def test_queued_cancellation_writes_no_export(state):
         assert db.get(BackgroundJob, identity).status == "cancelled"
         assert db.query(ExportArtifact).count() == 0
     assert not root.exists()
+
+
+def test_batch_receipt_survives_lower_limits_without_granting_access_or_starting_work(state):
+    from app.services.feature_policies import get_feature_policy
+
+    factory, root, owners, sources = state
+    with factory() as db:
+        policy = get_feature_policy(db)
+        policy.storage_quota_enabled = False
+        policy.maximum_export_batch_count = 2
+        db.commit()
+    app = FastAPI()
+    app.include_router(router)
+
+    @app.middleware("http")
+    async def identity_middleware(request, call_next):
+        request.state.auth = SimpleNamespace(user_id=owners[0], principal_id="synthetic")
+        return await call_next(request)
+
+    def database():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = database
+    key = uuid.uuid4()
+    url = "/api/conversations/batch-export"
+    lookup = f"{url}/requests/{key}"
+    headers = {"Idempotency-Key": f"batch-export-{key}"}
+    body = {"conversation_ids": list(map(str, sources[:2]))}
+    with TestClient(app) as client:
+        accepted = client.post(url, json=body, headers=headers)
+        assert accepted.status_code == 202
+        identity = uuid.UUID(accepted.json()["job_id"])
+        with factory() as db:
+            get_feature_policy(db).maximum_export_batch_count = 1
+            db.commit()
+        assert client.get(lookup).json()["task"]["job_id"] == str(identity)
+        assert client.post(url, json=body, headers=headers).json()["job_id"] == str(identity)
+        reverse = {"conversation_ids": list(reversed(body["conversation_ids"]))}
+        assert client.post(url, json=reverse, headers=headers).status_code == 409
+        assert client.post(url, json=body, headers={"Idempotency-Key": "different"}).status_code == 422
+        with pytest.raises(ExportError) as internal:
+            queue(state, key=headers["Idempotency-Key"])
+        assert internal.value.status_code == 422
+    run(factory, identity)
+    with factory() as db:
+        job = db.get(BackgroundJob, identity)
+        assert job.status == "failed" and job.error_message == "BATCH_EXPORT_LIMIT"
+        assert db.query(BackgroundJob).count() == 1
+        assert db.query(ExportArtifact).count() == db.query(ConversationEvent).count() == 0
+        db.get(Conversation, sources[1]).owner_user_id = owners[1]
+        db.commit()
+    assert not [path for path in root.rglob("*") if path.is_file()]
+    with TestClient(app) as client:
+        assert client.get(lookup).status_code == 404
+        assert client.post(url, json=body, headers=headers).status_code == 404
+
+
+@pytest.mark.parametrize("kind", ["count", "line"])
+def test_canonical_policy_is_checked_per_member_before_direct_or_background_delivery(state, kind):
+    from app.schemas.export import ExportOptions
+    from app.services.exporting.prepared_export import prepare_direct_export
+    from app.services.feature_policies import get_feature_policy
+    from test_plain_export_recovery import queue as queue_plain
+
+    factory, root, owners, sources = state
+    scope = OwnershipScope(owners[0])
+    with factory() as db:
+        policy = get_feature_policy(db)
+        policy.storage_quota_enabled = False
+        policy.maximum_canonical_messages = 1 if kind == "count" else 2
+        policy.maximum_canonical_line_mb = 1
+        first, last = db.scalars(select(Message).where(
+            Message.conversation_id == sources[0]).order_by(Message.order_key)).all()
+        if kind == "line":
+            db.get(MessageVersion, last.current_version_id).display_text = "甲" * 350_000
+        db.commit()
+        options = ExportOptions(format="canjson_v2", message_ids=[first.id])
+        part = prepare_direct_export(db, sources[0], options, scope=scope)
+        assert part.message_count == 1 and b"SYNTHETIC-BEFORE-0-0" in b"".join(part.content)
+        db.rollback()
+        for compression in ("gzip", "none"):
+            with pytest.raises(ExportError) as error:
+                prepare_direct_export(db, sources[0], ExportOptions(
+                    format="canjson_v2", message_ids=[], compression=compression), scope=scope)
+            assert error.value.status_code == 413
+        if kind == "count":
+            with pytest.raises(ExportError) as error:
+                prepare_direct_export(db, sources[0], ExportOptions(
+                    format="canonical_json", message_ids=[]), scope=scope)
+            assert error.value.status_code == 413
+        text = prepare_direct_export(db, sources[0], ExportOptions(format="markdown_v2", message_ids=[]), scope=scope)
+        assert text.message_count == 2 and b"SYNTHETIC-BEFORE-0-0" in b"".join(text.content)
+        db.rollback()
+
+    plain_id = queue_plain(state, options={"format": "canjson_v2", "compression": "gzip"})
+    run(factory, plain_id)
+    batch_id = queue(state, ids=sources[1::-1])
+    run(factory, batch_id)
+    with factory() as db:
+        for identity, code in ((plain_id, "PLAIN_EXPORT_LIMIT"), (batch_id, "BATCH_EXPORT_LIMIT")):
+            job = db.get(BackgroundJob, identity)
+            assert job.status == "failed" and job.error_message == code
+        assert db.query(ExportArtifact).count() == db.query(ConversationEvent).count() == 0
+        get_feature_policy(db).storage_quota_enabled = True
+        retry_background_job(db.get(BackgroundJob, batch_id))
+        db.commit()
+    assert not [path for path in root.rglob("*") if path.is_file()]
+    run(factory, batch_id)
+    with factory() as db:
+        assert db.get(BackgroundJob, batch_id).status == "committed"
+        with zipfile.ZipFile(db.query(ExportArtifact).one().storage_uri) as archive:
+            assert archive.testzip() is None
+            assert len(archive.namelist()) == 2
+            for name, cid in zip(archive.namelist(), sources[1::-1], strict=True):
+                records = [json.loads(line) for line in archive.read(name).splitlines()]
+                assert records[0]["conversation"]["id"] == str(cid)
+                assert [row["seq"] for row in records if row["record_type"] == "message"] == [1, 2]
+                if kind == "line" and cid == sources[0]:
+                    assert any("甲" * 350_000 == row["current_version"]["content_markdown"]
+                               for row in records if row["record_type"] == "message")
+
+
+@pytest.mark.parametrize("batch_job", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_recheck_delivery_and_claim_after_transfer_including_legacy_sources(state, batch_job, legacy):
+    from app.models.export_artifact import ExportArtifactLease
+    from app.models.support_request import UserLimitOverride
+    from app.services.feature_policies import get_feature_policy
+
+    factory, _, owners, sources = state
+    app = FastAPI()
+    app.include_router(router)
+    principal = ["owner" if legacy else "synthetic"]
+
+    @app.middleware("http")
+    async def identity(request, call_next):
+        request.state.auth = SimpleNamespace(user_id=owners[0], principal_id=principal[0])
+        return await call_next(request)
+
+    def database():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = database
+    with factory() as db:
+        if legacy:
+            db.get(Conversation, sources[0]).owner_user_id = None
+        ids = [str(mid) for mid in db.scalars(select(Message.id).where(Message.conversation_id == sources[0]))]
+        policy = get_feature_policy(db)
+        policy.storage_quota_enabled = False
+        policy.maximum_export_selected_count = 0
+        db.add(UserLimitOverride(user_id=owners[0], export_selected_count=1))
+        db.commit()
+    with TestClient(app) as client:
+        path = f"/api/conversations/{sources[0]}/exports"
+        selected = {"format": "canjson_v2", "message_ids": ids}
+        headers = {"Idempotency-Key": "batch-export-" + str(uuid.uuid4())}
+        if not batch_job:
+            for background in (False, True):
+                assert client.post(path, params={"background": background}, json=selected, headers=headers).status_code == 422
+            with factory() as db:
+                assert db.query(BackgroundJob).count() == 0
+                get_feature_policy(db).maximum_export_selected_count = 1
+                db.get(UserLimitOverride, owners[0]).export_selected_count = 0
+                db.commit()
+            direct = client.post(path, json=selected)
+            assert direct.status_code == 200
+            assert [row["seq"] for row in map(json.loads, direct.content.splitlines()) if row["record_type"] == "message"] == [1, 2]
+        url = "/api/conversations/batch-export" if batch_job else path + "?background=true"
+        body = {"conversation_ids": list(map(str, sources[:2]))} if batch_job else selected
+        reply = client.post(url, json=body, headers=headers)
+        assert reply.status_code == 202
+        jid = uuid.UUID(reply.json()["job_id"])
+        run(factory, jid)
+        with factory() as db:
+            job = db.get(BackgroundJob, jid)
+            assert job.status == "committed", job.error_message
+            link = job.result["download_url"]
+            claim_url = f"/api/exports/{job.result['artifact_id']}/download-claims"
+        data = client.get(link)
+        assert data.status_code == 200 and zipfile.is_zipfile(io.BytesIO(data.content))
+        assert client.get(link).content == data.content
+        if legacy:
+            principal[0] = "synthetic"
+            assert client.get(link).status_code == 404
+            principal[0] = "owner"
+        reserved = client.post(claim_url, json={"session_id": str(uuid.uuid4())})
+        assert reserved.status_code == 200
+        with factory() as db:
+            db.get(Conversation, sources[0]).owner_user_id = owners[1]
+            db.commit()
+        for request_url in (link, reserved.json()["download_url"]):
+            denied = client.get(request_url, headers={"Range": "bytes=0-127"})
+            assert denied.status_code == 404
+            assert "content-disposition" not in denied.headers
+        assert client.post(claim_url, json={"session_id": str(uuid.uuid4())}).status_code == 404
+        with factory() as db:
+            assert db.query(ExportArtifactLease).one().kind == "claim"

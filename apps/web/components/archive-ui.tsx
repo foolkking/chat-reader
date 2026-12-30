@@ -6,6 +6,9 @@ const active = (task: BackgroundTaskRead) => ["queued", "processing", "cancellin
 
 export function archiveTaskLabel(task: BackgroundTaskRead, zh: boolean) { return task.job_type.endsWith("_archive_export") ? (task.job_type.startsWith("system_") ? (zh ? "系统归档导出" : "System archive export") : (zh ? "个人归档导出" : "Personal archive export")) : task.job_type.endsWith("_archive_preflight") ? (zh ? "归档内容预检" : "Archive preview") : (task.job_type.startsWith("system_") ? (zh ? "系统归档恢复" : "System restore") : (zh ? "个人归档恢复" : "Personal restore")); }
 export function archiveError(message: string, zh: boolean) {
+  if (message === "ARCHIVE_MESSAGE_INCOMPLETE") return zh
+    ? "归档中有消息缺少有效的当前版本，现有资料未更改。请在来源系统检查消息版本后重新导出。"
+    : "A message has no valid current version. Your data is unchanged. Check the message versions on the source system and export again.";
   if (message === "ACCOUNT_STORAGE_EXCEEDED") return zh
     ? "目标账户空间不足，未写入任何资料。请先释放账户空间或提高额度，再重试原任务。"
     : "A destination account is out of space. Nothing was restored. Free up space or raise the quota, then retry this task.";

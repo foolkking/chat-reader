@@ -181,6 +181,20 @@ def _canonical_queries(db: Session, *, include_archived: bool, ownership_scope=N
     return rows
 
 
+def _archive_rows(name, query):
+    if name != "messages":
+        yield from query.yield_per(250)
+        return
+    # Validate the current pointer in the same ordered scan, before copying
+    # object bytes. A tombstone can legitimately have no current version.
+    from app.services.exporting.export_service import _current_version_match
+    rows = query.outerjoin(MessageVersion, _current_version_match()).add_columns(MessageVersion.id)
+    for message, version_id in rows.yield_per(250):
+        if version_id is None and (not message.is_deleted or message.current_version_id is not None):
+            raise SystemArchiveError("ARCHIVE_MESSAGE_INCOMPLETE")
+        yield message
+
+
 def _create_data_archive(
     db: Session, *, rows, job_id: uuid.UUID, include_archived: bool,
     archive_format: str, archive_version: int, scope_type: str, restore_mode: str,
@@ -252,7 +266,7 @@ def _create_data_archive(
                 size = 0
                 count = 0
                 with archive.open(entry, "w", force_zip64=True) as output:
-                    for row in query.yield_per(250):
+                    for row in _archive_rows(name, query):
                         payload = _model_payload(row)
                         if name == "message_versions":
                             payload.pop("blocks", None)

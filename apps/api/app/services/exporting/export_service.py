@@ -9,11 +9,13 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from urllib.parse import quote
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, aliased, defer, joinedload
 
+from app.core.config import Settings
 from app.models.conversation import Conversation
+from app.services.processing_quotas import get_settings
 from app.services.exporting.selection_scope import check_export_selection, uuid_members
 from app.models.attachment import Attachment, MessageVersionAttachment
 from app.models.annotation import ConversationAnnotation, ConversationNotebook
@@ -28,6 +30,7 @@ from app.schemas.export import ExportOptions, ExportResult, StreamingExportResul
 
 _STREAM_CHUNK_BYTES = 64 * 1024
 _ATTACHMENT_BATCH_SIZE = 64
+INCOMPLETE_MESSAGES = "EXPORT_MESSAGE_INCOMPLETE"
 
 
 def _iter_content_chunks(content: str | bytes | bytearray | memoryview | Iterable) -> Iterator[bytes]:
@@ -77,6 +80,8 @@ def export_conversation_markdown_v2(
     db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True,
     object_paths: dict[uuid.UUID, str] | None = None,
     attachment_names: dict[uuid.UUID, str] | None = None,
+    require_complete: bool = True,
+    quota_owner_id: uuid.UUID | None = None,
 ) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
     count = db.info.get("direct_markdown_count")
@@ -84,7 +89,9 @@ def export_conversation_markdown_v2(
             and count[1] is db.get_transaction() and count[1].is_active):
         message_count = count[2]
     else:
-        message_count = _validate_message_ids(db, conversation.id, options.message_ids)
+        message_count = _validate_message_ids(
+            db, conversation.id, options.message_ids, require_complete=require_complete, quota_owner_id=quota_owner_id,
+        )
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
     header = _snapshot_header(db, conversation, message_count)
@@ -114,13 +121,22 @@ def export_conversation_markdown_v2(
 def export_conversation_canjson_v2(
     db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True,
     object_paths: dict[uuid.UUID, str] | None = None,
+    require_complete: bool = True,
+    quota_owner_id: uuid.UUID | None = None,
+    limits: Settings | None = None, limit_error: str = "PLAIN_EXPORT_LIMIT",
 ) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    message_count = _validate_message_ids(db, conversation.id, options.message_ids)
+    message_count = _validate_message_ids(
+        db, conversation.id, options.message_ids, require_complete=require_complete, quota_owner_id=quota_owner_id,
+    )
+    limits = limits or get_settings()
+    if message_count > limits.canjson_max_messages:
+        raise ExportError(limit_error, 413)
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
     chunks = _canjson_v2_chunks(db.get_bind(), conversation.id, options, _utc_now().isoformat(), object_paths,
                                header=_snapshot_header(db, conversation, message_count))
+    chunks = _checked_canjson_lines(chunks, limits.canjson_max_line_bytes, limit_error)
     compressed = options.compression == "gzip"
     if compressed:
         chunks = _gzip_chunks(chunks)
@@ -783,6 +799,27 @@ def _jsonl(value: dict) -> Iterator[bytes]:
     yield from _json_chunks(value, newline=True)
 
 
+def _checked_canjson_lines(
+    chunks: Iterable[bytes], limit: int, error_code: str = "ATTACHMENT_EXPORT_LIMIT",
+) -> Iterator[bytes]:
+    # Match the importer on the final UTF-8 wire bytes (including each newline
+    # and object descriptor), before optional gzip and without buffering a line.
+    size = 0
+    with closing(_iter_content_chunks(chunks)) as source:
+        for chunk in source:
+            start = 0
+            while start < len(chunk):
+                end = chunk.find(b"\n", start)
+                stop = len(chunk) if end < 0 else end + 1
+                size += stop - start
+                if size > limit:
+                    raise ExportError(error_code, 413)
+                if end >= 0:
+                    size = 0
+                start = stop
+            yield chunk
+
+
 def _markdown_quote(value: str) -> str:
     lines = value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     return "\n".join(f"> {line}" if line else ">" for line in lines)
@@ -821,8 +858,6 @@ def _gzip_block(data: memoryview, ratio: int) -> bytes:
 
 
 def _gzip_chunks(chunks: Iterator[bytes]) -> Iterator[bytes]:
-    from app.services.processing_quotas import get_settings
-
     settings = get_settings()
     ratio = settings.canjson_max_compression_ratio
     size = checksum = 0
@@ -863,9 +898,13 @@ def export_conversation_markdown_streaming(
     options: ExportOptions,
     *,
     record_event: bool = True,
+    require_complete: bool = True,
+    quota_owner_id: uuid.UUID | None = None,
 ) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    count = _validate_message_ids(db, conversation.id, options.message_ids)
+    count = _validate_message_ids(
+        db, conversation.id, options.message_ids, require_complete=require_complete, quota_owner_id=quota_owner_id,
+    )
     if record_event:
         _write_export_event(db, conversation.id, options, count)
     return StreamingExportResult(
@@ -978,9 +1017,17 @@ def _legacy_markdown_lines(
                     yield from (_markdown_quote(quote_text), "")
 
 
-def export_conversation_canonical_json(db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True) -> StreamingExportResult:
+def export_conversation_canonical_json(
+    db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True,
+    require_complete: bool = True,
+    quota_owner_id: uuid.UUID | None = None,
+) -> StreamingExportResult:
     conversation = _get_conversation(db, conversation_id)
-    message_count = _validate_message_ids(db, conversation.id, options.message_ids)
+    message_count = _validate_message_ids(
+        db, conversation.id, options.message_ids, require_complete=require_complete, quota_owner_id=quota_owner_id,
+    )
+    if message_count > get_settings().canjson_max_messages:
+        raise ExportError("PLAIN_EXPORT_LIMIT", 413)
     conversation_payload = {
         "id": str(conversation.id),
         "title": conversation.title,
@@ -1270,23 +1317,42 @@ def _json_chunks(
         yield bytes(buffer)
 
 
-def _validate_message_ids(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> int:
+def _validate_message_ids(
+    db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID], *, require_complete: bool = True,
+    quota_owner_id: uuid.UUID | None = None,
+) -> int:
     if message_ids:
-        check_export_selection(db, _get_conversation(db, conversation_id).owner_user_id, message_ids)
+        # Only pre-account rows lack an owner. Their authorized reader still
+        # has an effective policy, including any explicit unlimited override.
+        owner = _get_conversation(db, conversation_id).owner_user_id
+        check_export_selection(db, owner or quota_owner_id, message_ids)
+    elif require_complete:
+        return _checked_message_count(db.scalar(_message_count_statement(conversation_id)))
     valid_count = _message_count(db, conversation_id, message_ids)
     if message_ids and valid_count != len(set(message_ids)):
         raise ExportError("Selected messages must still be available in the conversation.")
     return valid_count
 
 
-def _message_count_statement(conversation_id):
-    return select(func.count(Message.id)).join(MessageVersion, _current_version_match()).where(
+def _message_count_statement(conversation_id, *, require_complete: bool = True):
+    # A missing or misdirected pointer must not disappear into an inner join.
+    # NULL distinguishes a broken export from a legitimately empty conversation
+    # without a second scan or an extra round trip in the authorized header.
+    count = func.count(Message.id)
+    result = case((func.count(MessageVersion.id) == count, count)) if require_complete else count
+    return select(result).select_from(Message).join(MessageVersion, _current_version_match(), isouter=require_complete).where(
         Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
     )
 
 
+def _checked_message_count(count: int | None) -> int:
+    if count is None:
+        raise ExportError(INCOMPLETE_MESSAGES, HTTPStatus.CONFLICT)
+    return count
+
+
 def _message_count(db: Session, conversation_id: uuid.UUID, message_ids: list[uuid.UUID]) -> int:
-    statement = _message_count_statement(conversation_id)
+    statement = _message_count_statement(conversation_id, require_complete=False)
     if message_ids:
         statement = statement.where(uuid_members(db, Message.id, message_ids))
     return int(db.scalar(statement) or 0)

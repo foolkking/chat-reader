@@ -52,7 +52,8 @@ def create_plain_export(db, *, job, ownership_scope, progress_callback):
         with archive_read_snapshot(db) as snapshot:
             _require_source(snapshot, conversation_id, ownership_scope)
             exporter = export_conversation_markdown_v2 if request.format == "markdown_v2" else export_conversation_canjson_v2
-            result = exporter(snapshot, conversation_id, replace(options, compression="none"), record_event=False)
+            result = exporter(snapshot, conversation_id, replace(options, compression="none"),
+                              record_event=False, quota_owner_id=ownership_scope.owner_user_id)
             # Serializer filenames are already sanitized; never accept a path
             # or a client-supplied ZIP member name as a publication destination.
             name = result.filename + (".gz" if options.compression == "gzip" else "")

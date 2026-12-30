@@ -444,9 +444,9 @@
       "source_lf_sha256": "9f4c1614428aac474e7e80d495c708a14d8971ea70aa4a90dc03f9c373addb3e"
     },
     "tests/test_export_selection_requests.py": {
-      "count": 7,
+      "count": 8,
       "shard": 2,
-      "source_lf_sha256": "25ec095567174dcabcc08f511fda02df1cf18936852217abc1841c15420ff004"
+      "source_lf_sha256": "7416f93926f55995c958252c4ad3370839af3927551642b428101ed91eca48d4"
     },
     "tests/test_batch_import_boundaries.py": {
       "count": 26,
@@ -1306,7 +1306,7 @@
     },
     "tests/test_system_archive_postgres.py": {
       "previous_source_lf_sha256": "f69cbb7d7e83bc419af9d9e1dd37e75b78e7c693dbf33bde7bd67ea6198ff9cc",
-      "source_lf_sha256": "11679204196ba2b8cdf5f611e19b839231e0598265056ab3f59aa6dd988546e1",
+      "source_lf_sha256": "bda6dda5e394a4d411f72355ec987f1929a263791dd3157bc0529dffee3cc517",
       "nodeids": [
         "tests/test_system_archive_postgres.py::test_system_v5_restores_new_account_ownership_and_requires_password_reset",
         "tests/test_system_archive_postgres.py::test_personal_export_executes_scoped_subqueries_on_postgresql",
@@ -1314,7 +1314,7 @@
         "tests/test_system_archive_postgres.py::test_system_configuration_and_assets_rollback_together[rollback]",
         "tests/test_system_archive_postgres.py::test_system_configuration_and_assets_rollback_together[commit_failure]"
       ],
-      "reason": "Follow newly allocated conversation IDs through ownership, reading position and annotation references. Explicitly merge system Skills; verify the PostgreSQL-held profile grant and target policy. Check nested cross-account preflight rejection and current and historical anchors on a newly allocated account."
+      "reason": "Follow newly allocated conversation IDs through ownership, reading position and annotation references. Explicitly merge system Skills; verify the PostgreSQL-held profile grant and target policy. Check nested cross-account preflight rejection and current and historical anchors on a newly allocated account. Preserve the missing-version rejection case before seeding all 501 real versions for the original concurrent snapshot and ownership assertions."
     },
     "tests/test_import_task_results.py": {
       "previous_source_lf_sha256": "8da65b5a9d41d0b2caa26c1fc8f9ceb0317a58e868b6e742788d71b499efd818",
@@ -1442,7 +1442,7 @@
   "settings_fixture_revisions": {
     "settings-batch-export.spec.ts": {
       "previous_source_lf_sha256": "91f74a6a28738d6c8fb812d586c557911a782624c35f0dd0841504b9f9925899",
-      "source_lf_sha256": "a5d763096465f17230d5e28da92cd4a1c86da0fe6f75adcbcc0d20ef6d0b8419",
+      "source_lf_sha256": "c3f3834bf746a16cd8df248616d37fbc6224cb40d47bd4283976bb620717df11",
       "cases": [
         {
           "id": "f6d9828374f0b1d3d186-cb95a3f3eaceafc914c0",
@@ -1508,7 +1508,7 @@
           "project_id": ""
         }
       ],
-      "reason": "Preserve all seven original case IDs, native deadlines, auth isolation, unknown-write retry and actual ZIP assertions. Retain exact accessible counts, project prefix and ISO date. Additionally hold saved sort until the first archived pick, verify its ID remains checked and verify all three submitted IDs in click order against the downloaded ZIP. Same-origin headers follow the actual isolated fixture port. Positions from native --list, no skips or retries added."
+      "reason": "Preserve all seven original case IDs, native deadlines, auth isolation, unknown-write retry and actual ZIP assertions. Retain exact accessible counts, project prefix and ISO date. Additionally hold saved sort until the first archived pick, verify its ID remains checked and verify all three submitted IDs in click order against the downloaded ZIP. Same-origin headers follow the actual isolated fixture port. Positions from native --list, no skips or retries added. Check in-viewport quota rejection, explicit discard after revocation and the original selection, uncertain submission, recovery and ZIP contents."
     },
     "settings-format-health.spec.ts": {
       "previous_source_lf_sha256": "9d8e57e0445a3291fdacc91aecc01a24f9b4048015ad6f1f93b7f8377c647dc6",
@@ -2636,6 +2636,103 @@
         }
       ],
       "reason": "Retain all original global scan recovery cases and deadlines. Also check scoped submissions, keyboard paging, selection retention, quota errors and no widening after reload."
+    },
+    "settings-direct-export.spec.ts": {
+      "previous_source_lf_sha256": "069a1618cb190c99a80f415ddb1d2eddc6db229f8d1e6352b96037a2a6f84ae5",
+      "source_lf_sha256": "34d948046c5f91157c16e1a6c16abf5a2fffb41c998eec54d8e20d5fd22e9fd8",
+      "cases": [
+        {
+          "id": "0e230f35f4196f38d742-a386f54fb6deacaddcc9",
+          "file": "settings-direct-export.spec.ts",
+          "title": "375px zh-CN: direct downloads retain Reader, retry and cancel",
+          "line": 44,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-3087417c61dd27377292",
+          "file": "settings-direct-export.spec.ts",
+          "title": "375px en-US: direct downloads retain Reader, retry and cancel",
+          "line": 44,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-72bbbbbc86b6be14142b",
+          "file": "settings-direct-export.spec.ts",
+          "title": "768px zh-CN: direct downloads retain Reader, retry and cancel",
+          "line": 44,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-33a80c3074e8fd8d874f",
+          "file": "settings-direct-export.spec.ts",
+          "title": "768px en-US: direct downloads retain Reader, retry and cancel",
+          "line": 44,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-3f580387d4307d8d68f1",
+          "file": "settings-direct-export.spec.ts",
+          "title": "1440px zh-CN: direct downloads retain Reader, retry and cancel",
+          "line": 44,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-e033b9999006f004c116",
+          "file": "settings-direct-export.spec.ts",
+          "title": "1440px en-US: direct downloads retain Reader, retry and cancel",
+          "line": 44,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-50ecac599ee3f8c3f7e0",
+          "file": "settings-direct-export.spec.ts",
+          "title": "late download is discarded after format changes",
+          "line": 125,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-d075abb3a00588e8ef1f",
+          "file": "settings-direct-export.spec.ts",
+          "title": "late download is discarded after options changes",
+          "line": 125,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-adae63eaa527e56ae57b",
+          "file": "settings-direct-export.spec.ts",
+          "title": "late download is discarded after close changes",
+          "line": 125,
+          "column": 7,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "0e230f35f4196f38d742-de39a675ed5168cf61b6",
+          "file": "settings-direct-export.spec.ts",
+          "title": "a revoked account cannot receive previously prepared bytes",
+          "line": 157,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Exercise blocked downloads on incomplete versions before the existing cancellation, identity and response checks."
     }
   },
   "api_collection_revisions": {
@@ -4182,7 +4279,7 @@
     },
     "tests/test_export_retention.py": {
       "previous_source_lf_sha256": "552ed817c8c7d660665bd17e1deec952d607a58e4b768cdabf17679fe6f25d54",
-      "source_lf_sha256": "044b4e98d0a510891636022400a6f666acc237e23f1a87cebddd5e1b41474a8a",
+      "source_lf_sha256": "fd3a00aa8dcf25852277fd6f5c6922d731f1e60b90e8c621048fee595e2dd1b4",
       "previous_nodeids": [
         "tests/test_export_retention.py::test_status_missing_file_offers_regeneration_without_claiming_reclaimed",
         "tests/test_export_retention.py::test_interrupted_reclaim_leaves_durable_state_and_can_resume",
@@ -4229,13 +4326,15 @@
         "tests/test_export_retention.py::test_asgi_disconnect_releases_actual_transfer_lease",
         "tests/test_export_retention.py::test_real_slow_response_crosses_deadline_without_losing_download_bytes",
         "tests/test_export_retention.py::test_busy_worker_heartbeat_reclaims_exports_without_finishing_user_job",
-        "tests/test_export_retention.py::test_regenerate_preserves_options_creates_real_zip_and_replays_one_job"
+        "tests/test_export_retention.py::test_regenerate_preserves_options_creates_real_zip_and_replays_one_job",
+        "tests/test_export_retention.py::test_source_less_conversation_artifact_cannot_be_claimed_or_downloaded"
       ],
       "added_nodeids": [
         "tests/test_export_retention.py::test_archive_uploads_expire_after_24_hours_and_protect_accepted_restore[personal-personal_archive_preflight-personal_archive_restore-personal-archive-upload]",
-        "tests/test_export_retention.py::test_archive_uploads_expire_after_24_hours_and_protect_accepted_restore[system-system_archive_preflight-system_archive_restore-system-archive-upload]"
+        "tests/test_export_retention.py::test_archive_uploads_expire_after_24_hours_and_protect_accepted_restore[system-system_archive_preflight-system_archive_restore-system-archive-upload]",
+        "tests/test_export_retention.py::test_source_less_conversation_artifact_cannot_be_claimed_or_downloaded"
       ],
-      "reason": "Add personal/system restore-source retention coverage: protect accepted restore jobs, expire after 24 hours, and retry a failed unlink."
+      "reason": "Add personal/system restore-source retention coverage: protect accepted restore jobs, expire after 24 hours, and retry a failed unlink. Bind range and full download fixtures to a live source and reject missing sources."
     },
     "tests/test_personal_archive_jobs.py": {
       "previous_source_lf_sha256": "ab15f7a5bb4f7470c61201e7ef37ded4d99cd4c52447c411ed4e6f33627b1a47",
@@ -4787,7 +4886,7 @@
     },
     "tests/test_offline_snapshot_postgres.py": {
       "previous_source_lf_sha256": "f1fd9f088f7f21910ccb6654a6cd45f207fd317b75d0e0c0557eebfb23502c5c",
-      "source_lf_sha256": "35e670364f024b591c151ad30a92bf8c2f61f7ae661832e21f9b81107c09075d",
+      "source_lf_sha256": "42f470b6ea961ac104a5f4edb6dfeb82443ab442b58eeb48e212972f8837b235",
       "previous_nodeids": [
         "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[False-create_version]",
         "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[False-replace_current]",
@@ -4799,12 +4898,14 @@
         "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[False-replace_current]",
         "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[True-create_version]",
         "tests/test_offline_snapshot_postgres.py::test_offline_package_uses_one_source_snapshot[True-replace_current]",
-        "tests/test_offline_snapshot_postgres.py::test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object"
+        "tests/test_offline_snapshot_postgres.py::test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object",
+        "tests/test_offline_snapshot_postgres.py::test_offline_build_rejects_incomplete_versions_and_preserves_last_package"
       ],
       "added_nodeids": [
-        "tests/test_offline_snapshot_postgres.py::test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object"
+        "tests/test_offline_snapshot_postgres.py::test_first_catalog_and_asset_preflight_do_not_rescan_fresh_import_per_object",
+        "tests/test_offline_snapshot_postgres.py::test_offline_build_rejects_incomplete_versions_and_preserves_last_package"
       ],
-      "reason": "Verify attachment query plans on newly written PostgreSQL data without relying on ANALYZE."
+      "reason": "Verify attachment query plans on newly written PostgreSQL data without relying on ANALYZE. Preserve the last offline download on broken current versions and verify subject-specific reading anchors after repair."
     },
     "tests/test_adaptive_import_api.py": {
       "previous_source_lf_sha256": "3dae427450298a80806d4fdbbd84672200be9534214dcfdda29d02931e6d7575",
@@ -4992,7 +5093,7 @@
     },
     "tests/test_direct_export_snapshot_postgres.py": {
       "previous_source_lf_sha256": "8b7691a8ceba0d5f30e4470e666204c90407ded15a53f877937670045d50ab83",
-      "source_lf_sha256": "dd43916df8555de6c32ccb3c7b335dd42b6eabb6f35e2055a52429750f263a4f",
+      "source_lf_sha256": "7b516bd6f4b9b5a615e717d5e7d13c06f80140a1a283716bc9ca7d272fec10c4",
       "previous_nodeids": [
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown-none]",
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[markdown_v2-none]",
@@ -5008,14 +5109,16 @@
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canjson_v2-gzip]",
         "tests/test_direct_export_snapshot_postgres.py::test_concurrent_edit_delete_insert_and_notes_keep_one_snapshot[canonical_json-none]",
         "tests/test_direct_export_snapshot_postgres.py::test_canjson_full_attachment_cursor_bounds_work_and_restores_snapshot",
-        "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction"
+        "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction",
+        "tests/test_direct_export_snapshot_postgres.py::test_scoped_exports_require_current_versions_only_in_the_requested_range"
       ],
       "added_nodeids": [
         "tests/test_direct_export_snapshot_postgres.py::test_authorized_direct_export_uses_one_policy_snapshot_and_only_resolves_referenced_names",
         "tests/test_direct_export_snapshot_postgres.py::test_canjson_full_attachment_cursor_bounds_work_and_restores_snapshot",
-        "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction"
+        "tests/test_direct_export_snapshot_postgres.py::test_canjson_cursor_declaration_error_preserves_original_and_outer_transaction",
+        "tests/test_direct_export_snapshot_postgres.py::test_scoped_exports_require_current_versions_only_in_the_requested_range"
       ],
-      "reason": "Verify bounded cursor execution and error recovery under PostgreSQL. Require owner, account quota, optional description and lazy name reads in a single authorized snapshot."
+      "reason": "Verify bounded cursor execution and error recovery under PostgreSQL. Require owner, account quota, optional description and lazy name reads in a single authorized snapshot. Exercise broken current pointers in full and scoped authorized downloads without recording false success."
     },
     "tests/test_offline_revision_postgres.py": {
       "previous_source_lf_sha256": "12c9f3a5a1628787a0c7c6d6712606a7e2fef11badcdc42391495fab1e9940bc",
@@ -5753,6 +5856,215 @@
         "tests/test_annotation_sync_postgres.py::test_large_sync_replay_uses_bounded_locks_and_receipt_reads",
         "tests/test_annotation_sync_postgres.py::test_receipt_collision_between_owners_rolls_back_the_losing_write"
       ]
+    },
+    "tests/test_context_export_integrity.py": {
+      "previous_source_lf_sha256": "962be2d536b46c795ef67c983e369de9a8cc61665515e42f0ed6fa69995f217e",
+      "previous_nodeids": [
+        "tests/test_context_export_integrity.py::test_context_worker_delivers_actual_checksums_and_source",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[same_size]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[write]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[growth]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[jsonl]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[rename]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[after_rename]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[commit]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[mkdir]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_expanded_bytes-50]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_compressed_bytes-50]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_object_bytes-100]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_entries-2]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_objects-0]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[canjson_max_messages-1]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[canjson_max_line_bytes-10]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[disabled]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[rejected]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[asset_deleted]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[asset_blocked]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[owner_changed]",
+        "tests/test_context_export_integrity.py::test_context_missing_object_remains_usable_raw_package",
+        "tests/test_context_export_integrity.py::test_temporary_context_is_not_removed_by_session_close",
+        "tests/test_context_export_integrity.py::test_reading_scope_limit_counts_selected_messages_and_preserves_sequence",
+        "tests/test_context_export_integrity.py::test_large_source_streams_bodies_and_jsonl_and_cancels_without_residue[False]",
+        "tests/test_context_export_integrity.py::test_large_source_streams_bodies_and_jsonl_and_cancels_without_residue[True]"
+      ],
+      "added_nodeids": [
+        "tests/test_context_export_integrity.py::test_context_checks_version_ownership_and_preserves_reading_positions[null]",
+        "tests/test_context_export_integrity.py::test_context_checks_version_ownership_and_preserves_reading_positions[missing]",
+        "tests/test_context_export_integrity.py::test_context_checks_version_ownership_and_preserves_reading_positions[wrong_message]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[batch]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[markdown_v2]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[canjson_v2]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[canjson_bundle]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[markdown_bundle]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[context_package]"
+      ],
+      "reason": "Check scoped and full Context order and version integrity, failed staging and retries for six background formats.",
+      "source_lf_sha256": "658684b159eb072f563e247a68b36529a92c840f738337705ea696b2e3ea62b6",
+      "nodeids": [
+        "tests/test_context_export_integrity.py::test_context_worker_delivers_actual_checksums_and_source",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[same_size]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[write]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[growth]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[jsonl]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[rename]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[after_rename]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[commit]",
+        "tests/test_context_export_integrity.py::test_context_failure_removes_staging_and_published_files[mkdir]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_expanded_bytes-50]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_compressed_bytes-50]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_object_bytes-100]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_entries-2]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[bundle_max_objects-0]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[canjson_max_messages-1]",
+        "tests/test_context_export_integrity.py::test_context_limits_are_enforced_without_output[canjson_max_line_bytes-10]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[disabled]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[rejected]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[asset_deleted]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[asset_blocked]",
+        "tests/test_context_export_integrity.py::test_source_access_is_rechecked_at_publication[owner_changed]",
+        "tests/test_context_export_integrity.py::test_context_missing_object_remains_usable_raw_package",
+        "tests/test_context_export_integrity.py::test_temporary_context_is_not_removed_by_session_close",
+        "tests/test_context_export_integrity.py::test_reading_scope_limit_counts_selected_messages_and_preserves_sequence",
+        "tests/test_context_export_integrity.py::test_large_source_streams_bodies_and_jsonl_and_cancels_without_residue[False]",
+        "tests/test_context_export_integrity.py::test_large_source_streams_bodies_and_jsonl_and_cancels_without_residue[True]",
+        "tests/test_context_export_integrity.py::test_context_checks_version_ownership_and_preserves_reading_positions[null]",
+        "tests/test_context_export_integrity.py::test_context_checks_version_ownership_and_preserves_reading_positions[missing]",
+        "tests/test_context_export_integrity.py::test_context_checks_version_ownership_and_preserves_reading_positions[wrong_message]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[batch]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[markdown_v2]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[canjson_v2]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[canjson_bundle]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[markdown_bundle]",
+        "tests/test_context_export_integrity.py::test_incomplete_export_never_publishes_and_same_job_recovers_after_repair[context_package]"
+      ]
+    },
+    "tests/test_conversation_batch_export.py": {
+      "previous_source_lf_sha256": "129fbe4efd6962f0f236294ca7774b31e8298e379fea043614804726d1d3f334",
+      "previous_nodeids": [
+        "tests/test_conversation_batch_export.py::test_ordered_zip_persistent_job_and_policy_lifetime",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[foreign]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[missing]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[disabled]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[duplicate]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[empty]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[during_write]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[after_rename]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[commit]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[limit]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[mkdir]",
+        "tests/test_conversation_batch_export.py::test_expiry_reclaims_and_regenerates_original_order",
+        "tests/test_conversation_batch_export.py::test_http_schema_owner_delivery_and_download_type",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_entries]",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_compressed_bytes]",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_expanded_bytes]",
+        "tests/test_conversation_batch_export.py::test_queued_cancellation_writes_no_export"
+      ],
+      "added_nodeids": [
+        "tests/test_conversation_batch_export.py::test_batch_receipt_survives_lower_limits_without_granting_access_or_starting_work",
+        "tests/test_conversation_batch_export.py::test_canonical_policy_is_checked_per_member_before_direct_or_background_delivery[count]",
+        "tests/test_conversation_batch_export.py::test_canonical_policy_is_checked_per_member_before_direct_or_background_delivery[line]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[False-False]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[False-True]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[True-False]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[True-True]"
+      ],
+      "reason": "Exercise per-conversation and line limits, receipts, legacy account overrides, and denied delivery after an ownership change.",
+      "source_lf_sha256": "4d5a61f9a6f8af66371d6c4a33d67800e37a69b654e766120f3a5eb905eef011",
+      "nodeids": [
+        "tests/test_conversation_batch_export.py::test_ordered_zip_persistent_job_and_policy_lifetime",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[foreign]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[missing]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[disabled]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[duplicate]",
+        "tests/test_conversation_batch_export.py::test_invalid_sources_do_not_queue[empty]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[during_write]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[after_rename]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[commit]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[limit]",
+        "tests/test_conversation_batch_export.py::test_failure_removes_partial_and_final_files[mkdir]",
+        "tests/test_conversation_batch_export.py::test_expiry_reclaims_and_regenerates_original_order",
+        "tests/test_conversation_batch_export.py::test_http_schema_owner_delivery_and_download_type",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_entries]",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_compressed_bytes]",
+        "tests/test_conversation_batch_export.py::test_size_limits_fail_whole_job_then_retry_succeeds[bundle_max_expanded_bytes]",
+        "tests/test_conversation_batch_export.py::test_queued_cancellation_writes_no_export",
+        "tests/test_conversation_batch_export.py::test_batch_receipt_survives_lower_limits_without_granting_access_or_starting_work",
+        "tests/test_conversation_batch_export.py::test_canonical_policy_is_checked_per_member_before_direct_or_background_delivery[count]",
+        "tests/test_conversation_batch_export.py::test_canonical_policy_is_checked_per_member_before_direct_or_background_delivery[line]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[False-False]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[False-True]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[True-False]",
+        "tests/test_conversation_batch_export.py::test_recheck_delivery_and_claim_after_transfer_including_legacy_sources[True-True]"
+      ]
+    },
+    "tests/test_system_archive_integrity.py": {
+      "previous_source_lf_sha256": "840ba017ae5bf893fe80fbd28ec30be92800be886439e25cf882a96ec87fac45",
+      "previous_nodeids": [
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[same_size_body]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[record_count]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[missing_table]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[missing_checksum]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[duplicate_json]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[not_json]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[invalid_manifest]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[same_size_body]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[missing]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[bad_path]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[oversized]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[../payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[/payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[C:/payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data/../payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data//payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data\\\\payload]",
+        "tests/test_system_archive_integrity.py::test_duplicate_paths_and_symlinks_are_rejected",
+        "tests/test_system_archive_integrity.py::test_jsonl_read_is_bounded_before_materializing_line",
+        "tests/test_system_archive_integrity.py::test_export_keeps_empty_projects_history_and_deleted_attachment_references",
+        "tests/test_system_archive_integrity.py::test_export_corrupt_asset_and_cancellation_leave_no_artifact_or_staging",
+        "tests/test_system_archive_integrity.py::test_asset_staging_cleans_partial_read_failure",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[commit]",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[rollback]",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[close]",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[commit_failure]",
+        "tests/test_system_archive_integrity.py::test_nested_archive_transaction_only_cleans_its_own_assets"
+      ],
+      "added_nodeids": [
+        "tests/test_system_archive_integrity.py::test_current_message_validation_before_publish_and_during_archive_preflight[True]",
+        "tests/test_system_archive_integrity.py::test_current_message_validation_before_publish_and_during_archive_preflight[False]"
+      ],
+      "reason": "Validate live and deleted rows, retained history, preflight against forged pointers, and no partial archive.",
+      "source_lf_sha256": "199d9000cd01e6b7825730915602144c3f2a2efd2e3a6fb9b41ebfe0cd77b923",
+      "nodeids": [
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[same_size_body]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[record_count]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[missing_table]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[missing_checksum]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[duplicate_json]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[not_json]",
+        "tests/test_system_archive_integrity.py::test_corrupt_canonical_data_is_rejected_before_any_restore[invalid_manifest]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[same_size_body]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[missing]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[bad_path]",
+        "tests/test_system_archive_integrity.py::test_corrupt_assets_are_rejected_before_rows_or_files[oversized]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[../payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[/payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[C:/payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data/../payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data//payload]",
+        "tests/test_system_archive_integrity.py::test_unsafe_archive_paths_are_rejected[data\\\\payload]",
+        "tests/test_system_archive_integrity.py::test_duplicate_paths_and_symlinks_are_rejected",
+        "tests/test_system_archive_integrity.py::test_jsonl_read_is_bounded_before_materializing_line",
+        "tests/test_system_archive_integrity.py::test_export_keeps_empty_projects_history_and_deleted_attachment_references",
+        "tests/test_system_archive_integrity.py::test_export_corrupt_asset_and_cancellation_leave_no_artifact_or_staging",
+        "tests/test_system_archive_integrity.py::test_asset_staging_cleans_partial_read_failure",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[commit]",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[rollback]",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[close]",
+        "tests/test_system_archive_integrity.py::test_restore_assets_follow_outer_transaction_outcome[commit_failure]",
+        "tests/test_system_archive_integrity.py::test_nested_archive_transaction_only_cleans_its_own_assets",
+        "tests/test_system_archive_integrity.py::test_current_message_validation_before_publish_and_during_archive_preflight[True]",
+        "tests/test_system_archive_integrity.py::test_current_message_validation_before_publish_and_during_archive_preflight[False]"
+      ]
     }
   },
   "api_new_file_nodeids": {
@@ -6168,7 +6480,8 @@
       "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[False]",
       "tests/test_export_selection_requests.py::test_body_selection_rejects_empty_foreign_and_stale_ids_before_publication[True]",
       "tests/test_export_selection_requests.py::test_legacy_history_blocks_and_late_heading_stay_with_the_selected_message",
-      "tests/test_export_selection_requests.py::test_notebook_references_respect_selection_and_annotation_opt_in_in_all_formats"
+      "tests/test_export_selection_requests.py::test_notebook_references_respect_selection_and_annotation_opt_in_in_all_formats",
+      "tests/test_export_selection_requests.py::test_direct_routes_refuse_incomplete_versions_without_recording_success"
     ],
     "tests/test_batch_import_boundaries.py": [
       "tests/test_batch_import_boundaries.py::test_large_fingerprints_are_bound_once_and_legacy_previews_still_verify",

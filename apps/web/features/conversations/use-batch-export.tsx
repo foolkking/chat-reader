@@ -76,7 +76,7 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   }
   async function act(ids?: string[], origin?: ProjectExportScope, originalSelection?:string[]) {
     if (flight.current || !active() || ids?.length === 0) return;
-    if (ids && overLimit(ids.length)) { show({error:"BATCH_EXPORT_LIMIT"}); return; }
+    if (ids && overLimit(ids.length)) { show({error:"BATCH_EXPORT_LIMIT", unresolved:!!pending.current}); return; }
     const ctrl = new AbortController(); flight.current = ctrl; setBusy(true);
     const timeout = window.setTimeout(() => ctrl.abort(), 20_000);
     let writing = false;
@@ -145,8 +145,9 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
         v.notFound ? (zh?"尚未查到上次任务。重选原清单可用原请求重试。":"No job found yet. Retry the same selection with the original request.") :
         (zh?"有一项导出的提交结果尚未确认。":"A previous export has no confirmed receipt.")}</span>
       {v.unresolved && <button className={control} disabled={busy} onClick={()=>void act()}>{zh?"核对上次导出":"Check previous export"}</button>}
-      {v.notFound && <button className={control} disabled={busy} onClick={()=>{remember(null); setView(null);}}>{zh?"放弃上次请求":"Discard previous request"}</button>}
-      <button type="button" onClick={openTasks} className={control}>{zh?"查看任务":"View tasks"}</button>
+      {(v.notFound || (v.unresolved && v.error === "BATCH_EXPORT_SOURCE_UNAVAILABLE")) &&
+        <button type="button" className={control} disabled={busy} onClick={()=>{remember(null); setView(null);}}>{zh?"放弃上次请求":"Discard previous request"}</button>}
+      {(v.accepted || v.unresolved) && <button type="button" onClick={openTasks} className={control}>{zh?"查看任务":"View tasks"}</button>}
     </>}
     {!v.unresolved && <button type="button" onClick={()=>setView(null)} className="min-h-11 text-secondary">{zh?"关闭":"Dismiss"}</button>}
     {storageFailed && <small className="basis-full text-secondary">{zh?"本标签页无法保存收据；刷新前请先核对任务。":"The receipt could not be saved in this tab. Check Tasks before reloading."}</small>}

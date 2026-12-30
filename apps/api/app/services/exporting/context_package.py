@@ -26,7 +26,9 @@ from app.services.context_dependencies import conversation_project_context
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
 from app.services.assets.scanner import scan_status_allows_use
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
-from app.services.exporting.export_service import ExportError, _source_refs_by_message
+from app.services.exporting.export_service import (
+    INCOMPLETE_MESSAGES, ExportError, _current_version_match, _source_refs_by_message,
+)
 from app.services.exporting.archive_transaction import archive_read_snapshot, track_archive_object
 from app.services.exporting.attachment_bundle import _WriteBudget, _write_stream, _asset_chunks
 from app.services.ownership import OwnershipScope
@@ -117,7 +119,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
     source_dependencies = context_dependency_digest(db, conversation.id, subject_key)
     source_generation = db.query(ContinuationState.generation).filter_by(conversation_id=conversation.id).scalar()
 
-    selected_query = db.query(Message).join(MessageVersion, MessageVersion.id == Message.current_version_id).filter(
+    selected_query = db.query(Message).filter(
         Message.conversation_id == conversation.id, Message.is_deleted.is_(False))
     first_sequence = 1
     if scope_kind == "reading_scope":
@@ -126,24 +128,29 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             raise ContextPackageError("Reading scope requires a message in this conversation.")
         first_sequence += selected_query.filter(Message.order_key < start.order_key).count()
         selected_query = selected_query.filter(Message.order_key >= start.order_key)
-    # Retain bounded identity metadata, never all message bodies or ORM versions.
-    selected_message_ids = [row.id for row in selected_query.with_entities(Message.id).order_by(Message.order_key)
-                            .limit(get_settings().canjson_max_messages + 1)]
+    # Count positions before the requested range, but validate only the exported
+    # messages. A missing version must fail before creating any staging files.
+    maximum = get_settings().canjson_max_messages
+    selected_message_ids = []
+    selected_rows = selected_query.outerjoin(MessageVersion, _current_version_match()).order_by(Message.order_key)
+    for identity, version_id in selected_rows.with_entities(Message.id, MessageVersion.id).limit(maximum + 1).yield_per(256):
+        if version_id is None:
+            raise ContextPackageError(INCOMPLETE_MESSAGES)
+        selected_message_ids.append(identity)
     message_count = len(selected_message_ids)
-    if message_count > get_settings().canjson_max_messages:
+    if message_count > maximum:
         raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
     if not message_count:
         raise ContextPackageError("Conversation has no exportable messages.")
     last_sequence = first_sequence + message_count - 1
-    message_seq = {identity: seq for seq, identity in enumerate(selected_message_ids, first_sequence)}
     selected_ids = selected_query.with_entities(Message.id).statement
     selected_versions = selected_query.with_entities(Message.current_version_id).statement
     # Context needs canonical Markdown, not the derived block tree/plain text.
     # Keep one small batch resident when an independent index job runs beside it.
     from sqlalchemy.orm import defer
-    messages = selected_query.with_entities(Message, MessageVersion).options(
+    messages = selected_rows.with_entities(Message, MessageVersion).options(
         defer(MessageVersion.blocks), defer(MessageVersion.plain_text)
-    ).order_by(Message.order_key).yield_per(8)
+    ).yield_per(8)
     total = message_count
     package_id = uuid.uuid4()
     exported_at = datetime.now(timezone.utc)
@@ -228,12 +235,15 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
     if project_context is not None:
         records.append(project_context)
 
+    processed = 0
     for processed, (message, version) in enumerate(messages, start=1):
+        if version is None or processed > total or message.id != selected_message_ids[processed - 1]:
+            raise ContextPackageError(INCOMPLETE_MESSAGES)
         records.progress = (min(55, round(processed * 55 / total)), processed, total)
         records.append({
             "record_type": "message",
             "id": str(message.id),
-            "seq": message_seq[message.id],
+            "seq": first_sequence + processed - 1,
             "order_key": message.order_key,
             "role": message.role,
             "turn_index": message.turn_index,
@@ -261,6 +271,8 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             next_link = next(links, None)
         _report(progress_callback, "serializing", min(55, round(processed * 55 / total)), processed, total)
 
+    if processed != total or next_link is not None:
+        raise ContextPackageError(INCOMPLETE_MESSAGES)
     for offset in range(0, len(selected_message_ids), 100):
         source_refs = _source_refs_by_message(db, selected_message_ids[offset:offset + 100])
         for refs in source_refs.values():

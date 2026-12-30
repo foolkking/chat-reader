@@ -332,3 +332,71 @@ def test_nested_archive_transaction_only_cleans_its_own_assets(archive_db):
     assert transferred.exists()
     archive_db.rollback()
     assert not transferred.exists() and outer.exists()
+
+
+@pytest.mark.parametrize("personal", [True, False])
+def test_current_message_validation_before_publish_and_during_archive_preflight(archive_db, tmp_path, personal):
+    from app.services.exporting.personal_archive import create_personal_archive
+    from app.services.exporting.archive_preflight import inspect_personal_archive
+    from app.services.exporting.system_archive_preflight import inspect_system_archive
+
+    db = archive_db
+    users, _, job, _ = seed_archive_source(db)
+    users[0].role = "ADMIN"
+    source = db.query(Message).one()
+    original = source.current_version_id
+    second = Message(conversation_id=source.conversation_id, role="user", order_key="b")
+    db.add(second)
+    db.flush()
+    version = MessageVersion(message_id=second.id, version_number=1, plain_text="Second",
+                             display_text="Second", edit_type="test", content_hash="synthetic")
+    db.add(version)
+    db.flush()
+    second.current_version_id = version.id
+    # A deleted row with no remaining version should not prevent migration.
+    db.add(Message(conversation_id=source.conversation_id, role="user", order_key="c", is_deleted=True))
+    db.commit()
+
+    def generate():
+        if personal:
+            return create_personal_archive(db, job_id=job.id, owner_user_id=users[0].id)
+        return create_system_archive(db, job_id=job.id, include_archived=True)
+
+    for pointer in (None, version.id, uuid.uuid4()):
+        source.current_version_id = pointer
+        db.commit()
+        with pytest.raises(SystemArchiveError, match="^ARCHIVE_MESSAGE_INCOMPLETE$"):
+            generate()
+        db.rollback()
+        assert not [p for p in (tmp_path / "exports").rglob("*") if p.is_file()]
+        assert db.query(ExportArtifact).count() == 0
+    source.current_version_id = original
+    db.commit()
+    result = generate()
+    db.commit()
+    inspect = inspect_personal_archive if personal else inspect_system_archive
+    inspect(Path(result.storage_uri))
+    with zipfile.ZipFile(result.storage_uri) as archive:
+        assert archive.testzip() is None
+        files = {name: archive.read(name) for name in archive.namelist()}
+    path = "data/messages.jsonl"
+    messages = list(map(json.loads, files[path].splitlines()))
+    assert len(messages) == 3 and messages[2]["is_deleted"]
+    assert messages[0]["current_version_id"] == str(original)
+    assert len(files["data/message_versions.jsonl"].splitlines()) == 3
+    manifest = json.loads(files["manifest.json"])
+    entry = next(entry for entry in manifest["canonical_entries"] if entry["path"] == path)
+    # A valid CRC and manifest digest do not establish version ownership.
+    for pointer in (None, str(version.id), str(uuid.uuid4())):
+        messages[0]["current_version_id"] = pointer
+        files[path] = b"".join((json.dumps(row) + "\n").encode() for row in messages)
+        entry.update(byte_size=len(files[path]), sha256=hashlib.sha256(files[path]).hexdigest())
+        files["manifest.json"] = json.dumps(manifest).encode()
+        broken = tmp_path / "incomplete.cr"
+        with zipfile.ZipFile(broken, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        with pytest.raises(SystemArchiveError, match="^ARCHIVE_MESSAGE_INCOMPLETE$"):
+            inspect(broken)
+        assert db.query(ExportArtifact).count() == 1
+        assert db.get(Message, source.id).current_version_id == original

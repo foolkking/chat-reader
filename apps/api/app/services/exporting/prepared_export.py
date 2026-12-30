@@ -15,6 +15,7 @@ from app.services.exporting.archive_transaction import archive_read_snapshot
 from app.services.exporting.selection_scope import uuid_members
 from app.services.exporting.export_service import (
     ExportError,
+    _checked_message_count,
     _iter_content_chunks,
     _message_count_statement,
     _STREAM_CHUNK_BYTES,
@@ -148,7 +149,7 @@ def _direct_snapshot(db, conversation_id, scope, options):
         if row is None:
             raise ExportError("Conversation not found.", 404)
         if count_markdown:
-            snapshot.info["direct_markdown_count"] = (conversation_id, transaction, row[3])
+            snapshot.info["direct_markdown_count"] = (conversation_id, transaction, _checked_message_count(row[3]))
         # Keep the authorized conversation in the identity map for the serializer.
         with processing_values(resolve_policy(row[1], row[2])):
             yield snapshot
@@ -171,8 +172,15 @@ def prepare_direct_export(db: Session, conversation_id: UUID, options: ExportOpt
     try:
         stream = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
         with _preparation_workspace(), _direct_snapshot(db, conversation_id, scope, options) as snapshot:
-            maximum = get_settings().bundle_max_expanded_bytes
-            result = exporter(snapshot, conversation_id, options, record_event=False)
+            settings = get_settings()
+            maximum = (settings.bundle_max_compressed_bytes if options.compression == "gzip"
+                       else settings.bundle_max_expanded_bytes)
+            # All HTTP routes supply a scope. Only the internal, unscoped
+            # compatibility reader can recover the remaining healthy messages.
+            result = exporter(
+                snapshot, conversation_id, options, record_event=False, require_complete=scope is not None,
+                quota_owner_id=scope.owner_user_id if scope is not None else None,
+            )
             with closing(_iter_content_chunks(result.content)) as chunks:
                 for chunk in chunks:
                     if stream.tell() + len(chunk) > maximum:

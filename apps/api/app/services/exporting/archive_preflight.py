@@ -182,6 +182,13 @@ class PersonalArchive:
         attachment_ids = {uuid.UUID(value) for value in self.ids["attachments"]}
         for name, model in self.table_models.items():
             for row in self.rows(name):
+                if name == "messages":
+                    current = row.get("current_version_id")
+                    if current is None:
+                        if not row.get("is_deleted"):
+                            raise SystemArchiveError("ARCHIVE_MESSAGE_INCOMPLETE")
+                    elif self.parents["message_versions"].get(current) != row["id"]:
+                        raise SystemArchiveError("ARCHIVE_MESSAGE_INCOMPLETE")
                 for field, table in references_for(name, model, self.table_models).items():
                     self._reference(table, row.get(field))
                 for field in EMBEDDED_COLUMNS.get(name, ()):
@@ -201,9 +208,6 @@ class PersonalArchive:
                                 found.update(attachment_markdown_ids(block["markdown"]))
                     if found - attachment_ids:
                         raise SystemArchiveError("Archive contains an attachment outside its restore scope.")
-                if name == "messages" and row.get("current_version_id"):
-                    if self.parents["message_versions"][row["current_version_id"]] != row["id"]:
-                        raise SystemArchiveError("Archive current version belongs to another message.")
                 if name == "attachment_occurrences":
                     message = self.parents["message_versions"][row["message_version_id"]]
                     if self.parents["attachments"][row["attachment_id"]] != self.parents["messages"][message]:

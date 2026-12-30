@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePreferences } from "../../components/preferences-provider";
 import { assertOfflineAccess, authenticationGeneration, captureOfflineAccess, notifyAuthenticationFailure, OFFLINE_ACCESS_LOCKED_EVENT } from "../../lib/offline-access";
 import { DirectDownloadSizeError, readBoundedDownload } from "../../lib/bounded-download";
+import { batchExportError } from "../../lib/batch-export-errors";
 import { withRequestDeadline } from "../../lib/request-deadline";
 
 type DownloadProps = { href: string; format: "canjson" | "markdown"; label?: string; compact?: boolean; disabled?: boolean; requestBody?: unknown; prepareLocal?: () => Promise<Response>; backgroundAction?: ReactNode };
@@ -47,6 +48,7 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
     active.current = controller;
     setBusy(true); setError(null); setStarted(false); setProgress(null); setBackgroundEligible(false);
     let status: number | null = null;
+    let incomplete = false;
     let response: Response | undefined;
     try {
       const access = captureOfflineAccess();
@@ -57,6 +59,11 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
       status = response.status;
       if (status === 401) notifyAuthenticationFailure(access);
       assertOfflineAccess(access);
+      if (status === 409 && response.headers.get("content-type")?.startsWith("application/json")) {
+        const conflict = response;
+        const payload = await withRequestDeadline(() => conflict.json(), controller.signal, 5_000);
+        incomplete = payload?.detail === "EXPORT_MESSAGE_INCOMPLETE";
+      }
       if (!response.ok) throw new Error("Download unavailable");
       const expectedType = format === "canjson" ? "application/x-ndjson" : "text/markdown";
       if (!response.headers.get("content-type")?.startsWith(expectedType)) throw new Error("Unexpected download response");
@@ -90,6 +97,8 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
           ? (zh ? "对话已不可用，请返回对话确认；后台生成无法解决此问题。" : "This conversation is unavailable. Check the conversation; background generation cannot resolve this.")
           : status === 401 || status === 403
           ? (zh ? "当前登录或权限不允许下载，请确认账户与对话权限后再试。" : "Your current session or permissions do not allow this download. Check your account and conversation access.")
+          : incomplete
+          ? batchExportError("EXPORT_MESSAGE_INCOMPLETE", zh)
           : status !== null && status >= 400 && status < 500 && status !== 408
           ? (zh ? "导出请求未被接受，请检查所选范围与内容后再试。" : "The export request was not accepted. Review the selected scope and content before retrying.")
           : status === 503

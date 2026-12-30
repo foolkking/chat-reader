@@ -1,5 +1,7 @@
 # Project State
 
+开发版[导出和下载](docs/system/ADMINISTRATIVE_QUOTAS.md#export-integrity)核对消息版本归属、每对话额度和领取文件时的访问权限。覆盖直接下载、后台批量、Context、个人和系统归档、单对话离线包。见[解压与回导实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-export)。尚未上线。
+
 开发版[合并、正文和批注同步](docs/system/ADMINISTRATIVE_QUOTAS.md#mutation-budget)对手动合并和整理执行实际账户限额，保护实时分享节选。批注同步按批读取旧回执，超额回滚，历史评论仍可读。新装默认值和旧策略区别见[边界实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-edit)。尚未上线。
 
 开发版[节选分享与目录排序](docs/system/ADMINISTRATIVE_QUOTAS.md#selection-budget)已修复选区之外的首问出现在摘要、超长选区报错和正文请求执行值不一致。[本地验收](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-share)含旧快照与 Nginx 模板。生产站点尚未切换。

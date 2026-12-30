@@ -158,3 +158,29 @@ def test_notebook_references_respect_selection_and_annotation_opt_in_in_all_form
                 notebook = (response.json()["notebook"] if path == "export" else
                             next(row for row in map(json.loads, response.content.splitlines()) if row["record_type"] == "notebook"))
                 assert notebook["blocks"] == blocks[:2 if enabled else 1]
+
+
+def test_direct_routes_refuse_incomplete_versions_without_recording_success(client):
+    sample = commit_edit_sample(client)
+    cid = uuid.UUID(sample["conversation_id"])
+    url = f"/api/conversations/{cid}"
+    with database() as db:
+        target = db.get(Message, uuid.UUID(assistant_message(sample)["id"]))
+        target.current_version_id = db.query(Message.current_version_id).filter(
+            Message.conversation_id == cid, Message.id != target.id,
+        ).first()[0]
+        db.commit()
+    responses = [
+        client.get(f"{url}/export", params={"format": "markdown"}),
+        client.get(f"{url}/export", params={"format": "canonical_json"}),
+        client.get(f"{url}/exports/markdown"),
+        client.get(f"{url}/exports/canjson"),
+        client.post(f"{url}/exports", json={"format": "canjson_v2", "compression": "gzip"}),
+        client.post(f"{url}/exports", json={"format": "markdown_v2"}),
+    ]
+    for response in responses:
+        assert response.status_code == 409
+        assert response.json()["detail"] == "EXPORT_MESSAGE_INCOMPLETE"
+        assert "content-disposition" not in response.headers
+    with database() as db:
+        assert db.query(ConversationEvent).filter_by(event_type="conversation_exported").count() == 0

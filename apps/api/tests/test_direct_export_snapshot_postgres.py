@@ -301,3 +301,45 @@ def test_canjson_cursor_declaration_error_preserves_original_and_outer_transacti
         assert error.value.orig.sqlstate == "42883"  # undefined_function, not in_failed_sql_transaction
         assert connection.exec_driver_sql("SHOW cursor_tuple_fraction").scalar_one() == "0.37"
         assert connection.exec_driver_sql("SHOW transaction_read_only").scalar_one() == "on"
+
+
+def test_scoped_exports_require_current_versions_only_in_the_requested_range(isolated_schema):
+    from app.services.exporting.prepared_export import prepare_direct_export
+    from app.services.ownership import OwnershipScope
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    with Session(engine) as db:
+        user = User()
+        db.add(user)
+        db.flush()
+        scope = OwnershipScope(user.id)
+        conversation = Conversation(owner_user_id=user.id, title="Synthetic", display_title="Synthetic",
+                                    source_type="manual", source_profile="test", parser_version="test")
+        db.add(conversation)
+        db.flush()
+        cid = conversation.id
+        first = add_message(db, cid, 0, "FIRST-BODY")
+        second = add_message(db, cid, 1, "SECOND-BODY")
+        original = second.current_version_id
+        first_id = first.id
+        # Simulate committed data corruption, not an uncommitted concurrent edit.
+        for pointer in (None, uuid.uuid4(), first.current_version_id):
+            second.current_version_id = pointer
+            db.commit()
+            for fmt in ("markdown_v2", "canjson_v2", "markdown", "canonical_json"):
+                with pytest.raises(export_service.ExportError, match="^EXPORT_MESSAGE_INCOMPLETE$") as failure:
+                    prepare_direct_export(db, cid, ExportOptions(format=fmt, message_ids=[]), scope=scope)
+                assert failure.value.status_code == 409
+                assert db.query(ConversationEvent).count() == 0
+                part = prepare_direct_export(db, cid, ExportOptions(format=fmt, message_ids=[first_id]), scope=scope)
+                with closing(part.content):
+                    body = b"".join(part.content)
+                assert part.message_count == 1 and b"FIRST-BODY" in body and b"SECOND-BODY" not in body
+                db.rollback()
+        second.current_version_id = original
+        db.commit()
+        full = prepare_direct_export(db, cid, ExportOptions(format="markdown_v2", message_ids=[]), scope=scope)
+        with closing(full.content):
+            body = b"".join(full.content)
+        assert full.message_count == 2 and body.index(b"FIRST-BODY") < body.index(b"SECOND-BODY")

@@ -139,9 +139,39 @@ for (const width of [375, 768, 1440]) for (const locale of ["zh-CN", "en-US"]) {
         } else await route.continue();
       });
       const exportButton = page.getByTestId("selection-toolbar").getByRole("button", { name: locale === "zh-CN" ? "导出所选 3 条" : "Export 3 selected", exact: true });
+      // The account policy can change between selecting rows and submitting.
+      // A definite rejection must not be presented as a lost response.
+      await page.route("**/api/conversations/batch-export", route => route.fulfill({
+        status: locale === "zh-CN" ? 422 : 413, json: { detail: "BATCH_EXPORT_LIMIT" },
+      }), { times: 1 });
+      await exportButton.click();
+      const limit = page.getByRole("alert").filter({ hasText: /导出超过|This export exceeds/ });
+      await expect(limit).toBeVisible();
+      await expect(limit).toBeInViewport();
+      await expect(exportButton).toBeInViewport();
+      await expect(limit).toContainText(locale === "zh-CN" ? "管理员" : "administrator");
+      await expect(limit.getByRole("button", { name: /查看任务|View tasks/ })).toHaveCount(0);
+      await expect(page.getByTestId("task-center-panel")).toHaveCount(0);
+      for (const item of data.items) await expect(page.getByRole("checkbox", { name: new RegExp(`^(选择|Select) ${item.title}$`) })).toBeChecked();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`batch-limit-${width}-${locale}.png`) });
+      if (width === 375) {
+        await page.route("**/api/conversations/batch-export", route => route.abort("failed"), { times: 1 });
+        await exportButton.click();
+        await page.route("**/api/conversations/batch-export/requests/*", route => route.fulfill({
+          status: 404, json: { detail: "BATCH_EXPORT_SOURCE_UNAVAILABLE" },
+        }), { times: 1 });
+        await page.getByRole("button", { name: /核对上次导出|Check previous export/ }).click();
+        const unavailable = page.getByRole("alert").filter({ hasText: /部分对话已删除或不可访问|Some conversations are unavailable/ });
+        await expect(unavailable).toBeVisible();
+        await unavailable.getByRole("button", { name: /放弃上次请求|Discard previous request/ }).press("Enter");
+        await expect(page.getByRole("button", { name: /核对上次导出|Check previous export/ })).toHaveCount(0);
+        expect(keys).toHaveLength(0);
+      }
       for (let attempt = 0; attempt < 2; attempt++) {
         await exportButton.click();
         await expect(page.getByRole("alert").filter({ hasText: /未确认提交结果|Submission was not confirmed/ })).toBeVisible();
+        await expect(page.getByRole("alert").filter({ hasText: /未确认提交结果|Submission was not confirmed/ })).toBeInViewport();
         for (const item of data.items) await expect(page.getByRole("checkbox", { name: new RegExp(`^(选择|Select) ${item.title}$`) })).toBeChecked();
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

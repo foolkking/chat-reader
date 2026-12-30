@@ -389,9 +389,9 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
               }}
             />
 
-            {batchExport.feedback}
             {selectionMode && !projectUnavailable ? <SelectionToolbar
               key={`selection:${projectId}:${viewGeneration}`}
+              feedback={batchExport.feedback}
               selectedCount={selectedConversationIds.size}
               selectedInView={selectedMergeConversations.length}
               primaryAction={<ExportSelected zh={zh} count={selectedConversationIds.size} busy={batchExport.busy}
@@ -472,7 +472,7 @@ export function ProjectConversationList({ projectId }: { projectId: string }) {
                   }
                 }}
               />
-            </SelectionToolbar> : null}
+            </SelectionToolbar> : batchExport.feedback}
             {selectionMode && !projectUnavailable ? <>
               {batchExport.overLimit(selectedConversationIds.size) ? <p role="status" className="text-sm text-secondary">{zh?`单次最多导出 ${batchExport.selectionLimit} 条，请缩小选择。`:`Select at most ${batchExport.selectionLimit} conversations per export.`}</p> : null}
               {selectedMergeConversations.length < selectedConversationIds.size ? <p className="text-xs text-secondary">{zh?"翻页或排序不会取消勾选；其他批量修改需先加载所有选中的对话。":"Items outside this view stay selected. Load all selected items before making bulk edits."}</p> : null}

@@ -145,7 +145,17 @@ def test_personal_export_executes_scoped_subqueries_on_postgresql(isolated_schem
     with Session(engine) as db:
         users, conversations, job, _ = seed_archive_source(db)
         # Cross the serialization batch boundary with real persisted messages.
-        db.add_all([Message(conversation_id=conversations[0].id, role="assistant", order_key=f"b{index:04d}") for index in range(501)])
+        extra = [Message(conversation_id=conversations[0].id, role="assistant", order_key=f"b{index:04d}") for index in range(501)]
+        db.add_all(extra)
+        db.commit()
+        with pytest.raises(SystemArchiveError, match="^ARCHIVE_MESSAGE_INCOMPLETE$"):
+            create_personal_archive(db, job_id=job.id, owner_user_id=users[0].id)
+        assert not [path for path in (tmp_path / "exports").rglob("*") if path.is_file()]
+        for message in extra:
+            body = f"Body {message.order_key}"
+            message.current_version_id = uuid.uuid4()
+            db.add(MessageVersion(id=message.current_version_id, message_id=message.id, version_number=1,
+                                  plain_text=body, display_text=body, edit_type="test", content_hash="synthetic"))
         db.commit()
         added = False
         def concurrent_edit(phase, *_):
@@ -161,6 +171,12 @@ def test_personal_export_executes_scoped_subqueries_on_postgresql(isolated_schem
             messages = [json.loads(line) for line in archive.read("data/messages.jsonl").splitlines()]
             assert len(messages) == 502
             assert {row["conversation_id"] for row in messages} == {str(conversations[0].id)}
+            versions = {row["id"]: row for row in map(json.loads, archive.read("data/message_versions.jsonl").splitlines())}
+            assert len(versions) == 503
+            for index, message in enumerate(messages[1:]):
+                current = versions[message["current_version_id"]]
+                assert current["message_id"] == message["id"]
+                assert current["display_text"] == f"Body b{index:04d}"
             exported = [json.loads(line) for line in archive.read("data/conversations.jsonl").splitlines()]
             assert [row["owner_user_id"] for row in exported] == [str(users[0].id)]
         assert added and db.query(Message).count() == 503

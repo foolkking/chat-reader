@@ -44,11 +44,16 @@ def project_export_preview(project_id: uuid.UUID, request: Request, response: Re
 
 @router.get("/api/conversations/batch-export/requests/{key}")
 def check_batch_export(key: uuid.UUID, request: Request, response: Response, db: Session = Depends(get_db)):
-    from app.services.exporting.conversation_batch import JOB_TYPE
+    from app.services.exporting.conversation_batch import JOB_TYPE, require_receipt_sources
     scope = ownership_scope_from_request(request)
     response.headers["Cache-Control"] = "private, no-store"
     job = db.query(BackgroundJob).filter_by(owner_user_id=scope.owner_user_id, job_type=JOB_TYPE,
                                             idempotency_key=f"batch-export-{key}").first()
+    if job is not None:
+        try:
+            require_receipt_sources(db, job, scope)
+        except ExportError as error:
+            raise HTTPException(error.status_code, str(error)) from error
     return {"found": bool(job), "task": background_job_read(job) if job else None}
 
 
@@ -65,7 +70,8 @@ def queue_batch_export(
     try:
         job = queue_conversation_batch_export(db, conversation_ids=payload.conversation_ids,
             idempotency_key=idempotency_key, ownership_scope=ownership_scope_from_request(request),
-            project_scope=payload.project_scope, entry_limit=processing_settings().bundle_max_entries)
+            project_scope=payload.project_scope, entry_limit=processing_settings().bundle_max_entries,
+            recover_receipt=True)
         db.commit()
     except ProjectExportChanged as error:
         db.rollback()
@@ -215,7 +221,7 @@ def download_archive(
     db: Session = Depends(get_db),
     ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
 ) -> FileResponse:
-    artifact = owned_export(db, artifact_id, ownership_scope, lock=True)
+    artifact = owned_export(db, artifact_id, ownership_scope, lock=True, for_download=True)
     require_available(artifact)
     _check_attachment_batch_sources(db, artifact)
     export_root = Path(get_settings().export_storage_dir).resolve()
@@ -240,7 +246,7 @@ def download_archive(
 @router.post("/api/exports/{artifact_id}/download-claims")
 def reserve_download(artifact_id: uuid.UUID, payload: ExportUsage, db: Session = Depends(get_db),
                      ownership_scope: OwnershipScope = Depends(ownership_scope_from_request)):
-    artifact = owned_export(db, artifact_id, ownership_scope, lock=True)
+    artifact = owned_export(db, artifact_id, ownership_scope, lock=True, for_download=True)
     _check_attachment_batch_sources(db, artifact)
     lease_id = claim_download(db, artifact, payload.session_id)
     db.commit()

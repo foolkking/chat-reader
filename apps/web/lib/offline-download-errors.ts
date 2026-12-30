@@ -1,5 +1,6 @@
 /** Persist only recognized failure categories, never raw server exception text. */
 export function offlineGenerationFailureCode(message: string | null | undefined): string {
+  if (message === "OFFLINE_MESSAGE_INCOMPLETE") return message;
   if (message === "OFFLINE_CONTEXT_UNAVAILABLE" || message === "OFFLINE_CONTEXT_INTEGRITY") return message;
   if (message === "OFFLINE_ASSET_INTEGRITY" || message === "Offline attachment integrity check failed. Retry after repairing the attachment.") return "OFFLINE_ASSET_INTEGRITY";
   if (message === "OFFLINE_ASSET_IO" || message === "Offline attachment could not be packaged. Check attachment availability and server storage, then retry.") return "OFFLINE_ASSET_IO";
@@ -7,7 +8,8 @@ export function offlineGenerationFailureCode(message: string | null | undefined)
 }
 
 export function offlineFailureNeedsRebuild(code: string | null): boolean {
-  return ["GONE", "EXPIRED_ARTIFACT", "GENERATION", "MALFORMED", "PARTIAL", "OFFLINE_ASSET_INTEGRITY", "OFFLINE_ASSET_IO", "OFFLINE_CONTEXT_UNAVAILABLE", "OFFLINE_CONTEXT_INTEGRITY"].includes(code ?? "");
+  return ["GONE", "EXPIRED_ARTIFACT", "GENERATION", "MALFORMED", "PARTIAL", "OFFLINE_MESSAGE_INCOMPLETE",
+    "OFFLINE_ASSET_INTEGRITY", "OFFLINE_ASSET_IO", "OFFLINE_CONTEXT_UNAVAILABLE", "OFFLINE_CONTEXT_INTEGRITY"].includes(code ?? "");
 }
 
 export function offlineFailurePausesQueue(code: string): boolean {
@@ -17,7 +19,7 @@ export function offlineFailurePausesQueue(code: string): boolean {
 /** Only independent, known child failures may advance to the next conversation.
  * Authorization/scope changes, unknown admissions and local I/O never do. */
 export function offlineFailureIsIndependent(code: string): boolean {
-  return ["CAPACITY", "GENERATION", "MALFORMED", "GONE", "EXPIRED_ARTIFACT", "OFFLINE_ASSET_INTEGRITY",
+  return ["CAPACITY", "GENERATION", "MALFORMED", "GONE", "EXPIRED_ARTIFACT", "OFFLINE_MESSAGE_INCOMPLETE", "OFFLINE_ASSET_INTEGRITY",
     "OFFLINE_CONTEXT_UNAVAILABLE", "OFFLINE_CONTEXT_INTEGRITY"].includes(code);
 }
 
@@ -27,6 +29,9 @@ export function offlineFailureCanRetry(code: string | null): boolean {
 
 export function offlineDownloadFailureMessage(code: string | null, zh: boolean, hasExistingCopies: boolean): string {
   const retained = hasExistingCopies ? (zh ? "现有副本已保留。" : " Existing copies are retained.") : "";
+  if (code === "OFFLINE_MESSAGE_INCOMPLETE") return (zh
+    ? "这条对话有消息缺少有效的当前版本。请联系管理员检查后，单独重试这条对话。"
+    : "A message in this conversation has no valid current version. Ask an administrator to check it, then retry this conversation.") + retained;
   if (code === "PARTIAL") return (zh ? "部分对话未完成。可查看逐项原因并只重试未完成项；失败项没有计入成功。" : "Some conversations did not finish. Review individual reasons and retry only unfinished items; failed items are not counted as completed.") + retained;
   if (code === "AUTH") return (zh ? "账户授权需要重新确认，下载队列已暂停。确认账户后可继续未完成项。" : "Account authorization needs confirmation. Downloads are paused; confirm the account to continue unfinished items.") + retained;
   if (code === "SERVER_BUSY") return (zh ? "服务器暂时繁忙，下载队列已暂停。稍后可继续，不会重复已完成项。" : "The server is busy. Downloads are paused; continue later without repeating completed items.") + retained;
