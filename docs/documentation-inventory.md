@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 更新[暂存与断点](system/ADMINISTRATIVE_QUOTAS.md#staging-space)、[上传故障和恢复验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-disk)、项目状态和索引。分列 Windows、Linux、浏览器和 CI 清册自检。
+
 2026-12-31 更新[调额与原操作恢复](system/ADMINISTRATIVE_QUOTAS.md#recheck-limits)、[离线同步失败与重试](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#sync-rejection)、[额度与回执验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-recheck)、导航和项目状态。保留认证浏览器与离线专项的首次失败及补验记录。
 
 2026-12-31 更新[管理端容量与全站并发](system/ADMINISTRATIVE_QUOTAS.md#capacity-controls)、[三种屏宽下的迁移和恢复验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-admin)、项目状态和导航。标明停用的传输值、继续执行的上限与需要确认的调整。

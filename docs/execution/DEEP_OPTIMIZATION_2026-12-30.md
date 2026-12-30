@@ -61,14 +61,13 @@
 
 [07.07 选区和回执实测](#quota-recheck)记录调额、断网、并发和恢复阶段。
 
-- [ ] 07.08 网页与插件统一写前临时盘检查，覆盖多片竞争、空间不足、配额耗尽、断网、续传去重、取消和清理。
-  - 07.08a 检查网页普通与自适应上传、插件单条和批量、追加、附件上传的写入目录及文件系统。写前计入同时在途片，平台缺少 `EDQUOT` 时原始错误仍可区分。
-  - 07.08b 写前通过后再注入短写、空间耗尽和配额异常。核对临时文件、已确认偏移、摘要、重传、放弃、租约和恢复后的实际可用空间。
-  - 07.08c 分清 HTTP 接收暂存、导入卷、附件隔离区、对象发布目录。核对同卷不同目录争用、异卷互不扣减、已占用的前缀、上次中断后未确认的尾部。小文件和末片按实际所需字节判断，不能被整片估算拒绝。
-  - 07.08d 对比网页和插件接收同一组分片的请求、写入字节、确认偏移和最终哈希。校验短写、最后一次刷新失败、网络中止与磁盘不足不会冒充成功。错误按阶段告知重传、续传或重新选取，不能把未收齐的原件说成已保留。
+[07.08 写入和续传](#quota-disk)已本地验收。
+
 - [ ] 07.09 保留目录穿越、链接、解压膨胀、格式、哈希、扫描与所有权校验。附件缺失可定位、修复和重试，禁借资源检查绕过授权。
   - 07.09a 嵌套目录、软链、重复成员、异常比例、摘要错误、扫描中和隔离对象分别核对。覆盖跨账户同哈希和授权变化，失败响应不得泄露来源或私有路径。
   - 07.09b 核查附件完整性检查及修复使用的超长标识列表、SQL 参数、重复引用和历史版本。定位受影响消息，修复后重试，未损坏的内容保持原样。
+  - 07.09c 检查修复预演与提交读取的当前版本归属、候选对象扫描与删除状态、同名歧义、预演后变更、并发重试与回滚。没有唯一可用来源时不得自动绑定。保持代码示例、旧版正文、批注和已有引用不变。
+  - 07.09d 用真实长会话与单消息多历史版分别测绑定参数数、SQL 次数、正文同时驻留量、耗时和峰值。区分只输出汇总的巡检和需要逐项定位的单对话报告，不能截掉末页问题。
 - [ ] 07.10 同账户同内容跨入口对照，实际解压、重新导入并读回。验证超额无残留、调整额度后原任务成功且仅上传一次。
   - 07.10a 固定同一份合成正文、附件与引用顺序，记录网页、插件、追加、导出、Context、归档和离线每条路径可承载的字段。按各格式实际承诺核对，单独列出明确排除的内容及原因。
   - 07.10b 对照每次提交的请求数、上传字节、落盘对象数、任务和业务行数，核对降额、提高、原任务重试与同键重放。失败、未执行和资源受限样本独立保留。
@@ -90,6 +89,7 @@
 
 - [ ] 09.01 至少 24 小时分时观察冷热路由、worker 和备份空轮询、连接池、匿名页、缓存、交换及宿主其他负载。短时快照独立标注。
 - [ ] 09.02 复现完整密码校验、会话续期、撤销、错误密码、限流、本机清理卡住及重登。不得跳过或降低密码校验。
+  - 09.02a 复核 07.08 的 256 MiB Linux 合跑登录拒绝。采集校验前的匿名内存、文件缓存、可回收量与排队等待，区分同进程测试框架占用、实际整栈压力和不可恢复的等待。
 - [ ] 09.03 量化校验队列、路由加载、连接等待和超时。优化有界排队、背压和公平性，核对资源释放。
 - [ ] 09.04 隔离整栈 1 vCPU、禁 swap、客户端独立。256 MiB 下 5 人持续高需求混合操作，记录 OOM 和无进展。
 - [ ] 09.05 同环境 512 MiB 下 100 人并发，另测 150 人扩展。区分实际活跃人数、请求速率与建号数。
@@ -568,3 +568,21 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 - `all07g1` 原浏览器 64 过，合成文件读回被固定 CI 库与路径保护拦下，1 败 9 未跑。改用 65438 的独立合成库、任务目录内对应的 `/tmp/chat-reader/imports`、本机模拟 SMTP 和 `settings_browser_fixture`。原读取保护、文件摘要断言均未改。补验 10 过。06:26:43 至 06:36:05 `all07g2` 在隔离副本 `corepack pnpm run typecheck`、`corepack pnpm run lint`、`corepack pnpm --filter web build`、`corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/settings-{offline-sync,offline-conflicts,batch-export,direct-export,attachment-export,annotation-reads,annotation-writes,annotation-composition,feature-recovery,support-contextual,support}.spec.ts` 全部退出 0，原 74 项通过，7.6 分钟。有一组 1440 英文批量导出 43.3 秒慢样本。
 - 06:36:24 至 06:39:05 更新旧冲突标记处理后再次类型、lint、构建及原同步和冲突 7 项通过。额外 `flow07g1` 临时 6 项通过，34.1 秒。375 像素实际调高 CanJSON 消息数 1 到 2，核对不重发，手动下载读回两条。项目勾选与整项目均在 ZIP 条目数从 2 调至 3 后仅提交一次，三条来源都符合，任务提交成功。导入单文件超出 1 MiB，调整到 2 后手动预览才发送一次。真实 Dexie 50 条的第 38 条受限，按 50、49、1 提交，另测满容量时 1、1 重试，逐条核对原标识、正文、版本 1、容量和空队列。查看失败和容量截图，纠正英文单复数。临时补验不计入远端门禁。
 - 06:39:27 至 06:42:26 非认证隔离库 `corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/library-offline.spec.ts` 初次 3 过 1 败，测试副本未复制固定 Skill 包，22 未跑。补齐仓库两个固定 ZIP 并核对哈希，原 26 项全过，2.0 分钟，退出 0。含旧 Service Worker 升级、更新失败冷启动、窄屏、离线附件与检索和副本删除竞争。完整 PWA 仍在 12.09 跟踪。
+
+<a id="quota-disk"></a>
+### 07.08 写入、断点和原条目重试
+
+- [x] 07.08 网页与插件统一写前临时盘检查，覆盖多片竞争、空间不足、配额耗尽、断网、续传去重、取消和清理。
+  - 07.08a 检查网页普通与自适应上传、插件单条和批量、追加、附件上传的写入目录及文件系统。写前计入同时在途片，平台缺少 `EDQUOT` 时原始错误仍可区分。
+  - 07.08b 写前通过后再注入短写、空间耗尽和配额异常。核对临时文件、已确认偏移、摘要、重传、放弃、租约和恢复后的实际可用空间。
+  - 07.08c 分清 HTTP 接收暂存、导入卷、附件隔离区、对象发布目录。核对同卷不同目录争用、异卷互不扣减、已占用的前缀、上次中断后未确认的尾部。小文件和末片按实际所需字节判断，不能被整片估算拒绝。
+  - 07.08d 对比网页和插件接收同一组分片的请求、写入字节、确认偏移和最终哈希。校验短写、最后一次刷新失败、网络中止与磁盘不足不会冒充成功。错误按阶段告知重传、续传或重新选取，不能把未收齐的原件说成已保留。
+
+2026-12-31 06:46 至 07:30，UTC+8。起点 `e5c8e0640399e7b3d5f7436082de8f4caedcb162`，最终实现及用例 `eec852cdfce253a6244481b252690ce992e5d225`。Windows 专属临时目录、合成 SQLite、隔离 PostgreSQL 17、浏览器用 PostgreSQL 16 0074。下述通过批次均退出 0，未执行远端和生产操作。
+
+- `python -m pytest -q --tb=short`。`disk07hred` 旧代码 10 败，含检查函数缺失、尾片误拒、剩余少 1 字节插件仍成功、网页短写后残留半片、隔离目录短写仍成功。首修 `disk07hfix1` 29 过，随后 `disk07hfix2` 19 过、`disk07hform1` 146 过、`disk07hassets` 226 过 3 跳过。批次重叠，不合计。`disk07hskip` PostgreSQL 终态接管 1 过，Windows 无符号链接创建权限 3 跳过。
+- `disk07hfix3` 最终 120 过，431.70 秒。包括 `test_upload_disk_recovery`、`test_import_source_spool`、`test_batch_import_boundaries::test_resumed_part_replaces_only_unacknowledged_suffix`、`test_extension_transfer` 及 PostgreSQL 版、`test_import_upload_postgres`、`test_web_import_chunks`、`test_attachment_save_boundaries`、`test_extension_batch_recovery`、`test_fixed_append_and_organize`、`test_attachment_recovery_integrity` 和 `test_import_preview_api`。网页与插件分别发送同一 ZIP 的 3 片，前两片各 4 MiB，写入批次最大 64 KiB。每片后重新核对不重写，两个独立意图各只有一个任务，成品均匹配原 SHA-256。验证短写、迟到的 ENOSPC 和 EDQUOT、无 EDQUOT、断流、fsync 失败、同卷和异卷竞争、未确认尾部、硬链接保护、放弃清理、原条目重试及两类归档。S3 为模拟适配器，未连接外部存储。
+- `docker run --network none --cpus 1`，内存与 memory-swap 同值，`reader-role-lab:1230-new` 加载当前源码和 pytest。`linux07h1` 测试辅助导入依赖了未装入容器的语法样本，收集失败，改用原始上传辅助函数。`h2` 256 MiB 同进程 19 过后系统归档测试的登录返回 503，可用 66,854,912 字节，校验需 71,303,168 字节。保留原拒绝，未改密码检查。该用例单独 256 MiB 通过，`h3` 512 MiB 31 过。最终 `h4` 512 MiB 的 `test_upload_disk_recovery.py`、`test_import_source_spool.py` 和 Windows 跳过的三项软链测试全部通过，33 项，122.69 秒。该环境包含 pytest，不能代替 09 的整栈目标。
+- 同机顺序旧、新、新、旧各一批，每批预热一次后测三次。`web_upload._write` 每次写 16 个 4 MiB 片与 17 字节尾片并重新读回，SHA-256 均为 `97c535b510bd973a15f4098996619d999d52a4fa5720640b1b721f6a01896a75`。旧版中位 625.696 ms，范围 352.632–702.577，新版中位 445.167 ms，范围 432.077–516.321。未计网络、SQL 和最终整包读取，存在并行测试负载和样本重叠，不能推断整栈加速比例。
+- `corepack pnpm run typecheck`、`corepack pnpm run lint`、`corepack pnpm --filter web build` 最终均通过。Playwright 用 `E2E_IMPORT_FLOW=1 E2E_ATTACHMENT_UPLOAD=1`、单并发，`corepack pnpm exec playwright test --config=playwright.config.ts`。首轮 2 过后编辑器重试 90 秒超时，5 未执行。请求轨迹为上传 201、加入 507、两次 GET 200 后停止，修复已确定回滚的条目重试。导入单测 4 过，重建后 10 项全过。最终重启本地 API 后 `import-markdown`、`attachment-upload-flow`、`source-editor-upload-atomicity` 三套 47 过，1 项未提供文件跳过。用仓库已有的仅回答合成数据生成 JSON 和 Markdown 后单项补跑通过，未读取真实资料。375 和 1440 像素末片模拟 507/503，真实首片与重试偏移为 0、4194304、4194304。文件面板与编辑器各上传一次，重试复用同一条目。
+- Node 24.24.0 `--test scripts/ci/quality-coverage-extension.test.mjs` 5 过，`python -B scripts/ci/test_api_shard_evidence.py` 10 过。新增 21 个精确节点，原 8,519 个节点与允许跳过项保留。磁盘预留按接收进程和文件系统计算，其他进程与外部存储迟到的错误仍要在实际写入时处理。
