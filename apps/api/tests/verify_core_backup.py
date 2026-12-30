@@ -24,6 +24,9 @@ from verify_search_projection import (  # noqa: F401
     auth_client, paired, pg_client, projection_client,
     test_pg_compare_import_extension_edit_merge_split_and_delete,
     test_pg_edit_two_turns_mixed_body_hash_and_attachment_order,
+    test_pg_edit_rollback_includes_save_receipt_and_queued_work,
+    test_pg_stats_cannot_publish_an_older_edit,
+    test_pg_synchronous_edits_do_not_replace_unrelated_projections,
     test_pg_concurrent_byte_settlement_and_detached_history_charge,
     test_pg_heading_patch_preserves_anchors_across_pages_and_rollback,
     test_pg_identical_counts_duplicate_wrong_placement_append_and_recovery,
@@ -34,6 +37,7 @@ from verify_search_projection import (  # noqa: F401
     test_pg_search_page_count_sort_ties_and_wrong_conversation,
     test_pg_split_preserves_history_anchors_and_only_selected_objects,
     test_pg_native_append_dense_occurrences_keep_receipts_and_identity,
+    test_pg_native_append_stage_rollback_and_replay,
     test_pg_copy_stage_failures_and_stale_selection_roll_back,
     test_pg_background_split_replay_atomic_retry_and_source_revision,
 )

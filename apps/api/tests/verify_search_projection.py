@@ -350,6 +350,153 @@ def test_pg_edit_two_turns_mixed_body_hash_and_attachment_order(projection_clien
         db.rollback()
 
 
+def test_pg_edit_rollback_includes_save_receipt_and_queued_work(projection_client, monkeypatch):
+    from app.api.routes import messages
+    from app.models.background_job import BackgroundJob
+    from app.models.conversation_event import ConversationEvent
+    from app.models.message_version import MessageVersion
+    from app.services.editing import message_edit_service as edits
+    from app.services.search.projection_check import inspect_projection
+    from background_job_test_utils import process_queued_jobs
+
+    client, factory = projection_client
+    cid = target(client)
+    process_queued_jobs()
+    original = contents(cid)
+    mid, operation = original[-1].id, uuid.uuid4()
+    body = dict(content_markdown="### Changed\n\nnew text", operation_id=str(operation),
+                base_version_id=str(original[-1].current_version_id))
+    path = f"/api/messages/{mid}"
+    with factory() as db:
+        revision = db.get(Conversation, uuid.UUID(cid)).offline_revision
+        jobs = db.query(BackgroundJob).count()
+    for module, name in ((edits, "_create_version"), (edits, "_write_event"),
+                         (messages, "_apply_removed_attachment_actions"),
+                         (messages, "queue_conversation_derived_rebuild")):
+        original_step = getattr(module, name)
+        reached = []
+
+        def interrupt(*args, **kwargs):
+            original_step(*args, **kwargs)
+            reached.append(name)
+            raise edits.MessageEditError("Synthetic conflict", 409)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, interrupt)
+            assert client.patch(path, json=body).status_code == 409
+        assert reached == [name]
+        assert contents(cid) == original
+        with factory() as db:
+            assert db.get(Conversation, uuid.UUID(cid)).offline_revision == revision
+            assert db.query(MessageVersion).filter_by(message_id=mid).count() == 1
+            assert db.get(ConversationEvent, operation) is None
+            assert db.query(BackgroundJob).count() == jobs
+
+    assert client.patch(path, json=body).status_code == 200
+    receipt = client.patch(path, json=body)
+    assert receipt.status_code == 200 and receipt.json()["operation_id"] == str(operation)
+    assert client.patch(path, json={**body, "content_markdown": "different"}).status_code == 409
+    assert process_queued_jobs()
+    with factory() as db:
+        assert db.query(MessageVersion).filter_by(message_id=mid).count() == 2
+        assert db.query(BackgroundJob).count() == jobs + 1
+        assert db.get(ConversationEvent, operation).target_version_id == db.get(Message, mid).current_version_id
+        assert not inspect_projection(db, uuid.UUID(cid)).counts
+
+
+def test_pg_stats_cannot_publish_an_older_edit(projection_client, monkeypatch):
+    from app.models.message_version import MessageVersion
+    from app.services.canonical import stream_persistence as stream
+    from app.services.editing.message_edit_service import edit_message, refresh_conversation_stats
+    from app.services.import_pipeline.canonical_draft import content_hash
+
+    client, factory = projection_client
+    cid = uuid.UUID(target(client))
+    first, last = contents(str(cid))
+    original = stream.conversation_hash
+    reads = []
+
+    def concurrent_commit(rows):
+        value = original(rows)
+        reads.append(value)
+        if len(reads) == 1:
+            # Rebuilds hold KEY SHARE during the pass. A concurrent edit can
+            # commit after its cursor opened, before statistics are published.
+            with factory() as writer:
+                writer.execute(text("SET LOCAL lock_timeout = '1500ms'"))
+                edit_message(writer, first.id, "new question " + "文" * 5000, rebuild_derived=False)
+                writer.commit()
+        return value
+
+    monkeypatch.setattr(stream, "conversation_hash", concurrent_commit)
+    with factory() as db:
+        before = db.get(Conversation, cid).offline_revision
+        db.execute(text("SELECT id FROM conversations WHERE id=:id FOR KEY SHARE"), {"id": cid})
+        refresh_conversation_stats(db, cid, bump_revision=False)
+        db.commit()
+    with factory() as db:
+        current = db.get(Conversation, cid)
+        body = [db.get(MessageVersion, db.get(Message, m.id).current_version_id).plain_text for m in (first, last)]
+        assert current.offline_revision == before + 1
+        assert current.content_hash == content_hash("\n".join(body)) != reads[0]
+        assert current.first_user_message == body[0]
+        assert (current.turn_count, current.message_count) == (1, 2)
+        assert len(reads) == 2
+        refresh_conversation_stats(db, cid, bump_revision=False)
+        assert len(reads) == 3
+
+
+def test_pg_synchronous_edits_do_not_replace_unrelated_projections(projection_client):
+    import hashlib
+    from app.services.editing.message_edit_service import (
+        edit_message, merge_messages, restore_message_version, split_message,
+    )
+    from app.services.search.projection_check import inspect_projection
+    from test_incremental_derived_index import snapshot
+
+    client, factory = projection_client
+    cid = _fixture(client)
+    first, middle, question, last = contents(str(cid))
+    with factory() as db:
+        original = snapshot(db, cid, (middle.id,))
+        assert original[0] and original[1]
+        for step in ("create", "replace", "restore"):
+            if step == "create":
+                edit_message(db, middle.id, "inline $x+1$ and code `a`")
+            elif step == "replace":
+                edit_message(db, middle.id, "```py\nprint(42)\n```", save_mode="replace_current",
+                             base_content_hash=hashlib.sha256(b"inline $x+1$ and code `a`").hexdigest())
+            else:
+                restore_message_version(db, middle.id, middle.current_version_id)
+            db.commit()
+            db.expire_all()
+            assert snapshot(db, cid, (middle.id,)) == original
+            assert not inspect_projection(db, cid).counts
+        assert contents(str(cid))[::2] == [first, question]
+        assert contents(str(cid))[-1] == last
+        parts = split_message(db, middle.id, split_offset=len("Original "))
+        inserted = parts.new_message.id
+        db.commit()
+        db.expire_all()
+        assert snapshot(db, cid, (middle.id, inserted)) == original
+        assert not inspect_projection(db, cid).counts
+        merge_messages(db, [middle.id, inserted], separator=" ")
+        db.commit()
+        db.expire_all()
+        assert snapshot(db, cid, (middle.id, inserted)) == original
+        assert not inspect_projection(db, cid).counts
+        assert db.get(Message, inserted).is_deleted
+    # The low-level helper includes tombstones. Split and merge renumber
+    # the visible keys, so verify ordering and the retired row separately.
+    after = contents(str(cid))
+    assert [m.id for m in after] == [first.id, middle.id, question.id, last.id, inserted]
+    assert [m.order_key for m in after[:4]] == [f"{i:06d}" for i in range(1, 5)]
+    assert after[-1].order_key.startswith("deleted-")
+    for row, old in zip((after[0], after[2], after[3]), (first, question, last), strict=True):
+        assert (row.current_version_id, row.display_text, row.author_label) == (
+            old.current_version_id, old.display_text, old.author_label)
+
+
 def test_pg_compare_import_extension_edit_merge_split_and_delete(projection_client, paired, monkeypatch):
     from app.core.config import get_settings
     from background_job_test_utils import process_queued_jobs
@@ -989,12 +1136,78 @@ def test_pg_native_append_dense_occurrences_keep_receipts_and_identity(projectio
         db.rollback()
 
 
+def test_pg_native_append_stage_rollback_and_replay(projection_client, monkeypatch):
+    from app.models.append_item import AppendItem
+    from app.models.attachment import Attachment, AssetObject
+    from app.models.conversation_event import ConversationEvent
+    from app.models.import_record import ImportRecord
+    from app.services import selective_append
+    from app.services.adaptive_import import native_append_links
+    from app.services.canonical import stream_persistence
+    from app.services.search import search_indexer
+    from app.services.search.projection_check import inspect_projection
+    from test_append_existing_conversation import ready
+
+    client, factory = projection_client
+    source, dest = str(_fixture(client)), target(client)
+    before, original, cid = contents(dest), contents(source), uuid.UUID(dest)
+    iid, meta = ready(client, dest, source)
+    chosen = {"target": dest, "edition": meta["edition"], "volume": 0, "ranges": [[2, 4]], "selected_count": 2}
+
+    def submit():
+        payload = {**chosen, "receipt": review(client, iid, chosen)["receipt"]}
+        assert client.post(endpoint(iid, "confirm"), json=payload).status_code == 202
+        return payload
+
+    def verify(count):
+        assert contents(source) == original
+        with factory() as db:
+            assert db.query(Attachment).filter_by(conversation_id=cid).count() == count
+            assert db.query(AssetObject).count() == 1
+            assert db.query(AppendItem).filter_by(conversation_id=cid).count() == count * 2
+            assert db.query(ConversationEvent).filter_by(conversation_id=cid, event_type="messages_appended").count() == count
+            assert db.get(Conversation, cid).message_count == 2 + count * 2
+            assert not inspect_projection(db, cid).counts
+
+    for module, name in (
+        (stream_persistence, "_persist_one"),
+        (native_append_links._Bindings, "publish"),
+        (stream_persistence, "refresh_appended_stats"),
+        (search_indexer, "rebuild_search_and_toc_for_conversation"),
+        (selective_append, "_persist"),
+    ):
+        submit()
+        calls = []
+        real = getattr(module, name)
+
+        def abort(*args, **kwargs):
+            real(*args, **kwargs)
+            calls.append(name)
+            raise ValueError("Synthetic unpublished append")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(module, name, abort)
+            run(iid)
+        assert calls == [name]
+        with factory() as db:
+            assert db.get(ImportRecord, uuid.UUID(iid)).status == "failed"
+        assert contents(dest) == before
+        verify(0)
+    payload = submit()
+    run(iid)
+    receipt = client.post(endpoint(iid, "confirm"), json=payload)
+    assert receipt.status_code == 200 and receipt.json()["result"]["added"] == 2
+    assert len(contents(dest)) == 4
+    verify(1)
+
+
 def test_pg_copy_stage_failures_and_stale_selection_roll_back(projection_client, monkeypatch, tmp_path):
     import tempfile
     from app.models.attachment import Attachment
     from app.services.editing import conversation_merge_service as copy
     from app.services.editing.message_edit_service import (
-        MessageEditError, edit_message, merge_conversations, split_conversation,
+        MessageEditError, edit_message, execute_conversation_split, merge_conversations,
+        plan_conversation_split, split_conversation,
     )
 
     client, factory = projection_client
@@ -1009,10 +1222,25 @@ def test_pg_copy_stage_failures_and_stale_selection_roll_back(projection_client,
 
         with factory() as db, pytest.raises(InterruptedError):
             merge_conversations(db, [source, other], progress_callback=stop)
+        with factory() as db, pytest.raises(InterruptedError):
+            groups = plan_conversation_split(db, conversation_id=source, mode="range_copy", start_message_id=first.id)
+            execute_conversation_split(db, conversation_id=source, mode="range_copy", groups=groups,
+                                       progress_callback=stop)
         assert not list(tmp_path.glob('reader-history-*'))
         with factory() as db:
             assert set(db.scalars(select(Conversation.id))) == {source, other}
             assert db.query(Attachment).count() == 1
+    # A retry from fresh sessions must be readable in full, including all
+    # source versions and bindings. Roll back these probes before the race.
+    from app.services.search.projection_check import inspect_projection
+    with factory() as db:
+        copied = merge_conversations(db, [source, other])
+        split = execute_conversation_split(db, conversation_id=source, mode="range_copy", groups=groups)[0]
+        for result, count in ((copied, 6), (split, 4)):
+            assert result.conversation.message_count == count
+            assert db.query(Attachment).filter_by(conversation_id=result.conversation.id).count() == 1
+            assert not inspect_projection(db, result.conversation.id).counts
+        db.rollback()
 
     validate = copy._validate_attachment_copy
     def concurrent_change(*args):

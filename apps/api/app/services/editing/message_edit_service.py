@@ -191,7 +191,7 @@ def edit_message(
         )
         if rebuild_derived:
             _refresh_conversation_stats(db, message.conversation_id)
-            rebuild_search_and_toc_for_conversation(db, message.conversation_id)
+            rebuild_search_and_toc_for_conversation(db, message.conversation_id, message_ids=[message.id])
         db.flush()
         return MessageEditResult(
             message=message,
@@ -231,7 +231,7 @@ def edit_message(
     )
     if rebuild_derived:
         _refresh_conversation_stats(db, message.conversation_id)
-        rebuild_search_and_toc_for_conversation(db, message.conversation_id)
+        rebuild_search_and_toc_for_conversation(db, message.conversation_id, message_ids=[message.id])
     db.flush()
     return MessageEditResult(
         message=message,
@@ -345,7 +345,7 @@ def split_message(
             "edit_reason": reason,
         },
     )
-    rebuild_search_and_toc_for_conversation(db, message.conversation_id)
+    rebuild_search_and_toc_for_conversation(db, message.conversation_id, message_ids=[message.id, new_message.id])
     db.flush()
     return MessageSplitResult(
         original_message=message,
@@ -385,7 +385,7 @@ def merge_messages(
     result = _merge_ordered_group(db, ordered_messages, separator, edit_reason or "merge messages")
     _renumber_conversation(db, conversation_id)
     _refresh_conversation_stats(db, conversation_id)
-    rebuild_search_and_toc_for_conversation(db, conversation_id)
+    rebuild_search_and_toc_for_conversation(db, conversation_id, message_ids=unique_ids)
     db.flush()
     return result
 
@@ -964,7 +964,7 @@ def restore_message_version(
         },
     )
     _refresh_conversation_stats(db, message.conversation_id)
-    rebuild_search_and_toc_for_conversation(db, message.conversation_id)
+    rebuild_search_and_toc_for_conversation(db, message.conversation_id, message_ids=[message.id])
     db.flush()
     return MessageEditResult(
         message=message,
@@ -1503,20 +1503,11 @@ def _renumber_conversation(db: Session, conversation_id: uuid.UUID) -> None:
     db.flush()
 
 
-def _refresh_conversation_stats(
-    db: Session,
-    conversation_id: uuid.UUID,
-    *,
-    bump_revision: bool = True,
-) -> None:
-    conversation = db.get(Conversation, conversation_id)
-    if conversation is None:
-        return
+def _read_conversation_stats(db: Session, conversation_id: uuid.UUID) -> tuple[int, int, str | None, str | None]:
     # Preserve the historical canonical hash exactly. Only its plain-text
     # projection is required: loading each ORM version also loaded display
     # Markdown and the complete blocks JSON, with one query per message.
     from app.services.canonical.stream_persistence import conversation_hash, ordered_hash_rows
-    db.flush()
     rows = ordered_hash_rows(db, conversation_id)
     count = 0
     turns = TurnCounter()
@@ -1537,10 +1528,39 @@ def _refresh_conversation_stats(
         digest = conversation_hash(texts())
     finally:
         rows.close()
+    return count, turns.count, first_user, digest if count else None
+
+
+def _refresh_conversation_stats(
+    db: Session,
+    conversation_id: uuid.UUID,
+    *,
+    bump_revision: bool = True,
+) -> None:
+    conversation = db.get(Conversation, conversation_id)
+    if conversation is None:
+        return
+    db.flush()
+    check_revision = not bump_revision and db.get_bind().dialect.name == "postgresql"
+    revision = conversation.offline_revision if check_revision else None
+    values = _read_conversation_stats(db, conversation_id)
+    if check_revision:
+        # A rebuild's KEY SHARE protects deletion, but permits edits while
+        # streaming the digest. Serialize only publication on the usual path.
+        # If a writer won the race, take one fresh pass under NO KEY UPDATE.
+        locked = (db.query(Conversation.offline_revision).filter(
+            Conversation.id == conversation_id, Conversation.deleted_at.is_(None),
+        ).with_for_update(key_share=True).one_or_none())
+        if locked is None:
+            raise MessageEditError("Conversation not found.", HTTPStatus.NOT_FOUND)
+        if locked.offline_revision != revision:
+            db.refresh(conversation)
+            values = _read_conversation_stats(db, conversation_id)
+    count, turn_count, first_user, digest = values
     conversation.message_count = count
-    conversation.turn_count = turns.count
+    conversation.turn_count = turn_count
     conversation.first_user_message = first_user
-    conversation.content_hash = digest if count else None
+    conversation.content_hash = digest
     # Materialization still updates the library's established activity order.
     # Only the offline revision is suppressed for an asynchronous follow-up.
     conversation.updated_at = utc_now()
