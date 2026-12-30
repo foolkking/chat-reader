@@ -262,15 +262,19 @@ def acknowledge(db, name, point):
         require(advanced == point['end'], 'slot_gap')
 
 
-def capture(dsn, store, assets, *, compact=False):
+def database_origin(db):
+    return list(db.execute('''SELECT system_identifier::text,(SELECT oid FROM pg_database
+        WHERE datname=current_database()) FROM pg_control_system()''').fetchone())
+
+
+def capture(dsn, store, assets, *, compact=False, operation=None):
     assets = exact_dir(assets)
     require(not assets.is_relative_to(store.root) and not store.root.is_relative_to(assets), 'invalid_config')
     with psycopg.connect(dsn, autocommit=True) as db, store.writing(assets):
         require(db.execute('SHOW wal_level').fetchone()[0] == 'logical', 'logical_required')
         require(db.execute('SHOW server_encoding').fetchone()[0] == 'UTF8', 'invalid_encoding')
         require(db.execute('SELECT pg_try_advisory_lock(hashtext(%s))', ('crb:' + store.name,)).fetchone()[0], 'busy')
-        origin = list(db.execute('''SELECT system_identifier::text,(SELECT oid FROM pg_database
-            WHERE datname=current_database()) FROM pg_control_system()''').fetchone())
+        origin = database_origin(db)
         store.available()
         _, previous = store.latest()
         schema = catalog(db)
@@ -279,6 +283,10 @@ def capture(dsn, store, assets, *, compact=False):
             store.check(previous)
             publication(db, store.name, schema, False)
             acknowledge(db, store.name, previous)
+            if operation and previous.get('operation') == operation:
+                # The previous process published this exact request and lost its
+                # receipt. The validated manifest and matching slot are sufficient.
+                return previous
         else:
             require(not db.execute('SELECT 1 FROM pg_replication_slots WHERE slot_name=%s', (store.name,)).fetchone(),
                     'missing_point')
@@ -294,6 +302,8 @@ def capture(dsn, store, assets, *, compact=False):
                 point = dict(format=1, slot=store.name, origin=origin, schema=schema, prior=prior, end=end,
                              generation=previous['generation'] + 1 if previous else 1,
                              created=datetime.now(timezone.utc).isoformat())
+                if operation:
+                    point['operation'] = operation
                 if not previous or compact:
                     point.update(base=copy_baseline(snapshot, store, schema), start=end, segments=[])
                 else:

@@ -1568,7 +1568,7 @@
     },
     "settings-help-runtime.spec.ts": {
       "previous_source_lf_sha256": "c7438f1113ac285d67455d67a42cdadb8d9dcb3b5614d2413785626f66b46863",
-      "source_lf_sha256": "20fc90cc13f4b23967b7f8aebfa63e57c9efd4de34c58ef341a20c66fbd1fe42",
+      "source_lf_sha256": "a99b0eb6ef9be37e25c60b744b3da6b5c05a8eab92afe5fb1f726212c13ba37b",
       "cases": [
         {
           "id": "d6bbd48652a1ab3730c8-c76c09833fc6d0041823",
@@ -1625,7 +1625,7 @@
           "project_id": ""
         }
       ],
-      "reason": "All six original identities, declarations and deadlines are retained. The responsive root-admin sessions verify that Help has no version display, then expand Runtime status, match the actual server API version and close it again."
+      "reason": "All six original identities, declarations and deadlines are retained. The responsive root-admin sessions verify that Help has no version display, then expand Runtime status, match the actual server API version and close it again. They also check backup retry, lost replies, read-only reconciliation, recovery and narrow layouts."
     },
     "settings-pending-signout.spec.ts": {
       "previous_source_lf_sha256": "3647abf9040b3557b0158e6a8129df58587644ed2f93a47b32239d89c9b3c9a9",

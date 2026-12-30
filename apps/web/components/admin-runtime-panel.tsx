@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, ChevronDown, RefreshCw } from "lucide-react";
-import { adminApi, AdminRequestError, type AdminRuntimeStatus } from "../lib/admin-client";
+import { adminApi, AdminRequestError, type AdminRuntimeStatus, type CoreBackup } from "../lib/admin-client";
 import { usePreferences } from "./preferences-provider";
 import { authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT } from "../lib/offline-access";
 import { withRequestDeadline } from "../lib/request-deadline";
@@ -20,6 +20,7 @@ function accessDenied(error: unknown) {
 
 export function AdminRuntimePanel() {
   const { resolvedLocale } = usePreferences();
+  const client = useQueryClient();
   const zh = resolvedLocale === "zh-CN";
   const generation = useSyncExternalStore(subscribeAuthentication, authenticationGeneration, () => 0);
   const [deniedGeneration, setDeniedGeneration] = useState<number | null>(null);
@@ -54,7 +55,10 @@ export function AdminRuntimePanel() {
   const workerStates = { alive_idle: zh ? "在线 · 空闲" : "Online · Idle", alive_busy: zh ? "在线 · 工作中" : "Online · Busy", stale: zh ? "心跳已过期" : "Heartbeat is stale", unavailable };
   const archive = (metric: AdminRuntimeStatus["backup"]) => !metric.available ? unavailable : !metric.record ? (zh ? "暂无记录" : "No records yet") : <><span>{states[metric.record.status] ?? unavailable}</span><span className="mt-1 block text-xs text-secondary">{zh ? "发起：" : "Started: "}{date(metric.record.created_at)}{metric.record.completed_at ? <><br />{zh ? "完成：" : "Finished: "}{date(metric.record.completed_at)}</> : null}</span></>;
   return <section aria-label={zh ? "运行状态" : "Runtime status"} className="space-y-6">
-    <div className="flex justify-end"><button type="button" className="btn-secondary inline-flex min-h-11 items-center gap-2 px-3 text-sm" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="h-4 w-4" aria-hidden="true" />{query.isFetching ? (zh ? "读取中…" : "Loading…") : (zh ? "刷新状态" : "Refresh status")}</button></div>
+    <div className="flex justify-end"><button type="button" className="btn-secondary inline-flex min-h-11 items-center gap-2 px-3 text-sm" disabled={query.isFetching} onClick={() => {
+      void query.refetch();
+      void client.refetchQueries({ queryKey: ["admin", "core-backup", generation], type: "active" });
+    }}><RefreshCw className="h-4 w-4" aria-hidden="true" />{query.isFetching ? (zh ? "读取中…" : "Loading…") : (zh ? "刷新状态" : "Refresh status")}</button></div>
     {query.isPending ? <p role="status" className="text-sm text-secondary">{zh ? "正在读取运行状态…" : "Reading runtime status…"}</p> : null}
     {query.isError ? <p role="alert" className="text-sm text-[var(--danger)]">{denied
       ? (zh ? "当前账户无法查看运行状态，请恢复访问后刷新。" : "Runtime status is unavailable for your account. Restore access, then refresh.")
@@ -115,7 +119,7 @@ export function AdminRuntimePanel() {
           <StatusRow label={zh ? "邮件配置" : "Email configuration"}>{data.mail.configured ? (zh ? "已配置（未测试投递）" : "Configured (delivery not tested)") : (zh ? "未配置" : "Not configured")}</StatusRow>
         </dl>
       </details>
-      <CoreBackupStatus key={`backup:${generation}`} generation={generation} zh={zh} />
+      <CoreBackupStatus key={`backup:${generation}`} generation={generation} zh={zh} visible={visible} />
       <RuntimeVersions key={`versions:${generation}`} zh={zh} />
     </> : null}
   </section>;
@@ -147,16 +151,40 @@ function formatStorageBytes(value: number) {
   return `${(value / 1024 ** 3).toFixed(1)} GiB`;
 }
 
-function CoreBackupStatus({ generation, zh }: { generation: number; zh: boolean }) {
+function backupGuidance(value: CoreBackup, zh: boolean) {
+  if (value.state === "offline") return zh ? "宿主服务没有心跳。请检查服务，恢复后再刷新。" : "No heartbeat. Check the host service, then refresh.";
+  if (value.state === "stale") return zh ? "备份链已中断。保留现有恢复点，请管理员核对复制槽和清单。" : "Keep the existing recovery point. Check the replication slot and manifest.";
+  if (value.state === "queued" || value.state === "running") return null;
+  if (value.retry_at) return zh ? "本次备份未完成，将自动重试。现有恢复点仍保留。" : "Backup interrupted. A retry is scheduled. Existing recovery points are retained.";
+  if (value.error === "insufficient_space") return zh ? "备份空间不足。请检查可用空间，保留最后一个有效恢复点。" : "Check available space. Keep the last valid recovery point.";
+  if (value.error === "capacity_unknown") return zh ? "无法核实剩余空间。请检查挂载和目录权限后重试。" : "Cannot measure free space. Check the mount and directory permissions before retrying.";
+  if (value.error === "permission_denied") return zh ? "无法访问备份文件。请检查宿主服务的文件权限。" : "Check the host service’s file permissions.";
+  if (value.needs_attention || value.state === "failed") return zh ? "自动备份已暂停。请检查宿主服务和目标连接，处理后再重试。" : "Automatic backup paused. Check the service and destination before retrying.";
+  if (value.probe_error) return zh ? "无法核实备份目标。请检查挂载和连接。" : "Cannot verify the destination. Check the mount and connection.";
+  if (value.wal_probe_error) return zh ? "无法读取 WAL 磁盘余量。请检查宿主机的目录配置。" : "WAL disk space is unknown. Check the host directory setting.";
+  if (value.overdue) return zh ? "已超过 24 小时没有新的恢复点。请核对备份计划。" : "No new recovery point in 24 hours. Check the schedule.";
+  if (value.wal_pressure) return zh ? "复制日志余量较低，系统将提前备份。" : "WAL headroom is low. An early backup is due.";
+  return null;
+}
+
+function CoreBackupStatus({ generation, zh, visible }: { generation: number; zh: boolean; visible: boolean }) {
   const client = useQueryClient();
   const key = ["admin", "core-backup", generation];
-  const query = useQuery({ queryKey: key, queryFn: ({ signal }) => withRequestDeadline(
-    next => adminApi.coreBackup(next), signal, 15_000), retry: false,
-    refetchInterval: current => ["queued", "running"].includes(current.state.data?.state ?? "") ? 4_000 : 60_000 });
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const query = useQuery({ queryKey: key, enabled: visible, gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const result = await withRequestDeadline(next => adminApi.coreBackup(next), signal, 15_000);
+      if (!signal.aborted && generation === authenticationGeneration()) setUnconfirmed(false);
+      return result;
+    },
+    retry: false, refetchOnWindowFocus: false,
+    refetchInterval: current => ["queued", "running"].includes(current.state.data?.state ?? "")
+      ? 4_000 : current.state.data?.retry_at ? 20_000 : 60_000 });
   const run = useMutation({ mutationFn: () => withRequestDeadline(
     next => adminApi.requestCoreBackup(next), new AbortController().signal, 15_000), retry: false,
-    onSuccess: data => { if (generation === authenticationGeneration()) client.setQueryData(key, data); },
-    onSettled: () => { if (generation === authenticationGeneration()) void query.refetch(); } });
+    onMutate: () => client.cancelQueries({ queryKey: key }),
+    onError: () => { if (generation === authenticationGeneration()) setUnconfirmed(true); },
+    onSuccess: data => { if (generation === authenticationGeneration()) client.setQueryData(key, data); } });
   const value = query.isError ? undefined : query.data;
   const states = zh
     ? { idle: "等待首次备份", disabled: "未启用", offline: "备份服务离线", queued: "已排队", running: "正在备份", success: "已完成", failed: "上次备份失败", stale: "备份链已失效" }
@@ -164,25 +192,48 @@ function CoreBackupStatus({ generation, zh }: { generation: number; zh: boolean 
   const busy = run.isPending || value?.state === "queued" || value?.state === "running";
   const enabled = value && value.state !== "disabled";
   const bytes = (size?: number | null) => size == null ? "—" : formatStorageBytes(size);
+  const timestamp = (stamp?: string) => stamp ? new Date(stamp).toLocaleString(zh ? "zh-CN" : "en-US") : "—";
+  const uncertain = unconfirmed && !busy;
+  const guidance = value && backupGuidance(value, zh);
+  const retrying = value?.state === "failed" && Boolean(value.retry_at);
+  const caution = retrying || (value?.state === "success" && !value.probe_error && !value.wal_probe_error);
+  const refresh = () => query.refetch();
   return <section aria-label={zh ? "核心数据备份" : "Core data backup"} className="border-t border-ui pt-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h3 className="text-sm font-semibold">{zh ? "核心数据备份" : "Core data backup"}</h3>
-      <span className="text-sm text-secondary" role="status">{value ? states[value.state] : query.isPending ? (zh ? "读取中…" : "Loading…") : (zh ? "无法读取" : "Unavailable")}</span>
+      <span className="text-sm text-secondary" role="status">{run.isPending ? (zh ? "正在提交…" : "Submitting…")
+        : uncertain ? (zh ? "请求待核对" : "Unconfirmed")
+        : retrying ? (zh ? "等待自动重试" : "Retry scheduled")
+        : value ? states[value.state] : query.isPending ? (zh ? "读取中…" : "Loading…") : (zh ? "无法读取" : "Unavailable")}</span>
     </div>
     {enabled ? <>
       <dl className="mt-2 divide-y divide-[var(--border)]">
-        <StatusRow label={zh ? "最近成功" : "Last successful backup"}>{value.last_success ? new Date(value.last_success).toLocaleString(zh ? "zh-CN" : "en-US") : "—"}</StatusRow>
-        <StatusRow label={zh ? "目标剩余空间" : "Destination space left"}>{value.target_available ? bytes(value.available_bytes) : (zh ? "目标不可用" : "Destination unavailable")}</StatusRow>
+        <StatusRow label={zh ? "最近恢复点" : "Latest recovery point"}>{timestamp(value.last_success)}</StatusRow>
+        {retrying && value.retry_at ? <StatusRow label={zh ? "自动重试时间" : "Next retry"}><time dateTime={value.retry_at}>{timestamp(value.retry_at)}</time></StatusRow> : null}
+        <StatusRow label={zh ? "目标剩余空间" : "Destination space left"}>{value.target_available === false ? (zh ? "暂时无法核实" : "Not verified") : bytes(value.available_bytes)}</StatusRow>
       </dl>
-      {value.error || value.state === "offline" ? <p role="alert" className="mb-2 text-sm text-[var(--danger)]">{value.state === "stale" ? (zh ? "请检查复制槽和恢复点，保留原备份。" : "Check the replication slot and recovery point. Retain the previous backup.") : value.error === "insufficient_space" ? (zh ? "目标空间不足，请先腾出空间。" : "Free space at the destination before retrying.") : (zh ? "请检查宿主备份服务及目标连接。" : "Check the host backup service and destination connection.")}</p> : null}
+      {uncertain || guidance ? <p role={caution && !uncertain ? "status" : "alert"}
+        className={`mb-3 border-l-2 pl-3 text-sm leading-5 ${caution && !uncertain ? "border-[var(--color-semantic-warning)]" : "border-[var(--danger)]"}`}>
+        {uncertain ? (zh ? "尚未确认备份请求。请先核对状态，避免重复提交。" : "Request unconfirmed. Check the status before submitting again.") : guidance}
+      </p> : null}
       <details className="border-y border-ui text-sm"><summary className="cursor-pointer py-3 text-secondary">{zh ? "增量与复制状态" : "Changes and replication"}</summary>
-        <dl><StatusRow label={zh ? "本次写入" : "Last write"}>{bytes(value.written_bytes)}</StatusRow>
+        <dl className="divide-y divide-[var(--border)]">
+          {value.last_success && value.restore_verified != null ? <StatusRow label={zh ? "此恢复点的恢复演练" : "Restore drill for this point"}>
+            {value.restore_verified ? (zh ? "已验证" : "Verified") : (zh ? "尚无验证记录" : "No verification recorded")}
+          </StatusRow> : null}
+          {value.checked_at ? <StatusRow label={zh ? "目标检查时间" : "Destination checked"}>{timestamp(value.checked_at)}</StatusRow> : null}
+          <StatusRow label={zh ? "上次成功写入" : "Last successful write"}>{bytes(value.written_bytes)}</StatusRow>
           <StatusRow label="LSN">{value.lsn ?? "—"}</StatusRow>
-          <StatusRow label={zh ? "未同步 / 保留的 WAL" : "Lag / retained WAL"}>{bytes(value.lag_bytes)} / {bytes(value.wal_bytes)}</StatusRow></dl>
+          <StatusRow label={zh ? "未同步 / 保留的 WAL" : "Lag / retained WAL"}>{bytes(value.lag_bytes)} / {bytes(value.wal_bytes)}</StatusRow>
+          {value.safe_wal_bytes != null ? <StatusRow label={zh ? "复制槽安全余量" : "Safe WAL headroom"}>{bytes(value.safe_wal_bytes)}</StatusRow> : null}
+          {value.wal_free_bytes != null ? <StatusRow label={zh ? "WAL 磁盘可用" : "WAL disk available"}>{bytes(value.wal_free_bytes)}</StatusRow> : null}
+        </dl>
       </details>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-secondary">{zh ? "每日" : "Daily"} {value.schedule} · {value.timezone}</span>
-        <button type="button" className="btn-secondary min-h-11 px-3 text-sm" disabled={busy || value.state === "offline"} onClick={() => run.mutate()}>{zh ? "立即备份" : "Back up now"}</button></div>
-      {run.isError ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{zh ? "未能确认请求，请刷新状态后再试。" : "Request unconfirmed. Refresh the status before retrying."}</p> : null}
-    </> : query.isError ? <button type="button" className="btn-secondary mt-2 min-h-11 px-3 text-sm" onClick={() => void query.refetch()}>{zh ? "重试" : "Retry"}</button> : null}
+        {uncertain || value.state === "offline" ? <button type="button" className="btn-secondary min-h-11 px-3 text-sm" disabled={query.isFetching}
+          onClick={() => void refresh()}>{zh ? "核对状态" : "Check status"}</button> :
+          <button type="button" className="btn-secondary min-h-11 px-3 text-sm" disabled={busy}
+            onClick={() => run.mutate()}>{value.state === "failed" || value.state === "stale" ? (zh ? "立即重试" : "Retry now") : (zh ? "立即备份" : "Back up now")}</button>}</div>
+    </> : query.isError ? <button type="button" className="btn-secondary mt-2 min-h-11 px-3 text-sm" onClick={() => void refresh()}>{zh ? "重试" : "Retry"}</button> : null}
   </section>;
 }

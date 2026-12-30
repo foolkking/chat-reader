@@ -60,10 +60,10 @@ for (const [width, locale] of [[375, "zh-CN"], [768, "en-US"], [1440, "en-US"]] 
       await page.unroute("**/api/admin/runtime-status");
       await runtime.getByRole("button", { name: /Refresh status|刷新状态/ }).click();
       await expect(runtime.getByRole("alert")).toHaveCount(0);
+      await expectBackupRecovery(page, runtime, width);
       await page.goto(`${base}/library`);
       await expect(page.locator("p:visible, span:visible").filter({ hasText: /^Offline ready|^Existing offline version is available|^可离线启动|^现有离线版本可用/ }).first()).toBeVisible();
-      const network = await context.newCDPSession(page);
-      await network.send("Network.enable");
+      const network = await context.newCDPSession(page); await network.send("Network.enable");
       await context.setOffline(true);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
       await page.reload({ waitUntil: "domcontentloaded" });
@@ -169,4 +169,56 @@ async function expectRuntimeWithCollapsedUpdates(runtime: Locator, page: Page) {
   await expect(panel).toContainText(`API ${api_version}`);
   await toggle.click();
   await expect(panel).toHaveCount(0);
+}
+
+async function expectBackupRecovery(page: Page, runtime: Locator, width: number) {
+  const endpoint = "**/api/admin/core-backup";
+  const retry = "2026-12-30T04:01:00+08:00";
+  const point = { schedule: "03:00", timezone: "Asia/Shanghai", last_success: "2026-12-29T03:00:00+08:00",
+    checked_at: "2026-12-30T03:59:00+08:00", lsn: "1E/12345678", available_bytes: 4587904257, target_available: true,
+    wal_bytes: 211111111, lag_bytes: 11111111, safe_wal_bytes: 3211111111, restore_verified: false };
+  let response: Record<string, unknown> = { ...point, state: "failed", retry_at: retry, error: "transfer_failed" };
+  let posts = 0;
+  await page.route(endpoint, route => {
+    if (route.request().method() === "POST") {
+      posts++;
+      return route.abort("failed");
+    }
+    return route.fulfill({ json: response });
+  });
+  const backup = runtime.getByRole("region", { name: /Core data backup|核心数据备份/ });
+  const refresh = () => runtime.getByRole("button", { name: /Refresh status|刷新状态/ }).click();
+  try {
+    await refresh();
+    await expect(backup.locator("time")).toHaveAttribute("datetime", retry);
+    await expect(backup.getByRole("alert")).toHaveCount(0);
+    const disclosure = backup.locator("summary");
+    await disclosure.focus(); await page.keyboard.press("Enter");
+    await expect(backup.getByText(/No verification recorded|尚无验证记录/)).toBeVisible();
+    await expect(backup.getByText("1E/12345678")).toBeVisible();
+    expect(await backup.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (process.env.E2E_SETTINGS_SCREENSHOTS) await backup.screenshot({ path: `${process.env.E2E_SETTINGS_SCREENSHOTS}/backup-retry-${width}.png` });
+    await backup.getByRole("button", { name: /Retry now|立即重试/ }).click();
+    await expect(backup.getByRole("alert")).toContainText(/Request unconfirmed|尚未确认备份请求/);
+    response = { ...point, state: "queued" };
+    await backup.getByRole("button", { name: /Check status|核对状态/ }).click();
+    await expect(backup.getByRole("status")).toHaveText(/Queued|已排队/);
+    await expect(backup.getByRole("button")).toBeDisabled();
+    response = { ...point, state: "running" };
+    await refresh();
+    await expect(backup.getByRole("status")).toHaveText(/Backing up|正在备份/);
+    await expect(backup.getByRole("button")).toBeDisabled();
+    response = { ...point, state: "stale", error: "slot_lost", needs_attention: true };
+    await refresh();
+    await expect(backup.getByRole("alert")).toContainText(/replication slot|复制槽/);
+    response = { ...point, state: "offline" };
+    await refresh();
+    await expect(backup.getByRole("alert")).toContainText(/heartbeat|心跳/);
+    response = { ...point, state: "success", restore_verified: true };
+    await backup.getByRole("button", { name: /Check status|核对状态/ }).click();
+    await expect(backup.getByText(/^(Verified|已验证)$/)).toBeVisible();
+    await expect(backup.getByRole("alert")).toHaveCount(0);
+    await expect(backup.getByRole("button", { name: /Back up now|立即备份/ })).toBeEnabled();
+    expect(posts).toBe(1);
+  } finally { await page.unroute(endpoint); }
 }

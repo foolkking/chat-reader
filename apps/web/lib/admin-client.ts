@@ -39,6 +39,10 @@ export type CoreBackup = {
   schedule?: string; timezone?: string; last_success?: string; lsn?: string; target_available?: boolean;
   lag_bytes?: number | null; wal_bytes?: number | null; available_bytes?: number | null; written_bytes?: number;
   generation?: number; error?: string | null;
+  last_attempt?: string; retry_at?: string | null; failures?: number; needs_attention?: boolean;
+  checked_at?: string; probe_error?: string | null; age_seconds?: number | null; overdue?: boolean;
+  safe_wal_bytes?: number | null; wal_free_bytes?: number | null; wal_bytes_per_second?: number;
+  wal_pressure?: boolean; wal_probe_error?: boolean; restore_verified?: boolean;
 };
 export type BackupRecord = { id: string; operation: "BACKUP" | "RESTORE"; status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED"; artifact_name: string | null; byte_size: number | null; summary: Record<string, unknown>; created_at: string; completed_at: string | null };
 export type AuditEntry = { id: string; actor_user_id: string; action: string; target_user_id: string | null; resource_type: string | null; resource_id: string | null; result: string; metadata: Record<string, unknown>; request_id: string | null; created_at: string };

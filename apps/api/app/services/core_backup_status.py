@@ -8,7 +8,10 @@ from app.services.administration import record_admin_audit
 
 
 DISPLAY = {"schedule", "timezone", "last_success", "generation", "lsn", "lag_bytes", "wal_bytes",
-           "available_bytes", "written_bytes", "target_available", "error"}
+           "available_bytes", "written_bytes", "target_available", "error", "last_attempt", "retry_at",
+           "failures", "needs_attention", "checked_at", "probe_error", "age_seconds", "overdue",
+           "safe_wal_bytes", "wal_free_bytes", "wal_bytes_per_second", "wal_pressure", "wal_probe_error",
+           "restore_verified"}
 
 
 def snapshot(db, *, actor=None, request_id=None):

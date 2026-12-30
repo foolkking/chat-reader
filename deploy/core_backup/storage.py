@@ -262,9 +262,15 @@ class Store:
         require(point and verified == name and not (self.r2 and apply), 'drill_required')
         self.check(point, deep=True)
         keep = self.dependencies(point) | {name}
-        pending = [p.name for p in self.root.iterdir() if self.pattern.fullmatch(p.name) and p.name not in keep]
+        pending = sorted((p.name for p in self.root.iterdir()
+                          if self.pattern.fullmatch(p.name) and p.name not in keep),
+                         key=lambda entry: (entry.startswith(self.prefix + 'block-'), entry))
         if apply:
             require(self.latest()[0] == name, 'forked_history')
+            for entry in pending:
+                require(self.path(entry).is_file(), 'unsafe_target')
+            # Retire obsolete manifests before any of their unshared blocks.
+            # Another run can safely resume after an interrupted unlink.
             for entry in pending:
                 self.path(entry).unlink()
             sync_dir(self.root)
