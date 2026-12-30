@@ -1,5 +1,7 @@
 # Project State
 
+开发版[额度变更后继续原操作](docs/system/ADMINISTRATIVE_QUOTAS.md#recheck-limits)保留导入文件和导出选区，核对不重复提交。[离线修改](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#sync-rejection)按失败项隔离，保留真实冲突。见[07.07 隔离验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-recheck)。尚未上线。
+
 开发版[功能与默认值](docs/system/ADMINISTRATIVE_QUOTAS.md#capacity-controls)在首屏设置容量和全站后台并发。旧对话上限须主动调整，切换和冲突保留账户特例及未提交的输入。[三种屏宽与真实保存验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-admin)已在隔离环境通过，未上线。
 
 开发版[导出和下载](docs/system/ADMINISTRATIVE_QUOTAS.md#export-integrity)核对消息版本归属、每对话额度和领取文件时的访问权限。覆盖直接下载、后台批量、Context、个人和系统归档、单对话离线包。见[解压与回导实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-export)。尚未上线。

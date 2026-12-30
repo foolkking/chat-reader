@@ -59,13 +59,13 @@
 
 [07.06 管理页迁移和恢复](#quota-admin)已本地验收。
 
-- [ ] 07.07 零不限、继承、覆盖、等值、超一单位、修订冲突和并发重验贯穿所有入口。用户可见剩余量、拒绝原因及下一步一致。
-  - 07.07a 分别验证默认、清空继承、显式 0、正数、跟随单文件和恢复旧值。对比页面显示、API 请求、入队、执行、结算与重新生成，区分恢复旧回执和新操作。
-  - 07.07b 两个会话并发占用最后的空间，降额后重试、撤销、回滚、重复写入已去重对象。对照账本与业务记录，失败不扣两次。
-  - 07.07c 直接及后台导出遇到上限时保留当前选择和设置。未改变条件不盲目重发，额度变化后能在原位置重新核对并继续。对照中英文、管理员修改、刷新及离线同步积压，检查一条失败是否拖住其余条目。
+[07.07 选区和回执实测](#quota-recheck)记录调额、断网、并发和恢复阶段。
+
 - [ ] 07.08 网页与插件统一写前临时盘检查，覆盖多片竞争、空间不足、配额耗尽、断网、续传去重、取消和清理。
   - 07.08a 检查网页普通与自适应上传、插件单条和批量、追加、附件上传的写入目录及文件系统。写前计入同时在途片，平台缺少 `EDQUOT` 时原始错误仍可区分。
   - 07.08b 写前通过后再注入短写、空间耗尽和配额异常。核对临时文件、已确认偏移、摘要、重传、放弃、租约和恢复后的实际可用空间。
+  - 07.08c 分清 HTTP 接收暂存、导入卷、附件隔离区、对象发布目录。核对同卷不同目录争用、异卷互不扣减、已占用的前缀、上次中断后未确认的尾部。小文件和末片按实际所需字节判断，不能被整片估算拒绝。
+  - 07.08d 对比网页和插件接收同一组分片的请求、写入字节、确认偏移和最终哈希。校验短写、最后一次刷新失败、网络中止与磁盘不足不会冒充成功。错误按阶段告知重传、续传或重新选取，不能把未收齐的原件说成已保留。
 - [ ] 07.09 保留目录穿越、链接、解压膨胀、格式、哈希、扫描与所有权校验。附件缺失可定位、修复和重试，禁借资源检查绕过授权。
   - 07.09a 嵌套目录、软链、重复成员、异常比例、摘要错误、扫描中和隔离对象分别核对。覆盖跨账户同哈希和授权变化，失败响应不得泄露来源或私有路径。
   - 07.09b 核查附件完整性检查及修复使用的超长标识列表、SQL 参数、重复引用和历史版本。定位受影响消息，修复后重试，未损坏的内容保持原样。
@@ -550,3 +550,21 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 - 04:54:20 至 04:55:06 `node scripts/ux/admin-quota-browser.mjs` 基线成功，12 次写请求。390 像素下权限占据顶部，并发和旧值分散在多组。05:07:52 `red1` 新断言失败，旧确认未说明将丢弃插件额度草稿。05:20:53 `fix1` 14 次写成功。05:26:10 `red2` 新用例重开页面后未展开插件组，定位超时。补展开步骤后 `red3` 05:27:29 失败，读取冲突后未完成的 `-` 被服务器的 `32` 替代。05:29:00 至 05:29:16 `fix2` 同命令退出 0，保留原断言并核对 16 次写。含取消、键盘切换、恢复已保存值、显式取消八项上限、另一管理员切换模式、冲突和丢回执后的核查。中文与英文 375、1280 像素验证容量、全站并发、旧上限在视口内及横向溢出，4.5 GiB 重新打开仍精确显示。
 - [07.05 的 61 项回归](#quota-export)含迁移与执行器。05:10 `feature07f1` 2 过 11.74 秒。05:33:42 至 05:34:03 `python -m pytest -q --tb=short tests/test_annotation_sync_postgres.py::test_new_installation_uses_capacity_without_replacing_existing_limits test_features07f.py tests/test_background_parallel.py::test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts`，3 过 15.16 秒。PostgreSQL 17.10 隔离 schema 验证空库初始化、再次调用保留设置。临时 FastAPI 夹具将八项分别设为 1 至 8，两个账户中一个覆盖单文件 7、批注 9、并发 2。切至容量及全站 1 后同人和跨人双槽均拒绝。八项清零后仍保留批注 9。写入 4 字节正好满，降至 1 字节后拒绝新增，读取、Markdown 导出仍完整。删除后用量、对话和消息版本均为 0。切回分项恢复各自的 7 和 1 MiB。
 - 05:29:01 至 05:32:15 `corepack pnpm run typecheck`、`corepack pnpm run lint`、`corepack pnpm --filter web build` 均退出 0。真实 Next、API、单监督器、PostgreSQL 16.16 和 Chromium 下 `corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/settings-feature-recovery.spec.ts` 11 过 1.2 分钟，含 GET、PUT 超时及重复冲突。05:32:25 至 05:32:42 同命令运行临时 `e2e/quota-live07f.spec.ts` 3 过 15.8 秒。375、768、1440 像素分别设置单文件 17、插件跟随、八项 1000 至 1007。核对取消、保存、管理员值与账户能力、清零八项、刷新、并发改回分项后比较、放弃修改及旧设置恢复。查看 375 中文与 768 英文截图，首屏可见容量、全站并发和八项提示。每轮还原隔离库原设置并读回。临时补验不计入现有 CI 清册。
+
+<a id="quota-recheck"></a>
+### 07.07 额度、选区和已提交回执
+
+- [x] 07.07 零不限、继承、覆盖、等值、超一单位、修订冲突和并发重验贯穿所有入口。用户可见剩余量、拒绝原因及下一步一致。
+  - 07.07a 分别验证默认、清空继承、显式 0、正数、跟随单文件和恢复旧值。对比页面显示、API 请求、入队、执行、结算与重新生成，区分恢复旧回执和新操作。
+  - 07.07b 两个会话并发占用最后的空间，降额后重试、撤销、回滚、重复写入已去重对象。对照账本与业务记录，失败不扣两次。
+  - 07.07c 直接及后台导出遇到上限时保留当前选择和设置。未改变条件不盲目重发，额度变化后能在原位置重新核对并继续。对照中英文、管理员修改、刷新及离线同步积压，检查一条失败是否拖住其余条目。
+
+2026-12-31 北京时间，起点 `8a5fa3ccc0f1dfd7287e2f74687cfc557463e8de`，实现 `08bd442215b5aed84a4a9af731f496715d501090`。Windows、Python 3.11.7、独立 PostgreSQL 17.10 与 16.16、单监督器、Next、Chromium。两份浏览器测试副本的 14 个 Web 源文件在最终检查时与工作区逐字节一致。以下均为隔离环境。没有应用到线上，没有远端 CI。
+
+- 延续 [07.01 至 07.06 的分项验收](#quota-formats)。05:35:33 至 05:44:46 `scope07gfull1` 是变更前 14 文件 170 过，540.93 秒。嵌套内容校验原为字符串 422。`sync07gred` 新增错误位置与脱敏断言后 2 败，`sync07gfix` 23 过。06:15:21 至 06:26:42 `scope07gfull2` 在 `apps/api` 运行 `python -m pytest -q --tb=short --basetemp <任务目录>`，独立 schema 和临时目录，187 项通过，669.30 秒，退出 0。文件为 `tests/test_{admin_quota_migration_postgres,admin_upload_quotas,support_requests,support_postgres,account_storage,storage_merge_regressions,extension_attachment_quotas,append_capacity_quotas,scoped_quotas_and_grants,annotation_sync_postgres,archive_capacity_recovery,background_parallel,feature_policy_postgres,feature_policy_recovery,annotation_conflict_resolution,offline_annotations_api}.py`。两个数据库会话争用最后 1 字节，只有一个提交，回滚释放账本。降额、同账户去重、不同账户同内容、旧回执与重新生成分别检查。14 个原同步节点不变。CI 增量清册 LF SHA-256 `e284afe04986c3b0fba9470af6680473891e2bbf6c4cb68cd5167d6d1a3b22ce`，Python 调度证据 10 过。
+- `sync07g-red` 原 5 过新 5 败，隔离用例间对象后验证 50 项中一项拒绝不阻塞其余 49 项。`sync07g-red2` 20 过 2 败，复现回执串批和部分成功后遇 403 仍触发下一轮，修正后相关 125 过。`batch07gred` 原 13 过新 1 败，列表漏算归档条目数。`old07gred` 原 10 过新 1 败，旧 409 没有冲突记录仍无法从失败页重试。06:37:56 Node 24.24.0 `node --test --test-concurrency=2 scripts/ci/quality-coverage-extension.test.mjs scripts/ux/{annotation-sync-isolation,sync-center-tab-read-scope,batch-action-recovery,batch-selection-progress,conversation-list-recovery,project-recovery,merge-reentry,annotation-workspace-reads,resumed-source-gates}.test.mjs` 243 过，0 跳过，9.72 秒。
+- `feature07gred` 缺并发选项，`export07gred` 缺核对入口，`export07gfix1` 模拟缺少选区额度，补成真实 1 到 2。06:29:03 至 06:30:08 `node scripts/ux/admin-quota-browser.mjs`、`node scripts/ux/export-recovery-browser.mjs` 退出 0。核对 16 次写和 375、800、1440 像素中英明暗 12 组，覆盖输入未完成、0 与继承、无关额度、二重选区、分包目录、批注筛选、丢响应和切换账户。
+- `sync07g1` 离线 2 过 1 败。首次注册在 440 毫秒完成，额外更新检查等到 3249 毫秒，副本先下载完，断网时页面 503。去掉首次重复等待后 `sync07g2` 原同步与冲突 7 过，`sync07gtime2` 3 过。另一次注册 406 毫秒，516 毫秒开始准备，109 个资源完整，下载 7535 毫秒。单样本不证明整体更快，断网早于首次缓存完成仍需联网准备。
+- `all07g1` 原浏览器 64 过，合成文件读回被固定 CI 库与路径保护拦下，1 败 9 未跑。改用 65438 的独立合成库、任务目录内对应的 `/tmp/chat-reader/imports`、本机模拟 SMTP 和 `settings_browser_fixture`。原读取保护、文件摘要断言均未改。补验 10 过。06:26:43 至 06:36:05 `all07g2` 在隔离副本 `corepack pnpm run typecheck`、`corepack pnpm run lint`、`corepack pnpm --filter web build`、`corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/settings-{offline-sync,offline-conflicts,batch-export,direct-export,attachment-export,annotation-reads,annotation-writes,annotation-composition,feature-recovery,support-contextual,support}.spec.ts` 全部退出 0，原 74 项通过，7.6 分钟。有一组 1440 英文批量导出 43.3 秒慢样本。
+- 06:36:24 至 06:39:05 更新旧冲突标记处理后再次类型、lint、构建及原同步和冲突 7 项通过。额外 `flow07g1` 临时 6 项通过，34.1 秒。375 像素实际调高 CanJSON 消息数 1 到 2，核对不重发，手动下载读回两条。项目勾选与整项目均在 ZIP 条目数从 2 调至 3 后仅提交一次，三条来源都符合，任务提交成功。导入单文件超出 1 MiB，调整到 2 后手动预览才发送一次。真实 Dexie 50 条的第 38 条受限，按 50、49、1 提交，另测满容量时 1、1 重试，逐条核对原标识、正文、版本 1、容量和空队列。查看失败和容量截图，纠正英文单复数。临时补验不计入远端门禁。
+- 06:39:27 至 06:42:26 非认证隔离库 `corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/library-offline.spec.ts` 初次 3 过 1 败，测试副本未复制固定 Skill 包，22 未跑。补齐仓库两个固定 ZIP 并核对哈希，原 26 项全过，2.0 分钟，退出 0。含旧 Service Worker 升级、更新失败冷启动、窄屏、离线附件与检索和副本删除竞争。完整 PWA 仍在 12.09 跟踪。
