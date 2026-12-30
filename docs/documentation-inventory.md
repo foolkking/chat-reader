@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 更新[合并与后台拆分](system/BACKEND_AND_API.md#history-copy)、[原生追加和索引](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)及[本地回归、锁与临时空间](execution/DEEP_OPTIMIZATION_2026-12-30.md#history-local)，同步状态与导航。保留未完成的局部编辑与故障验证。
+
 2026-12-30 更新[消息版本和渲染块](system/DATA_AND_STORAGE.md#version-projection)、[容量结算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)及[读写配对与旧程序读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-write)，同步项目状态和导航。
 
 2026-12-30 补充[开发版目录和检索分页](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#rank-and-toc)与[查询及编辑开销](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-local)，同步状态与导航。尾延时和写放大保留在验收范围。

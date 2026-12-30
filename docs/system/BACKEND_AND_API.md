@@ -544,16 +544,16 @@ lookahead 之前共同筛选。2026-10-28 CI 修复撤回复合标签路径：�
 
 编辑默认生成新 MessageVersion；第一版永久不可覆盖或删除，第二版及以后可通过显式 `replace_current` 原地覆盖。版本选择只更新单消息 `current_version_id`，版本删除在需要时先回退当前版本，并重定位或标记批注。上述写操作会更新 message/conversation 派生字段、offline revision、blocks、headings 和 SearchDocument，并写审计事件。MessageVersion 记录 normalizer、Markdown parser、block builder 和 search document 版本；幂等 derived rebuild 任务可升级历史派生数据和旧 hash。
 
-会话拆分保留旧连续区间接口，并增加 split-workspace preview/execute 合同：`range_copy` 复制完整连续区间，`boundary_copy` 创建边界前后两个新会话，`discrete_copy` 只复制明确 ID。三种模式均不修改来源会话，并校验空结果、重复 ID、跨会话 ID、非法边界和 Project。
+<a id="history-copy"></a>
+### 开发版合并和拆分
 
-`POST /api/conversations/{id}/split-workspace/requests` 是带回执的新幂等执行入口，
-要求 1–128 字符 `Idempotency-Key`。它按来源对话与 key 做 PostgreSQL 事务锁，
-将规范化请求摘要、结果 ID/标题/计数与复制事务原子提交；相同请求返回同一结果，
-相同 key 的不同载荷返回结构化 409。权限在回执读取前再次核验；硬删除来源时回执级联删除。
-旧 `/split-workspace` 路径继续兼容但无键调用没有幂等保证。客户端只在同一已确认
-计划上安全重试。该回执表始于 migration `20261029_0054`，已随历史发布应用；
-当前源码和生产为单一 head `20261030_0058`。现行发布与回退边界见
-[部署记录](../deployment.md)；旧“0053/未发布”仅是 2026-10-29 前置检查点。
+`range_copy` 复制包含起止消息的连续区间，`boundary_copy` 在指定消息之后拆成两份，`discrete_copy` 按原顺序复制点选消息。原连续区间接口仍可用。三种模式都校验空结果、重复 ID、跨对话 ID、非法边界和目标项目。Reader 每页取 100 条摘要，按序号或消息锚点获取页外端点。`dialogue-index` 和预览返回 `source_revision`，新客户端提交时带回该值。来源发生变化时返回 409，须重新选择。
+
+合并和拆分以临时 SQLite 文件记录消息头和各类标识映射，按页写入同一个 PostgreSQL 事务，结束后释放临时文件。保留所选消息的历史版本、当前版本、渲染块、来源和附件引用。拆分只复制选区、历史及其批注实际使用的附件关联。原先没有块定位的版本级关联保留空位置，错误块、失效或跨对话引用仍拒绝。合并可在新副本中修复缺失关联。复制所属账户的批注、冲突关系及最近一次仍落在选区内的阅读位置，改写定位字段，保留原文中的普通标识。最后再次校验来源和目标项目。原对话内容及原阅读位置不变。
+
+`POST /api/conversations/{id}/split-workspace/requests` 要求 1–128 字符 `Idempotency-Key`。带 `Prefer: respond-async` 时，所选消息、历史版本、附件出现记录或块任一超过 200，或历史 Markdown 合计超过 512 KiB，返回 202 及 `conversation_split` 任务。其余按原同步路径返回 200。这些值仅决定执行位置。没有该偏好头的旧客户端仍可同步处理。旧 `/split-workspace` 无键调用没有幂等保证。
+
+受理和发布分别按来源与 key 取得事务锁。授权复核后优先返回已提交回执，其次返回已有任务，同键不同请求返回 409。任务中心按任务 ID 查询进度，只有提交成功才能打开结果。边界拆分的两份副本、回执和任务成功状态共同提交。取消或失败不留下半份副本。硬删除来源会级联删除回执。沿用 `20261029_0054` 的回执表，当前 head 为 `20261219_0074`。见[实测与限制](../execution/DEEP_OPTIMIZATION_2026-12-30.md#history-local)及[部署记录](../deployment.md)。
 
 ### Share
 
