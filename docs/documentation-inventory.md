@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 更新[任务等待与取消](system/BACKEND_AND_API.md#task-waits)、[并发与让出条件](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-turns)、[退出与资源信号](system/OBSERVABILITY_CONTRACT.md#worker-pressure)、[第 06 组本地验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-local)、入口与项目状态。区分准入读数、整栈资源、故障注入与生产情况。
+
 2026-12-30 补齐[局部编辑与统计发布](system/BACKEND_AND_API.md#history-copy)和[并发、回滚及重试验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#history-races)。第 05 组本地十项通过，长追加和资源短缺分项继续跟踪。
 
 2026-12-30 更新[合并与后台拆分](system/BACKEND_AND_API.md#history-copy)、[原生追加和索引](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)及[本地回归、锁与临时空间](execution/DEEP_OPTIMIZATION_2026-12-30.md#history-local)，同步状态与导航。保留未完成的局部编辑与故障验证。

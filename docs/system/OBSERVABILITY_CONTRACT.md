@@ -1,5 +1,14 @@
 # Observability Contract
 
+<a id="worker-pressure"></a>
+## 开发版调度与进程退出诊断
+
+`worker_scheduling_paused` 记录原因和再次尝试的间隔。同一段暂停内，仅在原因或间隔变化时再次记录。`partner_admission_deferred` 用于第二个执行槽，`execution_control_unavailable` 用于执行期间状态读取失败。原因取自已知系统错误号、SQLSTATE 和连接池异常类型。未知数据库故障保留为 `database`，不推断内存短缺。事件不包含驱动错误正文、SQL、连接串、命令行或任务内容。
+
+`worker_execution_exit` 记录异常退出或停止时的执行槽、原因和退出码。Linux cgroup v2 读数齐全且计数未回退时，可同时看到观察期间的 CPU 节流微秒数与组内 OOM 杀进程次数。缺失值不补零。其他进程也会改变同组计数，单凭退出码 137、信号 9 或该计数均无法认定具体进程的退出原因。最终任务结果按数据库租约与提交回执核对。
+
+下文按日期保留各阶段的测试和实现背景。当前并发条件见[受控执行与让出](INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-turns)。
+
 ## Synthetic resource-failure projection — source 2026-11-15
 
 The disposable CI memory gate now retains its last real task status, observed

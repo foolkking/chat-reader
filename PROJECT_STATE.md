@@ -1,5 +1,7 @@
 # Project State
 
+开发版[执行调度与进展恢复](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-turns)已通过[隔离并发和故障验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-stress)。重建可以在完整批次之间让出，追加仅扫描一次选区，仍需持锁到整笔事务结束。任务中心区分排队继续、资源不足和无进展停止。部分压力样本较慢，尚未上线。
+
 开发版[局部编辑和统计发布](docs/system/BACKEND_AND_API.md#history-copy)在写回前核对并发修订。已通过[事务中断、重试与 15,000 轮补验](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#history-races)。追加复测曾出现一次未确定具体原因的资源错误，保留在配额专项。生产未变更。
 
 开发版[合并与拆分](docs/system/BACKEND_AND_API.md#history-copy)保留所选消息的完整版本、批注与定位，大拆分可在后台执行。原生追加复用目标账户已有对象。[15,000 轮配对实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#history-local)显示拆分和追加的 SQL 大幅减少，小对话合并有慢样本，长追加仍持锁。尚未上线。
