@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useInteractionDialog } from "../../components/interaction-dialog-provider";
 import { usePreferences } from "../../components/preferences-provider";
+import { scanScopeError } from "../../components/cleanup-conversation-picker";
 import { ApiRequestError, getCleanupRescanRequest, rescanCleanup } from "../../lib/api";
 import { getCurrentOfflineRuntimeUserId } from "../../lib/auth-client";
 import { authenticationGeneration, offlineAuthenticationRequired } from "../../lib/offline-access";
@@ -62,7 +63,7 @@ export function useCleanupRescan(scanId: string | null, onNext: (scan: CleanupSc
         clear(current); setPhase("idle");
         setMessage(error.status === 404 ? (zh ? "原审查已不可用，请从任务中心重新打开。" : "The original review is unavailable. Reopen it from the task center.")
           : error.message.includes("No active cleanup rules") ? (zh ? "请先在规则库启用至少一条噪声规则。" : "Enable at least one rule in the rule library first.")
-            : (zh ? "原范围已没有可扫描的活动对话。" : "There are no active conversations left in the original scope."));
+            : scanScopeError(error.message, zh) ?? (zh ? "原范围已没有可扫描的活动对话。" : "There are no active conversations left in the original scope."));
       } else {
         setPhase("unknown");
         setMessage(mode === "check" ? (zh ? "核对失败，原请求仍保留。请重试核对。" : "The check failed. Your original request is kept; retry the check.")

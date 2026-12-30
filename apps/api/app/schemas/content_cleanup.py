@@ -75,7 +75,9 @@ class CleanupRuleRead(BaseModel):
 class CleanupScanCreate(BaseModel):
     source: Literal["READER", "BATCH"] = "READER"
     scope_type: Literal["CURRENT_CONVERSATION", "SELECTED_CONVERSATIONS", "ALL_ACTIVE"]
-    conversation_ids: Annotated[list[UUID], AfterValidator(quota_length("batch_action_count"))] = Field(default_factory=list)
+    # ALL_ACTIVE may include a stale page from an older client. Admission
+    # checks the actual account-owned snapshot, including global and rescans.
+    conversation_ids: list[UUID] = Field(default_factory=list)
     message_id: UUID | None = None
     selection_start_offset: int | None = Field(default=None, ge=0)
     selection_end_offset: int | None = Field(default=None, ge=0)

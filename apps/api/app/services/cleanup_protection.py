@@ -63,7 +63,8 @@ def candidate_query(db, scan_id, *, occurrence_ids=None, rule_id=None, conversat
     query = db.query(Occurrence).filter(Occurrence.scan_id == scan_id,
         Occurrence.decision.in_(("KEEP", "DELETE", "PROTECTED")))
     if occurrence_ids is not None:
-        query = query.filter(Occurrence.id.in_(occurrence_ids))
+        from app.services.exporting.selection_scope import uuid_members
+        query = query.filter(uuid_members(db, Occurrence.id, occurrence_ids))
     else:
         # Group consent cannot accidentally become a whole-scan/global switch.
         if rule_id is None:

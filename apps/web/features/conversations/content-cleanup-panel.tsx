@@ -10,12 +10,13 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ContentCleanupRuleSettings } from "../../components/content-cleanup-rule-settings";
+import { CleanupConversationPicker, scanScopeError } from "../../components/cleanup-conversation-picker";
+import { authenticationGeneration } from "../../lib/offline-access";
 import { usePreferences } from "../../components/preferences-provider";
 import { useInteractionDialog } from "../../components/interaction-dialog-provider";
 import {
   createCleanupScan,
   getCleanupScan,
-  getConversations,
   ApiRequestError,
   getCleanupOutcome,
   getCleanupDismissal,
@@ -28,7 +29,6 @@ import { CleanupRescanControls, useCleanupRescan } from "./use-cleanup-rescan";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import type {
   CleanupOccurrenceRead,
-  ConversationListItem,
   CleanupScanRead,
 } from "../../lib/types";
 
@@ -64,6 +64,8 @@ function cleanupStartErrorMessage(error: unknown, zh: boolean): string {
         : "This scan already has a task. Check the task center before trying again.";
     }
     if (error.status === 422) {
+      const scopeError = scanScopeError(detail, zh);
+      if (scopeError) return scopeError;
       if (/no active cleanup rules|没有.*规则|活动.*规则/.test(detail)) {
         return zh
           ? "请先在规则库启用至少一条噪声规则。"
@@ -179,7 +181,7 @@ export function ContentCleanupDialog(
         data-testid="content-cleanup-surface"
         className={`relative max-h-[88dvh] min-h-0 w-full overflow-hidden rounded-t-2xl border border-ui bg-page shadow-2xl sm:rounded-xl ${resultView ? "sm:max-w-xl" : "h-[min(88dvh,800px)] sm:max-w-6xl"}`}
       >
-        <ContentCleanupPanel {...panelProps} onClose={() => void close()} onDirtyChange={setDirty} onResultViewChange={setResultView} />
+        <ContentCleanupPanel key={`${authenticationGeneration()}:${panelProps.conversationId}:${panelProps.initialScanId}`} {...panelProps} onClose={() => void close()} onDirtyChange={setDirty} onResultViewChange={setResultView} />
       </div>
     </div>
   );
@@ -217,19 +219,11 @@ export function ContentCleanupPanel({
   const rescan = useCleanupRescan(scanId, showRescan);
   const [resultScanId, setResultScanId] = useState<string | null>(null);
   const acknowledgeResult = useCallback((value: boolean) => setResultScanId(value ? scanId : null), [scanId]);
-  const [scopeType, setScopeType] = useState<ScopeType>("CURRENT_CONVERSATION");
+  const [scopeType, setScopeType] = useState<ScopeType>(conversationId ? "CURRENT_CONVERSATION" : "SELECTED_CONVERSATIONS");
   const [scanWholeConversation, setScanWholeConversation] = useState(false);
   const [selectedConversationIds, setSelectedConversationIds] = useState<
     string[]
   >(conversationId ? [conversationId] : []);
-  const candidatesQuery = useQuery({
-    queryKey: ["content-cleanup-conversations"],
-    queryFn: () => getConversations({ statusScope: "active", limit: 5000 }),
-    enabled:
-      !initialScanId && !selection && scopeType !== "CURRENT_CONVERSATION",
-    staleTime: 30_000,
-  });
-  const candidates = candidatesQuery.data ?? [];
   // A source-editor selection is a focused review, not an implicit claim that
   // the rest of the conversation was scanned. The owner can promote it to a
   // full current-conversation scan without leaving this review surface.
@@ -245,7 +239,7 @@ export function ContentCleanupPanel({
             ? [conversationId]
             : []
           : scopeType === "ALL_ACTIVE"
-            ? candidates.map((item) => item.id)
+            ? []
             : selectedConversationIds;
       return createCleanupScan({
         source:
@@ -417,8 +411,7 @@ export function ContentCleanupPanel({
             zh={zh}
             conversationId={conversationId}
             scopeType={scopeType}
-            setScopeType={setScopeType}
-            candidates={candidates}
+            setScopeType={value => { startMutation.reset(); setScopeType(value); }}
             selectedConversationIds={selectedConversationIds}
             setSelectedConversationIds={setSelectedConversationIds}
             pending={startMutation.isPending}
@@ -524,7 +517,6 @@ function ScopePicker({
   conversationId,
   scopeType,
   setScopeType,
-  candidates,
   selectedConversationIds,
   setSelectedConversationIds,
   pending,
@@ -534,7 +526,6 @@ function ScopePicker({
   conversationId?: string;
   scopeType: ScopeType;
   setScopeType: (scope: ScopeType) => void;
-  candidates: ConversationListItem[];
   selectedConversationIds: string[];
   setSelectedConversationIds: React.Dispatch<React.SetStateAction<string[]>>;
   pending: boolean;
@@ -544,21 +535,20 @@ function ScopePicker({
     pending ||
     (scopeType === "CURRENT_CONVERSATION"
       ? !conversationId
-      : scopeType === "ALL_ACTIVE"
-        ? !candidates.length
-        : !selectedConversationIds.length);
+      : scopeType === "SELECTED_CONVERSATIONS" && !selectedConversationIds.length);
   return (
     <div className="mb-4 space-y-3">
       <label className="block text-xs font-semibold text-secondary">
         {zh ? "扫描范围" : "Scan scope"}
         <select
           value={scopeType}
+          disabled={pending}
           onChange={(event) => setScopeType(event.target.value as ScopeType)}
           className="mt-1 min-h-10 w-full rounded-lg border border-ui bg-surface px-3 text-sm text-primary"
         >
-          <option value="CURRENT_CONVERSATION">
+          {conversationId ? <option value="CURRENT_CONVERSATION">
             {zh ? "当前对话" : "Current conversation"}
-          </option>
+          </option> : null}
           <option value="SELECTED_CONVERSATIONS">
             {zh ? "选择活动对话" : "Selected active conversations"}
           </option>
@@ -568,40 +558,13 @@ function ScopePicker({
         </select>
       </label>
       {scopeType === "SELECTED_CONVERSATIONS" ? (
-        <div className="max-h-48 divide-y divide-ui overflow-y-auto border-y border-ui">
-          {candidates.map((item) => (
-            <label
-              key={item.id}
-              className="flex items-center gap-2 px-2 py-2 text-sm text-primary hover:bg-subtle"
-            >
-              <input
-                type="checkbox"
-                checked={selectedConversationIds.includes(item.id)}
-                onChange={() =>
-                  setSelectedConversationIds((current) =>
-                    current.includes(item.id)
-                      ? current.filter((id) => id !== item.id)
-                      : [...current, item.id],
-                  )
-                }
-                className="h-4 w-4 accent-[var(--accent)]"
-              />
-              <span className="truncate">{item.display_title}</span>
-            </label>
-          ))}
-          {!candidates.length ? (
-            <p className="px-2 py-4 text-xs text-secondary">
-              {zh ? "没有找到活动对话。" : "No active conversations found."}
-            </p>
-          ) : null}
-        </div>
+        <CleanupConversationPicker zh={zh} selected={selectedConversationIds} onChange={setSelectedConversationIds} disabled={pending} />
       ) : null}
       {scopeType === "ALL_ACTIVE" ? (
         <p className="text-xs text-secondary">
-          {candidates.length}{" "}
           {zh
-            ? "个活动对话将被扫描；归档对话不受影响。"
-            : "active conversations will be scanned; archived conversations are excluded."}
+            ? "扫描提交时的全部活动对话，归档对话除外。"
+            : "Scan every active conversation at submission time. Archived conversations are excluded."}
         </p>
       ) : null}
       <div className="flex justify-end">

@@ -2539,6 +2539,103 @@
           "project_id": ""
         }
       ]
+    },
+    "settings-global-scan-recovery.spec.ts": {
+      "previous_source_lf_sha256": "0703fd187a20c25fe148d7a9c5b4b2d1d2d32fcccf40c30b7ffa2b4bf733bf37",
+      "source_lf_sha256": "f31b823ad8231d017e1d6a19773d68915c2525c016d7bc3cf64bc4858c916482",
+      "cases": [
+        {
+          "id": "b9324d337b60a14c12ab-1c84ed57ff999f777e0f",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "375px: admitted scan feedback does not wait for pending-list refresh",
+          "line": 37,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-d9aeba2b2bc9762c2716",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "375px: lost response survives reload and read-only recovery opens actual review",
+          "line": 52,
+          "column": 43,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-4c9c3cd57833d4f76252",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "768px: lost response survives reload and read-only recovery opens actual review",
+          "line": 52,
+          "column": 43,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-b813fca727d608388fc8",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "1440px: lost response survives reload and read-only recovery opens actual review",
+          "line": 52,
+          "column": 43,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-53e0d15ef43f713889b9",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "768px: undelivered request can be resubmitted with the same key",
+          "line": 99,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-0be4e15ade6dff75b3ca",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "1440px: a closed review resolves the request without creating another task",
+          "line": 132,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-0bf7a58d791da156b783",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "375px: empty library gives actionable feedback and no false task",
+          "line": 152,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-0f0cacf9a685092e074a",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "768px: no enabled rule explains recovery without creating a task",
+          "line": 222,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-45bf83341ef6a3606bb5",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "1440px: admission deadline retains the request and restores result checking",
+          "line": 240,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        },
+        {
+          "id": "b9324d337b60a14c12ab-afcc04c350a7231b6696",
+          "file": "settings-global-scan-recovery.spec.ts",
+          "title": "1440px: rule library inside a review returns to the task center with the new scan",
+          "line": 256,
+          "column": 5,
+          "timeout": 90000,
+          "project_id": ""
+        }
+      ],
+      "reason": "Retain all original global scan recovery cases and deadlines. Also check scoped submissions, keyboard paging, selection retention, quota errors and no widening after reload."
     }
   },
   "api_collection_revisions": {
@@ -5523,6 +5620,23 @@
         "tests/test_search_correctness_postgres.py::test_rename_updates_each_changed_row_once_and_preserves_attachment_names"
       ],
       "reason": "Keep both existing PostgreSQL search cases. Check single-write vector updates, skipped unchanged rows, repair, rollback and rename isolation."
+    },
+    "tests/test_cleanup_scan_requests_postgres.py": {
+      "previous_source_lf_sha256": "2f52f3499c8e793ff90abdf796a8783f3d7aacc02072bee172ecd5fcd0fb01bd",
+      "source_lf_sha256": "d6dcb74757cc981f7c5e2042a61013723d6c52c49513740ad5a26bede6ae5671",
+      "previous_nodeids": [
+        "tests/test_cleanup_scan_requests_postgres.py::test_concurrent_request_creates_one_job_and_snapshot"
+      ],
+      "nodeids": [
+        "tests/test_cleanup_scan_requests_postgres.py::test_concurrent_request_creates_one_job_and_snapshot",
+        "tests/test_cleanup_scan_requests_postgres.py::test_scan_limits_use_owned_active_snapshot_and_replay_before_limits",
+        "tests/test_cleanup_scan_requests_postgres.py::test_large_scan_candidates_and_worker_do_not_expand_identifiers"
+      ],
+      "added_nodeids": [
+        "tests/test_cleanup_scan_requests_postgres.py::test_scan_limits_use_owned_active_snapshot_and_replay_before_limits",
+        "tests/test_cleanup_scan_requests_postgres.py::test_large_scan_candidates_and_worker_do_not_expand_identifiers"
+      ],
+      "reason": "Verify actual account-scoped scan limits, receipt recovery, ownership changes and a 65,537-conversation selection in PostgreSQL."
     }
   },
   "api_new_file_nodeids": {

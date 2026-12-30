@@ -13,6 +13,52 @@ from app.models.message_version import MessageVersion
 from app.services.ownership import OwnershipScope
 
 
+def snapshot_targets(db: Session, scope: OwnershipScope, ids: list[uuid.UUID] | None, *, automatic: bool):
+    """None means a fresh all-active scan. An empty rescan must never widen its scope."""
+    from app.services.exporting.selection_scope import uuid_members
+    from app.services.feature_policies import scoped_policy
+
+    maximum = 0 if automatic else scoped_policy(db, scope.owner_user_id, initialize=False)["batch_action_count"]
+    query = db.query(Conversation.id, Conversation.offline_revision).filter(scope.predicate(Conversation))
+    if ids is not None:
+        query = query.filter(uuid_members(db, Conversation.id, ids))
+    active = query.filter(Conversation.status == "active", Conversation.deleted_at.is_(None))
+    if maximum:
+        active = active.limit(maximum + 1)
+    targets = {cid: revision for cid, revision in active.yield_per(500)}
+    if maximum and len(targets) > maximum:
+        raise ValueError(f"Configured batch_action_count quota exceeded ({maximum}).")
+    if ids is not None and len(targets) != len(set(ids)):
+        if query.count() != len(set(ids)):
+            raise LookupError("Conversation not found.")
+        raise ValueError("Noise scans only support active conversations.")
+    if not targets:
+        raise ValueError("At least one active conversation is required.")
+    return targets
+
+
+def same_targets(db: Session, scan_id: uuid.UUID, targets: dict[uuid.UUID, int]) -> bool:
+    previous = db.query(
+        ContentCleanupScanTarget.conversation_id, ContentCleanupScanTarget.base_conversation_revision,
+    ).filter(ContentCleanupScanTarget.scan_id == scan_id)
+    # (scan_id, conversation_id) is unique. Check both directions without
+    # materializing a second dictionary for each reusable candidate.
+    count = 0
+    for cid, revision in previous.yield_per(500):
+        if targets.get(cid) != revision:
+            return False
+        count += 1
+    return count == len(targets)
+
+
+def save_targets(db: Session, scan_id: uuid.UUID, targets: dict[uuid.UUID, int]):
+    from itertools import islice
+    rows = (dict(scan_id=scan_id, conversation_id=cid, base_conversation_revision=revision, status="PENDING")
+            for cid, revision in targets.items())
+    while batch := list(islice(rows, 500)):
+        db.execute(ContentCleanupScanTarget.__table__.insert(), batch)
+
+
 def _request_key(request_id: uuid.UUID, scan_id: uuid.UUID | None = None) -> str:
     return str(request_id) if scan_id is None else f"rescan:{scan_id}:{request_id}"
 
@@ -37,22 +83,30 @@ def _bind_request(db: Session, job: BackgroundJob, key: str):
     db.flush()
 
 
-def queue_global_scan(db: Session, scope: OwnershipScope, request_id: uuid.UUID | None = None):
+def queue_global_scan(db: Session, scope: OwnershipScope, request_id: uuid.UUID | None = None,
+                      *, selected: list[uuid.UUID] | None = None):
     from app.services.content_cleanup import create_scan
+    binding = None
+    if selected is not None:
+        digest = hashlib.sha256()
+        for cid in sorted(set(selected)):
+            digest.update(cid.bytes)
+        binding = digest.hexdigest()
     if request_id is not None:
         _lock_request(db, scope, str(request_id))
         existing = find_request(db, scope, request_id)
         if existing is not None:
+            if existing.payload.get("cleanup_selection") != binding:
+                raise ValueError("This request belongs to a different scan scope.")
             return db.query(ContentCleanupScan).filter_by(background_job_id=existing.id).first(), existing
-    active_ids = [row[0] for row in db.query(Conversation.id).filter(
-        Conversation.status == "active", Conversation.deleted_at.is_(None), scope.predicate(Conversation))]
-    excluded = db.query(Conversation.id).filter(
-        Conversation.status == "archived", Conversation.deleted_at.is_(None), scope.predicate(Conversation)).count()
     # A new deliberate request re-evaluates current rules/exceptions. Retries of
     # that request always use the receipt, including after the review is closed.
-    scan, job = create_scan(db, source="BATCH", scope_type="ALL_ACTIVE", conversation_ids=active_ids,
-        excluded_archived_count=excluded, force_new=request_id is not None, ownership_scope=scope)
+    scan, job = create_scan(db, source="BATCH", scope_type="ALL_ACTIVE" if selected is None else "SELECTED_CONVERSATIONS",
+        conversation_ids=selected,
+        force_new=request_id is not None, ownership_scope=scope)
     if request_id is not None:
+        if binding is not None:
+            job.payload = {**job.payload, "cleanup_selection": binding}
         _bind_request(db, job, str(request_id))
     return scan, job
 

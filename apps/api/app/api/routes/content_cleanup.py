@@ -230,23 +230,26 @@ def rule_revisions(rule_id: uuid.UUID, request: Request, limit: int = Query(20, 
 
 
 @router.post("/scans", response_model=CleanupScanRead, status_code=status.HTTP_202_ACCEPTED)
-def start_scan(payload: CleanupScanCreate, request: Request, db: Session = Depends(get_db)) -> CleanupScanRead:
+def start_scan(payload: CleanupScanCreate, request: Request, db: Session = Depends(get_db),
+               idempotency_key: uuid.UUID | None = Header(default=None)) -> CleanupScanRead:
     scope = ownership_scope_from_request(request)
-    conversation_ids = payload.conversation_ids
-    if payload.scope_type == "ALL_ACTIVE":
-        conversation_ids = [row[0] for row in db.query(Conversation.id).filter(Conversation.status == "active", Conversation.deleted_at.is_(None), scope.predicate(Conversation)).all()]
-    else:
-        owned_ids = {row[0] for row in db.query(Conversation.id).filter(Conversation.id.in_(conversation_ids), scope.predicate(Conversation)).all()}
-        if len(owned_ids) != len(set(conversation_ids)):
-            raise HTTPException(status_code=404, detail="Conversation not found.")
-    if payload.scope_type == "CURRENT_CONVERSATION" and len(conversation_ids) != 1:
+    if payload.scope_type == "CURRENT_CONVERSATION" and len(payload.conversation_ids) != 1:
         raise HTTPException(status_code=422, detail="Current-conversation scans require exactly one conversation.")
     try:
+        if (idempotency_key is not None and payload.source == "BATCH" and payload.scope_type == "SELECTED_CONVERSATIONS"
+                and payload.message_id is None and payload.selection_start_offset is None and payload.selection_end_offset is None):
+            from app.services.cleanup_scan_requests import queue_global_scan
+            scan, _job = queue_global_scan(db, scope, idempotency_key, selected=payload.conversation_ids)
+            if scan is None:
+                raise HTTPException(status_code=409, detail="This scan request already has a task. Check its result in the task center.")
+            result = _scan_read(db, scan)
+            db.commit()
+            return result
         scan, _job = create_scan(
             db,
             source=payload.source,
             scope_type=payload.scope_type,
-            conversation_ids=conversation_ids,
+            conversation_ids=None if payload.scope_type == "ALL_ACTIVE" else payload.conversation_ids,
             selection_message_id=payload.message_id,
             selection_start_offset=payload.selection_start_offset,
             selection_end_offset=payload.selection_end_offset,
@@ -256,6 +259,9 @@ def start_scan(payload: CleanupScanCreate, request: Request, db: Session = Depen
         db.commit()
         db.refresh(scan)
         return _scan_read(db, scan)
+    except LookupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Conversation not found.") from exc
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc

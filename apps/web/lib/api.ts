@@ -1637,9 +1637,12 @@ export async function saveCleanupException(scanId: string, occurrenceId: string,
   return fetchJson(`/api/content-cleanup/scans/${scanId}/occurrences/${occurrenceId}/exception`, { ...jsonRequest("POST", { confirmed: true, preview_token: token }), signal: cleanupReadSignal(signal) });
 }
 
-export async function scanExistingConversations(requestId?: string, signal?: AbortSignal): Promise<CleanupScanRead> {
-  const request = jsonRequest("POST", {});
-  return fetchJson<CleanupScanRead>("/api/content-cleanup/rules/scan-existing", {
+export async function scanExistingConversations(requestId?: string, signal?: AbortSignal, selected?: string[]): Promise<CleanupScanRead> {
+  // Older global endpoints ignore the body. Only /scans understands explicit selections.
+  const request = jsonRequest("POST", selected === undefined ? {} : {
+    source: "BATCH", scope_type: "SELECTED_CONVERSATIONS", conversation_ids: selected,
+  });
+  return fetchJson<CleanupScanRead>(selected === undefined ? "/api/content-cleanup/rules/scan-existing" : "/api/content-cleanup/scans", {
     ...request, signal: cleanupReadSignal(signal),
     headers: { ...request.headers, ...(requestId ? { "Idempotency-Key": requestId } : {}) },
   });

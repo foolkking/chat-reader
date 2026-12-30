@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html.entities import html5
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.background_job import BackgroundJob
@@ -318,7 +318,7 @@ def create_scan(
     *,
     source: str,
     scope_type: str,
-    conversation_ids: list[uuid.UUID],
+    conversation_ids: list[uuid.UUID] | None,
     selection_message_id: uuid.UUID | None = None,
     selection_start_offset: int | None = None,
     selection_end_offset: int | None = None,
@@ -327,35 +327,30 @@ def create_scan(
     force_new: bool = False,
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> tuple[ContentCleanupScan, BackgroundJob]:
-    if not conversation_ids:
+    from app.services.cleanup_scan_requests import same_targets, save_targets, snapshot_targets
+
+    if conversation_ids is None and scope_type != "ALL_ACTIVE":
         raise ValueError("At least one active conversation is required.")
+    targets = snapshot_targets(db, ownership_scope, conversation_ids, automatic=source == "IMPORT" and not force_new)
+    if conversation_ids is None:
+        excluded_archived_count = db.query(Conversation.id).filter(
+            Conversation.status == "archived", Conversation.deleted_at.is_(None), ownership_scope.predicate(Conversation)
+        ).count()
     revisions = active_revisions(db, ownership_scope)
     if not revisions:
         raise ValueError("No active cleanup rules are available.")
-    conversations = (
-        db.query(Conversation)
-        .filter(
-            Conversation.id.in_(conversation_ids),
-            Conversation.status == "active",
-            Conversation.deleted_at.is_(None),
-            ownership_scope.predicate(Conversation),
-        )
-        .all()
-    )
-    if len(conversations) != len(set(conversation_ids)):
-        raise ValueError("Noise scans only support active conversations.")
     selection_values = (selection_message_id, selection_start_offset, selection_end_offset)
     has_selection = any(value is not None for value in selection_values)
     if has_selection and not all(value is not None for value in selection_values):
         raise ValueError("A source selection requires a message and both offsets.")
     if has_selection:
-        if scope_type != "CURRENT_CONVERSATION" or len(conversations) != 1:
+        if scope_type != "CURRENT_CONVERSATION" or len(targets) != 1:
             raise ValueError("Source selections only support the current conversation.")
         selected_message = db.get(Message, selection_message_id)
         if (
             selected_message is None
             or selected_message.is_deleted
-            or selected_message.conversation_id != conversations[0].id
+            or selected_message.conversation_id not in targets
             or selected_message.current_version_id is None
         ):
             raise ValueError("The selected source message is not available in this conversation.")
@@ -381,19 +376,18 @@ def create_scan(
         if normalized_selection is None:
             raise ValueError("The selected source range is invalid or empty.")
         selection_start_offset, selection_end_offset = normalized_selection
-    wanted_ids = set(conversation_ids)
     wanted_revision_ids = {revision.id for revision in revisions}
     # Any exact match must contain this target at its current revision. Start
     # from the indexed target instead of fetching the last 50 scans site-wide.
     # Still compare the complete target and rule sets before reusing a job.
-    anchor = conversations[0]
+    anchor = next(iter(targets))
     candidates = (
         db.query(ContentCleanupScan)
         .join(ContentCleanupScanTarget, ContentCleanupScanTarget.scan_id == ContentCleanupScan.id)
         .filter(
             ownership_scope.predicate(ContentCleanupScan),
-            ContentCleanupScanTarget.conversation_id == anchor.id,
-            ContentCleanupScanTarget.base_conversation_revision == anchor.offline_revision,
+            ContentCleanupScanTarget.conversation_id == anchor,
+            ContentCleanupScanTarget.base_conversation_revision == targets[anchor],
             ContentCleanupScan.source == source,
             ContentCleanupScan.scope_type == scope_type,
             ContentCleanupScan.selection_message_id == selection_message_id,
@@ -408,15 +402,7 @@ def create_scan(
         existing_job = scan_job(db, existing)
         if existing_job is None or scan_status(existing, existing_job) in {"FAILED", "CANCELLED"}:
             continue
-        target_revisions = {
-            row.conversation_id: row.base_conversation_revision
-            for row in db.query(ContentCleanupScanTarget.conversation_id, ContentCleanupScanTarget.base_conversation_revision)
-            .filter(ContentCleanupScanTarget.scan_id == existing.id)
-            .all()
-        }
-        if target_revisions.keys() != wanted_ids or any(
-            target_revisions[item.id] != item.offline_revision for item in conversations
-        ):
+        if not same_targets(db, existing.id, targets):
             continue
         existing_revision_ids = {
             row[0]
@@ -431,11 +417,7 @@ def create_scan(
         source=source,
         scope_type=scope_type,
         status="QUEUED",
-        total_messages=1 if has_selection else db.query(func.count(Message.id)).filter(
-            Message.conversation_id.in_(conversation_ids),
-            Message.is_deleted.is_(False),
-            Message.current_version_id.is_not(None),
-        ).scalar() or 0,
+        total_messages=1 if has_selection else 0,
         excluded_archived_count=max(0, excluded_archived_count),
         selection_message_id=selection_message_id,
         selection_start_offset=selection_start_offset,
@@ -443,13 +425,13 @@ def create_scan(
     )
     db.add(scan)
     db.flush()
-    for conversation in conversations:
-        db.add(ContentCleanupScanTarget(
-            scan_id=scan.id,
-            conversation_id=conversation.id,
-            base_conversation_revision=conversation.offline_revision,
-            status="PENDING",
-        ))
+    save_targets(db, scan.id, targets)
+    if not has_selection:
+        scan.total_messages = db.query(func.count(Message.id)).filter(
+            Message.conversation_id.in_(_scan_targets(scan.id)),
+            Message.is_deleted.is_(False),
+            Message.current_version_id.is_not(None),
+        ).scalar() or 0
     for revision in revisions:
         db.add(ContentCleanupScanRule(scan_id=scan.id, rule_revision_id=revision.id))
     selection_binding = ({"selection_version_id": str(selected_version.id),
@@ -464,7 +446,7 @@ def create_scan(
         processed_items=0,
         total_items=scan.total_messages,
         payload={"scan_id": str(scan.id), "cursor_message_id": None, **selection_binding},
-        result={"scan_id": str(scan.id), "conversation_ids": [str(item.id) for item in conversations]},
+        result={"scan_id": str(scan.id), "conversation_ids": [str(cid) for cid in targets]},
     )
     db.add(job)
     db.flush()
@@ -472,37 +454,42 @@ def create_scan(
     return scan, job
 
 
+def _scan_targets(scan_id: uuid.UUID):
+    return select(ContentCleanupScanTarget.conversation_id).where(ContentCleanupScanTarget.scan_id == scan_id)
+
+
+def _scan_owner(scan: ContentCleanupScan) -> OwnershipScope:
+    if scan.owner_user_id == LEGACY_OWNERSHIP_SCOPE.owner_user_id:
+        return LEGACY_OWNERSHIP_SCOPE
+    return OwnershipScope(scan.owner_user_id, include_legacy_unowned=scan.owner_user_id is None)
+
+
 def process_scan_chunk(db: Session, scan_id: uuid.UUID, *, chunk_size: int = 250) -> dict[str, object]:
     from app.services.cleanup_learning import exception_digests, is_ignored
     scan = db.get(ContentCleanupScan, scan_id)
     if scan is None:
         raise ValueError("Noise scan not found.")
-    snapshot_revision_ids = [
-        row[0]
-        for row in db.query(ContentCleanupScanRule.rule_revision_id)
-        .filter(ContentCleanupScanRule.scan_id == scan_id)
-        .all()
-    ]
-    scan_scope = OwnershipScope(scan.owner_user_id, include_legacy_unowned=scan.owner_user_id is None)
+    snapshot_revision_ids = select(ContentCleanupScanRule.rule_revision_id).where(ContentCleanupScanRule.scan_id == scan_id)
+    scan_scope = _scan_owner(scan)
     revisions = (
         db.query(ContentCleanupRuleRevision)
         .join(ContentCleanupRule, ContentCleanupRule.id == ContentCleanupRuleRevision.rule_id)
         .filter(ContentCleanupRuleRevision.id.in_(snapshot_revision_ids))
         .order_by(ContentCleanupRule.detector_id, ContentCleanupRule.name, ContentCleanupRule.id)
         .all()
-        if snapshot_revision_ids
+        if db.scalar(snapshot_revision_ids.limit(1)) is not None
         else active_revisions(db, scan_scope)
     )
     manual_revision = _manual_selection_revision(db) if scan.selection_message_id is not None else None
     ignored = exception_digests(db, scan_scope, [revision.id for revision in revisions])
-    target_ids = [row[0] for row in db.query(ContentCleanupScanTarget.conversation_id).filter(ContentCleanupScanTarget.scan_id == scan_id).all()]
     cursor = scan.cursor_message_id
     query = (
         db.query(Message, MessageVersion, Conversation)
         .join(MessageVersion, MessageVersion.id == Message.current_version_id)
         .join(Conversation, Conversation.id == Message.conversation_id)
         .filter(
-            Message.conversation_id.in_(target_ids),
+            Message.conversation_id.in_(_scan_targets(scan_id)),
+            scan_scope.predicate(Conversation),
             Message.is_deleted.is_(False),
             Conversation.status == "active",
             Conversation.deleted_at.is_(None),
@@ -2991,12 +2978,15 @@ def preview_occurrences(
 def update_decisions(db: Session, scan_id: uuid.UUID, decisions: dict[uuid.UUID, str], *,
                      protection_token: str | None = None, _protection_digest: str | None = None) -> None:
     from app.services.cleanup_protection import authorize, confirm, requires_review, reviewed
+    from app.services.exporting.selection_scope import uuid_members
     scan = db.query(ContentCleanupScan).filter_by(id=scan_id).populate_existing().with_for_update().one_or_none()
     if scan is None or scan.status != "READY":
         raise ValueError("Wait for this scan to be ready before changing decisions.")
     if protection_token:
         _protection_digest = authorize(db, scan_id, protection_token, occurrence_ids=list(decisions))
-    rows = db.query(ContentCleanupOccurrence).filter(ContentCleanupOccurrence.scan_id == scan_id, ContentCleanupOccurrence.id.in_(list(decisions))).all()
+    rows = db.query(ContentCleanupOccurrence).filter(
+        ContentCleanupOccurrence.scan_id == scan_id, uuid_members(db, ContentCleanupOccurrence.id, list(decisions))
+    ).all()
     if len(rows) != len(decisions):
         raise ValueError("One or more cleanup candidates do not belong to this scan.")
     sources: dict[uuid.UUID, _SourceAnalysis] = {}
@@ -3079,6 +3069,7 @@ def recover_expired_apply(db: Session, scan: ContentCleanupScan) -> ContentClean
 
 
 def _apply_scan(db: Session, scan_id: uuid.UUID) -> dict[str, object]:
+    from app.services.exporting.selection_scope import uuid_members
     scan = db.get(ContentCleanupScan, scan_id)
     if scan is None or scan.status not in {"READY", "APPLYING"}:
         raise ValueError("Noise scan is not ready to apply.")
@@ -3094,7 +3085,9 @@ def _apply_scan(db: Session, scan_id: uuid.UUID) -> dict[str, object]:
     for conversation_index, (conversation_id, occurrences) in enumerate(grouped.items()):
         scan = db.query(ContentCleanupScan).filter_by(id=scan_id).populate_existing().with_for_update().one()
         scan.apply_lease_until = utc_now() + timedelta(minutes=5)
-        conversation = db.get(Conversation, conversation_id)
+        conversation = db.query(Conversation).filter(
+            Conversation.id == conversation_id, _scan_owner(scan).predicate(Conversation)
+        ).populate_existing().one_or_none()
         if conversation is None or conversation.status != "active" or conversation.deleted_at is not None:
             conflicts += len(occurrences)
             for occurrence in occurrences:
@@ -3108,7 +3101,7 @@ def _apply_scan(db: Session, scan_id: uuid.UUID) -> dict[str, object]:
         # Acquire all affected message locks before any version write can lock
         # the conversation row. This avoids inverted locks with another editor.
         locked_messages = {message.id: message for message in db.query(Message).filter(
-            Message.id.in_(by_message)
+            Message.conversation_id == conversation_id, uuid_members(db, Message.id, list(by_message))
         ).order_by(Message.id).populate_existing().with_for_update(key_share=True).all()}
         for message_id, message_occurrences in by_message.items():
             message = locked_messages.get(message_id)
