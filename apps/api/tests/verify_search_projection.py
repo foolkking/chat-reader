@@ -1142,7 +1142,7 @@ def test_pg_native_append_stage_rollback_and_replay(projection_client, monkeypat
     from app.models.conversation_event import ConversationEvent
     from app.models.import_record import ImportRecord
     from app.services import selective_append
-    from app.services.adaptive_import import native_append_links
+    from app.services.adaptive_import import native_append_links, native_append_source
     from app.services.canonical import stream_persistence
     from app.services.search import search_indexer
     from app.services.search.projection_check import inspect_projection
@@ -1193,8 +1193,56 @@ def test_pg_native_append_stage_rollback_and_replay(projection_client, monkeypat
             assert db.get(ImportRecord, uuid.UUID(iid)).status == "failed"
         assert contents(dest) == before
         verify(0)
+    # If the local selection is truncated or reordered, a valid source and
+    # matching message count alone must not allow the wrong rows to publish.
+    for corrupt in ("truncate", "reorder"):
+        submit()
+        opened = []
+        original_iter = native_append_source.ReviewedSelection.__iter__
+
+        def damage(plan):
+            opened.append(plan.file)
+            plan.file.rollover()
+            plan.file.seek(0)
+            first, second = plan.file.read(plan._row.size), plan.file.read(plan._row.size)
+            assert len(first) == len(second) == plan._row.size and first != second
+            if corrupt == "truncate":
+                plan.file.truncate(len(first) + 1)
+            else:
+                plan.file.seek(0)
+                plan.file.write(second + first)
+            return original_iter(plan)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(native_append_source.ReviewedSelection, "__iter__", damage)
+            run(iid)
+        assert len(opened) == 1 and opened[0].closed
+        with factory() as db:
+            assert db.get(ImportRecord, uuid.UUID(iid)).status == "failed"
+        assert contents(dest) == before
+        verify(0)
     payload = submit()
-    run(iid)
+    reads = []
+    selected = selective_append.choices.selected
+
+    def count_selection(*args, **kwargs):
+        reads.append(True)
+        yield from selected(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(selective_append.choices, "selected", count_selection)
+        publish = native_append_links._Bindings.publish
+
+        def check_visibility(*args, **kwargs):
+            publish(*args, **kwargs)
+            # The writer already inserted the rows. An independent reader
+            # must still see the pre-append state, including the old references.
+            assert contents(dest) == before
+            verify(0)
+
+        patch.setattr(native_append_links._Bindings, "publish", check_visibility)
+        run(iid)
+    assert len(reads) == 1, "Only one pass through the reviewed source selection is needed."
     receipt = client.post(endpoint(iid, "confirm"), json=payload)
     assert receipt.status_code == 200 and receipt.json()["result"]["added"] == 2
     assert len(contents(dest)) == 4

@@ -244,11 +244,14 @@ def _project_for_excerpt(db, record, project_id, *, lock):
     return project
 
 
-def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count=None, new_project_id=None, lock=False):
+def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count=None, new_project_id=None,
+           lock=False, native_selection=None):
     coordinates = {"indexes": indexes} if ranges is None else {"ranges": ranges, "selected_count": selected_count}
     if (cid is None) == (new_project_id is None):
         raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
     source = choices.book(record, volume)
+    if native_selection is not None and not (lock and source.get("native_conversation")):
+        choices.invalid()
     if source.get("native_conversation"):
         if new_project_id is not None:
             raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
@@ -295,6 +298,8 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
         all_digest.update(bytes.fromhex(choices.digest([row["index"], row["signature"]])))
         if duplicate:
             continue
+        if native_selection is not None:
+            native_selection.add(row)
         added += 1
         changed += int(known)
         missing += row["missing"]
@@ -312,8 +317,10 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
         changed, missing, revision, source["source_partial"], *([epoch] if epoch else [])])
     receipt = hmac.new(get_settings().auth_secret_value().encode(), ("tail-v2:"+proof).encode(),
                        hashlib.sha256).hexdigest()
-    # Reiterate the immutable, digest-checked pages under the same transaction.
-    fresh = (row for row, duplicate, _ in classified() if not duplicate)
+    # Uploaded drafts already have immutable pages. A native worker keeps only
+    # the approved IDs, avoiding a second pass over all previews and receipts.
+    fresh = (iter(native_selection) if native_selection is not None
+             else (row for row, duplicate, _ in classified() if not duplicate))
     return ({**state, "receipt": receipt, "add": added, "skip": total-added, "changed": changed,
              "missing": missing, "partial": bool(source["source_partial"] or missing)}, target, source, fresh)
 
@@ -558,7 +565,10 @@ def persist(db, record, progress):
     # streams only selected database rows and must not be charged as a staged
     # archive or parser working set.
     if mode.get("native_source"):
-        result = _persist(db, record, progress)
+        from contextlib import closing
+        from app.services.adaptive_import.native_append_source import ReviewedSelection
+        with closing(ReviewedSelection()) as selection:
+            result = _persist(db, record, progress, native_selection=selection)
     else:
         from app.services.adaptive_import.memory_budget import import_analysis_admission
         with import_analysis_admission(db, record, stage="commit"):
@@ -568,7 +578,7 @@ def persist(db, record, progress):
     return result
 
 
-def _persist(db, record, progress):
+def _persist(db, record, progress, *, native_selection=None):
     from app.services.canonical import persistence as cp
     from app.services.canonical.stream_persistence import refresh_appended_stats
     from app.services.conversation_revision import bump_offline_revision
@@ -581,6 +591,8 @@ def _persist(db, record, progress):
     coordinates = {k: decision[k] for k in ("indexes", "ranges", "selected_count") if k in decision}
     if project_id is not None:
         coordinates["new_project_id"] = project_id
+    if native_selection is not None:
+        coordinates["native_selection"] = native_selection
     try:
         info, target, source, fresh = review(db, record, cid, decision["volume"], **coordinates, lock=True)
     except HTTPException as exc:

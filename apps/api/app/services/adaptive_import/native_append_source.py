@@ -6,6 +6,8 @@ import json
 import uuid
 from dataclasses import dataclass
 from itertools import islice
+from struct import Struct
+from tempfile import SpooledTemporaryFile
 
 from sqlalchemy import func, select
 
@@ -16,6 +18,44 @@ from app.models.message_version import MessageVersion
 from app.services.adaptive_import import append_choices as choices
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.reader_preview import dialogue_preview
+
+
+class ReviewedSelection:
+    """A single transaction's ordered fresh items. No bodies, previews or files."""
+
+    _row = Struct("!16s32s?32s")
+
+    def __init__(self):
+        self.file = SpooledTemporaryFile(max_size=64 * 1024)
+        self._digest = hashlib.sha256()
+
+    def close(self):
+        self.file.close()
+
+    def add(self, item):
+        question = item["question"]
+        data = self._row.pack(
+            uuid.UUID(item["native"]).bytes, bytes.fromhex(item["signature"]),
+            question is not None, bytes.fromhex(question) if question is not None else b"",
+        )
+        self._digest.update(data)
+        self.file.write(data)
+
+    def __iter__(self):
+        # Verify on consumption, before the enclosing transaction can commit.
+        # The writer independently rechecks live versions and attachment rows.
+        self.file.seek(0)
+        digest = hashlib.sha256()
+        while data := self.file.read(self._row.size):
+            if len(data) != self._row.size:
+                choices.invalid()
+            digest.update(data)
+            mid, signature, has_question, question = self._row.unpack(data)
+            native = str(uuid.UUID(bytes=mid))
+            yield dict(native=native, signature=signature.hex(), item=choices.digest(["id", native]),
+                       question=question.hex() if has_question else None)
+        if digest.digest() != self._digest.digest():
+            choices.invalid()
 
 
 def revision_for(conversation: Conversation) -> str:
