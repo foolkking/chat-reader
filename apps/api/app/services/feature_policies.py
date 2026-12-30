@@ -95,6 +95,10 @@ def seed_new_installation_policy(db: Session) -> None:
     row.maximum_message_edit_chars = 0
     row.maximum_content_request_mb = 0
     row.maximum_batch_action_count = 0
+    row.maximum_share_selected_count = 0
+    row.maximum_annotation_chars = 0
+    row.maximum_notebook_blocks = 0
+    row.maximum_notebook_block_chars = 0
 
 
 def update_feature_policy(
@@ -201,6 +205,18 @@ def quota_bytes(mebibytes: int) -> int | None:
 def effective_limits(db: Session, user_id: uuid.UUID | None = None) -> dict[str,int]:
     policy = scoped_policy(db, user_id)
     return {name: policy[name] for name in ("import_size_mb", "merge_message_count")}
+
+
+def check_merge_count(db: Session, user_id: uuid.UUID | None, count: int) -> int:
+    from app.services.editing.errors import MessageEditError
+
+    maximum = effective_limits(db, user_id)["merge_message_count"]
+    if maximum and count > maximum:
+        raise MessageEditError(
+            f"Merge contains {count} messages; the administrator limit is {maximum}.",
+            422, code="MERGE_MESSAGE_LIMIT",
+        )
+    return maximum
 
 
 def effective_import_size_mb(db: Session, user_id: uuid.UUID | None = None) -> int:

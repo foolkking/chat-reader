@@ -35,6 +35,7 @@ from app.services.annotations import (
     update_annotation,
 )
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request, subject_key_from_request
+from app.services.exporting.selection_scope import uuid_members
 
 router = APIRouter(tags=["annotations"])
 
@@ -192,8 +193,13 @@ def post_annotation_sync(
 ) -> AnnotationSyncResponse:
     try:
         ownership_scope = ownership_scope_from_request(request)
-        for conversation_id in {item.conversation_id for item in payload.operations}:
-            _owned_conversation_or_404(db, conversation_id, ownership_scope)
+        ids = {item.conversation_id for item in payload.operations}
+        owned_count = db.query(Conversation.id).filter(
+            uuid_members(db, Conversation.id, ids), ownership_scope.predicate(Conversation),
+            Conversation.deleted_at.is_(None),
+        ).count()
+        if owned_count != len(ids):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
         response = sync_annotations(db, payload, subject_key=subject_key_from_request(request))
         db.commit()
         return response

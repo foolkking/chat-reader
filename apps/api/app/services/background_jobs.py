@@ -153,15 +153,9 @@ def queue_conversation_merge(
         if project is None or project.is_archived:
             raise MessageEditError("Project not found.")
 
-    from app.services.feature_policies import effective_limits
+    from app.services.feature_policies import check_merge_count
 
-    maximum_message_count = effective_limits(db, ownership_scope.owner_user_id)["merge_message_count"]
-    if maximum_message_count and total_items > maximum_message_count:
-        raise MessageEditError(
-            f"Merge contains {total_items} messages; the administrator limit is {maximum_message_count}.",
-            422,
-            code="MERGE_MESSAGE_LIMIT",
-        )
+    maximum_message_count = check_merge_count(db, ownership_scope.owner_user_id, total_items)
     job = BackgroundJob(
         id=uuid.uuid4(),
         owner_user_id=ownership_scope.owner_user_id,

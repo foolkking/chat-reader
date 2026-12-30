@@ -234,7 +234,7 @@
       "source_lf_sha256": "9b7632356ce5aa6c736c0cbf8fde79f8ef5bf6ebe799edc3e61ba2bf7ef30d36"
     },
     "tests/test_admin_upload_quotas.py": {
-      "count": 32,
+      "count": 34,
       "shard": 4,
       "source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d"
     },
@@ -3706,7 +3706,7 @@
     },
     "tests/test_admin_upload_quotas.py": {
       "previous_source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d",
-      "source_lf_sha256": "fa7a506da89fed74f5c3f0e20faa9afd16a165a9ad4dc889585b366d257432ea",
+      "source_lf_sha256": "df13bc2c06a9e0fb0363a7db7057962fe5e538b1e8b2b5302c9e4b6046c4a7ea",
       "previous_nodeids": [
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[0]",
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[8]",
@@ -3766,7 +3766,9 @@
         "tests/test_admin_upload_quotas.py::test_archive_metadata_budget_controls_package_manifest_and_central_directory",
         "tests/test_admin_upload_quotas.py::test_support_text_quota_does_not_truncate_or_hide_saved_requests",
         "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[False]",
-        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[True]"
+        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[True]",
+        "tests/test_admin_upload_quotas.py::test_large_message_edit_insert_and_split_use_the_same_effective_limit",
+        "tests/test_admin_upload_quotas.py::test_chunked_message_save_hash_matches_saved_receipts_and_binds_order"
       ],
       "added_nodeids": [
         "tests/test_admin_upload_quotas.py::test_user_merge_override_accepts_one_and_zero",
@@ -3775,9 +3777,11 @@
         "tests/test_admin_upload_quotas.py::test_archive_owner_budget_includes_previously_selected_links",
         "tests/test_admin_upload_quotas.py::test_archive_owners_count_as_links_not_uploaded_files",
         "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[False]",
-        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[True]"
+        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[True]",
+        "tests/test_admin_upload_quotas.py::test_large_message_edit_insert_and_split_use_the_same_effective_limit",
+        "tests/test_admin_upload_quotas.py::test_chunked_message_save_hash_matches_saved_receipts_and_binds_order"
       ],
-      "reason": "Add tests for zero and one merge-message overrides, while retaining prior import/export route, quota, integrity, and account-scope assertions. Separate upload count and ownership-link budgets, including aggregate links. Verify the content gateway paths and exact request byte limits on sharing and export with and without a declared body length."
+      "reason": "Add tests for zero and one merge-message overrides, while retaining prior import/export route, quota, integrity, and account-scope assertions. Separate upload count and ownership-link budgets, including aggregate links. Verify the content gateway paths and exact request byte limits on sharing and export with and without a declared body length. Verify the edit, insert and split character boundaries and exact replay hash compatibility for large selections."
     },
     "tests/test_admin_quota_migration_postgres.py": {
       "previous_source_lf_sha256": "52390c933c8a2e2deb364699f3e7075ba81591c02936549342b1a4bb4a2065df",
@@ -5684,6 +5688,70 @@
         "tests/test_navigation_search_postgres.py::test_grouped_pagination_preserves_duplicates_without_loading_all_bodies",
         "tests/test_navigation_search_postgres.py::test_large_directory_tag_filter_order_and_atomic_rejection",
         "tests/test_navigation_search_postgres.py::test_directory_initialization_updates_bounded_batches_with_the_original_fence"
+      ]
+    },
+    "tests/test_merge_admission_postgres.py": {
+      "previous_source_lf_sha256": "318523b034d66bed693704c4b476fba7e53a6ec17064d66ebcd50cbae8f63be7",
+      "previous_nodeids": [
+        "tests/test_merge_admission_postgres.py::test_concurrent_key_admission_is_serial_and_payload_bound[False]",
+        "tests/test_merge_admission_postgres.py::test_concurrent_key_admission_is_serial_and_payload_bound[True]"
+      ],
+      "added_nodeids": [
+        "tests/test_merge_admission_postgres.py::test_message_merge_checks_effective_limit_before_writing_and_preserves_history",
+        "tests/test_merge_admission_postgres.py::test_manual_merge_preserves_partial_share_boundaries_and_remaps_full_selection",
+        "tests/test_merge_admission_postgres.py::test_merge_requires_owned_messages_and_preserves_absorbed_bookmarks",
+        "tests/test_merge_admission_postgres.py::test_large_adjacent_merge_uses_batched_reads_in_source_order",
+        "tests/test_merge_admission_postgres.py::test_large_detach_after_merge_checks_current_references_and_preserves_history"
+      ],
+      "reason": "Check adjacent and queued merge policy, live and frozen scopes, ownership, history and ordered bulk attachment detachment after a merge.",
+      "source_lf_sha256": "87576016a876d9f701fac36fb83b5a41a017f670d7d0a1026d4555b6a240e185",
+      "nodeids": [
+        "tests/test_merge_admission_postgres.py::test_concurrent_key_admission_is_serial_and_payload_bound[False]",
+        "tests/test_merge_admission_postgres.py::test_concurrent_key_admission_is_serial_and_payload_bound[True]",
+        "tests/test_merge_admission_postgres.py::test_message_merge_checks_effective_limit_before_writing_and_preserves_history",
+        "tests/test_merge_admission_postgres.py::test_manual_merge_preserves_partial_share_boundaries_and_remaps_full_selection",
+        "tests/test_merge_admission_postgres.py::test_merge_requires_owned_messages_and_preserves_absorbed_bookmarks",
+        "tests/test_merge_admission_postgres.py::test_large_adjacent_merge_uses_batched_reads_in_source_order",
+        "tests/test_merge_admission_postgres.py::test_large_detach_after_merge_checks_current_references_and_preserves_history"
+      ]
+    },
+    "tests/test_annotation_sync_postgres.py": {
+      "previous_source_lf_sha256": "c19e30c4db1702a8668e149f24ba892a63ba8e6a1eee807eb1509ecd55110872",
+      "previous_nodeids": [
+        "tests/test_annotation_sync_postgres.py::test_concurrent_retry_applies_once_and_preserves_receipt",
+        "tests/test_annotation_sync_postgres.py::test_concurrent_distinct_edits_retain_the_losing_draft_once",
+        "tests/test_annotation_sync_postgres.py::test_online_bootstrap_cannot_overwrite_concurrent_edit_with_zero_revision",
+        "tests/test_annotation_sync_postgres.py::test_conflict_resolution_concurrent_retry_and_owner_isolation[local]",
+        "tests/test_annotation_sync_postgres.py::test_conflict_resolution_concurrent_retry_and_owner_isolation[server]",
+        "tests/test_annotation_sync_postgres.py::test_conflict_resolution_concurrent_retry_and_owner_isolation[merge]"
+      ],
+      "added_nodeids": [
+        "tests/test_annotation_sync_postgres.py::test_new_installation_uses_capacity_without_replacing_existing_limits",
+        "tests/test_annotation_sync_postgres.py::test_annotation_and_note_sync_limits_rollback_retry_and_old_content[annotation]",
+        "tests/test_annotation_sync_postgres.py::test_annotation_and_note_sync_limits_rollback_retry_and_old_content[notebook]",
+        "tests/test_annotation_sync_postgres.py::test_large_notebook_reference_set_preserves_order_and_rejects_unrelated_notes",
+        "tests/test_annotation_sync_postgres.py::test_lowered_quota_keeps_existing_bookmark_editable_and_movable",
+        "tests/test_annotation_sync_postgres.py::test_notebook_sync_rejects_other_conversation_reference_on_current_revision",
+        "tests/test_annotation_sync_postgres.py::test_large_sync_replay_uses_bounded_locks_and_receipt_reads",
+        "tests/test_annotation_sync_postgres.py::test_receipt_collision_between_owners_rolls_back_the_losing_write"
+      ],
+      "reason": "Exercise old notes after quota changes, cross-conversation references, large replay, rollback and cross-account receipt races on PostgreSQL.",
+      "source_lf_sha256": "1cdbbe117acccd84d89ab2d483c86281cea821efa780fd4458bae22711c38742",
+      "nodeids": [
+        "tests/test_annotation_sync_postgres.py::test_concurrent_retry_applies_once_and_preserves_receipt",
+        "tests/test_annotation_sync_postgres.py::test_concurrent_distinct_edits_retain_the_losing_draft_once",
+        "tests/test_annotation_sync_postgres.py::test_online_bootstrap_cannot_overwrite_concurrent_edit_with_zero_revision",
+        "tests/test_annotation_sync_postgres.py::test_conflict_resolution_concurrent_retry_and_owner_isolation[local]",
+        "tests/test_annotation_sync_postgres.py::test_conflict_resolution_concurrent_retry_and_owner_isolation[server]",
+        "tests/test_annotation_sync_postgres.py::test_conflict_resolution_concurrent_retry_and_owner_isolation[merge]",
+        "tests/test_annotation_sync_postgres.py::test_new_installation_uses_capacity_without_replacing_existing_limits",
+        "tests/test_annotation_sync_postgres.py::test_annotation_and_note_sync_limits_rollback_retry_and_old_content[annotation]",
+        "tests/test_annotation_sync_postgres.py::test_annotation_and_note_sync_limits_rollback_retry_and_old_content[notebook]",
+        "tests/test_annotation_sync_postgres.py::test_large_notebook_reference_set_preserves_order_and_rejects_unrelated_notes",
+        "tests/test_annotation_sync_postgres.py::test_lowered_quota_keeps_existing_bookmark_editable_and_movable",
+        "tests/test_annotation_sync_postgres.py::test_notebook_sync_rejects_other_conversation_reference_on_current_revision",
+        "tests/test_annotation_sync_postgres.py::test_large_sync_replay_uses_bounded_locks_and_receipt_reads",
+        "tests/test_annotation_sync_postgres.py::test_receipt_collision_between_owners_rolls_back_the_losing_write"
       ]
     }
   },

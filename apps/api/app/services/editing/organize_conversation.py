@@ -20,23 +20,43 @@ from app.services.annotations import sync_annotation_document
 from app.services.background_jobs import queue_conversation_derived_rebuild
 from app.services.editing.errors import MessageEditError
 from app.services.editing.message_edit_service import _merge_ordered_group, _refresh_conversation_stats, _renumber_conversation
+from app.services.exporting.selection_scope import uuid_members
 
 
-def move_group_references(db, messages, versions, merged):
+def live_selections(db, cid, *, lock):
+    # A live whole-conversation share can be changed to a selection concurrently.
+    # Lock it too, before deciding which boundaries can be joined.
+    shares = select(Share).where(Share.conversation_id == cid,
+                                 Share.content_mode == "live", Share.revoked_at.is_(None)).order_by(Share.id)
+    if lock:
+        shares = shares.with_for_update().execution_options(populate_existing=True)
+    return [share for share in db.scalars(shares) if share.scope == "selected_messages"]
+
+
+def remap_selections(shares, replacements):
+    for share in shares:
+        if any(mid in replacements for mid in share.selected_message_ids):
+            share.selected_message_ids = list(dict.fromkeys(replacements.get(mid, mid) for mid in share.selected_message_ids))
+
+
+def move_group_references(db, messages, versions, merged, *, include_survivor=True):
     survivor = messages[0]
     ids = [m.id for m in messages]
+    relocated = ids if include_survivor else ids[1:]
     annotations = db.scalars(select(ConversationAnnotation).where(
-        ConversationAnnotation.message_id.in_(ids), ConversationAnnotation.is_deleted.is_(False)).with_for_update()).all()
-    positions = db.scalars(select(ReadingPosition).where(ReadingPosition.message_id.in_(ids)).with_for_update()).all()
-    db.execute(update(SourceMessageRef).where(SourceMessageRef.message_id.in_(ids[1:])).values(message_id=survivor.id))
+        uuid_members(db, ConversationAnnotation.message_id, relocated),
+        ConversationAnnotation.is_deleted.is_(False)).with_for_update()).all()
+    positions = db.scalars(select(ReadingPosition).where(
+        uuid_members(db, ReadingPosition.message_id, relocated)).with_for_update()).all()
+    db.execute(update(SourceMessageRef).where(uuid_members(db, SourceMessageRef.message_id, ids[1:])).values(message_id=survivor.id))
     db.execute(update(AppendItem).where(AppendItem.conversation_id == survivor.conversation_id,
-        AppendItem.message_id.in_(ids[1:])).values(message_id=survivor.id))
+        uuid_members(db, AppendItem.message_id, ids[1:])).values(message_id=survivor.id))
     db.execute(update(RecentItem).where(RecentItem.conversation_id == survivor.conversation_id,
-        RecentItem.last_message_id.in_(ids[1:])).values(last_message_id=survivor.id))
+        uuid_members(db, RecentItem.last_message_id, ids[1:])).values(last_message_id=survivor.id))
     if not annotations and not positions:
         return
     blocks = defaultdict(list)
-    for block in db.scalars(select(RenderBlock).where(RenderBlock.message_version_id.in_(
+    for block in db.scalars(select(RenderBlock).where(uuid_members(db, RenderBlock.message_version_id,
             [v.id for v in versions] + [merged.id])).order_by(RenderBlock.block_index)):
         blocks[block.message_version_id].append((block.block_type, block.plain_text))
     old = [block for v in versions for block in blocks[v.id]]
@@ -107,11 +127,8 @@ def organize(db, cid, scope, expected=None):
     messages = db.scalars(rows.execution_options(populate_existing=True)).all()
     if expected and locked != [m.id for m in messages]:
         raise MessageEditError("Review the updated conversation.", 409)
-    shares = select(Share).where(Share.conversation_id == cid,
-                                 Share.content_mode == "live", Share.revoked_at.is_(None)).order_by(Share.id)
     membership = defaultdict(set)
-    selected = [s for s in db.scalars(shares.with_for_update() if expected else shares)
-                if s.scope == "selected_messages"]
+    selected = live_selections(db, cid, lock=bool(expected))
     for share in selected:
         for message_id in share.selected_message_ids:
             membership[message_id].add(str(share.id))
@@ -134,9 +151,16 @@ def organize(db, cid, scope, expected=None):
     summary = {"edition": edition, "groups": len(groups), "absorbed": sum(len(g) - 1 for g in groups),
                "protected_boundaries": protected}
     if expected is None:
+        from app.services.feature_policies import scoped_policy
+        maximum = scoped_policy(db, scope.owner_user_id, initialize=False)["merge_message_count"]
+        if maximum and len(groups) + summary["absorbed"] > maximum:
+            summary["merge_message_limit"] = maximum
         return summary
     if expected != edition:
         raise MessageEditError("Review the updated conversation.", 409)
+    if groups:
+        from app.services.feature_policies import check_merge_count
+        check_merge_count(db, scope.owner_user_id, sum(map(len, groups)))
     replacements = {}
     for group in groups:
         _merge_ordered_group(db, group, "\n\n", "organize adjacent messages", organize=True)
@@ -144,9 +168,7 @@ def organize(db, cid, scope, expected=None):
     result = {**summary, "replacements": replacements, "conversation_revision": revision,
               "survivor_message_id": str(groups[0][0].id) if len(groups) == 1 else None}
     if groups:
-        for share in selected:
-            if any(mid in replacements for mid in share.selected_message_ids):
-                share.selected_message_ids = list(dict.fromkeys(replacements.get(mid, mid) for mid in share.selected_message_ids))
+        remap_selections(selected, replacements)
         _renumber_conversation(db, cid)
         _refresh_conversation_stats(db, cid)
         result["conversation_revision"] = db.scalar(conversation_query.with_only_columns(Conversation.offline_revision))

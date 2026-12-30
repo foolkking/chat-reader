@@ -6,6 +6,7 @@ import hashlib
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,6 +17,7 @@ from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.render_block import RenderBlock
 from app.models.attachment import Attachment, MessageVersionAttachment
+from app.services.exporting.selection_scope import uuid_members
 from app.schemas.editing import (
     MessageAttachmentOccurrenceInput,
     MessageEditRequest,
@@ -65,14 +67,12 @@ def merge_messages_endpoint(
     db: Session = Depends(get_db),
 ) -> MessageMergeResponse:
     try:
-        scope = ownership_scope_from_request(request)
-        if not payload.message_ids or any(_owned_message(db, item, scope) is None for item in payload.message_ids):
-            raise MessageEditError("Message not found.", 404)
         result = merge_messages(
             db=db,
             message_ids=payload.message_ids,
             separator=payload.separator,
             edit_reason=payload.edit_reason,
+            ownership_scope=ownership_scope_from_request(request),
         )
         db.commit()
     except MessageEditError as exc:
@@ -282,11 +282,8 @@ def update_message(
         db.query(Message).filter(Message.id == message_id).with_for_update(
             of=Message, key_share=True,
         ).populate_existing().one()
-        request_hash = hashlib.sha256(json.dumps(
-            payload.model_dump(mode="json", exclude={"operation_id"}),
-            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        ).encode()).hexdigest()
         if payload.operation_id:
+            request_hash = _message_save_hash(payload)
             event = db.get(ConversationEvent, payload.operation_id)
             if event is not None:
                 if (event.event_type != "message_save_receipt"
@@ -740,15 +737,45 @@ def _edit_response(
     )
 
 
+def _message_save_hash(payload: MessageEditRequest) -> str:
+    """Preserve the exact canonical JSON of previous receipts without copying large lists."""
+    def encode(value):
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+    large = {key for key in ("upload_item_ids", "attachment_occurrences", "removed_attachment_actions")
+             if len(getattr(payload, key)) > 500}
+    fields = payload.model_dump(mode="json", exclude={"operation_id", *large})
+    if not large:
+        return hashlib.sha256(encode(fields)).hexdigest()
+    digest = hashlib.sha256(b"{")
+    for index, key in enumerate(sorted(fields.keys() | large)):
+        if index:
+            digest.update(b",")
+        digest.update(encode(key) + b":")
+        if key not in large:
+            digest.update(encode(fields[key]))
+            continue
+        items = getattr(payload, key)
+        digest.update(b"[")
+        for start in range(0, len(items), 500):
+            if start:
+                digest.update(b",")
+            chunk = payload.model_copy(update={key: items[start:start + 500]})
+            digest.update(encode(chunk.model_dump(mode="json", include={key})[key])[1:-1])
+        digest.update(b"]")
+    digest.update(b"}")
+    return digest.hexdigest()
+
+
 def _conversation_attachment_summary(db: Session, conversation_id: uuid.UUID) -> dict:
-    rows = (
-        db.query(Attachment.status, Attachment.resolution_status)
-        .filter(Attachment.conversation_id == conversation_id, Attachment.deleted_at.is_(None))
-        .all()
+    total, missing = (
+        db.query(func.count(Attachment.id), func.count(Attachment.id).filter(Attachment.resolution_status == "missing"))
+        .filter(Attachment.conversation_id == conversation_id, Attachment.deleted_at.is_(None),
+                Attachment.status != "detached")
+        .one()
     )
-    active = [row for row in rows if row[0] != "detached"]
     return {
-        "total": len(active),
+        "total": total,
         "used": db.query(MessageVersionAttachment.attachment_id)
         .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
         .join(Message, Message.id == MessageVersion.message_id)
@@ -756,12 +783,14 @@ def _conversation_attachment_summary(db: Session, conversation_id: uuid.UUID) ->
         .filter(
             Message.conversation_id == conversation_id,
             Message.current_version_id == MessageVersionAttachment.message_version_id,
+            Message.is_deleted.is_(False),
+            Attachment.conversation_id == conversation_id,
             Attachment.deleted_at.is_(None),
             Attachment.status != "detached",
         )
         .distinct()
         .count(),
-        "missing": sum(1 for row in active if row[1] == "missing"),
+        "missing": missing,
     }
 
 
@@ -769,35 +798,35 @@ def _apply_removed_attachment_actions(db: Session, message: Message, actions) ->
     detach_ids = {item.attachment_id for item in actions if item.action == "detach_from_conversation"}
     if not detach_ids:
         return
-    attachments = (
-        db.query(Attachment)
-        .filter(
-            Attachment.id.in_(detach_ids),
-            Attachment.conversation_id == message.conversation_id,
-            Attachment.deleted_at.is_(None),
-        )
-        .all()
+    owned = db.query(Attachment).filter(
+        uuid_members(db, Attachment.id, detach_ids),
+        Attachment.conversation_id == message.conversation_id,
+        Attachment.deleted_at.is_(None),
     )
-    if {item.id for item in attachments} != detach_ids:
+    # Match the editor's ordered attachment locks before checking references.
+    # Only the count crosses the connection, even for a whole file collection.
+    locked = (owned.with_entities(Attachment.id).order_by(Attachment.id)
+              .with_for_update(of=Attachment, key_share=True).subquery())
+    if db.query(func.count()).select_from(locked).scalar() != len(detach_ids):
         raise MessageEditError("A detached attachment does not belong to this conversation.", 422)
-    referenced = {
-        row[0]
-        for row in db.query(MessageVersionAttachment.attachment_id)
+    referenced = (
+        db.query(MessageVersionAttachment.attachment_id)
         .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
         .join(Message, Message.id == MessageVersion.message_id)
         .filter(
-            MessageVersionAttachment.attachment_id.in_(detach_ids),
+            uuid_members(db, MessageVersionAttachment.attachment_id, detach_ids),
             Message.current_version_id == MessageVersionAttachment.message_version_id,
             Message.is_deleted.is_(False),
         )
-        .all()
-    }
+        .first()
+    )
     if referenced:
         raise MessageEditError("An attachment cannot be detached while a current message version still uses it.", 409)
-    for attachment in attachments:
-        attachment.status = "detached"
+    owned.filter(Attachment.status != "detached").update({Attachment.status: "detached"}, synchronize_session=False)
     from app.models.attachment_public_link import AttachmentPublicLink
-    db.query(AttachmentPublicLink).filter(AttachmentPublicLink.attachment_id.in_(detach_ids)).delete(synchronize_session=False)
+    db.query(AttachmentPublicLink).filter(
+        uuid_members(db, AttachmentPublicLink.attachment_id, detach_ids)
+    ).delete(synchronize_session=False)
 
 
 def _version_read(version: MessageVersion, blocks: list[RenderBlock]) -> MessageVersionRead:

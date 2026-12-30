@@ -752,7 +752,7 @@ export async function mergeMessages(input: {
   );
 }
 
-type OrganizePreview = { edition: string; groups: number; absorbed: number; protected_boundaries: number };
+type OrganizePreview = { edition: string; groups: number; absorbed: number; protected_boundaries: number; merge_message_limit?: number };
 
 export function previewOrganization(conversationId: string) {
   return fetchJson<OrganizePreview>(`/api/conversations/${conversationId}/organize`, { cache: "no-store" });

@@ -16,7 +16,8 @@ AnnotationAnchorStatusInput = Literal["valid", "remapped", "orphaned", "needs_re
 TEXT_ANNOTATION_TYPES = {"highlight", "underline", "strikethrough", "comment"}
 
 
-class AnnotationCreate(BaseModel):
+class AnnotationContent(BaseModel):
+    """Stored anchor invariants are independent of today's input quotas."""
     id: UUID | None = None
     message_id: UUID | None = None
     message_version_id: UUID | None = None
@@ -26,15 +27,15 @@ class AnnotationCreate(BaseModel):
     start_offset: int | None = Field(default=None, ge=0)
     end_block_index: int | None = Field(default=None, ge=0)
     end_offset: int | None = Field(default=None, ge=0)
-    quote: Annotated[str | None, AfterValidator(quota_length("annotation_chars"))] = Field(default=None)
+    quote: str | None = None
     prefix: str | None = Field(default=None, max_length=500)
     suffix: str | None = Field(default=None, max_length=500)
-    comment_markdown: Annotated[str, AfterValidator(quota_length("annotation_chars"))] = Field(default="")
+    comment_markdown: str = ""
     anchor_status: AnnotationAnchorStatusInput = "valid"
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def validate_anchor(self) -> "AnnotationCreate":
+    def validate_anchor(self) -> "AnnotationContent":
         self.anchor_status = _normalize_anchor_status(self.anchor_status)
         if self.annotation_type in TEXT_ANNOTATION_TYPES:
             required = (self.message_id, self.message_version_id, self.start_block_index, self.end_block_index)
@@ -43,6 +44,11 @@ class AnnotationCreate(BaseModel):
         elif self.message_id is None:
             raise ValueError("Bookmarks require a message.")
         return self
+
+
+class AnnotationCreate(AnnotationContent):
+    quote: Annotated[str | None, AfterValidator(quota_length("annotation_chars"))] = None
+    comment_markdown: Annotated[str, AfterValidator(quota_length("annotation_chars"))] = ""
 
 
 class AnnotationUpdate(BaseModel):

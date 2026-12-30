@@ -673,3 +673,76 @@ def test_preview_and_export_bodies_honor_the_same_request_budget(auth_client, ch
     assert c.put("/api/admin/features", json={"maximum_content_request_mb": 0}).status_code == 200
     for path, payload, expected in cases:
         assert send(path, payload, limit + 1).status_code == expected
+
+
+def test_large_message_edit_insert_and_split_use_the_same_effective_limit(auth_client):
+    c = auth_client
+    assert owner_login(c).status_code == 200
+    source = c.post("/api/conversations", json={"title": "Long edits", "messages": [
+        {"role": "user", "content_markdown": "First question"},
+        {"role": "assistant", "content_markdown": "Original answer"}]})
+    assert source.status_code == 201
+    cid = source.json()["conversation"]["id"]
+    mid = source.json()["messages"][1]["id"]
+    path = f"/api/messages/{mid}"
+    text = "正文 ab " * 33_333 + "终点。"
+    assert len(text) == 200_001
+    insert = {"anchor_message_id": mid, "position": "after", "mode": "single",
+              "messages": [{"role": "assistant", "content_markdown": text}]}
+    insert_url = f"/api/conversations/{cid}/messages/insert"
+
+    def limit(count):
+        assert c.put("/api/admin/features", json={"maximum_message_edit_chars": count}).status_code == 200
+
+    def current(message_id):
+        response = c.get(f"/api/messages/{message_id}")
+        assert response.status_code == 200
+        return response.json()["current_version"]["display_text"]
+
+    limit(200_000)
+    assert c.patch(path, json={"display_text": text}).status_code == 400
+    assert c.post(insert_url, json=insert).status_code == 400
+    assert current(mid) == "Original answer"
+    limit(len(text))
+    edited = c.patch(path, json={"display_text": text})
+    assert edited.status_code == 200 and current(mid) == text
+    added = c.post(insert_url, json=insert)
+    assert added.status_code == 201
+    inserted = added.json()["messages"][0]["id"]
+    assert current(inserted) == text
+    limit(0)
+    assert c.patch(path, json={"display_text": text + text}).status_code == 200
+    limit(200_000)
+    assert c.post(path + "/split", json={"split_offset": len(text)}).status_code == 400
+    assert current(mid) == text + text and current(inserted) == text
+    limit(len(text))
+    result = c.post(path + "/split", json={"split_offset": len(text)})
+    assert result.status_code == 200
+    assert current(mid) == current(result.json()["new_message_id"]) == text
+
+
+def test_chunked_message_save_hash_matches_saved_receipts_and_binds_order():
+    import json
+    from app.api.routes.messages import _message_save_hash
+    from app.schemas.editing import MessageEditRequest
+
+    ids = [uuid.uuid4() for _ in range(1001)]
+    for size in (0, 500, 501, 1000, 1001):
+        chosen = ids[:size]
+        payload = MessageEditRequest(
+            operation_id=uuid.uuid4(), content_markdown='中文 "quoted" 🎯\ntext\\',
+            upload_item_ids=chosen, base_version_id=ids[-1],
+            attachment_occurrences=[{"attachment_id": key, "occurrence_key": str(i), "alt_text": "图\n示"}
+                                    for i, key in enumerate(chosen)],
+            removed_attachment_actions=[{"attachment_id": key, "action": "keep_in_conversation"} for key in chosen],
+        )
+        previous = hashlib.sha256(json.dumps(
+            payload.model_dump(mode="json", exclude={"operation_id"}),
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode()).hexdigest()
+        assert _message_save_hash(payload) == previous
+        payload.operation_id = uuid.uuid4()
+        assert _message_save_hash(payload) == previous
+        if size:
+            payload.attachment_occurrences.reverse()
+            assert _message_save_hash(payload) != previous

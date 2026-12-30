@@ -6,10 +6,10 @@ from sqlalchemy import Uuid, any_, bindparam, func, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.sql.selectable import SelectBase
 
-from app.services.feature_policies import scoped_policy
-
 
 def product_quota(db, owner, key):
+    from app.services.feature_policies import scoped_policy
+
     return scoped_policy(db, owner, initialize=False)[key]
 
 

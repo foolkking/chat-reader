@@ -3,6 +3,7 @@ import json
 import uuid
 from http import HTTPStatus
 
+from pydantic import ValidationError
 from sqlalchemy import Text, cast, func, text
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,7 @@ from app.models.heading import Heading
 from app.models.project_conversation import ProjectConversation
 from app.models.project import Project
 from app.schemas.annotation import (
+    AnnotationContent,
     AnnotationCreate,
     AnnotationAnchorStatus,
     AnnotationRead,
@@ -31,6 +33,7 @@ from app.schemas.annotation import (
 )
 from app.services.preferences import DEFAULT_SUBJECT_KEY
 from app.services.ownership import OwnershipScope
+from app.services.exporting.selection_scope import uuid_members
 from app.services.subject_account import lock_subject_account
 from app.services.search.annotation_indexer import sync_annotation_document
 
@@ -232,8 +235,9 @@ def update_annotation(
         setattr(annotation, key, value)
     annotation.revision += 1
     annotation.updated_at = utc_now()
-    _validate_existing_anchor(db, annotation)
-    annotation.metadata_ = _annotation_metadata(db, annotation.conversation_id, _annotation_create_from_model(annotation))
+    content = _annotation_create_from_model(annotation)
+    _validate_annotation_anchor(db, annotation.conversation_id, content)
+    annotation.metadata_ = _annotation_metadata(db, annotation.conversation_id, content)
     _touch_conversation(_conversation(db, annotation.conversation_id))
     db.flush()
     sync_annotation_document(db, annotation)
@@ -332,7 +336,7 @@ def put_notebook(
     bootstrap = payload.base_revision == 0 and notebook.revision == 1 and not notebook.blocks and not notebook.title
     if payload.base_revision != notebook.revision and not bootstrap:
         raise AnnotationError("Notebook revision conflict.", HTTPStatus.CONFLICT)
-    _validate_notebook_references(db, conversation_id, payload.blocks)
+    _validate_notebook_references(db, conversation_id, payload.blocks, subject_key)
     notebook.title = payload.title.strip() or None if payload.title else None
     notebook.blocks = [block.model_dump(mode="json") for block in payload.blocks]
     notebook.revision += 1
@@ -352,36 +356,66 @@ def sync_annotations(
 ) -> AnnotationSyncResponse:
     _lock_subject(db, subject_key)
     results: list[SyncOperationResult] = []
-    if db.bind is not None and db.bind.dialect.name == "postgresql":
-        for operation_id in sorted({str(item.operation_id) for item in payload.operations}):
-            _advisory_lock(db, f"annotation-receipt:{operation_id}")
-    for operation in payload.operations:
-        request_hash = _operation_hash(operation)
-        receipt = db.get(AnnotationSyncReceipt, operation.operation_id)
-        if receipt is not None:
-            if receipt.subject_key != subject_key:
-                raise AnnotationError("Sync operation not found.", HTTPStatus.NOT_FOUND)
-            if receipt.request_hash != request_hash:
-                raise AnnotationError("operation_id was reused with a different payload.", HTTPStatus.CONFLICT)
-            saved = dict(receipt.response)
-            saved["status"] = "duplicate"
-            results.append(SyncOperationResult.model_validate(saved))
-            continue
-        result = _apply_sync_operation(db, operation, subject_key)
-        response_payload = result.model_dump(mode="json")
-        db.add(
-            AnnotationSyncReceipt(
-                operation_id=operation.operation_id,
-                subject_key=subject_key,
-                entity_type=operation.entity_type,
-                entity_id=operation.entity_id,
-                request_hash=request_hash,
-                response=response_payload,
-            )
-        )
-        db.flush()
-        results.append(result)
+    # The subject lock serializes writes and retries for this owner. Reading
+    # confirmed receipts must not take one PostgreSQL lock per offline edit.
+    pending: dict[uuid.UUID, tuple[str, SyncOperationResult, uuid.UUID]] = {}
+    for start in range(0, len(payload.operations), 500):
+        batch = payload.operations[start:start + 500]
+        ids = {op.operation_id for op in batch if op.operation_id not in pending}
+        receipts = {row.operation_id: row for row in db.query(
+            AnnotationSyncReceipt.operation_id, AnnotationSyncReceipt.subject_key,
+            AnnotationSyncReceipt.request_hash, AnnotationSyncReceipt.response,
+        ).filter(AnnotationSyncReceipt.operation_id.in_(ids))} if ids else {}
+        for operation in batch:
+            key = operation.operation_id
+            request_hash = _operation_hash(operation)
+            receipt = receipts.get(key)
+            if receipt is not None or key in pending:
+                if receipt is not None:
+                    if receipt.subject_key != subject_key:
+                        raise AnnotationError("Sync operation not found.", HTTPStatus.NOT_FOUND)
+                    previous_hash, saved = receipt.request_hash, SyncOperationResult.model_validate(receipt.response)
+                else:
+                    previous_hash, saved, _ = pending[key]
+                if previous_hash != request_hash:
+                    raise AnnotationError("operation_id was reused with a different payload.", HTTPStatus.CONFLICT)
+                results.append(saved.model_copy(update={"status": "duplicate"}))
+                continue
+            try:
+                result = _apply_sync_operation(db, operation, subject_key)
+            except ValidationError as exc:
+                # Nested offline payloads are validated after receipt lookup.
+                # Do not echo a private draft in an error or invalidate a replay.
+                raise AnnotationError("Invalid annotation or notebook content. Check the current limits.",
+                                      HTTPStatus.UNPROCESSABLE_ENTITY) from exc
+            pending[key] = (request_hash, result, operation.entity_id)
+            results.append(result)
+    _publish_receipts(db, pending, subject_key)
     return AnnotationSyncResponse(results=results)
+
+
+def _publish_receipts(
+    db: Session, pending: dict[uuid.UUID, tuple[str, SyncOperationResult, uuid.UUID]], subject_key: str,
+) -> None:
+    # The primary key fences concurrent reuse by *different* subjects. Insert
+    # in one global order. Any collision aborts the entire request, including
+    # its content changes, before a single acknowledgement is returned.
+    keys = sorted(pending)
+    table = AnnotationSyncReceipt.__table__
+    for start in range(0, len(keys), 500):
+        rows = []
+        for key in keys[start:start + 500]:
+            digest, result, entity_id = pending[key]
+            rows.append(dict(operation_id=key, subject_key=subject_key, entity_type=result.entity_type,
+                             entity_id=entity_id, request_hash=digest, response=result.model_dump(mode="json")))
+        if db.get_bind().dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import insert
+
+            stmt = insert(table).values(rows).on_conflict_do_nothing(index_elements=[table.c.operation_id])
+            if len(db.execute(stmt.returning(table.c.operation_id)).all()) != len(rows):
+                raise AnnotationError("Sync operation not found.", HTTPStatus.NOT_FOUND)
+        else:
+            db.execute(table.insert(), rows)
 
 
 def annotation_read(annotation: ConversationAnnotation) -> AnnotationRead:
@@ -527,7 +561,7 @@ def _resolve_conflict(db: Session, operation: SyncOperation, subject_key: str) -
         copy.is_deleted = True
         sync_annotation_document(db, copy)
     elif payload.choice != "server":
-        _validate_notebook_references(db, operation.conversation_id, payload.notebook.blocks)
+        _validate_notebook_references(db, operation.conversation_id, payload.notebook.blocks, subject_key)
         current.title = payload.notebook.title
         current.blocks = [block.model_dump(mode="json") for block in payload.notebook.blocks]
         current.revision += 1
@@ -616,9 +650,9 @@ def _sync_notebook(
         .first()
     )
     payload = NotebookPut.model_validate({**operation.payload, "id": operation.entity_id, "base_revision": operation.base_revision})
+    _validate_notebook_references(db, operation.conversation_id, payload.blocks, subject_key)
     if current is None:
         now = utc_now()
-        _validate_notebook_references(db, operation.conversation_id, payload.blocks)
         current = ConversationNotebook(
             id=operation.entity_id,
             subject_key=subject_key,
@@ -717,7 +751,6 @@ def _clone_annotation(
 def _clone_notebook_from_payload(
     db: Session, current: ConversationNotebook, payload: NotebookPut
 ) -> ConversationNotebook:
-    _validate_notebook_references(db, current.conversation_id, payload.blocks)
     now = utc_now()
     conflict = ConversationNotebook(
         id=uuid.uuid4(),
@@ -742,7 +775,7 @@ def _annotation_values(payload: AnnotationCreate) -> dict:
     return values
 
 
-def _validate_annotation_anchor(db: Session, conversation_id: uuid.UUID, payload: AnnotationCreate) -> None:
+def _validate_annotation_anchor(db: Session, conversation_id: uuid.UUID, payload: AnnotationContent) -> None:
     if payload.message_id is None:
         return
     message = db.get(Message, payload.message_id)
@@ -754,13 +787,8 @@ def _validate_annotation_anchor(db: Session, conversation_id: uuid.UUID, payload
             raise AnnotationError("Annotation version was not found.", HTTPStatus.NOT_FOUND)
 
 
-def _validate_existing_anchor(db: Session, annotation: ConversationAnnotation) -> None:
-    payload = _annotation_create_from_model(annotation)
-    _validate_annotation_anchor(db, annotation.conversation_id, payload)
-
-
-def _annotation_create_from_model(annotation: ConversationAnnotation) -> AnnotationCreate:
-    return AnnotationCreate(
+def _annotation_create_from_model(annotation: ConversationAnnotation) -> AnnotationContent:
+    return AnnotationContent(
         message_id=annotation.message_id,
         message_version_id=annotation.message_version_id,
         annotation_type=annotation.annotation_type,
@@ -778,7 +806,7 @@ def _annotation_create_from_model(annotation: ConversationAnnotation) -> Annotat
     )
 
 
-def _annotation_metadata(db: Session, conversation_id: uuid.UUID, payload: AnnotationCreate) -> dict:
+def _annotation_metadata(db: Session, conversation_id: uuid.UUID, payload: AnnotationContent) -> dict:
     metadata = dict(payload.metadata or {})
     if payload.message_id is None:
         return metadata
@@ -808,22 +836,18 @@ def _annotation_metadata(db: Session, conversation_id: uuid.UUID, payload: Annot
 
 
 def _validate_notebook_references(
-    db: Session, conversation_id: uuid.UUID, blocks: list[NotebookBlock]
+    db: Session, conversation_id: uuid.UUID, blocks: list[NotebookBlock], subject_key: str,
 ) -> None:
-    annotation_ids = [block.annotation_id for block in blocks if block.annotation_id]
+    annotation_ids = {block.annotation_id for block in blocks if block.annotation_id}
     if not annotation_ids:
         return
-    valid = {
-        row[0]
-        for row in db.query(ConversationAnnotation.id)
-        .filter(
-            ConversationAnnotation.id.in_(annotation_ids),
-            ConversationAnnotation.conversation_id == conversation_id,
-            ConversationAnnotation.is_deleted.is_(False),
-        )
-        .all()
-    }
-    if any(annotation_id not in valid for annotation_id in annotation_ids):
+    valid_count = db.query(ConversationAnnotation.id).filter(
+        uuid_members(db, ConversationAnnotation.id, annotation_ids),
+        ConversationAnnotation.conversation_id == conversation_id,
+        ConversationAnnotation.subject_key == subject_key,
+        ConversationAnnotation.is_deleted.is_(False),
+    ).count()
+    if valid_count != len(annotation_ids):
         raise AnnotationError("Notebook annotation reference was not found.", HTTPStatus.NOT_FOUND)
 
 

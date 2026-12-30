@@ -17,6 +17,7 @@ from app.services.conversation_revision import bump_offline_revision
 from app.models.import_record import utc_now
 from app.models.message import Message
 from app.services.canonical.turns import TurnCounter, renumbered_turns
+from app.services.exporting.selection_scope import uuid_members
 from app.models.message_version import MessageVersion
 from app.models.project import Project
 from app.models.render_block import RenderBlock
@@ -360,29 +361,65 @@ def merge_messages(
     message_ids: list[uuid.UUID],
     separator: str = "\n\n",
     edit_reason: str | None = None,
+    *,
+    ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> MessageMergeResult:
+    from app.services.editing.organize_conversation import live_selections, remap_selections
+    from app.services.feature_policies import check_merge_count
+
     if len(message_ids) < 2:
         raise MessageEditError("At least two messages are required for merge.")
     unique_ids = list(dict.fromkeys(message_ids))
     if len(unique_ids) != len(message_ids):
         raise MessageEditError("Duplicate message ids are not allowed.")
 
-    messages = [_get_editable_message(db, message_id) for message_id in unique_ids]
-    conversation_id = messages[0].conversation_id
-    if any(message.conversation_id != conversation_id for message in messages):
+    selected = uuid_members(db, Message.id, unique_ids)
+    sources = (db.query(Message.conversation_id, func.count(Message.id))
+               .join(Conversation, Conversation.id == Message.conversation_id)
+               .filter(selected, ownership_scope.predicate(Conversation), Conversation.deleted_at.is_(None))
+               .group_by(Message.conversation_id).all())
+    if sum(count for _, count in sources) != len(unique_ids):
+        raise MessageEditError("Message not found.", HTTPStatus.NOT_FOUND)
+    if len(sources) != 1:
         raise MessageEditError("Messages must belong to the same conversation.")
-    role = messages[0].role
-    if any(message.role != role for message in messages):
-        raise MessageEditError("Only adjacent messages with the same role can be merged.")
+    conversation_id = sources[0][0]
+    check_merge_count(db, ownership_scope.owner_user_id, len(unique_ids))
 
-    active_messages = _active_messages(db, conversation_id)
-    positions = [active_messages.index(message) for message in messages]
-    sorted_positions = sorted(positions)
-    if sorted_positions != list(range(sorted_positions[0], sorted_positions[-1] + 1)):
+    # Renumbering touches the whole conversation. Follow the same message-first
+    # lock order as organize, and fence new live shares before reading membership.
+    active = db.query(Message).filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+    locked = (active.with_entities(Message.id).order_by(Message.order_key)
+              .with_for_update(of=Message, key_share=True).subquery())
+    before_count = db.query(func.count()).select_from(locked).scalar()
+    source = db.query(Conversation.id).filter(
+        Conversation.id == conversation_id, ownership_scope.predicate(Conversation), Conversation.deleted_at.is_(None),
+    ).with_for_update().one_or_none()
+    if source is None:
+        raise MessageEditError("Conversation not found.", HTTPStatus.NOT_FOUND)
+    if active.count() != before_count:
+        raise MessageEditError("Conversation changed. Review the selection before merging.", HTTPStatus.CONFLICT)
+    ordered_messages = active.filter(selected).order_by(Message.order_key).populate_existing().all()
+    if len(ordered_messages) != len(unique_ids):
+        raise MessageEditError("Deleted messages cannot be edited.")
+    if any(m.role != ordered_messages[0].role for m in ordered_messages):
+        raise MessageEditError("Only adjacent messages with the same role can be merged.")
+    if active.filter(Message.order_key.between(
+        ordered_messages[0].order_key, ordered_messages[-1].order_key,
+    )).count() != len(unique_ids):
         raise MessageEditError("Messages must be adjacent to merge.")
 
-    ordered_messages = [active_messages[index] for index in sorted_positions]
+    shares = live_selections(db, conversation_id, lock=True)
+    keys = {str(mid) for mid in unique_ids} if shares else set()
+    for share in shares:
+        overlap = keys.intersection(share.selected_message_ids)
+        if overlap and overlap != keys:
+            raise MessageEditError(
+                "A live share includes only part of this group. Adjust or revoke that share before merging.",
+                HTTPStatus.CONFLICT, code="MERGE_SHARE_SCOPE_CONFLICT",
+            )
     result = _merge_ordered_group(db, ordered_messages, separator, edit_reason or "merge messages")
+    if shares:
+        remap_selections(shares, {str(m.id): str(ordered_messages[0].id) for m in ordered_messages[1:]})
     _renumber_conversation(db, conversation_id)
     _refresh_conversation_stats(db, conversation_id)
     rebuild_search_and_toc_for_conversation(db, conversation_id, message_ids=unique_ids)
@@ -401,7 +438,15 @@ def _attachment_order_error() -> MessageEditError:
 
 def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=False):
     survivor = ordered_messages[0]
-    versions = [_get_current_version(db, message) for message in ordered_messages]
+    version_ids = [m.current_version_id for m in ordered_messages if m.current_version_id]
+    current = {v.id: v for v in db.query(
+        MessageVersion.id, MessageVersion.message_id, MessageVersion.display_text,
+    ).filter(uuid_members(db, MessageVersion.id, version_ids)).yield_per(256)}
+    versions = []
+    for message in ordered_messages:
+        version = current.pop(message.current_version_id, None)
+        _check_current_version(message, version)
+        versions.append(version)
     try:
         validate_source_attachment_integrity(
             db,
@@ -430,7 +475,7 @@ def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=Fa
     # ORM iteration by message/version used to issue one round trip per member.
     links_by_version = {}
     for link in db.query(MessageVersionAttachment).filter(
-        MessageVersionAttachment.message_version_id.in_([version.id for version in versions])
+        uuid_members(db, MessageVersionAttachment.message_version_id, version_ids)
     ).order_by(MessageVersionAttachment.block_index, MessageVersionAttachment.display_order,
                MessageVersionAttachment.occurrence_key):
         links_by_version.setdefault(link.message_version_id, []).append(link)
@@ -457,9 +502,8 @@ def _merge_ordered_group(db, ordered_messages, separator, reason, *, organize=Fa
         absorbed.delete_reason = f"merged into {survivor.id}"
         absorbed_ids.append(absorbed.id)
 
-    if organize:
-        from app.services.editing.organize_conversation import move_group_references
-        move_group_references(db, ordered_messages, versions, merged_version)
+    from app.services.editing.organize_conversation import move_group_references
+    move_group_references(db, ordered_messages, versions, merged_version, include_survivor=organize)
     _write_event(
         db=db,
         message=survivor,
@@ -709,10 +753,8 @@ def plan_conversation_split(
         return [ConversationSplitGroup(selected, f"{source.display_title} excerpt")]
     # The preview response needs the ordered keys, never a graph of ORM objects.
     keys = db.query(Message.id).filter(Message.conversation_id == source.id, Message.is_deleted.is_(False))
-    if mode == "discrete_copy" and message_ids and len(message_ids) <= 200:
-        # A small excerpt should not enumerate the full source. Larger lists
-        # avoid unbounded bind parameters and retain canonical source order.
-        keys = keys.filter(Message.id.in_(message_ids))
+    if mode == "discrete_copy" and message_ids:
+        keys = keys.filter(uuid_members(db, Message.id, message_ids))
     messages = [mid for mid, in keys.order_by(Message.order_key, Message.created_in_system_at, Message.id).yield_per(256)]
     if not messages and mode == "discrete_copy" and message_ids:
         raise MessageEditError("Every selected message must belong to the conversation.")
@@ -983,14 +1025,18 @@ def _get_editable_message(db: Session, message_id: uuid.UUID) -> Message:
 
 
 def _get_current_version(db: Session, message: Message) -> MessageVersion:
+    version = db.get(MessageVersion, message.current_version_id) if message.current_version_id else None
+    _check_current_version(message, version)
+    return version
+
+
+def _check_current_version(message: Message, version) -> None:
     if message.current_version_id is None:
         raise MessageEditError("Message has no current version.")
-    version = db.get(MessageVersion, message.current_version_id)
     if version is None:
         raise MessageEditError("Current message version not found.", HTTPStatus.NOT_FOUND)
     if version.message_id != message.id:
         raise MessageEditError("Message version changed. Reload the conversation.", HTTPStatus.CONFLICT)
-    return version
 
 
 def _validate_message_text(db: Session, conversation_id: uuid.UUID, text: str) -> str:
@@ -1288,7 +1334,7 @@ def _sync_version_attachment_links(
         db.query(Attachment, AssetObject)
         .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
         .filter(
-            Attachment.id.in_(attachment_ids),
+            uuid_members(db, Attachment.id, attachment_ids),
             Attachment.conversation_id == db.query(Message.conversation_id).join(
                 MessageVersion, MessageVersion.message_id == Message.id
             ).filter(MessageVersion.id == version_id).scalar_subquery(),
@@ -1312,7 +1358,7 @@ def _sync_version_attachment_links(
     requested_counts = Counter(item[1] for item in references)
     retained_missing = {
         row.id for row in db.query(Attachment).filter(
-            Attachment.id.in_(attachment_ids - available),
+            uuid_members(db, Attachment.id, attachment_ids - available),
             Attachment.conversation_id == message.conversation_id,
             Attachment.deleted_at.is_(None),
             Attachment.resolution_status == "missing",

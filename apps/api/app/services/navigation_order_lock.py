@@ -2,12 +2,19 @@
 import hashlib
 from itertools import islice
 
-from fastapi import HTTPException
 from sqlalchemy import bindparam, func, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import OperationalError
 
 from app.services.exporting.selection_scope import uuid_members
+
+
+def _directory_changed():
+    # Creating a conversation in a worker also takes this module's ordering
+    # lock. Only the interactive reorder path needs an HTTP response.
+    from fastapi import HTTPException
+
+    return HTTPException(409, "Directory is changing. Refresh before reordering.")
 
 
 def manual_append_step(navigation, scope, override=None):
@@ -22,7 +29,7 @@ def lock_navigation_order(connection, owner_user_id, *, nowait=False):
         key = int.from_bytes(hashlib.sha256(f"navigation-order:{owner}".encode()).digest()[:8], "big", signed=True)
         if nowait:
             if not connection.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": key}):
-                raise HTTPException(409, "Directory is changing. Refresh before reordering.")
+                raise _directory_changed()
         else:
             connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
@@ -44,8 +51,10 @@ def replace_order(db, scoped_query, identity, rank, selection, missing, *guards)
         if getattr(exc.orig, "sqlstate", None) != "55P03":
             raise
         db.rollback()
-        raise HTTPException(409, "Directory is changing. Refresh before reordering.") from exc
+        raise _directory_changed() from exc
     if matched != expected:
+        from fastapi import HTTPException
+
         raise HTTPException(404, missing)
     write_ranks(db, identity, rank, desired.items(), *guards)
 
@@ -71,4 +80,4 @@ def write_ranks(db, identity, rank, changes, *guards):
             params = [{"item_id": key, "new_rank": value} for key, value in batch]
         result = db.execute(statement, params)
         if result.supports_sane_multi_rowcount() and result.rowcount != len(batch):
-            raise HTTPException(409, "Directory is changing. Refresh before reordering.")
+            raise _directory_changed()

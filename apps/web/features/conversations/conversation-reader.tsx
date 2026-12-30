@@ -209,6 +209,14 @@ export function ConversationReader({
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
   const [organizing, setOrganizing] = useState(false);
   const organizationFlight = useRef(false);
+  const [mutationNotice, setMutationNotice] = useState<{
+    conversationId: string; message: string; error: boolean; review?: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!mutationNotice || mutationNotice.error) return;
+    const timer = window.setTimeout(() => setMutationNotice(current => current === mutationNotice ? null : current), 5000);
+    return () => window.clearTimeout(timer);
+  }, [mutationNotice]);
   const rowChanged = useCommittedReaderAction(applyMessageChange);
   const rowEdit = useCommittedReaderAction(openSourceEditor);
   const rowDelete = useCommittedReaderAction(deleteReaderMessage);
@@ -2882,9 +2890,11 @@ export function ConversationReader({
     if (organizationFlight.current) return;
     organizationFlight.current = true;
     setOrganizing(true);
+    setMutationNotice(null);
     const zh = resolvedLocale === "zh-CN";
-    const notify = (message: string, tone = "success") =>
-      window.dispatchEvent(new CustomEvent("chat-reader:toast", { detail: { message, tone } }));
+    const notify = (message: string, tone: "success" | "error" = "success", review = false) =>
+      setMutationNotice({ conversationId, message, error: tone === "error", review });
+    let stage: "preview" | "submit" | "reload" = "preview";
     try {
       if (!(await closeSourceEditorForWorkspace())) return;
       const plan = await previewOrganization(conversationId);
@@ -2894,13 +2904,22 @@ export function ConversationReader({
         notify((zh ? "没有可合并的相邻同角色消息。" : "There are no adjacent messages to combine.") + scopeNote);
         return;
       }
+      const count = plan.groups + plan.absorbed;
+      if (plan.merge_message_limit && count > plan.merge_message_limit) {
+        notify(zh
+          ? `本次需合并 ${count} 条消息，上限为 ${plan.merge_message_limit} 条。请联系管理员调整合并上限。`
+          : `Organizing would merge ${count} messages. Your limit is ${plan.merge_message_limit}. Ask an administrator to raise it.`, "error");
+        return;
+      }
       if (!(await dialog.confirm({
         title: zh ? "整理这条对话？" : "Organize this conversation?",
         description: (zh ? `将合并 ${plan.groups} 组相邻同角色消息，整理后减少 ${plan.absorbed} 条。历史版本和附件会保留。`
           : `Combine ${plan.groups} same-role groups into ${plan.absorbed} fewer messages. Versions and attachments are retained.`) + scopeNote,
         confirmLabel: zh ? "整理对话" : "Organize",
       }))) return;
+      stage = "submit";
       const result = await organizeConversation(conversationId, plan.edition);
+      stage = "reload";
       applyConversationRevision(result.conversation_revision);
       const replacements = result.replacements;
       setSelectedMessageIds(current => new Set([...current].map(id => replacements[id] ?? id)));
@@ -2911,11 +2930,28 @@ export function ConversationReader({
         preferredAnchorMessageId: activeMessageId ? replacements[activeMessageId] ?? activeMessageId : undefined,
       });
       invalidateReaderSearch(queryClient, { conversationId, mode: dataSource.mode });
-      notify(zh ? `已整理 ${result.groups} 组消息。` : `Organized ${result.groups} message groups.`);
+      notify(zh ? `已整理 ${result.groups} 组消息。` : `Organized ${result.groups} message ${result.groups === 1 ? "group" : "groups"}.`);
     } catch (error) {
+      if (stage === "reload") {
+        notify(zh ? "已整理对话，但页面更新失败。请刷新查看。" : "Organized the conversation. Refresh to see the changes.", "error");
+        return;
+      }
+      if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) {
+        notify(readerMutationError(error, zh, "merge"), "error");
+        return;
+      }
+      if (stage === "preview") {
+        notify(zh ? "整理预览加载失败，对话未改动。" : "Could not load the preview. Nothing was modified.", "error", true);
+        return;
+      }
+      if (error instanceof ApiRequestError && error.code === "MERGE_MESSAGE_LIMIT") {
+        notify(zh ? "合并上限已更改，对话未改动。"
+          : "The merge limit changed. Nothing was modified.", "error", true);
+        return;
+      }
       const changed = error instanceof ApiRequestError && error.status === 409;
-      notify(changed ? (zh ? "对话已更改，请重新打开整理预览。" : "The conversation changed. Reopen the preview.")
-        : (zh ? "未能确认整理结果，请重新查看这条对话。" : "The result could not be confirmed. Reopen this conversation."), "error");
+      notify(changed ? (zh ? "对话已更改，请核对最新内容。" : "The conversation changed. Check the updated content.")
+        : (zh ? "未能确认整理结果，请重新查看这条对话。" : "The result could not be confirmed. Reopen this conversation."), "error", changed);
     } finally {
       organizationFlight.current = false;
       setOrganizing(false);
@@ -2929,18 +2965,21 @@ export function ConversationReader({
       confirmLabel: resolvedLocale === "zh-CN" ? "删除消息" : "Delete message",
       danger: true,
     }))) return;
+    setMutationNotice(null);
+    let committed = false;
     try {
       const result = await deleteMessage(message.id, conversation?.offline_revision);
+      committed = true;
       applyConversationRevision(result.conversation_revision);
       setDeletedMessage({ message, conversationRevision: result.conversation_revision, status: "deleted" });
+      window.setTimeout(() => setDeletedMessage((current) => current?.message.id === message.id && current.status === "deleted" ? null : current), 8000);
       await reloadReaderWindowPreservingPosition({ removedMessageIds: [message.id] });
       invalidateReaderSearch(queryClient, { conversationId, mode: dataSource.mode });
-      window.setTimeout(() => setDeletedMessage((current) => current?.message.id === message.id && current.status === "deleted" ? null : current), 8000);
     } catch (error) {
-      setNavigationStatus("failed");
-      window.dispatchEvent(new CustomEvent("chat-reader:toast", {
-        detail: { message: readerMutationError(error, resolvedLocale === "zh-CN", "delete"), tone: "error" },
-      }));
+      const zh = resolvedLocale === "zh-CN";
+      setMutationNotice({ conversationId, error: true, message: committed
+        ? (zh ? "已删除消息，但页面更新失败。请刷新查看。" : "Message deleted. Refresh to see the changes.")
+        : readerMutationError(error, zh, "delete") });
     }
   }
 
@@ -2948,18 +2987,25 @@ export function ConversationReader({
     if (!deletedMessage || deletedMessage.status === "restoring") return;
     const message = deletedMessage.message;
     setDeletedMessage((current) => current ? { ...current, status: "restoring", error: undefined } : current);
+    setMutationNotice(null);
+    let restored = false;
     try {
       const result = await restoreDeletedMessage(message.id, deletedMessage.conversationRevision);
+      restored = true;
       applyConversationRevision(result.conversation_revision);
       setDeletedMessage(null);
       await reloadReaderWindowPreservingPosition({ preferredAnchorMessageId: message.id });
       invalidateReaderSearch(queryClient, { conversationId, mode: dataSource.mode });
     } catch {
+      if (restored) {
+        setMutationNotice({ conversationId, error: true, message: resolvedLocale === "zh-CN"
+          ? "消息已恢复，但页面更新失败。请刷新查看。" : "Message restored. Refresh to see the changes." });
+        return;
+      }
       const messageText = resolvedLocale === "zh-CN"
         ? "\u64a4\u9500\u5931\u8d25\uff0c\u6d88\u606f\u5c1a\u672a\u6062\u590d\u3002"
         : "Undo failed. The message has not been restored.";
       setDeletedMessage((current) => current ? { ...current, status: "restore_failed", error: messageText } : current);
-      window.dispatchEvent(new CustomEvent("chat-reader:toast", { detail: { message: messageText, tone: "error", persist: true } }));
     }
   }
 
@@ -3698,6 +3744,18 @@ export function ConversationReader({
           <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{resolvedLocale === "zh-CN" ? "对话简介" : "Conversation description"}</h2><button type="button" className="min-h-11 px-3 text-sm text-secondary" onClick={() => setDescriptionDismissed(conversationId)}>{resolvedLocale === "zh-CN" ? "关闭" : "Close"}</button></div>
           <p className="whitespace-pre-wrap break-words text-sm leading-6">{conversation.description_markdown || (resolvedLocale === "zh-CN" ? "简介已移除。" : "The description has been removed.")}</p>
         </section> : null}
+        {mutationNotice?.conversationId === conversationId && !keyboardNavigationFeedback && !conversationReadNotice ? (
+          <div role={mutationNotice.error ? "alert" : "status"} data-reader-mutation-notice="true"
+            className={`absolute inset-x-3 ${deletedMessage ? "bottom-28" : "bottom-4"} z-40 mx-auto flex w-fit max-w-[min(32rem,92%)] flex-wrap items-center gap-x-2 rounded-xl border border-ui bg-raised py-1 pl-4 pr-1 text-sm text-primary shadow-lg`}>
+            <span className={`min-w-0 flex-1 basis-44 py-2 ${mutationNotice.error ? "text-[var(--danger)]" : ""}`}>{mutationNotice.message}</span>
+            {mutationNotice.review ? <button type="button" disabled={organizing} onClick={() => void organizeReaderMessages()}
+              className="min-h-11 rounded-lg px-2 font-medium text-accent hover:bg-subtle">
+              {resolvedLocale === "zh-CN" ? "重新预览" : "Review again"}
+            </button> : null}
+            <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-secondary hover:bg-subtle"
+              onClick={() => setMutationNotice(null)} aria-label={t("close")}><X className="h-4 w-4" aria-hidden="true" /></button>
+          </div>
+        ) : null}
         {keyboardNavigationFeedback ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4" aria-live="polite" role="status" data-testid="reader-keyboard-feedback">
             <div className="pointer-events-auto flex max-w-full items-center gap-3 rounded-lg border border-ui bg-raised px-3 py-2 text-sm text-primary shadow-md">
@@ -4033,7 +4091,15 @@ export function ConversationReader({
         onQueued={(task, input) => setTocRefreshTask({ task, input })}
       /> : null}
       {tocRefreshTask ? <div role={tocRefreshTask.task.status === "failed" ? "alert" : "status"} aria-live="polite" className="fixed bottom-4 left-1/2 z-[275] flex max-w-[min(92vw,34rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-ui bg-raised px-4 py-3 text-sm text-primary shadow-xl"><RefreshCw className={`h-4 w-4 shrink-0 text-accent ${["queued", "processing"].includes(tocRefreshTask.task.status) ? "animate-spin" : ""}`} /><span className="min-w-0 flex-1">{tocRefreshStatusText(tocRefreshTask.task, resolvedLocale)}</span>{tocRefreshTask.task.status === "failed" ? <button type="button" onClick={() => { setTocRefreshTask(null); setTocRefreshOpen(true); }} className="min-h-10 shrink-0 rounded-lg px-3 font-medium text-accent hover:bg-[var(--accent-soft)]">{resolvedLocale === "zh-CN" ? "重试" : "Retry"}</button> : null}{tocRefreshTask.task.status === "committed" ? <button type="button" onClick={() => setTocRefreshTask(null)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-secondary hover:bg-subtle" aria-label={t("close")}><X className="h-4 w-4" /></button> : null}</div> : null}
-      {deletedMessage ? <div role={deletedMessage.status === "restore_failed" ? "alert" : "status"} aria-live="assertive" className="fixed bottom-4 left-1/2 z-[280] flex max-w-[min(92vw,30rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-ui bg-raised px-4 py-3 text-sm text-primary shadow-xl"><span className="min-w-0 flex-1">{deletedMessage.status === "restore_failed" ? (deletedMessage.error ?? "撤销失败，消息尚未恢复。") : deletedMessage.status === "restoring" ? "正在恢复消息…" : "消息已删除"}</span>{deletedMessage.status !== "restoring" ? <button type="button" onClick={() => void restoreReaderMessage()} className="min-h-10 shrink-0 rounded-lg px-3 font-medium text-accent hover:bg-[var(--accent-soft)]">{deletedMessage.status === "restore_failed" ? "重试" : "撤销"}</button> : null}</div> : null}
+      {deletedMessage ? <div role={deletedMessage.status === "restore_failed" ? "alert" : "status"} aria-live="assertive" className="fixed bottom-4 left-1/2 z-[280] flex w-max max-w-[min(92vw,30rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-ui bg-raised px-4 py-3 text-sm text-primary shadow-xl">
+        <span className="min-w-0 flex-1">{deletedMessage.status === "restore_failed"
+          ? (deletedMessage.error ?? (resolvedLocale === "zh-CN" ? "撤销失败，消息尚未恢复。" : "Undo failed. The message has not been restored."))
+          : deletedMessage.status === "restoring" ? (resolvedLocale === "zh-CN" ? "正在恢复消息…" : "Restoring message…")
+          : (resolvedLocale === "zh-CN" ? "消息已删除" : "Message deleted")}</span>
+        {deletedMessage.status !== "restoring" ? <button type="button" onClick={() => void restoreReaderMessage()} className="min-h-11 shrink-0 rounded-lg px-3 font-medium text-accent hover:bg-[var(--accent-soft)]">
+          {deletedMessage.status === "restore_failed" ? (resolvedLocale === "zh-CN" ? "重试" : "Retry") : (resolvedLocale === "zh-CN" ? "撤销" : "Undo")}
+        </button> : null}
+      </div> : null}
     </main>
   );
 }
