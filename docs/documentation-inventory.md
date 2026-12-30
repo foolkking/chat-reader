@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 补充[逻辑复制切换](deployment.md#production-86-wal)、[生产备份和隔离恢复](system/CORE_BACKUP.md#r2-admission)，同步[网页更新边界](system/ONLINE_UPDATES.md)、[项目状态](../PROJECT_STATE.md)和[导航](index.md)。
+
 2026-12-30 同步 [Reader `.86` 部署](deployment.md#production-86)、[验收与失败记录](testing.md#release-86)、[worker 内存预留](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md)、[宿主登记](system/ONLINE_UPDATES.md)及 [R2 单份归档余量](system/CORE_BACKUP.md#r2-admission)，更新[项目状态](../PROJECT_STATE.md)和[导航](index.md)。
 
 2026-12-30 补充[离线资料库的选择范围、批量清理和状态重试](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#copy-management)。

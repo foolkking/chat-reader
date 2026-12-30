@@ -4,7 +4,7 @@
 
 [导入最低新增容量检查](docs/system/ADMINISTRATIVE_QUOTAS.md#import-minimum)已上线。与 `.84` 同机对照，8.60 GB ZIP64 超额反馈在 512 MiB、1 GiB 档分别缩短 65.4%、47.5%。[三档测量和多人读写](docs/testing.md#core-4076ed7e)仍显示单核千人集中登录排队较久。
 
-**生产差分备份未启用。** [R2 只读核验](docs/system/CORE_BACKUP.md#r2-admission)确认剩一份 0072 加密归档，不覆盖后续新增数据。新基线能否放入当前余量尚未复测。生产仍用 `wal_level=replica`，无逻辑复制槽。
+**生产差分备份已启用。** 宿主服务每日北京时间 03:00 执行，管理员可在「运行状态」手动触发。0074 基线及随后两次 `pgoutput` 增量均已独立恢复验证。2026-12-30 14:28 清理后，R2 只保留 14:15:55 的恢复点，占用 4.91 GB。后续旧清单须在最新恢复点通过演练后回收。见[恢复核对与容量边界](docs/system/CORE_BACKUP.md#r2-admission)和[逻辑复制切换](docs/deployment.md#production-86-wal)。
 
 `.86` 已上线[离线副本选择与重试](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#copy-management)、按需加载路由、空闲进程释放和搜索去重写入。见[内存、窄屏和 Reader 复测](docs/testing.md#release-86)及[早期冷启动对照](docs/testing.md#idle-20261229)。
 
@@ -58,7 +58,7 @@
 
 **历史部署。** [`.82` 上线回执](docs/evidence/production-deploy-2026-12-27/reader-v0.1.82.json)和[`.80` 首次切换失败、实际回退到 `.79` 和再次上线的结果](docs/evidence/production-deploy-2026-12-26/reader-v0.1.80.json)均保留。
 
-**运维边界。** 宿主网页更新器仍登记 `.51`，与实际部署不符。此次人工切换保留了原登记，网页更新与回滚仍不可用。R2 唯一数据恢复点在 `.79` 升级前基于 0072 制作并验证，恢复后需按文档升级。尚无生产启用 0074 差分备份的验收记录。
+**历史运维边界。** 当时宿主网页更新器仍登记 `.51`，R2 仅有 `.79` 升级前的 0072 恢复点。2026-12-30 的[登记核准](docs/system/ONLINE_UPDATES.md#manual-registration)与[备份切换](docs/system/CORE_BACKUP.md#r2-admission)已更新这两项状态。
 
 **代码与部署分开核对。** 当前代码的单一迁移头为 `20261219_0074`。从 0072 升级需要[单独维护](docs/deployment.md#storage-0074)。[个人与系统 `.cr`](docs/system/DATA_ARCHIVE_CONTRACT.md#current-cr) 用于迁移，[核心数据差分备份](docs/system/CORE_BACKUP.md) 由宿主独立调度，默认关闭。网页仅切换已证明兼容的程序版本，回滚保留最新数据。
 
