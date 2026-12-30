@@ -9,6 +9,8 @@
 
 容量模式下，`GET /api/admin/features` 的 `maximum_storage_bytes` 是全站默认值。登录账户的 `GET /api/auth/capabilities` 同名字段返回该账户生效的上限，与 `GET /api/me/storage` 的 `limit_bytes` 一致。单独设置为 0 表示不限，清空覆盖才会继承默认值。切回分项管理时沿用已保存的分项值。
 
+开发版在同一 SQL 快照中合计各项。每本笔记的标题只计一次，空本也计标题，正文按 Markdown 的 UTF-8 字节计量。同账户多个历史引用共用一个附件对象，重新关联已移除的附件时会重新计量。已有对话、消息或版本只改修订号等非计费字段且归属关系未变时，略过该次刷新触发的全账户计量。后续正文、归属、引用、新增、删除或批写仍触发原有保护。有限容量写入仍在账户锁下核算原用量并在提交前重算，失败随事务回滚。参见[最后 7 字节并发写入实验](../execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-write)。
+
 <a id="import-minimum"></a>
 ## 导入时提前检查剩余容量
 

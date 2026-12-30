@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 更新[消息版本和渲染块](system/DATA_AND_STORAGE.md#version-projection)、[容量结算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)及[读写配对与旧程序读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-write)，同步项目状态和导航。
+
 2026-12-30 补充[开发版目录和检索分页](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#rank-and-toc)与[查询及编辑开销](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-local)，同步状态与导航。尾延时和写放大保留在验收范围。
 
 2026-12-30 增补开发版[搜索对账与局部修复](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#projection-review)、[恢复复核](system/CORE_BACKUP.md)、[隔离测试与未决问题](execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)。同步[状态](../PROJECT_STATE.md)和[导航](index.md)。

@@ -1,5 +1,7 @@
 # Project State
 
+开发版[消息版本和渲染块](docs/system/DATA_AND_STORAGE.md#version-projection)减少重复正文，重建保留已有块标识。[账户容量](docs/system/ADMINISTRATIVE_QUOTAS.md#effective-capacity)对历史附件重新关联也执行结算。已在隔离库验证旧程序读回，见[空间、写入和耗时对照](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-write)。未调整生产库。
+
 开发版[目录更新与搜索分页](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#rank-and-toc)已通过本地集成测试。中部编辑的目录内存和检索耗时中位数下降，部分全局和代码搜索仍有慢样本。见[配对实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-local)。
 
 本轮按[深度优化清单](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md)逐项验收。开发版[数据库身份分离](docs/deployment.md#database-roles)已通过[本地切换和退回演练](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)，尚未切换生产。

@@ -1,6 +1,7 @@
 # 文档导航
 
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+- [开发版消息版本和块重建](system/DATA_AND_STORAGE.md#version-projection) · [账户核算](system/ADMINISTRATIVE_QUOTAS.md#effective-capacity) · [读写、空间和回退实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-write)
 - [开发版目录与搜索分页](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#rank-and-toc) · [实测、中断和尾延时](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-local)
 - [开发版搜索与目录对账](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#projection-review) · [修复演练、检索和导航耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)
 - [开发版差分备份调度、告警和维护](system/CORE_BACKUP.md#backup-retry) · [故障和恢复演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-local)
