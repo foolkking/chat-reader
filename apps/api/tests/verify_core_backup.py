@@ -22,6 +22,7 @@ from test_import_profile_postgres import isolated_schema  # noqa: F401
 from test_system_archive_integrity import seed_archive_source
 from verify_search_projection import (  # noqa: F401
     auth_client, paired, pg_client, projection_client,
+    test_pg_file_formats_retry_exact_capacity_and_replay,
     test_pg_compare_import_extension_edit_merge_split_and_delete,
     test_pg_edit_two_turns_mixed_body_hash_and_attachment_order,
     test_pg_edit_rollback_includes_save_receipt_and_queued_work,

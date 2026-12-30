@@ -30,6 +30,150 @@ def auth_client(projection_client):
     return projection_client[0]
 
 
+def test_pg_file_formats_retry_exact_capacity_and_replay(projection_client, monkeypatch):
+    """Read the canonical rows after a real rejected write and a retained retry."""
+    import gzip
+    import io
+    import zipfile
+    from pathlib import Path
+
+    from app.core.config import get_settings
+    from app.models.import_record import ImportRecord
+    from app.models.message_version import MessageVersion
+    from app.services.search.projection_check import inspect_projection
+    from background_job_test_utils import process_queued_jobs
+    from test_adaptive_import_api import _create, _save_mapping
+    from test_canjson_parser import _jsonl, _manifest, _message
+
+    client, factory = projection_client
+    source_root = Path(get_settings().import_storage_dir)
+
+    def usage():
+        response = client.get("/api/me/storage?limit=0")
+        assert response.status_code == 200
+        return response.json()["used_bytes"]
+
+    def limit(size):
+        response = client.put("/api/admin/features", json={
+            "storage_quota_enabled": True, "maximum_storage_bytes": size,
+            "maximum_import_files": 1, "maximum_import_size_mb": 1,
+            "maximum_canonical_messages": 1, "maximum_bundle_entries": 1,
+        })
+        assert response.status_code == 200
+        caps = client.get("/api/auth/capabilities").json()
+        assert caps["maximum_storage_bytes"] == size
+        assert caps["maximum_import_files"] == caps["maximum_bundle_entries"] == 0
+
+    def transcript(label):
+        question, answer = f"问题 {label} Ω", f"回答 {label} 🪶"
+        markdown = f"## User\n\n{question}\n\n## Assistant\n\n{answer}"
+        return [("user", question), ("assistant", answer)], markdown.encode()
+
+    def sources():
+        body = {"metadata": {"powered_by": "ChatGPT Exporter", "title": "Synthetic"},
+                "messages": [{"role": "Prompt", "say": "JSON 你好"}]}
+        yield "direct", [("source.json", json.dumps(body).encode(), "application/json")], [[("user", "JSON 你好")]]
+        yield "direct", [("source.canonical.jsonl.gz", gzip.compress(_jsonl(_manifest(), _message())),
+                          "application/gzip")], [[("user", "# Heading\n\nBody")]]
+        for ext in ("md", "txt", "html", "zip", "zip64"):
+            expected, data = transcript(ext)
+            mime = "text/markdown" if ext == "md" else "text/plain"
+            if ext == "html":
+                data = (f'<article data-message-author-role="user">{expected[0][1]}</article>'
+                        f'<script>ignore()</script><article data-message-author-role="assistant">'
+                        f'{expected[1][1]}</article>').encode()
+                mime = "text/html"
+            if ext in ("zip", "zip64"):
+                stream = io.BytesIO()
+                with monkeypatch.context() as patch:
+                    if ext == "zip64":
+                        # Force the ZIP64 directory and member headers independently of
+                        # the separate multi-GiB scale run. Never change reader limits.
+                        patch.setattr(zipfile, "ZIP64_LIMIT", 1)
+                    with zipfile.ZipFile(stream, "w") as archive:
+                        archive.writestr("conversation.md", data)
+                        archive.writestr("manifest.json", '{"version":"1","messages":[{},{}],"assets":[]}')
+                data, mime = stream.getvalue(), "application/zip"
+                assert (b"PK\x06\x06" in data) == (ext == "zip64")
+            yield "adaptive", [(f"{ext}.{'zip' if ext == 'zip64' else ext}", data, mime)], [expected]
+
+    def check_import(mode, files, expected):
+        label = files[0][0]
+        with factory() as db:
+            committed = db.query(Conversation).count()
+        before = usage()
+        cost = sum(len(body.encode()) for transcript_rows in expected for _, body in transcript_rows)
+        limit(before + cost - 1)
+        if mode == "direct":
+            response = client.post("/api/imports/preview", files={"files": files[0]})
+            assert response.status_code == 200, label
+            iid = response.json()["import_id"]
+        else:
+            preview = _create(client, files)
+            if not preview["can_import"]:
+                preview = _save_mapping(client, preview, f"Synthetic {label}")
+            assert preview["can_import"] and preview["conversation_count"] == len(expected), label
+            iid = preview["import_id"]
+        url = f"/api/imports/{iid}/commit"
+        assert client.post(url, json={}).status_code == 202, label
+        run(iid)
+        task = client.get(f"/api/tasks/{iid}").json()
+        assert task["status"] == "failed" and task["failure"]["code"] == "ACCOUNT_STORAGE_EXCEEDED", label
+        assert usage() == before and (source_root / iid).is_dir(), label
+        with factory() as db:
+            assert db.query(Conversation).count() == committed
+            assert db.get(ImportRecord, uuid.UUID(iid)).artifacts
+        limit(before + cost)
+        retry = client.post(f"/api/tasks/{iid}/retry")
+        assert retry.status_code == 200 and retry.json()["status"] == "queued", (label, retry.status_code)
+        run(iid)
+        replay = client.post(url, json={})
+        assert replay.status_code == 200, (label, replay.status_code)
+        ids = replay.json()["conversation_ids"]
+        assert len(set(ids)) == len(ids) == len(expected)
+        assert client.post(url, json={}).json()["conversation_ids"] == ids
+        assert usage() == before + cost and not (source_root / iid).exists(), label
+        with factory() as db:
+            assert db.query(Conversation).count() == committed + len(ids)
+            for cid, transcript_rows in zip(ids, expected, strict=True):
+                conversation = db.get(Conversation, uuid.UUID(cid))
+                assert conversation.message_count == len(transcript_rows) and conversation.turn_count == 1
+                assert conversation.owner_user_id == db.get(ImportRecord, uuid.UUID(iid)).owner_user_id
+                actual = db.execute(select(Message.role, MessageVersion.display_text)
+                                    .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+                                    .where(Message.conversation_id == conversation.id)
+                                    .order_by(Message.order_key)).all()
+                assert actual == transcript_rows, label
+                assert not inspect_projection(db, conversation.id, deep=True).counts
+        return ids
+
+    limit(0)
+    for case in sources():
+        check_import(*case)
+    first, a = transcript("batch-one")
+    second, b = transcript("batch-two")
+    batch = check_import("adaptive", [("a.md", a, "text/markdown"), ("b.md", b, "text/markdown")],
+                         [first, second])
+    # Export at the exact capacity, in reverse selection order. Read the actual
+    # downloaded bytes back through the upload/analysis and worker paths.
+    request = {"conversation_ids": batch[::-1]}
+    headers = {"Idempotency-Key": str(uuid.uuid4())}
+    path = "/api/conversations/batch-export"
+    response = client.post(path, json=request, headers=headers)
+    assert response.status_code == 202
+    job = response.json()["job_id"]
+    process_queued_jobs(until_job_id=job)
+    assert client.post(path, json=request, headers=headers).json()["job_id"] == job
+    task = client.get(f"/api/tasks/{job}").json()
+    assert task["status"] == "committed"
+    download = client.get(task["result"]["download_url"])
+    assert download.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+        assert archive.testzip() is None and len(archive.namelist()) == 2
+    copied = check_import("adaptive", [("restored.zip", download.content, "application/zip")], [second, first])
+    assert not set(batch).intersection(copied)
+
+
 def _append(client, cid, rows, *, start=0):
     iid, fields = stage(client, str(cid), rows)
     body = {**fields, 'indexes': list(range(start, len(rows)))}
