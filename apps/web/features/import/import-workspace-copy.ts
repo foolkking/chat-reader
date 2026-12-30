@@ -7,7 +7,11 @@ export function resourceWaitMessage(wait: ImportResourceWait | null | undefined,
     : wait?.reason === "UPLOAD_QUEUE_FULL" || wait?.reason === "UPLOAD_QUEUE_TIMEOUT" ? (zh ? "处理队列繁忙。" : "The queue is busy. ") : "";
   const next = wait?.next_retry_at;
   const time = next && Number.isFinite(Date.parse(next)) ? new Date(next).toLocaleTimeString(zh ? "zh-CN" : "en-US") : null;
-  const retry = time ? (zh ? `计划于 ${time} 自动重试。` : `Automatic retry scheduled for ${time}.`)
+  if (wait?.reason === "TASK_PARALLEL_MEMORY_PRESSURE") {
+    if (zh) return `并行处理时内存不足。${time ? `${time} 起` : ""}将自动排队单独处理，无需重新提交。`;
+    return `Memory ran low while tasks ran together. This task will run on its own${time ? ` after ${time}` : ""}. No need to resubmit.`;
+  }
+  const retry = time ? (zh ? `${time} 起自动复查。` : `Automatic checks resume at ${time}.`)
     : (zh ? "系统会自动重试。" : "The server will retry automatically.");
   const keep = retained ? (zh ? "等待期间保留来源，无需重新上传。" : " Your files are kept while queued. No need to upload again.") : "";
   return reason + retry + (zh ? "等待没有固定时限。" : " There is no fixed wait limit.") + keep;

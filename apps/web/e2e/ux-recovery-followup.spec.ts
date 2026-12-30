@@ -2629,6 +2629,91 @@ test("failed project-filter loading retains URL scope through project retry", as
 });
 
 for (const [width, zh] of [[375, true], [1440, false]] as const) {
+  test(`${width}px: task center distinguishes memory deferral from a stalled execution after reload`, async ({ page }, info) => {
+    await preferences(page, zh);
+    await page.setViewportSize({ width, height: 900 });
+    const now = Date.now(), job = crypto.randomUUID();
+    const progress = new Date(now - 90_000).toISOString(), retry = new Date(now + 60_000).toISOString();
+    const waiting = {
+      job_id: job, job_type: "conversation_export", status: "queued", phase: "waiting_resources",
+      progress: 64, processed_items: 32, total_items: 50, result: {}, error_message: null,
+      queued_at: new Date(now - 180_000).toISOString(), started_at: null, completed_at: null,
+      progress_updated_at: progress, heartbeat_at: new Date(now).toISOString(), cancellable: true, attempt_count: 1,
+      resource_wait: { reason: "TASK_PARALLEL_MEMORY_PRESSURE", next_retry_at: retry, waited_seconds: 0 },
+    };
+    let stalled = false, confirmed = false, stopped = false;
+    const paused = crypto.randomUUID();
+    const checkpoint = {
+      ...waiting, job_id: paused, job_type: "conversation_derived_rebuild", phase: "rebuilding_versions",
+      progress: 35, processed_items: 50, total_items: 150, resource_wait: null, cancellable: false,
+    };
+    const cancelled = { ...waiting, status: "cancelled", phase: "cancelled", resource_wait: null, cancellable: false };
+    const writes: string[] = [];
+    await page.route("**/api/tasks/**", async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (request.method() !== "GET") writes.push(path);
+      if (path === `/api/tasks/${job}/cancel`) {
+        stopped = true;
+        return route.abort("failed");
+      }
+      if (stopped && path === `/api/tasks/${job}` && request.method() === "GET") {
+        confirmed = true;
+        return route.fulfill({ json: cancelled });
+      }
+      if (path !== "/api/tasks/active") return route.continue();
+      await route.fulfill({ json: [confirmed ? cancelled : stalled ? {
+        ...waiting, status: "failed", phase: "failed", resource_wait: null, cancellable: false,
+        error_message: "TASK_STALLED", completed_at: new Date().toISOString(),
+      } : waiting, checkpoint] });
+    });
+    const open = async () => {
+      if (width < 768) await page.getByTestId("mobile-sidebar-button").filter({ visible: true }).click();
+      const sidebar = page.locator("aside[data-reader-primary-sidebar]").filter({ visible: true });
+      await sidebar.getByTestId("sidebar-tasks-button").press("Enter");
+      const row = page.getByTestId("task-center-panel").locator(`[id="task-row-${job}"]`);
+      await expect(row).toBeVisible();
+      await expect(row.getByRole("progressbar")).toHaveCount(0);
+      await expect(row).toContainText(zh ? "上次进展" : "Last progress");
+      await expect(row.locator(`time[datetime="${progress}"]`)).toBeVisible();
+      expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      return row;
+    };
+    await page.goto("/");
+    const row = await open();
+    await expect(row).toContainText(zh ? "单独处理" : "run on its own");
+    await expect(row).toContainText(await page.evaluate(({ stamp, locale }) =>
+      new Date(stamp).toLocaleTimeString(locale), { stamp: retry, locale: zh ? "zh-CN" : "en-US" }));
+    await expect(row).not.toContainText(/保留来源|重新上传|upload again|failed/i);
+    await row.screenshot({ path: info.outputPath(`deferred-task-${width}.png`) });
+    stalled = true;
+    await page.reload();
+    const failed = await open();
+    await expect(failed).toContainText(zh ? "长时间没有进展" : "making no progress");
+    await expect(failed).not.toContainText(/自动排队|run on its own|保留来源|sources are retained/i);
+    expect(writes).toEqual([]);
+    stalled = false;
+    await page.reload();
+    const current = await open();
+    const cancel = current.getByRole("button", { name: zh ? "取消任务" : "Cancel task", exact: true });
+    await cancel.press("Enter");
+    await expect(current).toContainText(zh ? "操作结果尚未确认" : "result is unconfirmed");
+    await expect(cancel).toBeDisabled();
+    await current.getByRole("button", { name: zh ? "核对状态" : "Check status" }).press("Enter");
+    await expect(current).toContainText(zh ? "已取消" : "Cancelled");
+    await expect(current).not.toContainText(/自动排队|run on its own|上次进展|Last progress/);
+    await expect(cancel).toHaveCount(0);
+    expect(confirmed).toBe(true);
+    expect(writes).toEqual([`/api/tasks/${job}/cancel`]);
+    const saved = page.getByTestId("task-center-panel").locator(`[id="task-row-${paused}"]`);
+    await expect(saved).toContainText(zh ? "进度已保存，排队继续" : "Progress saved, queued to resume");
+    await expect(saved).toContainText("50 / 150");
+    await expect(saved.locator(`time[datetime="${progress}"]`)).toBeVisible();
+    await expect(saved.getByRole("progressbar")).toHaveCount(0);
+    await expect(saved.getByRole("button", { name: /取消任务|Cancel task/ })).toHaveCount(0);
+    expect(await saved.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await saved.screenshot({ path: info.outputPath(`saved-progress-${width}.png`) });
+  });
+
   test(`${width}px: split pages load on demand and reject edits between pages`, async ({ page }, info) => {
     await preferences(page, zh);
     await page.setViewportSize({ width, height: 900 });

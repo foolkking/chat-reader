@@ -28,6 +28,22 @@ import { invalidateReaderIndexes } from "../../lib/reader-search-cache";
 import { ImportBatchManager, ImportRecoveryAction } from "./import-batch-manager";
 
 const taskReadRetryDelay = (attemptIndex: number) => Math.min(5000, 750 * 2 ** attemptIndex);
+
+function taskPollInterval(tasks: BackgroundTaskRead[] | undefined) {
+  const active = tasks?.filter(task => ["queued", "processing", "cancelling"].includes(task.status));
+  if (!active?.length) return false;
+  // A deferred task cannot start before the server's retry date. Still
+  // notice another device's new work and return to normal polling when due.
+  const now = Date.now();
+  let next = 15_000;
+  for (const task of active) {
+    const at = Date.parse(task.resource_wait?.next_retry_at ?? "");
+    if (!waitingForResources(task) || !Number.isFinite(at)) return 1500;
+    next = Math.min(next, Math.max(1500, at - now));
+  }
+  return next;
+}
+
 type TaskControl = {
   action: "retry" | "stop";
   state: "pending" | "unknown" | "rejected" | "checking";
@@ -143,8 +159,7 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
     queryFn: ({ signal }) => getActiveTasks(signal),
     retry: 2,
     retryDelay: taskReadRetryDelay,
-    refetchInterval: (query) =>
-      query.state.error ? 4000 : query.state.data?.some((task) => ["queued", "processing", "cancelling"].includes(task.status)) ? 1500 : false,
+    refetchInterval: (query) => query.state.error ? 4000 : taskPollInterval(query.state.data),
   });
   // The active list is a window. Keep the user's latest explicit export receipt
   // across opening/closing Tasks and read it by ID only while it is off-page.
@@ -164,7 +179,7 @@ export function ImportTaskMonitor({ placement, forceVisible = false }: { placeme
       return task;
     },
     retry: 2, retryDelay: taskReadRetryDelay,
-    refetchInterval: query => query.state.error ? 4000 : query.state.data && isTerminalTask(query.state.data) ? false : 1500,
+    refetchInterval: query => query.state.error ? 4000 : query.state.data ? taskPollInterval([query.state.data]) : 1500,
   });
   const requestedTask = listedExport ?? (checkReceipt ? receiptQuery.data : null) ?? requested;
   const visibleTasks = useMemo(() => {
@@ -549,8 +564,13 @@ function waitingForResources(task: BackgroundTaskRead) {
   return task.phase === "waiting_resources" && ["queued", "processing"].includes(task.status) && task.execution_state !== "stopping";
 }
 
+function pausedRebuild(task: BackgroundTaskRead) {
+  return task.job_type === "conversation_derived_rebuild" && task.status === "queued"
+    && task.phase === "rebuilding_versions" && task.processed_items > 0;
+}
+
 function showTaskProgress(task: BackgroundTaskRead) {
-  if (waitingForResources(task) || task.execution_state === "stopping") return false;
+  if (waitingForResources(task) || pausedRebuild(task) || task.execution_state === "stopping") return false;
   return isImportTask(task) ? task.status === "processing" : !isTerminalTask(task);
 }
 
@@ -629,6 +649,13 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
   const source = task.source_label ?? (task.job_type === "import" ? task.label : null);
   const timestamp = task.queued_at;
   const validTimestamp = timestamp && Number.isFinite(Date.parse(timestamp));
+  const paused = pausedRebuild(task);
+  const timestampLabel = paused ? (zh ? "重新排队于" : "Requeued") : (zh ? "提交于" : "Submitted");
+  const lastProgress = task.business_progress_at && task.business_progress_at !== task.started_at
+    ? task.business_progress_at : task.progress_updated_at;
+  const showLastProgress = lastProgress && Number.isFinite(Date.parse(lastProgress)) && (
+    paused || waitingForResources(task) || task.error_message === "TASK_STALLED" || task.error_message === "TASK_EXECUTION_INTERRUPTED"
+  );
   return (
     <div className="min-w-0 text-xs text-secondary" data-testid={`task-${task.job_type}-${task.status}`}>
       <div className="flex items-start justify-between gap-3">
@@ -645,10 +672,13 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className={failed ? "text-[var(--danger)]" : attachmentRecovery?.needsReview ? "text-[var(--color-semantic-warning)]" : partial || cleanupPending || sourceCleanupPending ? "text-[var(--warning)]" : ""}>{task.execution_state === "stopping" ? (zh ? "正在停止并核对结果" : "Stopping and checking outcome") : partial ? (zh ? "部分完成" : "Partially completed") : phase}</span>
         {importCount && <span className="tabular-nums">{importCount}</span>}
-        {validTimestamp ? <time dateTime={timestamp} title={fullActivityTime(timestamp, resolvedLocale)} aria-label={`${zh ? "提交于" : "Submitted"} ${fullActivityTime(timestamp, resolvedLocale)}`} className="tabular-nums">{new Intl.DateTimeFormat(resolvedLocale, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(timestamp))}</time> : null}
+        {validTimestamp ? <time dateTime={timestamp} title={fullActivityTime(timestamp, resolvedLocale)} aria-label={`${timestampLabel} ${fullActivityTime(timestamp, resolvedLocale)}`} className="tabular-nums">{new Intl.DateTimeFormat(resolvedLocale, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp))}</time> : null}
         {indexedText ? <span className="tabular-nums">{indexedText}</span>
           : !(task.job_type === "import" && active) && task.total_items > 0 && (active || task.total_items > 1) ? <span className="tabular-nums">{task.processed_items} / {task.total_items}</span> : null}
       </div>
+      {showLastProgress ? <p className="mt-1 tabular-nums">{zh ? "上次进展 " : "Last progress "}
+        <time dateTime={lastProgress}>{new Intl.DateTimeFormat(resolvedLocale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(lastProgress))}</time>
+      </p> : null}
       {showProgress ? <div role="progressbar" aria-label={taskTypeLabel(task, zh)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={[phase, importCount, indexedText, `${progress}%`].filter(Boolean).join(" · ")} className="mt-2 h-1 overflow-hidden rounded-full bg-subtle">
         <div
           className="h-full rounded-full bg-accent transition-[width]"
@@ -757,7 +787,9 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
 
 function taskFailureMessage(task: BackgroundTaskRead, zh: boolean): string {
   const raw = task.error_message ?? "";
-  if (raw === "TASK_STALLED") return zh ? "处理长时间未推进，已停止并保留来源。可调整输入后重试。" : "Processing stopped after making no progress. Sources are retained; adjust the input and retry.";
+  if (raw === "TASK_STALLED") return isImportTask(task)
+    ? (zh ? "长时间没有进展，任务已停止。请先检查保留的来源，再重试。" : "Processing stopped after making no progress. Check the retained source before retrying.")
+    : (zh ? "长时间没有进展，任务已停止。请核对结果后重试。" : "Processing stopped after making no progress. Check the result before retrying.");
   if (raw === "TASK_EXECUTION_INTERRUPTED") return zh ? "执行被中断，已核对服务端结果。未完成的任务可重试。" : "Execution was interrupted and the server outcome checked. Unfinished work can be retried.";
   if (task.job_type === "adaptive_import_analysis" || task.job_type === "import") {
     const importFailure = importFailureMessage(
@@ -898,6 +930,11 @@ function phaseLabel(task: BackgroundTaskRead, zh: boolean): string {
   if (task.status === "cancelled" && task.result.source_retained === true) return zh ? "已停止 · 来源保留" : "Stopped · sources retained";
   if (task.job_type === "import" && task.status === "cancelled" && task.phase === "cancelled" && !task.result.source_cleanup) return zh ? "已停止导入" : "Import stopped";
   if (waitingForResources(task)) return zh ? "等待可用资源" : "Waiting for resources";
+  if (pausedRebuild(task)) return zh ? "进度已保存，排队继续" : "Progress saved, queued to resume";
+  if (task.job_type === "conversation_derived_rebuild" && task.status === "processing") {
+    if (task.phase === "rebuilding_versions") return zh ? "重建历史版本" : "Rebuilding version history";
+    if (task.phase === "rebuilding_indexes") return zh ? "更新目录与搜索" : "Updating contents and search";
+  }
   if (task.phase === "resource_paused" && task.status === "failed") return zh ? "资源等待已暂停" : "Resource wait paused";
   if (task.job_type === "conversation_batch_export" && task.status === "processing") {
     return task.phase === "publishing" ? (zh ? "准备下载文件" : "Preparing download") : (zh ? "打包所选对话" : "Packaging selected conversations");
