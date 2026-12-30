@@ -62,6 +62,7 @@ from app.schemas.search import MessageWindowResponse
 from app.schemas.task import BackgroundTaskRead, ConversationBatchDeleteRequest, ConversationBatchDeleteRequestRead, ConversationMergeRequestRead, ConversationProjectMoveRequest
 from app.models.import_record import utc_now
 from app.services.conversation_revision import bump_offline_revision
+from app.services.exporting.selection_scope import uuid_members
 from app.services.editing import split_jobs
 from app.services.editing.message_edit_service import (
     MessageEditError,
@@ -219,7 +220,7 @@ def list_conversations(
         ).one_or_none()
         if tag is None:
             raise HTTPException(404, detail="Tag not found.")
-        query = query.filter(Conversation.id.in_([uuid.UUID(value) for value in tag.value.get("conversation_ids", [])]))
+        query = query.filter(uuid_members(db, Conversation.id, [uuid.UUID(value) for value in tag.value.get("conversation_ids", [])]))
     if q.strip():
         query = query.filter(or_(
             Conversation.display_title.icontains(q.strip(), autoescape=True),
@@ -389,16 +390,11 @@ def update_conversation_order(
     db: Session = Depends(get_db),
 ) -> None:
     ownership_scope = ownership_scope_from_request(request)
-    from app.services.navigation_order_lock import lock_navigation_order
-    lock_navigation_order(db.connection(), ownership_scope.owner_user_id)
-    rows = db.query(Conversation).filter(
-        ownership_scope.predicate(Conversation), Conversation.id.in_(payload.conversation_ids)
-    ).all()
-    if len(rows) != len(set(payload.conversation_ids)):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    by_id = {row.id: row for row in rows}
-    for index, conversation_id in enumerate(payload.conversation_ids):
-        by_id[conversation_id].manual_sort_order = index
+    from app.services.navigation_order_lock import lock_navigation_order, replace_order
+    lock_navigation_order(db.connection(), ownership_scope.owner_user_id, nowait=True)
+    owned = ownership_scope.predicate(Conversation)
+    replace_order(db, db.query(Conversation).filter(owned), Conversation.id, Conversation.manual_sort_order,
+                  payload.conversation_ids, "Conversation not found.", owned)
     db.commit()
 
 

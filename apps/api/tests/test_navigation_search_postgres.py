@@ -21,6 +21,7 @@ from app.models.user_preference import UserPreference
 from app.services.ownership import LEGACY_OWNER_USER_ID
 from app.services.search.search_service import search
 from test_import_profile_postgres import isolated_schema  # noqa: F401
+from test_selective_append_postgres import pg_client  # noqa: F401
 
 pytestmark = pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
     reason="requires explicitly selected disposable PostgreSQL")
@@ -230,3 +231,117 @@ def test_grouped_pagination_preserves_duplicates_without_loading_all_bodies(isol
         assert search(db, "100%_path", grouped=True, limit=10, offset=0).total == 30
         assert search(db, "100%_missing", grouped=True, limit=10, offset=0).total == 0
         assert search(db, '"中文 alpha"', grouped=True, limit=10, offset=0).total == 30
+
+
+def _directory(pg_client, size):
+    client, factory = pg_client
+    assert client.put("/api/admin/features", json={"maximum_batch_action_count": 0}).status_code == 200
+    with factory() as db:
+        owner = db.scalar(sa.select(User.id).where(User.normalized_email == "admin@example.test"))
+        assert owner is not None
+        db.execute(sa.text("""
+            INSERT INTO projects (id,owner_user_id,name,sort_order,sort_revision,is_default,is_archived,created_at,updated_at)
+            SELECT gen_random_uuid(),:owner,'Synthetic ' || n,n,1,false,false,now(),now()
+            FROM generate_series(1,:size) n
+        """), {"owner": owner, "size": size})
+        projects = [str(v) for v in db.scalars(sa.text(
+            "SELECT id FROM projects WHERE owner_user_id=:owner AND name LIKE 'Synthetic %' ORDER BY sort_order"
+        ), {"owner": owner})]
+        db.execute(sa.text("""
+            WITH added AS (
+                INSERT INTO conversations (id,owner_user_id,title,display_title,source_type,source_profile,
+                    parser_version,status,imported_at,message_count,turn_count,render_version,
+                    manual_sort_order,unclassified_sort_order,offline_revision,is_global_pinned)
+                SELECT gen_random_uuid(), :owner, 'Synthetic', lpad(n::text, 8, '0'), 'manual', 'manual',
+                    'test', 'active', now(), 0, 0, 1, n, n, 1, false FROM generate_series(1,:size) n
+                RETURNING id,manual_sort_order
+            )
+            INSERT INTO project_conversations (id,project_id,conversation_id,sort_order,is_pinned,added_at,added_by)
+            SELECT gen_random_uuid(), :project, id, manual_sort_order, false, now(), 'system' FROM added
+        """), {"owner": owner, "size": size, "project": uuid.UUID(projects[0])})
+        ids = [str(v) for v in db.scalars(sa.select(Conversation.id).where(
+            Conversation.owner_user_id == owner).order_by(Conversation.manual_sort_order))]
+        assert len(ids) == len(projects) == size
+        db.commit()
+    return ids, projects
+
+
+def test_large_directory_tag_filter_order_and_atomic_rejection(pg_client):
+    client, factory = pg_client
+    ids, projects = _directory(pg_client, 65537)
+    tag_id = uuid.uuid4()
+    tag = f"/api/user-feature-entries/conversation-tag/{tag_id}"
+    body = {"expected_revision": 0, "value": {"name": "Grouped", "conversation_ids": ids}}
+    assert client.put("/api/admin/features", json={"maximum_batch_action_count": len(ids) - 1}).status_code == 200
+    assert client.put(tag, json=body).status_code == 422
+    assert client.put("/api/admin/features", json={"maximum_batch_action_count": len(ids)}).status_code == 200
+    saved = client.put(tag, json=body)
+    assert saved.status_code == 200
+    assert saved.json()["value"]["conversation_ids"] == ids
+    with factory() as db:
+        assert db.query(Conversation).filter_by(offline_revision=2).count() == len(ids)
+    for url, key, members, query in [
+        ("/api/conversations/order", "conversation_ids", ids,
+         "SELECT id FROM conversations ORDER BY manual_sort_order"),
+        (f"/api/projects/{projects[0]}/conversations/order", "conversation_ids", ids,
+         "SELECT conversation_id FROM project_conversations ORDER BY sort_order"),
+        ("/api/projects/order", "project_ids", projects,
+         "SELECT id FROM projects WHERE name LIKE 'Synthetic %' ORDER BY sort_order"),
+    ]:
+        assert client.put(url, json={key: members[::-1]}).status_code == 204
+        assert client.put(url, json={key: [*members[:-1], str(uuid.uuid4())]}).status_code == 404
+        with factory() as db:
+            assert [str(v) for v in db.scalars(sa.text(query))] == members[::-1]
+    page = client.get("/api/conversations", params={"tag_id": str(tag_id), "limit": 2, "offset": len(ids) - 2,
+                                                    "sort": "custom", "direction": "asc"})
+    assert page.status_code == 200
+    assert [item["id"] for item in page.json()] == [ids[1], ids[0]]
+    with factory() as db:
+        assert db.query(Conversation).filter_by(offline_revision=2).count() == len(ids)
+    # A tag name is part of each bundle, the list of other members is not.
+    changed = client.put(tag, json={"expected_revision": 1,
+                                   "value": {"name": "Grouped", "conversation_ids": ids[:-1]}})
+    assert changed.status_code == 200
+    with factory() as db:
+        assert db.query(Conversation).filter_by(offline_revision=2).count() == len(ids) - 1
+        assert db.get(Conversation, uuid.UUID(ids[-1])).offline_revision == 3
+    renamed = client.put(tag, json={"expected_revision": 2,
+                                   "value": {"name": "Renamed", "conversation_ids": ids[:-1]}})
+    assert renamed.status_code == 200
+    with factory() as db:
+        assert db.query(Conversation).filter_by(offline_revision=3).count() == len(ids)
+
+
+def test_directory_initialization_updates_bounded_batches_with_the_original_fence(pg_client):
+    client, factory = pg_client
+    ids, projects = _directory(pg_client, 1025)
+    with factory() as db:
+        engine = db.get_bind()
+    for params, query in [
+        ({"scope": "all"}, "SELECT id FROM conversations ORDER BY manual_sort_order"),
+        ({"scope": "project", "project_id": projects[0]},
+         "SELECT conversation_id FROM project_conversations ORDER BY sort_order"),
+    ]:
+        writes = 0
+
+        def count_writes(conn, cursor, statement, parameters, context, executemany):
+            nonlocal writes
+            if statement.lstrip().upper().startswith("UPDATE"):
+                writes += 1
+
+        path = "/api/conversation-order"
+        initial = client.get(path, params=params).json()
+        assert initial["count"] == len(ids)
+        payload = {**params, "expected_version": initial["version"],
+                   "initialize_from": {"mode": "title", "direction": "desc"}}
+        sa.event.listen(engine, "before_cursor_execute", count_writes)
+        try:
+            updated = client.put(path, json=payload)
+        finally:
+            sa.event.remove(engine, "before_cursor_execute", count_writes)
+        assert updated.status_code == 200
+        assert client.get(path, params=params).json() == updated.json()
+        assert client.put(path, json=payload).status_code == 409
+        with factory() as db:
+            assert [str(v) for v in db.scalars(sa.text(query))] == ids[::-1]
+        assert writes < 20

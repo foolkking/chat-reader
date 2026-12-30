@@ -18,7 +18,7 @@ from app.models.recent_item import RecentItem
 from app.schemas.preferences import ScopedSort
 from app.services.ownership import get_owned, ownership_scope_from_request, subject_key_from_request
 from app.services.preferences import get_or_create_preferences
-from app.services.navigation_order_lock import lock_navigation_order
+from app.services.navigation_order_lock import lock_navigation_order, write_ranks
 
 router = APIRouter(prefix="/api/conversation-order", tags=["conversations"])
 GAP = 1024
@@ -137,14 +137,12 @@ def change_order(payload: OrderChange, request: Request, db: Session = Depends(g
     else:
         raise HTTPException(422, "Choose initialization or anchored placement.")
     # Metadata-only full-scope normalization never loads a conversation body.
-    for identifier, value in ranks.items():
-        if original_ranks.get(identifier) == value:
-            continue
-        if payload.scope == "project":
-            db.query(ProjectConversation).filter_by(project_id=payload.project_id, conversation_id=identifier).update({"sort_order": value})
-        else:
-            field = "unclassified_sort_order" if payload.scope == "unclassified" else "manual_sort_order"
-            db.query(Conversation).filter_by(id=identifier).update({field: value})
+    changes = ((key, value) for key, value in ranks.items() if original_ranks.get(key) != value)
+    if payload.scope == "project":
+        write_ranks(db, ProjectConversation.conversation_id, rank, changes,
+                    ProjectConversation.project_id == payload.project_id)
+    else:
+        write_ranks(db, Conversation.id, rank, changes, ownership_scope_from_request(request).predicate(Conversation))
     preference.field_revisions = {**(preference.field_revisions or {}), key: (preference.field_revisions or {}).get(key, 0) + 1}
     # Capture the response while our transaction still owns the fences. A new
     # read after commit can lose to another writer and falsely report that an

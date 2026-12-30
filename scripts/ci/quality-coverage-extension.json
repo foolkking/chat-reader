@@ -89,7 +89,7 @@
       "source_lf_sha256": "510ef1ee03d985e0528f5038af8b1bea92d7c2148659e20128c70c4fd12d9a26"
     },
     "tests/test_navigation_search_postgres.py": {
-      "count": 4,
+      "count": 6,
       "shard": 2,
       "source_lf_sha256": "b8dd53f5e70c8e46d529f7149940566e2ebe07af4e9a470224b1a89e01f37e43"
     },
@@ -234,7 +234,7 @@
       "source_lf_sha256": "9b7632356ce5aa6c736c0cbf8fde79f8ef5bf6ebe799edc3e61ba2bf7ef30d36"
     },
     "tests/test_admin_upload_quotas.py": {
-      "count": 30,
+      "count": 32,
       "shard": 4,
       "source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d"
     },
@@ -3706,7 +3706,7 @@
     },
     "tests/test_admin_upload_quotas.py": {
       "previous_source_lf_sha256": "0c90975c9651c7a500cc0251ba45ee6335461e93ee09cca8bc0a688ff1e6508d",
-      "source_lf_sha256": "cb6715840b453ee435af4b14774bc10a641e6928e37ead7d412126ba12b405ca",
+      "source_lf_sha256": "fa7a506da89fed74f5c3f0e20faa9afd16a165a9ad4dc889585b366d257432ea",
       "previous_nodeids": [
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[0]",
         "tests/test_admin_upload_quotas.py::test_admin_file_and_total_settings_override_legacy_environment[8]",
@@ -3764,16 +3764,20 @@
         "tests/test_admin_upload_quotas.py::test_append_selection_stream_uses_admin_budget_before_reading_record",
         "tests/test_admin_upload_quotas.py::test_content_gateway_and_api_cover_the_same_budgeted_routes",
         "tests/test_admin_upload_quotas.py::test_archive_metadata_budget_controls_package_manifest_and_central_directory",
-        "tests/test_admin_upload_quotas.py::test_support_text_quota_does_not_truncate_or_hide_saved_requests"
+        "tests/test_admin_upload_quotas.py::test_support_text_quota_does_not_truncate_or_hide_saved_requests",
+        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[False]",
+        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[True]"
       ],
       "added_nodeids": [
         "tests/test_admin_upload_quotas.py::test_user_merge_override_accepts_one_and_zero",
         "tests/test_admin_upload_quotas.py::test_optional_archive_limits_can_be_removed_without_disabling_expansion_or_account_policy",
         "tests/test_admin_upload_quotas.py::test_personal_and_system_archive_routes_use_admin_upload_limit",
         "tests/test_admin_upload_quotas.py::test_archive_owner_budget_includes_previously_selected_links",
-        "tests/test_admin_upload_quotas.py::test_archive_owners_count_as_links_not_uploaded_files"
+        "tests/test_admin_upload_quotas.py::test_archive_owners_count_as_links_not_uploaded_files",
+        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[False]",
+        "tests/test_admin_upload_quotas.py::test_preview_and_export_bodies_honor_the_same_request_budget[True]"
       ],
-      "reason": "Add tests for zero and one merge-message overrides, while retaining prior import/export route, quota, integrity, and account-scope assertions. Separate upload count and ownership-link budgets, including aggregate links."
+      "reason": "Add tests for zero and one merge-message overrides, while retaining prior import/export route, quota, integrity, and account-scope assertions. Separate upload count and ownership-link budgets, including aggregate links. Verify the content gateway paths and exact request byte limits on sharing and export with and without a declared body length."
     },
     "tests/test_admin_quota_migration_postgres.py": {
       "previous_source_lf_sha256": "52390c933c8a2e2deb364699f3e7075ba81591c02936549342b1a4bb4a2065df",
@@ -5637,6 +5641,50 @@
         "tests/test_cleanup_scan_requests_postgres.py::test_large_scan_candidates_and_worker_do_not_expand_identifiers"
       ],
       "reason": "Verify actual account-scoped scan limits, receipt recovery, ownership changes and a 65,537-conversation selection in PostgreSQL."
+    },
+    "tests/test_my_shares_postgres.py": {
+      "previous_source_lf_sha256": "411dff9b050e32f15618d8ab464c227a6c1a2f9af9d89f0755fbeb0dfaeb71df",
+      "previous_nodeids": [
+        "tests/test_my_shares_postgres.py::test_concurrent_share_revocation_and_owner_query",
+        "tests/test_my_shares_postgres.py::test_concurrent_settings_edits_compare_after_row_lock_and_refresh_cached_share"
+      ],
+      "added_nodeids": [
+        "tests/test_my_shares_postgres.py::test_large_share_scope_survives_preview_public_reads_and_attachment_checks",
+        "tests/test_my_shares_postgres.py::test_selection_does_not_publish_omitted_first_question_or_full_totals",
+        "tests/test_my_shares_postgres.py::test_frozen_share_batches_versions_and_blocks_and_rolls_back_missing_content"
+      ],
+      "reason": "Exercise 65,537 selected messages through public reads. Check omitted opening text, legacy snapshots, bounded reads, rollback and block order.",
+      "source_lf_sha256": "fcf1d247d7d519ff64bd1f07c5ad69db1a8d22c97aa5e46ba9d51ab0800093a5",
+      "nodeids": [
+        "tests/test_my_shares_postgres.py::test_concurrent_share_revocation_and_owner_query",
+        "tests/test_my_shares_postgres.py::test_concurrent_settings_edits_compare_after_row_lock_and_refresh_cached_share",
+        "tests/test_my_shares_postgres.py::test_large_share_scope_survives_preview_public_reads_and_attachment_checks",
+        "tests/test_my_shares_postgres.py::test_selection_does_not_publish_omitted_first_question_or_full_totals",
+        "tests/test_my_shares_postgres.py::test_frozen_share_batches_versions_and_blocks_and_rolls_back_missing_content"
+      ]
+    },
+    "tests/test_navigation_search_postgres.py": {
+      "previous_source_lf_sha256": "b8dd53f5e70c8e46d529f7149940566e2ebe07af4e9a470224b1a89e01f37e43",
+      "previous_nodeids": [
+        "tests/test_navigation_search_postgres.py::test_upgrade_preserves_preferences_and_distinguishes_unused_manual_positions",
+        "tests/test_navigation_search_postgres.py::test_concurrent_anchor_writes_have_exactly_one_winner",
+        "tests/test_navigation_search_postgres.py::test_order_does_not_wait_behind_locked_canonical_writer",
+        "tests/test_navigation_search_postgres.py::test_grouped_pagination_preserves_duplicates_without_loading_all_bodies"
+      ],
+      "added_nodeids": [
+        "tests/test_navigation_search_postgres.py::test_large_directory_tag_filter_order_and_atomic_rejection",
+        "tests/test_navigation_search_postgres.py::test_directory_initialization_updates_bounded_batches_with_the_original_fence"
+      ],
+      "reason": "Check large tag revisions, bounded directory ordering, ownership, atomic failure and stale writes on PostgreSQL.",
+      "source_lf_sha256": "505ae977b453ed0cda72e5a3e67b6ce566d8b94f25b5d24a7fef07e13d15c914",
+      "nodeids": [
+        "tests/test_navigation_search_postgres.py::test_upgrade_preserves_preferences_and_distinguishes_unused_manual_positions",
+        "tests/test_navigation_search_postgres.py::test_concurrent_anchor_writes_have_exactly_one_winner",
+        "tests/test_navigation_search_postgres.py::test_order_does_not_wait_behind_locked_canonical_writer",
+        "tests/test_navigation_search_postgres.py::test_grouped_pagination_preserves_duplicates_without_loading_all_bodies",
+        "tests/test_navigation_search_postgres.py::test_large_directory_tag_filter_order_and_atomic_rejection",
+        "tests/test_navigation_search_postgres.py::test_directory_initialization_updates_bounded_batches_with_the_original_fence"
+      ]
     }
   },
   "api_new_file_nodeids": {

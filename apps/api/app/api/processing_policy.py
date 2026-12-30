@@ -15,7 +15,7 @@ from app.services.processing_quotas import processing_values
 from app.services.feature_policies import scoped_policy
 
 
-CONTENT_WRITE_PATH = re.compile(r"^/api/(conversations(/(batch-delete|merge|order|[-0-9a-fA-F]+(/(messages/insert|notebook|annotations|shares|exports/annotations|split|split-workspace(/(preview|requests))?))?))?|messages/(merge|[-0-9a-fA-F]+(/split)?)|(projects|annotations|shares|content-cleanup|user-feature-entries|append-imports|me/requests|admin/requests)(/.*)?)$")
+CONTENT_WRITE_PATH = re.compile(r"^/api/(conversations(/(batch-delete|batch-export|merge|order|[-0-9a-fA-F]+(/(messages/insert|notebook|annotations|shares(/preview)?|exports(/annotations)?|split|split-workspace(/(preview|requests))?))?))?|messages/(merge|[-0-9a-fA-F]+(/split)?)|(projects|annotations|shares|content-cleanup|user-feature-entries|append-imports|me/requests|admin/requests)(/.*)?)$")
 
 # Only the small JSON manifest is a control request. POST on this same path
 # carries a binary multipart part and has its own streaming protocol budget.

@@ -576,9 +576,13 @@ def test_content_gateway_and_api_cover_the_same_budgeted_routes():
     cid = str(uuid.uuid4())
     for path in ["/api/conversations", f"/api/messages/{cid}", "/api/messages/merge",
                  f"/api/conversations/{cid}/notebook", f"/api/conversations/{cid}/split-workspace/requests",
+                 f"/api/conversations/{cid}/shares/preview", f"/api/conversations/{cid}/exports",
+                 f"/api/conversations/{cid}/exports/annotations", "/api/conversations/batch-export",
                  f"/api/append-imports/{cid}/review", "/api/annotations/sync", "/api/me/requests"]:
         assert CONTENT_WRITE_PATH.fullmatch(path), path
-    for path in ["/api/auth/login", "/api/admin/features", "/api/public-images/anything", "/api/adaptive-import/sessions"]:
+    for path in ["/api/auth/login", "/api/admin/features", "/api/public-images/anything", "/api/adaptive-import/sessions",
+                 f"/api/conversations/{cid}/exports/unknown", f"/api/conversations/{cid}/shares/preview/more",
+                 f"/api/conversations/{cid}/append-imports", "/api/conversations/batch-export/other"]:
         assert not CONTENT_WRITE_PATH.fullmatch(path), path
 
 
@@ -637,3 +641,35 @@ def test_support_text_quota_does_not_truncate_or_hide_saved_requests(auth_client
     sign_in(c, token)
     saved = c.get(f"/api/me/requests/{identity}")
     assert saved.status_code == 200 and saved.json()["messages"][0]["body"] == text.strip()
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_preview_and_export_bodies_honor_the_same_request_budget(auth_client, chunked):
+    import json
+    from test_selective_append import target
+
+    c = auth_client
+    assert c.post("/api/conversations/batch-export", json={}).status_code == 401
+    owner_login(c)
+    cid = target(c)
+    cases = [
+        (f"/api/conversations/{cid}/shares/preview", {"scope": "conversation"}, 200),
+        (f"/api/conversations/{cid}/exports", {"format": "markdown_v2"}, 200),
+        ("/api/conversations/batch-export", {"conversation_ids": [cid]}, 202),
+    ]
+
+    def send(path, payload, size):
+        body = json.dumps(payload).encode().ljust(size)
+        data = (body[i:i + 65536] for i in range(0, len(body), 65536)) if chunked else body
+        return c.post(path, content=data, headers={
+            "Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())})
+
+    limit = 1024**2
+    assert c.put("/api/admin/features", json={"maximum_content_request_mb": 1}).status_code == 200
+    for path, payload, expected in cases:
+        rejected = send(path, payload, limit + 1)
+        assert rejected.status_code == 413 and rejected.json()["detail"]["code"] == "CONTENT_REQUEST_TOO_LARGE"
+        assert send(path, payload, limit).status_code == expected
+    assert c.put("/api/admin/features", json={"maximum_content_request_mb": 0}).status_code == 200
+    for path, payload, expected in cases:
+        assert send(path, payload, limit + 1).status_code == expected

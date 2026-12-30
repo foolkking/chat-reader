@@ -174,16 +174,11 @@ def get_project_conversations(
 @router.put("/order", status_code=status.HTTP_204_NO_CONTENT)
 def update_project_order(payload: ProjectOrderUpdate, request: Request, db: Session = Depends(get_db)) -> None:
     ownership_scope = ownership_scope_from_request(request)
-    from app.services.navigation_order_lock import lock_navigation_order
+    from app.services.navigation_order_lock import lock_navigation_order, replace_order
     lock_navigation_order(db.connection(), ownership_scope.owner_user_id, nowait=True)
-    rows = db.query(Project).filter(
-        ownership_scope.predicate(Project), Project.id.in_(payload.project_ids)
-    ).all()
-    if len(rows) != len(set(payload.project_ids)):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
-    by_id = {row.id: row for row in rows}
-    for index, project_id in enumerate(payload.project_ids):
-        by_id[project_id].sort_order = index
+    owned = ownership_scope.predicate(Project)
+    replace_order(db, db.query(Project).filter(owned), Project.id, Project.sort_order,
+                  payload.project_ids, "Project not found.", owned)
     db.commit()
 
 
@@ -207,19 +202,15 @@ def update_project_conversation_order(
     db: Session = Depends(get_db),
 ) -> None:
     ownership_scope = ownership_scope_from_request(request)
-    from app.services.navigation_order_lock import lock_navigation_order
+    from app.services.navigation_order_lock import lock_navigation_order, replace_order
     lock_navigation_order(db.connection(), ownership_scope.owner_user_id, nowait=True)
     _get_project_or_404(project_id, db, ownership_scope)
-    rows = db.query(ProjectConversation).join(Conversation, Conversation.id == ProjectConversation.conversation_id).filter(
-        ProjectConversation.project_id == project_id,
-        ProjectConversation.conversation_id.in_(payload.conversation_ids),
-        ownership_scope.predicate(Conversation),
-    ).all()
-    if len(rows) != len(set(payload.conversation_ids)):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project conversation not found.")
-    by_id = {row.conversation_id: row for row in rows}
-    for index, conversation_id in enumerate(payload.conversation_ids):
-        by_id[conversation_id].sort_order = index
+    project = ProjectConversation.project_id == project_id
+    owned = db.query(ProjectConversation).join(Conversation, Conversation.id == ProjectConversation.conversation_id).filter(
+        project, ownership_scope.predicate(Conversation),
+    )
+    replace_order(db, owned, ProjectConversation.conversation_id, ProjectConversation.sort_order,
+                  payload.conversation_ids, "Project conversation not found.", project)
     db.commit()
 
 

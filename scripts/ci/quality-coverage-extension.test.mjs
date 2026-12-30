@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1465);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1465);
-  assert.equal(active.api.collected_count, 8475);
-  assert.equal(active.api.expected_passed, 8472);
-  assert.equal(active.api.additional_existing_cases, 163);
-  assert.equal(Object.keys(active.api.collection_revisions).length, 68);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1472);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1472);
+  assert.equal(active.api.collected_count, 8482);
+  assert.equal(active.api.expected_passed, 8479);
+  assert.equal(active.api.additional_existing_cases, 166);
+  assert.equal(Object.keys(active.api.collection_revisions).length, 70);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 32);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1302);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1306);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -102,7 +102,9 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_offline_snapshot_postgres.py", 4, 1, 5, 1],
     ["test_adaptive_import_api.py", 72, 2, 74, 3],
     ["test_archive_export_limits.py", 16, 2, 18, 3],
-    ["test_admin_upload_quotas.py", 25, 5, 30, 4],
+    ["test_admin_upload_quotas.py", 25, 7, 32, 4],
+    ["test_my_shares_postgres.py", 2, 3, 5, 2],
+    ["test_navigation_search_postgres.py", 4, 2, 6, 2],
     ["test_context_archives.py", 5, 2, 7, 3],
     ["test_direct_export_snapshot_postgres.py", 5, 3, 8, 2],
     ["test_offline_revision_postgres.py", 5, 2, 7, 2],

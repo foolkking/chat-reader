@@ -3,9 +3,11 @@ import hmac
 import json
 import secrets
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
+from itertools import islice
 
 from sqlalchemy import LargeBinary, Text, cast, func, or_, select, text
 from sqlalchemy.orm import Query, Session
@@ -14,7 +16,7 @@ from app.core.config import get_settings
 from app.models.conversation import Conversation
 from app.models.conversation_event import ConversationEvent
 from app.models.heading import Heading
-from app.models.message import Message, STANDALONE_ANSWER
+from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.attachment import MessageVersionAttachment
 from app.models.render_block import RenderBlock
@@ -34,6 +36,8 @@ from app.schemas.share import (
     ShareUpdate,
     SharedConversationBootstrap,
 )
+from app.services.canonical.turns import TurnCounter
+from app.services.exporting.selection_scope import uuid_members
 from app.services.preferences import get_or_create_preferences
 from app.schemas.toc import TocItem, TocResponse
 from app.services.reader_preview import dialogue_preview
@@ -228,7 +232,7 @@ def preview_share(
     query = _share_message_query(db, preview)
     if preview.content_mode == "frozen":
         _validate_frozen_content(db, preview, query)
-    total = query.count()
+    total, turns = _query_share_counts(query)
     first_message = (
         query.filter(Message.id == anchor_message_id).one_or_none()
         if anchor_message_id is not None
@@ -252,15 +256,16 @@ def preview_share(
     if payload.include_toc:
         toc_query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
         if payload.scope == "selected_messages":
-            toc_query = toc_query.filter(Heading.message_id.in_(set(payload.selected_message_ids)))
+            toc_query = toc_query.filter(uuid_members(db, Heading.message_id, payload.selected_message_ids))
         headings = toc_query.order_by(Heading.heading_index.asc()).limit(200).all()
+        heading_count = toc_query.count()
         toc_response = TocResponse(
             conversation_id=conversation.id,
             items=[_toc_item(item) for item in headings],
             limit=200,
             offset=0,
-            total=toc_query.count(),
-            has_more=toc_query.count() > len(headings),
+            total=heading_count,
+            has_more=heading_count > len(headings),
         )
     notebook = db.query(ConversationNotebook).filter(
         ConversationNotebook.conversation_id == conversation.id,
@@ -269,9 +274,9 @@ def preview_share(
     ).first() if payload.include_notebook else None
     note_blocks = notebook.blocks if notebook else []
     return SharePreviewResponse(
-        conversation=_conversation_item(conversation),
+        conversation=_scope_summary(preview, _conversation_item(conversation), total, turns),
         message_count=total,
-        turn_count=_query_share_turn_count(query),
+        turn_count=turns,
         sampled_turn=sampled_turn,
         has_previous_turn=bool(sampled_turn and sampled_turn.previous_anchor_message_id),
         has_next_turn=bool(sampled_turn and sampled_turn.next_anchor_message_id),
@@ -293,10 +298,21 @@ def preview_share(
     )
 
 
-def _query_share_turn_count(query: Query) -> int:
+def _query_share_counts(query: Query) -> tuple[int, int]:
     rows = query.with_entities(Message.role, Message.turn_index, Message.author_label).order_by(Message.order_key.asc()).yield_per(1000)
-    return len(reader_turn_ranges([(role, turn, role == "assistant" and label == STANDALONE_ANSWER)
-                                   for role, turn, label in rows]))
+    counter = TurnCounter()
+    total = 0
+    for total, row in enumerate(rows, 1):
+        counter.add(row)
+    return total, counter.count
+
+
+def _scope_summary(share: Share, item: ConversationListItem, messages: int, turns: int) -> ConversationListItem:
+    # A conversation's opening prompt can be outside the visitor's selection.
+    # Apply this at read time as well, including to snapshots already stored.
+    if share.scope == "selected_messages":
+        return item.model_copy(update={"first_user_message": None, "message_count": messages, "turn_count": turns})
+    return item
 
 
 def list_shares(
@@ -361,11 +377,17 @@ def get_shared_conversation_by_token(db: Session, token: str, unlock_token: str 
     share.updated_at = share.last_accessed_at
     db.flush()
     conversation_item = ConversationListItem.model_validate(snapshot.conversation) if snapshot else _conversation_item(conversation)
+    if snapshot:
+        total, turns = snapshot.message_count, snapshot.turn_count
+    elif share.scope == "selected_messages":
+        total, turns = _query_share_counts(_share_message_query(db, share))
+    else:
+        total, turns = _share_message_query(db, share).count(), conversation.turn_count
     return SharedConversationBootstrap(
         share=share_read(share),
-        conversation=conversation_item,
-        message_count=snapshot.message_count if snapshot else _share_message_query(db, share).count(),
-        turn_count=snapshot.turn_count if snapshot else conversation.turn_count,
+        conversation=_scope_summary(share, conversation_item, total, turns),
+        message_count=total,
+        turn_count=turns,
         capabilities={
             "dialogue_index": True,
             "toc": share.include_toc,
@@ -544,7 +566,7 @@ def get_shared_toc(
         return TocResponse(conversation_id=share.conversation_id, items=[], limit=limit, offset=0, total=0)
     query = db.query(Heading).filter(Heading.conversation_id == share.conversation_id)
     if share.scope == "selected_messages":
-        query = query.filter(Heading.message_id.in_(_selected_message_ids(share)))
+        query = query.filter(uuid_members(db, Heading.message_id, _selected_message_ids(share)))
     if message_id is not None:
         _ensure_shared_message(db, share, message_id)
         query = query.filter(Heading.message_id == message_id)
@@ -604,7 +626,7 @@ def get_shared_annotations(db: Session, token: str, unlock_token: str | None = N
         ConversationAnnotation.is_deleted.is_(False),
     )
     if share.scope == "selected_messages":
-        query = query.filter(ConversationAnnotation.message_id.in_(_selected_message_ids(share)))
+        query = query.filter(uuid_members(db, ConversationAnnotation.message_id, _selected_message_ids(share)))
     return query.order_by(ConversationAnnotation.created_at.asc()).all()
 
 
@@ -904,7 +926,7 @@ def _share_message_query(db: Session, share: Share) -> Query:
         Message.is_deleted.is_(False),
     )
     if share.scope == "selected_messages":
-        query = query.filter(Message.id.in_(_selected_message_ids(share)))
+        query = query.filter(uuid_members(db, Message.id, _selected_message_ids(share)))
     return query
 
 
@@ -916,14 +938,9 @@ def _build_frozen_snapshot(db: Session, share: Share, conversation: Conversation
         return
     query = _share_message_query(db, share)
     _validate_frozen_content(db, share, query)
-    messages = query.order_by(Message.order_key.asc(), Message.id.asc()).all()
-    items = [
-        _full_message_item(db, message, ordinal=index + 1).model_dump(mode="json")
-        for index, message in enumerate(messages)
-    ]
     heading_query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
     if share.scope == "selected_messages":
-        heading_query = heading_query.filter(Heading.message_id.in_(_selected_message_ids(share)))
+        heading_query = heading_query.filter(uuid_members(db, Heading.message_id, _selected_message_ids(share)))
     from app.services.feature_policies import scoped_policy
     quotas = scoped_policy(db, conversation.owner_user_id)
     heading_limit = quotas["frozen_share_headings"]
@@ -931,8 +948,24 @@ def _build_frozen_snapshot(db: Session, share: Share, conversation: Conversation
     headings = (ordered.limit(heading_limit + 1) if heading_limit else ordered).all() if share.include_toc else []
     if heading_limit and len(headings) > heading_limit:
         raise ShareError("Frozen share exceeds the configured heading quota.", HTTPStatus.UNPROCESSABLE_ENTITY, code="FROZEN_SHARE_LIMIT")
-    turn_ranges = _snapshot_turn_ranges([MessageListItem.model_validate(item) for item in items])
-    conversation_data = _conversation_item(conversation).model_dump(mode="json")
+    # Keep the outer join: a missing current version must abort the snapshot,
+    # never silently remove a selected message. Load only the current batch's blocks.
+    rows = iter(query.outerjoin(MessageVersion, Message.current_version_id == MessageVersion.id)
+                .with_entities(Message, MessageVersion)
+                .order_by(Message.order_key.asc(), Message.id.asc()).yield_per(128))
+    counter = TurnCounter()
+    items = []
+    while batch := list(islice(rows, 128)):
+        versions = [version.id for _, version in batch if version is not None]
+        blocks = defaultdict(list)
+        for block in (db.query(RenderBlock).filter(RenderBlock.message_version_id.in_(versions))
+                      .order_by(RenderBlock.message_version_id, RenderBlock.block_index).yield_per(256)):
+            blocks[block.message_version_id].append(block)
+        for message, version in batch:
+            counter.add(message)
+            item = _full_message_item(message, version, blocks[message.current_version_id], ordinal=len(items) + 1)
+            items.append(item.model_dump(mode="json"))
+    conversation_data = _scope_summary(share, _conversation_item(conversation), len(items), counter.count).model_dump(mode="json")
     toc_data = [_toc_item(heading).model_dump(mode="json") for heading in headings]
     description = conversation.description_markdown if share.include_description else None
     payload = {"conversation": conversation_data, "messages": items, "toc": toc_data, "description": description}
@@ -945,7 +978,7 @@ def _build_frozen_snapshot(db: Session, share: Share, conversation: Conversation
         toc=toc_data,
         description_markdown=description,
         message_count=len(items),
-        turn_count=len(turn_ranges),
+        turn_count=counter.count,
         created_at=_utc_now(),
     ))
     db.flush()
@@ -1005,17 +1038,8 @@ def _validate_frozen_content(db: Session, share: Share, query: Query) -> None:
         )
 
 
-def _full_message_item(db: Session, message: Message, *, ordinal: int) -> MessageListItem:
-    version = db.get(MessageVersion, message.current_version_id) if message.current_version_id else None
-    blocks = (
-        db.query(RenderBlock)
-        .filter(RenderBlock.message_version_id == message.current_version_id)
-        .order_by(RenderBlock.block_index.asc())
-        .all()
-        if message.current_version_id
-        else []
-    )
-    if version is None or len(blocks) != message.block_count:
+def _full_message_item(message: Message, version: MessageVersion | None, blocks: list[RenderBlock], *, ordinal: int) -> MessageListItem:
+    if version is None or version.message_id != message.id or len(blocks) != message.block_count:
         raise ShareError("Frozen content is incomplete. Rebuild the conversation and retry.", HTTPStatus.CONFLICT)
     return MessageListItem(
         id=message.id,
@@ -1025,7 +1049,7 @@ def _full_message_item(db: Session, message: Message, *, ordinal: int) -> Messag
         order_key=message.order_key,
         turn_index=message.turn_index,
         created_at=message.created_at,
-        current_version=_version_read(version) if version else None,
+        current_version=_version_read(version),
         render_blocks=[_block_read(block) for block in blocks],
         block_count=message.block_count,
         char_count=message.char_count,
@@ -1292,14 +1316,13 @@ def _validate_share_payload(db: Session, conversation: Conversation, payload: Sh
     if payload.scope == "selected_messages" and not payload.selected_message_ids:
         raise ShareError("selected_messages share requires at least one message.")
     if payload.selected_message_ids:
-        requested = list(set(payload.selected_message_ids))
-        for start in range(0, len(requested), 5000):
-            batch = requested[start:start + 5000]
-            valid_count = db.query(Message.id).filter(
-                Message.conversation_id == conversation.id, Message.is_deleted.is_(False), Message.id.in_(batch)
-            ).count()
-            if valid_count != len(batch):
-                raise ShareError("Selected message ids must belong to the conversation.")
+        requested = set(payload.selected_message_ids)
+        valid_count = db.query(Message.id).filter(
+            Message.conversation_id == conversation.id, Message.is_deleted.is_(False),
+            uuid_members(db, Message.id, requested),
+        ).count()
+        if valid_count != len(requested):
+            raise ShareError("Selected message ids must belong to the conversation.")
 
 
 def _assert_share_accessible(share: Share) -> None:

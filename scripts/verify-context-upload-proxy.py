@@ -100,6 +100,9 @@ def verify_imports(port, fixture_id, headers):
         ("POST", "/api/extension/v1/append-imports", large),
         ("POST", f"/api/extension/v1/transfers/{fixture_id}/chunks", 4 * 1024**2 + 512),
         ("POST", f"/api/conversations/{fixture_id}/append-imports", large),
+        ("POST", f"/api/conversations/{fixture_id}/shares/preview", large),
+        ("POST", f"/api/conversations/{fixture_id}/exports", large),
+        ("POST", "/api/conversations/batch-export", large),
         ("POST", f"/api/attachment-upload-sessions/{fixture_id}/items", large),
         ("POST", "/api/me/archive/previews", large),
         ("POST", "/api/system/archive/previews", large),
@@ -129,8 +132,10 @@ def verify_imports(port, fixture_id, headers):
                 connection.close()
     # Neither a transfer's JSON control API nor a sibling of a matching
     # upload route should inherit an unlimited request body.
-    for path in ["/api/admin/runtime-status", f"/api/extension/v1/transfers/{fixture_id}/finish",
-                 f"/api/adaptive-import/sessions/{fixture_id}/groups"]:
+    controls = ["/api/admin/runtime-status", f"/api/extension/v1/transfers/{fixture_id}/finish",
+                f"/api/adaptive-import/sessions/{fixture_id}/groups", f"/api/conversations/{fixture_id}/exports/unknown",
+                f"/api/conversations/{fixture_id}/shares/preview/more", "/api/conversations/batch-export/other"]
+    for path in controls:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         try:
             connection.request("POST", path, headers={**headers, "Content-Length": str(large)})
@@ -139,7 +144,7 @@ def verify_imports(port, fixture_id, headers):
             response.read()
         finally:
             connection.close()
-    print(f"PASS: {len(routes)} upload routes with fixed and chunked bodies, 3 bounded controls")
+    print(f"PASS: {len(routes)} routes with fixed and chunked bodies, {len(controls)} bounded controls")
 
 
 def main():

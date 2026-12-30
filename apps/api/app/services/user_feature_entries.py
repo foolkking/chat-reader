@@ -2,7 +2,7 @@ import hashlib
 import unicodedata
 import uuid
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models.user_feature_entry import UserFeatureEntry
@@ -17,7 +17,7 @@ from app.schemas.user_feature_entries import (
 )
 from app.services.preferences import get_or_create_preferences
 from app.services.ownership import OwnershipScope, LEGACY_OWNERSHIP_SCOPE
-from app.services.conversation_revision import bump_offline_revision
+from app.services.exporting.selection_scope import uuid_members
 
 VALUE_SCHEMAS = {
     "saved-search": SavedSearchValue,
@@ -67,6 +67,7 @@ def write_entry(
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
     *,
     allow_inactive: bool = False,
+    merging_tag: bool = False,
 ) -> UserFeatureEntryRead:
     schema = _ensure_collection(collection)
     parsed = schema.model_validate(value)
@@ -101,7 +102,7 @@ def write_entry(
         conversation_ids = set(parsed.conversation_ids)
         if conversation_ids:
             owned_count = db.query(Conversation.id).filter(
-                Conversation.id.in_(conversation_ids),
+                uuid_members(db, Conversation.id, conversation_ids),
                 ownership_scope.predicate(Conversation),
                 Conversation.deleted_at.is_(None),
             ).count()
@@ -165,8 +166,10 @@ def write_entry(
         ).limit(1))
         if duplicate is not None:
             raise UserFeatureEntryConflict("This conversation is already in the reading list. Reload the list.")
-    if collection == "conversation-tag" and previous_value != normalized_value:
-        _invalidate_tag_packages(db, previous_value, normalized_value, ownership_scope)
+    if collection == "conversation-tag" and (merging_tag or previous_value != normalized_value):
+        # A merge also retires the source identity and redirects saved searches.
+        # Invalidate the entire union once, including pre-existing target members.
+        _invalidate_tag_packages(db, None if merging_tag else previous_value, normalized_value, ownership_scope)
     db.flush()
     return entry_read(row)
 
@@ -238,14 +241,14 @@ def merge_tags(db: Session, subject_key: str, source_id: uuid.UUID, target_id: u
     merged = sorted(set(source.value.get("conversation_ids", [])) | set(target.value.get("conversation_ids", [])))
     # Validate before any write. Never truncate a collection at its limit.
     value = ConversationTagValue(name=target.value["name"], conversation_ids=merged).model_dump(mode="json")
-    result = write_entry(db, subject_key, "conversation-tag", target_id, target_revision, value, scope)
+    result = write_entry(db, subject_key, "conversation-tag", target_id, target_revision, value, scope,
+                         merging_tag=True)
     for search in db.scalars(select(UserFeatureEntry).where(
         UserFeatureEntry.subject_key == subject_key, UserFeatureEntry.collection == "saved-search",
         UserFeatureEntry.value["tag_id"].as_string() == str(source_id),
     ).with_for_update()):
         search.value = {**search.value, "tag_id": str(target_id)}
         search.revision += 1
-    _invalidate_tag_packages(db, source.value, None, scope)
     db.delete(source)
     db.flush()
     return result
@@ -263,17 +266,21 @@ def _normalized_tag_name(value: str) -> str:
 
 
 def _invalidate_tag_packages(db: Session, previous: dict | None, current: dict | None, scope: OwnershipScope) -> None:
-    ids = {
-        uuid.UUID(str(value))
-        for tag in (previous, current) if isinstance(tag, dict)
-        for value in tag.get("conversation_ids", [])
-    }
-    if not ids:
-        return
-    for conversation in db.scalars(select(Conversation).where(
-        Conversation.id.in_(ids), scope.predicate(Conversation),
-    ).order_by(Conversation.id)):
-        bump_offline_revision(conversation)
+    before, after = previous or {}, current or {}
+    old_ids = {uuid.UUID(str(v)) for v in before.get("conversation_ids", [])}
+    new_ids = {uuid.UUID(str(v)) for v in after.get("conversation_ids", [])}
+    # The offline package contains tag names, not the rest of a tag's members.
+    affected = old_ids ^ new_ids if before.get("name") == after.get("name") else old_ids | new_ids
+    ids = sorted(affected)
+    for start in range(0, len(ids), 1024):
+        # Lock in the same order as other tag writers, then increment the stored
+        # revision atomically. Don't hydrate 65k complete Conversation objects.
+        selected = select(Conversation.id).where(
+            uuid_members(db, Conversation.id, ids[start:start + 1024]), scope.predicate(Conversation),
+        ).order_by(Conversation.id).with_for_update()
+        db.execute(update(Conversation).where(Conversation.id.in_(selected)).values(
+            offline_revision=Conversation.offline_revision + 1,
+        ).execution_options(synchronize_session="fetch"))
 
 
 def _lock_entry(db: Session, subject_key: str, collection: str, entry_id: uuid.UUID) -> None:

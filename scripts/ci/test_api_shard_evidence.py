@@ -104,11 +104,11 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8475)
-        self.assertEqual(plan["api"]["expected_passed"], 8472)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1302)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 163)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 68)
+        self.assertEqual(plan["api"]["collected_count"], 8482)
+        self.assertEqual(plan["api"]["expected_passed"], 8479)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1306)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 166)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 70)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
             "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
             "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order",
@@ -185,7 +185,9 @@ class ApiShardTests(unittest.TestCase):
             ("test_offline_snapshot_postgres.py", 4, 1, 5, 1),
             ("test_adaptive_import_api.py", 72, 2, 74, 3),
             ("test_archive_export_limits.py", 16, 2, 18, 3),
-            ("test_admin_upload_quotas.py", 25, 5, 30, 4),
+            ("test_admin_upload_quotas.py", 25, 7, 32, 4),
+            ("test_my_shares_postgres.py", 2, 3, 5, 2),
+            ("test_navigation_search_postgres.py", 4, 2, 6, 2),
             ("test_context_archives.py", 5, 2, 7, 3),
             ("test_direct_export_snapshot_postgres.py", 5, 3, 8, 2),
             ("test_offline_revision_postgres.py", 5, 2, 7, 2),

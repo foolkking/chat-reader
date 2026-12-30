@@ -12,6 +12,7 @@ from app.models.share import Share
 from app.schemas.attachment import AssetObjectRead, AttachmentRead
 from app.services.assets.asset_store import get_asset_store
 from app.services.assets.scanner import scan_status_allows_use
+from app.services.exporting.selection_scope import uuid_members
 from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope
 
 
@@ -68,7 +69,7 @@ def get_share_attachment(db: Session, share: Share, attachment_id: uuid.UUID) ->
         )
     )
     if share.scope == "selected_messages":
-        query = query.filter(Message.id.in_([uuid.UUID(str(item)) for item in share.selected_message_ids]))
+        query = query.filter(uuid_members(db, Message.id, [uuid.UUID(str(item)) for item in share.selected_message_ids]))
     attachment = query.first()
     if attachment is None:
         raise AttachmentAccessError("Attachment not found.")
