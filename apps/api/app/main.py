@@ -7,6 +7,7 @@ from app.api.request_slots import request_slot
 from app.api.route_groups import ReaderAPI, defer_routes
 from app.core.auth_middleware import AuthenticationMiddleware
 from app.core.config import get_settings
+from app.core.database import verify_service_identity
 from app.core.memory import available_memory_bytes, effective_total_memory_bytes
 from app.core.observability import RequestObservabilityMiddleware
 from app.services.account_storage import StorageExceeded, StoragePolicyChanged
@@ -15,6 +16,7 @@ from app.services.auth import PasswordBusy
 from app.services.uploads import configure_multipart_parser
 
 settings = get_settings()
+verify_service_identity("reader_api")
 configure_multipart_parser(settings)
 
 app = ReaderAPI(

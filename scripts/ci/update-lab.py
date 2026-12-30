@@ -492,8 +492,16 @@ def launch(base, configuration=False):
     )
     password = secrets.token_hex(24)
     env = LAB / "instance.env"
+    db_credentials = {
+        "POSTGRES_USER": "chat_reader",
+        "POSTGRES_PASSWORD": secrets.token_hex(24),
+        "READER_MIGRATOR_DB_PASSWORD": secrets.token_hex(24),
+        "READER_API_DB_PASSWORD": secrets.token_hex(24),
+        "READER_WORKER_DB_PASSWORD": secrets.token_hex(24),
+    }
     env.write_text(
-        f"POSTGRES_PASSWORD={secrets.token_hex(24)}\nAUTH_SESSION_SECRET={secrets.token_hex(32)}\nATTACHMENT_CURSOR_SECRET={secrets.token_hex(32)}\nADMIN_EMAIL=root@example.test\nADMIN_PASSWORD={password}\nPUBLIC_WEB_BASE_URL={ORIGIN}\nWEB_BIND_ADDRESS=127.0.0.1\nWEB_PORT=13000\nAPI_PORT=18000\n"
+        "".join(f"{name}={value}\n" for name, value in db_credentials.items())
+        + f"AUTH_SESSION_SECRET={secrets.token_hex(32)}\nATTACHMENT_CURSOR_SECRET={secrets.token_hex(32)}\nADMIN_EMAIL=root@example.test\nADMIN_PASSWORD={password}\nPUBLIC_WEB_BASE_URL={ORIGIN}\nWEB_BIND_ADDRESS=127.0.0.1\nWEB_PORT=13000\nAPI_PORT=18000\n"
     )
     dump(LAB / "browser-login.json", {"email": "root@example.test", "password": password})
     compose = DIST / "docker-compose.production.yml"
@@ -523,8 +531,21 @@ def launch(base, configuration=False):
         LIB / "api-socket.yml",
     ]
     environ = dict(os.environ, API_IMAGE="chat-reader-api:" + a, WEB_IMAGE="chat-reader-web:" + a)
+    services = json.loads(run(*dc, "config", "--format", "json", env=environ))["services"]
+    for service, identity in (("api", "api"), ("import-worker", "worker"), ("migrate", "migrator")):
+        settings = services[service]["environment"]
+        assert settings["READER_DATABASE_ROLE"] == "reader_" + identity
+        assert settings["PGPASSWORD"] == db_credentials["READER_" + identity.upper() + "_DB_PASSWORD"]
+        assert not any(secret in str(settings) for key, secret in db_credentials.items()
+                       if "PASSWORD" in key and secret != settings["PGPASSWORD"])
+        assert ("ADMIN_PASSWORD" in settings) == (service == "migrate")
     print("fixture: initializing isolated PostgreSQL and business volumes", flush=True)
     run(*dc, "up", "-d", "--no-build", "--pull", "never", "postgres", env=environ)
+    run(*dc, "run", "--rm", "--pull", "never", "-T",
+        "-e", "POSTGRES_USER", "-e", "POSTGRES_PASSWORD",
+        "-e", "READER_API_DB_PASSWORD", "-e", "READER_WORKER_DB_PASSWORD",
+        "migrate", "python", "-m", "scripts.database_roles", "prepare",
+        env={**environ, **db_credentials})
     run(*dc, "run", "--rm", "--pull", "never", "-T", "migrate", env=environ)
     run(
         *dc,

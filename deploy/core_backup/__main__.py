@@ -63,7 +63,8 @@ def open_store(values, key):
 
 def install(db):
     # Outside public, and outside the publication. The Web process can only request a run.
-    db.execute('CREATE SCHEMA IF NOT EXISTS chat_reader_backup')
+    if not db.execute("SELECT to_regnamespace('chat_reader_backup')").fetchone()[0]:
+        db.execute('CREATE SCHEMA IF NOT EXISTS chat_reader_backup')
     db.execute(f'''CREATE TABLE IF NOT EXISTS {CONTROL} (
         singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), requested boolean NOT NULL DEFAULT false,
         heartbeat timestamptz, last_day date, status jsonb NOT NULL DEFAULT '{{}}'::jsonb)''')

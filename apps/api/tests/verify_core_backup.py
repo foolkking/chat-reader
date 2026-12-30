@@ -24,6 +24,7 @@ try:
     capture = importlib.import_module('core_backup.capture')
     storage = importlib.import_module('core_backup.storage')
     recovery = importlib.import_module('core_backup.restore')
+    from verify_database_roles import test_database_role_cutover, managed_role_cluster, role_guard  # noqa: F401
 finally:
     sys.path.pop(0)
 

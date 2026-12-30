@@ -25,18 +25,16 @@ services:
     networks:
       - backend
 
-  migrate:
+  api:
     image: ${API_IMAGE:-chat-reader-api:latest}
     build:
       context: ./apps/api
       args:
         BUILD_REVISION: ${BUILD_REVISION:-}
-    restart: "no"
-    command: ["sh", "-c", "alembic upgrade head && python -m scripts.owner_auth ensure-configured"]
+    restart: unless-stopped
     environment: &api-environment
       APP_NAME: ${APP_NAME:-chat-reader}
       APP_ENV: production
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chat_reader}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-chat_reader}
       CORS_ORIGINS: ${PUBLIC_WEB_BASE_URL:?PUBLIC_WEB_BASE_URL must be set}
       PUBLIC_WEB_BASE_URL: ${PUBLIC_WEB_BASE_URL}
       PUBLIC_WEB_ORIGIN_ALIASES: ${PUBLIC_WEB_ORIGIN_ALIASES:-}
@@ -50,8 +48,6 @@ services:
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
       AUTH_ACTIVITY_TOUCH_INTERVAL_SECONDS: ${AUTH_ACTIVITY_TOUCH_INTERVAL_SECONDS:-600}
       AUTH_INACTIVITY_TIMEOUT_SECONDS: ${AUTH_INACTIVITY_TIMEOUT_SECONDS:-172800}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       MAX_IMPORT_FILE_SIZE_MB: ${MAX_IMPORT_FILE_SIZE_MB:-500}
       IMPORT_GATEWAY_FILE_LIMIT_MB: ${IMPORT_GATEWAY_FILE_LIMIT_MB:-500}
       MAX_ADAPTIVE_IMPORT_TOTAL_MB: ${MAX_ADAPTIVE_IMPORT_TOTAL_MB:-512}
@@ -97,21 +93,9 @@ services:
       COMPLEX_ATTACHMENT_PREVIEW_ENABLED: ${COMPLEX_ATTACHMENT_PREVIEW_ENABLED:-false}
       ATTACHMENT_PREVIEW_ORIGIN: ${ATTACHMENT_PREVIEW_ORIGIN:-}
       WEB_CONCURRENCY: ${API_WORKERS:-1}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - backend
-    logging: *default-logging
-
-  api:
-    image: ${API_IMAGE:-chat-reader-api:latest}
-    build:
-      context: ./apps/api
-      args:
-        BUILD_REVISION: ${BUILD_REVISION:-}
-    restart: unless-stopped
-    environment: *api-environment
+      READER_DATABASE_ROLE: reader_api
+      DATABASE_URL: postgresql+psycopg://reader_api@postgres:5432/${POSTGRES_DB:-chat_reader}
+      PGPASSWORD: ${READER_API_DB_PASSWORD:?READER_API_DB_PASSWORD must be set}
     volumes:
       - import-storage:/data/imports
       - export-storage:/data/exports
@@ -142,6 +126,28 @@ services:
       - backend
     logging: *default-logging
 
+  migrate:
+    image: ${API_IMAGE:-chat-reader-api:latest}
+    build:
+      context: ./apps/api
+      args:
+        BUILD_REVISION: ${BUILD_REVISION:-}
+    restart: "no"
+    command: ["sh", "-c", "alembic upgrade head && python -m scripts.owner_auth ensure-configured"]
+    environment:
+      <<: *api-environment
+      READER_DATABASE_ROLE: reader_migrator
+      DATABASE_URL: postgresql+psycopg://reader_migrator@postgres:5432/${POSTGRES_DB:-chat_reader}
+      PGPASSWORD: ${READER_MIGRATOR_DB_PASSWORD:?READER_MIGRATOR_DB_PASSWORD must be set}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    logging: *default-logging
+
   import-worker:
     image: ${API_IMAGE:-chat-reader-api:latest}
     build:
@@ -152,7 +158,11 @@ services:
     command: ["python", "-m", "app.workers.import_worker"]
     stop_grace_period: 45s
     mem_limit: ${IMPORT_WORKER_MEMORY_LIMIT:-640m}
-    environment: *api-environment
+    environment:
+      <<: *api-environment
+      READER_DATABASE_ROLE: reader_worker
+      DATABASE_URL: postgresql+psycopg://reader_worker@postgres:5432/${POSTGRES_DB:-chat_reader}
+      PGPASSWORD: ${READER_WORKER_DB_PASSWORD:?READER_WORKER_DB_PASSWORD must be set}
     volumes:
       - import-storage:/data/imports
       - export-storage:/data/exports

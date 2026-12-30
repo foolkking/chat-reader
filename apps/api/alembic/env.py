@@ -1,4 +1,5 @@
 from logging.config import fileConfig
+import os
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -43,7 +44,16 @@ def run_migrations_online() -> None:
         context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
+            managed_role = os.environ.get("READER_DATABASE_ROLE")
+            if managed_role:
+                from app.core.database_roles import MIGRATOR, check_session, grant_business
+                if managed_role != MIGRATOR:
+                    raise RuntimeError("migration_role_required")
+                driver = connection.connection.driver_connection
+                check_session(driver, MIGRATOR)
             context.run_migrations()
+            if managed_role:
+                grant_business(driver)
 
 
 if context.is_offline_mode():

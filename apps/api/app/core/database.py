@@ -1,4 +1,5 @@
 from collections.abc import Generator
+import os
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase
@@ -35,6 +36,24 @@ engine = create_engine(
     **_pool_options(settings.database_url, _capacity),
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+if _database_role := os.environ.get("READER_DATABASE_ROLE"):
+    from sqlalchemy import event
+    from app.core.database_roles import check_session
+
+    @event.listens_for(engine, "connect")
+    def _verify_database_role(connection, _record):
+        with connection.transaction():
+            check_session(connection, _database_role)
+
+
+def verify_service_identity(expected: str) -> None:
+    """Check the actual first connection before reporting a managed service ready."""
+    if _database_role:
+        if _database_role != expected:
+            raise RuntimeError("database_service_mismatch")
+        with engine.connect():
+            pass
 
 
 def release_surplus_connections(target=engine):
