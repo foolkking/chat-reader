@@ -182,6 +182,13 @@ export async function getAttachmentUploadSession(sessionId: string): Promise<Att
   return withRequestDeadline(signal => fetchJson<AttachmentUploadSessionRead>(`/api/attachment-upload-sessions/${sessionId}`, { signal }));
 }
 
+export function uploadWriteIssue(error: unknown) {
+  if (!(error instanceof ApiRequestError)) return undefined;
+  if (error.status === 507) return "storage_full";
+  if (error.status === 503 && error.code === "UPLOAD_WRITE_INCOMPLETE") return "incomplete_write";
+  return undefined;
+}
+
 /** Only these item-route rejections precede staging. A generic 429, a
  * missing response or a failure while finalizing still needs a receipt. */
 export function isAttachmentStagingBusy(error: unknown, sessionId?: string) {
@@ -1536,7 +1543,10 @@ function uploadDataArchive(url: string, file: File, key: string, onProgress: (pe
       try { payload = JSON.parse(request.responseText); } catch { payload = null; }
       if (request.status === 401) notifyAuthenticationFailure(generation);
       if (request.status >= 200 && request.status < 300) resolve(payload as BackgroundTaskRead);
-      else reject(new ApiRequestError(readApiError(payload, request.status), request.status, url));
+      else if (request.status === 507 || request.status === 503) {
+        reject(new ApiRequestError(request.status === 507 ? "ARCHIVE_UPLOAD_STORAGE_FULL" : "ARCHIVE_UPLOAD_UNCONFIRMED",
+          request.status, url));
+      } else reject(new ApiRequestError(readApiError(payload, request.status), request.status, url));
     });
     request.addEventListener("error", () => reject(new Error("Archive upload interrupted. Reconnect and retry.")));
     request.addEventListener("abort", () => reject(new DOMException("Upload cancelled.", "AbortError")));

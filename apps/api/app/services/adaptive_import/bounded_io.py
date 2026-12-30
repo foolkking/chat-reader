@@ -1,13 +1,13 @@
 """Task-owned sequential IO. No source body or global cache is retained."""
 from __future__ import annotations
 
-import errno
 import hashlib
 import os
 from pathlib import Path
 
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.execution_control import business_progress
+from app.services.storage.disk_admission import is_storage_full, write_checked
 
 CHUNK_BYTES = 64 * 1024
 MESSAGE_BYTES = 1024 * 1024  # IO checkpoint interval, not a content quota.
@@ -43,7 +43,7 @@ def copy_stream(source, target, *, maximum: int) -> tuple[int, str]:
             size += len(chunk)
             if size > maximum:
                 raise AdaptiveImportError("ZIP_MEMBER_TOO_LARGE", "A ZIP member exceeds its size limit.", layer="archive")
-            target.write(chunk)
+            write_checked(target, chunk)
             business_progress(byte_count=len(chunk))
             digest.update(chunk)
             if size % (4 * MESSAGE_BYTES) < CHUNK_BYTES:
@@ -53,7 +53,7 @@ def copy_stream(source, target, *, maximum: int) -> tuple[int, str]:
         release_file_cache(target, written=True)
         checkpoint()
     except OSError as exc:
-        if exc.errno in {errno.ENOSPC, errno.EDQUOT}:
+        if is_storage_full(exc):
             raise AdaptiveImportError("IMPORT_STORAGE_FULL", "Import storage is full. Saved source files are retained.", layer="file") from exc
         raise
     return size, digest.hexdigest()
@@ -125,7 +125,7 @@ def unit_too_large():
 
 def storage_error(exc):
     """Only translate capacity errors, never persist an OS path or errno text."""
-    if isinstance(exc, OSError) and exc.errno in {errno.ENOSPC, errno.EDQUOT}:
+    if is_storage_full(exc):
         return AdaptiveImportError(
             "IMPORT_STORAGE_FULL", "Import storage is full. Saved source files are retained.",
             layer="file", action="retry",

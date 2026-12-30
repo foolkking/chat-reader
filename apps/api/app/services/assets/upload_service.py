@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-import shutil
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -25,6 +24,7 @@ from app.models.message_version import MessageVersion
 from app.services.assets.asset_store import get_asset_store
 from app.services.assets.scanner import AssetScanError, MimeDetector, detect_mime_type, scan_attachment, scan_status_allows_use
 from app.services.ownership import OwnershipScope
+from app.services.storage.disk_admission import is_storage_full
 
 
 def _bound_upload_write(db: Session) -> None:
@@ -136,7 +136,7 @@ def add_upload_item(
     except ValueError as exc:
         from app.services.uploads import UploadLimitError
         if isinstance(exc, UploadLimitError):
-            raise AttachmentUploadError(str(exc), exc.status_code) from exc
+            raise AttachmentUploadError(str(exc), exc.status_code, code=exc.code) from exc
         raise AttachmentUploadError(str(exc), 413) from exc
     if existing:
         try:
@@ -275,18 +275,21 @@ def finalize_upload_items(
                 try:
                     repair = asset.storage_key not in verified and not stored_bytes_match(store, asset)
                 except (OSError, ValueError) as exc:
+                    if is_storage_full(exc):
+                        raise
                     raise AttachmentUploadError("Stored attachment could not be verified. Retry later.", 503) from exc
             if asset is None or reusable_deleted or repair:
                 # The original staged input belongs to the upload receipt,
                 # not this attempt. A rollback must leave it retryable.
-                if shutil.disk_usage(staged_path.parent).free < item.byte_size + 16 * 1024 * 1024:
-                    raise AttachmentUploadError("Insufficient staging space; the uploaded file is retained.", 507)
                 try:
+                    store.require_staging_space(item.byte_size)
                     with staged_path.open("rb") as source:
                         prepared = store.stage(source, max_bytes=item.byte_size, quarantine=False)
                 except UploadLimitError as exc:
-                    raise AttachmentUploadError(str(exc), exc.status_code) from exc
+                    raise AttachmentUploadError(str(exc), exc.status_code, code=exc.code) from exc
                 except (OSError, ValueError) as exc:
+                    if is_storage_full(exc):
+                        raise
                     raise AttachmentUploadError("Uploaded file could not be verified. Check the source file.", 409) from exc
                 try:
                     if prepared.sha256 != item.sha256 or prepared.byte_size != item.byte_size:
@@ -295,6 +298,8 @@ def finalize_upload_items(
                         try:
                             repair_locked_object(db, store, asset, prepared)
                         except (OSError, ValueError) as exc:
+                            if is_storage_full(exc):
+                                raise
                             raise AttachmentUploadError("Attachment repair failed. The upload is retained.", 503) from exc
                     else:
                         from app.services.exporting.archive_transaction import track_archive_object
@@ -362,9 +367,12 @@ def finalize_upload_items(
             bump_offline_revision(conversation)
             db.flush()
         return FinalizeResult(attachments=created, promoted_storage_keys=promoted)
-    except Exception:
+    except OSError as exc:
         # Transaction ownership handles only definitely uncommitted new
         # objects. Original upload bytes remain available for the same item.
+        if is_storage_full(exc):
+            raise AttachmentUploadError("Storage is full. The upload is retained. Retry after freeing space.",
+                                        507, code="IMPORT_STORAGE_FULL") from exc
         raise
 
 

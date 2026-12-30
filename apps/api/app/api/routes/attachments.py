@@ -72,7 +72,9 @@ from app.services.uploads import UploadLimitError, bounded_upload_staging_sync
 from app.services.sharing.share_service import ShareError, resolve_accessible_share
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 
-router = APIRouter(tags=["attachments"])
+from app.api.upload_route import UploadRoute
+
+router = APIRouter(tags=["attachments"], route_class=UploadRoute)
 _ACTIVE_MIME_TYPES = {"image/svg+xml", "text/html", "application/xhtml+xml", "application/xml", "text/xml"}
 _INLINE_MIME_TYPES = {
     "application/json",

@@ -1,5 +1,5 @@
 "use client";
-import { ApiRequestError } from "../../lib/api";
+import { uploadWriteIssue } from "../../lib/api";
 import { importErrorMessage, useImportCopy } from "./import-workspace-copy";
 import type { useImportUpload } from "./use-import-upload";
 
@@ -26,15 +26,18 @@ export function ImportUploadFeedback({ control, zh, openTasks, leavePending, end
   if (receipt.phase === "rejected") return <p role="alert" className="text-sm text-[var(--danger)]">
     {importErrorMessage(receipt.error, tr, "mutation")}
   </p>;
-  const storageFull = receipt.error instanceof ApiRequestError && receipt.error.status === 507;
+  const issue = uploadWriteIssue(receipt.error);
   return <div className="space-y-2 text-sm text-secondary" data-testid="import-upload-recovery">
-    {storageFull ? <p role="alert" className="text-[var(--danger)]">{zh ? "服务器暂存空间不足，请释放空间后核对原上传。" : "Server staging space is low. Free space, then check the original upload."}</p> : null}
+    {issue ? <p role="alert" className="text-[var(--danger)]">{issue === "storage_full"
+      ? (zh ? "服务器暂存空间不足。请先核对回执，待管理员释放空间后重试原上传。" : "Server storage is full. Check the receipt first. Retry the original upload once space is available.")
+      : (zh ? "服务器未能写完文件。请先核对回执，未收到时再重试原上传。" : "The server could not finish writing the file. Check the receipt before retrying the original upload.")}</p> : null}
     <p role="status">{receipt.unavailable
       ? (zh ? "已确认接收过文件，但原导入当前不可用。请查看后台任务，或结束本页核对。" : "The files were received, but the original import is no longer available. Check Tasks, or end this page's check.")
       : receipt.phase === "confirmed"
       ? receipt.checkFailed
         ? (zh ? "服务器已接收文件，但原导入页面尚未读到。无需再次上传。" : "The server received the files, but the original import could not be read. No upload is needed.")
         : (zh ? "服务器已接收文件，正在打开原导入。无需再次上传。" : "The server received the files. Opening the original import; no upload is needed.")
+      : issue ? (zh ? "本页保留了所选文件。重试会从服务器确认的位置继续。" : "Your files are still selected. Retry resumes from the last position the server confirmed.")
       : (zh ? "上传结果待核对，所选文件仍保留。不会自动重新上传。" : "Upload receipt is unconfirmed. Selected files are retained and will not be uploaded again automatically.")}</p>
     {receipt.checkFailed ? <p role="alert">{zh ? "暂时无法读取结果，请恢复连接后再次核对；没有重新提交。" : "Could not read the result. Reconnect and check again; nothing was resubmitted."}</p> : null}
     <div className="flex flex-wrap gap-2">

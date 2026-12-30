@@ -7,7 +7,7 @@ import {createContext, useContext, useEffect, useMemo, useRef, useState, type Re
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {ArrowLeft, Check, FileInput} from "lucide-react";
 import {usePreferences} from "../../components/preferences-provider";
-import {ApiRequestError, appendImportApi, getAdaptiveUploadReceipt, getConversation, getProjects,
+import {ApiRequestError, appendImportApi, getAdaptiveUploadReceipt, getConversation, getProjects, uploadWriteIssue,
   type AppendInput, type AppendReview, type AppendStatus} from "../../lib/api";
 import {authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT} from "../../lib/offline-access";
 import {getCurrentOfflineRuntimeUserId} from "../../lib/auth-client";
@@ -108,11 +108,13 @@ function FileStage({target,epoch}:{target:string;epoch:number}){
     }catch(e){
       if(!current())return;
       // A failed receipt/status read cannot turn an earlier upload into a rejection.
-      const unknown=unconfirmed||!!id||!(isAppendSourceRejected(e)||e instanceof ApiRequestError&&e.status===507);
+      const writeIssue=!id&&files.length?uploadWriteIssue(e):undefined;
+      const unknown=unconfirmed||!!id||!isAppendSourceRejected(e);
       if(!unknown)dialog?.rejected?.();
       setUnconfirmed(unknown);
-      setError(unknown?tr("上传结果未确认；保留了文件，重试会先核对原请求。","Upload not confirmed. Your files are retained; retry checks the original request first."):
-        e instanceof ApiRequestError&&e.status===507?tr("Reader 暂存空间不足。文件已保留，腾出空间后可重试。","Reader needs more storage. Your files are retained for retry."):
+      setError(writeIssue==="storage_full"?tr("服务器暂存空间不足。本页保留了所选文件，空间恢复后重试会先核对回执。","Server storage is full. Your files are still selected. Retry once space is available to check the receipt first."):
+        writeIssue==="incomplete_write"?tr("服务器未能写完文件。请保留当前选择，重试会先核对回执。","The server could not finish writing the file. Keep your selection. Retry checks the receipt first."):
+        unknown?tr("上传结果未确认；本页保留了文件，重试会先核对原请求。","Upload not confirmed. Your files are retained; retry checks the original request first."):
         e instanceof ApiRequestError&&e.status===429?tr("Reader 正在接收其他文件，请稍后重试。","Reader is receiving another upload. Try again shortly."):
         e instanceof ApiRequestError&&e.code==="FILE_TOO_LARGE"?tr("文件超过管理员设置的追加单文件上限。","The file exceeds the per-file append limit."):
         e instanceof ApiRequestError&&e.status===413?tr("上传请求被拒绝（HTTP 413），请管理员检查网关的请求大小限制。","Upload rejected (HTTP 413). Ask an administrator to check the gateway request size limit."):

@@ -1,7 +1,4 @@
 """One resumable file per device. Accepted chunks belong to an ordinary, owner-scoped import session."""
-import errno
-import hashlib
-import os
 import uuid
 from datetime import datetime, timezone
 
@@ -21,6 +18,9 @@ from app.services.adaptive_import.source_cleanup import SOURCE_RETENTION, db_job
 from app.services.adaptive_import.upload_receipts import find_upload_request, lock_upload_request, request_key, staged_binding
 from app.services.feature_policies import scoped_policy, get_feature_policy
 from app.services.ownership import get_owned
+from app.services.storage.disk_admission import is_storage_full
+from app.services.storage.upload_chunk import write_verified_chunk
+from app.services.uploads import UploadLimitError
 
 CHUNK_BYTES = 4 * 1024 * 1024
 
@@ -176,28 +176,13 @@ def chunk(db, scope, device, key, offset, digest, upload):
         raise HTTPException(422, "Unexpected chunk length.")
     path = _part(record)
     try:
-        path.parent.mkdir(exist_ok=True, parents=True)
-        with path.open("r+b" if path.exists() else "x+b") as target:
-            if target.seek(0, os.SEEK_END) < offset:
-                raise HTTPException(409, "Staged source requires recovery.")
-            # A crash after fsync and before SQL commit can leave one unacknowledged suffix.
-            target.seek(offset)
-            actual, remaining = hashlib.sha256(), expected
-            while remaining:
-                part = upload.file.read(min(65536, remaining))
-                if not part:
-                    raise HTTPException(422, "Incomplete chunk.")
-                actual.update(part)
-                target.write(part)
-                remaining -= len(part)
-            if actual.hexdigest() != digest or upload.file.read(1):
-                target.truncate(offset)
-                raise HTTPException(422, "Chunk checksum mismatch.")
-            target.truncate()
-            target.flush()
-            os.fsync(target.fileno())
+        write_verified_chunk(path, offset, expected, upload.file, digest,
+                             invalid=HTTPException(422, "Chunk checksum mismatch."),
+                             missing=HTTPException(409, "Staged source requires recovery."))
+    except UploadLimitError as exc:
+        raise HTTPException(exc.status_code, {"code": exc.code}) from exc
     except OSError as exc:
-        if exc.errno in {errno.ENOSPC, errno.EDQUOT}:
+        if is_storage_full(exc):
             raise HTTPException(507, {"code": "IMPORT_STORAGE_FULL"}) from exc
         raise
     record.total_bytes += expected

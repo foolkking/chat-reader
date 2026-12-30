@@ -6,6 +6,12 @@ const active = (task: BackgroundTaskRead) => ["queued", "processing", "cancellin
 
 export function archiveTaskLabel(task: BackgroundTaskRead, zh: boolean) { return task.job_type.endsWith("_archive_export") ? (task.job_type.startsWith("system_") ? (zh ? "系统归档导出" : "System archive export") : (zh ? "个人归档导出" : "Personal archive export")) : task.job_type.endsWith("_archive_preflight") ? (zh ? "归档内容预检" : "Archive preview") : (task.job_type.startsWith("system_") ? (zh ? "系统归档恢复" : "System restore") : (zh ? "个人归档恢复" : "Personal restore")); }
 export function archiveError(message: string, zh: boolean) {
+  if (message === "ARCHIVE_UPLOAD_STORAGE_FULL") return zh
+    ? "服务器暂存空间不足。请保留所选归档，待管理员释放空间后重试上传。"
+    : "Server storage is full. Keep the archive selected and retry once an administrator frees space.";
+  if (message === "ARCHIVE_UPLOAD_UNCONFIRMED") return zh
+    ? "上传尚未确认。请先核对下方任务记录，未找到预检任务时再重试原归档。"
+    : "Upload unconfirmed. Check the task history below and retry the same archive if no preview appears.";
   if (message === "ARCHIVE_MESSAGE_INCOMPLETE") return zh
     ? "归档中有消息缺少有效的当前版本，现有资料未更改。请在来源系统检查消息版本后重新导出。"
     : "A message has no valid current version. Your data is unchanged. Check the message versions on the source system and export again.";

@@ -20,6 +20,11 @@ class AssetStore(ABC):
     backend: str
 
     @abstractmethod
+    def require_staging_space(self, size: int) -> None:
+        """Check the working copy, independently of the quarantine volume."""
+        raise NotImplementedError
+
+    @abstractmethod
     def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
         raise NotImplementedError
 
@@ -57,10 +62,14 @@ class LocalAssetStore(AssetStore):
             for name in ("objects", "derivatives", "quarantine", "temp"):
                 (self.root / name).mkdir(parents=True, exist_ok=True)
 
+    def require_staging_space(self, size: int) -> None:
+        from app.services.storage.disk_admission import require_upload_space
+        require_upload_space(self.root / "temp", size)
+
     def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
         from app.services.adaptive_import.memory_budget import streaming_budget
         from app.services.execution_control import business_progress
-        from app.services.storage.disk_admission import require_upload_space
+        from app.services.storage.disk_admission import is_storage_full, reserve_upload_space, storage_full, write_checked
 
         bounded = streaming_budget()
         if bounded:
@@ -81,9 +90,10 @@ class LocalAssetStore(AssetStore):
                     byte_size += len(chunk)
                     if max_bytes is not None and byte_size > max_bytes:
                         raise ValueError("Asset exceeds the configured size limit.")
-                    require_upload_space(directory, len(chunk))
+                    with reserve_upload_space(directory, len(chunk)):
+                        write_checked(destination, chunk)
+                        destination.flush()
                     digest.update(chunk)
-                    destination.write(chunk)
                     business_progress(byte_count=len(chunk))
                     if bounded:
                         pending += len(chunk)
@@ -99,9 +109,11 @@ class LocalAssetStore(AssetStore):
                     destination.flush()
                     os.fsync(destination.fileno())
             os.chmod(path, 0o600)
-        except BaseException:
+        except BaseException as exc:
             from app.services.artifact_lifecycle import discard_owned_temporary
             discard_owned_temporary(path, category="asset_stage")
+            if is_storage_full(exc):
+                raise storage_full() from exc
             raise
         return StagedAsset(path=path, sha256=digest.hexdigest(), byte_size=byte_size)
 
@@ -180,6 +192,9 @@ class S3CompatibleAssetStore(AssetStore):
         self.cache_root = self.staging.root / "s3-cache"
         self.cache_root.mkdir(parents=True, exist_ok=True)
 
+    def require_staging_space(self, size: int) -> None:
+        self.staging.require_staging_space(size)
+
     def stage(self, source: BinaryIO, *, max_bytes: int | None, quarantine: bool = True) -> StagedAsset:
         return self.staging.stage(source, max_bytes=max_bytes, quarantine=quarantine)
 
@@ -211,13 +226,16 @@ class S3CompatibleAssetStore(AssetStore):
         temporary = cached.with_suffix(f".{uuid.uuid4().hex}.part")
         try:
             self.client.download_file(self.bucket, storage_key, str(temporary))
+            os.chmod(temporary, 0o600)
+            temporary.replace(cached)
         except Exception as exc:
+            from app.services.storage.disk_admission import is_storage_full
             temporary.unlink(missing_ok=True)
+            if is_storage_full(exc):
+                raise
             if must_exist:
                 raise FileNotFoundError("Asset object is missing.") from exc
             return cached
-        os.chmod(temporary, 0o600)
-        temporary.replace(cached)
         return cached
 
     def temporary_key(self, staged_path: Path) -> str:

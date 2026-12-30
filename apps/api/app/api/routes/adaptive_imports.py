@@ -84,7 +84,8 @@ class ImportUploadRoute(APIRoute):
                     return await handler(request)
             return receive_part
         if self.endpoint.__name__ != "create_adaptive_import_session":
-            return handler
+            from app.api.upload_route import stage_file_form
+            return stage_file_form(self, handler, source=True)
 
         async def receive(request):
             # Read before FastAPI spools the form. Use the same injectable DB
@@ -408,7 +409,8 @@ def stage_import_session(files, repair_profile_id, target_project_id, idempotenc
             _remove_failed_session(record.id)
         raise HTTPException(
             status_code=exc.status_code,
-            detail={"code": exc.code, "message": str(exc)},
+            detail={"code": "APPEND_STORAGE_FULL" if fixed_target and exc.status_code == 507 else exc.code,
+                    "message": str(exc)},
             headers={"Retry-After": "15"} if exc.status_code == 429 else None,
         ) from exc
     except AdaptiveImportError as exc:

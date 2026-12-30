@@ -242,14 +242,15 @@ def adaptive_import_failure(code: str | None, stage: str | None, retryable: bool
 
 def import_failure_from_exception(exc: Exception, *, stage: str) -> dict[str, object]:
     """Retain a safe reason across draft/persistence wrappers, never their text."""
+    from app.services.storage.disk_admission import is_storage_full
+
     current = exc
     seen: set[int] = set()
     for _ in range(12):
         if id(current) in seen:
             break
         seen.add(id(current))
-        import errno
-        if isinstance(current, OSError) and current.errno in {errno.ENOSPC, errno.EDQUOT}:
+        if is_storage_full(current):
             return adaptive_import_failure("IMPORT_STORAGE_FULL", stage, False)
         code = getattr(current, "code", None)
         # The shared staging guard predates ordinary imports. Its HTTP code

@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.routes.tasks import background_job_read
+from app.api.upload_route import UploadRoute
 from app.core.database import get_db
 from app.models.background_job import BackgroundJob
 from app.schemas.task import BackgroundTaskRead
@@ -16,7 +17,7 @@ from app.services.exporting.archive_jobs import (
 from app.services.exporting.system_archive import SystemArchiveError
 from app.services.ownership import OwnershipScope, ownership_scope_from_request
 
-router = APIRouter(prefix="/api/me/archive", tags=["personal-archive"])
+router = APIRouter(prefix="/api/me/archive", tags=["personal-archive"], route_class=UploadRoute)
 
 
 class PersonalExportRequest(BaseModel):

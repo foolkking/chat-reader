@@ -1241,18 +1241,20 @@ export function EditMessageForm({
           <div className="mb-1 flex items-center justify-between gap-2" role="status" aria-live="polite"><span className="min-w-0 truncate text-secondary">{zh ? `附件 · ${visibleAttachmentDrafts.length} 个` : `Attachments · ${visibleAttachmentDrafts.length}`}{uploadingAttachmentCount > 0 ? (zh ? ` · ${uploadingAttachmentCount} 个上传中 · ${attachmentProgress}%` : ` · ${uploadingAttachmentCount} uploading · ${attachmentProgress}%`) : failedAttachmentCount > 0 ? (zh ? ` · ${failedAttachmentCount} 个失败` : ` · ${failedAttachmentCount} failed`) : (zh ? " · 已准备保存" : " · Ready to save")}</span><button type="button" onClick={() => setAttachmentTrayOpen((value) => !value)} className="min-h-8 shrink-0 rounded-md px-2 text-secondary hover:bg-surface" aria-expanded={attachmentTrayOpen}>{attachmentTrayOpen ? (zh ? "收起" : "Collapse") : (zh ? "展开" : "Expand")}</button></div>
           {attachmentTrayOpen ? <div className="mt-1 max-h-[min(22vh,176px)] overflow-y-auto overscroll-contain pr-1 max-sm:max-h-[min(30dvh,220px)]" ref={attachmentTrayListRef}>
           {visibleAttachmentDrafts.map((draft) => {
-            const busy = draft.status === "error" && draft.recoveryAction === "retry_upload";
+            const retryable = draft.status === "error" && draft.recoveryAction && draft.recoveryAction !== "replace_source";
             const status = draft.status === "uploading"
               ? (zh ? `上传中 ${draft.progress}%` : `Uploading ${draft.progress}%`)
               : draft.status === "canonicalizing"
                 ? (zh ? "正在准备" : "Preparing")
                 : draft.status === "ready"
                   ? (zh ? "已完成" : "Complete")
-                  : busy ? (zh ? "服务器繁忙，文件尚未保存。请稍后重试。" : "Server busy. The file was not saved. Retry shortly.")
+                  : draft.recoveryAction === "storage_full" ? (zh ? "服务器空间不足。请在空间恢复后重试。" : "Server storage is full. Retry once space is available.")
+                  : draft.recoveryAction === "incomplete_write" ? (zh ? "服务器未能写完文件。重试会先核对回执。" : "Incomplete write. Retry checks the receipt first.")
+                  : retryable ? (zh ? "服务器繁忙，文件尚未保存。请稍后重试。" : "Server busy. The file was not saved. Retry shortly.")
                   : (zh ? "上传失败" : "Upload failed");
-            return <div key={draft.token} className={`relative flex items-center gap-x-2 border-t border-ui/60 ${busy ? "min-h-11 flex-wrap pb-1" : "min-h-10 max-sm:min-h-11"}`} data-testid={`source-editor-upload-${draft.token}`} data-upload-status={draft.status} onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}>
+            return <div key={draft.token} className={`relative flex items-center gap-x-2 border-t border-ui/60 ${retryable ? "min-h-11 flex-wrap pb-1" : "min-h-10 max-sm:min-h-11"}`} data-testid={`source-editor-upload-${draft.token}`} data-upload-status={draft.status} onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}>
               <span className="min-w-0 flex-1 truncate text-primary" title={draft.displayName}>{draft.displayName}</span>
-              <span role={busy ? "status" : undefined} className={`inline-flex items-center gap-1 ${busy ? "order-last w-full text-secondary" : draft.status === "error" ? "shrink-0 text-[var(--danger)]" : "shrink-0 text-secondary"}`}>
+              <span role={retryable ? "status" : undefined} className={`inline-flex items-center gap-1 ${retryable ? "order-last w-full text-secondary" : draft.status === "error" ? "shrink-0 text-[var(--danger)]" : "shrink-0 text-secondary"}`}>
                 {draft.status === "uploading" || draft.status === "canonicalizing" ? <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : draft.status === "ready" ? <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" /> : <AlertCircle className="h-3.5 w-3.5" />}
                 <span>{status}</span>
               </span>

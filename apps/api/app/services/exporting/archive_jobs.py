@@ -23,6 +23,8 @@ from app.services.exporting.archive_transaction import track_archive_object
 from app.services.exporting.personal_archive import create_personal_archive
 from app.services.exporting.personal_restore import prior_personal_restore, restore_personal_archive
 from app.services.exporting.system_archive import SystemArchiveError
+from app.services.storage.disk_admission import is_storage_full, reserve_upload_space, write_checked
+from app.services.uploads import UploadLimitError
 from app.services.exporting.archive_task_status import PERSONAL_JOB_TYPES  # noqa: F401
 
 
@@ -118,19 +120,20 @@ def receive_archive(db: Session, source, *, owner, key: str, scope: str):
     job = _new_job(db, owner, f"{scope}_archive_preflight", key, {})
     root = Path(get_settings().export_storage_dir).resolve()
     directory = root / str(job.id)
-    directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{scope}-restore.cr"
     temporary = directory / f".{scope}-restore.cr.tmp.{uuid.uuid4().hex}"
     digest, size = hashlib.sha256(), 0
     try:
+        directory.mkdir(parents=True, exist_ok=True)
         with temporary.open("xb") as destination:
             while chunk := source.read(1024 * 1024):
                 size += len(chunk)
                 if size > get_settings().bundle_max_compressed_bytes:
                     raise SystemArchiveError("Archive exceeds the upload size limit.", 413)
+                with reserve_upload_space(directory, len(chunk)):
+                    write_checked(destination, chunk)
+                    destination.flush()
                 digest.update(chunk)
-                destination.write(chunk)
-            destination.flush()
             os.fsync(destination.fileno())
         os.chmod(temporary, 0o600)
         if not size:
@@ -146,6 +149,12 @@ def receive_archive(db: Session, source, *, owner, key: str, scope: str):
         db.flush()
         job.payload = {"upload_artifact_id": str(artifact.id), "upload_sha256": artifact.sha256, "upload_size": size}
         return job
+    except UploadLimitError as exc:
+        raise SystemArchiveError(str(exc), exc.status_code) from exc
+    except OSError as exc:
+        if is_storage_full(exc):
+            raise SystemArchiveError("Storage is full. Retry the archive upload after freeing space.", 507) from exc
+        raise
     finally:
         temporary.unlink(missing_ok=True)
 

@@ -7,6 +7,62 @@ const runImportFlow = process.env.E2E_IMPORT_FLOW === "1";
 
 test.skip(!runImportFlow, "E2E_IMPORT_FLOW=1 is required");
 
+for (const [width, status] of [[375, 507], [1440, 503]] as const) {
+  test(`${width}px: interrupted final write ${status} resumes after checking the upload receipt`, async ({ page, baseURL }) => {
+    await settingsAppearance(page.request, baseURL!, "en-US");
+    await page.setViewportSize({ width, height: 900 });
+    const size = 4 * 1024 ** 2;
+    const offsets: number[] = [], starts: string[] = [];
+    let importId: string | undefined;
+    await page.route(/\/api\/adaptive-import\/requests\/[^/]+\/chunks(?:\?|$)/, async route => {
+      const url = new URL(route.request().url());
+      if (route.request().method() === "PUT") {
+        starts.push(url.pathname);
+        return route.continue();
+      }
+      offsets.push(Number(url.searchParams.get("offset")));
+      if (offsets.length === 2) return route.fulfill({ status, json: { detail: {
+        code: status === 507 ? "IMPORT_STORAGE_FULL" : "UPLOAD_WRITE_INCOMPLETE",
+      } } });
+      if (offsets.length === 3) {
+        const result = await route.fetch();
+        importId = (await result.json()).session?.import_id;
+        return route.fulfill({ response: result });
+      }
+      return route.continue();
+    });
+    try {
+      await page.goto("/");
+      if (width < 768) await page.getByTestId("mobile-sidebar-button").filter({ visible: true }).click();
+      await page.locator("aside[data-reader-primary-sidebar]").filter({ visible: true }).getByTestId("sidebar-import-button").click();
+      await page.getByTestId("import-file-input").setInputFiles({
+        name: "synthetic-retry.md", mimeType: "text/markdown",
+        buffer: Buffer.concat([Buffer.from("# Synthetic\n\n"), Buffer.alloc(size, 97)]),
+      });
+      await page.getByTestId("preview-import-button").click();
+      const recovery = page.getByTestId("import-upload-recovery");
+      await expect(recovery.getByRole("alert")).toContainText(status === 507 ? "Server storage is full" : "could not finish writing");
+      await expect(recovery).toContainText("last position the server confirmed");
+      await expect(recovery).not.toContainText("sources are retained");
+      expect(await recovery.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+      await recovery.getByRole("button", { name: "Check upload receipt" }).click();
+      const retry = recovery.getByRole("button", { name: "Retry original upload" });
+      await expect(retry).toBeEnabled();
+      expect(offsets).toEqual([0, size]);
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => importId).toBeTruthy();
+      await expect(recovery).toHaveCount(0);
+      expect(offsets).toEqual([0, size, size]);
+      expect(starts).toEqual([starts[0], starts[0]]);
+      const result = await page.request.get(starts[0].replace(/\/chunks$/, ""));
+      expect((await result.json()).receipt.import_id).toBe(importId);
+    } finally {
+      if (importId) await page.request.delete(`/api/adaptive-import/sessions/${importId}`);
+    }
+  });
+}
+
 for (const width of [375, 1440]) test(`${width}px: lost initial upload receipt reopens its real session without another POST`, async ({ page, baseURL }) => {
   await settingsAppearance(page.request, baseURL!, "en-US");
   await page.setViewportSize({ width, height: 900 });

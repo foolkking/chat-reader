@@ -22,8 +22,10 @@ from app.schemas.project import ProjectConversationPinUpdate, ConversationPinUpd
 from app.schemas.task import ConversationProjectMoveRequest
 from app.schemas.export import ExportRequest, ExportUsage
 
+from app.api.upload_route import ImportSourceRoute
+
 router = APIRouter(tags=["Reader browser extension"])
-api = APIRouter(prefix="/api/extension/v1")
+api = APIRouter(prefix="/api/extension/v1", route_class=ImportSourceRoute)
 DB = Depends(get_db)
 
 

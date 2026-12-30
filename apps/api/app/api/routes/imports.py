@@ -54,7 +54,9 @@ from app.services.uploads import (
     UploadLimitError, bounded_upload_staging_sync, upload_size,
 )
 
-router = APIRouter(prefix="/api/imports", tags=["imports"])
+from app.api.upload_route import ImportSourceRoute
+
+router = APIRouter(prefix="/api/imports", tags=["imports"], route_class=ImportSourceRoute)
 logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {

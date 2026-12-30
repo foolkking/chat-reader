@@ -47,6 +47,7 @@ import {
   getTask,
   updateConversationAttachment,
   uploadAttachmentItem,
+  uploadWriteIssue,
 } from "../../lib/api";
 import { AUTH_GENERATION_CHANGED_EVENT, authenticationGeneration } from "../../lib/offline-access";
 import { invalidateReaderSearch } from "../../lib/reader-search-cache";
@@ -358,7 +359,8 @@ function ConversationFilesWorkspace({
           // A lost response or interrupted transfer is not proof of rollback.
           // The check button reads this exact session/item before retrying.
           entry.status = "unknown";
-          entry.error = failure instanceof DOMException && failure.name === "AbortError" ? "cancelled" : "unconfirmed";
+          entry.error = uploadWriteIssue(failure) ??
+            (failure instanceof DOMException && failure.name === "AbortError" ? "cancelled" : "unconfirmed");
           publish(entry);
           void rememberUpload(entry);
         } finally {
@@ -382,8 +384,15 @@ function ConversationFilesWorkspace({
       for (const entry of entries) await rememberUpload({ ...entry, status: "finalizing" });
       if (!current()) return;
       await finalizeConversationAttachments(conversationId, entries.map((entry) => entry.uploadItemId!), lane);
-    } catch {
+    } catch (failure) {
       if (!current()) return;
+      if (uploadWriteIssue(failure) && failure instanceof ApiRequestError && failure.code === "IMPORT_STORAGE_FULL") {
+        setUploadQueue(queue => queue.map(entry => ids.has(entry.id) ? { ...entry, status: "uploaded" } : entry));
+        for (const entry of entries) void rememberUpload({ ...entry, status: "uploaded" });
+        setError(zh ? "服务器空间不足。已上传的附件仍可用，请在空间恢复后再次加入对话，无需重新上传。"
+          : "Server storage is full. Once space is available, add the uploaded files to the conversation again. No new upload is needed.");
+        return;
+      }
       setUploadQueue((queue) => queue.map((entry) => ids.has(entry.id) ? { ...entry, status: "unknown" } : entry));
       setError(zh ? "附件提交结果尚未确认。先刷新核对，不要重新上传这些文件。" : "Finalization was not confirmed. Refresh to check the result before uploading these files again.");
       return;
@@ -675,6 +684,8 @@ function ConversationFilesWorkspace({
               <span>{entry.status === "uploading" ? (zh ? "上传中" : "Uploading")
                 : entry.status === "uploaded" ? (zh ? "已上传，尚未加入对话" : "Uploaded, not yet added")
                 : entry.status === "finalizing" ? (zh ? "正在加入对话…" : "Adding to conversation…")
+                : entry.status === "unknown" && entry.error === "storage_full" ? (zh ? "服务器空间不足，请先核对上传结果" : "Server storage is full. Check the upload first.")
+                : entry.status === "unknown" && entry.error === "incomplete_write" ? (zh ? "服务器未能写完文件，请先核对上传结果" : "Incomplete write. Check the upload before retrying.")
                 : entry.status === "unknown" ? (zh ? "操作结果待确认，请先核对" : "Result unconfirmed; check first")
                 : entry.status === "failed" ? (entry.error === "expired" ? (zh ? "上传会话已过期，重试会建立新会话" : "Upload session expired; retry starts a new session")
                   : entry.error === "busy" ? <span role="status">{zh ? "服务器繁忙，文件尚未保存。请稍后重试。" : "Server busy. The file was not saved. Retry shortly."}</span>

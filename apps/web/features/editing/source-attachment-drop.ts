@@ -8,7 +8,7 @@ export type AttachmentDraftState = AttachmentDraft & {
   progress: number;
   itemId?: string;
   error?: string;
-  recoveryAction?: "replace_source" | "retry_upload";
+  recoveryAction?: "replace_source" | "retry_upload" | "storage_full" | "incomplete_write";
 };
 
 export type TransientUploadReference = {

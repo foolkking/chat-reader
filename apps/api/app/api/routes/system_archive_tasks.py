@@ -21,7 +21,9 @@ from app.services.exporting.system_archive_jobs import (
     receive_system_archive, system_preview, update_account_choice,
 )
 
-router = APIRouter(prefix="/api/system/archive", tags=["system-archive"])
+from app.api.upload_route import UploadRoute
+
+router = APIRouter(prefix="/api/system/archive", tags=["system-archive"], route_class=UploadRoute)
 
 
 class OwnershipChoice(BaseModel):

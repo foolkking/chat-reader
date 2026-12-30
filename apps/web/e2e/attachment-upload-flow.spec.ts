@@ -138,6 +138,48 @@ async function openConversationFiles(page: Page): Promise<void> {
 }
 
 for (const surface of ["files", "editor"] as const) {
+  test(`storage failure after receiving an attachment reuses the same upload from ${surface}`, async ({ page }) => {
+    const { conversationId, messageId } = await createConversation(page.request);
+    const attempts: string[][] = [];
+    let uploads = 0;
+    try {
+      page.on("request", request => {
+        if (request.method() === "POST" && /\/attachment-upload-sessions\/[^/]+\/items\?/.test(request.url())) uploads++;
+      });
+      await page.route(`**/api/conversations/${conversationId}/attachments`, async route => {
+        if (route.request().method() !== "POST") return route.continue();
+        attempts.push(route.request().postDataJSON().upload_item_ids);
+        if (attempts.length === 1) {
+          return route.fulfill({ status: 507, json: { detail: { code: "IMPORT_STORAGE_FULL" } } });
+        }
+        return route.continue();
+      });
+      await page.setViewportSize({ width: 375, height: 850 });
+      await page.goto(`/conversations/${conversationId}`);
+      if (surface === "files") await openConversationFiles(page);
+      else {
+        await page.locator(`#message-${messageId}`).getByTestId("mobile-message-actions-trigger").click();
+        await openSourceEditor(page, messageId);
+      }
+      await page.getByTestId(surface === "files" ? "conversation-files-upload-input" : "source-editor-attachment-input")
+        .setInputFiles({ name: "checked.txt", mimeType: "text/plain", buffer: Buffer.from("synthetic") });
+      await expect(page.getByText(/服务器空间不足|Server storage is full/)).toBeVisible();
+      const saved = page.waitForResponse(response => response.request().method() === "POST"
+        && response.url().endsWith(`/api/conversations/${conversationId}/attachments`));
+      await page.getByRole("button", {
+        name: surface === "files" ? /将已上传的 1 个文件加入对话|Add 1 uploaded files/ : /^(重试|Retry)$/,
+      }).click();
+      expect((await saved).status()).toBe(201);
+      expect(uploads).toBe(1);
+      expect(attempts[0]).toHaveLength(1);
+      expect(attempts).toEqual([attempts[0], attempts[0]]);
+      const response = await page.request.get(`/api/conversations/${conversationId}/attachments`);
+      expect((await response.json()).items).toHaveLength(1);
+    } finally {
+      await deleteConversation(page.request, conversationId);
+    }
+  });
+
   test(`busy attachment staging retries the same item once from ${surface}`, async ({ page }) => {
     const { conversationId, messageId } = await createConversation(page.request);
     const attempts: string[] = [];

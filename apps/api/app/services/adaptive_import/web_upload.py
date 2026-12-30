@@ -1,7 +1,5 @@
 """Ordinary Web upload: bounded transport, one ordered, owner-scoped import receipt."""
-import errno
 import hashlib
-import os
 import uuid
 from bisect import bisect_right
 from itertools import accumulate
@@ -24,7 +22,8 @@ from app.services.adaptive_import.upload_receipts import (
 from app.services.adaptive_import.web_upload_cleanup import PROFILE
 from app.services.feature_policies import get_feature_policy, scoped_policy
 from app.services.ownership import get_owned
-from app.services.storage.disk_admission import require_upload_space
+from app.services.storage.disk_admission import is_storage_full
+from app.services.storage.upload_chunk import write_verified_chunk
 from app.services.storage.local_storage import StoredFile
 
 # Part length defines the digest format, never the permitted file size.
@@ -152,34 +151,13 @@ def _verify(path, item):
     return digest.hexdigest()
 
 
-def _write(path, offset, size, upload, checksum):
-    if upload.size != size or path.is_symlink() or (path.exists() and not path.is_file()):
-        raise HTTPException(422, {'code': 'IMPORT_CHUNK_INVALID'})
-    path.parent.mkdir(exist_ok=True, parents=True)
-    require_upload_space(path.parent, size)
-    # The session lock serializes writers. Opening the growing file for
-    # reading on every part is expensive on Windows. Only _verify needs to
-    # read the source, once the last part is durable.
-    with path.open('ab' if path.exists() else 'xb') as handle:
-        end = handle.seek(0, os.SEEK_END)
-        if end < offset:
-            raise HTTPException(409, {'code': 'IMPORT_CHUNK_INVALID'})
-        # Only an unacknowledged suffix can be overwritten after a lost COMMIT.
-        if end > offset:
-            handle.truncate(offset)
-            handle.seek(offset)
-        actual = hashlib.sha256()
-        while size:
-            data = upload.file.read(min(65536, size))
-            if not data:
-                raise HTTPException(422, {'code': 'IMPORT_CHUNK_INVALID'})
-            handle.write(data)
-            actual.update(data)
-            size -= len(data)
-        if upload.file.read(1) or actual.hexdigest() != checksum:
-            handle.truncate(offset)
-            raise HTTPException(422, {'code': 'IMPORT_CHUNK_INVALID'})
-        release_file_cache(handle, written=True)
+def _write(path, offset, size, upload, checksum, *, final=None):
+    invalid = HTTPException(422, {'code': 'IMPORT_CHUNK_INVALID'})
+    if upload.size != size:
+        raise invalid
+    return write_verified_chunk(path, offset, size, upload.file, checksum, invalid=invalid,
+                                missing=HTTPException(409, {'code': 'IMPORT_CHUNK_INVALID'}),
+                                verify=(lambda staged: _verify(staged, final)) if final is not None else None)
 
 
 def receive(db, scope, key, offset, upload, checksum):
@@ -209,16 +187,15 @@ def receive(db, scope, key, offset, upload, checksum):
     size = min(CHUNK_BYTES, item.size - local)
     path = _session_root(record.id) / f'web-{index:08d}{_extension(item.name)}'
     try:
-        _write(path, local, size, upload, checksum)
-        if local + size == item.size:
-            digest = _verify(path, item)
+        digest = _write(path, local, size, upload, checksum, final=item if local + size == item.size else None)
+        if digest is not None:
             stored = StoredFile(path.name, f'storage/imports/{record.id}/{path.name}', item.size)
             # Appending through the relationship loads every prior artifact on
             # each HTTP request. Build the final order once from server names.
             db.add(stored_source(record, item.name, stored, digest))
         record.total_bytes += size
     except OSError as exc:
-        if exc.errno in {errno.ENOSPC, errno.EDQUOT}:
+        if is_storage_full(exc):
             raise HTTPException(507, {'code': 'IMPORT_STORAGE_FULL'}) from exc
         raise
     if record.total_bytes < ends[-1]:

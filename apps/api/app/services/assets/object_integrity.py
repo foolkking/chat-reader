@@ -59,6 +59,9 @@ def stored_bytes_match(store: AssetStore, asset: AssetObject) -> bool:
     except AssetIntegrityError:
         return False
     except Exception as exc:
+        from app.services.storage.disk_admission import is_storage_full
+        if is_storage_full(exc):
+            raise
         if isinstance(exc, FileNotFoundError) and not isinstance(store, S3CompatibleAssetStore):
             return False
         # The S3 adapter wraps all download errors as FileNotFoundError.
