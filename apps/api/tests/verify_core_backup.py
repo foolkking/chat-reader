@@ -144,9 +144,44 @@ def test_snapshot_delta_recovery_and_wal_acknowledgement(isolated_schema, tmp_pa
                 def no_baseline(*args):
                     raise AssertionError('increment must not create a baseline')
                 patch.setattr(capture, 'copy_baseline', no_baseline)
-                second = capture.capture(dsn, store, assets)
+                # Write through another connection while the backup holds its
+                # snapshot and is packing a multi-block attachment. No waits
+                # for publication, and no leaking this edit into the old cut.
+                copy_assets, put = capture.copy_assets, store.put
+                chunks = []
+                during_edit = 'interactive edit during asset capture'
+
+                def pack(snapshot, *args):
+                    def put_and_edit(data):
+                        chunks.append(len(data))
+                        if len(chunks) == 1:
+                            with db.transaction():
+                                db.execute("SET LOCAL lock_timeout = '250ms'")
+                                db.execute("SET LOCAL statement_timeout = '1500ms'")
+                                assert db.execute("UPDATE conversations SET summary=%s WHERE id=%s",
+                                                  (during_edit, conversation)).rowcount == 1
+                            assert snapshot.execute("SELECT summary FROM conversations WHERE id=%s",
+                                                    (conversation,)).fetchone()[0] != during_edit
+                        return put(data)
+                    with monkeypatch.context() as active:
+                        active.setattr(store, 'put', put_and_edit)
+                        return copy_assets(snapshot, *args)
+
+                with patch.context() as active:
+                    active.setattr(capture, 'copy_assets', pack)
+                    second = capture.capture(dsn, store, assets)
+                assert chunks == [storage.BLOCK, 31]
                 assert second['base'] == first['base'] and len(second['segments']) == 1
                 assert second['assets'][first_hash] == first['assets'][first_hash]
+                at_cut = recovery.restore(store, admin_dsn, tmp_path)
+                assert at_cut['database'].startswith('core_restore_') and len(at_cut['database']) == 45
+                try:
+                    assert at_cut['lsn'] == second['end']
+                    with psycopg.connect(url.set(database=at_cut['database']).render_as_string(hide_password=False)) as old:
+                        assert old.execute("SELECT title,summary FROM conversations WHERE id=%s",
+                                           (conversation,)).fetchone() == ('第二次', 'a long synthetic body ' * 5000)
+                finally:
+                    db.execute(sql.SQL('DROP DATABASE {}').format(sql.Identifier(at_cut['database'])))
                 db.execute("DELETE FROM users WHERE normalized_email IS NULL AND role='USER' AND display_name IS NULL AND id NOT IN (SELECT owner_user_id FROM conversations)")
                 db.execute("UPDATE conversations SET title='final' WHERE id=%s", (conversation,))
                 with patch.context() as crash:
@@ -175,6 +210,8 @@ def test_snapshot_delta_recovery_and_wal_acknowledgement(isolated_schema, tmp_pa
             finally:
                 restored_engine.dispose()
             with psycopg.connect(url.set(database=target).render_as_string(hide_password=False)) as restored:
+                assert restored.execute("SELECT summary FROM conversations WHERE id=%s",
+                                        (conversation,)).fetchone() == (during_edit,)
                 for table, columns in current['schema']['columns'].items():
                     query = sql.SQL('SELECT {} FROM public.{} ORDER BY {}').format(capture.fields(columns),
                         sql.Identifier(table), capture.fields([c for c in columns if c[3]]))
