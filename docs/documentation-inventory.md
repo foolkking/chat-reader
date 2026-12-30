@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 更新[合并、编辑和批注同步](system/ADMINISTRATIVE_QUOTAS.md#mutation-budget)、[批量附件与同步回执验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-edit)、入口和项目状态。区分新装设置、旧值、隔离库回归和整栈测试。
+
 2026-12-31 更新[分享选区、目录和代理合同](system/ADMINISTRATIVE_QUOTAS.md#selection-budget)与[配对样本和回归记录](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-share)，同步导航和项目状态。应用与代理测试分别记录。
 
 2026-12-31 更新[清理范围和插件传输](system/ADMINISTRATIVE_QUOTAS.md#scan-scope)、[普通格式](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-formats)、[跨界实包](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-transfer)、[清理回归](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-scan)、导航和项目状态。保留夹具失败、真实损坏包和未验项目。

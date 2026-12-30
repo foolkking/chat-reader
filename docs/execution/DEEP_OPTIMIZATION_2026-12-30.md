@@ -55,10 +55,14 @@
 
 [管理与执行边界、普通文件回导](#quota-formats)已在本地核对。[插件跨界包](#quota-transfer)和[清理选择](#quota-scan)已本地验收。保留第 12 组的整栈原始规模。
 
-- [ ] 07.04 核对编辑、合并、拆分、正文、批注、附件、分享与批处理。逐项处置历史 3,000、200,000、60 MiB、20,000、10,000 等边界。
-  - 07.04c 验证邻接消息合并与对话合并在已设最大值、0、等值、超 1 条、账户覆盖时的实际执行。3,001 条同角色消息对照数据库读写量、正文顺序、历史、附件及范围外拒绝。核对部分实时分享在手动合并后不扩大可见内容。
-  - 07.04d 覆盖 200,001 字符编辑、插入与拆分，20,001 字符批注、同步和笔记，验证现有资料不因后续调低额度而不可读。核查附件引用校验及批处理超大选区，区分预览、内部批次、显式旧值和隐含阻断。
+[节选分享、排序与代理](#quota-share)和[编辑、合并、批注与附件](#quota-edit)已本地通过。07.05 的失败链见[导出核对](#quota-export)。
+
 - [ ] 07.05 直接、批量、Context、个人和系统 `.cr` 导出与恢复、离线生成同验。验证导出可重入、完整引用、无静默截断。
+  - 07.05a 单对话正文和选区分别核对 Markdown、JSON、Canonical、附件包及压缩格式。验证超长选区、同名附件、重复引用、相对路径、下载取消和快照中途变化。
+  - 07.05b 跨页多选和整项目批量导出，核对消息与对话数各自生效范围。验证重复提交、任务恢复、取消、重新下载、归属变更和真实 ZIP 清单。
+  - 07.05c Context 全部、节选和分卷逐一解压、校验、回导。核对正文、哈希、重复引用、缺失和损坏卷、原有格式保护、配额恢复与旧制品清理。
+  - 07.05d 个人和系统 `.cr` 逐项核对预检、源与目标限额、权限、合并映射、保留历史与重复恢复。配置调整后原任务重试，核查失败无半成品。
+  - 07.05e 单对话离线包实际生成和读取，核对下载配置、清单、对象、阅读位置、过期与重复请求。第 08 组的差分更新和第 12 组整栈规模单独验收。
 - [ ] 07.06 日常管理聚焦每用户容量及重要全站并发，功能授权和安全高级项独立。旧显式值提供可见迁移选择，不静默覆盖。
 - [ ] 07.07 零不限、继承、覆盖、等值、超一单位、修订冲突和并发重验贯穿所有入口。用户可见剩余量、拒绝原因及下一步一致。
 - [ ] 07.08 网页与插件统一写前临时盘检查，覆盖多片竞争、空间不足、配额耗尽、断网、续传去重、取消和清理。
@@ -480,3 +484,29 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 - `sort07full1` 增加标签成员移除及改名断言后，34 过 1 失败，224.04 秒，退出 1。原 `test_tag_merge_unions_members_redirects_saved_search_and_preserves_conversations` 暴露原目标成员修订仍是 6。普通编辑只改变受影响的副本，合并改为对并集更新一次。`sort07full2` 应用差异 `3e3267e5f367c3f14dd76893657382f88c663eaf`，原断言及全部 15 文件 80 过 328.22 秒，退出 0。文件为 `test_{reading_tools_tags,navigation_search_postgres,navigation_sort,projects_api,project_settings,optimization_workflows,user_feature_entries_api,user_feature_entries_postgres,offline_catalog_query_budget,offline_revision_postgres,default_project_postgres,extension_projects,extension_projects_postgres,account_storage,project_export_scope}.py`。
 - `share07full1` 启动时应用差异 `269ef5cd10c1a6341f15e75f3e56c9b76407174b`，后续有目录修改。`python -m pytest -q --tb=short -x --basetemp <独立目录>` 选取当时 `test_*shar*.py`、`test_attachment_*.py`、`test_reader_*.py`、`test_message_editing_api.py`、`test_admin_upload_quotas.py`、`test_support_limit_regressions.py` 共 29 文件。398 过 1 跳，796.34 秒。Windows 无符号链接创建权限，另用 07.04a 相同 Linux 镜像、单核 256 MiB 禁 swap 断网执行 `test_attachment_storage_integrity.py`，14 过，83.13 秒。均退出 0。PG16.16 本地认证实例 `settings-shares.spec.ts` 11 过 1.2 分钟，独立无登录夹具 `pdfjs-share.spec.ts` 和 `share-drawer-focus.spec.ts` 3 过 16.6 秒，包含 PDF Range、实际 worker、键盘焦点和移动页面。两组 Playwright 均退出 0。
 - `python -m pytest --collect-only -q` 收集 `test_my_shares_postgres.py`、`test_admin_upload_quotas.py` 和 `test_navigation_search_postgres.py` 43 项，5.05 秒。使用实际 nodeid 扩展调度清册，8,482 项，预期通过 8,479，原 3 跳不变。`node --test scripts/ci/quality-coverage-extension.test.mjs` 5 过 1.525 秒，`python -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py` 10 过 3.23 秒。均退出 0，清册数量不代表执行通过数。
+
+<a id="quota-edit"></a>
+### 07.04 编辑、合并、笔记与批处理 · 2026-12-31 北京时间
+
+- [x] 07.04 核对编辑、合并、拆分、正文、批注、附件、分享与批处理。逐项处置历史 3,000、200,000、60 MiB、20,000、10,000 等边界。
+  - 07.04c 验证邻接消息合并与对话合并在已设最大值、0、等值、超 1 条、账户覆盖时的实际执行。3,001 条同角色消息对照数据库读写量、正文顺序、历史、附件及范围外拒绝。核对部分实时分享在手动合并后不扩大可见内容。
+  - 07.04d 覆盖 200,001 字符编辑、插入与拆分，20,001 字符批注、同步和笔记，验证现有资料不因后续调低额度而不可读。核查附件引用校验及批处理超大选区，区分预览、内部批次、显式旧值和隐含阻断。
+  - 07.04d.1 补验 50,001 字符笔记、65,537 条引用、降低上限后更改书签颜色与正文、跨对话引用拒绝。分别核对直接保存与离线同步的错误、回滚和旧内容。
+  - 07.04d.2 核对 15,001 条同步回执重放、同批重复编号、并发跨账户同编号。失败的一方不得留下内容、搜索投影或回执。
+  - 07.04d.3 同一次编辑中移除 65,537 个附件，验证仍被引用、越界、成功和重试。历史引用、旧回执摘要、公开链接与原对象分别检查。
+02:37 至 03:47。源码 `86d017a0ea328738b415022ef98e8ccfe6c2d6c5`。基线 `5d3a8eedc97448952f7acba0fbc1378d785387d6`。开发版工作树相对基线的 `git patch-id --stable`，API 应用 `4ff6045409b523aab32e2743ad6075bc0fc731fa`，Web `e202cc3368aa38ff77d884b815fa7443c95d28dc`，含 API 测试和 CI 清册 `bdd45ae73aaafe3520173ae0a2a1c40928dafaf2`。PG17.10 独立测试库，Windows 宿主进程。浏览器使用隔离 PG16.16、FastAPI 和 Next 生产构建。未连接生产，未执行远端 CI。
+
+- `python -m pytest -q --tb=short tests/test_merge_admission_postgres.py` 以 `-k` 分批运行新用例。旧版限 1 并 2 仍返回 200，部分分享覆盖也返回 200，3,001 条查询超标。3 失败，47.63 秒，退出 1。首版 3 过 28.29 秒，投影版 4 过 33.28 秒，均退出 0。再补对话合并 4 条对照限 3、4、0，受理后降至 1、同键重放、后台实际写入、来源与合并后的正文顺序。公开读取必须返回 200 并包含选中正文，固定分享不增加新内容。跨账户合并拒绝，书签迁移、历史和原对话读回正确。
+- `measure-search07.ps1` 和 `measure-search07d.ps1` 使用 SQLAlchemy `before_cursor_execute` 及 TestClient 请求内 `tracemalloc`。3,001 条倒序提交，按来源顺序逐字核对。基线 SELECT 9,213，SQL 9,226，UPDATE 8，28.1234 秒，25,782,849 B。首版 221、237、11、8.7281 秒、27,099,462 B。改为当前版本行投影后，末轮 222、238、11、8.5510 秒、21,660,377 B。仍需整条对话加锁、重排和迁移引用，写语句增加。Python 跟踪包含客户端序列化，不能推算整栈峰值。
+- 扩展回归初次 19 过 1 失败，81.50 秒，退出 1。新进程插入对话经目录排序加载 FastAPI，查明后把 HTTP 错误和额度读取延后到实际调用。`merge07full2` 27 个文件或指定节点 341 过 874.71 秒，退出 0。运行中整理了排序异常分支，后续整组重跑单列。
+- 浏览器首次 375 像素预览返回限 1、需 2，界面未显示，1 失败 1 未运行。提示事件无接收方，改为直接显示，加入重新预览和保存成功但刷新失败的区分。临时测试的一处模板字符串错误使第二次 lint 退出 1，修复后 `corepack pnpm run lint`、`corepack pnpm run typecheck`、`corepack pnpm --filter web build` 均退出 0。`corepack pnpm exec playwright test --config=playwright.config.ts e2e/quota-organize07.spec.ts --max-failures=1` 临时用例 2 过 29.4 秒，核对 375 中文浅色、1,440 英文暗色截图与横向溢出。超额无提交，确认时降额拒绝，点击重新预览后再次确认，读回两段正文和 0 待整理组。`E2E_MUTATION_FLOW=1` 执行 `release-mutation-lifecycle.spec.ts` 2 过 20.8 秒，含删除、撤销重试和版本冲突，均退出 0。
+- `test_annotation_sync_postgres.py`、`test_admin_upload_quotas.py` 新场景初次 1 过 4 失败 34.47 秒。次轮 3 失败 23.96 秒，均退出 1。新装仍沿用批注、笔记旧值，超额同步与旧书签改色返回 500，65,537 个引用触发 SQL 异常，更新已有笔记时跨对话引用误获 200。重放 15,001 条旧回执请求逐一申请事务锁，第 12,771 条 SQL 返回 500。修复后 8 过 46.87 秒。补验 20,001 字符笔记、跨第 500 项同键冲突和回滚、两个账户并发撞号后输家无笔记更新、搜索文档或回执，临时专项 3 过 25.09 秒。复测 15,001 条重放 37 条 SQL、0 写入、4.2432 秒，核对全部次序与修订。这里测试重放，未把 15,001 个新写入计作已测。
+- 编辑时批量移除附件的原用例以 65,537 个文件记录共享一个合成对象，活跃引用预期 409 实得 500，1 过 1 失败 19.13 秒，退出 1。修改后真实 PATCH 依次为 409、422、200、200。核对失败整笔回滚，成功移除公开链接，保留历史引用和对象，重试返回相同版本与摘要，无新写入。`edit07cost1` 3 过 56.16 秒，`edit07cost2` 4 过 55.93 秒，退出 0。分段计算兼容旧摘要，首个成功请求 8.0287 → 7.2488 秒，111,794,186 → 111,778,944 B，峰值基本相同。重放 2.7598 → 2.8636 秒，104,112,113 → 74,141,752 B，耗时略升。未用附件元数据代替真实大包传输。正文 200,001 字符的编辑、插入和 400,002 字符拆成两个等长结果分别核对了精确内容及降低上限后的拒绝。
+- `python -m pytest --collect-only -q` 上述三文件旧版 40 项，新版 55 项，原编号顺序完整保留。调度清册 8,497 项，预期通过 8,494，原 3 跳不变。`node --test scripts/ci/quality-coverage-extension.test.mjs` 5 过 2.13 秒，`python -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py` 10 过 3.59 秒。均退出 0，未据此认定完整 CI 通过。
+- `linux07cd.ps1 -iteration edit1` 使用 `reader-role-lab:1230-new` 断网、1 CPU、256 MiB、禁 swap。执行 `test_admin_upload_quotas.py` 摘要和长正文两节点、`test_manual_markdown_fidelity.py`、`test_offline_annotations_api.py`、`test_annotation_conflict_resolution.py`，31 过 183.39 秒，退出 0。
+- `search17.ps1 -id edit07final1` 执行 `python -m pytest -q --tb=short -x --basetemp <独立目录>`，03:23:25 至 03:47:44，重新核对 API 差异与本地提交一致，488 过 1,432.17 秒，退出 0。43 个文件或指定节点为 `tests/test_{annotation_sync_postgres,admin_upload_quotas,annotation_conflict_resolution,offline_annotations_api,annotation_document,annotation_search_index,annotation_inbox_api,attachment_detach_offline,attachment_upload_api,manual_message_api,feature_policy_recovery,feature_policy_postgres,owner_auth_script,admin_quota_migration_postgres,account_storage,scoped_quotas_and_grants,background_job_cold_merge_admission,worker_optional_dependency_imports,navigation_search_postgres,merge_admission_postgres,attachment_operation_semantics,edit_copy_integrity,extension_local_edits_postgres,extension_local_edits,fixed_append_and_organize,manual_markdown_fidelity,merge_admission,merge_history_and_cancellation,merge_html_attachment_api,merge_html_attachment_references,merge_reference_recovery_helper,merge_reference_recovery,merge_search_publication_postgres,message_editing_api,my_shares_postgres,my_shares,selective_append_postgres,split_merge_api,split_receipts_postgres,storage_merge_regressions,support_limit_regressions}.py`、`tests/test_support_requests.py::test_personal_merge_limit_is_locked_when_accepted` 和 `tests/verify_search_projection.py::test_pg_synchronous_edits_do_not_replace_unrelated_projections`。
+
+<a id="quota-export"></a>
+### 07.05 导出与回导 · 2026-12-31 北京时间
+
+- `86d017a0ea328738b415022ef98e8ccfe6c2d6c5`，在独立 SQLite 夹具分别执行 `python -m pytest -q --tb=short --basetemp <独立目录>`。03:37 `test_scope07context.py` 6 失败 2 过 62.91 秒，退出 1。整段和阅读起点两种选择，第二条当前版本为空或悬挂时漏一条，误指第一条版本时重复第一条，正常包通过 ZIP CRC 与 JSONL 核对。03:42 `test_scope07exports.py` 10 失败 57.23 秒，退出 1。四种已授权直接导出在错误指针下返回单条成功，六种后台导出在入队后清空第二条版本仍发布制品。未涉及生产数据。
