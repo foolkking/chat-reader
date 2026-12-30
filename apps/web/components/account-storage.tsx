@@ -20,8 +20,10 @@ type StoragePage = StorageSummary & { has_more: boolean; items: {
 export function StorageLimit({ value, onChange, zh, inherited, disabled }: {
   value: number | null; onChange: (amount: number | null) => void; zh: boolean; inherited?: number; disabled?: boolean;
 }) {
-  const initial = value ? units.findLastIndex((_, i) => value % 1024 ** i === 0) : 3;
-  const [unit, setUnit] = useState(initial);
+  // Show e.g. 4.5 GiB on reopen. Fall back to smaller units for an exact
+  // editable value instead of rounding a byte limit to a different quota.
+  const [unit, setUnit] = useState(() => !value ? 3 : Math.max(0, units.findLastIndex((_, i) =>
+    value >= 1024 ** i && value % (1024 ** i / 8) === 0)));
   const mode = value === null ? "inherit" : value === 0 ? "unlimited" : "limit";
   const amount = value && Number.isFinite(value) ? value / 1024 ** unit : "";
   const label = inherited == null ? (zh ? "每用户存储上限" : "Storage per account") : (zh ? "此账户存储上限" : "Account storage limit");

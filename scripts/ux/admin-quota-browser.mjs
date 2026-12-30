@@ -93,6 +93,10 @@ try {
    if(req.method()==="PUT"){
     const patch=req.postDataJSON();writes.push(patch);
     const outcome=nextSave;nextSave="success";
+    if(outcome==="modeConflict"){
+     policy={...policy,revision:"mode-changed",storage_quota_enabled:false};
+     return route.fulfill({status:409,json:{}});
+    }
     if(outcome==="conflict"){
      policy={...policy,revision:"other",maximum_plugin_size_mb:32};
      return route.fulfill({status:409,json:{}});
@@ -316,9 +320,35 @@ try {
  await capacity.fill("1");
  await page.getByRole("button",{name:"保存功能策略",exact:true}).click();
  await expect(page.getByText(/其中 2 个账户有单独设置/)).toBeVisible();
+ await expect(page.getByRole("dialog")).toContainText("插件分块上传");
+ await expect(page.getByRole("dialog")).toContainText("未保存");
+ await expect(page.getByRole("dialog")).toContainText("8 项");
+ await page.getByRole("dialog").getByRole("button",{name:"取消",exact:true}).click();
+ assert.equal(writes.length,9);
+ await mode.selectOption("legacy");
+ await expect(plugin).toHaveValue("");
+ await mode.selectOption("storage");
+ await expect(capacity).toHaveValue("1");
+ await save.click();
  await page.getByRole("button",{name:"确认切换",exact:true}).click();
  await expect(page.getByRole("button",{name:"保存功能策略",exact:true})).toBeDisabled();
  assert.deepEqual(writes[9],{base_revision:"next",storage_quota_enabled:true,maximum_storage_bytes:1});
+ const operations = system.locator("summary").filter({hasText:"对话操作上限"});
+ await expect(operations).toContainText("8 项");
+ await operations.press("Enter");
+ const daily = operations.locator("..");
+ const limits = daily.getByRole("spinbutton");
+ await expect(limits).toHaveCount(8);
+ const readLimits = () => limits.evaluateAll(nodes => nodes.map(node => node.value));
+ const previous = await readLimits();
+ await daily.getByRole("button",{name:"全部设为不限",exact:true}).press("Enter");
+ assert.deepEqual(await readLimits(),Array(8).fill("0"));
+ await expect(operations).toContainText("不限");
+ await dirty(true);
+ await daily.getByRole("button",{name:"恢复已保存值",exact:true}).click();
+ assert.deepEqual(await readLimits(),previous);
+ await dirty(false);
+ assert.equal(writes.length,10);
  await merge.clear();
  await invalid(merge);
  await merge.fill("1");
@@ -332,6 +362,7 @@ try {
  await page.getByRole("button",{name:"保存功能策略",exact:true}).click();
  await expect(page.getByRole("button",{name:"保存功能策略",exact:true})).toBeDisabled();
  assert.deepEqual(writes[10],{base_revision:"next",maximum_storage_bytes:4.5*1024**3});
+ await operations.press("Enter");
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await mode.evaluate(el=>el.scrollIntoView({block:"center"}));
  await page.screenshot({path:join(out,"capacity.png")});
@@ -371,7 +402,88 @@ try {
   await page.screenshot({path:join(out,`account-${locale}-${width}.png`)});
  }
  assert.equal(writes.length,12);
+ // Keep the original request counts above. Now exercise an explicit migration,
+ // followed by a conflict in which a second admin changes mode mid-edit.
+ const dailyKeys=["merge_message_count","message_edit_chars","content_request_mb","batch_action_count",
+   "share_selected_count","annotation_chars","notebook_blocks","notebook_block_chars"].map(key=>`maximum_${key}`);
+ for(const [locale,width] of [["en",375],["en",1280],["zh-CN",375],["zh-CN",1280]]){
+  const zh=locale==="zh-CN";
+  await page.setViewportSize({width,height:860});
+  await page.getByRole("button",{name:"Toggle panel"}).click();
+  await page.evaluate(value=>{window.gateLocale=value;},locale);
+  await page.getByRole("button",{name:"Toggle panel"}).click();
+  const select=page.getByRole("combobox",{name:zh?"容量管理":"Storage policy",exact:true});
+  await select.selectOption("storage");
+  await page.evaluate(()=>window.scrollTo(0,0));
+  const host=page.getByRole("combobox",{name:zh?/全站同时运行/:/Concurrent background tasks/});
+  await expect(host).toBeInViewport();
+  await expect(select).toBeInViewport();
+  const amount=page.getByRole("spinbutton",{name:zh?"容量":"Capacity",exact:true});
+  await expect(amount).toBeInViewport();
+  await expect(amount).toHaveValue("4.5");
+  await expect(page.getByRole("combobox",{name:zh?"容量单位":"Capacity unit",exact:true})).toHaveValue("3");
+  await expect(page.locator("summary").filter({hasText:zh?"对话操作上限":"Conversation limits"})).toBeInViewport();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:join(out,`policy-${locale}-${width}.png`)});
+ }
+ await operations.press("Enter");
+ await daily.getByRole("button",{name:"全部设为不限",exact:true}).click();
+ await system.getByRole("combobox",{name:/全站同时运行/}).selectOption("1");
+ await save.click();
+ await page.getByRole("button",{name:"确认切换",exact:true}).click();
+ await dirty(false);
+ assert.deepEqual(writes[12],{base_revision:"next",storage_quota_enabled:true,maximum_background_tasks:1,
+   ...Object.fromEntries(dailyKeys.map(k=>[k,0]))});
+ assert.equal(policy.maximum_import_size_mb,2147483647);
+ assert.equal(policy.maximum_plugin_size_mb,-1);
+ assert.equal(policy.maximum_bundle_ratio,defaults.maximum_bundle_ratio);
+ assert.equal(policy.maximum_bundle_depth,defaults.maximum_bundle_depth);
+ assert.equal(policy.transfer_override_accounts,2);
+ await page.getByRole("combobox",{name:"容量单位"}).selectOption("3");
+ await capacity.fill("6");
+ nextSave="modeConflict";
+ await save.click();
+ await page.getByRole("button",{name:"读取最新策略"}).click();
+ await expect(page.getByRole("region",{name:"比较功能策略"})).toContainText("每用户存储上限");
+ await expect(mode).toHaveValue("legacy");
+ await expect(save).toBeDisabled();
+ await mode.selectOption("storage");
+ await expect(capacity).toHaveValue("6");
+ await page.getByRole("button",{name:"使用服务器策略"}).click();
+ await expect(mode).toHaveValue("legacy");
+ await dirty(false);
+ assert.equal(writes.length,14);
+ // A confirmation allows discarding the inactive draft only on success.
+ // Reading a conflict must preserve even a half-typed signed value.
+ await system.locator("summary").filter({hasText:"插件、追加与附件下载"}).click();
+ await plugin.fill("-");
+ await mode.selectOption("storage");
+ await system.getByRole("combobox",{name:/全站同时运行/}).selectOption("2");
+ nextSave="conflict";
+ await save.click();
+ await page.getByRole("button",{name:"确认切换",exact:true}).click();
+ await page.getByRole("button",{name:"读取最新策略"}).click();
+ await expect(mode).toHaveValue("storage");
+ await mode.selectOption("legacy");
+ await expect(plugin).toHaveValue("-");
+ await expect(save).toBeDisabled();
+ const comparison=page.getByRole("region",{name:"比较功能策略"});
+ await expect(comparison).toContainText("全站同时运行的后台任务");
+ await expect(comparison).toContainText("服务器：32");
+ await mode.selectOption("storage");
+ nextSave="lost";
+ await save.click();
+ await expect(page.getByRole("dialog")).toContainText("插件分块上传");
+ await page.getByRole("button",{name:"确认切换",exact:true}).click();
+ await page.getByRole("button",{name:"检查保存结果"}).click();
+ await expect(page.getByText("当前策略与本次提交一致。")).toBeVisible();
+ await dirty(false);
+ await mode.selectOption("legacy");
+ await expect(plugin).toHaveValue("32");
+ assert.deepEqual(writes.slice(14),["mode-changed","other"].map(base_revision=>({
+    base_revision, storage_quota_enabled:true, maximum_background_tasks:2,
+ })));
  assert.deepEqual(errors,[]);
- writeFileSync(join(out,"result.json"),JSON.stringify({at:new Date().toISOString(),fields:quotaFields.length,checks:["all fields grouped once","20 GiB global save","unlimited save","keyboard details","390px no overflow","account zero distinct from inherit","real confirmation dialog","archive-only removal, undo and save","typed and pasted signed limits","empty, malformed and out-of-range drafts blocked","conflict and lost response reconciliation","hidden drafts excluded","account capacity transition, one byte and 4.5 GiB"],requests:writes.length,errors},null,2));
+ writeFileSync(join(out,"result.json"),JSON.stringify({at:new Date().toISOString(),fields:quotaFields.length,checks:["all fields grouped once","20 GiB global save","unlimited save","keyboard details","390px no overflow","account zero distinct from inherit","real confirmation dialog","archive-only removal, undo and save","typed and pasted signed limits","empty, malformed and out-of-range drafts blocked","conflict and lost response reconciliation","hidden drafts excluded","account capacity transition, one byte and 4.5 GiB","opt-in migration and undo of eight conversation limits","first screen in two locales at 375/1280","mode conflict preserves incomplete and inactive edits"],requests:writes.length,errors},null,2));
  console.log("Quota browser checks passed",out);
 } finally {await browser.close()}

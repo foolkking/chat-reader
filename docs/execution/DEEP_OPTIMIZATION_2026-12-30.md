@@ -57,11 +57,8 @@
 
 [节选分享、排序与代理](#quota-share)和[编辑、合并、批注与附件](#quota-edit)已本地通过。[07.05 导出、回导与下载权限](#quota-export)已本地验收。
 
-- [ ] 07.06 日常管理聚焦每用户容量及重要全站并发，功能授权和安全高级项独立。旧显式值提供可见迁移选择，不静默覆盖。
-  - 07.06a 新装、保留旧分项值、已启用容量三种起点，对照全站配置、账户覆盖、用户实际生效值和 worker 上限。区分停用但保留的旧值、仍生效的独立约束和安全检查。
-  - 07.06b 首屏直接设置容量和全站后台并发。功能授权、临时保留、格式安全、账户特例各有明确入口。仍生效的旧限制可发现、可逐项检查，默认折叠不等于停用。
-  - 07.06c 切换前说明影响和已有特例。核对取消、提交、刷新、恢复分项、部分输入未完成、请求冲突和回执丢失。只提交明确选择，不丢弃未保存的输入，不静默归零。
-  - 07.06d 比较中文和英文窄屏、桌面、键盘操作和实际保存结果。验证容量已满仍可读、导出和清理，单槽仍约束有双槽覆盖的账户。
+[07.06 管理页迁移和恢复](#quota-admin)已本地验收。
+
 - [ ] 07.07 零不限、继承、覆盖、等值、超一单位、修订冲突和并发重验贯穿所有入口。用户可见剩余量、拒绝原因及下一步一致。
   - 07.07a 分别验证默认、清空继承、显式 0、正数、跟随单文件和恢复旧值。对比页面显示、API 请求、入队、执行、结算与重新生成，区分恢复旧回执和新操作。
   - 07.07b 两个会话并发占用最后的空间，降额后重试、撤销、回滚、重复写入已去重对象。对照账本与业务记录，失败不扣两次。
@@ -538,3 +535,18 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 - 认证浏览器环境为本机独立 PostgreSQL 16.16、API、单监督 worker、Next 生产构建和 Chromium。`corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/settings-{archive-recovery,attachment-export,batch-export,direct-export,export-retention,offline-recovery}.spec.ts`，04:50:53 至 05:10:16，`out07e2` 55 过 19.3 分钟。随后对批量和直接导出两个文件复测。`out07e3` 1 过 1 失败、15 未运行，17.9 秒，新增撤权断言同时匹配到 Next 空播报节点和业务提示，另有一条测试外错误报告。按实际业务文案定位，`out07e4` 17 过 1.7 分钟。375 中文截图仍显示下滚时超额提示不在视口内，单凭 `toBeVisible()` 未能发现。
 - 11 个 API 文件 `python -m pytest -q --collect-only` 实收 158 → 180，旧节点及顺序完全保留。两个 Settings 文件经 Playwright `--list --reporter=json` 核对 17 项身份、标题、列和超时。清册 8,519 项，预期通过 8,516，保留原 3 项跳过，未修改基础排程与合同。`node --test scripts/ci/quality-coverage-extension.test.mjs scripts/ux/batch-action-recovery.test.mjs scripts/ux/batch-selection-progress.test.mjs` 21 过 1.022 秒。`python -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py` 10 过 3.44 秒。均退出 0，未运行远端 CI。
 - 05:16 至 05:19:04，`out07e5` 在固定选择栏展示批量反馈，375 中文浅色和英文暗色截图均可见拒绝原因和选区。增加导出按钮、额度拒绝和未确认提示在视口内的断言。`corepack pnpm run lint`、`corepack pnpm run typecheck`、`corepack pnpm --filter web build` 及同命令重测批量和直接导出 17 项均退出 0，浏览器 1.6 分钟。Web 及 `scripts/ux/batch-action-recovery.test.mjs` 变更摘要 `50803fa4609b19b051377777f62d6fed2b005e2e`，不含构建缓存。新代码未在生产或远端运行。
+
+<a id="quota-admin"></a>
+### 07.06 容量与全站后台并发
+
+- [x] 07.06 日常管理聚焦每用户容量及重要全站并发，功能授权和安全高级项独立。旧显式值提供可见迁移选择，不静默覆盖。
+  - 07.06a 新装、保留旧分项值、已启用容量三种起点，对照全站配置、账户覆盖、用户实际生效值和 worker 上限。区分停用但保留的旧值、仍生效的独立约束和安全检查。
+  - 07.06b 首屏直接设置容量和全站后台并发。功能授权、临时保留、格式安全、账户特例各有明确入口。仍生效的旧限制可发现、可逐项检查，默认折叠不等于停用。
+  - 07.06c 切换前说明影响和已有特例。核对取消、提交、刷新、恢复分项、部分输入未完成、请求冲突和回执丢失。只提交明确选择，不丢弃未保存的输入，不静默归零。
+  - 07.06d 比较中文和英文窄屏、桌面、键盘操作和实际保存结果。验证容量已满仍可读、导出和清理，单槽仍约束有双槽覆盖的账户。
+
+2026-12-31，北京时间。起点 `0d64846838e7ebf0f583c8ad0e43c8e8eb786791`。三个 Web 文件与 `scripts/ux/admin-quota-browser.mjs` 按 Git 路径排序拼接路径、零字节和暂存内容，SHA-256 为 `c55d30fed0b5d3278aeae253d8c1966e3429accab50afdb05d8bd503da848c17`。测试副本的三个应用文件逐字节相同。沿用现有接口，无数据库变更、远端 CI 或部署。
+
+- 04:54:20 至 04:55:06 `node scripts/ux/admin-quota-browser.mjs` 基线成功，12 次写请求。390 像素下权限占据顶部，并发和旧值分散在多组。05:07:52 `red1` 新断言失败，旧确认未说明将丢弃插件额度草稿。05:20:53 `fix1` 14 次写成功。05:26:10 `red2` 新用例重开页面后未展开插件组，定位超时。补展开步骤后 `red3` 05:27:29 失败，读取冲突后未完成的 `-` 被服务器的 `32` 替代。05:29:00 至 05:29:16 `fix2` 同命令退出 0，保留原断言并核对 16 次写。含取消、键盘切换、恢复已保存值、显式取消八项上限、另一管理员切换模式、冲突和丢回执后的核查。中文与英文 375、1280 像素验证容量、全站并发、旧上限在视口内及横向溢出，4.5 GiB 重新打开仍精确显示。
+- [07.05 的 61 项回归](#quota-export)含迁移与执行器。05:10 `feature07f1` 2 过 11.74 秒。05:33:42 至 05:34:03 `python -m pytest -q --tb=short tests/test_annotation_sync_postgres.py::test_new_installation_uses_capacity_without_replacing_existing_limits test_features07f.py tests/test_background_parallel.py::test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts`，3 过 15.16 秒。PostgreSQL 17.10 隔离 schema 验证空库初始化、再次调用保留设置。临时 FastAPI 夹具将八项分别设为 1 至 8，两个账户中一个覆盖单文件 7、批注 9、并发 2。切至容量及全站 1 后同人和跨人双槽均拒绝。八项清零后仍保留批注 9。写入 4 字节正好满，降至 1 字节后拒绝新增，读取、Markdown 导出仍完整。删除后用量、对话和消息版本均为 0。切回分项恢复各自的 7 和 1 MiB。
+- 05:29:01 至 05:32:15 `corepack pnpm run typecheck`、`corepack pnpm run lint`、`corepack pnpm --filter web build` 均退出 0。真实 Next、API、单监督器、PostgreSQL 16.16 和 Chromium 下 `corepack pnpm exec playwright test --config=playwright.config.ts --max-failures=1 e2e/settings-feature-recovery.spec.ts` 11 过 1.2 分钟，含 GET、PUT 超时及重复冲突。05:32:25 至 05:32:42 同命令运行临时 `e2e/quota-live07f.spec.ts` 3 过 15.8 秒。375、768、1440 像素分别设置单文件 17、插件跟随、八项 1000 至 1007。核对取消、保存、管理员值与账户能力、清零八项、刷新、并发改回分项后比较、放弃修改及旧设置恢复。查看 375 中文与 768 英文截图，首屏可见容量、全站并发和八项提示。每轮还原隔离库原设置并读回。临时补验不计入现有 CI 清册。

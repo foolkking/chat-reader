@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 更新[管理端容量与全站并发](system/ADMINISTRATIVE_QUOTAS.md#capacity-controls)、[三种屏宽下的迁移和恢复验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-admin)、项目状态和导航。标明停用的传输值、继续执行的上限与需要确认的调整。
+
 2026-12-31 更新[导出、下载与恢复](system/ADMINISTRATIVE_QUOTAS.md#export-integrity)、[长选区与实际文件读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-export)、导航和项目状态。保留未通过样本、修复与补验范围。
 
 2026-12-31 更新[合并、编辑和批注同步](system/ADMINISTRATIVE_QUOTAS.md#mutation-budget)、[批量附件与同步回执验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-edit)、入口和项目状态。区分新装设置、旧值、隔离库回归和整栈测试。

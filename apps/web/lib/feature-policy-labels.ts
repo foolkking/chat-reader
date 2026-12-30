@@ -8,7 +8,10 @@ export const fields = [
   ["allow_skill_import", "允许导入 Skill", "Allow Skill import"],
   ["allow_user_import", "允许用户导入", "Allow user import"],
 ] as const;
-export const labels = [...fields, ...quotaFields.map(([_,k,cn,en])=>[k,cn,en] as const),
+export const labels = [...fields, ...quotaFields.map(([, key, cn, en]) =>
+  key === "maximum_background_tasks"
+    ? [key, "全站同时运行的后台任务", "Concurrent background tasks across the site"] as const
+    : [key, cn, en] as const),
   ["storage_quota_enabled", "按账户容量管理", "Account storage policy"],
   ["maximum_storage_bytes", "每用户存储上限（B）", "Storage per account (B)"],
   ["maximum_import_size_mb", "单文件导入上限（MiB）", "Import limit per file (MiB)"],
