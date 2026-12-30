@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 补充[开发版目录和检索分页](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#rank-and-toc)与[查询及编辑开销](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-local)，同步状态与导航。尾延时和写放大保留在验收范围。
+
 2026-12-30 增补开发版[搜索对账与局部修复](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#projection-review)、[恢复复核](system/CORE_BACKUP.md)、[隔离测试与未决问题](execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)。同步[状态](../PROJECT_STATE.md)和[导航](index.md)。
 
 2026-12-30 增补开发版[备份调度与维护](system/CORE_BACKUP.md#backup-retry)和[隔离故障演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-local)。同步[导航](index.md)和[状态](../PROJECT_STATE.md)，区分上传、确认与实际恢复。

@@ -1,5 +1,7 @@
 # Project State
 
+开发版[目录更新与搜索分页](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#rank-and-toc)已通过本地集成测试。中部编辑的目录内存和检索耗时中位数下降，部分全局和代码搜索仍有慢样本。见[配对实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-local)。
+
 本轮按[深度优化清单](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md)逐项验收。开发版[数据库身份分离](docs/deployment.md#database-roles)已通过[本地切换和退回演练](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)，尚未切换生产。
 
 开发版[搜索与目录对账](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#projection-review)支持按页预演和限定修复。已验证改名、合并重复标题、追加和目录刷新隔离。历史搜索行数差异仍待同截点调查，见[本地证据与代价](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)。

@@ -1,6 +1,7 @@
 # 文档导航
 
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+- [开发版目录与搜索分页](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#rank-and-toc) · [实测、中断和尾延时](execution/DEEP_OPTIMIZATION_2026-12-30.md#storage-local)
 - [开发版搜索与目录对账](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#projection-review) · [修复演练、检索和导航耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)
 - [开发版差分备份调度、告警和维护](system/CORE_BACKUP.md#backup-retry) · [故障和恢复演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-local)
 - [开发版数据库身份切换与回退](deployment.md#database-roles) · [新装专用备份账号](system/CORE_BACKUP.md#backup-role) · [隔离演练结果](execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)
