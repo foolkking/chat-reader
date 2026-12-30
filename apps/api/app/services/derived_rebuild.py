@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import time
 import uuid
 from contextlib import contextmanager
@@ -28,6 +29,7 @@ from app.services.editing.message_edit_service import refresh_conversation_stats
 
 _KEY = Struct('!16sQ')
 _PAGE_BYTES = 512 * 1024
+YIELD_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -39,26 +41,28 @@ class DerivedRebuildResult:
     stage_ms: dict = field(default_factory=dict)
 
 
-def _lock_rebuild_target(db: Session, conversation_id: uuid.UUID) -> None:
+def _lock_rebuild_target(db: Session, conversation_id: uuid.UUID) -> int:
     # Take the parent lock before touching children. KEY SHARE lets deletion
     # mark the conversation deleted, while its FOR UPDATE cascade waits for
     # this transaction to release the message and index rows.
-    target = select(Conversation.id).where(
+    target = select(Conversation.offline_revision).where(
         Conversation.id == conversation_id, Conversation.deleted_at.is_(None),
     ).with_for_update(read=True, key_share=True)
-    if db.scalar(target) is None:
+    revision = db.scalar(target)
+    if revision is None:
         raise ValueError("Conversation not found.")
+    return revision
 
 
 @contextmanager
-def _version_pages(db, conversation_id, enabled):
+def _version_pages(db, conversation_id, enabled, revision, resume):
     """Freeze the work list before the first commit, without retaining all IDs.
 
     A server-side cursor cannot survive the worker's commit boundaries. Only
     fixed-width keys and lengths, never message bodies, enter the spool.
     """
     if not enabled:
-        yield 0, ()
+        yield 0, (), None, 0, 0, 0
         return
     from app.services.adaptive_import.memory_budget import checkpoint
 
@@ -69,14 +73,29 @@ def _version_pages(db, conversation_id, enabled):
             .join(Message, Message.id == MessageVersion.message_id)
             .where(Message.conversation_id == conversation_id)
             .order_by(Message.order_key, MessageVersion.version_number))
+    # The cursor is meaningful only for this exact ordered work list and
+    # builder generation. A revision also catches same-size in-place edits.
+    signature = hashlib.sha256(repr((str(conversation_id), revision, NORMALIZER_VERSION,
+        MARKDOWN_PARSER_VERSION, BLOCK_BUILDER_VERSION, SEARCH_DOCUMENT_VERSION)).encode())
     with SpooledTemporaryFile(max_size=64 * 1024) as spool:
         with db.execute(stmt, execution_options={"yield_per": 256}) as keys:
             for n, (vid, length) in enumerate(keys):
                 if n % 256 == 0:
                     checkpoint()
-                spool.write(_KEY.pack(vid.bytes, length))
+                record = _KEY.pack(vid.bytes, length)
+                signature.update(record)
+                spool.write(record)
         total = spool.tell() // _KEY.size
-        spool.seek(0)
+        fingerprint = signature.hexdigest()
+        offset = blocks = elapsed = 0
+        if (isinstance(resume, dict) and resume.get("fingerprint") == fingerprint
+                and type(resume.get("done")) is int and 0 < resume["done"] <= total
+                and type(resume.get("blocks")) is int and resume["blocks"] >= 0
+                and type(resume.get("elapsed_us")) is int and resume["elapsed_us"] >= 0):
+            spool.seek((resume["done"] - 1) * _KEY.size)
+            if _KEY.unpack(spool.read(_KEY.size))[0].hex() == resume.get("last"):
+                offset, blocks, elapsed = resume["done"], resume["blocks"], resume["elapsed_us"]
+        spool.seek(offset * _KEY.size)
 
         def pages():
             batch, used = [], 0
@@ -90,7 +109,7 @@ def _version_pages(db, conversation_id, enabled):
             if batch:
                 yield batch
 
-        yield total, pages()
+        yield total, pages(), fingerprint, offset, blocks, elapsed
 
 
 def _sync_blocks(db, projections):
@@ -143,17 +162,32 @@ def rebuild_conversation_derived_data(
     rebuild_versions: bool = True,
     message_ids: list[uuid.UUID] | None = None,
     commit_batches: bool = False,
-) -> DerivedRebuildResult:
-    _lock_rebuild_target(db, conversation_id)
+    resume=None,
+    save_batch=None,
+) -> DerivedRebuildResult | None:
+    if save_batch and (not commit_batches or not rebuild_versions):
+        raise ValueError("Version checkpoints require committed version batches.")
+    revision = _lock_rebuild_target(db, conversation_id)
 
     stage_ms = {}
     started = time.perf_counter()
-    rebuilt_versions = rebuilt_blocks = 0
-    with _version_pages(db, conversation_id, rebuild_versions) as (total, pages):
+    next_turn_check = time.monotonic() + YIELD_SECONDS
+    with _version_pages(db, conversation_id, rebuild_versions, revision, resume if save_batch else None) as work:
+        total, pages, fingerprint, rebuilt_versions, rebuilt_blocks, prior_us = work
+        # An edit during every pause used to invalidate the cursor and leave
+        # the worker repeating the same prefix indefinitely. Rebuild that
+        # prefix from scratch, but double the next yield point on invalidation.
+        # This affects scheduling only. Every batch still commits under its
+        # own claim and checks for deletion, cancellation and memory pressure.
+        yield_after = 0
+        if not rebuilt_versions and isinstance(resume, dict) and type(resume.get("done")) is int:
+            yield_after = max(0, 2 * resume["done"])
         for batch_ids in pages:
             rows = (db.query(MessageVersion, Message)
                     .join(Message, Message.id == MessageVersion.message_id)
                     .filter(Message.conversation_id == conversation_id, MessageVersion.id.in_(batch_ids))
+                    .order_by(Message.order_key, MessageVersion.version_number)
+                    .populate_existing().with_for_update(of=Message, key_share=True)
                     .all())
             if len(rows) != len(batch_ids):
                 raise ValueError("Conversation versions changed during rebuild.")
@@ -183,11 +217,25 @@ def rebuild_conversation_derived_data(
             _sync_blocks(db, projections)
             del projections, rows, blocks
             db.flush()
-            # Let interactive deletion cancel at a committed batch boundary.
-            if commit_batches:
+            progress = min(85, 10 + round(75 * rebuilt_versions / max(total, 1)))
+            if save_batch:
+                # Flush the cursor in the same transaction as its block writes.
+                # Never pause an open cursor or publish a completion at a yield.
+                now = time.monotonic()
+                check_turn = now >= next_turn_check and rebuilt_versions >= yield_after
+                if check_turn:
+                    next_turn_check = now + YIELD_SECONDS
+                state = dict(fingerprint=fingerprint, last=batch_ids[-1].hex, done=rebuilt_versions,
+                             blocks=rebuilt_blocks, elapsed_us=prior_us + round((time.perf_counter() - started) * 1e6))
+                yielded = save_batch(state, total, progress, check_turn)
                 db.commit()
-            if progress_callback:
-                progress_callback("rebuilding_versions", min(85, 10 + round(75 * rebuilt_versions / max(total, 1))), rebuilt_versions, total)
+                if yielded:
+                    return None
+            # Let interactive deletion cancel at a committed batch boundary.
+            elif commit_batches:
+                db.commit()
+            if progress_callback and not save_batch:
+                progress_callback("rebuilding_versions", progress, rebuilt_versions, total)
             if commit_batches:
                 _lock_rebuild_target(db, conversation_id)
     if rebuild_versions:
@@ -198,7 +246,7 @@ def rebuild_conversation_derived_data(
     # Derived indexes and render blocks are rebuilt asynchronously after the
     # user mutation has committed. They must not create a second conversation
     # revision, otherwise the mutation response becomes stale immediately.
-    stage_ms["versions"] = round((time.perf_counter() - started) * 1000, 3)
+    stage_ms["versions"] = round(prior_us / 1000 + (time.perf_counter() - started) * 1000, 3)
     started = time.perf_counter()
     refresh_conversation_stats(db, conversation_id, bump_revision=False)
     stage_ms["statistics"] = round((time.perf_counter() - started) * 1000, 3)

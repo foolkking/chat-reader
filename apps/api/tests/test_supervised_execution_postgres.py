@@ -137,14 +137,24 @@ def test_cancellation_is_independent_of_locked_canonical_row(runtime):
 
 
 def test_all_job_progress_skips_own_row_lock(runtime, monkeypatch):
+    from app.models.conversation import Conversation
+
     _, factory = runtime
-    task_id = queued(factory, "conversation_derived_rebuild", {"conversation_id": str(uuid.uuid4())})
+    cid = uuid.uuid4()
+    task_id = queued(factory, "conversation_derived_rebuild", {"conversation_id": str(cid)})
+    with factory() as db:
+        db.add(Conversation(id=cid, owner_user_id=db.get(BackgroundJob, task_id).owner_user_id,
+                            title="Synthetic", display_title="Synthetic", source_type="manual",
+                            source_profile="test", parser_version="test"))
+        db.commit()
     with factory() as db:
         identity = supervisor.claim(db)
         row = db.get(BackgroundJob, task_id)
         execution = (row.attempt_count, row.started_at, row.payload["execution_token"])
     from app.services import background_jobs
+    calls = []
     def work(db, *args, progress_callback, **kwargs):
+        calls.append(args[0])
         db.query(BackgroundJob).filter_by(id=task_id).with_for_update().one()
         start = time.monotonic()
         progress_callback("reading", 25, 1, 4)
@@ -155,6 +165,70 @@ def test_all_job_progress_skips_own_row_lock(runtime, monkeypatch):
     process_background_job(task_id, factory, expected_execution=execution)
     with factory() as db:
         assert db.get(BackgroundJob, task_id).status == "committed"
+        assert calls == [cid]
+        assert db.get(BackgroundJob, task_id).result["indexed_messages"] == 1
+        db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+        db.commit()
+    # Another account must not reach the rebuild callback on the same source.
+    denied = queued(factory, "conversation_derived_rebuild", {"conversation_id": str(cid)})
+    with factory() as db:
+        assert supervisor.claim(db)[1] == denied
+        execution = db.info["supervised_execution"]
+    process_background_job(denied, factory, expected_execution=execution)
+    with factory() as db:
+        assert db.get(BackgroundJob, denied).status == "failed"
+        assert calls == [cid]
+
+
+def test_supervisor_takeover_waits_for_executor_and_fences_old_publication(runtime):
+    from app.services.execution_control import ExecutionStopped, SUPERVISION_LOCK
+
+    engine, factory = runtime
+    first, following = queued(factory), queued(factory)
+    with session_lease(engine, EXECUTION_LOCK) as executor:
+        with session_lease(engine, SUPERVISION_LOCK) as elected:
+            assert elected is not None
+            with session_lease(engine, SUPERVISION_LOCK) as rival:
+                assert rival is None
+            with factory() as db:
+                claimed = supervisor.claim(db)
+                assert claimed[1] == first
+                old = ExecutionMonitor(claimed[2], factory, executor)
+                old.check(force=True)
+        # Election lease is gone while the old executor connection is alive.
+        with session_lease(engine, SUPERVISION_LOCK) as successor:
+            assert successor is not None
+            assert not supervisor.reconcile_pending(factory)
+            with factory() as db:
+                assert supervisor.claim(db) is None
+                assert db.get(BackgroundJob, following).attempt_count == 0
+                assert db.get(TaskExecutionControl, SLOT).stop_reason == "supervisor_replaced"
+                db.get(BackgroundJob, first).result = {"lost": True}
+                db.flush()
+                with pytest.raises(ExecutionStopped):
+                    old.before_commit(db)
+                db.rollback()
+    with session_lease(engine, SUPERVISION_LOCK) as successor:
+        assert successor is not None and supervisor.reconcile_pending(factory)
+        with factory() as db:
+            assert db.get(BackgroundJob, first).error_message == "TASK_EXECUTION_INTERRUPTED"
+            assert not db.get(BackgroundJob, first).result
+            second = supervisor.claim(db)
+            assert second[1] == following and second[2] != claimed[2]
+            assert supervisor.claim(db) is None
+            assert db.get(BackgroundJob, following).attempt_count == 1
+            with pytest.raises(ExecutionStopped):
+                old.before_commit(db)
+        child = supervisor.spawn(*second)
+        try:
+            assert child.wait(timeout=15) == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+        with factory() as db:
+            assert db.get(BackgroundJob, following).status == "committed"
+            assert db.get(TaskExecutionControl, SLOT).finished_at is not None
 
 
 def test_real_stuck_process_releases_before_next_task(runtime, tmp_path):

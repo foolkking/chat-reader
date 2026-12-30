@@ -164,6 +164,22 @@ def test_same_target_context_export_waits_for_statistics_not_search(client, monk
         assert supervisor.claim(db, partner=primary[2])[1] == b.id
 
 
+def test_requeued_index_cannot_use_a_previous_attempts_read_only_phase(client, monkeypatch):
+    created = sample(client, 2)
+    monkeypatch.setattr(supervisor, 'parallel_backend_available', lambda db: True)
+    with session() as db:
+        cid = uuid.UUID(created['conversation']['id'])
+        export = make_job(db, cid, 'conversation_export', export_format='context_package')
+        rebuild = make_job(db, cid, 'conversation_derived_rebuild', rebuild_versions=False,
+                           message_ids=[created['messages'][0]['id']])
+        rebuild.phase = 'rebuilding_indexes'
+        db.commit()
+        first = supervisor.claim(db)
+        assert first[1] == export.id
+        assert supervisor.claim(db, partner=first[2]) is None
+        assert rebuild.status == 'queued' and rebuild.attempt_count == 0
+
+
 @pytest.mark.parametrize('reason', ['memory', 'instance', 'account', 'unknown'])
 def test_pressure_policy_and_unknown_work_remain_serial(client, monkeypatch, reason):
     from app.models.administration import InstanceFeaturePolicy
@@ -197,10 +213,10 @@ def test_pressure_yields_without_losing_user_cancel_or_committed_result(client, 
         job = make_job(db, uuid.UUID(created['conversation']['id']), 'conversation_export', export_format='context_package')
         job.status, job.attempt_count = state, 1
         token = uuid.uuid4()
-        from datetime import datetime, timezone
+        from datetime import datetime, timedelta, timezone
         now = datetime.now(timezone.utc)
         db.add(TaskExecutionControl(slot=SECONDARY, token=token, task_kind='job', task_id=job.id,
-            attempt=1, started_at=now, progress_at=now, stop_requested_at=now, stop_reason='parallel_resource'))
+            attempt=1, started_at=now - timedelta(seconds=10), progress_at=now, stop_requested_at=now, stop_reason='parallel_resource'))
         identity = job.id
         db.commit()
     assert reconcile('job', identity, token, session)
@@ -209,3 +225,53 @@ def test_pressure_yields_without_losing_user_cancel_or_committed_result(client, 
         assert job.status == {'processing': 'queued', 'cancelling': 'cancelled', 'committed': 'committed'}[state]
         if state == 'processing':
             assert job.payload['parallel_disabled'] and job.next_run_at and job.error_message is None
+            assert job.status == "queued" and job.phase == "waiting_resources"
+            assert supervisor.claim(db) is None
+            response = client.get(f"/api/tasks/{identity}")
+            assert response.status_code == 200
+            task = response.json()
+            assert task["resource_wait"]["reason"] == "TASK_PARALLEL_MEMORY_PRESSURE"
+            assert task["cancellable"] is True
+            assert datetime.fromisoformat(task["resource_wait"]["next_retry_at"]) > now
+            assert datetime.fromisoformat(task["progress_updated_at"]) == now
+            assert "waiting_since" not in response.text and "execution_token" not in response.text
+            job.next_run_at = now
+            db.commit()
+            assert supervisor.claim(db)[1] == identity
+            assert not db.info["parallel_candidate"]
+            running = client.get(f"/api/tasks/{identity}").json()
+            assert running["status"] == "processing" and running["resource_wait"] is None
+        else:
+            assert job.next_run_at is None and not job.payload.get("parallel_disabled")
+
+
+def test_queued_downloads_cancel_once_before_claim_without_stopping_a_live_unfenced_writer(client):
+    from datetime import datetime, timedelta, timezone
+    created = sample(client, 2)
+    cid = uuid.UUID(created["conversation"]["id"])
+    for kind in ("conversation_export", "attachment_batch_download", "offline_package"):
+        with session() as db:
+            queued = make_job(db, cid, kind)
+            if kind == "conversation_export":
+                queued.phase = "waiting_resources"
+                queued.next_run_at = datetime.now(timezone.utc) + timedelta(seconds=15)
+            job_id = queued.id
+            live = make_job(db, cid, kind)
+            live.status = "processing"
+            live_id = live.id
+            db.commit()
+        path = f"/api/tasks/{job_id}"
+        assert client.get(path).json()["cancellable"]
+        assert client.post(path + "/cancel", json={"source_disposition": "discard"}).status_code == 409
+        for _ in range(2):
+            result = client.post(path + "/cancel")
+            assert result.status_code == 200 and result.json()["status"] == "cancelled"
+            assert not result.json()["cancellable"]
+        assert client.post(f"/api/tasks/{live_id}/cancel").status_code == 409
+        with session() as db:
+            assert db.get(BackgroundJob, live_id).status == "processing"
+            assert db.get(BackgroundJob, job_id).attempt_count == 0
+            assert db.get(BackgroundJob, job_id).next_run_at is None
+            db.get(BackgroundJob, live_id).status = "committed"
+            db.commit()
+            assert supervisor.claim(db) is None

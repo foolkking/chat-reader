@@ -249,12 +249,12 @@
       "source_lf_sha256": "800506331292cbf08ef2194ebb3151c48082756f0662715baa8ac9869abcc075"
     },
     "tests/test_background_parallel.py": {
-      "count": 12,
+      "count": 14,
       "shard": 2,
       "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
     },
     "tests/test_background_parallel_postgres.py": {
-      "count": 10,
+      "count": 12,
       "shard": 3,
       "source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2"
     },
@@ -3284,7 +3284,7 @@
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "d9b1068a7c0cbccab0ddfde1554c94fdf49b9e7b57c1b70b18d7aea6a1153901",
-      "source_lf_sha256": "8e90a9428659913da28157a4173097d9e115d00dbb7b85f7f7653a9995204af8",
+      "source_lf_sha256": "c11974879b6226f52936495a175f607fb081e55602f7c9237267a8b1a4635fb3",
       "previous_nodeids": [
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
@@ -3304,6 +3304,7 @@
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
         "tests/test_supervised_execution_postgres.py::test_all_job_progress_skips_own_row_lock",
+        "tests/test_supervised_execution_postgres.py::test_supervisor_takeover_waits_for_executor_and_fences_old_publication",
         "tests/test_supervised_execution_postgres.py::test_real_stuck_process_releases_before_next_task",
         "tests/test_supervised_execution_postgres.py::test_real_commit_ack_loss_protects_assets_until_outcome_verified[committed]",
         "tests/test_supervised_execution_postgres.py::test_real_commit_ack_loss_protects_assets_until_outcome_verified[aborted]",
@@ -3315,8 +3316,10 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[1]",
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
-      "added_nodeids": [],
-      "reason": "Update the explicit sole-head expectation to migration 20261219_0074; preserve all prior PostgreSQL migration/rollback cases and identities."
+      "added_nodeids": [
+        "tests/test_supervised_execution_postgres.py::test_supervisor_takeover_waits_for_executor_and_fences_old_publication"
+      ],
+      "reason": "Update the explicit sole-head expectation to migration 20261219_0074; preserve all prior PostgreSQL migration/rollback cases and identities. Create an owned conversation for the lock test and verify rejection of another owner. Exercise supervisor lease handover, reconciliation, stale publication and exactly one subsequent execution."
     },
     "tests/test_worker_maintenance_import_budget.py": {
       "previous_source_lf_sha256": "ee6dd8fe1ac30e112e8d0472cc3cd4d7a9d005af31d38e7b47284ff79573071a",
@@ -4282,7 +4285,7 @@
     },
     "tests/test_background_parallel.py": {
       "previous_source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf",
-      "source_lf_sha256": "8b8478f8ee8c71015d240e410c9809fd57510379fa280f15f13ec481a615227d",
+      "source_lf_sha256": "2d0933f6f6bc384174b6d4064f0e4fc113b67c25795549e665bd339655fd36b8",
       "previous_nodeids": [
         "tests/test_background_parallel.py::test_generic_export_can_join_unrelated_incremental_index",
         "tests/test_background_parallel.py::test_same_target_writer_stays_queued",
@@ -4301,19 +4304,23 @@
         "tests/test_background_parallel.py::test_generic_export_can_join_unrelated_incremental_index",
         "tests/test_background_parallel.py::test_same_target_writer_stays_queued",
         "tests/test_background_parallel.py::test_same_target_context_export_waits_for_statistics_not_search",
+        "tests/test_background_parallel.py::test_requeued_index_cannot_use_a_previous_attempts_read_only_phase",
         "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[memory]",
         "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[instance]",
         "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[account]",
         "tests/test_background_parallel.py::test_pressure_policy_and_unknown_work_remain_serial[unknown]",
         "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[processing]",
         "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[cancelling]",
-        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[committed]"
+        "tests/test_background_parallel.py::test_pressure_yields_without_losing_user_cancel_or_committed_result[committed]",
+        "tests/test_background_parallel.py::test_queued_downloads_cancel_once_before_claim_without_stopping_a_live_unfenced_writer"
       ],
       "added_nodeids": [
+        "tests/test_background_parallel.py::test_requeued_index_cannot_use_a_previous_attempts_read_only_phase",
         "tests/test_background_parallel.py::test_other_account_gets_next_turn_without_reordering_its_queue",
-        "tests/test_background_parallel.py::test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts"
+        "tests/test_background_parallel.py::test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts",
+        "tests/test_background_parallel.py::test_queued_downloads_cancel_once_before_claim_without_stopping_a_live_unfenced_writer"
       ],
-      "reason": "Check the global concurrency cap and account rotation across imports, background jobs, unowned work and fresh scheduler sessions. Retain the original two-owner FIFO assertions."
+      "reason": "Check the global concurrency cap and account rotation across imports, background jobs, unowned work and fresh scheduler sessions. Retain the original two-owner FIFO assertions. Guard against using an outdated index-only phase when deciding whether a restarted task can run alongside an export. Verify pressure details and serial re-entry through the public task response. Cover queue cancellation for three artifact types, including idempotent replay and rejection without a live writer fence."
     },
     "tests/test_diagnostics_safety.py": {
       "previous_source_lf_sha256": "73126e6da3e44cfbc89d0668c99f14746f7682e6dfbf0fd79aacaf1e4d41c1f6",
@@ -5207,13 +5214,14 @@
     },
     "tests/test_background_parallel_postgres.py": {
       "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",
-      "source_lf_sha256": "d3ea95463717c19fe76827c98b519e910cf960590ec2fa646ef879d12dfd3204",
+      "source_lf_sha256": "fcd2cf2bd83f1d88783f0ef724b4a4d72b15fd58c9c07824946ad73562b97b04",
       "previous_nodeids": [
         "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
         "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
         "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
       ],
       "nodeids": [
+        "tests/test_background_parallel_postgres.py::test_partner_admission_skips_impossible_backlog_and_finds_independent_tail",
         "tests/test_background_parallel_postgres.py::test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim",
         "tests/test_background_parallel_postgres.py::test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable",
         "tests/test_background_parallel_postgres.py::test_parser_reservation_bridges_short_races_and_preserves_exclusivity",
@@ -5223,18 +5231,21 @@
         "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival",
         "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
         "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
+        "tests/test_background_parallel_postgres.py::test_version_rebuild_yields_and_resumes_only_the_same_revision",
         "tests/test_background_parallel_postgres.py::test_long_history_full_vs_single_message_indexes"
       ],
       "added_nodeids": [
+        "tests/test_background_parallel_postgres.py::test_partner_admission_skips_impossible_backlog_and_finds_independent_tail",
         "tests/test_background_parallel_postgres.py::test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim",
         "tests/test_background_parallel_postgres.py::test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable",
         "tests/test_background_parallel_postgres.py::test_parser_reservation_bridges_short_races_and_preserves_exclusivity",
         "tests/test_background_parallel_postgres.py::test_waiting_scan_joins_rotation_then_yields_again_after_one_chunk",
         "tests/test_background_parallel_postgres.py::test_scan_age_never_overrides_row_lock_or_retry_eligibility",
         "tests/test_background_parallel_postgres.py::test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work",
-        "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival"
+        "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival",
+        "tests/test_background_parallel_postgres.py::test_version_rebuild_yields_and_resumes_only_the_same_revision"
       ],
-      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations."
+      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations. Bound queries over 300 conflicting tasks while preserving independent work, current memory limits and per-account policy. Exercise a committed partial version pass, another account, restart, retry and invalidation when the source changes."
     },
     "tests/test_prepared_worker_execution.py": {
       "previous_source_lf_sha256": "a3dd2be6f5d05f014671c821136e8d982dc966fdc7586b808e2b75554069e9c2",

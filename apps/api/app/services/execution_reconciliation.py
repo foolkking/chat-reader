@@ -1,5 +1,5 @@
 """Run only after the old executor has exited or while owning its execution lease."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from time import sleep
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
@@ -48,17 +48,21 @@ def reconcile(kind, task_id, token, factory):
                     # The old executor has released its fenced transaction.
                     # Retry serially, without converting memory pressure into
                     # a user error or repeatedly admitting the same pair.
-                    row.status, row.phase = "queued", "waiting_resources"
-                    row.next_run_at = now + timedelta(seconds=15)
-                    row.started_at = row.completed_at = None
-                    row.error_message = None
-                    row.payload = {**(row.payload or {}), "parallel_disabled": True}
+                    from app.services.adaptive_import.resource_wait import defer_parallel_job
+                    defer_parallel_job(row, now=now, progress_at=(
+                        control.progress_at if control.progress_at > control.started_at else None))
                     control.finished_at = now
                     db.commit()
                     return True
             row.status = row.phase = "cancelled" if cancelled else "failed"
             row.completed_at = row.heartbeat_at = now
             row.error_message = None if cancelled else ("TASK_STALLED" if control.stop_reason == "stalled" else "TASK_EXECUTION_INTERRUPTED")
+            if not cancelled and control.progress_at > control.started_at:
+                progress = control.progress_at
+                if progress.tzinfo is None:
+                    progress = progress.replace(tzinfo=timezone.utc)
+                field = "analysis_summary" if kind == "import" else "result"
+                setattr(row, field, {**(getattr(row, field) or {}), "progress_updated_at": progress.isoformat()})
             if kind == "import":
                 row.session_state = "READY" if cancelled else "FAILED"
                 if (cancelled and control.stop_reason == "user" and control.source_disposition == "retain"

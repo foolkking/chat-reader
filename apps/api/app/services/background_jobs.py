@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 ACTIVE_JOB_STATUSES = ("queued", "processing", "cancelling")
 CANCELLABLE_JOB_TYPES = {"adaptive_import_analysis", "content_noise_scan", "context_return", "context_validation", "conversation_merge", "conversation_split", "conversation_batch_delete", "conversation_batch_export", *PERSONAL_JOB_TYPES, *SYSTEM_JOB_TYPES}
+DOWNLOAD_JOB_TYPES = {"conversation_export", "attachment_batch_download", "offline_package"}
 SPLIT_RESELECT_ERRORS = {"SPLIT_SOURCE_CHANGED", "SPLIT_DESTINATION_CHANGED", "SPLIT_SOURCE_UNAVAILABLE"}
 ProgressCallback = Callable[[str, int, int, int], None]
 
@@ -854,6 +855,52 @@ def _analysis_execution_lock(db: Session, job_id: uuid.UUID) -> bool:
     return bool(db.execute(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": key}).scalar())
 
 
+def _version_checkpoint_payload(state=None):
+    """Change only this worker's cursor, preserving concurrent control fields."""
+    from sqlalchemy import JSON, literal
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    current = BackgroundJob.payload.cast(JSONB)
+    if state is None:
+        return current.op("-")("version_checkpoint").cast(JSON)
+    return current.op("||")(literal({"version_checkpoint": state}, type_=JSONB)).cast(JSON)
+
+
+def _save_version_batch(db, job_id, execution, state, total, progress, check_turn):
+    """Move a complete batch and its cursor together, under the original claim."""
+    from sqlalchemy import select
+    from app.models.import_record import ImportRecord
+    from app.services.adaptive_import.resource_wait import eligible, scan_yields
+
+    now = datetime.now(timezone.utc)
+    business_progress(("rebuilding_versions", state["done"], total))
+    other_due = False
+    if check_turn:
+        pending = select(BackgroundJob.id).where(
+            BackgroundJob.status == "queued", eligible(BackgroundJob, now), BackgroundJob.id != job_id,
+            or_(BackgroundJob.job_type != "content_noise_scan", ~scan_yields(BackgroundJob, now)),
+        )
+        imports = select(ImportRecord.id).where(ImportRecord.status == "queued", eligible(ImportRecord, now))
+        other_due = db.scalar(select(or_(pending.exists(), imports.exists())))
+    values = dict(
+        payload=_version_checkpoint_payload(state), phase="rebuilding_versions",
+        processed_items=state["done"], total_items=total, progress=progress,
+        heartbeat_at=now, result={"progress_updated_at": now.isoformat()},
+    )
+    if other_due:
+        # A voluntary turn is not a failed attempt. Preserve prior real failures.
+        values.update(status="queued", queued_at=now, started_at=None, attempt_count=max(0, execution[0] - 1))
+    db.execute(text("SET LOCAL lock_timeout = '1500ms'"))
+    updated = db.query(BackgroundJob).filter(
+        BackgroundJob.id == job_id, BackgroundJob.status == "processing",
+        BackgroundJob.attempt_count == execution[0], BackgroundJob.started_at == execution[1],
+        BackgroundJob.payload["execution_token"].as_string() == execution[2],
+    ).update(values, synchronize_session=False)
+    if updated != 1:
+        raise BackgroundJobCancelled("Rebuild execution changed before checkpoint.")
+    return other_due
+
+
 def claim_next_job(
     db: Session,
     *,
@@ -1511,14 +1558,23 @@ def process_background_job(
                 conversation_id = uuid.UUID(payload["conversation_id"])
                 if get_owned(db, Conversation, conversation_id, job_scope) is None:
                     raise ValueError("Conversation not found.")
+                rebuild_versions = bool(payload.get("rebuild_versions", True))
+
+                def save_batch(state, total, progress, check_turn):
+                    return _save_version_batch(db, job_id, execution, state, total, progress, check_turn)
+
                 result = rebuild_conversation_derived_data(
                     db,
                     conversation_id,
                     progress_callback=report,
-                    rebuild_versions=bool(payload.get("rebuild_versions", True)),
+                    rebuild_versions=rebuild_versions,
                     message_ids=[uuid.UUID(value) for value in payload["message_ids"]] if payload.get("message_ids") is not None else None,
                     commit_batches=True,
+                    resume=payload.get("version_checkpoint"),
+                    save_batch=save_batch if rebuild_versions and db.get_bind().dialect.name == "postgresql" else None,
                 )
+                if result is None:
+                    return  # The last committed batch durably returned the job to the queue.
                 job_result = {
                     "conversation_id": str(conversation_id),
                     "conversation_ids": [str(conversation_id)],
@@ -1726,6 +1782,10 @@ def process_background_job(
                 "completed_at": now,
                 "error_message": None,
             }
+            if job.job_type == "conversation_derived_rebuild":
+                committed_values["total_items"] = processed_items
+                if rebuild_versions and db.get_bind().dialect.name == "postgresql":
+                    committed_values["payload"] = _version_checkpoint_payload()
             if job.job_type == "conversation_export":
                 # Progress reports use a separate PostgreSQL session and may
                 # count messages, assets, then one package. Do not pair a stale
@@ -1951,8 +2011,16 @@ def retry_background_job(job: BackgroundJob) -> BackgroundJob:
     return job
 
 
+def supports_job_cancellation(job: BackgroundJob, *, supervised=False) -> bool:
+    # No artifact writer exists before claim. Once a download starts, only
+    # its live execution control may order a stop against publication.
+    return job.job_type in CANCELLABLE_JOB_TYPES or (
+        job.job_type in DOWNLOAD_JOB_TYPES and (supervised or job.status in {"queued", "cancelled"})
+    )
+
+
 def request_background_job_cancellation(job: BackgroundJob, *, source_disposition: str | None = None) -> BackgroundJob:
-    if job.job_type not in CANCELLABLE_JOB_TYPES:
+    if not supports_job_cancellation(job):
         raise MessageEditError("This background task cannot be cancelled.", 409)
     now = datetime.now(timezone.utc)
     if source_disposition is not None and job.job_type != "adaptive_import_analysis":
@@ -1970,6 +2038,7 @@ def request_background_job_cancellation(job: BackgroundJob, *, source_dispositio
     if job.status == "queued":
         job.status = "cancelled"
         job.phase = "cancelled"
+        job.next_run_at = None
         job.heartbeat_at = now
         job.completed_at = now
         job.error_message = None

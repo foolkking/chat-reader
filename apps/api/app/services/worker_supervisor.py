@@ -1,6 +1,6 @@
 """One elected supervisor, two independently fenced slots when proven safe."""
 from contextlib import nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import errno
 import logging
 import os
@@ -20,7 +20,7 @@ from app.core.observability import structured_event
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.task_execution_control import TaskExecutionControl
-from app.services.adaptive_import.resource_wait import eligible, finish_wait
+from app.services.adaptive_import.resource_wait import eligible, finish_wait, scan_yields
 from app.services.execution_control import SLOT, SECONDARY, lock_for, SUPERVISION_LOCK, EXECUTION_LOCK, request_stop, session_lease
 from app.services.worker_liveness import WorkerHeartbeatReporter
 from app.services.worker_maintenance import MAINTENANCE_LANE_COUNT, bound_worker_transaction
@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 STALL_SECONDS = 300
 STOP_GRACE_SECONDS = 30
 RESOURCE_RETRY_MAX_SECONDS = 30.0
-SCAN_YIELD_TIME = timedelta(minutes=1)
 HANDOFF_SECONDS = 5
 RESOURCE_ERRORS = {errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ENOSPC}
 MIB = 1024**2
@@ -129,9 +128,7 @@ def _turn_order(model, previous, primary_owner, eligible_at):
         # Don't make a fully counted page wait again just to check EOF.
         # Counts only affect scheduling. The worker must still recheck
         # the source cursor and win the cancellation/publication race.
-        final_check = ((model.phase == "scanning") & (model.total_items > 0)
-                       & (model.processed_items == model.total_items))
-        yield_turn = ~final_check & (model.queued_at > eligible_at - SCAN_YIELD_TIME)
+        yield_turn = scan_yields(model, eligible_at)
         if getattr(previous, "automatic_scan", False):
             # A batch of imports can age an entire backlog of automatic
             # reviews at once. Give runnable foreground work the next turn.
@@ -184,13 +181,16 @@ def claim(db, *, partner=None, offline_only=False):
     # Upgrade/restart can leave a legacy execution without a control record.
     # Let bounded stale recovery verify its own lease first. Never bypass it
     # simply because this new supervisor has a free control slot.
-    from app.services.background_parallel import signature, independent, has_headroom, host_allows_parallel, policy_allows
+    from app.services.background_parallel import (
+        Footprint, candidate_filter, has_headroom, host_allows_parallel, independent,
+        owner_allows_pair, pair_possible, policy_allows, signature,
+    )
     primary_signature = None
     primary_owner = None
     if partner:
         # In serial mode avoid probing every queued conversation's message
         # statistics on each poll. Keep the final locked eligibility check.
-        if not parallel_backend_available(db) or not host_allows_parallel(db):
+        if not parallel_backend_available(db) or not host_allows_parallel(db) or not pair_possible():
             return None
         primary = db.get(TaskExecutionControl, SLOT)
         if not primary or primary.finished_at or primary.stop_requested_at or primary.token != partner:
@@ -199,9 +199,10 @@ def claim(db, *, partner=None, offline_only=False):
         if row is None or row.status != "processing":
             return None
         primary_signature = signature(db, primary.task_kind, row)
-        if not primary_signature:
+        if not primary_signature or not pair_possible(primary_signature):
             return None
         primary_owner = row.owner_user_id
+        same_owner = owner_allows_pair(db, primary_owner)
     previous = _previous_owner(db, current)
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
         active = db.query(model.id).filter(model.status.in_(("processing", "cancelling")))
@@ -212,6 +213,9 @@ def claim(db, *, partner=None, offline_only=False):
     candidates = []
     eligible_at = datetime.now(timezone.utc)
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
+        if partner and kind == "import" and isinstance(primary_signature, Footprint):
+            # Only bounded plugin imports can pair with another plugin import.
+            continue
         order = _turn_order(model, previous, primary_owner, eligible_at)
         query = db.query(model, *order).filter(
             model.status == "queued", eligible(model, eligible_at),
@@ -220,9 +224,10 @@ def claim(db, *, partner=None, offline_only=False):
             # Unsupported jobs must not hide compatible work further down the
             # queue. Do not lock every skipped row: cancellation and other
             # queue operations must remain available during admission.
+            if not same_owner:
+                query = query.filter(model.owner_user_id.is_distinct_from(primary_owner))
             if kind == "job":
-                query = query.filter(BackgroundJob.job_type.in_(("adaptive_import_analysis",
-                    "conversation_export", "conversation_derived_rebuild", "toc_refresh")))
+                query = query.filter(candidate_filter(BackgroundJob, primary_signature))
             for row, *_ in query.yield_per(8):
                 candidate = signature(db, kind, row)
                 if independent(primary_signature, candidate) and has_headroom(primary_signature, candidate) and policy_allows(db, primary_signature, candidate):

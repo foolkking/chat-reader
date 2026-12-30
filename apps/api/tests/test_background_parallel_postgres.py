@@ -23,6 +23,71 @@ from test_attachment_bundle import queue
 pytestmark = pytest.mark.skipif(os.environ.get('SETTINGS_POSTGRES_INTEGRATION') != '1', reason='requires disposable PostgreSQL')
 
 
+def test_partner_admission_skips_impossible_backlog_and_finds_independent_tail(bundle_state, monkeypatch):
+    from sqlalchemy import event, func
+    from app.models.support_request import UserLimitOverride
+    from app.services import extension_parallel
+    from app.services.feature_policies import get_feature_policy
+
+    factory = bundle_state["factory"]
+    engine = factory.kw["bind"]
+    owner, other = bundle_state["owners"]
+    cid, independent, foreign = bundle_state["sources"]
+    start = datetime.now(timezone.utc) - timedelta(minutes=10)
+    mib = 1024 ** 2
+
+    def refresh(key, who, offset):
+        return BackgroundJob(owner_user_id=who, job_type="toc_refresh",
+            queued_at=start + timedelta(seconds=offset), payload={"conversation_id": str(key)})
+
+    with factory() as db:
+        get_feature_policy(db).maximum_background_tasks = 2
+        db.add(UserLimitOverride(user_id=owner, background_tasks=2))
+        db.add_all([refresh(cid, owner, index) for index in range(301)])
+        db.commit()
+        primary = supervisor.claim(db)
+    statements = []
+
+    def capture(*_):
+        statements.append(1)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        for capacity, available, limit in ((512, 470, 2), (1024, 160, 2), (1024, 820, 1), (1024, 820, 2)):
+            monkeypatch.setattr(extension_parallel, "effective_total_memory_bytes", lambda: capacity * mib)
+            monkeypatch.setattr(extension_parallel, "available_memory_bytes", lambda: available * mib)
+            with factory() as db:
+                db.get(UserLimitOverride, owner).background_tasks = limit
+                db.commit()
+                statements.clear()
+                assert supervisor.claim(db, partner=primary[2]) is None
+                assert len(statements) <= 24
+                assert db.query(func.sum(BackgroundJob.attempt_count)).scalar() == 1
+                assert db.query(BackgroundJob).filter_by(status="queued").count() == 300
+        with factory() as db:
+            own_tail = refresh(independent, owner, 301)
+            other_tail = refresh(foreign, other, 302)
+            db.add_all([own_tail, other_tail])
+            db.get(UserLimitOverride, owner).background_tasks = 1
+            db.commit()
+            statements.clear()
+            assert supervisor.claim(db, partner=primary[2])[1] == other_tail.id
+            assert len(statements) <= 32
+            db.get(BackgroundJob, other_tail.id).status = "committed"
+            db.get(TaskExecutionControl, supervisor.SECONDARY).finished_at = datetime.now(timezone.utc)
+            db.commit()
+            assert supervisor.claim(db, partner=primary[2]) is None
+            assert db.get(BackgroundJob, own_tail.id).attempt_count == 0
+            db.get(UserLimitOverride, owner).background_tasks = 2
+            db.commit()
+            statements.clear()
+            assert supervisor.claim(db, partner=primary[2])[1] == own_tail.id
+            assert len(statements) <= 32
+            assert db.query(func.sum(BackgroundJob.attempt_count)).scalar() == 3
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+
 def test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim(bundle_state, monkeypatch):
     from app.models.support_request import UserLimitOverride
     from app.services import background_parallel, extension_parallel
@@ -372,6 +437,153 @@ def test_context_serialization_commits_before_active_index_finishes(bundle_state
         for child in children:
             if child.poll() is None:
                 child.terminate(); child.wait(timeout=5)
+
+
+def test_version_rebuild_yields_and_resumes_only_the_same_revision(bundle_state, monkeypatch):
+    from app.models.conversation import Conversation
+    from app.models.conversation_event import ConversationEvent
+    from app.models.message import Message
+    from app.models.message_version import MessageVersion
+    from app.services import derived_rebuild
+    from app.services.background_jobs import claim_next_job, process_background_job, retry_background_job
+    from app.services.editing.message_edit_service import edit_message
+
+    factory = bundle_state["factory"]
+    owner, other = bundle_state["owners"]
+    cid, _, foreign = bundle_state["sources"]
+    with factory() as db:
+        for n in range(104):
+            msg = Message(id=uuid.uuid4(), conversation_id=cid, role="assistant", order_key=f"z{n:04d}")
+            db.add(msg)
+            db.flush()
+            version = MessageVersion(id=uuid.uuid4(), message_id=msg.id, version_number=1,
+                                     display_text=f"sample {n}", plain_text=f"sample {n}",
+                                     edit_type="manual", content_hash="pending")
+            db.add(version)
+            db.flush()
+            msg.current_version_id = version.id
+        db.commit()
+        ordered = [v for (v,) in db.query(MessageVersion.id).join(Message, MessageVersion.message_id == Message.id)
+                   .filter(Message.conversation_id == cid).order_by(Message.order_key, MessageVersion.version_number)]
+
+    def queue_pair():
+        with factory() as db:
+            large = queue_conversation_derived_rebuild(db, conversation_id=cid, idempotency_key=None,
+                                                       ownership_scope=OwnershipScope(owner))
+            small = BackgroundJob(job_type="toc_refresh", owner_user_id=other,
+                                  payload={"conversation_id": str(foreign), "refresh_section_toc": False},
+                                  queued_at=large.queued_at + timedelta(microseconds=1))
+            db.add(small)
+            db.commit()
+            return large.id, small.id
+
+    def run_next(expected):
+        with factory() as db:
+            assert claim_next_job(db) == expected
+            execution = db.info["claimed_background_execution"]
+            db.commit()
+        process_background_job(expected, session_factory=factory, expected_execution=execution)
+
+    # Force the cooperative time slice to end at the first complete batch.
+    # Real clock and process measurements are independent of this race test.
+    monkeypatch.setattr(derived_rebuild, "YIELD_SECONDS", 0, raising=False)
+    visits = []
+    sync = derived_rebuild._sync_blocks
+
+    def track(db, projections):
+        visits.extend(vid for vid, _ in projections)
+        sync(db, projections)
+
+    monkeypatch.setattr(derived_rebuild, "_sync_blocks", track)
+    for changed in (False, True):
+        visits.clear()
+        large, small = queue_pair()
+        run_next(large)
+        with factory() as db:
+            job = db.get(BackgroundJob, large)
+            assert job.status == "queued" and job.phase == "rebuilding_versions"
+            assert 0 < job.processed_items == len(visits) < len(ordered)
+            assert job.total_items == len(ordered) and job.attempt_count == 0
+            assert set(visits) == set(ordered[:len(visits)])
+            assert not job.result.get("conversation_ids")
+            assert db.query(ConversationEvent).filter_by(conversation_id=cid, event_type="derived_data_rebuilt").count() == int(changed)
+            assert db.get(BackgroundJob, small).attempt_count == 0
+        run_next(small)
+        with factory() as db:
+            assert db.get(BackgroundJob, small).status == "committed"
+            if changed:
+                edit_message(db, db.get(MessageVersion, ordered[0]).message_id, "Changed between slices",
+                             rebuild_derived=False)
+                db.commit()
+                visits.clear()
+            else:
+                # A later executor can fail between slices. The original
+                # checkpoint remains the only published cursor on retry.
+                with monkeypatch.context() as patch:
+                    def fail(*_):
+                        raise RuntimeError("synthetic restart")
+                    patch.setattr(derived_rebuild, "_sync_blocks", fail)
+                    run_next(large)
+                job = db.get(BackgroundJob, large)
+                assert job.status == "failed"
+                retry_background_job(job)
+                db.commit()
+        run_next(large)
+        with factory() as db:
+            job = db.get(BackgroundJob, large)
+            assert job.status == "committed" and job.progress == 100
+            assert job.result["rebuilt_versions"] == len(ordered) + int(changed)
+            assert len(visits) == len(set(visits)) == job.result["rebuilt_versions"]
+            assert set(ordered).issubset(visits)
+            assert job.result["indexed_messages"] == db.get(Conversation, cid).message_count
+            assert "version_checkpoint" not in job.payload
+            assert db.query(ConversationEvent).filter_by(conversation_id=cid, event_type="derived_data_rebuilt").count() == 1 + int(changed)
+
+    # A hot conversation changes between EVERY slice, with another owner
+    # always waiting. An invalidated cursor must not replay page one forever.
+    large, small = queue_pair()
+    offsets = []
+    def update_control(db, projections):
+        if not visits:
+            with factory() as control:
+                control.execute(text("SET LOCAL lock_timeout = '1500ms'"))
+                row = control.get(BackgroundJob, large)
+                row.payload = {**row.payload, "parallel_disabled": True, "control_revision": turn}
+                control.commit()
+        track(db, projections)
+
+    monkeypatch.setattr(derived_rebuild, "_sync_blocks", update_control)
+    for turn in range(3):
+        visits.clear()
+        with factory() as db:
+            current = [v for (v,) in db.query(MessageVersion.id).join(Message, MessageVersion.message_id == Message.id)
+                       .filter(Message.conversation_id == cid).order_by(Message.order_key, MessageVersion.version_number)]
+        run_next(large)
+        with factory() as db:
+            row = db.get(BackgroundJob, large)
+            offsets.append(len(visits))
+            assert visits == current[:len(visits)]
+            assert row.payload["parallel_disabled"] is True and row.payload["control_revision"] == turn
+            if turn == 2:
+                assert row.status == "committed" and row.attempt_count == 1
+                assert len(visits) == row.result["rebuilt_versions"] == len(ordered) + 3
+                assert db.query(ConversationEvent).filter_by(
+                    conversation_id=cid, event_type="derived_data_rebuilt").count() == 3
+                assert "version_checkpoint" not in row.payload
+            else:
+                assert row.status == "queued" and row.attempt_count == 0
+                assert row.payload["version_checkpoint"]["done"] == len(visits)
+        run_next(small)
+        if turn != 2:
+            with factory() as db:
+                edit_message(db, db.get(MessageVersion, ordered[0]).message_id, f"Another edit {turn}",
+                             rebuild_derived=False)
+                pending = BackgroundJob(job_type="toc_refresh", owner_user_id=other,
+                                        payload={"conversation_id": str(foreign), "refresh_section_toc": False})
+                db.add(pending)
+                db.commit()
+                small = pending.id
+    assert offsets == [50, 100, len(ordered) + 3]
 
 
 def test_long_history_full_vs_single_message_indexes(bundle_state):

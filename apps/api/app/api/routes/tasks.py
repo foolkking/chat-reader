@@ -17,9 +17,9 @@ from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.editing.errors import MessageEditError
 from app.services.background_jobs import (
     ACTIVE_JOB_STATUSES,
-    CANCELLABLE_JOB_TYPES,
     request_background_job_cancellation,
     retry_background_job,
+    supports_job_cancellation,
 )
 from app.services.import_queue import (
     ACTIVE_IMPORT_STATUSES, committed_import_results, conversation_ids_for_import,
@@ -34,9 +34,6 @@ from app.services.adaptive_import.reentry import (
 )
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
-SUPERVISED_CANCELLABLE_JOB_TYPES = {
-    "conversation_export", "attachment_batch_download", "offline_package",
-}
 
 
 def _is_receiving_extension(record: ImportRecord) -> bool:
@@ -46,8 +43,7 @@ def _is_receiving_extension(record: ImportRecord) -> bool:
 
 
 def _job_cancellable(job, *, supervised=False):
-    allowed = CANCELLABLE_JOB_TYPES | (SUPERVISED_CANCELLABLE_JOB_TYPES if supervised else set())
-    return job.job_type in allowed and job.status in {"queued", "processing", "cancelling"}
+    return job.status in ACTIVE_JOB_STATUSES and supports_job_cancellation(job, supervised=supervised)
 
 
 @router.get("/active", response_model=list[BackgroundTaskRead])
@@ -415,6 +411,10 @@ def _job_task(job: BackgroundJob, *, modes=None) -> BackgroundTaskRead:
         result["target_user_id"] = payload["target_user_id"]
     if payload.get("parent_task_id") and not result.get("parent_task_id"):
         result["parent_task_id"] = payload["parent_task_id"]
+    wait = public_wait(result) if job.phase in {"waiting_resources", "resource_paused"} else None
+    # Scheduler counters and timestamps are private. Publish only validated
+    # wait fields, and never carry an earlier wait into an active result.
+    result.pop("resource_wait", None)
     return BackgroundTaskRead(
         job_id=job.id,
         recovery_mode=(modes or {}).get(job.id),
@@ -429,7 +429,7 @@ def _job_task(job: BackgroundJob, *, modes=None) -> BackgroundTaskRead:
         export_format=_task_export_format(job.job_type, payload),
         offline_target=_offline_download_target(job.job_type, payload),
         result=result,
-        resource_wait=public_wait(result) if job.phase in {"waiting_resources", "resource_paused"} else None,
+        resource_wait=wait,
         failure=(
             public_import_failure(
                 result.get("failure"), error_message=job.error_message,
@@ -538,6 +538,8 @@ def _import_task(record: ImportRecord, db: Session, *, results=None) -> Backgrou
                 **({"source_cleanup": receipt} if receipt else {})},
         error_message=public_task_error(record.error_message, fallback="IMPORT_FAILED"),
         resource_wait=public_wait(record.analysis_summary) if record.phase in {"waiting_resources", "resource_paused"} else None,
+        progress_updated_at=(record.analysis_summary or {}).get("progress_updated_at")
+        if record.error_message in {"TASK_STALLED", "TASK_EXECUTION_INTERRUPTED"} else None,
         failure=(
             public_import_failure(
                 (record.analysis_summary or {}).get("failure"),
