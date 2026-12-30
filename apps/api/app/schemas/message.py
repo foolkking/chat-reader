@@ -127,6 +127,7 @@ class DialogueIndexItem(BaseModel):
 
 class DialogueIndexResponse(BaseModel):
     conversation_id: UUID
+    source_revision: int | None = None
     items: list[DialogueIndexItem]
     message_count: int
     turn_count: int

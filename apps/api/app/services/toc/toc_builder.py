@@ -197,7 +197,8 @@ def _heading_source_rows(db: Session, conversation_id: uuid.UUID):
             RenderBlock.plain_text,
             RenderBlock.data,
         )
-        .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+        .join(MessageVersion, (MessageVersion.id == Message.current_version_id)
+              & (MessageVersion.message_id == Message.id))
         .join(RenderBlock, RenderBlock.message_version_id == MessageVersion.id)
         .filter(
             Message.conversation_id == conversation_id,

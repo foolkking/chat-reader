@@ -13,6 +13,7 @@ from sqlalchemy import Boolean, DateTime, Integer, JSON, String, Uuid, inspect
 from app.services.editing.attachment_reference_rewriter import (
     attachment_markdown_ids, attachment_blocks_ids, markdown_reference_context,
 )
+from app.services.reading.locator_fields import READER_BLOCK_KEYS, embedded_references
 from app.services.exporting.personal_archive import PERSONAL_ARCHIVE_FORMAT, PERSONAL_ARCHIVE_VERSION, PERSONAL_TABLE_MODELS
 from app.services.exporting.system_archive import (
     SystemArchiveError, _ArchiveRows, _decode_payload, _read_manifest,
@@ -24,36 +25,10 @@ EXTRA_REFERENCES = {
     ("messages", "current_version_id"): "message_versions",
     ("message_versions", "based_on_version_id"): "message_versions",
 }
-EMBEDDED_REFERENCES = {
-    "conversation_id": "conversations", "conversationId": "conversations",
-    "message_id": "messages", "messageId": "messages",
-    "message_version_id": "message_versions", "messageVersionId": "message_versions",
-    "current_version_id": "message_versions", "version_id": "message_versions",
-    "annotation_id": "annotations", "annotationId": "annotations",
-    "attachment_id": "attachments", "attachmentId": "attachments",
-}
 EMBEDDED_COLUMNS = {
     "notebooks": ("blocks",), "reading_positions": ("anchor_data",),
     "annotations": ("metadata_",), "attachments": ("metadata_",),
 }
-READER_BLOCK_KEYS = frozenset(("block_id", "blockId", "render_block_id", "renderBlockId"))
-LOCATOR_REFERENCES = {**EMBEDDED_REFERENCES, "currentVersionId": "message_versions", "versionId": "message_versions"}
-
-
-def _has_block(value):
-    if isinstance(value, list):
-        return any(_has_block(item) for item in value)
-    return isinstance(value, dict) and (
-        not READER_BLOCK_KEYS.isdisjoint(value) or any(_has_block(item) for item in value.values())
-    )
-
-
-def embedded_references(value, *, reader):
-    # A locator can put its version on the parent of a list of blocks.
-    # Unrelated metadata and attachment-provider version IDs are opaque.
-    if reader and ("versionId" in value or "currentVersionId" in value) and _has_block(value):
-        return LOCATOR_REFERENCES
-    return EMBEDDED_REFERENCES
 
 
 def references_for(name, model, table_models=PERSONAL_TABLE_MODELS):

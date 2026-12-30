@@ -221,18 +221,21 @@ def selected(record, source, indexes=None, *, ranges=None, selected_count=None, 
             invalid()
         from app.services.adaptive_import.native_append_source import SelectionCursor, read_page as read_native_page
         cursor = SelectionCursor()
-    group, rows = -1, []
+    offset, rows = 0, []
     for start, end in intervals:
         for i in range(start, end):
-            if i // PAGE != group:
-                group = i // PAGE
+            if not offset <= i < offset + len(rows):
+                group, offset = i // PAGE, (i // PAGE) * PAGE
                 if cursor is not None:
-                    rows = read_native_page(db, record.owner_user_id, source, group, cursor=cursor)
+                    # Coalesce only contiguous selected pages. A gap still
+                    # seeks once and re-establishes the preceding question.
+                    span = min(5, (end - 1) // PAGE - group + 1)
+                    rows = read_native_page(db, record.owner_user_id, source, group, cursor=cursor, span=span)
                 else:
                     rows = read_page(record, source, group, db=db) if db is not None else read_page(record, source, group)
-            if i % PAGE >= len(rows):
+            if i - offset >= len(rows):
                 invalid()
-            row = rows[i % PAGE]
+            row = rows[i - offset]
             if row["index"] != i:
                 invalid()
             yield row

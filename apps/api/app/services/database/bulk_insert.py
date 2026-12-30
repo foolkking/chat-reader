@@ -51,7 +51,13 @@ def _insert_matching_rows(
         params[table.c.search_tsv] = func.to_tsvector(
             literal_column("'pg_catalog.simple'::regconfig"), params[table.c.search_text],
         )
-        db.execute(insert(table).values(params), [{f"d_{k}": v for k, v in row.items()} for row in rows])
+        statement = insert(table).values(params)
+        if len(rows) > 1:
+            # PostgreSQL's SQLAlchemy dialect can group the batch into one
+            # VALUES list when a result is requested. Keep the existing
+            # per-row vector expression, defaults and transaction boundary.
+            statement = statement.returning(table.c.id)
+        db.execute(statement, [{f"d_{k}": v for k, v in row.items()} for row in rows]).close()
         return
 
     columns = [mapper.attrs[key].columns[0] for key in keys]

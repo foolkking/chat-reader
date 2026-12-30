@@ -21,7 +21,6 @@ from app.models.message_version import MessageVersion
 from app.models.project import Project
 from app.models.render_block import RenderBlock
 from app.models.search_document import SearchDocument
-from app.models.source_message_ref import SourceMessageRef
 from app.services.canonical.block_builder import build_basic_render_blocks
 from app.services.import_pipeline.canonical_draft import (
     BLOCK_BUILDER_VERSION,
@@ -43,12 +42,8 @@ from app.services.editing.conversation_merge_service import (
 )
 from app.services.editing.attachment_reference_rewriter import (
     ASSET_REFERENCE_RE,
-    assert_attachment_ids_mapped,
     attachment_markdown_ids,
-    attachment_blocks_ids,
     attachment_source_references,
-    markdown_reference_context,
-    rewrite_attachment_markdown,
 )
 from app.services.assets.scanner import scan_status_allows_use
 from app.services.database.bulk_insert import insert_rows
@@ -94,7 +89,7 @@ class ConversationTransformResult:
 
 @dataclass(frozen=True)
 class ConversationSplitGroup:
-    messages: list[Message]
+    message_ids: list[uuid.UUID]
     suggested_title: str
 
 
@@ -619,15 +614,8 @@ def split_conversation(
     project_id: uuid.UUID | None = None,
 ) -> ConversationTransformResult:
     source = _get_active_conversation(db, conversation_id)
-    messages = _active_messages(db, source.id)
-    start_index = _message_index(messages, start_message_id)
-    end_index = _message_index(messages, end_message_id) if end_message_id else len(messages) - 1
-    if start_index > end_index:
-        raise MessageEditError("Start message must come before end message.")
-    selected = messages[start_index : end_index + 1]
-    if not selected:
-        raise MessageEditError("Conversation split range is empty.")
-
+    selected = _split_range(db, source.id, start_message_id, end_message_id)
+    revision = (source.owner_user_id, source.offline_revision, source.status)
     split_title = (title or f"{source.display_title} split").strip()
     new_conversation = _create_empty_conversation(
         db=db,
@@ -636,14 +624,9 @@ def split_conversation(
         source_profile="split",
         owner_user_id=source.owner_user_id,
     )
-    copied_count = _copy_messages_to_conversation(
-        db=db,
-        target=new_conversation,
-        source_messages=selected,
-        source_operation="conversation_split",
-    )
-    _refresh_conversation_stats(db, new_conversation.id)
+    copied_count = _copy_split_history(db, new_conversation, source, selected, "conversation_split")
     _attach_conversation_to_project(db, new_conversation.id, project_id)
+    _validate_split_revision(db, source.id, revision)
     db.add(
         ConversationEvent(
             id=uuid.uuid4(),
@@ -667,9 +650,45 @@ def split_conversation(
             created_by="user",
         )
     )
-    rebuild_search_and_toc_for_conversation(db, new_conversation.id)
     db.flush()
     return ConversationTransformResult(conversation=new_conversation, message_count=copied_count)
+
+
+def _split_range(db, cid, start, end):
+    selected = db.query(Message.id, Message.order_key).filter(
+        Message.conversation_id == cid, Message.is_deleted.is_(False))
+    anchors = dict(selected.filter(Message.id.in_([start, end] if end else [start])).all())
+    if start not in anchors or (end and end not in anchors):
+        raise MessageEditError("Message not found in conversation.", HTTPStatus.NOT_FOUND)
+    rows = selected.filter(Message.order_key >= anchors[start])
+    if end:
+        rows = rows.filter(Message.order_key <= anchors[end])
+    result = [row.id for row in rows.order_by(Message.order_key, Message.created_in_system_at, Message.id).yield_per(256)]
+    if not result:
+        raise MessageEditError("Start message must come before end message.")
+    return result
+
+
+def _validate_split_revision(db, cid, revision):
+    current = db.query(Conversation.owner_user_id, Conversation.offline_revision, Conversation.status).filter(
+        Conversation.id == cid, Conversation.deleted_at.is_(None), Conversation.status != "deleted",
+    ).with_for_update(read=True).one_or_none()
+    if current is None or tuple(current) != revision:
+        raise MessageEditError("Split source changed. Review the selection and retry.", HTTPStatus.CONFLICT,
+                               code="SPLIT_SOURCE_CHANGED")
+
+
+def _copy_split_history(db, target, source, message_ids, operation, *, progress=None, indexed=None):
+    try:
+        return copy_conversation_history(
+            db, target=target, sources=[source], selected_ids=message_ids, operation=operation,
+            progress_callback=progress, index_progress=indexed,
+        ).message_count
+    except MessageEditError:
+        raise
+    except ValueError as exc:
+        raise MessageEditError("Unable to verify the selected message history.", 422,
+                               code="SPLIT_HISTORY_INVALID") from exc
 
 
 def plan_conversation_split(
@@ -683,21 +702,29 @@ def plan_conversation_split(
     message_ids: list[uuid.UUID] | None = None,
 ) -> list[ConversationSplitGroup]:
     source = _get_active_conversation(db, conversation_id)
-    messages = _active_messages(db, source.id)
-    if not messages:
-        raise MessageEditError("Conversation has no messages.")
     if mode == "range_copy":
         if start_message_id is None:
             raise MessageEditError("A range start message is required.")
-        start_index = _message_index(messages, start_message_id)
-        end_index = _message_index(messages, end_message_id) if end_message_id else len(messages) - 1
-        if start_index > end_index:
-            raise MessageEditError("Start message must come before end message.")
-        return [ConversationSplitGroup(messages[start_index : end_index + 1], f"{source.display_title} excerpt")]
+        selected = _split_range(db, source.id, start_message_id, end_message_id)
+        return [ConversationSplitGroup(selected, f"{source.display_title} excerpt")]
+    # The preview response needs the ordered keys, never a graph of ORM objects.
+    keys = db.query(Message.id).filter(Message.conversation_id == source.id, Message.is_deleted.is_(False))
+    if mode == "discrete_copy" and message_ids and len(message_ids) <= 200:
+        # A small excerpt should not enumerate the full source. Larger lists
+        # avoid unbounded bind parameters and retain canonical source order.
+        keys = keys.filter(Message.id.in_(message_ids))
+    messages = [mid for mid, in keys.order_by(Message.order_key, Message.created_in_system_at, Message.id).yield_per(256)]
+    if not messages and mode == "discrete_copy" and message_ids:
+        raise MessageEditError("Every selected message must belong to the conversation.")
+    if not messages:
+        raise MessageEditError("Conversation has no messages.")
     if mode == "boundary_copy":
         if boundary_message_id is None:
             raise MessageEditError("A boundary message is required.")
-        boundary_index = _message_index(messages, boundary_message_id)
+        try:
+            boundary_index = messages.index(boundary_message_id)
+        except ValueError as exc:
+            raise MessageEditError("Message not found in conversation.", HTTPStatus.NOT_FOUND) from exc
         if boundary_index >= len(messages) - 1:
             raise MessageEditError("The boundary must leave messages on both sides.")
         return [
@@ -711,7 +738,7 @@ def plan_conversation_split(
         if len(set(requested)) != len(requested):
             raise MessageEditError("Duplicate message ids are not allowed.")
         requested_set = set(requested)
-        selected = [message for message in messages if message.id in requested_set]
+        selected = [identity for identity in messages if identity in requested_set]
         if len(selected) != len(requested):
             raise MessageEditError("Every selected message must belong to the conversation.")
         return [ConversationSplitGroup(selected, f"{source.display_title} selection")]
@@ -726,10 +753,14 @@ def execute_conversation_split(
     groups: list[ConversationSplitGroup],
     titles: list[str] | None = None,
     project_id: uuid.UUID | None = None,
+    progress_callback=None,
 ) -> list[ConversationTransformResult]:
     source = _get_active_conversation(db, conversation_id)
+    revision = (source.owner_user_id, source.offline_revision, source.status)
     requested_titles = titles or []
     results: list[ConversationTransformResult] = []
+    total = sum(len(group.message_ids) for group in groups)
+    completed = 0
     for index, group in enumerate(groups):
         title = (requested_titles[index] if index < len(requested_titles) else group.suggested_title).strip()
         if not title:
@@ -741,14 +772,18 @@ def execute_conversation_split(
             source_profile=mode,
             owner_user_id=source.owner_user_id,
         )
-        copied_count = _copy_messages_to_conversation(
-            db=db,
-            target=target,
-            source_messages=group.messages,
-            source_operation=f"conversation_{mode}",
-        )
-        _refresh_conversation_stats(db, target.id)
-        _attach_conversation_to_project(db, target.id, project_id)
+        def report(phase, percent, processed, size, details=None):
+            if progress_callback:
+                fraction = (completed + percent * size / 100) / max(total, 1)
+                progress_callback(phase, 5 + round(93 * fraction), completed + processed, total, details)
+
+        def indexed(count):
+            size = len(group.message_ids)
+            report("search", 88, size, size, {"indexed_documents": count})
+
+        copied_count = _copy_split_history(db, target, source, group.message_ids, f"conversation_{mode}",
+                                           progress=report, indexed=indexed)
+        completed += copied_count
         db.add(ConversationEvent(
             id=uuid.uuid4(),
             conversation_id=target.id,
@@ -756,8 +791,22 @@ def execute_conversation_split(
             payload={"source_conversation_id": str(source.id), "mode": mode, "message_count": copied_count},
             created_by="user",
         ))
-        rebuild_search_and_toc_for_conversation(db, target.id)
         results.append(ConversationTransformResult(target, copied_count))
+    # Placement takes the account's navigation lock. Do not hold it while
+    # copying the second half of a boundary split. Revalidate the destination
+    # under the same lock order as other navigation writes.
+    if project_id is not None:
+        from app.services.navigation_order_lock import lock_navigation_order
+        lock_navigation_order(db.connection(), revision[0])
+        destination = db.query(Project.id).filter(
+            Project.id == project_id, Project.owner_user_id == revision[0], Project.is_archived.is_(False),
+        ).with_for_update(read=True).one_or_none()
+        if destination is None:
+            raise MessageEditError("Split destination unavailable.", HTTPStatus.NOT_FOUND,
+                                   code="SPLIT_DESTINATION_CHANGED")
+    for result in results:
+        _attach_conversation_to_project(db, result.conversation.id, project_id)
+    _validate_split_revision(db, source.id, revision)
     db.add(ConversationEvent(
         id=uuid.uuid4(),
         conversation_id=source.id,
@@ -939,6 +988,8 @@ def _get_current_version(db: Session, message: Message) -> MessageVersion:
     version = db.get(MessageVersion, message.current_version_id)
     if version is None:
         raise MessageEditError("Current message version not found.", HTTPStatus.NOT_FOUND)
+    if version.message_id != message.id:
+        raise MessageEditError("Message version changed. Reload the conversation.", HTTPStatus.CONFLICT)
     return version
 
 
@@ -1140,6 +1191,8 @@ def _create_version(
 def _lock_unchanged_message(db: Session, message: Message) -> None:
     """Serialize source writes without mistaking lineage for the current base."""
     source = db.get(MessageVersion, message.current_version_id) if message.current_version_id else None
+    if source is not None and source.message_id != message.id:
+        raise MessageEditError("Message version changed. Reload the conversation.", HTTPStatus.CONFLICT)
     expected = (message.current_version_id, message.content_hash, message.is_deleted, source.display_text if source else None)
     with db.no_autoflush:
         current = db.query(Message.current_version_id, Message.content_hash, Message.is_deleted, MessageVersion.display_text).outerjoin(
@@ -1462,13 +1515,9 @@ def _refresh_conversation_stats(
     # Preserve the historical canonical hash exactly. Only its plain-text
     # projection is required: loading each ORM version also loaded display
     # Markdown and the complete blocks JSON, with one query per message.
-    from app.services.canonical.stream_persistence import conversation_hash
+    from app.services.canonical.stream_persistence import conversation_hash, ordered_hash_rows
     db.flush()
-    rows = (db.query(Message.role, Message.author_label, Message.turn_index, MessageVersion.plain_text,
-                     Message.current_version_id, MessageVersion.id.label('resolved_version_id'))
-            .outerjoin(MessageVersion, MessageVersion.id == Message.current_version_id)
-            .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
-            .order_by(Message.order_key).yield_per(8))
+    rows = ordered_hash_rows(db, conversation_id)
     count = 0
     turns = TurnCounter()
     first_user = None
@@ -1484,7 +1533,10 @@ def _refresh_conversation_stats(
             if row.role == "user" and first_user is None:
                 first_user = row.plain_text
             yield row
-    digest = conversation_hash(texts())
+    try:
+        digest = conversation_hash(texts())
+    finally:
+        rows.close()
     conversation.message_count = count
     conversation.turn_count = turns.count
     conversation.first_user_message = first_user
@@ -1823,78 +1875,6 @@ def _refresh_turn_indexes(db: Session, conversation_id: uuid.UUID | None) -> Non
         message.turn_index = turn_index
 
 
-def _copy_messages_to_conversation(
-    db: Session,
-    target: Conversation,
-    source_messages: list[Message],
-    source_operation: str,
-    progress_callback: MergeProgressCallback | None = None,
-) -> int:
-    source_versions = [_get_current_version(db, message) for message in source_messages]
-    _verified_transform_reference_counts(db, source_messages, source_versions)
-    attachment_id_map = _clone_split_attachments(
-        db,
-        target=target,
-        source_version_ids=[version.id for version in source_versions],
-        source_operation=source_operation,
-    )
-    count = 0
-    for index, (source_message, version) in enumerate(zip(source_messages, source_versions, strict=True), start=1):
-        context = markdown_reference_context(version.display_text or "", blocks=version.blocks or [])
-        assert_attachment_ids_mapped(
-            attachment_markdown_ids(version.display_text or "") | attachment_blocks_ids(version.blocks or [], context),
-            attachment_id_map,
-        )
-        retained_counts = Counter(
-            attachment_id_map[identity]
-            for identity, in db.query(MessageVersionAttachment.attachment_id)
-            .filter(MessageVersionAttachment.message_version_id == version.id)
-        )
-        copied_message, copied_version = _create_message_with_version(
-            db=db,
-            conversation_id=target.id,
-            role=source_message.role,
-            author_label=source_message.author_label,
-            text=rewrite_attachment_markdown(version.display_text, attachment_id_map),
-            order_key=f"{index:06d}",
-            turn_index=source_message.turn_index,
-            created_at=source_message.created_at,
-            edit_type=source_operation,
-            edit_reason=source_operation.replace("_", " "),
-            created_by="user",
-            source_type=source_operation,
-            based_on_version_id=version.id,
-            retained_missing_counts=retained_counts,
-        )
-        _copy_split_attachment_occurrences(
-            db,
-            source_version_id=version.id,
-            target_version_id=copied_version.id,
-            attachment_id_map=attachment_id_map,
-        )
-        db.add(
-            SourceMessageRef(
-                id=uuid.uuid4(),
-                message_id=copied_message.id,
-                source_type=target.source_type,
-                source_profile=target.source_profile,
-                source_conversation_id=str(source_message.conversation_id),
-                source_message_id=str(source_message.id),
-                raw_metadata={
-                    "source_operation": source_operation,
-                    "source_order_key": source_message.order_key,
-                    "source_version_id": str(version.id),
-                },
-            )
-        )
-        count += 1
-        if progress_callback and (count == len(source_messages) or count % 5 == 0):
-            progress = 10 + round(70 * count / max(len(source_messages), 1))
-            _report_merge(progress_callback, "copying", progress, count, len(source_messages))
-    _renumber_conversation(db, target.id)
-    return count
-
-
 def _verified_transform_reference_counts(db: Session, messages, versions) -> dict[uuid.UUID, int]:
     """Server-only copy allowance, never inferred from client declarations.
 
@@ -1915,103 +1895,6 @@ def _verified_transform_reference_counts(db: Session, messages, versions) -> dic
             .yield_per(200)
         )
     return counts
-
-
-def _clone_split_attachments(
-    db: Session,
-    *,
-    target: Conversation,
-    source_version_ids: list[uuid.UUID],
-    source_operation: str,
-) -> dict[uuid.UUID, uuid.UUID]:
-    source_attachment_ids = [
-        row[0]
-        for row in db.query(MessageVersionAttachment.attachment_id)
-        .filter(MessageVersionAttachment.message_version_id.in_(source_version_ids))
-        .distinct()
-        .all()
-    ]
-    if not source_attachment_ids:
-        return {}
-    attachments = (
-        db.query(Attachment)
-        .filter(Attachment.id.in_(source_attachment_ids), Attachment.deleted_at.is_(None))
-        .order_by(Attachment.created_at, Attachment.id)
-        .all()
-    )
-    if len(attachments) != len(source_attachment_ids):
-        raise MessageEditError("One or more source attachments are unavailable.", 409)
-    attachment_id_map: dict[uuid.UUID, uuid.UUID] = {}
-    for source in attachments:
-        target_id = uuid.uuid4()
-        attachment_id_map[source.id] = target_id
-        db.add(Attachment(
-            id=target_id,
-            conversation_id=target.id,
-            asset_object_id=source.asset_object_id,
-            import_id=source.import_id,
-            original_filename=source.original_filename,
-            display_name=source.display_name,
-            declared_mime_type=source.declared_mime_type,
-            detected_mime_type=source.detected_mime_type,
-            status=source.status,
-            scan_status=source.scan_status,
-            source_type=source_operation,
-            source_attachment_id=str(source.id),
-            metadata_={**(source.metadata_ or {}), "copied_from_source_type": source.source_type},
-            resolution_status=source.resolution_status,
-            created_at=source.created_at,
-        ))
-    db.flush()
-    return attachment_id_map
-
-
-def _copy_split_attachment_occurrences(
-    db: Session,
-    *,
-    source_version_id: uuid.UUID,
-    target_version_id: uuid.UUID,
-    attachment_id_map: dict[uuid.UUID, uuid.UUID],
-) -> None:
-    if not attachment_id_map:
-        return
-    source_rows = (
-        db.query(MessageVersionAttachment)
-        .filter(MessageVersionAttachment.message_version_id == source_version_id)
-        .order_by(MessageVersionAttachment.display_order, MessageVersionAttachment.id)
-        .all()
-    )
-    db.query(MessageVersionAttachment).filter(
-        MessageVersionAttachment.message_version_id == target_version_id
-    ).delete(synchronize_session=False)
-    for row in source_rows:
-        target_attachment_id = attachment_id_map.get(row.attachment_id)
-        if target_attachment_id is None:
-            raise MessageEditError("A source attachment occurrence cannot be mapped.", 409)
-        db.add(MessageVersionAttachment(
-            id=uuid.uuid4(),
-            message_version_id=target_version_id,
-            attachment_id=target_attachment_id,
-            occurrence_key=row.occurrence_key,
-            placement=row.placement,
-            relation_type=row.relation_type,
-            display_order=row.display_order,
-            block_index=row.block_index,
-            display_mode=row.display_mode,
-            alt_text=row.alt_text,
-            caption=row.caption,
-        ))
-
-
-def _report_merge(
-    callback: MergeProgressCallback | None,
-    phase: str,
-    progress: int,
-    processed: int,
-    total: int,
-) -> None:
-    if callback is not None:
-        callback(phase, progress, processed, total)
 
 
 def _attach_conversation_to_project(

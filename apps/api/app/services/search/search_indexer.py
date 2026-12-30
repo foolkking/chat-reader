@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select, text, update, or_
+from sqlalchemy import func, select, text, update, or_
 from sqlalchemy.orm import Session, aliased
 
 from app.models.conversation import Conversation
@@ -27,6 +27,17 @@ _BODY_READ_BATCH_SIZE = 8
 
 def _read_batch():
     return 1 if streaming_budget() else _BODY_READ_BATCH_SIZE
+
+
+def _short_projection(query, names):
+    """Only widen cursors over small, newly written data in the caller's transaction."""
+    columns = [column["expr"] for column in query.column_descriptions if column["name"] in names]
+    if len(columns) != len(names):
+        return query
+    wide = or_(*(func.octet_length(column) > 4096 // len(columns) for column in columns))
+    if query.order_by(None).filter(wide).with_entities(Message.id).first() is not None:
+        return query
+    return query.yield_per(128)
 
 
 @dataclass(frozen=True)
@@ -121,7 +132,7 @@ def sync_heading_documents(db: Session, conversation: Conversation) -> None:
 
 def rebuild_search_documents_for_conversation(
     db: Session, conversation_id: uuid.UUID, *, on_indexed: Callable[[int], None] | None = None,
-    message_ids=None, initial: InitialIndexContent | None = None,
+    message_ids=None, initial: InitialIndexContent | None = None, new_copy: bool = False,
 ) -> SearchIndexResult:
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.deleted_at is not None:
@@ -190,12 +201,16 @@ def rebuild_search_documents_for_conversation(
     # Avoid joining messages back to itself before PostgreSQL has statistics
     # for the newly inserted rows. Tables without order keys still use IDs.
     suffix = appended_suffix(message_ids)
+    small_reads = (initial is None and (new_copy or suffix is not None) and conversation.message_count >= 128
+                   and not streaming_budget() and db.get_bind().dialect.name == "postgresql")
     message_filter = None
     if message_ids is not None:
         message_filter = suffix.whereclause if suffix is not None else Message.id.in_(message_ids)
     message_rows = _message_version_rows(db, conversation.id)
     if message_filter is not None:
         message_rows = message_rows.filter(message_filter)
+    if small_reads:
+        message_rows = _short_projection(message_rows, {"role", "plain_text", "display_text"})
     for row in message_rows:
         # Search snippets use the rendered plain-text representation. Keep
         # Markdown source as the canonical authority, but do not leak its
@@ -228,7 +243,16 @@ def rebuild_search_documents_for_conversation(
         publish_batch()
 
     heading_query = db.query(Heading).filter(Heading.conversation_id == conversation.id)
-    if message_ids is not None:
+    if suffix is not None and "reader_append_through" in suffix.get_execution_options():
+        # The TOC builder just wrote these headings with the source order key.
+        # Before ANALYZE a semi-join can rescan the entire new suffix per row.
+        # Prefix repair deliberately uses a different, unmarked selection.
+        bounds = suffix.get_execution_options()
+        heading_query = heading_query.filter(
+            Heading.order_key > bounds["reader_append_after"],
+            Heading.order_key <= bounds["reader_append_through"],
+        )
+    elif message_ids is not None:
         heading_query = heading_query.filter(Heading.message_id.in_(message_ids))
     headings = heading_query.yield_per(1 if streaming_budget() else 500)
     for heading in headings if initial is None or initial.headings else ():
@@ -251,7 +275,8 @@ def rebuild_search_documents_for_conversation(
             RenderBlock.plain_text,
             RenderBlock.data,
         )
-        .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+        .join(MessageVersion, (MessageVersion.id == Message.current_version_id)
+              & (MessageVersion.message_id == Message.id))
         .join(RenderBlock, RenderBlock.message_version_id == MessageVersion.id)
         .filter(
             Message.conversation_id == conversation.id,
@@ -295,6 +320,10 @@ def rebuild_search_documents_for_conversation(
     attachment_rows = _attachment_rows(db, conversation.id) if initial is None or initial.attachments else ()
     if message_filter is not None:
         attachment_rows = attachment_rows.filter(message_filter)
+    if small_reads:
+        attachment_rows = _short_projection(attachment_rows, {
+            "role", "display_name", "original_filename", "mime_type", "extract_storage_key", "extract_status",
+        })
     for row in attachment_rows:
         extracted = _attachment_excerpt(row)
         search_text = " ".join(
@@ -477,7 +506,8 @@ def _message_version_rows(db: Session, conversation_id: uuid.UUID):
             MessageVersion.plain_text,
             MessageVersion.display_text,
         )
-        .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+        .join(MessageVersion, (MessageVersion.id == Message.current_version_id)
+              & (MessageVersion.message_id == Message.id))
         .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
         .order_by(Message.order_key.asc())
         .yield_per(_read_batch())

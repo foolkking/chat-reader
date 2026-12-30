@@ -2629,6 +2629,150 @@ test("failed project-filter loading retains URL scope through project retry", as
 });
 
 for (const [width, zh] of [[375, true], [1440, false]] as const) {
+  test(`${width}px: split pages load on demand and reject edits between pages`, async ({ page }, info) => {
+    await preferences(page, zh);
+    await page.setViewportSize({ width, height: 900 });
+    const source = JSON.stringify({
+      metadata: { title: `Synthetic ranges ${width}`, powered_by: "ChatGPT Exporter" },
+      messages: Array.from({ length: 206 }, (_, i) => ({
+        role: i % 2 ? "Response" : "Prompt", say: `Synthetic line ${i + 1} ${width}`,
+      })),
+    });
+    const preview = await page.request.post("/api/imports/preview", {
+      multipart: { files: { name: "ranges.json", mimeType: "application/json", buffer: Buffer.from(source) } },
+    });
+    expect(preview.ok()).toBe(true);
+    const api = `/api/imports/${(await preview.json()).import_id}`;
+    expect((await page.request.post(`${api}/commit`)).ok()).toBe(true);
+    let cid = "";
+    await expect.poll(async () => {
+      const state = await (await page.request.get(`${api}/status`)).json();
+      if (state.status === "committed") cid = state.conversation_ids[0];
+      return state.status;
+    }, { timeout: 45_000 }).toBe("committed");
+    const path = `/api/conversations/${cid}`;
+    const created: string[] = [];
+    try {
+      await page.goto(`/conversations/${cid}`);
+      await page.locator(width < 768 ? "[data-reader-mobile-more-actions='true']" : "[data-reader-header-more-actions='true']").click();
+      const reads: number[] = [];
+      page.on("request", request => {
+        const url = new URL(request.url());
+        if (url.pathname === `${path}/dialogue-index`) reads.push(Number(url.searchParams.get("limit")));
+      });
+      await openReaderAction(page, "split-conversation");
+      const dialog = page.getByRole("dialog", { name: zh ? "拆分对话" : "Split conversation", exact: true });
+      const range = dialog.getByRole("combobox", { name: zh ? "跳至消息范围" : "Go to messages" });
+      await expect(range).toHaveValue("0");
+      expect(reads.filter(n => n === 100)).toHaveLength(1);
+      const start = dialog.getByRole("spinbutton", { name: zh ? "起始消息" : "Start", exact: true });
+      const end = dialog.getByRole("spinbutton", { name: zh ? "结束消息" : "End", exact: true });
+      await expect(end).toHaveValue("206");
+      await start.fill("99");
+      await end.fill("102");
+      const generate = dialog.getByRole("button", { name: zh ? "生成预览" : "Preview", exact: true });
+      await generate.click();
+      await expect(dialog.getByRole("textbox")).toHaveCount(1);
+      await expect(dialog.getByText(zh ? "结果 1 · 4 条消息" : "Result 1 · 4 messages", { exact: true })).toBeVisible();
+      await range.selectOption("1");
+      await expect(dialog.getByText(`Synthetic line 101 ${width}`, { exact: true }).first()).toBeVisible();
+      await expect(start).toHaveValue("99");
+      await expect(end).toHaveValue("102");
+      await expect(dialog.getByText(`Synthetic line 99 ${width}`, { exact: true })).toBeVisible();
+      await expect(dialog.getByText(`Synthetic line 102 ${width}`, { exact: true })).toHaveCount(2);
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await dialog.screenshot({ path: info.outputPath(`split-pages-${width}.png`) });
+      const last = (await (await page.request.get(`${path}/dialogue-index?offset=205&limit=1`)).json()).items[0];
+      const edited = await page.request.patch(`/api/messages/${last.message_id}`, { data: { content_markdown: "Changed after preview" } });
+      expect(edited.status()).toBe(200);
+      await range.selectOption("2");
+      const retry = dialog.getByRole("button", { name: zh ? "重试读取" : "Retry reading" });
+      await expect(retry).toBeVisible();
+      const create = dialog.getByRole("button", { name: zh ? "创建新对话" : "Create", exact: true });
+      await expect(create).toBeDisabled();
+      await retry.click();
+      await expect(range).toHaveValue("0");
+      await dialog.getByRole("button", { name: zh ? "离散消息" : "Discrete", exact: true }).click();
+      await dialog.getByRole("button", { name: new RegExp(`Synthetic line 2 ${width}$`) }).click();
+      await range.selectOption("2");
+      await dialog.getByRole("button", { name: /Changed after preview/ }).click();
+      await range.selectOption("0");
+      await expect(dialog.getByRole("button", { name: new RegExp(`Synthetic line 2 ${width}$`) })).toHaveAttribute("aria-pressed", "true");
+      await generate.click();
+      await expect(create).toBeEnabled();
+      const submitted = page.waitForResponse(r => r.url().endsWith(`${path}/split-workspace/requests`));
+      await create.click();
+      const response = await submitted;
+      expect(response.status()).toBe(200);
+      const result = (await response.json()).conversations[0];
+      created.push(result.conversation_id);
+      expect(result.message_count).toBe(2);
+      const copied = await page.request.get(`/api/conversations/${result.conversation_id}/dialogue-index`);
+      expect((await copied.json()).items.map((item: { preview: string }) => item.preview))
+        .toEqual([`Synthetic line 2 ${width}`, "Changed after preview"]);
+      expect(reads).toContain(1);
+      expect(Math.max(...reads)).toBeLessThanOrEqual(100);
+    } finally {
+      for (const id of [...created, cid]) expect((await page.request.delete(`/api/conversations/${id}`)).ok()).toBe(true);
+    }
+  });
+
+  test(`${width}px: background split retains both results across refresh`, async ({ page }) => {
+    await preferences(page, zh);
+    await page.setViewportSize({ width, height: 900 });
+    // Exercise the byte threshold with a legal single edit even on the legacy
+    // 200,000-character fixture. Only the historical version is this large.
+    const historical = "原始版本".repeat(48000);
+    expect(new TextEncoder().encode(historical).byteLength).toBeGreaterThan(512 * 1024);
+    const created = await createConversation(page, `Synthetic background split ${width}`, undefined, historical);
+    const source = created.conversation.id;
+    const updated = await page.request.patch(`/api/messages/${created.messages[1].id}`, {
+      data: { content_markdown: "Short current version" },
+    });
+    expect(updated.status()).toBe(200);
+    const results: string[] = [];
+    try {
+      await page.goto(`/conversations/${source}`);
+      await page.locator(width < 768 ? "[data-reader-mobile-more-actions='true']" : "[data-reader-header-more-actions='true']").click();
+      await openReaderAction(page, "split-conversation");
+      const dialog = page.getByRole("dialog", { name: zh ? "拆分对话" : "Split conversation", exact: true });
+      await dialog.getByRole("button", { name: zh ? "边界双份" : "Boundary", exact: true }).click();
+      await dialog.getByRole("button", { name: zh ? "生成预览" : "Preview", exact: true }).click();
+      await expect(dialog.getByRole("textbox")).toHaveCount(2);
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const accepted = page.waitForResponse(r => r.url().endsWith(`/api/conversations/${source}/split-workspace/requests`));
+      await dialog.getByRole("button", { name: zh ? "创建新对话" : "Create", exact: true }).click();
+      const receipt = await accepted;
+      expect(receipt.status()).toBe(202);
+      const task = await receipt.json() as BackgroundTaskRead;
+      expect(task.status).toBe("queued");
+      expect(task.result.conversation_ids).toBeUndefined();
+      await expect(dialog).toHaveCount(0);
+      const panel = page.getByTestId("task-center-panel");
+      await expect(panel).toBeVisible();
+      await page.reload();
+      const sidebar = await openReaderSidebar(page);
+      await sidebar.getByTestId("sidebar-tasks-button").click();
+      const row = panel.locator(`[id="task-row-${task.job_id}"]`);
+      await expect(row.getByTestId("task-conversation_split-committed")).toBeVisible();
+      const complete = await (await page.request.get(`/api/tasks/${task.job_id}`)).json() as BackgroundTaskRead;
+      results.push(...(complete.result.conversation_ids ?? []));
+      expect(new Set(results).size).toBe(2);
+      await expect(row.getByRole("link")).toHaveCount(2);
+      for (const [index, id] of results.entries()) {
+        await expect(row.getByRole("link").nth(index)).toHaveAttribute("href", `/conversations/${id}`);
+        const read = await page.request.get(`/api/conversations/${id}/dialogue-index`);
+        expect(read.status()).toBe(200);
+        expect((await read.json()).items[0].role).toBe(index ? "assistant" : "user");
+      }
+      await row.getByRole("link").nth(1).click();
+      await expect(page).toHaveURL(new RegExp(`/conversations/${results[1]}$`));
+      await expect(page.getByText("Short current version", { exact: true }).first()).toBeVisible();
+    } finally {
+      for (const id of [...results, source]) expect((await page.request.delete(`/api/conversations/${id}`)).ok()).toBe(true);
+    }
+  });
+
   test(`${width}px: split receipts survive parent selection reset and retry an actual committed split without duplicates`, async ({ page }) => {
     await preferences(page, zh);
     await page.setViewportSize({ width, height: 900 });

@@ -1,8 +1,8 @@
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
-from sqlalchemy import case, update
+from sqlalchemy import LargeBinary, bindparam, case, func, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.annotation import ConversationAnnotation
@@ -12,14 +12,17 @@ from app.models.heading import Heading
 from app.services.conversation_revision import bump_offline_revision
 from app.models.import_record import utc_now
 from app.models.message import Message
-from app.services.canonical.stream_persistence import conversation_hash
-from app.services.canonical.turns import count_turns, renumbered_turns
+from app.services.canonical.stream_persistence import conversation_hash, ordered_hash_rows
+from app.services.editing.history_index import Identities, Plans, history_index
+from app.services.editing.history_locations import copy_position, copy_subjects, remap_locator
+from app.services.editing.errors import MessageEditError
 from app.models.message_version import MessageVersion
 from app.models.render_block import RenderBlock
 from app.models.source_message_ref import SourceMessageRef
 from app.services.database.bulk_insert import insert_rows
+from app.services.execution_control import business_progress
 from app.services.assets.scanner import scan_status_allows_use
-from app.services.editing.merge_attachment_recovery import MergeAttachmentRecovery, recover_occurrence_batch
+from app.services.editing.merge_attachment_recovery import MergeAttachmentRecovery, copied_versions, recover_occurrence_batch
 from app.services.import_pipeline.canonical_draft import content_hash, normalize_text
 from app.services.search.search_indexer import rebuild_search_documents_for_conversation
 from app.services.toc.toc_builder import _heading_level, _heading_text, _unique_slug
@@ -35,6 +38,9 @@ from app.services.editing.attachment_reference_rewriter import (
 
 MergeProgressCallback = Callable[[str, int, int, int], None]
 MERGE_BATCH_SIZE = 200
+# Indexed pages are also capped by bytes. In-place editing has no size
+# index and retains the smaller validation batch.
+INDEXED_VERSION_BATCH_SIZE = 200
 VERSION_BATCH_SIZE = 50
 
 
@@ -72,24 +78,6 @@ class MergeCopyResult:
     attachment_recovery: dict[str, int] = field(default_factory=dict)
 
 
-@dataclass(frozen=True, slots=True)
-class _MessagePlan:
-    source_id: uuid.UUID
-    source_conversation_id: uuid.UUID
-    target_id: uuid.UUID
-    source_current_version_id: uuid.UUID
-    role: str
-    author_label: str | None
-    order_key: str
-    turn_index: int | None
-    created_at: object
-    content_hash: str | None
-    estimated_height: int | None
-    block_count: int
-    char_count: int
-    is_heavy: bool
-
-
 def copy_conversation_history(
     db: Session,
     *,
@@ -97,102 +85,129 @@ def copy_conversation_history(
     sources: Sequence[Conversation],
     progress_callback: MergeProgressCallback | None = None,
     index_progress: Callable[[int], None] | None = None,
+    selected_ids: Sequence[uuid.UUID] | None = None,
+    operation: str = "conversation_merge",
 ) -> MergeCopyResult:
-    plans = _message_plans(db, sources)
-    total = len(plans)
-    _report(progress_callback, "creating", 10, 0, total)
-
-    message_id_map = {plan.source_id: plan.target_id for plan in plans}
-    version_id_map = _version_mapping(db, plans)
-    source_conversation_by_message = {plan.source_id: plan.source_conversation_id for plan in plans}
-    recovery = _insert_attachments(db, target, sources)
-    linked_versions = _prepare_attachment_recovery(
-        db, source_conversation_by_message, list(version_id_map), recovery, progress_callback, total,
-    )
-    block_id_map: dict[uuid.UUID, uuid.UUID] = {}
-
-    _insert_messages(db, target, plans, version_id_map, progress_callback)
-    _insert_source_refs(db, target, plans, progress_callback)
-    version_count = _insert_versions(
-        db,
-        plans=plans,
-        version_id_map=version_id_map,
-        recovery=recovery,
-        progress_callback=progress_callback,
-    )
-    block_count = _insert_render_blocks(
-        db,
-        source_version_ids=list(version_id_map),
-        version_id_map=version_id_map,
-        block_id_map=block_id_map,
-        source_conversation_by_message=source_conversation_by_message,
-        recovery=recovery,
-        total_messages=total,
-        progress_callback=progress_callback,
-    )
-    attachment_count = _insert_attachment_links(
-        db, version_id_map, linked_versions, recovery, progress_callback, total,
-    )
-    _validate_attachment_copy(
-        db, target, version_id_map, block_id_map,
-        {value for mapping in recovery.maps_by_source.values() for value in mapping.values()},
-    )
-    annotation_count = _insert_annotations(
-        db,
-        target=target,
-        sources=sources,
-        message_id_map=message_id_map,
-        version_id_map=version_id_map,
-        total_messages=total,
-        progress_callback=progress_callback,
-    )
-    heading_count = _insert_headings(db, target, plans, version_id_map, progress_callback)
-
-    _update_target_stats(db, target, plans)
-    db.flush()
+    with history_index() as plans:
+        _message_plans(db, sources, plans, selected_ids)
+        total = len(plans)
+        _report(progress_callback, "creating", 5, 0, total)
+        _version_mapping(db, plans, progress_callback)
+        recovery = MergeAttachmentRecovery(
+            target_id=target.id, maps_by_source={source.id: plans.attachment_map(source.id) for source in sources},
+            missing_attachment_ids=plans.missing,
+        )
+        if selected_ids is None:
+            _insert_attachments(db, target, recovery, operation)
+        linked_versions = _prepare_attachment_recovery(db, plans, recovery, progress_callback, target, operation)
+        _insert_messages(db, target, plans, plans.versions, progress_callback, operation)
+        _insert_source_refs(db, target, plans, progress_callback, operation)
+        version_count = _insert_versions(db, plans=plans, version_id_map=plans.versions,
+                                         recovery=recovery, progress_callback=progress_callback)
+        block_count = _insert_render_blocks(
+            db, plans=plans, version_id_map=plans.versions, block_id_map=plans.blocks,
+            recovery=recovery, total_messages=total, progress_callback=progress_callback,
+        )
+        attachment_count = _insert_attachment_links(
+            db, plans.versions, linked_versions, recovery, progress_callback, total,
+            exact=selected_ids is not None,
+        )
+        annotation_count = _insert_annotations(
+            db, target=target, sources=sources, plans=plans, recovery=recovery,
+            total_messages=total, progress_callback=progress_callback, operation=operation,
+        )
+        _validate_attachment_copy(db, target, plans.versions, plans.blocks, plans.attachments, progress_callback, total)
+        copy_position(db, target, sources, plans, recovery)
+        heading_count = _insert_headings(db, target, plans, plans.versions, progress_callback)
+        _update_target_stats(db, target, plans)
+        db.flush()
     _report(progress_callback, "search", 88, total, total)
-    rebuild_search_documents_for_conversation(db, target.id, on_indexed=index_progress)
+    rebuild_search_documents_for_conversation(db, target.id, on_indexed=index_progress, new_copy=True)
     _report(progress_callback, "publishing", 98, total, total)
-    return MergeCopyResult(
-        message_count=total,
-        version_count=version_count,
-        block_count=block_count,
-        annotation_count=annotation_count,
-        heading_count=heading_count,
-        attachment_count=attachment_count,
-        attachment_recovery=recovery.summary(),
-    )
+    return MergeCopyResult(total, version_count, block_count, annotation_count, heading_count,
+                           attachment_count, recovery.summary())
 
 
 def _insert_attachment_links(
     db: Session,
-    version_id_map: dict[uuid.UUID, uuid.UUID],
-    linked_versions: dict[uuid.UUID, uuid.UUID],
+    version_id_map: Identities,
+    linked_versions: Identities,
     recovery: MergeAttachmentRecovery,
     progress_callback: MergeProgressCallback | None,
     total_messages: int,
+    *,
+    exact: bool,
 ) -> int:
     copied = 0
-    for version_ids in _batches(list(linked_versions), VERSION_BATCH_SIZE):
-        copied += recover_occurrence_batch(db, recovery, [
-            (identity, version_id_map[identity], recovery.mapping_for(linked_versions[identity]))
-            for identity in version_ids
-        ])
+    for version_ids in linked_versions.pages(INDEXED_VERSION_BATCH_SIZE):
+        if exact:
+            source_id, = recovery.maps_by_source
+            copied += _copy_split_links(db, version_ids, version_id_map, recovery.mapping_for(source_id))
+        else:
+            copied += recover_occurrence_batch(db, recovery, [
+                (identity, version_id_map[identity], recovery.mapping_for(linked_versions[identity]))
+                for identity in version_ids
+            ])
+        business_progress(("attachment_links", copied))
         _report(progress_callback, "blocks", 65, total_messages, total_messages)
     return copied
 
 
-def _prepare_attachment_recovery(
-    db: Session,
-    source_conversation_by_message: dict[uuid.UUID, uuid.UUID],
-    source_version_ids: list[uuid.UUID],
-    recovery: MergeAttachmentRecovery,
-    progress_callback: MergeProgressCallback | None,
-    total_messages: int,
-) -> dict[uuid.UUID, uuid.UUID]:
-    """Plan target-only placeholders; never repair or read a foreign source file."""
-    linked_versions = {}
-    for version_ids in _batches(source_version_ids, VERSION_BATCH_SIZE):
+def _copy_split_links(db, version_ids, versions, attachments):
+    """Copy verified occurrences verbatim. A version-only link has no inferred block."""
+    link = MessageVersionAttachment
+    fields = ("occurrence_key", "placement", "relation_type", "display_order", "block_index",
+              "display_mode", "alt_text", "caption")
+    rows = db.query(link).filter(link.message_version_id.in_(version_ids)).order_by(
+        link.message_version_id, link.display_order, link.id).yield_per(64)
+    copied, batch, size = 0, [], 0
+    for row in rows:
+        detail = {name: getattr(row, name) for name in fields}
+        batch.append(dict(id=uuid.uuid4(), message_version_id=versions[row.message_version_id],
+                          attachment_id=attachments[row.attachment_id], **detail))
+        size += sum(len(value.encode()) for value in detail.values() if isinstance(value, str))
+        copied += 1
+        if len(batch) >= MERGE_BATCH_SIZE or size >= 256 * 1024:
+            insert_rows(db, link, batch)
+            batch, size = [], 0
+    insert_rows(db, link, batch)
+    return copied
+
+
+def _prepare_attachment_recovery(db, plans, recovery, progress_callback, target, operation):
+    """Splits require intact owned references. Merges allow target-only placeholders."""
+    linked_versions = plans.mapping("linked")
+    checked = 0
+    for version_ids in plans.versions.pages(INDEXED_VERSION_BATCH_SIZE):
+        checked += len(version_ids)
+        if operation != "conversation_merge":
+            # Only copy the selected messages' referenced assets, including history.
+            owners = {mid: plans.by_message(mid).source_conversation_id for mid, in db.query(
+                MessageVersion.message_id).filter(MessageVersion.id.in_(version_ids)).distinct()}
+            try:
+                validate_source_attachment_integrity(
+                    db, owners, version_ids, batch_size=INDEXED_VERSION_BATCH_SIZE, preserve_unlocated=True,
+                )
+            except ValueError as exc:
+                raise MessageEditError(str(exc), 422, code="attachment_integrity_invalid") from exc
+            source_id, = recovery.maps_by_source
+            mapping = recovery.mapping_for(source_id)
+            pending = set()
+            for vid, aid in db.query(MessageVersionAttachment.message_version_id,
+                                     MessageVersionAttachment.attachment_id).filter(
+                    MessageVersionAttachment.message_version_id.in_(version_ids)).yield_per(MERGE_BATCH_SIZE):
+                if vid not in linked_versions:
+                    linked_versions.put(vid, source_id, plans.versions.size_of(vid))
+                if aid not in mapping:
+                    pending.add(aid)
+                if len(pending) == MERGE_BATCH_SIZE:
+                    _insert_attachments(db, target, recovery, operation, pending)
+                    pending.clear()
+            if pending:
+                _insert_attachments(db, target, recovery, operation, pending)
+            business_progress(("split_references", checked))
+            _report(progress_callback, "creating", 10, 0, len(plans))
+            continue
         blocks_by_version: dict[uuid.UUID, list] = {}
         for block in db.query(RenderBlock).filter(RenderBlock.message_version_id.in_(version_ids)).order_by(
             RenderBlock.message_version_id, RenderBlock.block_index,
@@ -206,9 +221,7 @@ def _prepare_attachment_recovery(
         for version in db.query(
             MessageVersion.id, MessageVersion.message_id, MessageVersion.display_text, MessageVersion.blocks,
         ).filter(MessageVersion.id.in_(version_ids)):
-            source_id = source_conversation_by_message.get(version.message_id)
-            if source_id is None:
-                raise ValueError("Source message version is outside the selected merge conversations.")
+            source_id = plans.by_message(version.message_id).source_conversation_id
             projections = [_block_projection(block) for block in blocks_by_version.get(version.id, [])]
             context = markdown_reference_context(version.display_text or "", blocks=version.blocks or projections)
             references = (
@@ -219,8 +232,9 @@ def _prepare_attachment_recovery(
             )
             if references:
                 recovery.ensure_references(db, source_id, references)
-                linked_versions[version.id] = source_id
-        _report(progress_callback, "creating", 10, 0, total_messages)
+                linked_versions.put(version.id, source_id, plans.versions.size_of(version.id))
+        business_progress(("merge_references", checked))
+        _report(progress_callback, "creating", 10, 0, len(plans))
     db.flush()
     return linked_versions
 
@@ -229,6 +243,9 @@ def validate_source_attachment_integrity(
     db: Session,
     source_conversation_by_message: dict[uuid.UUID, uuid.UUID],
     source_version_ids: list[uuid.UUID],
+    *,
+    batch_size: int = VERSION_BATCH_SIZE,
+    preserve_unlocated: bool = False,
 ) -> None:
     """Reject broken source references before cloning them into a merge target.
 
@@ -238,7 +255,7 @@ def validate_source_attachment_integrity(
     MessageVersion before any target messages, versions, blocks, or links are
     inserted.
     """
-    for version_ids in _batches(source_version_ids, VERSION_BATCH_SIZE):
+    for version_ids in _batches(source_version_ids, batch_size):
         versions = (
             db.query(
                 MessageVersion.id,
@@ -261,27 +278,18 @@ def validate_source_attachment_integrity(
             .filter(RenderBlock.message_version_id.in_(version_ids))
             .all()
         )
-        links = (
-            db.query(
-                MessageVersionAttachment.message_version_id,
-                MessageVersionAttachment.attachment_id,
-                MessageVersionAttachment.block_index,
-            )
-            .filter(MessageVersionAttachment.message_version_id.in_(version_ids))
-            .all()
-        )
-
         blocks_by_version: dict[uuid.UUID, list] = {}
         for block in blocks:
             blocks_by_version.setdefault(block.message_version_id, []).append(block)
-        links_by_version: dict[uuid.UUID, list] = {}
-        for link in links:
-            links_by_version.setdefault(link.message_version_id, []).append(link)
 
-        referenced_attachment_ids: set[uuid.UUID] = set()
+        owners = {}
         references_by_version: dict[uuid.UUID, set[uuid.UUID]] = {}
         block_references_by_version: dict[uuid.UUID, dict[int, set[uuid.UUID]]] = {}
         for version in versions:
+            owner = source_conversation_by_message.get(version.message_id)
+            if owner is None:
+                raise ValueError("Source message version is outside the selected merge conversations.")
+            owners[version.id] = owner
             context = markdown_reference_context(
                 version.display_text or "", blocks=version.blocks or [
                     _block_projection(block) for block in sorted(blocks_by_version.get(version.id, []), key=lambda b: b.block_index)
@@ -297,133 +305,111 @@ def validate_source_attachment_integrity(
                 version_references.update(block_references[block.block_index])
             references_by_version[version.id] = version_references
             block_references_by_version[version.id] = block_references
-            referenced_attachment_ids.update(version_references)
-        referenced_attachment_ids.update(link.attachment_id for link in links)
 
-        attachment_owner_by_id = {
-            row.id: row.conversation_id
-            for batch in _batches(list(referenced_attachment_ids), MERGE_BATCH_SIZE)
-            for row in db.query(Attachment.id, Attachment.conversation_id).filter(
-                Attachment.id.in_(batch),
-                Attachment.deleted_at.is_(None),
-            ).all()
-        } if referenced_attachment_ids else {}
-
-        for version in versions:
-            source_conversation_id = source_conversation_by_message.get(version.message_id)
-            if source_conversation_id is None:
-                raise ValueError("Source message version is outside the selected merge conversations.")
-            version_links = links_by_version.get(version.id, [])
-            version_references = references_by_version.get(version.id, set())
-            linked_ids = {link.attachment_id for link in version_links}
-            for attachment_id in version_references | linked_ids:
-                if attachment_owner_by_id.get(attachment_id) != source_conversation_id:
-                    raise ValueError(
-                        "Source attachment is missing, inactive, or belongs to another conversation."
-                    )
-            if not version_references.issubset(linked_ids):
-                raise ValueError("Source message attachment reference has no occurrence link.")
-
-            block_references = block_references_by_version.get(version.id, {})
-            for link in version_links:
-                if link.block_index is None or link.block_index not in block_references:
-                    raise ValueError("Source attachment occurrence points to a missing render block.")
-                if link.attachment_id not in block_references[link.block_index]:
-                    raise ValueError(
-                        "Source attachment occurrence does not match its render block reference."
-                    )
+        # Check the owner on every occurrence, even on dense file-only messages.
+        # A split keeps legacy links without a location. Operations rewriting the
+        # source still require a real block for every link.
+        link = MessageVersionAttachment
+        links = (db.query(link.message_version_id, link.attachment_id, link.block_index,
+                          Attachment.conversation_id, Attachment.deleted_at)
+                 .outerjoin(Attachment, Attachment.id == link.attachment_id)
+                 .filter(link.message_version_id.in_(version_ids)).yield_per(MERGE_BATCH_SIZE))
+        for vid, aid, index, owner, deleted in links:
+            if owner != owners[vid] or deleted is not None:
+                raise ValueError("Source attachment is missing, inactive, or belongs to another conversation.")
+            references_by_version[vid].discard(aid)
+            if index is None and preserve_unlocated:
+                continue
+            if index not in block_references_by_version[vid]:
+                raise ValueError("Source attachment occurrence points to a missing render block.")
+            if aid not in block_references_by_version[vid][index]:
+                raise ValueError("Source attachment occurrence does not match its render block reference.")
+        if any(references_by_version.values()):
+            raise ValueError("Source message attachment reference has no occurrence link.")
 
 
 def _validate_attachment_copy(
     db: Session,
     target: Conversation,
-    version_id_map: dict[uuid.UUID, uuid.UUID],
-    block_id_map: dict[uuid.UUID, uuid.UUID],
-    target_attachment_ids: set[uuid.UUID],
+    version_id_map: Identities,
+    block_id_map: Identities,
+    target_attachment_ids,
+    progress_callback,
+    total_messages,
 ) -> None:
-    """Verify copied references and occurrence links are scoped to the target conversation."""
-    actual_target_attachment_ids = {
-        row.id for row in db.query(Attachment.id).filter(Attachment.conversation_id == target.id).all()
-    }
-    if not target_attachment_ids.issubset(actual_target_attachment_ids):
+    """Prove exact coverage without materializing the target graph in memory."""
+    checked = 0
+    for identity, in db.query(Attachment.id).filter(Attachment.conversation_id == target.id).yield_per(MERGE_BATCH_SIZE):
+        if identity not in target_attachment_ids:
+            raise ValueError("Merged attachment mapping is incomplete for the target conversation.")
+        checked += 1
+    if checked != len(target_attachment_ids):
         raise ValueError("Merged attachment mapping is incomplete for the target conversation.")
-
-    target_version_ids = list(version_id_map.values())
-    target_message_ids = {
-        row.id for row in db.query(Message.id).filter(Message.conversation_id == target.id).all()
-    }
-    expected_block_ids = set(block_id_map.values())
-    validated_block_ids: set[uuid.UUID] = set()
+    validated_blocks = 0
 
     # A long Markdown conversation can contain far more RenderBlocks than
     # messages. Keep every validation query bounded by version batch so a
     # successful copy never ends with a PostgreSQL 65,535-bind-parameter
     # failure during its final integrity check.
-    for version_batch in _batches(target_version_ids, VERSION_BATCH_SIZE):
-        versions = db.query(MessageVersion).filter(MessageVersion.id.in_(version_batch)).all()
+    for version_batch in version_id_map.pages(INDEXED_VERSION_BATCH_SIZE, targets=True):
+        versions = copied_versions(db, target.id, version_batch)
         if len(versions) != len(version_batch):
             raise ValueError("Merged message version mapping is incomplete.")
-        links = db.query(MessageVersionAttachment).filter(
-            MessageVersionAttachment.message_version_id.in_(version_batch)
-        ).all()
-        blocks = db.query(RenderBlock).filter(
+        blocks = db.query(
+            RenderBlock.id, RenderBlock.message_version_id, RenderBlock.block_index, RenderBlock.block_type,
+            RenderBlock.plain_text, RenderBlock.data, RenderBlock.sanitized_html,
+        ).filter(
             RenderBlock.message_version_id.in_(version_batch)
         ).all()
 
-        links_by_version: dict[object, list[MessageVersionAttachment]] = {}
-        for link in links:
-            links_by_version.setdefault(link.message_version_id, []).append(link)
-        blocks_by_version: dict[object, list[RenderBlock]] = {}
+        missing, positions = {}, {}
+        blocks_by_version: dict[uuid.UUID, list] = {}
         for block in blocks:
-            if block.id not in expected_block_ids:
+            if not block_id_map.owns(block.id):
                 raise ValueError("Merged render block mapping contains an unexpected block.")
-            validated_block_ids.add(block.id)
+            validated_blocks += 1
             blocks_by_version.setdefault(block.message_version_id, []).append(block)
 
         for version in versions:
-            if version.message_id not in target_message_ids:
-                raise ValueError("Merged message version is outside the target conversation.")
             context = markdown_reference_context(
                 version.display_text or "", blocks=version.blocks or [
                     _block_projection(block) for block in sorted(blocks_by_version.get(version.id, []), key=lambda b: b.block_index)
                 ],
             )
             referenced_ids = attachment_markdown_ids(version.display_text) | attachment_blocks_ids(version.blocks or [], context)
-            if not referenced_ids.issubset(target_attachment_ids):
+            if any(identity not in target_attachment_ids for identity in referenced_ids):
                 raise ValueError("Merged message contains an attachment reference outside the target conversation.")
-            version_links = links_by_version.get(version.id, [])
-            linked_ids = {link.attachment_id for link in version_links}
-            if not referenced_ids.issubset(linked_ids):
-                raise ValueError("Merged message attachment reference has no occurrence link on its current version.")
-
-            version_blocks = blocks_by_version.get(version.id, [])
-            block_by_index = {block.block_index: block for block in version_blocks}
+            missing[version.id] = referenced_ids
             block_references: dict[int, set] = {}
-            for block in version_blocks:
+            positions[version.id] = block_references
+            for block in blocks_by_version.get(version.id, []):
                 block_references[block.block_index] = attachment_block_ids(_block_projection(block), context)
-                if not block_references[block.block_index].issubset(target_attachment_ids):
+                if any(identity not in target_attachment_ids for identity in block_references[block.block_index]):
                     raise ValueError("Merged render block contains an attachment reference outside the target conversation.")
-            for link in version_links:
-                if link.attachment_id not in target_attachment_ids:
-                    raise ValueError("Merged attachment occurrence points outside the target conversation.")
-                if link.block_index is not None and link.block_index not in block_by_index:
-                    raise ValueError("Merged attachment occurrence points to a missing render block.")
-                if link.block_index is not None and link.attachment_id not in block_references.get(link.block_index, set()):
-                    raise ValueError("Merged attachment occurrence does not match its render block reference.")
+                referenced_ids.update(block_references[block.block_index])
 
-    if validated_block_ids != expected_block_ids:
+        link = MessageVersionAttachment
+        links = db.query(link.message_version_id, link.attachment_id, link.block_index).filter(
+            link.message_version_id.in_(version_batch)).yield_per(MERGE_BATCH_SIZE)
+        for vid, aid, index in links:
+            if aid not in target_attachment_ids:
+                raise ValueError("Merged attachment occurrence points outside the target conversation.")
+            missing[vid].discard(aid)
+            if index is not None and index not in positions[vid]:
+                raise ValueError("Merged attachment occurrence points to a missing render block.")
+            if index is not None and aid not in positions[vid][index]:
+                raise ValueError("Merged attachment occurrence does not match its render block reference.")
+        if any(missing.values()):
+            raise ValueError("Merged message attachment reference has no occurrence link on its current version.")
+
+        business_progress(("validate_copy", version_batch[-1]))
+        _report(progress_callback, "blocks", 74, total_messages, total_messages)
+    if validated_blocks != len(block_id_map):
         raise ValueError("Merged render block mapping is incomplete.")
 
 
-def _insert_attachments(
-    db: Session,
-    target: Conversation,
-    sources: Sequence[Conversation],
-) -> MergeAttachmentRecovery:
-    recovery = MergeAttachmentRecovery(
-        target_id=target.id, maps_by_source={source.id: {} for source in sources},
-        missing_attachment_ids=set(),
-    )
+def _insert_attachments(db, target, recovery, operation, selected=None):
+    copied = 0
     output = []
     for batch in _batches(list(recovery.maps_by_source), MERGE_BATCH_SIZE):
         rows = (
@@ -433,7 +419,10 @@ def _insert_attachments(
             .order_by(Attachment.created_at, Attachment.id)
             .yield_per(MERGE_BATCH_SIZE)
         )
+        if selected is not None:
+            rows = rows.filter(Attachment.id.in_(selected))
         for row in rows:
+            copied += 1
             target_id = uuid.uuid4()
             recovery.mapping_for(row.conversation_id)[row.id] = target_id
             asset = row.asset_object
@@ -455,9 +444,9 @@ def _insert_attachments(
                 "detected_mime_type": row.detected_mime_type,
                 "status": row.status,
                 "scan_status": row.scan_status,
-                "source_type": "conversation_merge",
+                "source_type": operation,
                 "source_attachment_id": str(row.id),
-                "metadata_": {**(row.metadata_ or {}), "merged_from_source_type": row.source_type},
+                "metadata_": {**(row.metadata_ or {}), ("merged_from_source_type" if selected is None else "copied_from_source_type"): row.source_type},
                 "resolution_status": row.resolution_status,
                 "created_at": row.created_at,
                 "deleted_at": None,
@@ -467,7 +456,8 @@ def _insert_attachments(
                 output.clear()
     if output:
         insert_rows(db, Attachment, output)
-    return recovery
+    if selected is not None and copied != len(selected):
+        raise ValueError("A selected attachment is no longer available.")
 
 
 def _ordered_sources(sources: Sequence[Conversation], column):
@@ -476,84 +466,65 @@ def _ordered_sources(sources: Sequence[Conversation], column):
         yield column.in_(list(ranks)), case(ranks, value=column)
 
 
-def _message_plans(db: Session, sources: Sequence[Conversation]) -> list[_MessagePlan]:
-    plans: list[_MessagePlan] = []
-    for selected, source_order in _ordered_sources(sources, Message.conversation_id):
-        rows = (
-            db.query(
-                Message.id,
-                Message.conversation_id,
-                Message.current_version_id,
-                Message.role,
-                Message.author_label,
-                Message.turn_index,
-                Message.created_at,
-                Message.content_hash,
-                Message.estimated_height,
-                Message.block_count,
-                Message.char_count,
-                Message.is_heavy,
-            )
-            .filter(selected, Message.is_deleted.is_(False))
-            .order_by(source_order, Message.order_key, Message.created_in_system_at, Message.id)
-            .yield_per(MERGE_BATCH_SIZE)
-        )
-        for row in rows:
+def _message_plans(db, sources, plans, selected_ids):
+    if selected_ids is None:
+        conditions = _ordered_sources(sources, Message.conversation_id)
+    else:
+        if len(sources) != 1 or not selected_ids:
+            raise ValueError("A split must have one source and a non-empty selection.")
+        # The split planner has sorted these keys in canonical source order.
+        conditions = (((Message.conversation_id == sources[0].id) & Message.id.in_(batch), None)
+                      for batch in _batches(selected_ids, MERGE_BATCH_SIZE))
+    for selected, ordering in conditions:
+        rows = db.query(
+            Message.id, Message.conversation_id, Message.current_version_id, Message.role, Message.author_label,
+            Message.turn_index, Message.created_at, Message.content_hash, Message.estimated_height,
+            Message.block_count, Message.char_count, Message.is_heavy, Message.order_key,
+        ).filter(selected, Message.is_deleted.is_(False))
+        if ordering is not None:
+            rows = rows.order_by(ordering)
+        for row in rows.order_by(Message.order_key, Message.created_in_system_at, Message.id).yield_per(MERGE_BATCH_SIZE):
             if row.current_version_id is None:
-                raise ValueError(f"Source message {row.id} has no current version.")
-            plans.append(
-                _MessagePlan(
-                    source_id=row.id,
-                    source_conversation_id=row.conversation_id,
-                    target_id=uuid.uuid4(),
-                    source_current_version_id=row.current_version_id,
-                    role=row.role,
-                    author_label=row.author_label,
-                    order_key=f"{len(plans) + 1:06d}",
-                    turn_index=row.turn_index,
-                    created_at=row.created_at,
-                    content_hash=row.content_hash,
-                    estimated_height=row.estimated_height,
-                    block_count=row.block_count,
-                    char_count=row.char_count,
-                    is_heavy=row.is_heavy,
-                )
-            )
-    width = max(6, len(str(len(plans))))
-    for index, turn in enumerate(renumbered_turns(plans)):
-        if plans[index].turn_index != turn or width > 6:
-            plans[index] = replace(plans[index], turn_index=turn, order_key=f"{index + 1:0{width}d}")
-    return plans
+                raise ValueError("Source message has no current version.")
+            plans.append(row)
+            if len(plans) % MERGE_BATCH_SIZE == 0:
+                business_progress(("plan_messages", len(plans)))
+    if selected_ids is not None and len(plans) != len(selected_ids):
+        raise MessageEditError("Split source changed. Review the selection and retry.", 409,
+                               code="SPLIT_SOURCE_CHANGED")
 
 
-def _version_mapping(db: Session, plans: list[_MessagePlan]) -> dict[uuid.UUID, uuid.UUID]:
-    mapping = {}
-    for batch in _batches(plans, MERGE_BATCH_SIZE):
+def _version_mapping(db, plans, progress_callback):
+    body = MessageVersion.display_text
+    size = (func.octet_length(body) + func.coalesce(func.pg_column_size(MessageVersion.blocks), 0)
+            if db.get_bind().dialect.name == 'postgresql'
+            else func.length(body.cast(LargeBinary)) + func.coalesce(func.length(MessageVersion.blocks.cast(LargeBinary)), 0))
+    for batch in plans.pages(MERGE_BATCH_SIZE):
         current = {plan.source_id: plan.source_current_version_id for plan in batch}
-        rows = (
-            db.query(MessageVersion.id, MessageVersion.message_id)
-            .filter(MessageVersion.message_id.in_(list(current)))
-            .order_by(MessageVersion.message_id.asc(), MessageVersion.version_number.asc())
-            .yield_per(MERGE_BATCH_SIZE)
-        )
-        for row in rows:
-            mapping[row.id] = uuid.uuid4()
-            if current.get(row.message_id) == row.id:
-                del current[row.message_id]
+        rows = (db.query(MessageVersion.id, MessageVersion.message_id, size)
+                .filter(MessageVersion.message_id.in_(list(current)))
+                .order_by(MessageVersion.message_id, MessageVersion.version_number).yield_per(MERGE_BATCH_SIZE))
+        for vid, mid, length in rows:
+            plans.versions.put(vid, uuid.uuid4(), length)
+            if current.get(mid) == vid:
+                del current[mid]
         if current:
-            raise ValueError(f"Current version is missing for source message {next(iter(current))}.")
-    return mapping
+            raise ValueError("Current version is missing for a source message.")
+        business_progress(("map_versions", len(plans.versions)))
+        _report(progress_callback, "creating", 7, 0, len(plans))
 
 
 def _insert_messages(
     db: Session,
     target: Conversation,
-    plans: list[_MessagePlan],
-    version_id_map: dict[uuid.UUID, uuid.UUID],
+    plans: Plans,
+    version_id_map: Identities,
     progress_callback: MergeProgressCallback | None,
+    operation: str,
 ) -> None:
     now = utc_now()
-    for offset, batch in _enumerated_batches(plans, MERGE_BATCH_SIZE):
+    processed = 0
+    for batch in plans.pages(MERGE_BATCH_SIZE):
         insert_rows(
             db,
             Message,
@@ -573,7 +544,7 @@ def _insert_messages(
                     "deleted_by": None,
                     "delete_reason": None,
                     "created_by": "user",
-                    "source_type": "conversation_merge",
+                    "source_type": operation,
                     "content_hash": plan.content_hash,
                     "estimated_height": plan.estimated_height,
                     "measured_height": None,
@@ -584,16 +555,25 @@ def _insert_messages(
                 for plan in batch
             ],
         )
-        processed = min(offset + len(batch), len(plans))
+        processed += len(batch)
         progress = 10 + round(12 * processed / max(len(plans), 1))
         _report(progress_callback, "messages", progress, processed, len(plans))
 
 
-def _insert_source_refs(
+def _insert_source_refs(db, target, plans, progress_callback, operation):
+    copied = 0
+    for batch in plans.pages(MERGE_BATCH_SIZE):
+        _copy_source_batch(db, target, batch, operation)
+        copied += len(batch)
+        business_progress(("source_refs", copied))
+        _report(progress_callback, "source_refs", 24, len(plans), len(plans))
+
+
+def _copy_source_batch(
     db: Session,
     target: Conversation,
-    plans: list[_MessagePlan],
-    progress_callback: MergeProgressCallback | None,
+    plans,
+    operation: str,
 ) -> None:
     plan_by_id = {plan.source_id: plan for plan in plans}
     seen_messages: set[uuid.UUID] = set()
@@ -624,7 +604,12 @@ def _insert_source_refs(
             plan = plan_by_id[row.message_id]
             seen_messages.add(row.message_id)
             metadata = dict(row.raw_metadata or {})
-            metadata["merged_from_message_id"] = str(plan.source_id)
+            if operation == "conversation_merge":
+                metadata["merged_from_message_id"] = str(plan.source_id)
+            else:
+                metadata.update(source_operation=operation, source_order_key=plan.source_order_key,
+                                source_version_id=str(plan.source_current_version_id),
+                                split_from_message_id=str(plan.source_id))
             output.append(
                 {
                     "id": uuid.uuid4(),
@@ -647,7 +632,6 @@ def _insert_source_refs(
             if len(output) >= MERGE_BATCH_SIZE:
                 insert_rows(db, SourceMessageRef, output)
                 output.clear()
-                _report(progress_callback, "source_refs", 24, len(seen_messages), len(plans))
         if output:
             insert_rows(db, SourceMessageRef, output)
 
@@ -671,29 +655,27 @@ def _insert_source_refs(
                     "child_node_ids": [],
                     "is_primary_path": True,
                     "branch_index": None,
-                    "raw_metadata": {"source_operation": "conversation_merge"},
+                    "raw_metadata": {"source_operation": operation, "source_order_key": plan.source_order_key,
+                                     "source_version_id": str(plan.source_current_version_id)},
                     "created_at": now,
                 }
                 for plan in batch
             ],
         )
-    _report(progress_callback, "source_refs", 24, len(plans), len(plans))
 
 
 def _insert_versions(
     db: Session,
     *,
-    plans: list[_MessagePlan],
-    version_id_map: dict[uuid.UUID, uuid.UUID],
+    plans: Plans,
+    version_id_map: Identities,
     recovery: MergeAttachmentRecovery,
     progress_callback: MergeProgressCallback | None,
 ) -> int:
-    by_message = {plan.source_id: plan for plan in plans}
     current_count = 0
     changed = []
-    source_version_ids = list(version_id_map)
     copied = 0
-    for source_ids in _batches(source_version_ids, VERSION_BATCH_SIZE):
+    for source_ids in version_id_map.pages(INDEXED_VERSION_BATCH_SIZE):
         rows = (
             db.query(
                 MessageVersion.id,
@@ -718,7 +700,7 @@ def _insert_versions(
         contexts = _version_reference_contexts(db, rows)
         output: list[dict] = []
         for row in rows:
-            plan = by_message[row.message_id]
+            plan = plans.by_message(row.message_id)
             attachment_id_map = recovery.mapping_for(plan.source_conversation_id)
             context = contexts[row.id]
             assert_attachment_ids_mapped(
@@ -753,40 +735,38 @@ def _insert_versions(
                 }
             )
         insert_rows(db, MessageVersion, output)
+        if changed:
+            db.execute(update(Message.__table__).where(
+                Message.id.in_(changed), Message.current_version_id == MessageVersion.id,
+                Message.id == MessageVersion.message_id,
+            ).values(content_hash=MessageVersion.content_hash))
+            changed.clear()
         copied += len(output)
-        progress = 24 + round(24 * copied / max(len(source_version_ids), 1))
-        _report(progress_callback, "versions", progress, current_count, len(plans))
-    if copied != len(source_version_ids) or current_count != len(plans):
+        progress = 24 + round(24 * copied / max(len(version_id_map), 1))
+        business_progress(("copy_versions", copied))
+        _report(progress_callback, "versions", progress, len(plans), len(plans))
+    if copied != len(version_id_map) or current_count != len(plans):
         raise ValueError("Merge sources changed during version copy.")
-    # A rewritten asset identifier changes the content hash. Copy it directly
-    # from the current target version, without per-message UPDATE round trips.
-    for batch in _batches(changed, MERGE_BATCH_SIZE):
-        db.execute(update(Message.__table__).where(
-            Message.id.in_(batch),
-            Message.current_version_id == MessageVersion.id,
-            Message.id == MessageVersion.message_id,
-        ).values(content_hash=MessageVersion.content_hash))
     return copied
 
 
 def _insert_render_blocks(
     db: Session,
     *,
-    source_version_ids: list[uuid.UUID],
-    version_id_map: dict[uuid.UUID, uuid.UUID],
-    block_id_map: dict[uuid.UUID, uuid.UUID],
-    source_conversation_by_message: dict[uuid.UUID, uuid.UUID],
+    plans: Plans,
+    version_id_map: Identities,
+    block_id_map: Identities,
     recovery: MergeAttachmentRecovery,
     total_messages: int,
     progress_callback: MergeProgressCallback | None,
 ) -> int:
     copied = 0
-    for version_ids in _batches(source_version_ids, VERSION_BATCH_SIZE):
+    for version_ids in version_id_map.pages(INDEXED_VERSION_BATCH_SIZE):
         versions = db.query(MessageVersion.id, MessageVersion.message_id, MessageVersion.display_text, MessageVersion.blocks).filter(
             MessageVersion.id.in_(version_ids),
         ).all()
         contexts = _version_reference_contexts(db, versions)
-        mappings = {row.id: recovery.mapping_for(source_conversation_by_message[row.message_id]) for row in versions}
+        mappings = {row.id: recovery.mapping_for(plans.by_message(row.message_id).source_conversation_id) for row in versions}
         rows = (
             db.query(
                 RenderBlock.id,
@@ -839,6 +819,7 @@ def _insert_render_blocks(
         if output:
             insert_rows(db, RenderBlock, output)
             copied += len(output)
+        business_progress(("copy_blocks", version_ids[-1]))
     _report(progress_callback, "blocks", 65, total_messages, total_messages)
     return copied
 
@@ -848,31 +829,35 @@ def _insert_annotations(
     *,
     target: Conversation,
     sources: Sequence[Conversation],
-    message_id_map: dict[uuid.UUID, uuid.UUID],
-    version_id_map: dict[uuid.UUID, uuid.UUID],
+    plans: Plans,
+    recovery: MergeAttachmentRecovery,
+    operation: str,
     total_messages: int,
     progress_callback: MergeProgressCallback | None,
 ) -> int:
+    selection = operation != "conversation_merge"
     source_conversation_ids = [source.id for source in sources]
-    annotation_id_map = {
-        row.id: uuid.uuid4()
-        for batch in _batches(source_conversation_ids, MERGE_BATCH_SIZE)
-        for row in db.query(ConversationAnnotation.id, ConversationAnnotation.message_id)
-        .filter(
-            ConversationAnnotation.conversation_id.in_(batch),
-            ConversationAnnotation.is_deleted.is_(False),
-        )
-        .yield_per(MERGE_BATCH_SIZE)
-        if row.message_id is None or row.message_id in message_id_map
-    }
+    annotation_id_map, message_id_map, version_id_map = plans.annotations, plans.messages, plans.versions
+    conflicts = plans.mapping("annotation-conflict")
+    for batch in _batches(source_conversation_ids, MERGE_BATCH_SIZE):
+        for row in db.query(ConversationAnnotation.id, ConversationAnnotation.message_id,
+                            ConversationAnnotation.conversation_id).filter(
+            ConversationAnnotation.conversation_id.in_(batch), ConversationAnnotation.is_deleted.is_(False),
+            ConversationAnnotation.subject_key.in_(copy_subjects(target)),
+        ).yield_per(MERGE_BATCH_SIZE):
+            if ((row.message_id is None and not selection) or
+                    (row.message_id in message_id_map
+                     and plans.by_message(row.message_id).source_conversation_id == row.conversation_id)):
+                annotation_id_map[row.id] = uuid.uuid4()
     if not annotation_id_map:
         _report(progress_callback, "annotations", 72, total_messages, total_messages)
         return 0
 
     rows = (
-        row for batch in _batches(list(annotation_id_map), MERGE_BATCH_SIZE)
+        row for batch in annotation_id_map.pages(MERGE_BATCH_SIZE)
         for row in db.query(
             ConversationAnnotation.id,
+            ConversationAnnotation.conversation_id,
             ConversationAnnotation.subject_key,
             ConversationAnnotation.message_id,
             ConversationAnnotation.message_version_id,
@@ -893,14 +878,31 @@ def _insert_annotations(
             ConversationAnnotation.created_at,
             ConversationAnnotation.updated_at,
         )
-        .filter(ConversationAnnotation.id.in_(batch))
+        .filter(ConversationAnnotation.id.in_(batch),
+                ConversationAnnotation.subject_key.in_(copy_subjects(target)),
+                ConversationAnnotation.is_deleted.is_(False))
         .yield_per(MERGE_BATCH_SIZE)
     )
     output: list[dict] = []
     copied = 0
     for row in rows:
-        metadata = dict(row.metadata_ or {})
-        metadata["merged_from_annotation_id"] = str(row.id)
+        mapping = recovery.mapping_for(row.conversation_id)
+        # A note can be the only remaining reference to an object. Its
+        # attachment must belong to this source even when the text is copied.
+        references = attachment_markdown_ids(row.comment_markdown or "")
+        if selection:
+            missing = [identity for identity in references if identity not in mapping]
+            for batch in _batches(missing, MERGE_BATCH_SIZE):
+                _insert_attachments(db, target, recovery, operation, batch)
+            if any(identity not in mapping for identity in references):
+                raise MessageEditError("An annotation attachment is unavailable.", 422,
+                                       code="attachment_integrity_invalid")
+        elif references:
+            recovery.ensure_references(db, row.conversation_id, references)
+        metadata = remap_locator(row.metadata_ or {}, plans, target.id, row.conversation_id, mapping)
+        metadata["split_from_annotation_id" if selection else "merged_from_annotation_id"] = str(row.id)
+        if row.conflict_of_id in annotation_id_map:
+            conflicts[annotation_id_map[row.id]] = annotation_id_map[row.conflict_of_id]
         output.append(
             {
                 "id": annotation_id_map[row.id],
@@ -917,11 +919,11 @@ def _insert_annotations(
                 "quote": row.quote,
                 "prefix": row.prefix,
                 "suffix": row.suffix,
-                "comment_markdown": row.comment_markdown,
+                "comment_markdown": rewrite_attachment_markdown(row.comment_markdown, mapping),
                 "anchor_status": row.anchor_status,
                 "revision": row.revision,
                 "is_deleted": False,
-                "conflict_of_id": annotation_id_map.get(row.conflict_of_id),
+                "conflict_of_id": None,
                 "metadata_": metadata,
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
@@ -935,13 +937,22 @@ def _insert_annotations(
     if output:
         insert_rows(db, ConversationAnnotation, output)
         copied += len(output)
+    if copied != len(annotation_id_map):
+        raise ValueError("Source annotations changed during copy.")
+    # An annotation may refer to a conflict parent in a later batch.
+    table = ConversationAnnotation.__table__
+    for batch in conflicts.pages(MERGE_BATCH_SIZE):
+        db.execute(update(table).where(table.c.id == bindparam("child_id"),
+                                       table.c.conversation_id == target.id)
+                   .values(conflict_of_id=bindparam("parent_id")),
+                   [{"child_id": child, "parent_id": conflicts[child]} for child in batch])
     _report(progress_callback, "annotations", 72, total_messages, total_messages)
     return copied
 
 
 def _merged_heading_rows(db, target, plans):
     """Read rewritten current blocks in destination order, even with a stale source TOC."""
-    for batch in _batches(plans, MERGE_BATCH_SIZE):
+    for batch in plans.pages(MERGE_BATCH_SIZE):
         order = {p.source_id: p.order_key for p in batch}
         destination = case(order, value=Heading.message_id)
         originals = (db.query(Heading, destination, MessageVersion.block_builder_version)
@@ -1001,6 +1012,7 @@ def _insert_headings(db, target, plans, version_id_map, progress_callback):
                 insert_rows(db, Heading, output)
                 output.clear()
                 size = 0
+                business_progress(("copy_headings", count))
                 _report(progress_callback, "headings", 78, len(plans), len(plans))
     if output:
         insert_rows(db, Heading, output)
@@ -1011,35 +1023,33 @@ def _insert_headings(db, target, plans, version_id_map, progress_callback):
 def _update_target_stats(
     db: Session,
     target: Conversation,
-    plans: list[_MessagePlan],
+    plans: Plans,
 ) -> None:
     # Hash the target in reader order. Versions were copied in source UUID
     # order, and attachment rewrites may have changed their normalized text.
-    rows = (
-        db.query(Message.role, MessageVersion.plain_text)
-        .join(MessageVersion, (Message.current_version_id == MessageVersion.id)
-              & (Message.id == MessageVersion.message_id))
-        .filter(Message.conversation_id == target.id)
-        .order_by(Message.order_key)
-        .yield_per(8)
-    )
+    rows = ordered_hash_rows(db, target.id)
     first_user = None
     count = 0
 
     def texts():
         nonlocal first_user, count
         for row in rows:
+            if row.plain_text is None:
+                raise ValueError("Merged conversation has a missing current version.")
             if row.role == "user" and first_user is None:
                 first_user = row.plain_text
             count += 1
             yield row
 
-    target.content_hash = conversation_hash(texts()) if plans else None
+    try:
+        target.content_hash = conversation_hash(texts()) if plans else None
+    finally:
+        rows.close()
     if count != len(plans):
         raise ValueError("Merged conversation has a missing current version.")
     now = utc_now()
     target.message_count = len(plans)
-    target.turn_count = count_turns(plans)
+    target.turn_count = plans.turns.count
     target.first_user_message = first_user
     target.updated_at = now
     target.sort_time = now
@@ -1049,11 +1059,6 @@ def _update_target_stats(
 def _batches(items: Sequence, size: int):
     for offset in range(0, len(items), size):
         yield items[offset : offset + size]
-
-
-def _enumerated_batches(items: Sequence, size: int):
-    for offset in range(0, len(items), size):
-        yield offset, items[offset : offset + size]
 
 
 def _report(

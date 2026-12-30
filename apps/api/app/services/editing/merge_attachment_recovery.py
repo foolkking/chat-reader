@@ -11,6 +11,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.attachment import Attachment, MessageVersionAttachment
@@ -19,6 +20,7 @@ from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.models.render_block import RenderBlock
 from app.services.database.bulk_insert import insert_rows
+from app.services.editing.history_index import Identities
 from app.services.editing.attachment_reference_rewriter import (
     MarkdownReferenceContext,
     attachment_block_ids,
@@ -29,6 +31,18 @@ from app.services.editing.attachment_reference_rewriter import (
 )
 
 _QUERY_BATCH_SIZE = 200
+
+
+def copied_versions(db, target_id, ids):
+    # A new target is invisible to planner statistics until after commit.
+    # Driving the join from its estimated one message made every page rescan
+    # the entire target. Look up the parent of each version by primary key
+    # and still enforce the conversation boundary inside the database.
+    owner = (select(Message.conversation_id).where(Message.id == MessageVersion.message_id)
+             .correlate(MessageVersion).scalar_subquery())
+    return db.query(MessageVersion.id, MessageVersion.display_text, MessageVersion.blocks).filter(
+        MessageVersion.id.in_(ids), owner == target_id,
+    ).all()
 
 
 @dataclass
@@ -146,14 +160,11 @@ def recover_occurrence_batch(
         if mapping is not expected and mapping != expected:
             raise ValueError("Merge occurrence source mapping is inconsistent.")
         if owner not in allowed_by_source:
-            allowed_by_source[owner] = set(mapping.values())
-    versions = {
-        version.id: version for version in db.query(
-            MessageVersion.id, MessageVersion.display_text, MessageVersion.blocks,
-        )
-        .join(Message, Message.id == MessageVersion.message_id)
-        .filter(MessageVersion.id.in_(target_ids), Message.conversation_id == recovery.target_id)
-    }
+            # The disk index already has a reverse lookup. Rebuilding a set of
+            # every attachment for every page makes a long merge quadratic.
+            allowed_by_source[owner] = (mapping.owns if isinstance(mapping, Identities)
+                                        else set(mapping.values()).__contains__)
+    versions = {version.id: version for version in copied_versions(db, recovery.target_id, target_ids)}
     if len(versions) != len(target_ids):
         raise ValueError("Merge occurrence target version is outside the target conversation.")
     if db.query(MessageVersionAttachment.id).filter(
@@ -181,7 +192,7 @@ def recover_occurrence_batch(
         additions, required_ids, fixes, missing = _occurrence_rows(
             versions[target], blocks[target], links[source], mapping,
         )
-        if not required_ids.issubset(allowed_by_source[owners[source]]):
+        if not all(map(allowed_by_source[owners[source]], required_ids)):
             raise ValueError("Merge occurrence references are outside their source mapping.")
         required.update(required_ids)
         rows.extend(additions)

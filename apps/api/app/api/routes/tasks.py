@@ -357,6 +357,8 @@ def _job_task(job: BackgroundJob, *, modes=None) -> BackgroundTaskRead:
     from app.services.adaptive_import.resource_wait import public_wait
     payload = job.payload or {}
     result = dict(job.result or {})
+    if job.job_type == "conversation_split" and job.error_message in {"SPLIT_SOURCE_CHANGED", "SPLIT_DESTINATION_CHANGED"}:
+        result["source_conversation_ids"] = [payload["conversation_id"]]
     if job.job_type == "conversation_batch_delete" and isinstance(result.get("failed"), list):
         result["failed"] = [
             {**item, "error": public_task_error(item.get("error"), fallback="CONVERSATION_DELETE_FAILED")
@@ -486,6 +488,7 @@ def _job_label(job_type: str) -> str:
     return {
         "adaptive_import_analysis": "分析导入文件",
         "conversation_merge": "合并对话",
+        "conversation_split": "拆分对话",
         "conversation_export": "导出归档",
         "conversation_batch_export": "批量导出对话",
         "conversation_auto_clean": "清理对话内容",

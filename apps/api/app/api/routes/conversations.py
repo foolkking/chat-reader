@@ -2,9 +2,9 @@ import hashlib
 import json
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func, or_, text
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
@@ -62,6 +62,7 @@ from app.schemas.search import MessageWindowResponse
 from app.schemas.task import BackgroundTaskRead, ConversationBatchDeleteRequest, ConversationBatchDeleteRequestRead, ConversationMergeRequestRead, ConversationProjectMoveRequest
 from app.models.import_record import utc_now
 from app.services.conversation_revision import bump_offline_revision
+from app.services.editing import split_jobs
 from app.services.editing.message_edit_service import (
     MessageEditError,
     create_manual_conversation,
@@ -668,8 +669,9 @@ def preview_split_workspace(
     request: Request,
     db: Session = Depends(get_db),
 ) -> ConversationSplitWorkspacePreview:
-    _managed_conversation_or_404(db, conversation_id, ownership_scope_from_request(request))
+    source = _managed_conversation_or_404(db, conversation_id, ownership_scope_from_request(request))
     try:
+        split_jobs.check_revision(source, payload.source_revision)
         groups = plan_conversation_split(
             db,
             conversation_id=conversation_id,
@@ -683,25 +685,33 @@ def preview_split_workspace(
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return ConversationSplitWorkspacePreview(
         mode=payload.mode,
+        source_revision=source.offline_revision,
         groups=[ConversationSplitGroupPreview(
-            message_ids=[message.id for message in group.messages],
-            message_count=len(group.messages),
+            message_ids=group.message_ids,
+            message_count=len(group.message_ids),
             suggested_title=group.suggested_title,
         ) for group in groups],
     )
 
 
-@router.post("/{conversation_id}/split-workspace/requests", response_model=ConversationSplitWorkspaceResponse)
+@router.post("/{conversation_id}/split-workspace/requests", response_model=ConversationSplitWorkspaceResponse | BackgroundTaskRead,
+             responses={202: {"model": BackgroundTaskRead}})
 def execute_keyed_split_workspace(
     conversation_id: uuid.UUID,
     payload: ConversationSplitWorkspaceRequest,
     request: Request,
+    response: Response,
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
     db: Session = Depends(get_db),
-) -> ConversationSplitWorkspaceResponse:
+) -> ConversationSplitWorkspaceResponse | BackgroundTaskRead:
     # A distinct endpoint fails closed on older API images instead of silently
     # ignoring a new client's key and creating a duplicate during rollback.
-    return execute_split_workspace(conversation_id, payload, request, idempotency_key=idempotency_key, db=db)
+    asynchronous = "respond-async" in {value.strip().lower() for value in request.headers.get("prefer", "").split(",")}
+    result = _execute_split(conversation_id, payload, request, idempotency_key, db, asynchronous)
+    if isinstance(result, BackgroundTaskRead):
+        response.status_code = status.HTTP_202_ACCEPTED
+        response.headers["Preference-Applied"] = "respond-async"
+    return result
 
 
 @router.post("/{conversation_id}/split-workspace", response_model=ConversationSplitWorkspaceResponse)
@@ -712,31 +722,42 @@ def execute_split_workspace(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", min_length=1, max_length=128),
     db: Session = Depends(get_db),
 ) -> ConversationSplitWorkspaceResponse:
-    _managed_conversation_or_404(db, conversation_id, ownership_scope_from_request(request))
+    return _execute_split(conversation_id, payload, request, idempotency_key, db, False)
+
+
+def _execute_split(conversation_id, payload, request, idempotency_key, db, asynchronous):
+    scope = ownership_scope_from_request(request)
+    source = _managed_conversation_or_404(db, conversation_id, scope)
     try:
         payload_data = payload.model_dump(mode="json", exclude_none=True)
         request_digest = hashlib.sha256(
             json.dumps(payload_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         if idempotency_key:
-            if db.bind is not None and db.bind.dialect.name == "postgresql":
-                lock_material = f"conversation-split:{conversation_id}:{idempotency_key}"
-                lock_id = int.from_bytes(hashlib.sha256(lock_material.encode("utf-8")).digest()[:8], "big", signed=True)
-                db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": lock_id})
+            split_jobs.lock_request(db, conversation_id, idempotency_key)
             # A competing write may have retired access while this request
             # waited for the operation lock. Never disclose a stale receipt.
-            _managed_conversation_or_404(db, conversation_id, ownership_scope_from_request(request))
+            db.expire(source)
+            source = _managed_conversation_or_404(db, conversation_id, scope)
             receipt = db.query(ConversationSplitReceipt).filter_by(
                 conversation_id=conversation_id,
                 idempotency_key=idempotency_key,
             ).one_or_none()
-            if receipt is not None:
-                if receipt.request_digest != request_digest:
+            job = None if receipt else split_jobs.find_job(db, scope, conversation_id, idempotency_key)
+            if receipt is not None or job is not None:
+                digest = receipt.request_digest if receipt else job.payload.get("request_digest")
+                if digest != request_digest:
                     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={
                         "code": "SPLIT_IDEMPOTENCY_CONFLICT",
                         "message": "Idempotency key was already used for a different split request.",
                     })
-                return ConversationSplitWorkspaceResponse.model_validate(receipt.response)
+                if receipt:
+                    return ConversationSplitWorkspaceResponse.model_validate(receipt.response)
+                if not asynchronous:
+                    raise HTTPException(status_code=409, detail={"code": "SPLIT_ALREADY_SUBMITTED",
+                                                               "message": "Check the split in the task center."})
+                return background_job_read(job)
+        split_jobs.check_revision(source, payload.source_revision)
         groups = plan_conversation_split(
             db,
             conversation_id=conversation_id,
@@ -746,6 +767,12 @@ def execute_split_workspace(
             boundary_message_id=payload.boundary_message_id,
             message_ids=payload.message_ids,
         )
+        if asynchronous and idempotency_key:
+            job = split_jobs.queue_if_large(db, source, scope, payload, groups, idempotency_key, request_digest)
+            if job is not None:
+                result = background_job_read(job)
+                db.commit()
+                return result
         results = execute_conversation_split(
             db,
             conversation_id=conversation_id,
@@ -754,15 +781,7 @@ def execute_split_workspace(
             titles=payload.titles,
             project_id=payload.project_id,
         )
-        response = ConversationSplitWorkspaceResponse(
-            mode=payload.mode,
-            conversations=[ConversationTransformResponse(
-                conversation_id=result.conversation.id,
-                title=result.conversation.title,
-                display_title=result.conversation.display_title,
-                message_count=result.message_count,
-            ) for result in results],
-        )
+        response = split_jobs.split_result(payload.mode, results)
         if idempotency_key:
             db.add(ConversationSplitReceipt(
                 conversation_id=conversation_id,
@@ -773,7 +792,8 @@ def execute_split_workspace(
         db.commit()
     except (MessageEditError, ProjectServiceError) as exc:
         db.rollback()
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail if isinstance(exc, MessageEditError) else str(exc)) from exc
     except HTTPException:
         db.rollback()
         raise
@@ -988,7 +1008,8 @@ def get_dialogue_index(
             Message.turn_index,
             func.substr(MessageVersion.display_text, 1, 8000).label("display_preview"),
         )
-        .join(MessageVersion, MessageVersion.id == Message.current_version_id)
+        .outerjoin(MessageVersion, (MessageVersion.id == Message.current_version_id)
+              & (MessageVersion.message_id == Message.id))
         .filter(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
         .order_by(Message.order_key.asc())
         .offset(offset)
@@ -1012,6 +1033,8 @@ def get_dialogue_index(
         }
     items: list[DialogueIndexItem] = []
     for ordinal, row in enumerate(rows, start=offset + 1):
+        if row.display_preview is None:
+            raise HTTPException(status_code=409, detail="Message version changed. Reload the conversation.")
         role_counts[row.role] = role_counts.get(row.role, 0) + 1
         items.append(
             DialogueIndexItem(
@@ -1026,6 +1049,7 @@ def get_dialogue_index(
         )
     return DialogueIndexResponse(
         conversation_id=conversation_id,
+        source_revision=conversation.offline_revision,
         items=items,
         message_count=total,
         turn_count=conversation.turn_count,
@@ -1374,7 +1398,10 @@ def _message_read(
 def _current_version(message: Message, db: Session) -> MessageVersion | None:
     if message.current_version_id is None:
         return None
-    return db.get(MessageVersion, message.current_version_id)
+    version = db.get(MessageVersion, message.current_version_id)
+    if version is not None and version.message_id != message.id:
+        raise HTTPException(status_code=409, detail="Message version changed. Reload the conversation.")
+    return version
 
 
 def _version_read(version: MessageVersion, blocks: list[RenderBlockRead], *, truncate: bool = False) -> MessageVersionRead:

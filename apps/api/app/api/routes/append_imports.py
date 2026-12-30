@@ -168,6 +168,9 @@ def stage_conversation(cid: UUID, body: ExistingSource, request: Request,
     )
     from app.services.feature_policies import get_feature_policy
 
+    # All later steps require a signed-in user. Do not create a staging
+    # record that a sessionless client cannot subsequently read or discard.
+    owner(request)
     scope = ownership_scope_from_request(request)
     if not get_feature_policy(db).allow_user_import:
         raise HTTPException(403, {"code": "IMPORT_DISABLED"})

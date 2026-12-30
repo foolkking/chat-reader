@@ -268,10 +268,86 @@ def test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaire
         job.status = 'committed'
         victim = db.query(Message).filter_by(conversation_id=other).first()
         victim.current_version_id = db.query(Message).filter_by(conversation_id=cid).first().current_version_id
+        victim_id = victim.id
         db.commit()
     blocked = review_page(engine, verify_files=True)
     assert blocked['totals']['blocked'] == 2 and blocked['differences']['source.current_version'] == 1
     assert not blocked['confirmation']
+    assert client.get(f'/api/conversations/{other}/dialogue-index').status_code == 409
+    before = contents(str(cid))
+    assert client.patch(f'/api/messages/{victim_id}', json={'content_markdown': 'wrong parent'}).status_code == 409
+    assert contents(str(cid)) == before
+
+
+def test_pg_edit_two_turns_mixed_body_hash_and_attachment_order(projection_client):
+    from app.models.attachment import Attachment, MessageVersionAttachment
+    from app.models.background_job import BackgroundJob
+    from app.models.message_version import MessageVersion
+    from app.services.background_jobs import claim_next_job, process_background_job
+    from app.services.canonical.stream_persistence import conversation_hash, ordered_hash_rows
+    from app.services.import_pipeline.canonical_draft import content_hash
+    from app.services.search.projection_check import inspect_projection
+    from background_job_test_utils import process_queued_jobs
+    from test_incremental_derived_index import snapshot
+
+    client, factory = projection_client
+    cid = _fixture(client)
+    first, middle, question, last = contents(str(cid))
+    # Finish the import fixture's own follow-up jobs before measuring edits.
+    process_queued_jobs()
+    with factory() as db:
+        scan = claim_next_job(db, job_type="content_noise_scan", exclude_job_types=())
+        assert scan is not None
+        claim = db.info["claimed_background_execution"]
+        db.commit()
+    process_background_job(scan, session_factory=factory, expected_execution=claim)
+    with factory() as db:
+        assert db.get(BackgroundJob, scan).status == "committed"
+        assert not db.query(BackgroundJob).filter_by(status="queued").count()
+        original = snapshot(db, cid, (middle.id, question.id, last.id))
+        attachment = db.query(Attachment).filter_by(conversation_id=cid).one().id
+        revision = db.get(Conversation, cid).offline_revision
+    for blank in ("", " \t\n"):
+        assert client.patch(f"/api/messages/{middle.id}", json={"content_markdown": blank}).status_code == 400
+    with factory() as db:
+        assert db.get(Conversation, cid).offline_revision == revision
+        assert not db.query(BackgroundJob).filter_by(status="queued").count()
+    changes = [
+        (middle, "## 更新\n\n$$\nx^2 + y^2 = z^2\n$$\n\n```py\nprint(42)\n```"),
+        (question, f"[one](cr-asset://{attachment})\n\n[two](cr-asset://{attachment})"),
+        (last, "# Last\n\n" + "长" * 175000),
+    ]
+    for message, body in changes:
+        response = client.patch(f"/api/messages/{message.id}", json={
+            "base_version_id": str(message.current_version_id), "content_markdown": body,
+        })
+        assert response.status_code == 200
+    with factory() as db:
+        pending = db.query(BackgroundJob).filter_by(status="queued", job_type="conversation_derived_rebuild").one()
+        assert set(pending.payload["message_ids"]) == {str(item.id) for item, _ in changes}
+    assert process_queued_jobs()
+    current = contents(str(cid))
+    assert current[0] == first
+    assert [r.display_text for r in current[1:]] == [body for _, body in changes]
+    with factory() as db:
+        c = db.get(Conversation, cid)
+        assert (c.message_count, c.turn_count) == (4, 2)
+        assert snapshot(db, cid, (middle.id, question.id, last.id)) == original
+        for row, _ in changes:
+            assert db.get(MessageVersion, row.current_version_id).display_text == row.display_text
+        occurrences = db.query(MessageVersionAttachment).filter_by(message_version_id=current[2].current_version_id)
+        assert [(link.attachment_id, link.block_index) for link in occurrences.order_by(
+            MessageVersionAttachment.display_order)] == [(attachment, 0), (attachment, 1)]
+        assert not inspect_projection(db, cid).counts
+        joined = "\n".join(db.get(MessageVersion, m.current_version_id).plain_text for m in current)
+        assert c.content_hash == conversation_hash(ordered_hash_rows(db, cid)) == content_hash(joined)
+        # An empty legacy body is valid input to the ordered digest, including
+        # at a page boundary. No new blank edit is accepted by the API.
+        for row, value in zip(current, ["", "\r\n  ", "文" * 682, "大" * 175000], strict=True):
+            db.get(MessageVersion, row.current_version_id).plain_text = value
+        db.flush()
+        assert conversation_hash(ordered_hash_rows(db, cid)) == content_hash("\n\n\n" + "文" * 682 + "\n" + "大" * 175000)
+        db.rollback()
 
 
 def test_pg_compare_import_extension_edit_merge_split_and_delete(projection_client, paired, monkeypatch):
@@ -700,3 +776,399 @@ def test_pg_concurrent_byte_settlement_and_detached_history_charge(projection_cl
         assert over.value.details['shortage_bytes'] == 1
         assert usage(db, owner) == {**initial, 'notes': initial['notes'] + 7, 'attachments': 0}
         assert db.query(MessageVersionAttachment).count() == 0
+
+
+def test_pg_split_preserves_history_anchors_and_only_selected_objects(projection_client):
+    from app.models.annotation import ConversationAnnotation
+    from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
+    from app.models.message_version import MessageVersion
+    from app.models.reading_position import ReadingPosition
+    from app.models.render_block import RenderBlock
+    from app.services.editing.message_edit_service import edit_message, select_message_version
+    from app.services.search.projection_check import inspect_projection
+
+    client, factory = projection_client
+    cid = _fixture(client)
+    user, answer = contents(str(cid))[-2:]
+    with factory() as db:
+        subject = str(db.get(Conversation, cid).owner_user_id)
+        original = db.query(Attachment).one()
+        aid, asset = original.id, original.asset_object_id
+        v2 = edit_message(db, answer.id, '## Second\n\nTwo').current_version.id
+        v3 = edit_message(db, answer.id, '## Third\n\nThree').current_version.id
+        select_message_version(db, answer.id, v2)
+        # The only file occurs on a historical version of the selected question.
+        edit_message(db, user.id, 'Revised question')
+        db.add(Attachment(conversation_id=cid, original_filename='unselected', display_name='unselected'))
+        block = db.query(RenderBlock).filter_by(message_version_id=v2, block_index=0).one()
+        locator = {'block_id': str(block.id), 'version_id': str(v2), 'message_id': str(answer.id),
+                   'current_version_id': str(v2), 'character_offset': 2, 'order_key': 'old',
+                   'ordinal': 4, 'progress': 70, 'scroll_ratio': .7}
+        db.add(ReadingPosition(conversation_id=cid, subject_key=subject, message_id=answer.id,
+                               block_index=0, scroll_offset=12, anchor_data=locator))
+        parent = ConversationAnnotation(conversation_id=cid, subject_key=subject, message_id=answer.id,
+            message_version_id=v2, metadata_={'anchor': locator}, comment_markdown=f'[x](cr-asset://{aid})')
+        db.add(parent)
+        db.flush()
+        db.add(ConversationAnnotation(conversation_id=cid, subject_key=subject, message_id=answer.id,
+            message_version_id=v3, conflict_of_id=parent.id, comment_markdown='separate conflict'))
+        db.add(ConversationAnnotation(conversation_id=cid, subject_key=str(uuid.uuid4()), message_id=answer.id,
+            message_version_id=v3, comment_markdown='unrelated identity'))
+        db.commit()
+        expected_digest = db.get(AssetObject, asset).sha256
+    before = contents(str(cid))
+    route = f'/api/conversations/{cid}/split-workspace/requests'
+    body = {'mode': 'discrete_copy', 'message_ids': [str(answer.id), str(user.id)]}
+    headers = {'Idempotency-Key': 'history-copy'}
+    result = client.post(route, json=body, headers=headers)
+    assert result.status_code == 200, result.text
+    assert client.post(route, json=body, headers=headers).json() == result.json()
+    target_id = uuid.UUID(result.json()['conversations'][0]['conversation_id'])
+    assert contents(str(cid)) == before
+    copied_question, copied_answer = contents(str(target_id))
+    assert copied_question.display_text == 'Revised question' and copied_answer.display_text == '## Second\n\nTwo'
+    with factory() as db:
+        assert db.query(Conversation).count() == 2
+        versions = db.query(MessageVersion).filter_by(message_id=copied_answer.id).order_by(
+            MessageVersion.version_number).all()
+        assert [v.display_text for v in versions] == [answer.display_text, '## Second\n\nTwo', '## Third\n\nThree']
+        assert [v.based_on_version_id for v in versions[1:]] == [v.id for v in versions[:2]]
+        assert copied_answer.current_version_id == versions[1].id
+        clone = db.query(Attachment).filter_by(conversation_id=target_id).one()
+        assert clone.id != aid and clone.asset_object_id == asset
+        assert db.query(AssetObject).one().sha256 == expected_digest
+        old_question = db.query(MessageVersion).filter_by(message_id=copied_question.id, version_number=1).one()
+        assert str(clone.id) in old_question.display_text and str(aid) not in old_question.display_text
+        assert db.query(MessageVersionAttachment).filter_by(attachment_id=clone.id).one().message_version_id == old_question.id
+        position = db.query(ReadingPosition).filter_by(conversation_id=target_id).one()
+        assert position.message_id == copied_answer.id and position.scroll_offset == 12
+        new_block = db.query(RenderBlock).filter_by(message_version_id=versions[1].id, block_index=0).one()
+        assert position.anchor_data == {**{k: v for k, v in locator.items() if k != 'scroll_ratio'},
+            'block_id': str(new_block.id), 'message_id': str(copied_answer.id),
+            'version_id': str(versions[1].id), 'current_version_id': str(versions[1].id),
+            'order_key': copied_answer.order_key, 'ordinal': 2, 'progress': 100}
+        assert db.query(ReadingPosition).filter_by(conversation_id=cid).one().anchor_data == locator
+        annotations = db.query(ConversationAnnotation).filter_by(conversation_id=target_id).all()
+        assert len(annotations) == 2
+        original = next(row for row in annotations if not row.conflict_of_id)
+        assert original.comment_markdown == f'[x](cr-asset://{clone.id})'
+        assert original.metadata_['anchor']['block_id'] == str(new_block.id)
+        assert original.message_version_id == versions[1].id
+        assert next(row for row in annotations if row.conflict_of_id).conflict_of_id == original.id
+        assert not inspect_projection(db, target_id).counts
+    # In a narrower selection the note is the only link to this object.
+    note_only = client.post(route, json={"mode": "discrete_copy", "message_ids": [str(answer.id)]},
+                            headers={"Idempotency-Key": "annotation-only-file"})
+    assert note_only.status_code == 200
+    cid2 = uuid.UUID(note_only.json()["conversations"][0]["conversation_id"])
+    with factory() as db:
+        binding = db.query(Attachment).filter_by(conversation_id=cid2).one()
+        assert binding.asset_object_id == asset and binding.id != aid
+        assert not db.query(MessageVersionAttachment).filter_by(attachment_id=binding.id).count()
+        assert db.query(ConversationAnnotation).filter_by(conversation_id=cid2, conflict_of_id=None).one(
+        ).comment_markdown == f'[x](cr-asset://{binding.id})'
+        assert not inspect_projection(db, cid2).counts
+
+
+def test_pg_native_append_dense_occurrences_keep_receipts_and_identity(projection_client, monkeypatch, tmp_path):
+    import tempfile
+    from app.models.attachment import Attachment, AssetObject, MessageVersionAttachment
+    from app.services.adaptive_import import append_choices, native_append_source as native
+    from app.services.search.projection_check import inspect_projection
+    from test_append_existing_conversation import ready
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    client, factory = projection_client
+    cid, destination = _fixture(client), target(client)
+    before = contents(str(cid))
+    vid = before[-2].current_version_id
+    with factory() as db:
+        original = db.query(Attachment).filter_by(conversation_id=cid).one()
+        asset = db.get(AssetObject, original.asset_object_id)
+        assert native.attachment_usable(original, asset)
+        original_link = db.query(MessageVersionAttachment).filter_by(message_version_id=vid).one()
+        original_id = str(original_link.attachment_id)
+        descriptors = [native.attachment_descriptor(original_link, original, asset)]
+        owner = db.get(Conversation, cid).owner_user_id
+        # Many independent same-name bindings to one object, a missing file and
+        # repeated uses of one binding. Deliberately shuffle text and display order.
+        for i in range(428):
+            absent = i == 402
+            item = original if i >= 403 else Attachment(
+                id=uuid.uuid4(), conversation_id=cid, original_filename="同名 [1].csv", display_name="同名 [1].csv",
+                asset_object_id=None if absent else asset.id, scan_status="not_available" if absent else original.scan_status,
+                status="missing" if absent else "available", resolution_status="missing" if absent else "resolved",
+                metadata_={"rank": i, "title": "中文"},
+            )
+            link = MessageVersionAttachment(id=uuid.uuid4(), message_version_id=vid, attachment_id=item.id,
+                occurrence_key=f"{'中aZ'[i % 3]}-{i}", display_order=500-i, placement="inline", relation_type="file",
+                display_mode="card", caption=f"caption {i}", alt_text="a\nb")
+            db.add_all([item, link])
+            descriptors.append(native.attachment_descriptor(link, item, None if absent else asset))
+        db.flush()
+        message = db.get(Message, before[-2].id)
+        expected = append_choices.digest([str(message.id), str(vid), message.content_hash, sorted(descriptors)])
+        page = native.read_page(db, owner, native.create_book(db, db.get(Conversation, cid)), 0)
+        assert page[2]["signature"] == expected
+        assert (page[2]["assets"], page[2]["missing"]) == (404, 1)
+        db.commit()
+        bind = db.get_bind()
+
+    iid, meta = ready(client, destination, str(cid))
+    selection = {"target": destination, "edition": meta["edition"], "volume": 0,
+                 "ranges": [[0, 1], [2, 3]], "selected_count": 2}
+    approved = review(client, iid, selection)
+    assert (approved["add"], approved["missing"]) == (2, 1)
+    body = {**selection, "receipt": approved["receipt"]}
+    declined = client.post(endpoint(iid, "confirm"), json=body)
+    assert declined.status_code == 409 and declined.json()["detail"]["code"] == "APPEND_REVIEW_CHANGED"
+    assert len(contents(destination)) == 2
+    body["allow_partial"] = True
+    assert client.post(endpoint(iid, "confirm"), json=body).status_code == 202
+    lookups = []
+
+    def count_bindings(conn, cursor, sql, params, *args):
+        if "FROM attachments" in sql and "attachments.source_attachment_id IN" in sql:
+            lookups.append(len(params))
+
+    event.listen(bind, "before_cursor_execute", count_bindings)
+    try:
+        run(iid)
+    finally:
+        event.remove(bind, "before_cursor_execute", count_bindings)
+    receipt = client.post(endpoint(iid, "confirm"), json=body)
+    assert receipt.status_code == 200 and receipt.json()["result"]["added"] == 2
+    assert 1 <= len(lookups) <= 4 and max(lookups) <= 205
+    assert not list(tmp_path.glob(".append-assets-*"))
+    assert contents(str(cid)) == before
+    rows = contents(destination)
+    assert len(rows) == 4 and rows[-2].display_text == before[0].display_text
+    with factory() as db:
+        def occurrences(version):
+            return db.execute(select(MessageVersionAttachment.occurrence_key, MessageVersionAttachment.display_order,
+                MessageVersionAttachment.caption, MessageVersionAttachment.alt_text, MessageVersionAttachment.block_index,
+                MessageVersionAttachment.placement, MessageVersionAttachment.relation_type, Attachment.original_filename,
+                Attachment.asset_object_id).join(Attachment, MessageVersionAttachment.attachment_id == Attachment.id)
+                .filter(MessageVersionAttachment.message_version_id == version)
+                .order_by(MessageVersionAttachment.display_order, MessageVersionAttachment.occurrence_key)).all()
+
+        copied = occurrences(rows[-1].current_version_id)
+        assert len(copied) == 429 and copied == occurrences(vid)
+        tid = uuid.UUID(destination)
+        assert db.query(Attachment).filter_by(conversation_id=tid).count() == 404
+        assert db.query(AssetObject).count() == 1
+        assert not inspect_projection(db, tid).counts
+        assert original_id not in rows[-1].display_text
+        assert "cr-asset://" in rows[-1].display_text
+    again, meta = ready(client, destination, str(cid))
+    repeated = review(client, again, {**selection, "edition": meta["edition"]})
+    assert (repeated["skip"], repeated["add"]) == (2, 0)
+    from background_job_test_utils import process_queued_jobs
+    split = client.post(f"/api/conversations/{cid}/split-workspace/requests",
+                        headers={"Idempotency-Key": "dense-selection", "Prefer": "respond-async"},
+                        json={"mode": "discrete_copy", "message_ids": [str(before[-2].id)]})
+    assert split.status_code == 202
+    task_id = split.json()["job_id"]
+    process_queued_jobs(until_job_id=task_id)
+    result = client.get(f"/api/tasks/{task_id}").json()
+    assert result["status"] == "committed", result.get("error_message")
+    copy, = contents(result["result"]["conversation_ids"][0])
+    with factory() as db:
+        assert occurrences(copy.current_version_id) == copied
+        assert db.query(AssetObject).count() == 1
+        assert not inspect_projection(db, uuid.UUID(result["result"]["conversation_ids"][0])).counts
+        from app.services.editing.conversation_merge_service import validate_source_attachment_integrity
+        owners = {before[-2].id: cid}
+        with pytest.raises(ValueError, match="missing render block"):
+            validate_source_attachment_integrity(db, owners, [vid])
+        misplaced = db.query(MessageVersionAttachment).filter_by(message_version_id=vid, block_index=None).first()
+        misplaced.block_index = 999
+        db.flush()
+        with pytest.raises(ValueError, match="missing render block"):
+            validate_source_attachment_integrity(db, owners, [vid], preserve_unlocated=True)
+        db.rollback()
+
+
+def test_pg_copy_stage_failures_and_stale_selection_roll_back(projection_client, monkeypatch, tmp_path):
+    import tempfile
+    from app.models.attachment import Attachment
+    from app.services.editing import conversation_merge_service as copy
+    from app.services.editing.message_edit_service import (
+        MessageEditError, edit_message, merge_conversations, split_conversation,
+    )
+
+    client, factory = projection_client
+    source, other = _fixture(client), uuid.UUID(target(client))
+    first = contents(str(source))[0]
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+    for phase in ('creating', 'messages', 'source_refs', 'versions', 'blocks', 'annotations',
+                  'headings', 'search', 'publishing'):
+        def stop(step, *_):
+            if step == phase:
+                raise InterruptedError
+
+        with factory() as db, pytest.raises(InterruptedError):
+            merge_conversations(db, [source, other], progress_callback=stop)
+        assert not list(tmp_path.glob('reader-history-*'))
+        with factory() as db:
+            assert set(db.scalars(select(Conversation.id))) == {source, other}
+            assert db.query(Attachment).count() == 1
+
+    validate = copy._validate_attachment_copy
+    def concurrent_change(*args):
+        validate(*args)
+        with factory() as writer:
+            writer.execute(text("SET LOCAL lock_timeout = '2s'"))
+            edit_message(writer, first.id, 'new committed version')
+            writer.commit()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(copy, '_validate_attachment_copy', concurrent_change)
+        with factory() as db, pytest.raises(MessageEditError) as error:
+            split_conversation(db, source, first.id)
+        assert error.value.status_code == 409
+    assert not list(tmp_path.glob('reader-history-*'))
+    with factory() as db:
+        assert set(db.scalars(select(Conversation.id))) == {source, other}
+        assert contents(str(source))[0].display_text == 'new committed version'
+        split_conversation(db, source, first.id)
+        db.commit()
+        assert db.query(Conversation).count() == 3
+
+
+def test_pg_background_split_replay_atomic_retry_and_source_revision(projection_client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.models.administration import InstanceFeaturePolicy
+    from app.models.background_job import BackgroundJob
+    from app.models.conversation_split import ConversationSplitReceipt
+    from app.services.account_storage import usage
+    from app.services.editing import conversation_merge_service as copy
+    from app.services.editing.message_edit_service import edit_message
+    from app.services.search.projection_check import inspect_projection
+    from background_job_test_utils import process_queued_jobs
+
+    client, factory = projection_client
+    cid = target(client)
+    first, last = contents(cid)
+    path = f"/api/conversations/{cid}/split-workspace"
+    data = dict(mode="boundary_copy", boundary_message_id=str(first.id), titles=["Earlier", "Later"])
+
+    def submit(key, body=None, prefer=True):
+        headers = {"Idempotency-Key": key}
+        if prefer:
+            headers["Prefer"] = "respond-async"
+        return client.post(path + "/requests", json=body or data, headers=headers)
+
+    def task(identity):
+        return client.get(f"/api/tasks/{identity}").json()
+
+    def preview():
+        index = client.get(f"/api/conversations/{cid}/dialogue-index")
+        assert index.status_code == 200
+        data["source_revision"] = index.json()["source_revision"]
+        response = client.post(path + "/preview", json=data)
+        assert response.status_code == 200
+        assert data["source_revision"] is not None
+        assert response.json()["source_revision"] == data["source_revision"]
+
+    preview()
+    small = submit("tiny")
+    assert small.status_code == 200 and len(small.json()["conversations"]) == 2
+    with factory() as db:
+        # A short selection with a large historical version must also queue.
+        edit_message(db, last.id, "测" * 175000)
+        edit_message(db, last.id, "short again")
+        db.commit()
+    stale = submit("stale")
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "SPLIT_SOURCE_CHANGED"
+    stale_preview = client.post(path + "/preview", json=data)
+    assert stale_preview.status_code == 409 and stale_preview.json()["detail"]["code"] == "SPLIT_SOURCE_CHANGED"
+    assert submit("tiny").json() == small.json()
+    preview()
+    original = contents(cid)
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(submit, ["copy", "copy"]))
+    assert [r.status_code for r in replies] == [202, 202]
+    job_id, repeat = (r.json()["job_id"] for r in replies)
+    assert job_id == repeat
+    assert submit("copy", prefer=False).status_code == 409
+    assert submit("copy", {**data, "titles": ["other"]}).status_code == 409
+    assert any(t["job_id"] == job_id and t["status"] == "queued" and t["cancellable"]
+               for t in client.get("/api/tasks/active").json())
+    with factory() as db:
+        assert db.query(BackgroundJob).filter_by(job_type="conversation_split").count() == 1
+        assert db.query(Conversation).count() == 3
+        owner = db.get(Conversation, uuid.UUID(cid)).owner_user_id
+        policy = db.get(InstanceFeaturePolicy, 1) or InstanceFeaturePolicy(id=1)
+        policy.storage_quota_enabled = True
+        policy.maximum_storage_bytes = sum(usage(db, owner).values()) + 1
+        db.add(policy)
+        db.commit()
+    process_queued_jobs(until_job_id=job_id)
+    assert task(job_id)["error_message"] == "ACCOUNT_STORAGE_EXCEEDED"
+    with factory() as db:
+        assert db.query(Conversation).count() == 3
+        assert db.query(ConversationSplitReceipt).count() == 1
+        db.get(InstanceFeaturePolicy, 1).maximum_storage_bytes = 0
+        db.commit()
+    assert client.post(f"/api/tasks/{job_id}/retry").json()["status"] == "queued"
+    process_queued_jobs(until_job_id=job_id)
+    done = task(job_id)
+    assert done["status"] == "committed" and done["progress"] == 100
+    assert done["processed_items"] == done["total_items"] == 2
+    result = submit("copy")
+    assert result.status_code == 200
+    copies = result.json()["conversations"]
+    assert [c["conversation_id"] for c in copies] == done["result"]["conversation_ids"]
+    assert [c["title"] for c in copies] == data["titles"]
+    with factory() as db:
+        assert db.query(Conversation).count() == 5
+        assert db.query(ConversationSplitReceipt).count() == 2
+        for row, target_row in zip(original, copies, strict=True):
+            assert contents(target_row["conversation_id"])[0].display_text == row.display_text
+            assert not inspect_projection(db, uuid.UUID(target_row["conversation_id"])).counts
+    assert contents(cid) == original
+
+    cancel = submit("cancel").json()["job_id"]
+    checkpoints = []
+    index = copy.rebuild_search_documents_for_conversation
+
+    def stop_in_second_half(*args, **kwargs):
+        checkpoints.append(True)
+        if len(checkpoints) == 2:
+            assert submit("cancel").json()["job_id"] == cancel
+            assert client.post(f"/api/tasks/{cancel}/cancel").status_code == 200
+        return index(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(copy, "rebuild_search_documents_for_conversation", stop_in_second_half)
+        process_queued_jobs(until_job_id=cancel)
+    assert len(checkpoints) == 2 and task(cancel)["status"] == "cancelled"
+    project = client.post("/api/projects", json={"name": "Disposable split destination"}).json()["id"]
+    moved = submit("moved", {**data, "project_id": project}).json()["job_id"]
+    assert client.patch(f"/api/projects/{project}", json={"is_archived": True}).is_success
+    process_queued_jobs(until_job_id=moved)
+    assert task(moved)["error_message"] == "SPLIT_DESTINATION_CHANGED"
+    assert task(moved)["result"]["source_conversation_ids"] == [cid]
+    assert client.post(f"/api/tasks/{moved}/retry").status_code == 409
+    changed = submit("changed").json()["job_id"]
+    with factory() as db:
+        edit_message(db, first.id, "after admission")
+        db.commit()
+    process_queued_jobs(until_job_id=changed)
+    assert task(changed)["error_message"] == "SPLIT_SOURCE_CHANGED"
+    assert client.post(f"/api/tasks/{changed}/retry").status_code == 409
+    with factory() as db:
+        assert db.query(Conversation).count() == 5
+        assert db.query(ConversationSplitReceipt).count() == 2
+        surviving = set(db.scalars(select(Conversation.id))) - {uuid.UUID(cid)}
+    preview()
+    removed = submit("removed").json()["job_id"]
+    assert client.delete(f"/api/conversations/{cid}").is_success
+    process_queued_jobs(until_job_id=removed)
+    assert task(removed)["error_message"] == "SPLIT_SOURCE_UNAVAILABLE"
+    assert not task(removed)["result"].get("source_conversation_ids")
+    assert client.post(f"/api/tasks/{removed}/retry").status_code == 409
+    with factory() as db:
+        assert set(db.scalars(select(Conversation.id))) == surviving
+        assert db.query(ConversationSplitReceipt).count() == 0

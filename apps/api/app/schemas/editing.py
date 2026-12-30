@@ -175,6 +175,7 @@ class ConversationTransformResponse(BaseModel):
 
 class ConversationSplitWorkspaceRequest(BaseModel):
     mode: Literal["range_copy", "boundary_copy", "discrete_copy"]
+    source_revision: int | None = None
     start_message_id: UUID | None = None
     end_message_id: UUID | None = None
     boundary_message_id: UUID | None = None
@@ -191,6 +192,7 @@ class ConversationSplitGroupPreview(BaseModel):
 
 class ConversationSplitWorkspacePreview(BaseModel):
     mode: str
+    source_revision: int
     groups: list[ConversationSplitGroupPreview]
 
 

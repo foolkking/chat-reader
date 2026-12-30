@@ -533,6 +533,7 @@ export type DialogueIndexItem = {
 
 export type DialogueIndexResponse = {
   conversation_id: string;
+  source_revision?: number | null;
   items: DialogueIndexItem[];
   message_count: number;
   turn_count: number;
@@ -1375,6 +1376,7 @@ export type MessageVersionDeleteResponse = {
 export type ConversationSplitMode = "range_copy" | "boundary_copy" | "discrete_copy";
 export type ConversationSplitWorkspaceInput = {
   mode: ConversationSplitMode;
+  sourceRevision?: number;
   startMessageId?: string;
   endMessageId?: string;
   boundaryMessageId?: string;
@@ -1383,7 +1385,7 @@ export type ConversationSplitWorkspaceInput = {
   projectId?: string;
 };
 export type ConversationSplitGroupPreview = { message_ids: string[]; message_count: number; suggested_title: string };
-export type ConversationSplitWorkspacePreview = { mode: ConversationSplitMode; groups: ConversationSplitGroupPreview[] };
+export type ConversationSplitWorkspacePreview = { mode: ConversationSplitMode; source_revision?: number; groups: ConversationSplitGroupPreview[] };
 export type ConversationSplitWorkspaceResponse = { mode: ConversationSplitMode; conversations: ConversationTransformResponse[] };
 
 export type ConversationEventRead = {

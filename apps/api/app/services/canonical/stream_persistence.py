@@ -2,10 +2,10 @@
 import hashlib
 import json
 import uuid
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
-from sqlalchemy import insert, select
+from sqlalchemy import case, func, insert, select
 
 from app.models.message import Message
 from app.models.message_version import MessageVersion
@@ -51,17 +51,73 @@ def conversation_hash(messages):
     return digest.hexdigest()
 
 
+@dataclass(slots=True)
+class HashRow:
+    role: str
+    author_label: str | None
+    turn_index: int | None
+    current_version_id: uuid.UUID | None
+    resolved_version_id: uuid.UUID | None
+    plain_text: str | None
+
+
+def ordered_hash_rows(db, conversation_id):
+    """Stream the exact current versions in reader order, including missing pointers.
+
+    One long answer must not turn a large conversation into one fetch per
+    message. Keep the fast path and its length measurement in the same query.
+    The caller serializes writes to the target conversation. Fetch wider
+    versions by their original parent and ID in byte-bounded groups. Neither
+    query loads display Markdown or block data.
+    """
+    budget = 512 * 1024
+    postgres = db.get_bind().dialect.name == 'postgresql'
+    page = 256 if postgres else 8
+    body = MessageVersion.plain_text
+    size = func.octet_length(body) if postgres else func.length(body)
+    preview = case((size <= budget // page, body)) if postgres else body
+    rows = db.execute(
+        select(Message.role, Message.author_label, Message.turn_index, Message.current_version_id,
+               MessageVersion.id, preview, Message.id, size).select_from(Message)
+        .outerjoin(MessageVersion, (Message.current_version_id == MessageVersion.id)
+                   & (Message.id == MessageVersion.message_id))
+        .where(Message.conversation_id == conversation_id, Message.is_deleted.is_(False))
+        .order_by(Message.order_key).execution_options(yield_per=page)
+    )
+
+    def resolve(group):
+        wide = {row.resolved_version_id: mid for mid, row in group
+                if row.plain_text is None and row.resolved_version_id is not None}
+        bodies = {}
+        if wide:
+            bodies = {(vid, mid): value for vid, mid, value in db.execute(
+                select(MessageVersion.id, MessageVersion.message_id, body).where(MessageVersion.id.in_(wide)))}
+        for mid, row in group:
+            if row.plain_text is None:
+                row.plain_text = bodies.get((row.resolved_version_id, mid))
+                if row.plain_text is None:
+                    row.resolved_version_id = None
+            yield row
+
+    try:
+        for batch in rows.partitions(page):
+            group, used = [], 0
+            for *header, mid, length in batch:
+                if group and used + (length or 0) > budget:
+                    yield from resolve(group)
+                    group, used = [], 0
+                group.append((mid, HashRow(*header)))
+                used += length or 0
+            yield from resolve(group)
+    finally:
+        rows.close()
+
+
 def refresh_appended_stats(db, conversation):
     """Count visible rows and turns in the existing ordered content-hash pass."""
     from app.services.canonical.persistence import CommitImportError
 
-    rows = db.execute(
-        select(Message.role, Message.author_label, Message.turn_index, MessageVersion.plain_text)
-        .outerjoin(MessageVersion, (Message.current_version_id == MessageVersion.id)
-                   & (Message.id == MessageVersion.message_id))
-        .where(Message.conversation_id == conversation.id, Message.is_deleted.is_(False))
-        .order_by(Message.order_key).execution_options(yield_per=8)
-    )
+    rows = ordered_hash_rows(db, conversation.id)
     turns = TurnCounter()
     count = 0
     first_user = None

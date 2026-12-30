@@ -888,6 +888,7 @@ export async function deleteMessageVersion(messageId: string, versionId: string,
 function splitWorkspaceBody(input: ConversationSplitWorkspaceInput) {
   return {
     mode: input.mode,
+    source_revision: input.sourceRevision,
     start_message_id: input.startMessageId,
     end_message_id: input.endMessageId,
     boundary_message_id: input.boundaryMessageId,
@@ -904,13 +905,13 @@ export async function previewConversationSplit(conversationId: string, input: Co
   );
 }
 
-export async function executeConversationSplit(conversationId: string, input: ConversationSplitWorkspaceInput, idempotencyKey?: string): Promise<ConversationSplitWorkspaceResponse> {
+export async function executeConversationSplit(conversationId: string, input: ConversationSplitWorkspaceInput, idempotencyKey?: string): Promise<ConversationSplitWorkspaceResponse | BackgroundTaskRead> {
   const request = jsonRequest("POST", splitWorkspaceBody(input));
-  return fetchJson<ConversationSplitWorkspaceResponse>(
+  return fetchJson<ConversationSplitWorkspaceResponse | BackgroundTaskRead>(
     `/api/conversations/${conversationId}/split-workspace${idempotencyKey ? "/requests" : ""}`,
     {
       ...request,
-      ...(idempotencyKey ? { headers: { ...request.headers, "Idempotency-Key": idempotencyKey } } : {}),
+      ...(idempotencyKey ? { headers: { ...request.headers, "Idempotency-Key": idempotencyKey, Prefer: "respond-async" } } : {}),
     },
   );
 }

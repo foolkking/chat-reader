@@ -19,7 +19,7 @@ ACTION = "TASK_EXECUTION_STOP_REQUESTED"
 ACTIVE = {"processing", "cancelling"}
 STATUSES = ACTIVE | {"queued", "committed", "failed", "cancelled", "paused", "previewed", "analyzing"}
 FAMILIES = {
-    "adaptive_import_analysis": "import", "conversation_merge": "merge",
+    "adaptive_import_analysis": "import", "conversation_merge": "merge", "conversation_split": "split",
     "conversation_export": "export", "conversation_batch_export": "export",
     "system_archive_export": "export", "personal_archive_export": "export",
     "attachment_batch_download": "export", "offline_package": "offline",

@@ -69,6 +69,7 @@ export function AdminExecutionRecovery({ generation, zh, locale, onClose }: {
 
   const family = (value: string) => ({
     import: zh ? "导入" : "Import", export: zh ? "导出" : "Export", merge: zh ? "合并" : "Merge",
+    split: zh ? "拆分" : "Split",
     offline: zh ? "离线更新" : "Offline update", restore: zh ? "归档恢复" : "Archive restore",
     delete: zh ? "删除" : "Deletion", rebuild: zh ? "重建索引" : "Index rebuild",
     notification: zh ? "通知发送" : "Notification", cleanup: zh ? "清理" : "Cleanup",

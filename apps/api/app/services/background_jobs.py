@@ -30,7 +30,8 @@ from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope, get_o
 logger = logging.getLogger(__name__)
 
 ACTIVE_JOB_STATUSES = ("queued", "processing", "cancelling")
-CANCELLABLE_JOB_TYPES = {"adaptive_import_analysis", "content_noise_scan", "context_return", "context_validation", "conversation_merge", "conversation_batch_delete", "conversation_batch_export", *PERSONAL_JOB_TYPES, *SYSTEM_JOB_TYPES}
+CANCELLABLE_JOB_TYPES = {"adaptive_import_analysis", "content_noise_scan", "context_return", "context_validation", "conversation_merge", "conversation_split", "conversation_batch_delete", "conversation_batch_export", *PERSONAL_JOB_TYPES, *SYSTEM_JOB_TYPES}
+SPLIT_RESELECT_ERRORS = {"SPLIT_SOURCE_CHANGED", "SPLIT_DESTINATION_CHANGED", "SPLIT_SOURCE_UNAVAILABLE"}
 ProgressCallback = Callable[[str, int, int, int], None]
 
 
@@ -1007,7 +1008,7 @@ def process_background_job(
             archive_restore = job.job_type in {"personal_archive_restore", "system_archive_restore"}
             coalesce_package_progress = (
                 db.get_bind().dialect.name == "postgresql"
-                and (job.job_type in {"offline_package", "attachment_batch_download"}
+                and (job.job_type in {"offline_package", "attachment_batch_download", "conversation_merge", "conversation_split"}
                      or attachment_bundle_job or archive_restore)
                 and expected_execution is not None
             )
@@ -1148,6 +1149,12 @@ def process_background_job(
                     "attachment_recovery": result.attachment_recovery,
                 }
                 processed_items = result.message_count
+                report("publishing", 99, processed_items, processed_items)
+            elif job.job_type == "conversation_split":
+                from app.services.editing.split_jobs import process_split
+
+                job_result = process_split(db, job, job_scope, report)
+                processed_items = job_result["message_count"]
                 report("publishing", 99, processed_items, processed_items)
             elif job.job_type in PERSONAL_JOB_TYPES:
                 from app.services.exporting.archive_jobs import process_personal_archive_job
@@ -1870,6 +1877,8 @@ def retry_background_job(job: BackgroundJob) -> BackgroundJob:
                     and bool((job.payload or {}).get("account_cleanup_keys")))
     if job.status != "failed" and not cleanup_only:
         return job
+    if job.job_type == "conversation_split" and job.error_message in SPLIT_RESELECT_ERRORS:
+        raise MessageEditError("Review the source and destination and submit a new split.", 409, code=job.error_message)
     if job.job_type == "context_return":
         from app.services.context_return_jobs import context_return_recovery
         db = object_session(job)
@@ -1997,6 +2006,8 @@ def _safe_error(exc: Exception) -> str:
         return StorageExceeded.code
     if isinstance(exc, StoragePolicyChanged):
         return StoragePolicyChanged.code
+    if isinstance(exc, MessageEditError) and exc.code in SPLIT_RESELECT_ERRORS:
+        return exc.code
 
     # These domain errors are explicitly authored for user-facing validation.
     # Library, database and OS exceptions may embed SQL, content or storage paths.

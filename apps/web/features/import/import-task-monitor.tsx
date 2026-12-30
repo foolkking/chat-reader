@@ -619,7 +619,9 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
   const progress = Math.max(0, Math.min(100, task.progress));
   const importCount = importProgressText(task, zh);
   const phase = phaseLabel(task, zh);
-  const indexed = (task.job_type === "conversation_merge" || task.job_type === "import") && task.phase === "search" && active
+  const staleSplit = task.job_type === "conversation_split" &&
+    ["SPLIT_SOURCE_CHANGED", "SPLIT_SOURCE_UNAVAILABLE", "SPLIT_DESTINATION_CHANGED"].includes(task.error_message ?? "");
+  const indexed = (task.job_type === "conversation_merge" || task.job_type === "conversation_split" || task.job_type === "import") && task.phase === "search" && active
     && typeof task.result.indexed_documents === "number" && Number.isSafeInteger(task.result.indexed_documents)
     && task.result.indexed_documents > 0 ? task.result.indexed_documents : null;
   const format = taskFormatLabel(task, zh);
@@ -663,7 +665,10 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
             window.dispatchEvent(new Event("chat-reader:close-task-center"));
             openImportDialog();
           }}>{zh ? "重新选择文件" : "Choose files again"}</button> : null}
-          {onRetry && !exportAdjustment && !importAdjustment && !contextAdjustment && task.job_type !== "context_validation" && task.job_type !== "offline_package" && !archiveUploadRecovery(task) ? (
+          {staleSplit && task.result.source_conversation_ids?.[0] ? <Link className="inline-flex min-h-11 items-center text-accent underline" {...conversationDestination(task.result.source_conversation_ids[0])}>
+            {zh ? "打开原对话" : "Open original conversation"}
+          </Link> : null}
+          {onRetry && !staleSplit && !exportAdjustment && !importAdjustment && !contextAdjustment && task.job_type !== "context_validation" && task.job_type !== "offline_package" && !archiveUploadRecovery(task) ? (
             <button type="button" disabled={busy} onClick={onRetry} className="mt-1 inline-flex min-h-11 min-w-11 items-center gap-1 font-medium text-[var(--danger)] underline">
               <RefreshCw className="h-3.5 w-3.5" /> {zh ? "重试" : "Retry"}
             </button>
@@ -722,7 +727,7 @@ function TaskContent({ task, batch, compact = false, onRetry, onCancel, onDismis
       </div> : null}
       {task.cancellable && task.status !== "cancelling" && task.execution_state !== "stopping" && onCancel ? (
         <button type="button" disabled={busy} onClick={onCancel} className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]">
-          <Ban className="h-3.5 w-3.5" />{keepOnStop ? (zh ? "停止并保留" : "Stop and retain") : (task.job_type.startsWith("personal_archive_") || task.job_type.startsWith("system_archive_")) ? (zh ? "取消归档任务" : "Cancel archive task") : task.job_type === "conversation_batch_delete" ? (zh ? "停止后续删除" : "Stop remaining deletions") : task.job_type === "conversation_merge" ? (zh ? "取消合并" : "Cancel merge") : task.job_type === "offline_package" ? (zh ? "取消服务器生成" : "Cancel server generation") : (zh ? "取消任务" : "Cancel task")}
+          <Ban className="h-3.5 w-3.5" />{keepOnStop ? (zh ? "停止并保留" : "Stop and retain") : (task.job_type.startsWith("personal_archive_") || task.job_type.startsWith("system_archive_")) ? (zh ? "取消归档任务" : "Cancel archive task") : task.job_type === "conversation_batch_delete" ? (zh ? "停止后续删除" : "Stop remaining deletions") : task.job_type === "conversation_merge" ? (zh ? "取消合并" : "Cancel merge") : task.job_type === "conversation_split" ? (zh ? "取消拆分" : "Cancel split") : task.job_type === "offline_package" ? (zh ? "取消服务器生成" : "Cancel server generation") : (zh ? "取消任务" : "Cancel task")}
         </button>
       ) : null}
       {!batch && !sourceExpired && specialized && !task.result.source_cleanup
@@ -785,6 +790,21 @@ function taskFailureMessage(task: BackgroundTaskRead, zh: boolean): string {
     if (temporary) return zh ? "导出暂时未完成，请检查连接后重试。" : "The export did not finish. Check the connection and retry.";
     return zh ? "导出未完成，请在任务中心核对后重试。" : "The export did not finish. Check the task result and retry.";
   }
+  if (task.job_type === "conversation_split") {
+    if (raw === "SPLIT_SOURCE_UNAVAILABLE") return zh
+      ? "原对话已不可用，未创建副本。请在资料库中检查原对话。"
+      : "The original is unavailable. No copies were created. Check your library.";
+    if (raw === "SPLIT_DESTINATION_CHANGED") return zh
+      ? "目标项目已不可用，未创建副本。请打开原对话，重新选择项目。"
+      : "The destination project is unavailable. No copies were created. Open the original and choose another project.";
+    if (raw === "SPLIT_SOURCE_CHANGED") return zh
+      ? "原对话已变化，未创建副本。请重新选择拆分范围。"
+      : "The original changed. No copies were created. Review the selection and split again.";
+    if (raw === "ACCOUNT_STORAGE_EXCEEDED" || raw === "STORAGE_POLICY_CHANGED") return zh
+      ? "账户空间不足或额度已变更，未创建副本。请核对可用空间后重试。"
+      : "Storage is insufficient or your quota changed. No copies were created. Check your space and retry.";
+    return zh ? "拆分未完成，未创建副本。请核对原对话和附件后重试。" : "No copies were created. Check the original and its attachments before retrying.";
+  }
   if (task.job_type === "conversation_merge") {
     if (raw === "ACCOUNT_STORAGE_EXCEEDED") return zh
       ? "账户空间不足，原对话已保留。请释放空间或申请提高额度后重试合并。"
@@ -829,10 +849,11 @@ function TaskResultActions({ task, conversationId, compact, zh }: { task: Backgr
   const [archiveOpen, setArchiveOpen] = useState(false);
   const archiveTrigger = useRef<HTMLButtonElement>(null);
   const conversationIds = Array.isArray(task.result.conversation_ids) ? task.result.conversation_ids : [];
-  const importIds = task.job_type === "import" ? conversationIds : [];
+  const split = task.job_type === "conversation_split";
+  const resultIds = task.job_type === "import" || split ? conversationIds : [];
   const [page, setPage] = useState(0);
   const pageSize = 10;
-  const pages = Math.ceil(importIds.length / pageSize);
+  const pages = Math.ceil(resultIds.length / pageSize);
   const current = Math.min(page, Math.max(0, pages - 1));
   const start = current * pageSize;
   return (
@@ -848,10 +869,10 @@ function TaskResultActions({ task, conversationId, compact, zh }: { task: Backgr
       {archiveOpen ? <SettingsFocusedDialog category={task.job_type.startsWith("system_archive_") ? "admin-system" : "data"} initialArchiveTaskId={task.job_id} onClose={() => setArchiveOpen(false)} restoreFocus={() => archiveTrigger.current} /> : null}
       {task.status === "committed" ? <>
       {task.result.artifact_id && ["conversation_export", "conversation_batch_export", "context_package_export", "attachment_batch_download", "personal_archive_export", "system_archive_export"].includes(task.job_type) ? <ExportArtifactDelivery artifactId={task.result.artifact_id} scope="tasks" /> : task.result.download_url ? <a data-testid="task-result-download" className="font-medium text-accent underline underline-offset-2" href={String(task.result.download_url)}>{zh ? "\u4e0b\u8f7d\u7ed3\u679c" : "Download result"}</a> : null}
-      {conversationId && importIds.length <= 1 ? <Link data-testid="task-result-conversation" className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2" {...conversationDestination(conversationId)}>{zh ? (task.job_type === "conversation_merge" ? "\u6253\u5f00\u5408\u5e76\u540e\u7684\u5bf9\u8bdd" : "\u6253\u5f00\u5bf9\u8bdd") : (task.job_type === "conversation_merge" ? "Open merged conversation" : "Open conversation")}</Link> : null}
-      {importIds.length > 1 ? <>
-        <span className="text-secondary">{zh ? `已导入 ${importIds.length} 个对话` : `${importIds.length} conversations imported`}</span>
-        {importIds.slice(start, start + pageSize).map((id, index) => <Link key={id}
+      {conversationId && resultIds.length <= 1 ? <Link data-testid="task-result-conversation" className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2" {...conversationDestination(conversationId)}>{zh ? (task.job_type === "conversation_merge" ? "\u6253\u5f00\u5408\u5e76\u540e\u7684\u5bf9\u8bdd" : "\u6253\u5f00\u5bf9\u8bdd") : (task.job_type === "conversation_merge" ? "Open merged conversation" : "Open conversation")}</Link> : null}
+      {resultIds.length > 1 ? <>
+        <span className="text-secondary">{split ? (zh ? `已拆分为 ${resultIds.length} 个对话` : `Split into ${resultIds.length} conversations`) : (zh ? `已导入 ${resultIds.length} 个对话` : `${resultIds.length} conversations imported`)}</span>
+        {resultIds.slice(start, start + pageSize).map((id, index) => <Link key={id}
           className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2"
           {...conversationDestination(id)}>{zh ? `打开第 ${start + index + 1} 个` : `Open ${start + index + 1}`}</Link>)}
         {pages > 1 ? <nav aria-label={zh ? "导入结果分页" : "Import result pages"} className="flex w-full flex-wrap items-center gap-3">
@@ -961,6 +982,7 @@ function taskTypeLabel(task: BackgroundTaskRead, zh: boolean): string {
     skill_object_cleanup: ["清理 Skill 文件", "Clean up Skill files"],
     attachment_batch_download: ["下载附件", "Download attachments"],
     conversation_derived_rebuild: ["更新对话索引", "Update conversation indexes"],
+    conversation_split: ["拆分对话", "Split conversation"],
     toc_refresh: ["更新目录", "Update table of contents"],
   };
   if (additional[task.job_type]) return additional[task.job_type][zh ? 0 : 1];

@@ -1,8 +1,11 @@
 """Read an owned conversation as a paged append source without exporting it."""
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from dataclasses import dataclass
+from itertools import islice
 
 from sqlalchemy import func, select
 
@@ -98,13 +101,57 @@ def attachment_descriptor(link, attachment: Attachment, asset: AssetObject | Non
     ]
 
 
-def message_signature(message_id, current_version_id, content_hash, descriptors) -> str:
-    return choices.digest([
-        str(message_id),
-        str(current_version_id),
-        content_hash,
-        sorted(descriptors),
-    ])
+def occurrence_summaries(db, source_id, messages, *, bind=None):
+    """Hash the historical sorted JSON contract without collecting a message's files.
+
+    UUID and unique occurrence key are the first two descriptor fields. Binary
+    collation makes their SQL order match Python even for mixed-case/CJK keys.
+    A reader only needs the digest and two counts per message. A writer can
+    stage the same occurrences while the parent rows are locked.
+    """
+    from app.services.adaptive_import.bounded_io import checkpoint
+
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
+
+    states = {}
+    for message in messages:
+        vid = message.current_version_id
+        header = encode([str(message.id), str(vid), message.content_hash])
+        states[vid] = [hashlib.sha256(header[:-1] + b",["), 0, 0]
+    link = MessageVersionAttachment
+    collation = "C" if db.get_bind().dialect.name == "postgresql" else "BINARY"
+    query = (select(link, Attachment, AssetObject)
+             .join(Attachment, Attachment.id == link.attachment_id)
+             .outerjoin(AssetObject, AssetObject.id == Attachment.asset_object_id)
+             .where(link.message_version_id.in_(states))
+             .order_by(link.message_version_id, link.attachment_id, link.occurrence_key.collate(collation))
+             .execution_options(yield_per=64, populate_existing=True))
+    previous = None
+    with db.execute(query) as rows:
+        for index, (occurrence, attachment, asset) in enumerate(rows):
+            if index % 64 == 0:
+                checkpoint()
+            if attachment.conversation_id != source_id:
+                choices.invalid()
+            vid = occurrence.message_version_id
+            key = vid, attachment.id
+            state = states[vid]
+            if state[1]:
+                state[0].update(b",")
+            if key != previous:
+                state[1] += 1
+                state[2] += int(not attachment_usable(attachment, asset))
+                previous = key
+            descriptor = encode(attachment_descriptor(occurrence, attachment, asset))
+            state[0].update(descriptor)
+            if bind:
+                bind(occurrence, attachment, asset, len(descriptor))
+    result = {}
+    for vid, (digest, count, missing) in states.items():
+        digest.update(b"]]")
+        result[vid] = digest.hexdigest(), count, missing
+    return result
 
 
 def attachment_usable(attachment: Attachment, asset: AssetObject | None) -> bool:
@@ -123,6 +170,67 @@ def attachment_usable(attachment: Attachment, asset: AssetObject | None) -> bool
     return scan_status_allows_use(attachment.scan_status) and scan_status_allows_use(asset.scan_status)
 
 
+def link_targets(db, target_id, source_id, attachments, assets):
+    """Reuse or create each binding once. Both conversations are already locked."""
+    from app.services.adaptive_import.bounded_io import checkpoint
+    from app.services.database.bulk_insert import insert_rows
+    from app.models.import_record import utc_now
+
+    source_type = "native_conversation_append"
+    targets = {}
+    pending = iter(attachments)
+    while batch := list(islice(pending, 200)):
+        checkpoint()
+        plans = {}
+        for item in batch:
+            if item.conversation_id != source_id:
+                raise AdaptiveImportError("APPEND_SOURCE_CHANGED", "Review the source again.", layer="commit")
+            asset = assets.get(item.asset_object_id)
+            obj = asset.id if attachment_usable(item, asset) else None
+            metadata = {k: v for k, v in (item.metadata_ or {}).items()
+                        if k not in ("archive_artifact_id", "archive_member_id", "archive_path")}
+            # Keep the digest used by already committed excerpts.
+            key = choices.digest([
+                str(item.id), str(obj) if obj else None, item.status, item.scan_status,
+                item.resolution_status, item.original_filename, item.display_name,
+                item.declared_mime_type, item.detected_mime_type, metadata,
+            ])
+            plans[key] = item, obj, metadata
+        existing = db.execute(select(
+            Attachment.source_attachment_id, Attachment.id, Attachment.asset_object_id,
+        ).where(
+            Attachment.conversation_id == target_id, Attachment.source_type == source_type,
+            Attachment.source_attachment_id.in_(list(plans)), Attachment.import_id.is_(None),
+            Attachment.deleted_at.is_(None),
+        ).order_by(Attachment.id).with_for_update(of=Attachment))
+        for key, identity, asset_id in existing:
+            plan = plans[key]
+            if plan[1] is None and asset_id is not None:
+                # A user repaired an earlier placeholder. Neither repurpose
+                # that binding nor disclose it as part of this missing file.
+                continue
+            if asset_id != plan[1] or plan[0].id in targets:
+                raise AdaptiveImportError(
+                    "APPEND_SOURCE_CHANGED", "A reused attachment changed. Review it again.", layer="commit",
+                )
+            targets[plan[0].id] = identity
+        rows = []
+        for key, (item, obj, metadata) in plans.items():
+            if item.id in targets:
+                continue
+            targets[item.id] = uuid.uuid4()
+            rows.append(dict(
+                id=targets[item.id], conversation_id=target_id, asset_object_id=obj, import_id=None,
+                original_filename=item.original_filename or "attachment.bin", display_name=item.display_name or "Attachment",
+                declared_mime_type=item.declared_mime_type, detected_mime_type=item.detected_mime_type,
+                status="available" if obj else "missing", scan_status=item.scan_status if obj else "not_available",
+                source_type=source_type, source_attachment_id=key, metadata_=metadata,
+                resolution_status="resolved" if obj else "missing", created_at=utc_now(), deleted_at=None,
+            ))
+        insert_rows(db, Attachment, rows)
+    return targets
+
+
 @dataclass
 class SelectionCursor:
     """Private to one traversal of a verified book, never sent by the client."""
@@ -131,7 +239,7 @@ class SelectionCursor:
     question: str | None = None
 
 
-def read_page(db, owner_id, book: dict, page: int, *, cursor: SelectionCursor | None = None) -> list[dict]:
+def read_page(db, owner_id, book: dict, page: int, *, cursor: SelectionCursor | None = None, span=1) -> list[dict]:
     verify_book(db, owner_id, book)
     if page < 0 or page * choices.PAGE >= book["count"]:
         return []
@@ -149,38 +257,17 @@ def read_page(db, owner_id, book: dict, page: int, *, cursor: SelectionCursor | 
     gap = page - cursor.next_page
     if gap:
         window = window.offset(gap * choices.PAGE)
-    batch = window.order_by(Message.order_key).limit(choices.PAGE).subquery()
+    batch = window.order_by(Message.order_key).limit(span * choices.PAGE).subquery()
     messages = db.execute(
         select(batch, func.substr(MessageVersion.plain_text, 1, 1024).label("plain_preview"))
         .join(MessageVersion, (MessageVersion.id == batch.c.current_version_id)
               & (MessageVersion.message_id == batch.c.id))
         .order_by(batch.c.order_key)
     ).all()
-    if len(messages) != min(choices.PAGE, book["count"] - page * choices.PAGE):
+    if len(messages) != min(span * choices.PAGE, book["count"] - page * choices.PAGE):
         raise AdaptiveImportError("APPEND_SOURCE_CHANGED", "Review the source conversation again.", layer="validation")
 
-    version_ids = [row.current_version_id for row in messages]
-    attachment_rows = db.execute(
-        select(MessageVersionAttachment, Attachment, AssetObject)
-        .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
-        .outerjoin(AssetObject, AssetObject.id == Attachment.asset_object_id)
-        .where(MessageVersionAttachment.message_version_id.in_(version_ids))
-        .order_by(
-            MessageVersionAttachment.message_version_id,
-            MessageVersionAttachment.display_order,
-            MessageVersionAttachment.occurrence_key,
-        )
-    ).all()
-    by_version: dict[uuid.UUID, list[dict]] = {}
-    for link, attachment, asset in attachment_rows:
-        if attachment.conversation_id != source_id:
-            raise AdaptiveImportError("APPEND_SOURCE_CHANGED", "Review the source conversation again.", layer="validation")
-        descriptor = attachment_descriptor(link, attachment, asset)
-        by_version.setdefault(link.message_version_id, []).append({
-            "descriptor": descriptor,
-            "attachment_id": str(attachment.id),
-            "missing": not attachment_usable(attachment, asset),
-        })
+    by_version = occurrence_summaries(db, source_id, messages)
 
     prior_question = cursor.question
     if gap and messages[0].role != "user":
@@ -199,24 +286,17 @@ def read_page(db, owner_id, book: dict, page: int, *, cursor: SelectionCursor | 
 
     rows: list[dict] = []
     for index, message in enumerate(messages, start=page * choices.PAGE):
-        links = by_version.get(message.current_version_id, [])
-        linked = {item["attachment_id"]: item for item in links}
+        signature, count, missing = by_version[message.current_version_id]
         item = choices.digest(["id", str(message.id)])
         if message.role == "user":
             prior_question = item
-        signature = message_signature(
-            message.id,
-            message.current_version_id,
-            message.content_hash,
-            [item["descriptor"] for item in links],
-        )
         rows.append({
             "index": index,
             "role": message.role,
             "text": dialogue_preview(message.plain_preview or "", message.role, empty=""),
-            "assets": len(linked),
+            "assets": count,
             "turn": message.turn_index,
-            "missing": sum(item["missing"] for item in linked.values()),
+            "missing": missing,
             "item": item,
             "question": prior_question,
             "signature": signature,
@@ -224,7 +304,7 @@ def read_page(db, owner_id, book: dict, page: int, *, cursor: SelectionCursor | 
             "fingerprint": signature,
         })
     verify_book(db, owner_id, book)
-    cursor.next_page = page + 1
+    cursor.next_page = page + span
     cursor.after = messages[-1].order_key
     cursor.question = prior_question
     return rows

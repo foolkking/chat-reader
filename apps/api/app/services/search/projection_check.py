@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import uuid
 
 from sqlalchemy import Text, and_, func, or_, text
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import aliased, defer
 
 from app.models.attachment import Attachment, MessageVersionAttachment
 from app.models.conversation import Conversation
@@ -60,22 +60,51 @@ def _messages(db, conversation, through, result):
     scope = [Message.conversation_id == cid, Message.is_deleted.is_(False)]
     if through is not None:
         scope.append(Message.order_key <= through)
+    postgres = db.get_bind().dialect.name == "postgresql"
+    message, doc = Message, Document
+    if postgres:
+        # A just-published conversation is absent from planner statistics.
+        # A pair of left joins can then rescan its entire document range once
+        # per message. Compare the two scoped sets in a single full join, so
+        # missing rows on either side and duplicate occurrences remain visible.
+        message = aliased(Message, db.query(Message).filter(*scope).subquery())
+        documents = db.query(Document, func.row_number().over(
+            partition_by=Document.message_id).label('occurrence')).filter(
+                Document.conversation_id == cid, Document.document_type == 'message').subquery()
+        doc = aliased(Document, documents)
     canonical = func.coalesce(func.nullif(_trim(db, version.plain_text), ''), _trim(db, version.display_text))
-    body = _trim(db, Message.role + ' ' + canonical)
-    wrong_text = or_(Document.plain_text.is_distinct_from(version.plain_text),
-                     Document.search_text.is_distinct_from(body))
-    wrong_position = or_(Document.order_key.is_distinct_from(Message.order_key),
-                         Document.turn_index.is_distinct_from(Message.turn_index),
-                         Document.message_version_id.is_distinct_from(version.id),
-                         Document.role.is_distinct_from(Message.role),
-                         Document.created_at.is_distinct_from(Message.created_at),
-                         Document.title.is_distinct_from(conversation.display_title),
-                         Document.source_type.is_distinct_from(conversation.source_type),
-                         Document.source_profile.is_distinct_from(conversation.source_profile),
-                         Document.metadata_['block_count'].as_string().cast(Text).is_distinct_from(
-                             Message.block_count.cast(Text)),
-                         Document.metadata_['char_count'].as_string().cast(Text).is_distinct_from(
-                             Message.char_count.cast(Text)))
+    body = _trim(db, message.role + ' ' + canonical)
+    wrong_text = or_(doc.plain_text.is_distinct_from(version.plain_text),
+                     doc.search_text.is_distinct_from(body))
+    wrong_position = or_(doc.order_key.is_distinct_from(message.order_key),
+                         doc.turn_index.is_distinct_from(message.turn_index),
+                         doc.message_version_id.is_distinct_from(version.id),
+                         doc.role.is_distinct_from(message.role),
+                         doc.created_at.is_distinct_from(message.created_at),
+                         doc.title.is_distinct_from(conversation.display_title),
+                         doc.source_type.is_distinct_from(conversation.source_type),
+                         doc.source_profile.is_distinct_from(conversation.source_profile),
+                         doc.metadata_['block_count'].as_string().cast(Text).is_distinct_from(
+                             message.block_count.cast(Text)),
+                         doc.metadata_['char_count'].as_string().cast(Text).is_distinct_from(
+                             message.char_count.cast(Text)))
+    if postgres:
+        bad = or_(version.id.is_(None), doc.id.is_(None), wrong_text, wrong_position)
+        rows = (db.query(message.id, version.id, doc.id, doc.message_id, wrong_text, bad, documents.c.occurrence)
+                .select_from(message)
+                .outerjoin(version, and_(version.id == message.current_version_id, version.message_id == message.id))
+                .outerjoin(doc, doc.message_id == message.id, full=True)
+                .filter(or_(message.id.is_(None), bad, documents.c.occurrence > 1)))
+        for mid, vid, did, origin, changed, invalid, occurrence in rows.yield_per(128):
+            if mid is None:
+                result.add('message.extra', origin)
+                continue
+            if occurrence and occurrence > 1:
+                result.add('message.duplicate', mid)
+            if invalid:
+                result.add('source.current_version' if not vid else 'message.missing' if not did
+                           else 'message.content' if changed else 'message.navigation', mid)
+        return
     # SQLite's json_extract returns native numbers, PostgreSQL's ->> returns text.
     rows = (db.query(Message.id, version.id, Document.id, wrong_text)
             .select_from(Message)

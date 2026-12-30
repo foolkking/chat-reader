@@ -195,12 +195,13 @@ def _classified(db, record, cid, source, selection):
     """One page of source and duplicate flags, even for millions of selections."""
     coordinates = selection if isinstance(selection, dict) else {"indexes": selection}
     selected = iter(choices.selected(record, source, **coordinates, db=db))
-    while rows := list(islice(selected, choices.PAGE)):
+    window = choices.PAGE * 5 if source.get("native_conversation") else choices.PAGE
+    while rows := list(islice(selected, window)):
         by_item = {r["item"]: r for r in rows}
         seen, unchanged = set(), set()
         for item, signature in db.execute(select(AppendItem.item_key, AppendItem.signature).where(
                 AppendItem.conversation_id == cid, AppendItem.source_key == source["source"],
-                AppendItem.item_key.in_(by_item)).execution_options(yield_per=choices.PAGE)):
+                AppendItem.item_key.in_(by_item)).execution_options(yield_per=window)):
             seen.add(item)
             if signature == by_item[item]["signature"]:
                 unchanged.add(item)
@@ -346,7 +347,7 @@ def _appended_message_ids(conversation_id, after, through):
         Message.is_deleted.is_(False),
         Message.order_key > after,
         Message.order_key <= through,
-    ).execution_options(reader_append_after=after)
+    ).execution_options(reader_append_after=after, reader_append_through=through)
 
 
 class _AppendWriter:
@@ -414,24 +415,20 @@ def _persist_native_selected(
     *, previous, turns, preceding_standalone, last_question, here,
 ):
     """Copy selected current rows, reusing same-account asset objects in place."""
-    from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
     from app.services.canonical import persistence as cp
     from app.services.import_pipeline.canonical_draft import content_hash, normalize_text
-    from app.services.adaptive_import.native_append_source import (
-        attachment_descriptor,
-        attachment_usable,
-        message_signature,
-    )
+    from app.services.adaptive_import.native_append_links import verified_bindings
     from app.services.adaptive_import.bounded_io import checkpoint
+    from app.services.database.bulk_insert import insert_rows
+    from app.models.import_record import utc_now
 
     source_id = uuid.UUID(source["native_conversation"])
-    source_attachment_type = "native_conversation_append"
     completed = 0
     writer = _AppendWriter(db, target, progress, info["add"])
 
-    while batch := list(islice(rows, choices.PAGE)):
-        attachment_cache = {}
-        transient_objects = []
+    body_size = (func.octet_length(MessageVersion.display_text) if db.get_bind().dialect.name == "postgresql"
+                 else func.length(MessageVersion.display_text))
+    while batch := list(islice(rows, choices.PAGE * 5)):
         message_ids = [uuid.UUID(row["native"]) for row in batch]
         metadata_rows = db.execute(
             select(
@@ -446,7 +443,7 @@ def _persist_native_selected(
                 MessageVersion.edit_type,
                 # One page of selected short bodies only. Oversized versions
                 # are fetched individually without hydrating blocks or history.
-                case((func.length(MessageVersion.display_text) <= 4096,
+                case((body_size <= 4096,
                       MessageVersion.display_text)).label("short_body"),
             )
             .join(MessageVersion, (MessageVersion.id == Message.current_version_id)
@@ -464,225 +461,90 @@ def _persist_native_selected(
                 "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
             )
 
-        version_ids = [row.current_version_id for row in metadata_rows]
-        attachment_ids = list(db.scalars(
-            select(Attachment.id)
-            .join(MessageVersionAttachment, MessageVersionAttachment.attachment_id == Attachment.id)
-            .where(MessageVersionAttachment.message_version_id.in_(version_ids))
-            .distinct()
-            .order_by(Attachment.id)
-        ))
-        locked_attachments = db.scalars(
-            select(Attachment)
-            .where(Attachment.id.in_(attachment_ids))
-            .order_by(Attachment.id)
-            .with_for_update(of=Attachment)
-            .execution_options(populate_existing=True)
-        ).all() if attachment_ids else []
-        asset_ids = sorted(
-            {attachment.asset_object_id for attachment in locked_attachments if attachment.asset_object_id},
-            key=lambda value: value.bytes,
-        )
-        locked_assets = db.scalars(
-            select(AssetObject)
-            .where(AssetObject.id.in_(asset_ids))
-            .order_by(AssetObject.id)
-            .with_for_update(of=AssetObject)
-            .execution_options(populate_existing=True)
-        ).all() if asset_ids else []
-        assets_by_id = {asset.id: asset for asset in locked_assets}
-        linked_rows = db.execute(
-            select(MessageVersionAttachment, Attachment)
-            .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
-            .where(MessageVersionAttachment.message_version_id.in_(version_ids))
-            .order_by(
-                MessageVersionAttachment.message_version_id,
-                MessageVersionAttachment.display_order,
-                MessageVersionAttachment.occurrence_key,
-            )
-            .execution_options(populate_existing=True)
-        ).all()
-        links_by_version = {}
-        for link, attachment in linked_rows:
-            asset = assets_by_id.get(attachment.asset_object_id)
-            links_by_version.setdefault(link.message_version_id, []).append((link, attachment, asset))
-            transient_objects.extend((link, attachment))
-        transient_objects.extend(locked_attachments)
-        transient_objects.extend(locked_assets)
+        with verified_bindings(db, source_id, target.id, metadata, batch) as bindings:
+            copied_versions = {}
+            refs, receipts = [], []
+            for row in batch:
+                checkpoint()
+                message_id = uuid.UUID(row["native"])
+                current = metadata.get(message_id)
+                if current is None or current.current_version_id is None:
+                    raise AdaptiveImportError(
+                        "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+                    )
+                version_id = current.current_version_id
+                body = current.short_body
+                if body is None:
+                    body = db.scalar(select(MessageVersion.display_text).where(
+                        MessageVersion.id == version_id, MessageVersion.message_id == message_id))
+                if body is None:
+                    raise AdaptiveImportError(
+                        "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+                    )
 
-        for row in batch:
-            checkpoint()
-            message_id = uuid.UUID(row["native"])
-            current = metadata.get(message_id)
-            if current is None or current.current_version_id is None:
-                raise AdaptiveImportError(
-                    "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+                display_text = cp._rewrite_asset_markdown(body, bindings.mapping(version_id))
+                plain_text = normalize_text(display_text)
+                order_key = next_key(previous)
+                # Re-appending an excerpt can put its standalone answer after
+                # an unrelated selected question. Preserve both turn boundaries.
+                orphan = current.role == "assistant" and (
+                    current.author_label == STANDALONE_ANSWER
+                    or not row["question"] or not last_question or here.get(row["question"]) != last_question
                 )
-            version_id = current.current_version_id
-            body = current.short_body
-            if body is None:
-                body = db.scalar(select(MessageVersion.display_text).where(
-                    MessageVersion.id == version_id, MessageVersion.message_id == message_id))
-            if body is None:
-                raise AdaptiveImportError(
-                    "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
+                if current.role == "user" or orphan or preceding_standalone:
+                    turns += 1
+                preceding_standalone = bool(orphan)
+                persistable = cp.PersistableMessage(
+                    role=current.role,
+                    plain_text=plain_text,
+                    display_text=display_text,
+                    order_key=order_key,
+                    turn_index=turns,
+                    created_at=current.created_at,
+                    content_hash=content_hash(display_text, current.role),
+                    edit_type=current.edit_type or "native_append",
+                    warnings=[],
+                    source_conversation_id=str(source_id),
+                    source_message_id=str(message_id),
+                    source_current_version_id=str(version_id),
+                    author_label=STANDALONE_ANSWER if orphan else current.author_label,
                 )
-
-            source_links = links_by_version.get(version_id, [])
-            if not hmac.compare_digest(
-                message_signature(
-                    message_id,
-                    current.current_version_id,
-                    current.content_hash,
-                    [attachment_descriptor(link, attachment, asset)
-                     for link, attachment, asset in source_links],
-                ),
-                row["signature"],
-            ):
-                raise AdaptiveImportError(
-                    "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="commit",
-                )
-            attachment_map = {}
-            copied_links = []
-            for link, source_attachment, asset in source_links:
-                object_id = asset.id if asset is not None else None
-                can_reuse = bool(
-                    source_attachment.conversation_id == source_id
-                    and attachment_usable(source_attachment, asset)
-                )
-                reusable_object_id = object_id if can_reuse else None
-                metadata_copy = dict(source_attachment.metadata_ or {})
-                for key in ("archive_artifact_id", "archive_member_id", "archive_path"):
-                    metadata_copy.pop(key, None)
-                source_attachment_key = choices.digest([
-                    str(source_attachment.id),
-                    str(reusable_object_id) if reusable_object_id else None,
-                    source_attachment.status,
-                    source_attachment.scan_status,
-                    source_attachment.resolution_status,
-                    source_attachment.original_filename,
-                    source_attachment.display_name,
-                    source_attachment.declared_mime_type,
-                    source_attachment.detected_mime_type,
-                    metadata_copy,
-                ])
-                target_attachment_id = attachment_cache.get(source_attachment_key)
-                if target_attachment_id is None:
-                    existing = db.scalar(select(Attachment).where(
-                        Attachment.conversation_id == target.id,
-                        Attachment.source_type == source_attachment_type,
-                        Attachment.source_attachment_id == source_attachment_key,
-                        Attachment.import_id.is_(None),
-                        Attachment.deleted_at.is_(None),
-                    ).execution_options(populate_existing=True))
-                    if existing is not None:
-                        target_attachment_id = existing.id
-                        transient_objects.append(existing)
-                        if can_reuse and existing.asset_object_id != reusable_object_id:
-                            raise AdaptiveImportError(
-                                "APPEND_SOURCE_CHANGED", "A reused attachment changed. Review it again.", layer="commit",
-                            )
-                    else:
-                        target_attachment_id = uuid.uuid4()
-                        copied_attachment = Attachment(
-                            id=target_attachment_id,
-                            conversation_id=target.id,
-                            asset_object_id=reusable_object_id,
-                            import_id=None,
-                            original_filename=source_attachment.original_filename[:500] or "attachment.bin",
-                            display_name=source_attachment.display_name[:500] or "Attachment",
-                            declared_mime_type=source_attachment.declared_mime_type,
-                            detected_mime_type=source_attachment.detected_mime_type,
-                            status="available" if can_reuse else "missing",
-                            scan_status=source_attachment.scan_status if can_reuse else "not_available",
-                            source_type=source_attachment_type,
-                            source_attachment_id=source_attachment_key,
-                            metadata_=metadata_copy,
-                            resolution_status="resolved" if can_reuse else "missing",
-                        )
-                        db.add(copied_attachment)
-                        transient_objects.append(copied_attachment)
-                    attachment_cache[source_attachment_key] = target_attachment_id
-                attachment_map[str(source_attachment.id)] = target_attachment_id
-                copied_links.append((link, target_attachment_id))
-
-            display_text = cp._rewrite_asset_markdown(body, {
-                source_id: str(target_id) for source_id, target_id in attachment_map.items()
-            })
-            plain_text = normalize_text(display_text)
-            order_key = next_key(previous)
-            # Re-appending an excerpt can put its standalone answer after
-            # an unrelated selected question. Preserve both turn boundaries.
-            orphan = current.role == "assistant" and (
-                current.author_label == STANDALONE_ANSWER
-                or not row["question"] or not last_question or here.get(row["question"]) != last_question
-            )
-            if current.role == "user" or orphan or preceding_standalone:
-                turns += 1
-            preceding_standalone = bool(orphan)
-            persistable = cp.PersistableMessage(
-                role=current.role,
-                plain_text=plain_text,
-                display_text=display_text,
-                order_key=order_key,
-                turn_index=turns,
-                created_at=current.created_at,
-                content_hash=content_hash(display_text, current.role),
-                edit_type=current.edit_type or "native_append",
-                warnings=[],
-                source_conversation_id=str(source_id),
-                source_message_id=str(message_id),
-                source_current_version_id=str(version_id),
-                author_label=STANDALONE_ANSWER if orphan else current.author_label,
-            )
-            identity = writer.write(persistable, linked=bool(copied_links))
-            new_message_id, version_map = identity[str(message_id)]
-            current_target_version_id = version_map[str(version_id)]
-            for link, target_attachment_id in copied_links:
-                db.add(MessageVersionAttachment(
+                identity = writer.write(persistable, linked=False)
+                new_message_id, version_map = identity[str(message_id)]
+                current_target_version_id = version_map[str(version_id)]
+                copied_versions[version_id] = current_target_version_id
+                refs.append(dict(
                     id=uuid.uuid4(),
-                    message_version_id=current_target_version_id,
-                    attachment_id=target_attachment_id,
-                    occurrence_key=(link.occurrence_key or uuid.uuid4().hex)[:255],
-                    placement=(link.placement or "inline")[:50],
-                    relation_type=(link.relation_type or "file")[:50],
-                    display_order=link.display_order,
-                    block_index=link.block_index,
-                    display_mode=(link.display_mode or "card")[:50],
-                    alt_text=link.alt_text,
-                    caption=link.caption,
+                    message_id=new_message_id,
+                    source_type="chat_reader",
+                    source_profile="native_conversation_append_v1",
+                    source_conversation_id=str(source_id),
+                    source_message_id=str(message_id),
+                    created_at=utc_now(), child_node_ids=[], is_primary_path=True,
+                    raw_metadata={
+                        "native_append": True,
+                        "native_append_import_id": str(record.id),
+                    },
                 ))
-            writer.add(SourceMessageRef(
-                id=uuid.uuid4(),
-                message_id=new_message_id,
-                source_type="chat_reader",
-                source_profile="native_conversation_append_v1",
-                source_conversation_id=str(source_id),
-                source_message_id=str(message_id),
-                raw_metadata={
-                    "native_append": True,
-                    "native_append_import_id": str(record.id),
-                },
-            ))
-            if current.role == "user":
-                last_question = new_message_id
-                here = {row["item"]: new_message_id}
-                if not target.first_user_message:
-                    target.first_user_message = plain_text[:2000]
-            writer.add(AppendItem(
-                conversation_id=target.id,
-                source_key=source["source"],
-                item_key=row["item"],
-                signature=row["signature"],
-                message_id=new_message_id,
-            ))
-            previous = order_key
-            writer.finish_message()
-            completed += 1
-        writer.flush()
-        for obj in transient_objects:
-            if obj in db:
-                db.expunge(obj)
+                if current.role == "user":
+                    last_question = new_message_id
+                    here = {row["item"]: new_message_id}
+                    if not target.first_user_message:
+                        target.first_user_message = plain_text[:2000]
+                receipts.append(dict(
+                    conversation_id=target.id,
+                    source_key=source["source"],
+                    item_key=row["item"],
+                    signature=row["signature"],
+                    message_id=new_message_id,
+                ))
+                previous = order_key
+                writer.finish_message()
+                completed += 1
+            writer.flush()
+            insert_rows(db, SourceMessageRef, refs)
+            insert_rows(db, AppendItem, receipts)
+            bindings.publish(copied_versions)
     if completed != info["add"]:
         raise cp.CommitImportError("The selected source changed; review it again.")
     return completed, turns, previous
