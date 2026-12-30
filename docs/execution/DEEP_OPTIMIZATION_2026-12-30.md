@@ -53,10 +53,14 @@
 
 ### 07 配额、资源准入与插件协同
 
-- [ ] 07.01 盘点管理端、账户覆盖、能力返回、浏览器、API、代理、插件、worker 的实际值和错误。区分容量、功能授权、格式安全、并行资格与物理资源。
-- [ ] 07.02 普通 JSON、Markdown、TXT、HTML、Gzip、ZIP、ZIP64、批量回导逐条跑完整上传、预览、确认、读回和重试。
-- [ ] 07.03 验证插件单条、批量、节选、新建、追加和新旧协商。排除隐藏的包大小、选区、轮次、条目、分块及附件数上限。
+[管理与执行边界、普通文件回导](#quota-formats)已在本地核对。[插件跨界包](#quota-transfer)和[清理选择](#quota-scan)已本地验收。保留第 12 组的整栈原始规模。
+
 - [ ] 07.04 核对编辑、合并、拆分、正文、批注、附件、分享与批处理。逐项处置历史 3,000、200,000、60 MiB、20,000、10,000 等边界。
+  - 07.04b 核对分享预览、保存、筛选、排序和大批量选择经过的 SQL 参数及请求体路径，分别与配置、代理对照。
+    - 07.04b.1 65,537 条真实消息选区，预览、保存、访问、目录、批注和附件逐路径核查。仅选择后几轮时，核对首条正文、嵌套统计和访客实际可读范围，含旧固定快照。
+    - 07.04b.2 将 65,537 个不同对话加入同一标签，按标签筛选及排序。覆盖全局、项目内、项目排序、旧排序接口和当前锚点接口。逐项核对顺序、修订、输入无效时的原子性与查询次数。
+    - 07.04b.3 对分享预览、单个及批量导出分别测有长度与分块 JSON，等值、超 1 字节、解除限额、鉴权、模板与应用路由一致性。不得放宽二进制上传与其他路径。
+    - 07.04b.4 固定分享在同样的 1,025 条消息下比较数据库查询次数、耗时及峰值，核对逐条版本、渲染块顺序、缺失版本的事务回滚，并保留固定分享的文本与配额边界。
 - [ ] 07.05 直接、批量、Context、个人和系统 `.cr` 导出与恢复、离线生成同验。验证导出可重入、完整引用、无静默截断。
 - [ ] 07.06 日常管理聚焦每用户容量及重要全站并发，功能授权和安全高级项独立。旧显式值提供可见迁移选择，不静默覆盖。
 - [ ] 07.07 零不限、继承、覆盖、等值、超一单位、修订冲突和并发重验贯穿所有入口。用户可见剩余量、拒绝原因及下一步一致。
@@ -411,3 +415,52 @@ Web 独立副本 `corepack pnpm run lint`、`corepack pnpm run typecheck`、`cor
 | 1024 / b / 新 | 14.06、33.98、2.87、5.93、14.46 | 42.076 | 3.895 | 3.109 | 51.704 | 0.406 | 2 | 1318 |
 
 a、b 轮对调新旧顺序，同机有其他回归。512 a 的新版较慢，18 次短任务合计 37.73 → 50.22 秒，3 次长任务合计 16.51 → 20.22 秒，其余间隔也增加。c、d 两轮将新旧应用都从各自的固定提交解出，对调执行顺序。累计耗时分别为旧 152.203、新 149.562 秒，单轮一快一慢。第一次连接短缺后的退避从固定 1 秒改为 1、2 秒，恢复慢约 1 秒，减少重复尝试。调度 SQL 在 512 读数下显著减少，1024 下差别较小。样本无饥饿，无法推断系统在更高负载下的等待上界。保留这些慢样本作为 09 的对照，未据此更改内存档位、校验或等待门槛。
+
+<a id="quota-formats"></a>
+### 07 管理与执行边界、普通文件回导 · 2026-12-31 北京时间
+
+- [x] 07.01 盘点管理端、账户覆盖、能力返回、浏览器、API、代理、插件、worker 的实际值和错误。区分容量、功能授权、格式安全、并行资格与物理资源。
+- [x] 07.02 普通 JSON、Markdown、TXT、HTML、Gzip、ZIP、ZIP64、批量回导逐条跑完整上传、预览、确认、读回和重试。
+
+00:39–01:13。Windows 隔离环境，数据库 PG17.10 及 PG16.16，服务测试进程在宿主运行。以下为功能验收，未用其耗时推算三档整栈吞吐。
+
+- `4d6edb3eec4f7c8e0ba85a80a89dba799efd4ff4` 固定副本。用 Node 24.24.0 `--input-type=module` 读取 `quotaFields`、两种 `visibleQuotaGroups`，与 `quota_fields.EXTRA`、`CAPACITY_INTERNAL`、`CAPACITY_ZERO` 逐个比对。59 个附加字段的名称、上下界和默认值一致，容量模式停用其中 28 个，保留 31 个。单文件也停用，合并、编辑、批量与请求体仍可能沿用旧显式值。首次空库的这四项为 0，后台 1。账户清空继承，0 不限，插件或固定追加的 -1 跟随单文件。现有实例不会自动重置。
+- 账户策略经能力、请求和 worker 分别解析。账户空间按写入净增加量结算。禁止导入、不可用设备或无权项目与容量拒绝分开。插件上传片协商为 4 MiB，8 MiB 是客户端单片保护。512 KiB、1 MiB 仅影响小插件任务能否占第二槽。旧版 250 个索引与 4096 个区间需结合服务协商，容量模式优先区间，不能让老服务收到超出其协议能力的数组。路径、膨胀、哈希检查保留。插件未接入的本地选择器不属于发行入口。
+- 代理模板默认 60 MiB，覆盖规则的传输路径为 0，FastAPI 再应用对应策略。已发现分享预览、批量和单对话导出等路径尚需逐条对齐，分别在 07.04、07.05 跟进。Web 写前检查和插件缺口在 07.08。此处只验盘点，未检查生产代理生效配置。
+
+PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参数及结果如下。各批有重叠，不合计成独立用例数。
+
+- `tests/test_feature_policy_recovery.py tests/test_feature_policy_postgres.py tests/test_admin_quota_migration_postgres.py tests/test_admin_upload_quotas.py tests/test_scoped_quotas_and_grants.py tests/test_support_limit_regressions.py tests/test_extension_attachment_quotas.py tests/test_extension_transfer.py tests/test_extension_transfer_postgres.py tests/test_account_storage.py tests/test_append_capacity_quotas.py`。首次固定副本漏带 Web 的 `quota-fields.ts`，27 过 1 失败，111.15 秒，退出 1。补齐同一提交文件后 102 过，303.56 秒，退出 0。
+- `tests/test_batch_import_boundaries.py tests/test_import_reentry.py tests/test_json_disk_index.py tests/test_canjson_memory_bounds.py tests/test_import_preview_api.py tests/test_web_import_chunks.py tests/test_import_analysis_queue.py tests/test_adaptive_import_api.py tests/test_plain_export_recovery.py`。231 过，458.31 秒，退出 0。
+- `tests/test_append_create.py tests/test_append_ranges_postgres.py tests/test_append_selection_ranges.py tests/test_extension_attachment_quotas.py tests/test_extension_batch_recovery.py tests/test_extension_local_edits_postgres.py tests/test_extension_local_edits.py tests/test_extension_parallel.py tests/test_extension_projects_postgres.py tests/test_extension_projects.py tests/test_extension_rebind.py tests/test_extension_retry.py tests/test_extension_source_updates.py tests/test_extension_transfer_postgres.py tests/test_extension_transfer.py tests/test_reader_extension.py tests/test_selective_append_postgres.py tests/test_selective_append.py`。160 过，591.04 秒，退出 0。
+
+`6a0601e459de1097c1ce2a2f0867e239c9817b85` 的 `python -m pytest -q --tb=short -x tests/verify_core_backup.py -k test_pg_file_formats_retry_exact_capacity_and_replay`，PG17 1 过、30 未选，17.25 秒。PG16 完整文件 31 过，340.50 秒。早期 PG16 试跑 1 过 29.53 秒，补入真实下载回导后 1 过 37.31 秒，均退出 0。PG16 整批运行中工作区开始修改清理代码，最终组合仍由 12 复验。
+
+逐项上传 JSON、规范 JSONL Gzip、Markdown、TXT、HTML、ZIP、ZIP64 和双文件。每项预览后将额度设为少 1 字节，确认任务失败 `ACCOUNT_STORAGE_EXCEEDED`，无新增对话，用量不变，原件保留。调回等值并重试原任务，重复确认返回同一组对话，成功后目录消失。逐条读回 PostgreSQL 角色、顺序、正文、归属及搜索和目录。两对话反序导出、重复提交、下载，ZIP CRC 和两成员通过，重新上传导入新对话后正文及顺序正确。小型 ZIP64 用写端强制生成实际成员头及结束记录，未改读取器。大文件另验。
+
+<a id="quota-transfer"></a>
+### 07.03 插件选区与大包
+
+- [x] 07.03 验证插件单条、批量、节选、新建、追加和新旧协商。排除隐藏的包大小、选区、轮次、条目、分块及附件数上限。
+  - 07.03a 实测插件将超过 4 GiB 的单附件、15,000 轮、15,000 附件写入同一包。校验 ZIP64 成员大小、跨界偏移、文件数边界、完整解压、哈希和消息引用。与 Node 文件适配的长度限制分别核查。
+
+插件 `6725193cfe6f34e8f15f40f3be0e6c5f775e0d4e` 含原工作区改动，Reader、extension、scripts、tests 和包元数据按相对路径、零字节、原文件 SHA-256 计算的组合摘要为 `a3ec9e714547fcacbecb995e8620ef75fc0db8ccd1f757638650467b0cd7eb52`。Node 24.24.0 `--test --test-concurrency=1` 读取 35 个 `reader-*.test.cjs`，296 过、0 跳，83.269 秒。`reader-transfer` 真包 121,218,852 字节，SHA-256 `e71501690246fe4228843ddaf087a2efe0c9752a456f36407fca8567553795b6`。`cross07.ps1 -id pg16a` 对上列固定 Reader 代码，PG16 使用 175 MiB 账户容量及多项旧值 1，真实内存探针。累计 3.703 秒完成 29 片含 4 次断点核对，3.978 秒完成两次结束确认，84.459 秒分析完成，402.619 秒提交，405.375 秒完成深度对账。50,001 消息、25,001 轮，首条正文 3,456,033 字节，附件 105,906,195 字节。引用、对象摘要、原件清理通过，1 过 421.06 秒，退出 0。此包未跨过 ZIP32 边界。
+
+2026-12-31 01:23–01:48 +08:00。上列插件测试包含批量、节选、创建、追加、版本协商与下载失败，API 见 07.01–02 的插件与追加批次。以下只对授权传输路径做合成大包读写，不代表真实站点取件或浏览器资源极限。
+
+- `node large07.cjs` 最初使用 Node 的 `fs.openAsBlob`，将 4,294,979,595 字节读为 12,299。`large07b.cjs` 的 VM 找不到 ReaderArchive，两次夹具退出 1。`large07c.cjs` 使用文件实际长度及分段读取，保持插件打包代码原样。构造 1 个上述大附件和 14,999 个小附件，30,000 条消息，15,000 完整轮。
+- 原插件 `node large07c.cjs` 生成 4,306,196,790 B，SHA-256 `ac04a6e6af2daba4fa2b0aae60907d7a4e1ea2a976439b703d3f856e01e5944d`，一次写入最大 1,009,095 B，退出 1。`python verifylarge07.py large07basec` 独立发现首成员长度 12,299、偏移 4,294,967,296，CRC 失败，退出 1。已将读文件的夹具问题与实际写 ZIP32 溢出分开复现。
+- 插件 `1857a86dfff561fdbe5fa1c24b654242753df2e9` 写端流式 STORE，保留 CRC 和原格式，按需使用 ZIP64。相同命令同一文件生成 4,306,376,938 B，SHA-256 `72f2a5272a52511bac7f3c52afa16c313711339cd3911dac5b3810320b52e793`，一次最大 262,144 B。`python verifylarge07.py large07fix1` 15,003 成员 CRC 3.676 秒，首附件完整解压逐字节比对累计 11.168 秒，SHA-256 `e8656a439c50b4f2e84d59e8c912ffb4705193f3fffc1112756aac5a59c8d83c`。Reader 包头和资产核对 17.393 秒，核对所有消息和引用累计 20.297 秒，均退出 0。
+- Node 24.24.0 `--test --test-concurrency=1 --test-force-exit=false`，相同 35 文件。含原有工作区修改的组合摘要 `10407a2f4f135ef639ffd12214b0495d2883920336f06e8151400d9b1e9b253a`，298 过、0 跳，67.472 秒，退出 0。固定插件提交的 `git archive` 独立副本 299 过、0 跳、0 失败，94.446 秒。两份测试源不同，分列结果。原 121,218,852 字节包摘要不变。Python 另验 65,536 个不同成员、65,533 个中文附件，20,850,289 B，SHA-256 `d2c735bcee224e01de958dfaf0e430e41e3ef5b680dc25135b2a41559b51bc00`，CRC 和清单通过。短读中止，不交付不完整包。
+- `large_cross07.ps1 -id pg17large1` 固定 Reader `6a0601e459de1097c1ce2a2f0867e239c9817b85`，PG17.10 隔离库，5 GiB 账户容量及多项旧分项值 1，真实内存探针。FastAPI TestClient 送入上面的 4,306,376,938 B 实包，执行实际 worker 处理函数，1 过，638.48 秒，退出 0。累计 7.772 秒验包，12.959 秒授权，69.429 秒上传 1,027 片，跨过 4 GiB 及 6 次断点核对，76.559 秒重复结束确认，142.599 秒完成预览，569.346 秒完成提交，624.866 秒从 PostgreSQL 读回，625.819 秒验证完成。核对 30,000 条正文和角色、15,000 轮及 15,000 附件顺序、引用、对象摘要、深度搜索对账和成功后原件清理。未以此替代第 12 组整栈资源及 8 GiB 验收。
+
+<a id="quota-scan"></a>
+### 07.04 局部验收
+
+- 07.04a 设置、Reader 和重新扫描的额度按实际归属及活动快照计算。覆盖一次选择 65,537 项、空选、跨页、过期、重新归属、误发全选、回执丢失与重新提交。
+
+2026-12-31 01:10–01:51 +08:00。Reader `6a0601e459de1097c1ce2a2f0867e239c9817b85` → `9acc1da099319a805689da70d398800b616365ab`。API 应用差异 `git patch-id --stable` 为 `7756fe81e5319ecd03a439c4091231b25c9c1d52`。已验设置、Reader 和重新扫描，编辑、分享等仍在 07.04 待办。
+
+- PG17.10 `python -m pytest -q --tb=short tests/test_cleanup_scan_requests_postgres.py`，原实现 2 失败 1 过，25.72 秒，退出 1。限 1 仍接纳全库，65,537 个选项展开参数导致 500。修复后 3 过 34.06 秒。补充复用回执、归属变更等断言后运行 `tests/test_cleanup*.py` 及 `tests/test_content_cleanup.py` 共 39 文件，3,700 过 1 跳，827.96 秒，退出 0。Windows 无法创建符号链接，单跑 `-rs` 确认原跳过。Linux 镜像 `sha256:9b3289ce75af7761349b31d50b20de99ceca21e8401289f02213dd7a213b04a7`，1 核、256 MiB、禁 swap、断网，独立执行 `tests/test_cleanup_execution.py` 15 过，86.46 秒，退出 0。
+- 独立 Web 副本 `corepack pnpm run lint`、`corepack pnpm run typecheck`、`corepack pnpm --filter web build` 退出 0。补测试后 lint 和 typecheck 再过。PG16.16、API、worker 与生产模式 Web，`pw07.ps1 -id pages1` 2 过 22.2 秒，`-id complete1` 运行 settings-global-scan-recovery、settings-rescan-recovery、settings-noise-navigation、content-cleanup 四套 Playwright，37 过 8.3 分钟，退出 0。含 375/768/1440px，查看了 375px 空状态和长标题选中截图。刷新后仅凭回执查询，丢失选区不改发全库请求。
+- `node --test scripts/ci/quality-coverage-extension.test.mjs` 5 过 6.365 秒，`python -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py` 10 过 4.58 秒，退出 0。API 收集 8,475 项，设置 470 项保持，未运行远端 CI。

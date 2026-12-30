@@ -1,5 +1,7 @@
 # Project State
 
+开发版[清理范围和插件传输](docs/system/ADMINISTRATIVE_QUOTAS.md#scan-scope)支持跨页选择，按实际活动对话核对额度。配套插件已修复 ZIP32 写入溢出，[单附件跨 4 GiB 的 15,000 轮实包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-transfer)通过独立解压和隔离库读回。尚未上线，整栈资源测试单列。
+
 开发版[执行调度与进展恢复](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-turns)已通过[隔离并发和故障验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-stress)。重建可以在完整批次之间让出，追加仅扫描一次选区，仍需持锁到整笔事务结束。任务中心区分排队继续、资源不足和无进展停止。部分压力样本较慢，尚未上线。
 
 开发版[局部编辑和统计发布](docs/system/BACKEND_AND_API.md#history-copy)在写回前核对并发修订。已通过[事务中断、重试与 15,000 轮补验](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#history-races)。追加复测曾出现一次未确定具体原因的资源错误，保留在配额专项。生产未变更。
