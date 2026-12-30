@@ -192,7 +192,10 @@ async function registerLibraryServiceWorkerInternal(): Promise<ServiceWorkerRegi
     scope: "/library",
     updateViaCache: "none",
   });
-  await registration.update();
+  // A first registration has just fetched the worker. Waiting for a second
+  // update check here can leave a downloaded conversation without any shell
+  // when the browser goes offline. Only refresh an incompatible prior worker.
+  if (existingRegistration && !registration.installing && !registration.waiting) await registration.update();
   let active = await activatePendingWorker(registration);
   if (active && await supportsLibraryShellProtocol(active)) return registration;
 

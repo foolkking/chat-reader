@@ -182,6 +182,18 @@ try {
  await page.locator("summary").filter({hasText:"账户限额调整"}).click();
  const override=page.getByRole("spinbutton",{name:"单文件导入（MiB）",exact:true});
  await expect(override).toHaveValue("");
+ const individual=override.locator("xpath=ancestor::form");
+ await individual.locator("summary").filter({hasText:"后台任务"}).click();
+ const accountTasks=individual.getByRole("combobox",{name:"此账户后台并发",exact:true});
+ await expect(accountTasks).toHaveValue("");
+ await expect(accountTasks.locator("option")).toHaveCount(4);
+ await expect(individual.getByText(/不能超过全站并发/)).toBeVisible();
+ await accountTasks.selectOption("0");
+ await individual.locator("summary").filter({hasText:"插件、追加与附件下载"}).click();
+ const personalPlugin=individual.getByRole("spinbutton",{name:/插件分块上传/});
+ await personalPlugin.fill("-");
+ await expect(personalPlugin).toHaveAttribute("aria-invalid","true");
+ await personalPlugin.fill("0");
  await override.fill("0");
  await page.getByLabel("调整原因").fill("Synthetic quota verification");
  await searchAccounts.fill("missing@");
@@ -206,6 +218,10 @@ try {
  await expect.poll(()=>writes.length).toBe(3);
  await expect(page.getByLabel("调整原因")).toHaveValue("");
  assert.equal(writes[2].limits.import_size_mb,0);
+ assert.equal(writes[2].limits.background_tasks,0);
+ assert.equal(writes[2].limits.plugin_size_mb,0);
+ await accountTasks.selectOption("");
+ await personalPlugin.clear();
  await override.fill("");await page.getByLabel("调整原因").fill("Restore inheritance");
  await page.getByRole("button",{name:"保存限制",exact:true}).click();
  await page.getByRole("dialog").getByRole("button",{name:"保存限制",exact:true}).click();
@@ -213,6 +229,8 @@ try {
  await expect.poll(()=>writes.length).toBe(4);
  await expect(page.getByLabel("调整原因")).toHaveValue("");
  assert.equal(writes[3].limits.import_size_mb,null);
+ assert.equal(writes[3].limits.background_tasks,null);
+ assert.equal(writes[3].limits.plugin_size_mb,null);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  const remove=system.getByRole("button",{name:"取消归档大小与数量上限",exact:true});
  const restore=system.getByRole("button",{name:"恢复已保存的上限",exact:true});

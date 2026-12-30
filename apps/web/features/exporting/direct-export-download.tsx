@@ -7,6 +7,7 @@ import { assertOfflineAccess, authenticationGeneration, captureOfflineAccess, no
 import { DirectDownloadSizeError, readBoundedDownload } from "../../lib/bounded-download";
 import { batchExportError } from "../../lib/batch-export-errors";
 import { withRequestDeadline } from "../../lib/request-deadline";
+import { ExportLimitCheck, exportLimit, type ExportLimit } from "./export-limit-check";
 
 type DownloadProps = { href: string; format: "canjson" | "markdown"; label?: string; compact?: boolean; disabled?: boolean; requestBody?: unknown; prepareLocal?: () => Promise<Response>; backgroundAction?: ReactNode };
 export function DirectExportDownload({ href, format, label, compact = false, disabled, requestBody, prepareLocal, backgroundAction }: DownloadProps) {
@@ -20,7 +21,10 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
   const trigger = useRef<HTMLButtonElement>(null), cancelTrigger = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [serverLimited, setServerLimited] = useState(false);
+  const [serverLimit, setServerLimit] = useState<ExportLimit | null>(null);
+  const serverLimited = serverLimit !== null;
+  const selection = requestBody as { message_ids?: string[]; annotation_ids?: string[] } | undefined;
+  const selected = selection?.message_ids?.length ?? selection?.annotation_ids?.length;
   const [backgroundEligible, setBackgroundEligible] = useState(false);
   const [started, setStarted] = useState(false);
   const [progress, setProgress] = useState<{ received: number; total: number | null } | null>(null);
@@ -49,6 +53,7 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
     setBusy(true); setError(null); setStarted(false); setProgress(null); setBackgroundEligible(false);
     let status: number | null = null;
     let incomplete = false;
+    let limit: ExportLimit | null = null;
     let response: Response | undefined;
     try {
       const access = captureOfflineAccess();
@@ -59,10 +64,12 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
       status = response.status;
       if (status === 401) notifyAuthenticationFailure(access);
       assertOfflineAccess(access);
-      if (status === 409 && response.headers.get("content-type")?.startsWith("application/json")) {
-        const conflict = response;
-        const payload = await withRequestDeadline(() => conflict.json(), controller.signal, 5_000);
+      limit = exportLimit(status, null);
+      if ([409, 413, 422].includes(status) && response.headers.get("content-type")?.startsWith("application/json")) {
+        const refusal = response;
+        const payload = await withRequestDeadline(() => refusal.json(), controller.signal, 5_000);
         incomplete = payload?.detail === "EXPORT_MESSAGE_INCOMPLETE";
+        limit = exportLimit(status, payload?.detail, payload?.detail?.code);
       }
       if (!response.ok) throw new Error("Download unavailable");
       const expectedType = format === "canjson" ? "application/x-ndjson" : "text/markdown";
@@ -85,12 +92,20 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
       }
     } catch (failure) {
       if (mounted.current && !controller.signal.aborted && generation === authenticationGeneration()) {
-        setServerLimited(status === 413);
+        setServerLimit(limit);
         setBackgroundEligible(status === null || status === 408 || status >= 500 || (status >= 200 && status < 300));
         setError(failure instanceof DirectDownloadSizeError
           ? (backgroundAction
             ? (zh ? "文件超过浏览器直接下载预算。可按下方原选项在后台生成，或减少导出内容。" : "This file exceeds the browser download budget. Generate it in the background below, or reduce the content.")
             : (zh ? "文件超过浏览器直接下载预算。请缩小导出范围后重试。" : "This file exceeds the browser download budget. Reduce the scope and retry."))
+          : limit === "selection" && selection?.annotation_ids
+          ? (zh ? "所选批注超过导出条数上限。请缩小范围、导出全部，或在调额后核对。" : "Too many marks selected. Reduce the selection, export all or check the limit after an increase.")
+          : limit === "selection"
+          ? (zh ? "所选消息超过导出条数上限。请缩小范围，或在调额后核对。" : "Too many messages selected. Reduce the selection or check the limit after an increase.")
+          : limit === "request"
+          ? (zh ? "选区请求过大。请减少选择，或联系管理员调整请求上限。" : "Selection request too large. Select fewer items or ask an administrator to raise the request limit.")
+          : limit === "canonical"
+          ? (zh ? "CanJSON 的消息数或单行大小超过上限。请缩小范围，或在调额后核对。" : "CanJSON exceeds the message count or line size limit. Reduce the scope or check the limit after an increase.")
           : status === 413
           ? (zh ? "超过服务器导出大小限制。后台生成也不能绕过此限制，请减少导出内容。" : "The server export limit was exceeded. Background generation cannot bypass it; reduce the export content.")
           : status === 404
@@ -125,6 +140,11 @@ function DownloadButton({ href, format, zh, label, compact, disabled, requestBod
       {busy ? <button ref={cancelTrigger} type="button" className="btn-secondary min-h-11 px-3 text-sm" onClick={() => active.current?.abort()}>{zh ? "取消" : "Cancel"}</button> : null}
     </div>
     {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
+    {serverLimit && !prepareLocal && <ExportLimitCheck zh={zh} limit={serverLimit} selected={selected} canonical={format === "canjson"}
+      onRaised={() => {
+        setServerLimit(null); setError(null);
+        requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+      }} />}
     {!busy && error && backgroundEligible && !serverLimited && backgroundAction}
     {busy && progress ? <p role="status" className="text-xs tabular-nums text-secondary">
       {zh ? "正在接收：" : "Receiving: "}{(progress.received / 1024 / 1024).toFixed(1)} MiB{progress.total !== null ? ` / ${(progress.total / 1024 / 1024).toFixed(1)} MiB` : ""}

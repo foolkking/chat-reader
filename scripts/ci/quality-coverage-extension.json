@@ -5838,8 +5838,8 @@
         "tests/test_annotation_sync_postgres.py::test_large_sync_replay_uses_bounded_locks_and_receipt_reads",
         "tests/test_annotation_sync_postgres.py::test_receipt_collision_between_owners_rolls_back_the_losing_write"
       ],
-      "reason": "Exercise old notes after quota changes, cross-conversation references, large replay, rollback and cross-account receipt races on PostgreSQL.",
-      "source_lf_sha256": "1cdbbe117acccd84d89ab2d483c86281cea821efa780fd4458bae22711c38742",
+      "reason": "Exercise old notes after quota changes, cross-conversation references, large replay, rollback and cross-account receipt races on PostgreSQL. Check the rejected operation index while ensuring the entity ID and private text are absent.",
+      "source_lf_sha256": "f0b700e97b09f2abbe8dc2c6718e6106421b0a4d048e6c821aa1369872680209",
       "nodeids": [
         "tests/test_annotation_sync_postgres.py::test_concurrent_retry_applies_once_and_preserves_receipt",
         "tests/test_annotation_sync_postgres.py::test_concurrent_distinct_edits_retain_the_losing_draft_once",

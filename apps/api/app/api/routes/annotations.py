@@ -22,6 +22,7 @@ from app.schemas.annotation import (
 )
 from app.services.annotations import (
     AnnotationError,
+    InvalidSyncContent,
     annotation_read,
     create_annotation,
     delete_annotation,
@@ -203,6 +204,11 @@ def post_annotation_sync(
         response = sync_annotations(db, payload, subject_key=subject_key_from_request(request))
         db.commit()
         return response
+    except InvalidSyncContent as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail={
+            "code": "SYNC_CONTENT_INVALID", "operation_index": exc.operation_index, "message": str(exc),
+        }) from exc
     except AnnotationError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

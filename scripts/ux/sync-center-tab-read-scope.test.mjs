@@ -18,8 +18,8 @@ visit(ast);
 assert.equal(liveCalls.length, 1, "Extract the one local-ledger liveQuery");
 const liveRead = liveCalls[0].arguments[0];
 const helpers = ast.statements.filter(node => ts.isFunctionDeclaration(node)
-  && ["downloadNeedsAttention", "readLocalSection", "successfulLocalRead"].includes(node.name?.text));
-assert.equal(helpers.length, 3);
+  && ["downloadNeedsAttention", "readLocalSection", "successfulLocalRead", "outboxConflictKey"].includes(node.name?.text));
+assert.equal(helpers.length, 4);
 const compiled = ts.transpileModule(
   helpers.map(node => node.getText(ast)).join("\n") + `\nexports.read = (${liveRead.getText(ast)});\nexports.readLocalSection = readLocalSection;`,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } },
@@ -65,7 +65,8 @@ function runRead({ tab, page = 0, initialJobId, conversations = [], downloads = 
       // The actual callback only needs a chain after filter; evaluate one
       // synthetic item to ensure its predicate is not replaced by the adapter.
       predicate({ last_error: "NETWORK" });
-      return createChain("outbox", calls, failedRows, failedRows.length, beforeRead("failures"));
+      const filtered = failedRows.filter(item => predicate({ last_error: "NETWORK", ...item }));
+      return createChain("outbox", calls, filtered, filtered.length, beforeRead("failures"));
     },
   };
   const settingsTable = {
@@ -96,6 +97,19 @@ function runRead({ tab, page = 0, initialJobId, conversations = [], downloads = 
   new Function(...Object.keys(bindings), "exports", compiled)(...Object.values(bindings), exports);
   return { calls, result: exports.read(), readLocalSection: exports.readLocalSection };
 }
+
+test("Failures offers retry for old 409s without a marker, keeping real conflicts separate", async () => {
+  const rows = ["old", "conflict"].map(id => ({ operation_id: id, entity_id: id, entity_type: "annotation", last_error: "CONFLICT" }));
+  const markers = [{ key: "sync-conflict:annotation:conflict", value: { conversation_id: "copy" } }];
+  const f = runRead({ tab: "failures", markers, failedRows: rows });
+  const result = await f.result;
+  assert.deepEqual(result.failureRead.value, { failedCount: 1, failedRows: [rows[0]] });
+  assert.deepEqual(result.conflictRead.value, markers);
+  assert.equal(f.calls.filter(call => call.includes("startsWith(sync-conflict:)")).length, 1);
+  const unavailable = await runRead({ tab: "failures", markers, failedRows: rows, failureSection: "conflicts" }).result;
+  assert.equal(unavailable.conflictRead.ok, false);
+  assert.equal(unavailable.failureRead.value.failedCount, 0);
+});
 
 test("Copies reads only copy rows/count and downloads, not hidden pending/draft/conflict ledgers", async () => {
   const f = runRead({ tab: "copies", conversations: [{ id: "copy" }], downloads: [task("download")] });

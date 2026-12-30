@@ -247,6 +247,9 @@ def test_annotation_and_note_sync_limits_rollback_retry_and_old_content(pg_clien
     refused = client.post(sync, json=payload)
     assert refused.status_code == 422
     assert text_value not in refused.text
+    assert refused.json()["detail"]["code"] == "SYNC_CONTENT_INVALID"
+    assert refused.json()["detail"]["operation_index"] == 1
+    assert operation_data["entity_id"] not in refused.text
     assert check_value()["revision"] == original["revision"]
     with factory() as db:
         assert db.query(AnnotationSyncReceipt).count() == 0

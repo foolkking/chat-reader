@@ -8,12 +8,14 @@ import { batchExportError, exportNeedsAdjustment } from "../../lib/batch-export-
 import type { BackgroundTaskRead } from "../../lib/types";
 import { DirectExportDownload } from "./direct-export-download";
 import { ExportArtifactDelivery } from "./export-artifact-delivery";
+import { ExportLimitCheck, exportLimit, failedExportLimit, type ExportLimit } from "./export-limit-check";
 
 type Receipt = {
   key: string;
   phase: "submitting" | "unknown" | "accepted" | "rejected";
   job?: BackgroundTaskRead;
   error?: string;
+  limit?: ExportLimit | null;
   notFound?: boolean;
 };
 
@@ -52,6 +54,7 @@ export function RecoverableExportControl({ conversationId, identity, request, zh
   });
   const [checking, setChecking] = useState(false);
   const [checkFailed, setCheckFailed] = useState(false);
+  const [reviewed, setReviewed] = useState<string | null>(null);
   const lock = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
@@ -79,6 +82,7 @@ export function RecoverableExportControl({ conversationId, identity, request, zh
     const prior = current();
     if (lock.current || disabled || retired || prior?.phase === "submitting" || (prior?.phase === "unknown" && (!reuse || !prior.notFound))) return;
     lock.current = true;
+    setReviewed(null);
     const focused = Boolean(root.current?.contains(document.activeElement));
     const key = reuse && prior ? prior.key : `export-${crypto.randomUUID()}`;
     try {
@@ -93,6 +97,7 @@ export function RecoverableExportControl({ conversationId, identity, request, zh
         client.setQueryData<Receipt>(cacheKey, {
           key, phase: rejected ? "rejected" : "unknown",
           error: rejected ? queueError(error, zh) : undefined,
+          limit: rejected ? exportLimit(error.status, error.message, error.code) : null,
         });
       }
     } finally {
@@ -123,7 +128,10 @@ export function RecoverableExportControl({ conversationId, identity, request, zh
   const unknown = receipt?.phase === "unknown";
   const pending = receipt?.phase === "submitting" || Boolean(jobId && !["committed", "failed", "cancelled"].includes(task.data?.status ?? ""));
   const artifactId = !deliveryDisabled && task.data?.status === "committed" ? task.data.result.artifact_id : null;
-  const mustAdjust = task.data?.status === "failed" && exportNeedsAdjustment(task.data.error_message);
+  const failedLimit = task.data?.status === "failed" && exportNeedsAdjustment(task.data.error_message);
+  const limit = failedLimit ? failedExportLimit(task.data?.error_message) : receipt?.limit;
+  const refusal = failedLimit ? jobId : receipt?.key;
+  const mustAdjust = limit && refusal && reviewed !== refusal;
   const delivery = artifactId ? <ExportArtifactDelivery artifactId={artifactId} scope={scope}
     label={request.format === "context_package" ? (zh ? "下载上下文包" : "Download Context Package") : (zh ? "下载导出包" : "Download export")}
     onRegenerated={job => accept(job, receipt?.key ?? `regenerated-${job.job_id}`)} /> : null;
@@ -143,22 +151,31 @@ export function RecoverableExportControl({ conversationId, identity, request, zh
       </div>
       {receipt.notFound ? <p className="text-xs text-secondary">{zh ? "暂未查到任务，不代表请求已失败。可以稍后再核对；手动重试沿用原请求标识，服务器会核对已有任务。" : "No task was found yet; the request may still be arriving. Check again or explicitly retry with the original request key."}</p> : null}
       {checkFailed ? <p role="alert" className="text-sm text-[var(--danger)]">{zh ? "暂时无法核对，原请求仍保留。请检查连接后再核对。" : "Could not check. The original request is retained; check your connection and try reading again."}</p> : null}
-    </> : plainDownload && !pending && !jobId ? <DirectExportDownload {...plainDownload}
+    </> : mustAdjust ? <ExportLimitCheck key={refusal} zh={zh} limit={limit} selected={request.message_ids?.length}
+      archive canonical={request.format.startsWith("canjson") || request.format === "context_package"}
+      attachments={request.format.endsWith("_bundle") || (request.format === "context_package" && request.context_attachment_policy !== "metadata_only")}
+      split={request.context_split} onRaised={() => { setReviewed(refusal); focusRecovery(true); }} />
+    : plainDownload && !pending && !jobId ? <DirectExportDownload {...plainDownload}
       format={request.format === "canjson_v2" ? "canjson" : "markdown"} disabled={disabled}
       backgroundAction={<div className="space-y-1">{generate(true)}<p className="text-xs text-secondary">{zh ? "ZIP 内是同一份文件，不新增附件；后台生成仍受服务器大小限制。" : "The ZIP contains the same file, with no extra attachments. Server limits still apply."}</p></div>} />
-      : mustAdjust ? <p className="text-sm text-secondary">{zh ? "请先调整上方内容选项，再生成新导出。" : "Adjust the content options above before generating a new export."}</p> : generate()}
-    {receipt?.phase === "rejected" ? <p role="alert" className="text-sm text-[var(--danger)]">{receipt.error}</p> : null}
+      : generate()}
+    {receipt?.phase === "rejected" && reviewed !== receipt.key ? <p role="alert" className="text-sm text-[var(--danger)]">{receipt.error}</p> : null}
     {pending ? <p role="status" className="text-xs text-secondary">{receipt?.phase === "submitting"
       ? (zh ? "正在提交，关闭面板不会取消已经接收的请求。" : "Submitting. Closing this panel does not cancel an accepted request.")
       : task.isError ? (zh ? "暂时无法读取进度，任务可能仍在运行。" : "Status is unavailable; the task may still be running.")
       : (zh ? `生成进度 ${task.data?.progress ?? 0}%` : `Progress ${task.data?.progress ?? 0}%`)}</p> : null}
     {task.isError && jobId ? <button type="button" disabled={task.isFetching} onClick={() => void task.refetch()} className="btn-secondary min-h-11 px-3 text-sm">{zh ? "重新读取进度" : "Read status again"}</button> : null}
-    {task.data?.status === "failed" ? <p role="alert" className="text-sm text-[var(--danger)]">{batchExportError(task.data.error_message, zh)}</p> : null}
+    {task.data?.status === "failed" && reviewed !== jobId ? <p role="alert" className="text-sm text-[var(--danger)]">{batchExportError(task.data.error_message, zh)}</p> : null}
+    {reviewed && reviewed === refusal && <p role="status" className="text-sm text-secondary">{zh ? "额度已提高，原选项已保留。可重新生成。" : "Limits increased. You can generate again with the original options."}</p>}
     {task.data?.status === "cancelled" ? <p className="text-sm text-secondary">{zh ? "生成已取消，选项仍保留。" : "Export cancelled. Your options are retained."}</p> : null}
   </div>;
 }
 
 function queueError(error: ApiRequestError, zh: boolean): string {
+  if (exportLimit(error.status, error.message, error.code) === "selection")
+    return zh ? "所选消息超过导出条数上限。请缩小范围，或在调额后核对。" : "Too many messages selected. Reduce the selection or check the limit after an increase.";
+  if (error.code === "CONTENT_REQUEST_TOO_LARGE")
+    return zh ? "选区请求过大。请减少选择，或联系管理员调整请求上限。" : "Selection request too large. Select fewer messages or ask an administrator to raise the request limit.";
   if (error.code) return batchExportError(error.code, zh);
   if (error.status === 401) return zh ? "登录已过期，请重新登录。" : "Your session expired. Sign in again.";
   if (error.status === 403 || error.status === 404) return zh ? "对话不可访问，请返回列表确认。" : "The conversation is unavailable. Check your list.";

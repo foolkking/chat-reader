@@ -29,7 +29,11 @@ export function ProjectExportPage({projectId}:{projectId:string}) {
         </div>
         <div className="py-4 text-sm text-secondary">{zh?"每条对话一个文件：包含当前正文、来源信息和附件名称；不包含附件原件、笔记、批注或项目结构。这不是可恢复的项目备份。":"One file per conversation: current text, source information and attachment names. No attachment files, notes, annotations or project structure. This is not a restorable project backup."}</div>
         <div className="py-4">{!r.count ? <p role="status">{zh?"项目里没有可导出的活动对话。":"There are no active conversations to export."}</p> :
-          r.count>r.limit ? <p role="status">{zh?`单次最多 ${r.limit} 条。请返回项目，分批勾选导出。`:`Choose up to ${r.limit} at a time from the project list.`}</p> :
+          r.count>r.limit ? <div role="status">{zh?`单次最多 ${r.limit} 条。请返回项目，分批勾选导出。`:`Choose up to ${r.limit} at a time from the project list.`}
+            <button type="button" disabled={preview.isFetching} className="min-h-11 px-2 text-accent underline"
+              onClick={() => void Promise.all([preview.refetch(), queue.checkQuota()])}>
+              {preview.isFetching ? (zh ? "正在核对…" : "Checking…") : (zh ? "核对项目和额度" : "Check project and limits")}
+            </button></div> :
           <button type="button" disabled={queue.busy || preview.isFetching || queue.needsReview} onClick={()=>void queue.submit(r.active_ids,{...scope,reviewed:r.reviewed})}
             className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-[var(--text)] px-4 py-2 text-left text-sm font-semibold text-[var(--surface)] disabled:opacity-50">
             <Download className="h-4 w-4 shrink-0" aria-hidden="true"/><span className="break-words">{zh?`导出《${r.name}》的 ${r.count} 条活动对话`:`Export ${r.count} active conversations from “${r.name}”`}</span>

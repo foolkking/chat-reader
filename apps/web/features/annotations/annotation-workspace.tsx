@@ -99,6 +99,7 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
   const dialog = useInteractionDialog();
   const { resolvedLocale, annotationDefaultPosition, setAnnotationDefaultPosition } = usePreferences();
   const quota = useAccountQuotas(repository.mode === "remote");
+  const [quotaCheck, setQuotaCheck] = useState<"idle" | "checking" | "failed">("idle");
   const zh = resolvedLocale === "zh-CN";
   const refreshExportDependencies = () => {
     if (repository.mode === "remote") {
@@ -922,7 +923,17 @@ export function AnnotationWorkspace({ conversationId, messages, activeMessageId,
         <option value="selected">{zh ? `已勾选（${selectedAnnotations.length}）` : `Selected (${selectedAnnotations.length})`}</option>
         <option value="all">{zh ? `全部已保存（${annotations.length}）` : `All saved (${annotations.length})`}</option>
       </select>
-      {exportIds && exportIds.length > quota("maximum_export_selected_count") ? <p role="alert" className="text-xs text-secondary">{zh ? `筛选导出最多 ${quota("maximum_export_selected_count")} 条，可缩小范围或导出全部。` : `Select at most ${quota("maximum_export_selected_count")} marks, or export all.`}</p> : <DirectExportDownload
+      {exportIds && exportIds.length > quota("maximum_export_selected_count") ? <div className="text-xs text-secondary">
+        <p role="alert">{zh ? `筛选导出最多 ${quota("maximum_export_selected_count")} 条，可缩小范围或导出全部。` : `Select at most ${quota("maximum_export_selected_count")} marks, or export all.`}</p>
+        <button type="button" disabled={quotaCheck === "checking"} className="min-h-11 text-accent underline" onClick={async () => {
+          setQuotaCheck("checking");
+          try {
+            await queryClient.refetchQueries({ queryKey: ["account-capabilities"], type: "active" }, { throwOnError: true });
+            setQuotaCheck("idle");
+          } catch { setQuotaCheck("failed"); }
+        }}>{quotaCheck === "checking" ? (zh ? "正在核对…" : "Checking…") : (zh ? "核对导出额度" : "Check export limits")}</button>
+        {quotaCheck === "failed" && <span role="status">{zh ? "核对失败，原选择已保留。" : "Could not check limits. Selection retained."}</span>}
+      </div> : <DirectExportDownload
         href={`/api/conversations/${conversationId}/exports/annotations`} format="markdown" label={zh ? "导出 Markdown" : "Export Markdown"} compact
         disabled={exportScope !== "all" && (!reads.annotations.isReady() || !exportIds?.length)}
         requestBody={{ scope: exportScope, annotation_ids: exportIds, locale: zh ? "zh-CN" : "en" }}

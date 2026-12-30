@@ -66,7 +66,7 @@ function findButton(surface, label) {
   return button;
 }
 
-function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), limit = 5000, checkReceipt) {
+function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), limit = 5000, checkReceipt, entries = 0) {
   const runtime = hooks(), window = windowFixture(), writes = [];
   const data = new Map();
   window.sessionStorage = { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k) };
@@ -79,7 +79,7 @@ function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), l
         assert.deepEqual(options.queryKey, ["account-capabilities", "synthetic-export-owner"]);
         assert.equal(options.enabled, true, "ordinary list must fetch its policy without a project selection");
         assert.equal(options.queryFn({ signal: undefined }).maximum_export_batch_count, limit);
-        return { data: { maximum_export_batch_count: limit } };
+        return { data: { maximum_export_batch_count: limit, maximum_bundle_entries: entries } };
       },
       useQueryClient: () => ({ setQueryData: noop, invalidateQueries: async () => {} }),
     },
@@ -91,8 +91,31 @@ function exportFixture(outcome = async () => ({ job_id: "synthetic-export" }), l
     "../../lib/auth-client": { getCurrentOfflineRuntimeUserId: () => "synthetic-export-owner", readAccountCapabilities: () => ({ maximum_export_batch_count: limit }) },
     "../../lib/offline-access": { authenticationGeneration: () => 0, OFFLINE_ACCESS_LOCKED_EVENT: "synthetic:locked", AUTH_GENERATION_CHANGED_EVENT: "synthetic:identity" },
   }, window);
-  return { ...runtime, writes, render: () => runtime.render(() => useBatchExport(false)) };
+  return { ...runtime, writes, setEntries: value => { entries = value; }, render: () => runtime.render(() => useBatchExport(false)) };
 }
+
+test("each batch conversation needs a ZIP entry, but an entry limit cannot hide an existing receipt", async () => {
+  const reads = [];
+  const f = exportFixture(async () => { throw Error("lost response"); }, 0, async key => {
+    reads.push(key);
+    return { found: true, task: { job_id: "synthetic-export" } };
+  }, 2);
+  try {
+    const ids = ["a", "b", "c"];
+    assert.equal(f.render().overLimit(3), true);
+    assert.equal(f.render().overLimit(2), false);
+    await f.render().submit(ids);
+    assert.equal(f.writes.length, 0);
+    f.setEntries(0);
+    await f.render().submit(ids);
+    assert.equal(f.writes.length, 1);
+    f.setEntries(1);
+    await f.render().submit(ids);
+    assert.deepEqual(reads, [f.writes[0].key]);
+    assert.equal(f.writes.length, 1);
+    assert.match(renderToStaticMarkup(f.render().feedback), /Export queued/);
+  } finally { f.dispose(); }
+});
 
 for (const count of [4999, 5000, 5001]) {
   test(`batch export ${count}: oversized input is rejected before queueing without truncation`, async () => {

@@ -44,6 +44,15 @@ class AnnotationError(ValueError):
         self.status_code = status_code
 
 
+class InvalidSyncContent(AnnotationError):
+    """A rolled-back request can identify the bad edit without returning its contents."""
+
+    def __init__(self, operation_index: int) -> None:
+        super().__init__("Invalid annotation or notebook content. Check the current limits.",
+                         HTTPStatus.UNPROCESSABLE_ENTITY)
+        self.operation_index = operation_index
+
+
 def list_annotations(
     db: Session,
     conversation_id: uuid.UUID,
@@ -386,8 +395,8 @@ def sync_annotations(
             except ValidationError as exc:
                 # Nested offline payloads are validated after receipt lookup.
                 # Do not echo a private draft in an error or invalidate a replay.
-                raise AnnotationError("Invalid annotation or notebook content. Check the current limits.",
-                                      HTTPStatus.UNPROCESSABLE_ENTITY) from exc
+                # One result per earlier operation, including duplicate receipts.
+                raise InvalidSyncContent(len(results)) from exc
             pending[key] = (request_hash, result, operation.entity_id)
             results.append(result)
     _publish_receipts(db, pending, subject_key)

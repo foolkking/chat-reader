@@ -18,6 +18,10 @@ export function OfflineSyncManager() {
       running = true;
       void Promise.resolve().then(() => flushAnnotationOutbox()).then((result) => {
         failures = 0;
+        if (result.authenticationStopped) {
+          requested = false;
+          return;
+        }
         // Finite requests drain in separate ticks. New edits made while waiting
         // for a response also get a turn after the current transaction commits.
         requested ||= result.synced > 0;

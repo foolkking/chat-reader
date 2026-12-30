@@ -940,6 +940,7 @@ export function ImportPanel({
   const archiveCommitStarted = mode === "archive" && (commitMutation.isPending || Boolean(pendingImportId) || Boolean(commitControl));
   const importCompleted = commitResult?.status === "committed" && !pendingImportId;
   const totalOverLimit = capabilities.data?.maximum_import_total_mb != null && capabilities.data.maximum_import_total_mb > 0 && activeTotalBytes > capabilities.data.maximum_import_total_mb * 1024 * 1024;
+  const countOverLimit = inputMethod === "files" && Boolean(capabilities.data?.maximum_import_files && files.length > capabilities.data.maximum_import_files);
   const sourceError = upload.receipt?.error;
   const formatError = sourceError instanceof ApiRequestError && ["SOURCE_UNSUPPORTED", "JSON_INVALID", "NO_MESSAGE_STRUCTURE", "MARKDOWN_ENCODING_INVALID", "MARKDOWN_FENCE_UNCLOSED"].includes(sourceError.code ?? "");
   const showConversion = inputMethod === "files" && mode === "adaptive" && !upload.locked && !commitResult && capabilities.data?.allow_user_import && !fileOverLimit && !totalOverLimit && (!capabilities.data.maximum_import_files || files.length <= capabilities.data.maximum_import_files)
@@ -1050,6 +1051,12 @@ export function ImportPanel({
       </ol> : null}
       {validationError && (inputMethod !== "files" || !selectedFileErrors.includes(validationError)) ? <ErrorLine message={validationError} /> : null}
       {capabilities.data ? <SupportLimitAction capabilities={capabilities.data} limit="import_size_mb" active={Boolean(fileOverLimit || !capabilities.data.allow_user_import)} requestedValue={largestFileMiB} returnFocus={() => previewButtonRef.current} onReturn={() => { void capabilities.refetch(); }} /> : null}
+      {(fileOverLimit || totalOverLimit || countOverLimit) && <div className="flex flex-wrap items-center gap-2 text-sm">
+        <button type="button" className="min-h-11 text-accent underline" disabled={capabilities.isFetching || busy}
+          onClick={() => void capabilities.refetch()}>{capabilities.isFetching ? (zh ? "正在核对…" : "Checking…")
+            : (zh ? "核对导入额度" : "Check import limits")}</button>
+        {capabilities.isRefetchError && <span role="alert">{zh ? "核对失败，所选内容已保留。" : "Could not check limits. Your selection is retained."}</span>}
+      </div>}
       {capabilities.data ? <ImportLimits limits={capabilities.data} tr={tr} zh={zh}
         zip={inputMethod === "files" && files.some(file => fileExtension(file.name) === ".zip")} /> : capabilities.isError ? <div role="alert" className="text-sm text-secondary">{tr("无法读取导入限制。")}<button type="button" className="btn-secondary ml-2 min-h-11 px-3" onClick={() => void capabilities.refetch()}>{tr("重试")}</button></div> : <p role="status" className="text-sm text-secondary">{tr("正在读取导入限制…")}</p>}
       {mode === "adaptive" ? <ImportUploadFeedback key={upload.receipt?.requestId} control={upload} zh={zh} endCheck={() => {

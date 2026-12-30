@@ -53,7 +53,16 @@ function matchesTarget(item: OfflineDownload, target: OfflineDownloadTarget | nu
   return target.scope === "all" || item.scopeId === (target.scope === "conversation" ? target.conversation_id : target.project_id);
 }
 
+function outboxConflictKey(item: OfflineOutboxRecord) {
+  const id = item.entity_type === "annotation" ? item.entity_id : item.conversation_id;
+  return `sync-conflict:${item.entity_type}:${id}`;
+}
+
 function offlineOutboxFailureMessage(code: string | null, zh: boolean): string {
+  if (code === "CONFLICT") return zh ? "上次同步未确认，修改仍保存在本机。请重试同步。" : "The previous sync was not confirmed. Your edit is saved locally. Retry sync.";
+  if (code === "STORAGE") return zh ? "账户空间不足，修改已留在本机。释放空间或提高容量后重试同步。" : "Account storage is full. Your edit is saved locally. Free space or raise the quota, then retry sync.";
+  if (code === "CONTENT") return zh ? "这项修改未通过检查，仍保存在本机。请核对批注或笔记内容及当前上限，再重试同步。" : "This edit was rejected and is still on this device. Check the annotation or note and its current limits, then retry sync.";
+  if (code === "REQUEST_SIZE") return zh ? "单项修改超过请求大小上限，仍保存在本机。请联系管理员核对上限后重试同步。" : "This edit exceeds the request size limit. It remains on this device. Ask the administrator to check the limit, then retry sync.";
   if (code === "AUTH") return zh ? "账户授权未确认；本机修改仍保留，请重新确认账户后重试。" : "Account authorization was not confirmed. Local changes are retained; confirm the account and retry.";
   if (code === "INVALID") return zh ? "服务器拒绝了这项修改；请打开对应内容核对后再重试。" : "The server rejected this change. Open the related content, review it, and retry.";
   if (code === "NETWORK") return zh ? "暂时无法连接服务器；本机修改仍保留，联网后可以重试。" : "The server is temporarily unreachable. Local changes are retained and can be retried when online.";
@@ -131,7 +140,9 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
     setLocalRead((previous) => previous?.scope === readScope ? previous : null);
     const subscription = liveQuery(async () => {
       const db = offlineDb;
-      const failed = () => db.outbox.filter((item) => Boolean(item.last_error) && item.last_error !== "CONFLICT");
+      const markers = tab !== "copies"
+        ? readLocalSection("conflicts", () => db.settings.where("key").startsWith("sync-conflict:").toArray())
+        : Promise.resolve(successfulLocalRead("conflicts", []));
       // Do not let hidden ledgers block this tab or subscribe it to unrelated
       // writes. An initial-job entry still owns its task card on every tab.
       const [copyRead, downloadRead, pendingRead, conflictRead, failureRead, draftRead] = await Promise.all([
@@ -160,14 +171,15 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
             operationCount: await db.outbox.count(),
           }))
           : Promise.resolve(successfulLocalRead("pending", { operations: [], operationCount: 0 })),
-        tab !== "copies"
-          ? readLocalSection("conflicts", () => db.settings.where("key").startsWith("sync-conflict:").toArray())
-          : Promise.resolve(successfulLocalRead("conflicts", [])),
+        markers,
         tab === "failures"
-          ? readLocalSection("failures", async () => ({
-            failedRows: await failed().offset(page * 20).limit(20).toArray(),
-            failedCount: await failed().count(),
-          }))
+          ? readLocalSection("failures", async () => {
+            const read = await markers;
+            const keys = read.ok ? new Set(read.value.map(row => row.key)) : null;
+            const failed = () => db.outbox.filter(item => Boolean(item.last_error) &&
+              (item.last_error !== "CONFLICT" || (keys !== null && !keys.has(outboxConflictKey(item)))));
+            return { failedRows: await failed().offset(page * 20).limit(20).toArray(), failedCount: await failed().count() };
+          })
           : Promise.resolve(successfulLocalRead("failures", { failedRows: [], failedCount: 0 })),
         tab === "pending"
           ? readLocalSection("drafts", async () => ({
@@ -321,7 +333,18 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
     await (attachmentsOnly ? clearOfflineAttachmentCache([copy.conversation.id], snapshot.fingerprint) : removeOfflineConversations([copy.conversation.id], snapshot.fingerprint));
   });
   const retrySync = () => action(async () => {
-    await offlineDb.outbox.filter((item) => item.last_error !== "CONFLICT").modify({ attempts: 0, last_error: null, retry_after: 0 });
+    const db = offlineDb, access = captureOfflineAccess();
+    await db.transaction("rw", db.settings, db.outbox, async () => {
+      // Older clients marked every HTTP 409 as a conflict, including a full
+      // account. Keep genuine conflict chains paused until the user resolves them.
+      const conflicts = new Set(await db.settings.where("key").startsWith("sync-conflict:").primaryKeys());
+      assertOfflineAccess(access);
+      await db.outbox.filter(item => {
+        if (!item.last_error && !item.attempts) return false;
+        return !conflicts.has(outboxConflictKey(item));
+      }).modify({ attempts: 0, last_error: null, retry_after: 0 });
+    });
+    assertOfflineAccess(access);
     window.dispatchEvent(new Event("chat-reader:outbox"));
   });
   const exportChanges = () => action(async () => {
@@ -437,7 +460,7 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
         <button className="btn-secondary min-h-9 px-3 text-sm" disabled={busy || !pendingSectionsReady || !(pendingCount || draftCount || contextDraftCount || conflicts.length || preferenceCount)} onClick={() => void exportChanges()}>{zh ? "导出本机修改与草稿" : "Export local edits and drafts"}</button>
         {draftsReady && contextDraftCount ? <section className="space-y-2 border-y border-ui py-3"><h3 className="text-sm font-semibold">Current / Index · {contextDraftCount}</h3>{contextDrafts.map(row => <a key={row.key} className="block min-h-11 py-3 text-sm text-accent hover:underline" aria-disabled={!online} onClick={event => { if (!online) event.preventDefault(); }} href={`/conversations/${encodeURIComponent(row.value.conversation_id)}?continuation=${row.value.member}`}>{row.value.member === "current" ? "Current" : "Index"} · {new Date(row.value.updated_at).toLocaleString(resolvedLocale)} · {online ? (zh ? "继续编辑" : "Resume draft") : (zh ? "联网后继续" : "Connect to resume")}</a>)}</section> : null}
         {draftsReady && draftCount ? <section className="space-y-2 border-y border-ui py-3"><h3 className="text-sm font-semibold">{zh ? "本机笔记草稿" : "Local notebook drafts"} · {draftCount}</h3>{drafts.map((row) => <a key={row.key} className="block min-h-9 break-words py-2 text-sm text-accent hover:underline" href={`${row.value.mode === "offline" ? `/library?conversationId=${row.value.conversation_id}&` : `/conversations/${row.value.conversation_id}?`}annotations=open&notebookDraft=${encodeURIComponent(row.key)}`}>{row.value.title || (zh ? "恢复无标题草稿" : "Restore untitled draft")}</a>)}</section> : null}
-        {pendingReady ? <ul className="divide-y divide-[var(--border)]">{pending.map((item) => <li key={item.operation_id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><a href={item.entity_type === "reading_position" && online ? `/conversations/${item.conversation_id}` : `/library?conversationId=${item.conversation_id}${item.entity_type === "reading_position" ? "" : "&annotations=open"}`} className="font-medium hover:text-accent">{item.entity_type === "reading_position" ? (zh ? "阅读进度" : "Reading progress") : item.entity_type === "notebook" ? (zh ? "笔记修改" : "Notebook edit") : (zh ? "批注修改" : "Annotation edit")}</a><span className="text-xs text-secondary">{item.last_error === "CONFLICT" ? (zh ? "冲突，等待处理" : "Conflict, awaiting review") : item.last_error ? `${offlineOutboxFailureMessage(item.last_error, zh)} · ${zh ? `已尝试 ${item.attempts} 次` : `${item.attempts} attempts`}` : (zh ? "等待同步" : "Waiting to sync")}</span></li>)}</ul> : null}
+        {pendingReady ? <ul className="divide-y divide-[var(--border)]">{pending.map((item) => <li key={item.operation_id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><a href={item.entity_type === "reading_position" && online ? `/conversations/${item.conversation_id}` : `/library?conversationId=${item.conversation_id}${item.entity_type === "reading_position" ? "" : "&annotations=open"}`} className="font-medium hover:text-accent">{item.entity_type === "reading_position" ? (zh ? "阅读进度" : "Reading progress") : item.entity_type === "notebook" ? (zh ? "笔记修改" : "Notebook edit") : (zh ? "批注修改" : "Annotation edit")}</a><span className="text-xs text-secondary">{item.last_error === "CONFLICT" && (!conflictsReady || conflicts.some(marker => marker.key === outboxConflictKey(item))) ? (zh ? "冲突，等待处理" : "Conflict, awaiting review") : item.last_error ? `${offlineOutboxFailureMessage(item.last_error, zh)} · ${zh ? `已尝试 ${item.attempts} 次` : `${item.attempts} ${item.attempts === 1 ? "attempt" : "attempts"}`}` : (zh ? "等待同步" : "Waiting to sync")}</span></li>)}</ul> : null}
         {pendingSectionsReady && !localLoading && !pendingCount && !draftCount && !contextDraftCount && !preferenceCount ? <p className="py-6 text-center text-sm text-secondary">{zh ? "没有待同步修改。" : "No pending edits."}</p> : null}
         </> : null}
       </> : <>
@@ -460,7 +483,7 @@ export function OfflineSyncCenter({ onDirtyChange, initialConflictKey, initialJo
               confirmLabel: zh ? "停止此项" : "Stop this item" })) { assertOfflineAccess(access); await cancelOfflineDownload(item.id, item.attemptRevision ?? 0); }
           })}>{zh ? "停止此项" : "Stop this item"}</button> : null}
         </li>) : null}{conflictsReady ? conflicts.slice(page * 20, page * 20 + 20).map((item) => <li key={item.key} className="space-y-2 py-3"><p className="text-sm font-medium">{item.key.startsWith("sync-conflict:reading_position:") ? (zh ? "阅读位置存在冲突" : "Reading position conflict") : (zh ? "批注／笔记存在冲突" : "Annotation / notebook conflict")}</p><button className="btn-secondary min-h-9 px-3 text-sm" disabled={!online || busy} onClick={() => setSelectedConflict(item.key)}>{zh ? "比较并解决" : "Compare and resolve"}</button><a className="ml-3 inline-flex min-h-9 items-center text-sm text-accent hover:underline" href={`/library?conversationId=${item.conversationId}&annotations=open`}>{zh ? "打开对话" : "Open conversation"}</a></li>) : null}</ul>
-        {failuresReady && syncFailures.length ? <section className="space-y-2 border-t border-ui pt-3"><h3 className="text-sm font-semibold">{zh ? "同步失败" : "Sync failures"}</h3><p className="text-xs text-secondary">{syncFailureCount} {zh ? "项修改仍保留在本机" : "edits retained on this device"}</p>{syncFailures.map((item) => <div key={item.operation_id} className="border-b border-ui py-2 last:border-b-0"><a className="block min-h-9 py-1 text-sm text-accent hover:underline" href={item.entity_type === "reading_position" && online ? `/conversations/${item.conversation_id}` : `/library?conversationId=${item.conversation_id}${item.entity_type === "reading_position" ? "" : "&annotations=open"}`}>{item.entity_type === "reading_position" ? (zh ? "查看未同步进度" : "View unsynced progress") : item.entity_type === "notebook" ? (zh ? "查看未同步笔记" : "View unsynced notebook") : (zh ? "查看未同步批注" : "View unsynced annotation")}</a><p className="text-xs text-secondary">{offlineOutboxFailureMessage(item.last_error, zh)} · {zh ? `已尝试 ${item.attempts} 次` : `${item.attempts} attempts`}</p></div>)}<button className="btn-secondary min-h-9 px-3 text-sm" disabled={!online || busy} onClick={() => void retrySync()}>{zh ? "重试同步" : "Retry sync"}</button></section> : null}
+        {failuresReady && syncFailures.length ? <section className="space-y-2 border-t border-ui pt-3"><h3 className="text-sm font-semibold">{zh ? "同步失败" : "Sync failures"}</h3><p className="text-xs text-secondary">{syncFailureCount} {zh ? "项修改仍保留在本机" : syncFailureCount === 1 ? "edit retained on this device" : "edits retained on this device"}</p>{syncFailures.map((item) => <div key={item.operation_id} className="border-b border-ui py-2 last:border-b-0"><a className="block min-h-9 py-1 text-sm text-accent hover:underline" href={item.entity_type === "reading_position" && online ? `/conversations/${item.conversation_id}` : `/library?conversationId=${item.conversation_id}${item.entity_type === "reading_position" ? "" : "&annotations=open"}`}>{item.entity_type === "reading_position" ? (zh ? "查看未同步进度" : "View unsynced progress") : item.entity_type === "notebook" ? (zh ? "查看未同步笔记" : "View unsynced notebook") : (zh ? "查看未同步批注" : "View unsynced annotation")}</a><p className="text-xs text-secondary">{offlineOutboxFailureMessage(item.last_error, zh)} · {zh ? `已尝试 ${item.attempts} 次` : `${item.attempts} ${item.attempts === 1 ? "attempt" : "attempts"}`}</p></div>)}<button className="btn-secondary min-h-9 px-3 text-sm" disabled={!online || busy} onClick={() => void retrySync()}>{zh ? "重试同步" : "Retry sync"}</button></section> : null}
         {failureSectionsReady && !localLoading && !failures.length && !conflicts.length && !syncFailureCount ? <p className="py-6 text-center text-sm text-secondary">{zh ? "没有失败任务或已记录冲突。" : "No failed tasks or recorded conflicts."}</p> : null}
         </> : null}
       </>}

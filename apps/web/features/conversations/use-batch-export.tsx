@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError, getBatchExportRequest, queueConversationBatchExport, type ProjectExportReview, type ProjectExportScope } from "../../lib/api";
 import { batchExportError, batchExportFailureCode } from "../../lib/batch-export-errors";
 import { batchIntentDigest, readBatchReceipt, type BatchReceipt } from "../../lib/batch-export-receipt";
-import { getCurrentOfflineRuntimeUserId, readAccountCapabilities } from "../../lib/auth-client";
+import { getCurrentOfflineRuntimeUserId, readAccountCapabilities, type AccountCapabilities } from "../../lib/auth-client";
 import { authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, OFFLINE_ACCESS_LOCKED_EVENT } from "../../lib/offline-access";
 import type { BackgroundTaskRead } from "../../lib/types";
 
@@ -14,17 +14,25 @@ function openTasks() { window.dispatchEvent(new Event("chat-reader:open-task-cen
 type Change = { ids: string[]; selection: string[]; origin: ProjectExportScope; review: ProjectExportReview };
 type View = { slot: string; epoch: number; error?: string; accepted?: boolean; unresolved?: boolean; notFound?: boolean; change?: Change };
 
+function batchLimit(policy?: AccountCapabilities) {
+  // One conversation becomes one ZIP entry. Zero and missing fields do not
+  // contribute a limit. The server still checks size, access and membership.
+  const count = policy?.maximum_export_batch_count ?? 0;
+  const entries = policy?.maximum_bundle_entries ?? 0;
+  return count && entries ? Math.min(count, entries) : count || entries;
+}
+
 export function useBatchExport(zh: boolean, surface = "conversations", selection?:readonly string[]) {
   const queryClient = useQueryClient();
   const owner = getCurrentOfflineRuntimeUserId();
   const slot = `chat-reader:batch-export:${owner ?? "local"}:${surface}`;
   const epoch = authenticationGeneration();
-  // The ordinary list and the whole-project page supply IDs at submit time. The
-  // optional selection tracks project drift, not whether this account has a quota.
   const caps = useQuery({ queryKey: ["account-capabilities", owner], queryFn: ({ signal }) => readAccountCapabilities(signal), enabled: Boolean(owner), staleTime: 0, refetchOnWindowFocus: true });
-  // Older Reader enforces its own default; no invented UI limit while the account policy is unknown.
-  const selectionLimit = caps.data?.maximum_export_batch_count ?? 0;
+  const selectionLimit = batchLimit(caps.data);
+  const entryBound = selectionLimit > 0 && selectionLimit === caps.data?.maximum_bundle_entries;
   const overLimit = (n: number) => selectionLimit > 0 && n > selectionLimit;
+  const [quotaResult, setQuotaResult] = useState<"failed" | "unchanged" | null>(null);
+  const quotaRead = useRef(0);
   const current = useRef({ slot, epoch });
   current.current = { slot, epoch };
   const mounted = useRef(false);
@@ -39,7 +47,7 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   const show = (v: Omit<View, "slot" | "epoch">) => { if (active()) setView({ ...v, slot, epoch }); };
   useEffect(() => {
     mounted.current = true;
-    const lock = () => { flight.current?.abort(); flight.current = null; pending.current = null; locallySent.current = ""; verifiedAbsent.current = ""; setView(null); setBusy(false); };
+    const lock = () => { flight.current?.abort(); flight.current = null; pending.current = null; locallySent.current = ""; verifiedAbsent.current = ""; setView(null); setBusy(false); quotaRead.current++; setQuotaResult(null); };
     lock(); setStorageFailed(false);
     try {
       pending.current = readBatchReceipt(slot);
@@ -49,6 +57,11 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
     window.addEventListener(AUTH_GENERATION_CHANGED_EVENT, lock);
     return () => { mounted.current = false; flight.current?.abort(); window.removeEventListener(OFFLINE_ACCESS_LOCKED_EVENT, lock); window.removeEventListener(AUTH_GENERATION_CHANGED_EVENT, lock); };
   }, [slot, epoch]);
+  useEffect(() => {
+    quotaRead.current++;
+    setQuotaResult(null);
+    setView(previous => previous?.error === "BATCH_EXPORT_LIMIT" && !previous.unresolved ? null : previous);
+  }, [selection]);
 
   function remember(next: BatchReceipt | null) {
     const old = pending.current;
@@ -76,13 +89,15 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   }
   async function act(ids?: string[], origin?: ProjectExportScope, originalSelection?:string[]) {
     if (flight.current || !active() || ids?.length === 0) return;
-    if (ids && overLimit(ids.length)) { show({error:"BATCH_EXPORT_LIMIT", unresolved:!!pending.current}); return; }
+    quotaRead.current++;
+    setQuotaResult(null);
+    if (ids && overLimit(ids.length) && !pending.current) { show({error:"BATCH_EXPORT_LIMIT"}); return; }
     const ctrl = new AbortController(); flight.current = ctrl; setBusy(true);
     const timeout = window.setTimeout(() => ctrl.abort(), 20_000);
     let writing = false;
     try {
       const old = pending.current;
-      if (!ids) { if (old) await check(old, ctrl.signal); return; }
+      if (!ids || overLimit(ids.length)) { if (old) await check(old, ctrl.signal); return; }
       const digest = await batchIntentDigest(ids, origin);
       if (!active() || ctrl.signal.aborted) return;
       if (old && (old.digest !== digest || (locallySent.current !== old.key && verifiedAbsent.current !== old.key))) {
@@ -115,6 +130,29 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
   const v = !staleChoice && view?.slot === slot && view.epoch === epoch ? view : null, c = v?.change;
   const submit = (items: Array<{id:string} | string>, origin?:ProjectExportScope) =>
     act(items.map(item => typeof item === "string" ? item : item.id), origin);
+  async function checkQuota() {
+    if (caps.isFetching || !active()) return;
+    const id = ++quotaRead.current;
+    setQuotaResult(null);
+    const next = await caps.refetch({ cancelRefetch: false });
+    if (!active() || quotaRead.current !== id) return;
+    if (next.isError) setQuotaResult("failed");
+    else if (batchLimit(next.data) === selectionLimit) setQuotaResult("unchanged");
+    else if (v?.error === "BATCH_EXPORT_LIMIT" && !v.unresolved) setView(previous => previous === v ? null : previous);
+  }
+  const checkButton = <button className={control} type="button" disabled={caps.isFetching || busy}
+    onClick={() => void checkQuota()}>{caps.isFetching ? (zh ? "正在核对…" : "Checking…")
+      : (zh ? "核对导出额度" : "Check export limits")}</button>;
+  const quotaNotice = quotaResult && <span role="status" className="text-xs text-secondary">
+    {quotaResult === "failed" ? (zh ? "核对失败，已保留原选择。" : "Could not check limits. Selection retained.")
+      : (zh ? "每批对话数上限未变。" : "The batch count limit is unchanged.")}
+  </span>;
+  const limitFeedback = <div role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-secondary">
+    {entryBound
+      ? (zh ? `ZIP 条目上限允许每批导出 ${selectionLimit} 条，请缩小选择。` : `The ZIP entry limit allows ${selectionLimit} conversations per batch. Select fewer.`)
+      : (zh ? `单次最多导出 ${selectionLimit} 条，请缩小选择。` : `Select at most ${selectionLimit} conversations per export.`)}
+    {checkButton}{quotaNotice}
+  </div>;
   const feedback = !v ? null : <div role={v.error || c ? "alert" : "status"} className="flex flex-wrap items-center gap-x-3 rounded-lg border border-ui bg-surface px-3 py-2 text-sm">
     {c ? <>
       <p className="basis-full font-medium text-primary">{c.origin.mode === "whole"
@@ -144,6 +182,7 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
         v.accepted ? (zh?"导出已加入任务，离开页面后仍会继续。":"Export queued. It continues after you leave this page.") :
         v.notFound ? (zh?"尚未查到上次任务。重选原清单可用原请求重试。":"No job found yet. Retry the same selection with the original request.") :
         (zh?"有一项导出的提交结果尚未确认。":"A previous export has no confirmed receipt.")}</span>
+      {v.error === "BATCH_EXPORT_LIMIT" && !v.unresolved && <>{checkButton}{quotaNotice}</>}
       {v.unresolved && <button className={control} disabled={busy} onClick={()=>void act()}>{zh?"核对上次导出":"Check previous export"}</button>}
       {(v.notFound || (v.unresolved && v.error === "BATCH_EXPORT_SOURCE_UNAVAILABLE")) &&
         <button type="button" className={control} disabled={busy} onClick={()=>{remember(null); setView(null);}}>{zh?"放弃上次请求":"Discard previous request"}</button>}
@@ -152,5 +191,5 @@ export function useBatchExport(zh: boolean, surface = "conversations", selection
     {!v.unresolved && <button type="button" onClick={()=>setView(null)} className="min-h-11 text-secondary">{zh?"关闭":"Dismiss"}</button>}
     {storageFailed && <small className="basis-full text-secondary">{zh?"本标签页无法保存收据；刷新前请先核对任务。":"The receipt could not be saved in this tab. Check Tasks before reloading."}</small>}
   </div>;
-  return { submit, feedback, busy, needsReview:!!c, overLimit, selectionLimit };
+  return { submit, feedback, limitFeedback, checkQuota, busy, needsReview:!!c, overLimit, selectionLimit };
 }

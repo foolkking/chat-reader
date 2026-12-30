@@ -113,6 +113,30 @@ test("global offline manager invokes the scope-aware flush with zero arguments a
   cleanup();
   assert.equal(listeners.size, 0);
 });
+test("a partially confirmed but denied pass must not schedule another account write", async () => {
+  const timers = [], listeners = new Map(), exports = {};
+  let cleanup, passes = 0;
+  const window = { addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
+  new Function("require", "exports", "navigator", "window", "setTimeout", compile(read("components/offline-sync-manager.tsx")))(name => {
+    if (name === "react") return { useEffect: effect => { cleanup = effect(); } };
+    if (name === "../lib/server-session") return { SERVER_SESSION_CHANGED: "session" };
+    if (name === "../lib/annotation-repository") return { flushAnnotationOutbox: async () => {
+      passes++;
+      return { synced: 1, retryAt: Date.now() + 2000, authenticationStopped: true };
+    } };
+    throw Error(name);
+  }, exports, { onLine: true }, window, fn => timers.push(fn));
+  exports.OfflineSyncManager();
+  listeners.get("chat-reader:outbox")();
+  await tick();
+  assert.equal(passes, 1);
+  assert.equal(timers.length, 0);
+  listeners.get("session")();
+  await tick();
+  assert.equal(passes, 2);
+  assert.equal(timers.length, 0);
+  cleanup();
+});
 test("drag notices retain a single cancellable numeric browser timer", () => {
   const ast = ts.createSourceFile("sidebar.tsx", read("features/projects/project-sidebar.tsx"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const declarations = [];
