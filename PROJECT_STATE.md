@@ -2,6 +2,8 @@
 
 本轮按[深度优化清单](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md)逐项验收。开发版[数据库身份分离](docs/deployment.md#database-roles)已通过[本地切换和退回演练](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)，尚未切换生产。
 
+开发版[搜索与目录对账](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#projection-review)支持按页预演和限定修复。已验证改名、合并重复标题、追加和目录刷新隔离。历史搜索行数差异仍待同截点调查，见[本地证据与代价](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)。
+
 开发版[备份重试与状态核对](docs/system/CORE_BACKUP.md#backup-retry)通过[隔离恢复与管理端测试](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-local)。宿主程序、R2 和生产控制表未变更。
 
 **2026-12-30 生产运行 Reader `v0.1.86/0074`，提交 `b10588dd7e1bdc52cc6655f1863b073ac553f7ba`。** 插件仍为 `reader-v0.3.30`。主域、别名和宿主更新器登记一致，检查更新成功。人工程序回退指向 `.85`，没有网页快切或回滚授权。见[双域与部署核验](docs/deployment.md#production-86)及[登记流程](docs/system/ONLINE_UPDATES.md#manual-registration)。

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-30 增补开发版[搜索对账与局部修复](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#projection-review)、[恢复复核](system/CORE_BACKUP.md)、[隔离测试与未决问题](execution/DEEP_OPTIMIZATION_2026-12-30.md#projection-local)。同步[状态](../PROJECT_STATE.md)和[导航](index.md)。
+
 2026-12-30 增补开发版[备份调度与维护](system/CORE_BACKUP.md#backup-retry)和[隔离故障演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-local)。同步[导航](index.md)和[状态](../PROJECT_STATE.md)，区分上传、确认与实际恢复。
 
 2026-12-30 更新开发版[部署流程](deployment.md#database-roles)、[环境变量](system/DEPLOYMENT_AND_ENVIRONMENT.md)、[备份角色](system/CORE_BACKUP.md#backup-role)和[角色演练记录](execution/DEEP_OPTIMIZATION_2026-12-30.md#roles-local)。生产仍按 `.86` 的既有角色运行。
