@@ -1,5 +1,12 @@
 # PWA and Offline Resilience Contract
 
+<a id="server-expiry"></a>
+## 服务端制品与差分输入
+
+服务器只受理单个对话。新下载从制品创建起 180 秒内可领取，被替换立即停止新领取。下载租约为 90 秒，传输中每 15 秒续租。发布时尝试回收旧包，常规维护再次查找已过期和被替换的包，在锁内复核路径、引用、大小与租约。忙碌时会延后释放物理空间。本机 Dexie 和附件缓存独立保留。
+
+任务受理回滚或成功发布提交后释放差分清单。已取消、已判损坏或成功后删除失败的输入由维护补收。可重试失败保留至失败后 180 秒。原任务重试与清扫共用行锁，已失效的请求返回 `OFFLINE_BASE_CHANGED`，从本机离线下载重新核对。领取中、待接管、活动执行或无法核对归属的资料不按文件名删除。见[租约实测](../execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-expiry)及[跨 4 GiB 的成本与局限](../execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-large)。
+
 <a id="account-switch"></a>
 ## 账号切换与原副本保护
 

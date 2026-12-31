@@ -1,5 +1,7 @@
 # Project State
 
+开发版[离线包清扫](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#server-expiry)覆盖下载结束后被替换的包和终态任务暂存。[跨 4 GiB 追加](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-large)验证附件零传输和零重写。浏览器两次核验仍需约 51 秒。尚未上线。
+
 开发版[离线下载换号保护](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#account-switch)已修复链接残留、跨对话覆盖和错账号提交。[v1/v2/v3 升级与断网重开](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-history)已用合成资料验证，未上线。
 
 开发版[本机空间恢复](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#storage-recovery)可从离线下载失败处查看短缺量、清理所选附件和继续原任务。[切换、故障与浏览器验收](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-space)已在隔离环境通过，未上线。

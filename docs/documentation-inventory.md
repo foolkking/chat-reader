@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[服务端制品清扫](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#server-expiry)、[08.09–08.10 验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-expiry)、09.01 观测起点、状态和导航。
+
 2026-12-31 补充[换号和原副本保护](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#account-switch)、[08.07–08.08 验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-accounts)、状态与导航。
 
 2026-12-31 补充[本机切换与空间恢复](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#storage-recovery)、[08.04–08.06 验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-atomic)、状态与导航。

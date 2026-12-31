@@ -1,5 +1,6 @@
 # 文档导航
 
+- [离线包、租约与临时输入](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#server-expiry) · [到期与抢锁验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-expiry) · [4 GiB 对话更新](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-large)
 - [切换账号与副本保护](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#account-switch) · [选择性重试](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-accounts) · [历史包升级与断网重开](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-history)
 - [本机容量预检、清理与恢复](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#storage-recovery) · [本机切换](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-atomic) · [竞争与续传](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-writers) · [空间不足](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-space)
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
