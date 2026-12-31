@@ -140,7 +140,6 @@ def _execute(kind, task_id, token, offline_child, *, compact_serial=False):
     if kind in {"import", "job"}:
         from app.models.task_execution_control import TaskExecutionControl
         from app.services.execution_control import lock_for
-        from app.services.extension_parallel import signature
         from app.models.import_record import ImportRecord
         from app.models.background_job import BackgroundJob
         with SessionLocal() as db:
@@ -153,7 +152,9 @@ def _execute(kind, task_id, token, offline_child, *, compact_serial=False):
             row = db.get(ImportRecord if kind == "import" else BackgroundJob, task_id)
             if offline_child and (row is None or row.job_type != "offline_package"):
                 return 3
-            bounded = not compact_serial and row is not None and signature(db, kind, row) is not None
+            if not compact_serial and row is not None:
+                from app.services.extension_parallel import signature
+                bounded = signature(db, kind, row) is not None
     with session_lease(engine, lock) as lease:
         if lease is None:
             return 3

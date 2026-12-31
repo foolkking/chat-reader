@@ -91,10 +91,17 @@ def test_passive_worker_path_does_not_load_api_or_remote_scanner(module, tmp_pat
 @pytest.mark.parametrize("module", ["app.services.background_jobs", "app.services.import_queue"])
 def test_fresh_executor_does_not_load_request_parsers_for_ownership(module, tmp_path):
     assert _fresh(tmp_path, """
-        blocked += ("starlette.requests", "anyio", "python_multipart")
+        blocked += ("starlette.requests", "anyio", "python_multipart", "app.schemas.export",
+                    "app.schemas.import_schema", "app.services.sharing.share_service")
         import sqlalchemy
         sqlalchemy.engine.Engine.connect = forbidden
         importlib.import_module(sys.argv[3])
+        from app.services import selective_append
+        from app.services.adaptive_import import service
+        from app.schemas.source_profile import SourceProfile
+        from app.services.sharing.share_revision import share_settings_revision
+        assert service.SourceProfile is SourceProfile
+        assert selective_append.share_settings_revision is share_settings_revision
         from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope
         assert isinstance(LEGACY_OWNERSHIP_SCOPE, OwnershipScope)
         assert not any(name in sys.modules for name in blocked)
@@ -108,8 +115,17 @@ def test_http_ownership_aliases_preserve_dependency_identity_and_authenticated_s
     from uuid import uuid4
 
     from starlette.requests import Request
+    from fastapi import HTTPException
+    from app.schemas import import_schema, source_profile
+    from app.services import selective_append
+    from app.services.sharing import share_service
     from app.services import ownership, request_ownership
 
+    assert import_schema.SourceProfile is source_profile.SourceProfile
+    assert share_service.share_settings_revision is selective_append.share_settings_revision
+    with pytest.raises(HTTPException) as denied:
+        selective_append.authorize(None, SimpleNamespace(analysis_summary={}))
+    assert type(denied.value) is HTTPException and denied.value.status_code == 404
     for name in ("ownership_scope_from_request", "subject_key_from_request"):
         adapter = getattr(ownership, name)
         assert adapter is getattr(request_ownership, name)

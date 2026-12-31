@@ -413,6 +413,14 @@ def test_small_server_loads_only_requested_routes_and_keeps_priority_and_auth():
         assert ("archive_exports", "router") not in api._pending
         assert ("attachments", "router") not in api._pending
         assert ("context_continuation", "router") in api._pending
+        assert client.get("/reader/api/attachments/item/content").status_code == 403
+        assert client.get("/reader/api/messages/item").status_code == 403
+        assert ("markdown_copy", "router") in api._pending
+        assert client.get("/reader/api/attachments/item/image-display/").status_code == 403
+        assert ("markdown_copy", "router") not in api._pending
+        assert client.put("/reader/api/attachments/item/markdown-copy-preview").status_code == 403
+        assert client.get("/reader/api/messages/item/markdown-copy").status_code == 403
+        assert client.delete("/reader/api/messages/item/markdown-copy").status_code == 405
         assert client.get("/reader/api/admin/features").status_code == 403
         assert ("admin_system", "router") not in api._pending
         assert client.get(path + "/nonexistent").status_code == 404

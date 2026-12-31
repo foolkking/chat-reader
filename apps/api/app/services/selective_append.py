@@ -7,8 +7,8 @@ import uuid
 from datetime import datetime, timezone
 from itertools import islice
 
-from fastapi import HTTPException
 from sqlalchemy import case, func, or_, select
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
 from app.models.append_item import AppendItem
@@ -25,6 +25,14 @@ from app.services.adaptive_import.reader_package import PROFILE
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.feature_policies import get_feature_policy
 from app.services.reader_preview import dialogue_preview
+from app.services.sharing.share_revision import share_settings_revision
+
+
+def _request_error(status_code, detail=None):
+    # The worker rechecks the same permission and review rules as the API.
+    # Only rejections need FastAPI's concrete exception.
+    from fastapi import HTTPException
+    return HTTPException(status_code, detail)
 
 
 class _TailMoved(Exception):
@@ -68,14 +76,14 @@ def _last_message(cid):
 def authorize(db, record, *, lock=False):
     mode = (record.analysis_summary or {}).get("append_only")
     if not mode or not record.owner_user_id:
-        raise HTTPException(404)
+        raise _request_error(404)
     if not get_feature_policy(db).allow_user_import:
-        raise HTTPException(403, "Import is disabled.")
+        raise _request_error(403, "Import is disabled.")
     if source := mode.get("source"):
         if not db.scalar(select(Conversation.id).where(
                 Conversation.id == uuid.UUID(source), Conversation.owner_user_id == record.owner_user_id,
                 Conversation.deleted_at.is_(None), Conversation.status == "active")):
-            raise HTTPException(404)
+            raise _request_error(404)
     if device := mode.get("device"):
         from app.services.extension_access import alive, principal_for
         q = select(ExtensionDevice).where(ExtensionDevice.id == uuid.UUID(device))
@@ -83,27 +91,27 @@ def authorize(db, record, *, lock=False):
         user = principal_for(db, grant)
         if (not get_settings().reader_extension_capture or user.id != record.owner_user_id
                 or not alive(grant.expires_at, datetime.now(timezone.utc))):
-            raise HTTPException(403, "Import authorization expired.")
+            raise _request_error(403, "Import authorization expired.")
     return mode
 
 
 def target_for(db, record, cid, *, lock=False):
     mode = authorize(db, record, lock=lock)
     if mode.get("target") and mode["target"] != str(cid):
-        raise HTTPException(404)
+        raise _request_error(404)
     q = select(Conversation).where(Conversation.id == cid, Conversation.owner_user_id == record.owner_user_id,
                                    Conversation.deleted_at.is_(None))
     if lock:
         # Source edits lock Message before updating Conversation. Taking these
         # locks in the opposite order would deadlock against replace_current.
         if db.scalar(q.with_only_columns(Conversation.id)) is None:
-            raise HTTPException(404)
+            raise _request_error(404)
         tail = db.scalar(_last_message(cid).with_for_update(of=Message, key_share=True))
     target = db.scalar((q.with_for_update() if lock else q).execution_options(populate_existing=True))
     if target is None:
-        raise HTTPException(404)
+        raise _request_error(404)
     if target.status != "active":
-        raise HTTPException(409, {"code": "APPEND_TARGET_READ_ONLY"})
+        raise _request_error(409, {"code": "APPEND_TARGET_READ_ONLY"})
     if lock and db.scalar(_last_message(cid)) != tail:
         # Another appender/structural edit may have installed a different tail.
         # Never lock that new message after Conversation: return a fresh review,
@@ -115,7 +123,7 @@ def target_for(db, record, cid, *, lock=False):
 def _lock_native_pair(db, owner_id, source_id, target_id):
     """Lock both candidate tails, then both conversations, in stable UUID order."""
     if source_id == target_id:
-        raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
+        raise _request_error(409, {"code": "APPEND_TARGET_INVALID"})
     ordered_ids = sorted((source_id, target_id), key=lambda value: value.bytes)
     rows = db.execute(select(Conversation.id, Conversation.status).where(
         Conversation.id.in_(ordered_ids),
@@ -128,9 +136,9 @@ def _lock_native_pair(db, owner_id, source_id, target_id):
             "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="validation",
         )
     if target_id not in statuses:
-        raise HTTPException(404)
+        raise _request_error(404)
     if statuses[target_id] != "active":
-        raise HTTPException(409, {"code": "APPEND_TARGET_READ_ONLY"})
+        raise _request_error(409, {"code": "APPEND_TARGET_READ_ONLY"})
 
     tails = {}
     for conversation_id in ordered_ids:
@@ -153,9 +161,9 @@ def _lock_native_pair(db, owner_id, source_id, target_id):
             "APPEND_SOURCE_CHANGED", "The source conversation changed. Review it again.", layer="validation",
         )
     if target is None:
-        raise HTTPException(404)
+        raise _request_error(404)
     if target.status != "active":
-        raise HTTPException(409, {"code": "APPEND_TARGET_READ_ONLY"})
+        raise _request_error(409, {"code": "APPEND_TARGET_READ_ONLY"})
     if any(db.scalar(_last_message(conversation_id)) != tails[conversation_id]
            for conversation_id in ordered_ids):
         raise _TailMoved()
@@ -163,7 +171,6 @@ def _lock_native_pair(db, owner_id, source_id, target_id):
 
 
 def tail_state(db, target, *, lock=False):
-    from app.services.sharing.share_service import share_settings_revision
     # content_hash is maintained by both edit paths, but normalizes whitespace
     # (including Markdown hard breaks). Bind exact display_text as well. On PG
     # the digest stays in the database: a long tail is not loaded into the API.
@@ -230,7 +237,7 @@ def can_create(mode):
 
 def _project_for_excerpt(db, record, project_id, *, lock):
     if not can_create(authorize(db, record, lock=lock)):
-        raise HTTPException(409, {"code": "APPEND_TARGET_FIXED"})
+        raise _request_error(409, {"code": "APPEND_TARGET_FIXED"})
     q = select(Project).where(Project.id == project_id, Project.owner_user_id == record.owner_user_id,
                               Project.is_archived.is_(False))
     if lock:
@@ -240,7 +247,7 @@ def _project_for_excerpt(db, record, project_id, *, lock):
         q = q.with_for_update()
     project = db.scalar(q.execution_options(populate_existing=True))
     if not project:
-        raise HTTPException(409, {"code": "APPEND_PROJECT_UNAVAILABLE"})
+        raise _request_error(409, {"code": "APPEND_PROJECT_UNAVAILABLE"})
     return project
 
 
@@ -248,25 +255,25 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
            lock=False, native_selection=None):
     coordinates = {"indexes": indexes} if ranges is None else {"ranges": ranges, "selected_count": selected_count}
     if (cid is None) == (new_project_id is None):
-        raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
+        raise _request_error(409, {"code": "APPEND_TARGET_INVALID"})
     source = choices.book(record, volume)
     if native_selection is not None and not (lock and source.get("native_conversation")):
         choices.invalid()
     if source.get("native_conversation"):
         if new_project_id is not None:
-            raise HTTPException(409, {"code": "APPEND_TARGET_INVALID"})
+            raise _request_error(409, {"code": "APPEND_TARGET_INVALID"})
         from app.services.adaptive_import.native_append_source import verify_book
         if lock:
             try:
                 mode = authorize(db, record, lock=False)
                 if mode.get("target") and mode["target"] != str(cid):
-                    raise HTTPException(404)
+                    raise _request_error(404)
                 _source, target = _lock_native_pair(
                     db, record.owner_user_id, uuid.UUID(source["native_conversation"]), cid,
                 )
             except _TailMoved:
                 current = review(db, record, cid, volume, **coordinates)[0]
-                raise HTTPException(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
+                raise _request_error(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
             verify_book(db, record.owner_user_id, source)
         else:
             verify_book(db, record.owner_user_id, source)
@@ -279,7 +286,7 @@ def review(db, record, cid, volume, indexes=None, *, ranges=None, selected_count
             target = target_for(db, record, cid, lock=lock)
         except _TailMoved:
             current = review(db, record, cid, volume, **coordinates)[0]
-            raise HTTPException(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
+            raise _request_error(409, {"code": "APPEND_REVIEW_CHANGED", "review": current}) from None
     intervals = choices.selection_ranges(**coordinates, count=source["count"])
     all_digest, fresh_digest = hashlib.sha256(), hashlib.sha256()
     total = added = changed = missing = 0
@@ -595,7 +602,7 @@ def _persist(db, record, progress, *, native_selection=None):
         coordinates["native_selection"] = native_selection
     try:
         info, target, source, fresh = review(db, record, cid, decision["volume"], **coordinates, lock=True)
-    except HTTPException as exc:
+    except StarletteHTTPException as exc:
         if exc.status_code == 409 and isinstance(exc.detail, dict) and exc.detail.get("code") in {
             "APPEND_REVIEW_CHANGED", "APPEND_SOURCE_CHANGED", "APPEND_TARGET_READ_ONLY",
             "APPEND_PROJECT_UNAVAILABLE",

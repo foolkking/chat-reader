@@ -21,7 +21,6 @@ from app.models.message import Message
 from app.models.project import Project
 from app.services.editing.errors import MessageEditError
 from app.services.exporting.archive_task_status import PERSONAL_JOB_TYPES, SYSTEM_JOB_TYPES, sync_system_archive_record
-from app.schemas.export import ExportOptions
 from app.services.artifact_lifecycle import cleanup_committed_artifacts
 from app.services.retry_policy import MAX_AUTOMATIC_ATTEMPTS
 from app.core.observability import structured_event
@@ -1274,6 +1273,7 @@ def process_background_job(
                         subject_key=str(payload.get("subject_key") or (str(job.owner_user_id) if job.owner_user_id else "local:default")),
                     )
                 elif payload.get("export_format") in {"markdown_bundle", "canjson_bundle"}:
+                    from app.schemas.export import ExportOptions
                     from app.services.exporting.attachment_bundle import create_attachment_bundle, MARKDOWN_BUNDLE_FORMAT, CANJSON_BUNDLE_FORMAT
                     export_format = str(payload.get("export_format"))
                     artifact = create_attachment_bundle(

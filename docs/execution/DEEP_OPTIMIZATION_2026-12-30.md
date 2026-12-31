@@ -98,9 +98,11 @@
   - 09.04a 确认整栈同一资源组及 1 核、256 MiB、零交换的实值。5 个独立身份同时起跑并往复读写，记录各自进展、受理后完成与失败。退出 137 时结合内存事件、进程退出原因和系统可用内存判定。
   - 09.04c 复现[五人同时普通导入、插件导入、编辑及追加时的准入拒绝](#mixed-pressure)。逐进程拆分冷启动、解析前和提交阶段的匿名页与有效余量。不得降低 24 MiB 的串行准入，不能用合并执行身份、绕过密码工作区或遗漏失败账号换取通过。对照同一五轮角色轮换及异常退出后租约和临时数据的恢复。
   - 09.04d 分开记录 Markdown 直接下载的工作区交接、导入解析、追加执行、进度轮询及数据库连接等待。检查已启动任务期间的 503 和超时原因，保留原超时与所有退出原因。对每项改动核对峰值、耗时和失败阶段。见[冷启动与准入诊断](#executor-research)。
+  - 09.04e [清扫和前台交接](#compact-handoff)覆盖正常释放、清扫超时和长前台操作。继续追踪 256 MiB 的插件分析与普通提交，分别测 API、执行器、数据库和文件映射。须在不传递额外凭据、不削减工作区、不跳过内容校验的条件下复跑全部五轮与后续核验。不可用追加单项通过关闭本项。
 - [ ] 09.05 同环境 512 MiB 下 100 人并发，另测 150 人扩展。区分实际活跃人数、请求速率与建号数。
   - 09.05a 100 与 150 人分别清场重置，保留全部账号发起、队列、活跃、已完成、中止的时间序列。区分登录冷启动和已有会话的真实混合操作。失败者保留在统计中。
   - 09.05b [两组轻量布局短测与常驻布局的失败](#hundred-users)已记录。持续混合操作、后台备份重叠和同机复测仍待验收。分开核对每人等待、排队至执行、实际处理、领取和校验时间。
+  - 09.05c 补充全体同时起跑的五轮读写。每人各完成一次普通导入、插件 ZIP、选择性追加、编辑和混合阅读。阅读角色还要检索、保存并回读位置、下载 Markdown、生成离线包并解包核对。每轮保留已发出、等待响应、完成、失败、中断及每人每步耗时。验证源文件、附件、跨账户读写拒绝、重复回执、重登和旧凭据失效。单轮失败即停止后续轮次。100 和 150 分开新建隔离库。该项不代替连续无屏障的长测、集中登录、五人分批与备份重叠。
 - [ ] 09.06 同环境 1 GiB 下 1,000 人并发，另测 1,100 人扩展。排除客户端瓶颈，不用轮换冒充同时高负载。
   - 09.06a 1,000 与 1,100 人各自核实连接并行度、客户端 CPU、端口与连接池等待。对比服务端请求到达数、同时在途数和各用户完整完成数。客户端饱和时不推断服务端上限。
   - 09.06b 本机 Docker 虚拟机可见 915,616 KiB，实际物理总量低于 1 GiB。原驱动要求独立 Linux 宿主至少 2 GiB，保留限制和两组人数。等具备独立资源再跑足额档，禁止用容器标称上限代替有效总量。
@@ -937,6 +939,45 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 - `scope07run.ps1 -id api09h1`，Windows 独立 PG17，`pytest` 运行 `test_worker_optional_dependency_imports`、`test_worker_import_boundaries`、`test_worker_zip_optional_upload_type`、`test_zip_worker_selected_parser_imports`、`test_worker_model_registration`，119 过，退出 0。`api09h2` 运行 `test_ownership_scope`、`test_import_responsiveness`、`test_export_retention`、`test_import_source_cleanup`、`test_personal_archive_jobs`、`test_compact_server`，87 过，两个 Windows 链接权限跳过，退出 0。
 - `linux09h.ps1 -iteration h1`，隔离 512 MiB、单核 Linux 的 `test_import_source_cleanup`、`test_small_stack_processing` 和 `test_worker_optional_dependency_imports` 先有 47 过、2 个 PostgreSQL 条件跳过，`test_pressure_only_defers_preparation_until_work_is_due` 失败，退出 1。内存不允许准备模板时仍探测第二条任务，走到假会话没有的 `get_bind`。在真实监督器上把余量判断前移，保留领取前后检查。增加两档的禁止多查断言。`linux09h2.ps1 -iteration h2` 增加 `test_worker_supervisor`，125 过，3 个 PostgreSQL 条件跳过，包含 Windows 跳过的两个用例均通过。`api09h3` 在 PG17 跑小栈、监督、预备、维护隔离、退出观测和接管，139 过，退出 0。Linux 跳过的三项分别在 `api09h2` 和 `api09h3` 覆盖。
 - `api09h4 --collect-only` 对两个改动的测试文件实收 71，原有顺序与身份不变，新增 5。清册初查 Node 4 过 1 败，Python 9 过 1 败、25 过，漏更新已有文件新增数。修正为 203 后 `node --test scripts/ci/quality-coverage-extension.test.mjs` 5 过，`python -B scripts/ci/test_api_shard_evidence.py` 10 过，`python -B scripts/ci/test_quality_scheduling.py` 25 过，退出 0。清册 8,603，预期通过 8,600，原有允许跳过数不变，LF 摘要 `3554305f75e005bf39b4339f1f611909a9084486e21d043479e0e9e3fae3bf31`。未跑全量或远端。
+
+<a id="compact-handoff"></a>
+### 09.04d–e 追加依赖和清扫后的前台交接
+
+2026-12-31 +08:00，起点 `8f66faaa9d79af4e02a791218977d660b72d68d6`。`python -B prepare09k.py 09k diag`，973 项输入 `147f3bbc227a6fad32719df5ec0da1e2584afaad264d9d44e54fb6a7bbbcbb5a`，API `ff6cf5c9d75721293d38607576b6d893d46a2713998dc620035a396975efbac6`，Web `325225e9c749b398356f7aa2e96bafd8e197cdbde266bf80f02bff90cd181734`。Docker Desktop 曾返回 500，宿主报告 `0x800705aa`，重启本机 Docker 后恢复。没有调整宿主内存。以下均为独立合成库、单核、256 MiB、零交换、客户端另置。五人轮换中的第一处失败即阻止新一轮，保留在途请求。均退出 1，采样未发现 OOM。
+
+| 本机时间和临时命令 `python -B` | 观察及取舍 | 客户端事件 SHA-256 |
+|---|---|---|
+| 14:54 `run09stats.py 09k1 stats 256` | 容器内展开。插件暂停、普通超时，匿名峰 224.57 MiB。收尾 `docker exec` 超时，未取得完整探针 | `1810aa945928dbd89e9098f2dbc1777a5943e22d72fdb3fdc19e65f743947d1c` |
+| 14:58 `run09staged.py 09k2 stats 256` | 开机前展开同一份诊断输入。插件与普通失败时仅余 19.5、18.6 MiB。匿名峰 224.41 MiB，触顶 22,381 次 | `69c07cc89844641264382195abd5732eff1af7e54e651f89050efff5a020a5c2` |
+| 15:04 `run09narrow.py 09k3 narrow 256` | 消息与附件按请求分路，延迟加载导出选项和双槽判断。插件准入失败，普通准入后在逐消息写入时不足。匿名峰 223.89 MiB | `86038acc53d26bb85ee987ff8ae729f91795d25154ecd579624e68e3c0d301ec` |
+| 15:11 `run09validated.py 09k4 validated 256` | 仅合成环境试传部分已验证配置。启动后预览模型重新带入验证依赖，普通、插件和追加失败。缺少完整配置，不能作为功能基准 | `7b48330436836d3879c871c01347d48ef70c275fa1a1fb3278709257f2f05083` |
+| 15:13 `run09enum.py 09k5 enum 256` | 实验补全合成配置并分离枚举。插件执行器检查前约 56 MiB，追加执行器升到 85.62 MiB，直接下载 503，编辑和两种导入超时 | `8e159885e03c33dfc90c5e552caacb8d27d4684d2e502346de9c3a77970bfd78` |
+| 15:16 `run09lightappend.py 09k6 lightappend 256` | 在上组基础上分离分享修订和 HTTP 错误依赖。首轮通过。第二轮下载在相对 23 秒等待，清扫结束后继续启动后台进程，31 秒等待超时，31.6 秒该进程才退出 | `8bde87a9cf14f08d30c6544940f387f1a6e5ca5b9ff2826630f5e536ac2d732b` |
+| 15:19 `run09handoff.py 09k7 handoff 256` | 保留分路和追加依赖优化，清扫后交接，不传配置。插件、普通准入分别剩 24,899,584、24,924,160 B，均小于 25,165,824 B | `b762b5357677972f2efdba9a5aaac657596c65b8f319be4268d6789d90bfe688` |
+| 15:20 `run09splitturn.py 09k8 splitturn 256` | 用交接方案复核完整配置原型。普通提交准入时仍只有约 21.5 MiB，放弃额外配置传输 | `cd004e909ee858f10138453656d3983bd6be27dd8d0f3692f340602af346bddc` |
+
+`09k2–8` 预放置文件只用于诊断。`09k1–2` 诊断包 `5ce0606c7e426ed457fe0e56c710cff4ff0f32ce9625d08d04109b283e271bc3`。`09k2` 以后由独立客户端读取组内事件，避免收尾再启进程。原型均未用来验收正式代码。保留 8 秒下载等待、24 MiB 准入、16 MiB 底线、执行租约和独立解释器。
+
+正式改动用 `python -B prepare09k.py 09l diag` 冻结 975 项，摘要 `c357ef8432be916d85061c53e678f4abfdac36a5122489f8ed29f49943314aa3`。以下只使用未加诊断的 API `925045e51950292f561d0426fe61c5766ee10b26b80941a188eff2a9f6b76fcb` 与相同 Web。临时工具最初引用旧客户端名，运行前输入断言拦截，纠正后 `run09actual.py` 摘要 `62f8cb260242c8c9333d07f05530a107283421d9e3c8f5d9794a1ee1e2f90b01`，客户端 `3c4fa8c21809d0fcc84e5e894cdd8fd3665032c7f10e5d77edde7154d074b2f6`。整栈均恢复容器内展开文件。
+
+- Linux 单核、256 MiB、无网络、只读根的 `python -B /in/cold.py job before` 与 `after`，分别配置执行模型，依次加载后台、导入、分析、追加与分享修订依赖。回收后匿名页 71,672 → 62,784 KiB，模块 785 → 671，退出 0。独立进程减少 8,888 KiB。这里未运行数据库写入。
+- 15:29:36–15:31:02 `python -B run09actual.py 09l1 work 256` 退出 1。客户端 44.15 秒插件分析、52.84 秒普通提交均报告 `UPLOAD_MEMORY_PRESSURE`。本轮 Markdown 6.44 秒、编辑 21.10 秒、追加 31.99 秒完成，后续四轮未执行。峰值 268,443,648 B，匿名峰 201.41 MiB，触顶 1,570 次，采样 OOM、杀进程和交换均为零。事件 `568f31caf6c2bce8ad3cca9410e1b3dd2a149353f89e56ab8a602fb3cce23805`。
+- 15:31:52–15:34:23 `python -B run09actual.py 09l2 work 512` 退出 0，五人五轮、重登读回、跨账户拒绝、额度及最后引用清理全过。客户端 127.648 秒，整组峰值 390,516,736 B，触顶、OOM 和交换为零。事件 `0a44c83d036dbd05581838ac02b8ef5ca2f35f69c6861eaaf8090c6cb93be098`。
+- 15:35:00–15:37:18 `python -B run09actual.py 09k9 work 512` 修前对照退出 0。除了 API 使用 `8f66faaa` 输入，Web、网关、启动脚本、负载、测量程序均逐文件核对相同。事件 `26af3dff02aa38ecd882f06180fa9366ffe4d3ff2ea45ec38e6f29a5a8c098f0`。客户端 124.996 秒，整组峰值 405,987,328 B。两组各一次，修后峰值少 14.75 MiB，总耗时增加 2.12%。修后匿名峰 300.02 MiB，修前 295.65 MiB。不能把文件缓存变化全部归于冷加载。两组与 Windows 本地测试有重叠。
+- 15:37:56–15:40:16 `python -B run09ops.py 09l3 work 512` 退出 0。同一候选的完整操作驱动到 `mail_recovery`，客户端 131.275 秒，整组峰值 389,652,480 B，触顶、OOM、杀进程、交换均为零。事件 `2ba94bee12e400a3a45d8a4762a53dd0ada411d0c91b9578c65582e74133b4fe`。
+
+| 512 MiB，每项秒 | 修前中位 / 最慢 | 修后中位 / 最慢 |
+|---|---|---|
+| 追加 5 次 | 6.112 / 8.293 | 8.003 / 8.416 |
+| 普通导入 5 次 | 6.976 / 11.854 | 9.792 / 9.884 |
+| 插件导入 5 次 | 10.975 / 14.571 | 11.386 / 12.192 |
+| 编辑 5 次 | 3.021 / 13.207 | 3.611 / 10.895 |
+| 阅读、搜索、保存、导出三轮 5 人 | 2.196 / 3.790 | 2.384 / 3.309 |
+| Markdown 15 次 | 0.092 / 0.414 | 0.108 / 0.738 |
+
+Windows 本地 PG17，`scope07run.ps1 -id api09k1` 运行追加、分享、附件包、保留、图片和 Markdown 复制等 20 个测试文件，245 过，711.45 秒。`api09k2` 运行清扫、依赖和分路聚焦用例 7 过，另 101 未选。`api09k3 --collect-only` 对三个改动测试文件实收 108，原有身份和顺序不变，新增正常、超时两项。`node --test scripts/ci/quality-coverage-extension.test.mjs`、`python -B scripts/ci/test_api_shard_evidence.py`、`python -B scripts/ci/test_quality_scheduling.py` 分别 5、10、25 过。以上退出 0。登记总数 8,605，预期通过 8,602，原允许跳过不变，LF 摘要 `026cd788c459ddf1b935322d4db3c58172e31fd16fbb71cacdec789d98eb46c4`。未触发远端或发布。
+
+`api09k4` 运行 worker、预备进程、轻量部署、上传清理、并发候选等 20 个测试文件，383 过，8 个操作系统条件跳过，526.78 秒，退出 0。`posix09l.ps1 -id 09l1` 在断网的单核 512 MiB Linux 容器与全新 PostgreSQL 补测这八项。链接 2 项、POSIX 信号 4 项和父进程失联 1 项通过，`test_real_idle_maintenance_and_shutdown_never_overlap_two_execution_children` 在首次维护时未观察到待命进程，57.39 秒，退出 1。此测试运行的是独立 worker，未启用共用工作区。测试后另测虚拟机空闲可用 338,120 KiB，低于新建待命进程所需的 448 MiB，符合不预热的路径。没有失败瞬间的余量，不能断定唯一原因。保留原断言，待有足够真实余量时补验。
 
 <a id="operations-check"></a>
 ### 09.07c 单组业务操作对照

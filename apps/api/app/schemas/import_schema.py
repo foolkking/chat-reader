@@ -1,21 +1,13 @@
-from enum import StrEnum
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.schemas.source_profile import SourceProfile
+
 
 ImportRecoveryMode = Literal["standard", "selective_append", "extension"]
-
-
-class SourceProfile(StrEnum):
-    chatgpt_exporter_json = "chatgpt_exporter_json"
-    chatgpt_exporter_markdown = "chatgpt_exporter_markdown"
-    chatgpt_exporter_combo = "chatgpt_exporter_combo"
-    chat_reader_canjson_v1 = "chat_reader_canjson_v1"
-    chat_reader_canjson_v2 = "chat_reader_canjson_v2"
-    unknown = "unknown"
 
 
 class SourceDetectionResult(BaseModel):

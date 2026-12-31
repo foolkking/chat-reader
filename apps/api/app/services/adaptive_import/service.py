@@ -22,7 +22,7 @@ from app.models.import_profile import ImportInputGroup, ImportProfile, ImportPro
 from app.services.adaptive_import.profile_access import available_revisions, canonical_profile_id, may_use_revision, personal_name, personal_profile_payload, visible_profile
 from app.models.import_record import ImportRecord
 from app.models.source_artifact import SourceArtifact
-from app.schemas.import_schema import SourceProfile
+from app.schemas.source_profile import SourceProfile
 from app.services.adaptive_import.analysis import analyze_documents, default_mapping, normalized_stem
 from app.services.adaptive_import.ordering import (
     ImportOrder, indexed_sources, ordered_artifacts, ordered_families, ordered_groups, remember_source, sources_by_id,

@@ -78,7 +78,7 @@ def analyze_documents(documents: list[SourceDocument]) -> AnalysisResult:
             return _canjson_v2_analysis()
         if json_docs[0].path is not None:
             return analyze_json_path(json_docs[0])
-        from app.schemas.import_schema import SourceProfile
+        from app.schemas.source_profile import SourceProfile
         from app.services.import_pipeline.source_detector import detect_source_profile
         detection = detect_source_profile(json_docs[0].filename, json_docs[0].content)
         if detection.source_profile == SourceProfile.chat_reader_canjson_v2:

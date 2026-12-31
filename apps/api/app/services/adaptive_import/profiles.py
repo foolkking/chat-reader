@@ -15,7 +15,7 @@ from app.services.adaptive_import.reading_presets import NAMES, PRESETS, mapping
 from app.services.adaptive_import.analysis import default_mapping, analyze_documents
 from app.services.adaptive_import.normalization import _draft_conversation, _draft_message
 from app.services.adaptive_import.contracts import AdaptiveImportError, AnalysisResult, MatchResult, SourceDocument
-from app.schemas.import_schema import SourceProfile
+from app.schemas.source_profile import SourceProfile
 
 MATCHER_VERSION = "adaptive-matcher-v1"
 

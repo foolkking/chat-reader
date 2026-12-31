@@ -740,6 +740,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
     last_recovery = 0.0
     last_execution_exit_at = None
     maintenance_pass = 0
+    maintenance_handoff = False
     prepared = None
     template = None
     previous_offline = False
@@ -814,7 +815,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                     # A continuous user queue must not starve already-authorized
                     # staging cleanup. One bounded helper between executions,
                     # never alongside one, keeps the same resource/slot budget.
-                    if time.monotonic() - last_maintenance >= 30:
+                    if not maintenance_handoff and time.monotonic() - last_maintenance >= 30:
                         # A warm general template has no database connection or
                         # task state. Its cleanup child takes the same execution
                         # lock as a standalone helper. Never prewarm for cleanup
@@ -837,6 +838,15 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         if helper.returncode != 0:
                             retire_idle()
                             logger.warning("worker_maintenance_deferred")
+                        if guarded:
+                            # One process per turn in the shared workspace. An
+                            # export or preview already queued gets its turn
+                            # before we start another interpreter. Re-elect and
+                            # reconcile after releasing both locks. Even a long
+                            # foreground request must leave a user poll due.
+                            maintenance_handoff = True
+                            continue
+                    maintenance_handoff = False
                     # OS process exit does not immediately release PostgreSQL's
                     # backend lease. This also fences a just-terminated helper.
                     with session_lease(engine, EXECUTION_LOCK) as idle_lease:

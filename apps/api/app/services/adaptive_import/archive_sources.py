@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.services.processing_quotas import get_settings, processing_quota
 from app.models.import_record import ImportRecord
 from app.models.source_artifact import SourceArtifact
-from app.schemas.import_schema import SourceProfile
+from app.schemas.source_profile import SourceProfile
 from app.services.adaptive_import.contracts import AdaptiveImportError
 from app.services.storage.local_storage import save_import_file, save_import_file_stream
 from app.services.adaptive_import.context_parts import open_archive

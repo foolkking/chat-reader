@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[追加校验、路由和清扫交接](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#compact-handoff)、[下载超时与整组对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#compact-handoff)、状态及导航。保留未通过的导入和耗时回退。
+
 2026-12-31 同步[本机附件核验和兼容路径](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#asset-verification)、[首次安装和差分更新对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-browser-cost)、[512 MiB 五人轮换](execution/DEEP_OPTIMIZATION_2026-12-30.md#operations-check)、状态与导航。
 
 2026-12-31 同步[后台进程加载和任务探测](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#cold-executor)、[第 09 组冷启动和整栈对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#executor-research)、状态与导航。分开记录模块节省、整组峰值与仍未通过的操作。

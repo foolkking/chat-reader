@@ -46,6 +46,7 @@ from app.services.reader_turns import (
 )
 from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope, get_owned
 from app.services.feature_policies import get_feature_policy
+from app.services.sharing.share_revision import as_utc as _as_utc, share_settings_revision
 
 
 class ShareError(ValueError):
@@ -682,20 +683,6 @@ def get_owned_share(db: Session, share_id: uuid.UUID, ownership_scope: Ownership
     if share is None:
         raise ShareError("Share not found.", HTTPStatus.NOT_FOUND)
     return share
-
-
-def share_settings_revision(share: Share) -> str:
-    # Visitor counters/timestamps are deliberately excluded. Passwords and
-    # password hashes never leave the server; its version fences password edits.
-    values = {name: getattr(share, name) for name in (
-        "title", "description", "scope", "selected_message_ids", "include_toc",
-        "include_metadata", "include_description", "include_annotations", "include_notebook",
-        "allow_export", "theme", "locale", "password_version", "content_mode",
-    )}
-    values.update(id=str(share.id), password_required=share.password_hash is not None,
-                  expires_at=_as_utc(share.expires_at).isoformat() if share.expires_at else None,
-                  revoked_at=_as_utc(share.revoked_at).isoformat() if share.revoked_at else None)
-    return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def update_share(
@@ -1446,7 +1433,3 @@ def _write_event(db: Session, conversation_id: uuid.UUID, event_type: str, paylo
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)

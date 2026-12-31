@@ -290,6 +290,52 @@ def test_busy_queue_still_runs_bounded_single_lane_maintenance_and_checks_lease(
         assert loop.events[index + 2] == ("lease_enter", "execution", True)
 
 
+@pytest.mark.parametrize("timeout", [False, True])
+def test_guarded_maintenance_yields_workspace_before_claim_even_after_slow_download(monkeypatch, timeout):
+    from app.core import memory
+
+    loop = Loop(monkeypatch, jobs=2)
+    loop.maintenance_timeout = timeout
+    spec = SimpleNamespace(name="app.workers.compact_server")
+    monkeypatch.setattr(supervisor, "sys", SimpleNamespace(
+        platform="linux", modules={"__main__": SimpleNamespace(__spec__=spec)},
+    ))
+    monkeypatch.setattr(supervisor, "engine", SimpleNamespace(clear_compiled_cache=lambda: None))
+    monkeypatch.setattr(memory, "release_idle_heap", lambda: None)
+    monkeypatch.setattr(supervisor, "_room_for_standby", lambda **kw: False)
+    monkeypatch.setattr(supervisor, "_queue_state", lambda: (bool(loop.jobs), False))
+
+    def prepare(shutdown, *, compact_serial):
+        assert compact_serial and loop.held == {"guard", "execution"}
+        return SimpleNamespace(activate=loop.spawn)
+
+    class Workspace:
+        def __enter__(self):
+            assert not loop.held and loop.active_child is None
+            loop.events.append(("acquire_workspace",))
+
+        def __exit__(self, *_):
+            assert not loop.held and loop.active_child is None
+            loop.events.append(("release_workspace",))
+            # The next foreground request can itself take a full cleanup
+            # interval. User work must still get the next eligible poll.
+            if not loop.shutdown.requested:
+                loop.clock += 31
+            assert len(loop.events) < 100
+
+    loop.after_child = lambda: setattr(loop.shutdown, "requested", loop.completed == 2)
+    monkeypatch.setattr(supervisor, "prepare_execution_child", prepare)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, execution_guard=Workspace())
+    assert loop.completed == 2 and not loop.wait_count
+    assert [e[1] for e in loop.events if e[0] == "spawn"] == ["job", "maintenance", "job"]
+    index = max(i for i, e in enumerate(loop.events) if e[:2] == ("child_wait", "maintenance"))
+    assert loop.events[index + 1:index + 7] == [
+        ("lease_exit", "guard"), ("release_workspace",), ("acquire_workspace",),
+        ("lease_enter", "guard", True), ("reconcile",), ("lease_enter", "execution", True),
+    ]
+    assert (("child_kill", "maintenance") in loop.events) is timeout
+
+
 def test_spawn_error_backs_off_instead_of_busy_retrying_claimed_work(monkeypatch):
     loop = Loop(monkeypatch, jobs=1, stop_after_waits=3)
     pauses = []

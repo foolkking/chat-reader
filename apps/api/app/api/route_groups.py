@@ -94,6 +94,12 @@ def path_groups(path: str) -> tuple[str, ...] | None:
         return ("reader_extension",)
     if parts[0] == "preferences":
         return ("reader_extension",) if parts[1:] == ["context-quick-preset"] else ("preferences",)
+    if parts[0] == "messages":
+        return ("markdown_copy",) if parts[2:] == ["markdown-copy"] else ("messages",)
+    if parts[0] == "attachments":
+        if len(parts) == 3 and parts[2] in {"image-display", "markdown-copy-preview"}:
+            return ("markdown_copy",)
+        return ("attachments",)
     if parts[0] == "projects":
         return ("archive_exports",) if parts[2:] == ["export-preview"] else ("projects",)
     if parts[0] == "me" and len(parts) > 1:
