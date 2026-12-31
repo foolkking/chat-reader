@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 同步[插件浏览器暂存与清理](system/BROWSER_EXTENSION.md#opfs-staging)、[单仓大包验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging)、[托管同机对照和首轮查询分段](execution/DEEP_OPTIMIZATION_2026-12-30.md#paired-worker)、状态及导航。已撤回没有稳定收益的通用模板预加载。
+
 2027-01-01 补充[轻量五人同步实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-compact-five)、[托管同机对照](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[通用执行模板](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#mixed-template)、状态及导航。启动布局和实际负载分别验收。
 
 2027-01-01 同步[256 MiB 五人轻量对照](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[十个托管作业的原始结论](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-baseline)、状态及导航。三档同步压力结果和七项独立回归分列。
