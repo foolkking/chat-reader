@@ -584,8 +584,10 @@ def cleanup_terminal_import_sources(session_factory, root: Path, *, now: datetim
             db.rollback()
 
     result = {"completed": 0, "failed": 0, "deferred": 0}
+    if not selected:
+        return result
     if remove_files is None:
-        from app.services.adaptive_import.service import remove_session_files
+        from app.services.adaptive_import.session_disposal import remove_session_files
         remove_files = remove_session_files
     for import_id, revision in selected:
         if not should_continue():

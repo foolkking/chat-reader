@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.offline_response import OfflineFileResponse
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.offline_package_artifact import OfflinePackageArtifact
@@ -13,7 +14,7 @@ from app.schemas.offline import OfflineCatalogResponse, OfflinePackageCreate, Of
 from app.services.background_jobs import queue_offline_package
 from app.services.offline_packages import OfflinePackageError, build_catalog
 from app.services.artifact_lifecycle import validate_final_artifact
-from app.services.offline_download import OfflineFileResponse, acquire_offline_download, offline_package_expired
+from app.services.offline_download import acquire_offline_download, offline_package_expired
 from app.services.ownership import OwnershipScope, ownership_scope_from_request, subject_key_from_request
 
 router = APIRouter(prefix="/api/offline", tags=["offline"])

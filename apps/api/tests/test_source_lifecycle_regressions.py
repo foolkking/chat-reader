@@ -15,7 +15,7 @@ from app.core.config import get_settings
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.services import extension_transfer as tx
-from app.services.adaptive_import import service, source_cleanup as cleanup
+from app.services.adaptive_import import service, session_disposal, source_cleanup as cleanup
 from app.services.adaptive_import.web_upload_cleanup import expire_incomplete
 from test_adaptive_import_api import _complete_analysis, _create
 from test_auth import auth_client  # noqa: F401
@@ -168,7 +168,7 @@ def test_extension_partial_expiry_releases_slot_and_retries_unlink_without_losin
         raise PermissionError("in use")
 
     with monkeypatch.context() as patch:
-        patch.setattr(service, "remove_session_files", busy)
+        patch.setattr(session_disposal, "remove_session_files", busy)
         expire_incomplete(factory, lambda: True)
     assert path.exists()
     with factory() as db:

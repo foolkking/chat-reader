@@ -5,7 +5,6 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
@@ -16,7 +15,7 @@ from app.models.conversation import Conversation
 from app.models.import_record import ImportRecord
 from app.models.source_artifact import SourceArtifact
 from app.models.user import User
-from app.services.adaptive_import import service, source_cleanup
+from app.services.adaptive_import import service, session_disposal, source_cleanup
 from app.services.ownership import OwnershipScope, ownership_scope_from_request
 from test_import_analysis_queue import claim, client, database, queue, source, synthetic_headroom  # noqa: F401
 from test_import_profile_postgres import isolated_schema  # noqa: F401
@@ -25,7 +24,7 @@ from test_import_profile_postgres import isolated_schema  # noqa: F401
 def discard_with_failure(client, monkeypatch, tmp_path):
     queued = queue(client, count=1)
     with monkeypatch.context() as patch:
-        patch.setattr(service.shutil, "rmtree", lambda _path: (_ for _ in ()).throw(PermissionError("private path")))
+        patch.setattr(session_disposal.shutil, "rmtree", lambda _path: (_ for _ in ()).throw(PermissionError("private path")))
         assert client.delete(f"/api/adaptive-import/sessions/{queued['import_id']}").status_code == 204
     return queued, tmp_path / "storage" / "imports" / queued["import_id"]
 
@@ -421,7 +420,8 @@ def test_reconfigured_root_is_not_rebound_to_unrelated_directory(client, tmp_pat
     other_file.parent.mkdir(parents=True)
     other_file.write_bytes(b"unrelated synthetic source")
     with monkeypatch.context() as patch:
-        patch.setattr(service, "get_settings", lambda: SimpleNamespace(import_storage_dir=other_root))
+        patch.setattr(service.get_settings(), "import_storage_dir", str(other_root))
+        assert session_disposal.get_settings().import_storage_dir == str(other_root)
         response = client.post(f"/api/tasks/{queued['import_id']}/retry")
     assert response.status_code == 200
     assert response.json()["result"]["source_cleanup"]["state"] == "blocked"

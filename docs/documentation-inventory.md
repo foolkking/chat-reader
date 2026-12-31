@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[清扫依赖、上传取消和离线回收](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#maintenance-imports)、[新进程和整栈验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#maintenance-imports)、状态及导航。保留原始失败、两个平台的链接验证和整组时间代价。
+
 2026-12-31 同步[会话与设备鉴权](system/AUTHENTICATION_CONTRACT.md#session-projection)、[地址与设备隔离、续期和混合操作结果](execution/DEEP_OPTIMIZATION_2026-12-30.md#session-projection)、状态及导航。区分局部收益与百人超时。
 
 2026-12-31 同步[写入回执](system/BACKEND_AND_API.md#write-receipts)、[预备进程诊断](system/OBSERVABILITY_CONTRACT.md#worker-pressure)、[交错提交和运行成本](execution/DEEP_OPTIMIZATION_2026-12-30.md#write-receipts)、状态和导航。保留 Linux 空闲维护失败及编辑响应故障反例。

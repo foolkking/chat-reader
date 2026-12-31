@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import and_, select
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.models.import_record import ImportRecord
@@ -16,6 +16,7 @@ from app.services.adaptive_import.ordering import remember_source
 from app.services.adaptive_import.service import _session_root, begin_session, cancel_session, queue_session_analysis
 from app.services.adaptive_import.source_cleanup import SOURCE_RETENTION, db_job_active_subquery
 from app.services.adaptive_import.upload_receipts import find_upload_request, lock_upload_request, request_key, staged_binding
+from app.services.adaptive_import.web_upload_cleanup import unfinished_transfer_clause
 from app.services.feature_policies import scoped_policy, get_feature_policy
 from app.services.ownership import get_owned
 from app.services.storage.disk_admission import is_storage_full
@@ -93,21 +94,6 @@ def _state(record):
             raise HTTPException(409, {"code": "READER_TRANSFER_CANCELED"})
         raise HTTPException(409, "This upload has been closed.")
     return {"id": None, "offset": record.total_bytes, "size": receipt["size"], "chunk_bytes": CHUNK_BYTES}
-
-
-def unfinished_transfer_clause():
-    """Only an unpublished reader.zip can still occupy the device's upload slot."""
-    transfer = ImportRecord.analysis_summary["extension_transfer"]
-    return and_(
-        ImportRecord.source_profile == "adaptive_json_markdown",
-        ImportRecord.phase == "receiving",
-        ImportRecord.session_state == "COLLECTING",
-        ImportRecord.status == "analyzing",
-        ImportRecord.analysis_summary["extension_device"].as_string().is_not(None),
-        transfer["size"].as_string().is_not(None),
-        transfer["accepted"].as_boolean().is_not(True),
-        ~ImportRecord.artifacts.any(),
-    )
 
 
 def begin(db, scope, device, key, size, digest, target, excerpt):

@@ -7,7 +7,6 @@ import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import event
@@ -19,7 +18,7 @@ from app.core.database import get_db
 from app.main import app
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
-from app.services.adaptive_import import service
+from app.services.adaptive_import import service, session_disposal
 from app.services.background_jobs import claim_next_job, process_background_job, recover_stale_jobs
 from app.services.storage.local_storage import save_import_file_stream
 from app.services.uploads import UploadLimitError
@@ -432,7 +431,8 @@ def test_cancel_cleanup_uses_the_storage_root_captured_when_scheduled(client, tm
     with database() as db:
         record = db.get(ImportRecord, uuid.UUID(queued["import_id"]))
         service.cancel_session(record)
-        monkeypatch.setattr(service, "get_settings", lambda: SimpleNamespace(import_storage_dir=other_root))
+        monkeypatch.setattr(service.get_settings(), "import_storage_dir", str(other_root))
+        assert session_disposal.get_settings().import_storage_dir == str(other_root)
         db.commit()
     assert not original.exists()
     assert other_source.read_bytes() == b"unrelated synthetic source"
@@ -450,7 +450,7 @@ def test_cancel_cleanup_failure_retains_sources_without_failing_committed_cancel
         raise PermissionError(private_error)
 
     with monkeypatch.context() as patch:
-        patch.setattr(service.shutil, "rmtree", fail_cleanup)
+        patch.setattr(session_disposal.shutil, "rmtree", fail_cleanup)
         response = (
             client.post(f"/api/tasks/{queued['analysis_task_id']}/cancel")
             if via_tasks else client.delete(f"/api/adaptive-import/sessions/{queued['import_id']}")
@@ -473,7 +473,7 @@ def test_discard_cleanup_failure_is_durable_and_retry_does_not_restart_analysis(
     queued = queue(client, count=1)
     path = tmp_path / "storage" / "imports" / queued["import_id"]
     with monkeypatch.context() as patch:
-        patch.setattr(service.shutil, "rmtree", lambda _path: (_ for _ in ()).throw(PermissionError("private path")))
+        patch.setattr(session_disposal.shutil, "rmtree", lambda _path: (_ for _ in ()).throw(PermissionError("private path")))
         assert client.delete(f"/api/adaptive-import/sessions/{queued['import_id']}").status_code == 204
     state = client.get(f"/api/adaptive-import/sessions/{queued['import_id']}").json()
     assert state["source_cleanup"]["state"] == "failed"

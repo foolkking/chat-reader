@@ -155,10 +155,11 @@ def test_missing_or_tampered_preview_offers_explicit_repair_not_reparse(client):
 
 def test_failed_cleanup_remains_in_batch_manager_and_never_reports_completed(client, monkeypatch):
     current = _save_mapping(client, _create(client, [("failed-cleanup.json", _json_bytes(), "application/json")]))
-    import app.services.adaptive_import.service as service
+    from app.services.adaptive_import import session_disposal
+
     def fail(*args, **kwargs):
         raise OSError("Synthetic cleanup failure")
-    monkeypatch.setattr(service, "remove_session_files", fail)
+    monkeypatch.setattr(session_disposal, "remove_session_files", fail)
     assert client.delete(f"/api/adaptive-import/sessions/{current['import_id']}").status_code == 204
     state = client.get(f"/api/adaptive-import/sessions/{current['import_id']}").json()
     assert state["state"] == "CANCELED" and state["source_cleanup"]["state"] == "failed"

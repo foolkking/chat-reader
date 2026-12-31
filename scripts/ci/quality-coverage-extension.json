@@ -71,7 +71,7 @@
     "tests/test_import_batch_experience.py": {
       "count": 7,
       "shard": 4,
-      "source_lf_sha256": "8514d97cae51c01176841efdb66fa61f110d7d3bd66589bb87ed6a1d0474e509"
+      "source_lf_sha256": "49914055895a14ca64615fd692fc6fbf1b0e94929d4e5f9f83f39a17d166dfe1"
     },
     "tests/test_import_message_units.py": {
       "count": 39,
@@ -361,7 +361,7 @@
     "tests/test_source_lifecycle_regressions.py": {
       "count": 7,
       "shard": 2,
-      "source_lf_sha256": "19e3e1449a3a884a75f4aae1461c8c0310bcd25b4a53fdf93b8f3eee4741eeaa"
+      "source_lf_sha256": "51a9c3957febd7bf4689541c60210b793773df6cd1b04d83f430cbbde1821ba5"
     },
     "tests/test_storage_merge_regressions.py": {
       "count": 7,
@@ -3055,7 +3055,7 @@
     },
     "tests/test_import_analysis_queue.py": {
       "previous_source_lf_sha256": "ee999f27a27e239b99fb10de01fe3b9e1cc000dd3f402fb658ec6fb03711eb54",
-      "source_lf_sha256": "5af0104099170d5835ad5983bea7df20514e2162c0fa237e79005e5893a5a8b6",
+      "source_lf_sha256": "63226a6549ed81181c065608f2fd5c71193adb35d33507bc289591237321c95c",
       "previous_nodeids": [
         "tests/test_import_analysis_queue.py::test_upload_only_stages_and_queues_without_entering_the_analyzer",
         "tests/test_import_analysis_queue.py::test_create_failure_after_commit_attempt_preserves_staged_sources[commit_before]",
@@ -3139,7 +3139,7 @@
         "tests/test_import_analysis_queue.py::test_stream_staging_never_requests_unbounded_reads_and_removes_partial_files"
       ],
       "added_nodeids": [],
-      "reason": "Keep queue/source staging assertions and bind the current transactional import-worker regression source without changing its exact node inventory."
+      "reason": "Keep queue/source staging assertions and bind the current transactional import-worker regression source without changing its exact node inventory. Inject removal failures at the shared disposal module and verify both paths see the changed storage root."
     },
     "tests/test_import_draft_streaming.py": {
       "previous_source_lf_sha256": "5e36e57491dd0a4e6e22375563e5f22dcdd8e4c94b3f489c9706d4bfe66c90e1",
@@ -3479,7 +3479,7 @@
     },
     "tests/test_offline_download_leases.py": {
       "previous_source_lf_sha256": "1a6e6b08ec190e1d6b847369f29aabb3ebeac6905da63f7a30d3e5612c20548e",
-      "source_lf_sha256": "78ccce089e8d38a1a1a1cda72d6f1b59ef53a672b5143be1cfc12d55e06100ea",
+      "source_lf_sha256": "4575febc7851d46ad154095b3ff8984c9c60c36908bc238f397690a86269f236",
       "previous_nodeids": [
         "tests/test_offline_download_leases.py::test_cleanup_defers_active_download_and_removes_after_release",
         "tests/test_offline_download_leases.py::test_expired_lease_does_not_protect_artifact",
@@ -3504,7 +3504,7 @@
         "tests/test_offline_download_leases.py::test_reclamation_protects_foreign_paths_and_retries_expired_crashes[project]",
         "tests/test_offline_download_leases.py::test_reclamation_protects_foreign_paths_and_retries_expired_crashes[all]"
       ],
-      "reason": "Add reclamation safety for foreign paths and retries after expired crashes; preserve all prior node IDs and order."
+      "reason": "Add reclamation safety for foreign paths and retries after expired crashes; preserve all prior node IDs and order. Exercise the same lease-bound response from its dedicated HTTP module."
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "d9b1068a7c0cbccab0ddfde1554c94fdf49b9e7b57c1b70b18d7aea6a1153901",
@@ -3933,7 +3933,7 @@
     },
     "tests/test_import_source_cleanup.py": {
       "previous_source_lf_sha256": "f952e35406b2ff470e378b2aacaa87c67c82816bc2695535079ff7664ee61c84",
-      "source_lf_sha256": "fe3da10922abdf5ee4e206a8b777d0fed8f5d0323bed3c4f16ca1052047ff0ab",
+      "source_lf_sha256": "99ed20b10ffed62e7029123bc3be07cbb6c76420e574e590b0d78f1a4e271896",
       "previous_nodeids": [
         "tests/test_import_source_cleanup.py::test_pending_cleanup_survives_process_interruption_and_private_binding_is_not_exposed",
         "tests/test_import_source_cleanup.py::test_unknown_receipt_write_never_restarts_import_and_reconciles_missing_directory[False]",
@@ -3984,7 +3984,7 @@
         "tests/test_import_source_cleanup.py::test_expired_draft_cleanup_refuses_commit_scratch_symlink",
         "tests/test_import_source_cleanup.py::test_failed_analysis_retry_does_not_reset_first_upload_deadline"
       ],
-      "reason": "Retain prior source-expiry and retry coverage; bind exact cleanup of crash-left CanJSON SQLite scratch and commit-unit directories, with link refusal and uploaded-source preservation. Verify first-snapshot cleanup visibility, recovery on interruption and rollback before deletion."
+      "reason": "Retain prior source-expiry and retry coverage; bind exact cleanup of crash-left CanJSON SQLite scratch and commit-unit directories, with link refusal and uploaded-source preservation. Verify first-snapshot cleanup visibility, recovery on interruption and rollback before deletion. Inject removal failures at the shared disposal module and verify both paths see the changed storage root."
     },
     "tests/test_system_archive_accounts.py": {
       "previous_source_lf_sha256": "c36643d77264a2621dcdeedeb9f75b7f081d9c8fe62cace2b0380c1120acbd10",
@@ -6142,7 +6142,7 @@
     },
     "tests/test_worker_optional_dependency_imports.py": {
       "previous_source_lf_sha256": "7f1b6eb312fabab2aa8ea9c3bba821030d2a9a76c940760532ae0cebeee9cb2f",
-      "source_lf_sha256": "10f90f4dd99272c748725e314073404a83127507b1bc50f3f2bdc0ee2a19e1a3",
+      "source_lf_sha256": "6ad649513a805408d44ac6fc00012b971e05a4112e0f7ebb7285f1cb3fede593",
       "previous_nodeids": [
         "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.core.observability]",
         "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.ownership]",
@@ -6185,6 +6185,7 @@
         "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.assets.scanner]",
         "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.offline_packages]",
         "tests/test_worker_optional_dependency_imports.py::test_passive_worker_path_does_not_load_api_or_remote_scanner[app.services.export_retention]",
+        "tests/test_worker_optional_dependency_imports.py::test_maintenance_sweeps_partial_uploads_without_loading_request_or_parser_code",
         "tests/test_worker_optional_dependency_imports.py::test_fresh_executor_does_not_load_request_parsers_for_ownership[app.services.background_jobs]",
         "tests/test_worker_optional_dependency_imports.py::test_fresh_executor_does_not_load_request_parsers_for_ownership[app.services.import_queue]",
         "tests/test_worker_optional_dependency_imports.py::test_http_ownership_aliases_preserve_dependency_identity_and_authenticated_scope",
@@ -6209,11 +6210,12 @@
         "tests/test_worker_optional_dependency_imports.py::test_actual_offline_job_keeps_owned_v3_content_without_optional_dependencies[all-all]"
       ],
       "added_nodeids": [
+        "tests/test_worker_optional_dependency_imports.py::test_maintenance_sweeps_partial_uploads_without_loading_request_or_parser_code",
         "tests/test_worker_optional_dependency_imports.py::test_fresh_executor_does_not_load_request_parsers_for_ownership[app.services.background_jobs]",
         "tests/test_worker_optional_dependency_imports.py::test_fresh_executor_does_not_load_request_parsers_for_ownership[app.services.import_queue]",
         "tests/test_worker_optional_dependency_imports.py::test_http_ownership_aliases_preserve_dependency_identity_and_authenticated_scope"
       ],
-      "reason": "Keep the HTTP request stack out of fresh import and job executors, and preserve the owner dependencies used by FastAPI."
+      "reason": "Keep the HTTP request stack out of fresh import and job executors, and preserve the owner dependencies used by FastAPI. Run every housekeeping lane in a fresh interpreter with HTTP and import processors forbidden, and verify expired and active uploads."
     }
   },
   "api_new_file_nodeids": {

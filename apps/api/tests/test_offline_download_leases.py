@@ -7,10 +7,10 @@ import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
+from app.api.offline_response import OfflineFileResponse
 from app.core.database import Base
 from app.models.offline_package_lease import OfflinePackageLease
 from app.services.offline_download import (
-    OfflineFileResponse,
     acquire_offline_download,
     cleanup_offline_artifacts,
     has_active_offline_lease,

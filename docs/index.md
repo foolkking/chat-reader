@@ -1,5 +1,6 @@
 # 文档导航
 
+- [后台回收、取消与下载租约](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#maintenance-imports) · [六类清扫和五人复核](execution/DEEP_OPTIMIZATION_2026-12-30.md#maintenance-imports)
 - [网页与插件身份校验](system/AUTHENTICATION_CONTRACT.md#session-projection) · [逐次查询代价、交错身份和混合操作](execution/DEEP_OPTIMIZATION_2026-12-30.md#session-projection)
 - [阅读与编辑回执](system/BACKEND_AND_API.md#write-receipts) · [监督器准备失败](system/OBSERVABILITY_CONTRACT.md#worker-pressure) · [并发、回滚和查询代价](execution/DEEP_OPTIMIZATION_2026-12-30.md#write-receipts)
 - [普通预览的资源等待和继续](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry) · [竞争、撤权、首次上传期限与清扫实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#ordinary-retry)

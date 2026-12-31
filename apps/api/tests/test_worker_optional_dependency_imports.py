@@ -88,6 +88,55 @@ def test_passive_worker_path_does_not_load_api_or_remote_scanner(module, tmp_pat
     """, module) == {"module": module, "unselected_dependencies_loaded": False}
 
 
+def test_maintenance_sweeps_partial_uploads_without_loading_request_or_parser_code(tmp_path):
+    assert _fresh(tmp_path, """
+        import uuid
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        blocked += ("app.services.extension_transfer", "app.services.adaptive_import.service",
+                    "app.services.adaptive_import.normalization", "starlette.responses")
+        from app.core.database import Base, SessionLocal, engine
+        from app.models.import_record import ImportRecord
+        from app.services import worker_maintenance as maintenance
+        from app.services.adaptive_import.web_upload_cleanup import expire_incomplete
+
+        # A stop during cold module loading must prevent the next checkout.
+        expire_incomplete(forbidden, lambda: False)
+        root = Path(sys.argv[2]) / "imports"
+        root.mkdir()
+        settings.import_storage_dir = str(root)
+        settings.export_storage_dir = str(root.parent / "exports")
+        Base.metadata.create_all(engine)
+        stale, recent = uuid.uuid4(), uuid.uuid4()
+        with SessionLocal() as db:
+            for key, age in ((stale, 25), (recent, 1)):
+                db.add(ImportRecord(
+                    id=key, source_profile="adaptive_json_markdown", source_fingerprint="pending",
+                    status="analyzing", session_state="COLLECTING", phase="receiving",
+                    updated_at=datetime.now(timezone.utc) - timedelta(hours=age),
+                    analysis_summary={"extension_device": str(uuid.uuid4()), "extension_transfer": {"size": 10}},
+                ))
+                (root / str(key)).mkdir()
+                (root / str(key) / "reader.zip").write_bytes(b"partial")
+            db.commit()
+
+        with patch.object(maintenance, "structured_event") as issue:
+            for lane in range(maintenance.MAINTENANCE_LANE_COUNT):
+                maintenance.run_worker_maintenance(
+                    SessionLocal, Path(settings.export_storage_dir), should_continue=lambda: True,
+                    monotonic=lambda: 0, start_lane=lane,
+                )
+            issue.assert_not_called()
+        with SessionLocal() as db:
+            assert db.get(ImportRecord, stale).status == "canceled"
+            assert db.get(ImportRecord, recent).status == "analyzing"
+        assert not (root / str(stale)).exists()
+        assert (root / str(recent) / "reader.zip").read_bytes() == b"partial"
+        assert not any(name in sys.modules for name in blocked)
+        print(json.dumps({"lanes": maintenance.MAINTENANCE_LANE_COUNT}))
+    """) == {"lanes": 6}
+
+
 @pytest.mark.parametrize("module", ["app.services.background_jobs", "app.services.import_queue"])
 def test_fresh_executor_does_not_load_request_parsers_for_ownership(module, tmp_path):
     assert _fresh(tmp_path, """
