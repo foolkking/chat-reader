@@ -4,12 +4,15 @@ from pathlib import PurePosixPath
 import sys
 
 
-def release_idle_heap() -> None:
+def release_idle_heap(*, young_only: bool = False) -> None:
     """Return unused allocator pages. Callers must still measure live headroom."""
     if not sys.platform.startswith("linux"):
         return
     import gc
-    gc.collect()
+    if young_only:
+        gc.collect(0)
+    else:
+        gc.collect()
     try:
         import ctypes
         trim = ctypes.CDLL(None).malloc_trim

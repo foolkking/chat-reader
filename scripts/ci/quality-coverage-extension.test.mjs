@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1611);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1611);
-  assert.equal(active.api.collected_count, 8621);
-  assert.equal(active.api.expected_passed, 8618);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1612);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1612);
+  assert.equal(active.api.collected_count, 8622);
+  assert.equal(active.api.expected_passed, 8619);
   assert.equal(active.api.additional_existing_cases, 210);
   assert.equal(Object.keys(active.api.collection_revisions).length, 76);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 38);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1401);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1402);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -55,7 +55,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_edit_copy_integrity.py", 8, 2],
     ["test_attachment_detach_offline.py", 4, 4],
     ["test_import_reentry.py", 21, 1],
-    ["test_small_stack_processing.py", 46, 1],
+    ["test_small_stack_processing.py", 47, 1],
     ["test_manual_creation_postgres.py", 3, 2],
     ["test_compact_server.py", 19, 4],
     ["test_login_admission.py", 7, 3],

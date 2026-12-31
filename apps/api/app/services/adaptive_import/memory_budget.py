@@ -390,7 +390,8 @@ def _stream_workspace(*, preview, legacy_workspace):
 
 
 @contextmanager
-def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview=False, sizes=None):
+def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview=False, sizes=None,
+                           small_handoff=False):
     """For callers that actually enforce bounded message records and disk IO.
 
     Use the adaptive live reserve and database serialization. Only the old
@@ -402,12 +403,12 @@ def bounded_unit_admission(db, record, *, stage, legacy_workspace=False, preview
         yield
         return
     with _stream_workspace(preview=preview, legacy_workspace=legacy_workspace) as compact:
-        with _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact):
+        with _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact, small_handoff):
             yield
 
 
 @contextmanager
-def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact):
+def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact, small_handoff):
     reserve = COMPACT_RESERVE if compact else adaptive_reserve_bytes()
     if compact:
         available = uploads.available_memory_bytes(streaming=True)
@@ -467,6 +468,14 @@ def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact):
         # Hand them back before starting the separate commit interpreter.
         available = uploads.available_memory_bytes()
         if available is not None and available < reserve + 2 * WORKSPACE_BYTES:
+            # A full collection stops unrelated requests. Between consecutive
+            # tiny previews return allocator pages without rescanning the live
+            # heap if one whole workspace remains free beyond the reserve.
+            if small_handoff and available >= reserve + WORKSPACE_BYTES:
+                _release_idle_heap(young_only=True)
+                remaining = uploads.available_memory_bytes()
+                if remaining is not None and remaining >= reserve + WORKSPACE_BYTES:
+                    return
             _release_idle_heap()
 
 

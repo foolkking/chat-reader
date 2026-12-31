@@ -374,9 +374,9 @@
       "source_lf_sha256": "9232f4a0f7bfda168d06a25d5afc2257f63e0b61cfeb955d9d2a4f90e49824ac"
     },
     "tests/test_small_stack_processing.py": {
-      "count": 46,
+      "count": 47,
       "shard": 1,
-      "source_lf_sha256": "036e4fe740986e3fa7e782ca218d53d836b107c0bb26e9c52ba93d1446fb72d1"
+      "source_lf_sha256": "884a1e1c4434d2876e493844b283625de23cdd1cf253bbfcde3dfaa7a4809544"
     },
     "tests/test_attachment_recovery_integrity.py": {
       "count": 11,
@@ -6373,6 +6373,7 @@
       "tests/test_small_stack_processing.py::test_read_only_quota_snapshot_keeps_each_override_even_without_instance_defaults",
       "tests/test_small_stack_processing.py::test_status_polls_bind_parser_limits_only_when_needed",
       "tests/test_small_stack_processing.py::test_postgres_preview_burst_queues_before_connections_without_blocking_reads",
+      "tests/test_small_stack_processing.py::test_preview_handoff_trims_young_objects_only_with_a_full_spare_workspace",
       "tests/test_small_stack_processing.py::test_postgres_preview_timeout_and_endpoint_failure_release_only_owned_permits",
       "tests/test_small_stack_processing.py::test_postgres_preview_handoff_does_not_let_pollers_retire_the_next_turn_or_leak_a_slot",
       "tests/test_small_stack_processing.py::test_postgres_parser_wait_queues_ahead_of_later_previews_and_recovers_on_cancel",

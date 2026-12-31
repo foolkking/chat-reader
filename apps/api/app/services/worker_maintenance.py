@@ -10,13 +10,17 @@ from app.core.observability import structured_event
 
 logger = logging.getLogger(__name__)
 MAINTENANCE_LANE_COUNT = 6
+_WORKER_DEADLINES = text(
+    "SELECT set_config('statement_timeout', '1500ms', true), "
+    "set_config('lock_timeout', '250ms', true)"
+)
 
 
 def bound_worker_transaction(db) -> None:
     """Transaction-local only: never leak deadlines into a pooled connection."""
     if db.get_bind().dialect.name == "postgresql":
-        db.execute(text("SET LOCAL statement_timeout = '1500ms'"))
-        db.execute(text("SET LOCAL lock_timeout = '250ms'"))
+        # Both settings are local to this transaction, in a single round trip.
+        db.execute(_WORKER_DEADLINES).close()
 
 
 def run_worker_maintenance(

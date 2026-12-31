@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Response, Upl
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.request_slots import preview_handoff
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.observability import structured_event
@@ -143,7 +144,14 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
         from app.services.adaptive_import.memory_budget import bounded_unit_admission
         from app.services.adaptive_import.profiles import match_builtin, normalize_builtin
 
-        with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis", preview=True):
+        # Use actual staged sizes. A compact gzip can expand to a large input.
+        small_handoff = (
+            preview_handoff.get()
+            and not any(doc.extension == ".gz" for doc in json_docs)
+            and sum(stored.byte_size for _, stored, _, _ in staged) <= 1024**2
+        )
+        with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis",
+                                    preview=True, small_handoff=small_handoff):
             try:
                 if not json_docs:
                     from app.services.import_pipeline.exporter_pair_stream import check_markdown_only

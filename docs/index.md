@@ -1,5 +1,6 @@
 # 文档导航
 
+- [连续预览与短事务](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-reclaim) · [排队时长、回收及执行时间分解](execution/DEEP_OPTIMIZATION_2026-12-30.md#preview-reclaim)
 - [清扫和局部索引的模型加载](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#derived-models) · [新进程、五人五轮和百人首轮实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#derived-models)
 - [手工新建与第一版消息](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#first-turn) · [事务、索引及混合负载实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#first-turn-cost)
 - [程序更新空间和镜像层](system/ONLINE_UPDATES.md#program-space) · [同盘、分盘及 Docker 装载实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-space)

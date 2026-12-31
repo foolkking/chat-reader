@@ -284,8 +284,11 @@ def test_postgres_preview_burst_queues_before_connections_without_blocking_reads
         async def preview(index):
             async for _ in request_slots.request_slot(request):
                 assert limits["request"].borrowed_tokens == limits["preview"].borrowed_tokens == 1
+                assert request_slots.preview_handoff.get() is (index not in (0, 19))
+                assert await asyncio.to_thread(request_slots.preview_handoff.get) is (index not in (0, 19))
                 entered.append(index)
                 await release.wait()
+            assert not request_slots.preview_handoff.get()
 
         jobs = [asyncio.create_task(preview(i)) for i in range(20)]
         while not entered or limits["preview"].statistics().tasks_waiting < 19:
@@ -307,6 +310,58 @@ def test_postgres_preview_burst_queues_before_connections_without_blocking_reads
         assert all(not slot.borrowed_tokens and not slot.statistics().tasks_waiting for slot in limits.values())
 
     asyncio.run(asyncio.wait_for(exercise(), timeout=5))
+
+
+def test_preview_handoff_trims_young_objects_only_with_a_full_spare_workspace(client, monkeypatch):
+    import gzip
+    from app.api import request_slots
+    from app.services import uploads
+    from app.services.adaptive_import import memory_budget as budget
+    from test_canjson_parser import _jsonl, _manifest, _message
+
+    mib = 1024**2
+    remaining = [192 * mib]
+    releases = []
+
+    def release(*, young_only=False):
+        assert budget.current_budget() is None
+        releases.append(young_only)
+        if young_only and len(remaining) > 1:
+            remaining.pop(0)
+
+    # This client overrides get_db with SQLite. Keep its request dispatcher
+    # on that same dialect even when the surrounding suite uses PostgreSQL.
+    monkeypatch.setattr(request_slots, "engine", SimpleNamespace(dialect=SimpleNamespace(name="sqlite")))
+    monkeypatch.setattr(budget, "effective_total_memory_bytes", lambda: 512 * mib)
+    monkeypatch.setattr(uploads, "available_memory_bytes", lambda: remaining[0])
+    monkeypatch.setattr(budget, "_release_idle_heap", release)
+    data = b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[{"role":"Prompt","say":"small"}]}'
+
+    def preview(expected, content=data, name="sample.json"):
+        releases.clear()
+        response = client.post("/api/imports/preview", files={"files": (name, content, "application/json")})
+        assert response.status_code == 200
+        assert response.json()["status"] == "previewed" and response.json()["can_commit"]
+        assert response.json()["files"][0]["byte_size"] == len(content)
+        assert releases == expected
+
+    preview([False])
+    token = request_slots.preview_handoff.set(True)
+    try:
+        preview([True])
+        remaining[:] = [192 * mib - 1]
+        preview([False])
+        remaining[:] = [194 * mib]
+        packed = gzip.compress(_jsonl(_manifest(), _message(), {"record_type": "end", "message_count": 1}))
+        preview([False], packed, "sample.canonical.jsonl.gz")
+        preview([False], data + b" " * mib)
+        for new in (191 * mib, None):
+            remaining[:] = [194 * mib, new]
+            preview([True, False])
+    finally:
+        request_slots.preview_handoff.reset(token)
+    remaining[:] = [192 * mib]
+    preview([False])
 
 
 def test_postgres_preview_timeout_and_endpoint_failure_release_only_owned_permits(monkeypatch):

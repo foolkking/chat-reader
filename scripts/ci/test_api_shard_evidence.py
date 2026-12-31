@@ -104,9 +104,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8621)
-        self.assertEqual(plan["api"]["expected_passed"], 8618)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1401)
+        self.assertEqual(plan["api"]["collected_count"], 8622)
+        self.assertEqual(plan["api"]["expected_passed"], 8619)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1402)
         self.assertEqual(plan["api"]["additional_existing_cases"], 210)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 76)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -140,7 +140,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_edit_copy_integrity.py", 8, 2),
             ("test_attachment_detach_offline.py", 4, 4),
             ("test_import_reentry.py", 21, 1),
-            ("test_small_stack_processing.py", 46, 1),
+            ("test_small_stack_processing.py", 47, 1),
             ("test_manual_creation_postgres.py", 3, 2),
             ("test_compact_server.py", 19, 4),
             ("test_login_admission.py", 7, 3),

@@ -1,6 +1,7 @@
 """Keep database waiters out of the synchronous request thread pool."""
 from collections import deque
 from contextlib import asynccontextmanager, nullcontext
+from contextvars import ContextVar
 import secrets
 import time
 
@@ -19,6 +20,9 @@ from app.services.auth import PasswordBusy, login_deadline
 _slots = RunVar("reader_database_slots", default=None)
 _admission = RunVar("reader_login_admission", default=None)
 _previews = RunVar("reader_previews", default=None)
+# Only the middle of a small-stack preview burst may use lighter cleanup.
+# Copy a boolean into the endpoint thread, never the loop's mutable queue.
+preview_handoff = ContextVar("reader_preview_handoff", default=False)
 # Reserve time for verification, the final transaction and delivery within
 # the Web client's ten-second request deadline. Never start a second wait.
 PASSWORD_WAIT_SECONDS = 8.0
@@ -189,13 +193,18 @@ class _PreviewRequests:
                 with fail_after(timeout):
                     await turn.acquire()
                     acquired = True
+                    middle = self.small_stack and self.reserved and self.pending > 1
                     if not self.reserved:
                         await requests.acquire_on_behalf_of(self)
                         self.reserved = True
             except TimeoutError as exc:
                 raise HTTPException(429, detail={"code": "UPLOAD_QUEUE_TIMEOUT"},
                                     headers={"Retry-After": "2"}) from exc
-            yield
+            token = preview_handoff.set(middle)
+            try:
+                yield
+            finally:
+                preview_handoff.reset(token)
         finally:
             self.pending -= 1
             # A cancelled final waiter can be the last owner of the reservation.

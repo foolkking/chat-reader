@@ -1,5 +1,7 @@
 # Project State
 
+开发版[连续小预览](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-reclaim)在余量充足时减少重复全堆回收，后台短事务合并设置超时。[五人五轮与百人诊断](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#preview-reclaim)显示预览 CPU 减少，百人仍未通过。未上线。
+
 开发版[清扫与编辑后局部重建](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#derived-models)按任务加载所需模型。[隔离进程对照](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#derived-models)中两类任务执行阶段 CPU 合计减少 15%。512 MiB 五人五轮通过但用时更长，百人首轮仍有插件超时。未上线。
 
 开发版[手工新建](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#first-turn)减少新消息历史查询，提交前批量读取完整首轮。已核对[项目资格、容量回滚和离线附件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#first-turn-cost)。512 MiB 五人五轮通过，百人准备加快，轮内插件仍超时。未上线。
