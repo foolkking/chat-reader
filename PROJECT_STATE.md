@@ -1,5 +1,7 @@
 # Project State
 
+开发版[程序更新的中断恢复](docs/system/ONLINE_UPDATES.md#program-interruption)按任务身份补齐回执并核对两份版本指针。只恢复需要重建的角色。[隔离验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#program-interruption)覆盖真实 Linux 文件写入、PG17 与附件回读。容器角色切换仍使用替身，未上线。
+
 开发版[离线与普通任务交替](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#mixed-template)减少了通用父进程重复启动，每次仍派生独立执行进程。[交接实测与未通过项](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-template)包含百人超时和 Linux 空闲预热。未上线。
 
 开发版[预览与已领取任务的交接](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#parser-turns)在已有等待预算内保留数据库排位。[本地验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#parser-turns)覆盖取消、超时和事务保护。512 MiB 五人五轮通过，百人仍有插件分析超时。未上线。

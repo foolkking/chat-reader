@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 )
@@ -58,7 +59,12 @@ func (e *engine) beginProgramSwitch(id, fingerprint string, j programJournal) bo
 		e.phaseLocked("refused", "source_changed")
 		return false
 	}
-	return e.phaseLocked("program-switch", "") == nil
+	if e.phaseLocked("program-switch", "") != nil {
+		s.Prepared = nil
+		e.phaseLocked("refused", "job_storage")
+		return false
+	}
+	return true
 }
 
 func (e *engine) program(dir string, old, next Release, fp, stage string, p cutover, action string) {
@@ -76,17 +82,26 @@ func (e *engine) program(dir string, old, next Release, fp, stage string, p cuto
 		return
 	}
 	for _, phase := range []string{"program-switch", "program-health", "program-commit"} {
-		if phase != "program-switch" && e.phase(phase, "") != nil {
-			return
+		recorded := phase == "program-switch" || e.phase(phase, "") == nil
+		if recorded && call(phase) {
+			continue
 		}
-		if !call(phase) {
-			if phase != "program-commit" && call("program-restore") {
-				e.endProgram("restored", "old_version_verified")
+		if recorded && phase == "program-commit" {
+			// A lost reply is not permission to switch or commit again.
+			// Only the host can confirm live roles, health and both pointers.
+			info, err := os.Lstat(filepath.Join(dir, "program-pointers"))
+			if err == nil && info.Mode().IsRegular() && call("program-committed") {
+				e.finishProgram(j)
 				return
 			}
-			e.phase("recovery_required", "preserve_and_recover")
+		} else if call("program-restore") {
+			// Commit was never sent. The host verifies the old pointer, role
+			// identities and mounts before restoring even a partial switch.
+			e.endProgram("restored", "old_version_verified")
 			return
 		}
+		e.phase("recovery_required", "preserve_and_recover")
+		return
 	}
 	e.finishProgram(j)
 }

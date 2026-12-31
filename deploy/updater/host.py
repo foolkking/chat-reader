@@ -214,12 +214,28 @@ def configured_backups(value):
 
 
 def durable(path, data, mode=0o600):
-    with tempfile.NamedTemporaryFile(dir=str(path.parent), delete=False) as f:
-        os.chmod(f.name, mode)
-        f.write(data if isinstance(data, bytes) else data.encode())
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name, str(path))
+    raw = data if isinstance(data, bytes) else data.encode()
+    pending = tempfile.NamedTemporaryFile(dir=str(path.parent), delete=False)
+    owned = None
+    try:
+        with pending as f:
+            owned = os.fstat(f.fileno())
+            os.chmod(f.name, mode)
+            if f.write(raw) != len(raw):
+                raise OSError("short receipt write")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(pending.name, str(path))
+    except Exception:
+        # Never remove a replacement or mask the original storage failure.
+        try:
+            if owned and os.path.samestat(owned, os.lstat(pending.name)):
+                os.unlink(pending.name)
+        except OSError:
+            pass
+        raise
+    # Once renamed the new pointer may already be live, even if syncing the
+    # directory fails. Leave it in place for reconciliation with the host.
     fd = os.open(str(path.parent), os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -1160,6 +1176,29 @@ class Host:
         )
         return receipt
 
+    def program_pointer_record(self):
+        rollback = self.pointer / "rollback-images.env"
+        return {
+            "job": self.dir.name,
+            "from": sha(self.pointertext(self.old).encode()),
+            "to": sha(self.pointertext(self.new).encode()),
+            "prior": sha(exact(rollback).read_bytes()) if os.path.lexists(rollback) else None,
+        }
+
+    def finish_program_pointers(self):
+        # A crash between the two renames leaves the new program active.
+        # Complete only this job's exact recorded transition. In particular,
+        # never replace a rollback pointer changed by a different deployment.
+        self.pointer_matches(self.new)
+        rollback = self.pointer / "rollback-images.env"
+        expected = self.pointertext(self.old)
+        if os.path.lexists(rollback) and exact(rollback).read_bytes() == expected.encode():
+            return
+        intent = distinct_json(exact(self.dir / "program-pointers").read_text())
+        need(intent == self.program_pointer_record())
+        durable(rollback, expected)
+        need(exact(rollback).read_bytes() == expected.encode())
+
     def program_op(self, op):
         j = json.loads(exact(self.dir / "program.json").read_text())
         roles = j["Plan"]["roles"]
@@ -1196,12 +1235,17 @@ class Host:
             )
             return
         receipt = json.loads(exact(self.dir / "program-baseline").read_text())
+        before_roles = receipt["live"]["roles"]
         need(
-            receipt["live"]["config"] == self.file_seal()
+            isinstance(before_roles, list)
+            and len(before_roles) == len(ROLES) + 1
+            and all(isinstance(row, list) and len(row) == 4 for row in before_roles)
+            and receipt["live"]["schema"] == self.old["schema"]
+            and receipt["live"]["config"] == self.file_seal()
             and self.schema() == self.old["schema"]
             and self.protected() == receipt["mounts"]
         )
-        for k, before in zip(ROLES + ("postgres",), receipt["live"]["roles"]):
+        for k, before in zip(ROLES + ("postgres",), before_roles):
             if k not in roles:
                 n = self.inspect("container", self.ctr(k))
                 need(
@@ -1215,15 +1259,29 @@ class Host:
             if op == "program-switch":
                 need(self.running_receipt(self.old, roles) == receipt["live"])
             # Do not overwrite a third image or a foreign container after a crash.
+            replace = []
             for k in roles:
                 x = self.inspect("container", self.ctr(k))
                 candidate = self.old if x["Image"] == self.image(k, self.old) else self.new
                 # Even on recovery, never replace an unrelated mount, command,
                 # privileged container or program that merely uses the same tag.
                 self.live(candidate, None, (k,))
+                state = x["State"]
+                if (
+                    op == "program-switch" or candidate is not self.old
+                    or not state["Running"] or state["OOMKilled"] or state["Restarting"]
+                    or state["Health"]["Status"] not in ("healthy", "starting")
+                ):
+                    replace.append(k)
             if op == "program-restore":
                 need(self.fingerprint() == self.fp)
-                if not (self.dir / "program-mutating").exists():
+                marker = self.dir / "program-mutating"
+                started = marker.exists()
+                if started:
+                    need(exact(marker).read_text() == "1")
+                # A marker precedes the first Docker command and survives a
+                # successful restore. Neither case proves a restart is needed.
+                if not started or not replace:
                     self.program_ready(self.old, roles)
                     return
             else:
@@ -1233,7 +1291,7 @@ class Host:
             # Do not let Compose's default timeout SIGKILL a live upload or transaction.
             # No timeout on the Docker daemon's stop operation; no worker drain/fence.
             self.run(
-                ["docker", "stop", "-t", "-1"] + [self.ctr(k) for k in roles],
+                ["docker", "stop", "-t", "-1"] + [self.ctr(k) for k in replace],
                 timeout=6900,
             )
             self.dc(
@@ -1243,7 +1301,7 @@ class Host:
                 "--no-build",
                 "--pull",
                 "never",
-                *roles,
+                *replace,
                 env=self.images(target),
             )
             self.refs.clear()
@@ -1255,6 +1313,8 @@ class Host:
                 self.pointer_matches(self.new)
             health = self.program_ready(self.new, roles)
             need(self.fingerprint() == self.fp)
+            if op == "program-committed":
+                self.finish_program_pointers()
             durable(self.dir / "program-healthy", json.dumps(health))
         elif op == "program-commit":
             need(
@@ -1262,8 +1322,13 @@ class Host:
                 == json.loads(exact(self.dir / "program-healthy").read_text())
             )
             self.program_public(self.new)
-            durable(self.pointer / "rollback-images.env", self.pointertext(self.old))
+            need(self.fingerprint() == self.fp)
+            self.pointer_matches(self.old)
+            intent = self.dir / "program-pointers"
+            need(not os.path.lexists(intent))
+            durable(intent, json.dumps(self.program_pointer_record()))
             durable(self.pointer / "current-images.env", self.pointertext(self.new))
+            self.finish_program_pointers()
         else:
             raise ValueError("unknown program operation")
 

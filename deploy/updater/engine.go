@@ -197,6 +197,41 @@ func (e *engine) projection() error {
 	j := e.st.Job
 	return atomic(filepath.Join(e.public, "progress.json"), j, 0640)
 }
+
+// The private state is authoritative. A stale result (e.g. a recovery that
+// finished after the original refusal) can be repaired without invoking the host.
+func (e *engine) result() error {
+	j := e.st.Job
+	if j == nil || active(j) {
+		return nil
+	}
+	if !idRE.MatchString(j.ID) {
+		return errors.New("invalid job id")
+	}
+	dir := filepath.Join(e.root, "jobs", j.ID)
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return nil // admission can fail before the job directory exists
+	}
+	if err != nil || !info.IsDir() {
+		return errors.New("invalid job directory")
+	}
+	path := filepath.Join(dir, "result.json")
+	if info, err := os.Lstat(path); err == nil {
+		var saved job
+		if !info.Mode().IsRegular() || readJSON(path, &saved) != nil || saved.ID != j.ID || saved.StartedMS != j.StartedMS ||
+			saved.Action != j.Action || saved.Expected != j.Expected || saved.Target != j.Target {
+			return errors.New("unexpected job result")
+		}
+		if reflect.DeepEqual(&saved, j) {
+			return nil
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return atomic(path, j, 0600)
+}
+
 func (e *engine) phase(p, reason string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -213,14 +248,21 @@ func (e *engine) phaseLocked(p, reason string) error {
 	}
 	j.Phase, j.Reason, j.Updated, j.PhaseMS = p, reason, now.Unix(), now.UnixMilli()
 	if x := e.save(); x != nil {
+		// Never present a volatile preparation or successful cutover as a
+		// durable result. Keep the last checkpoint for restart reconciliation.
+		switch p {
+		case "prepared":
+			e.st.Prepared = nil
+			j.Phase, j.Reason = "refused", "job_storage"
+		case "succeeded", "restored":
+			j.Phase, j.Reason = "recovery_required", "preserve_and_recover"
+		}
+		if !active(j) {
+			return errors.Join(x, e.projection())
+		}
 		return x
 	}
-	if !active(j) {
-		if err := atomic(filepath.Join(e.root, "jobs", j.ID, "result.json"), j, 0600); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-	}
-	return e.projection()
+	return errors.Join(e.result(), e.projection())
 }
 func (s *state) ready() bool {
 	p := s.Prepared
@@ -233,6 +275,9 @@ func (e *engine) view() view {
 	defer e.mu.Unlock()
 	s := e.st
 	v := view{Source: e.c.Repository, Channel: e.c.Channel, Current: s.Current.Version, Revision: identity(s.Current)}
+	// Retain private recovery evidence, but don't advertise a usable receipt
+	// or rollback pair when the host's current version is still uncertain.
+	unresolved := s.Job != nil && s.Job.Phase == "recovery_required"
 	if s.Job != nil {
 		j := *s.Job
 		j.Times = map[string]int64{}
@@ -247,7 +292,7 @@ func (e *engine) view() view {
 		v.TargetID = identity(r)
 		v.Notes = r.Notes
 		v.Bytes = r.Bytes
-		v.Prepared = s.ready()
+		v.Prepared = !unresolved && s.ready()
 		if e.configuration == nil && !qualifies(s.Current, r) {
 			v.Blocked = "program_transition_required"
 		}
@@ -262,7 +307,7 @@ func (e *engine) view() view {
 			v.Blocked = "incompatible_release"
 		}
 	}
-	if s.canRollBackProgram() {
+	if !unresolved && s.canRollBackProgram() {
 		v.Previous = s.Previous.Version
 		v.PreviousID = identity(*s.Previous)
 		v.RollbackPlan = &s.FastPrevious.Plan
@@ -378,6 +423,11 @@ func (e *engine) start(action string, i intent) error {
 	if readJSON(filepath.Join(e.public, "ticket.json"), &g) != nil || g.ID != i.ID || g.Expires <= time.Now().Unix() {
 		return errors.New("monitor_required")
 	}
+	// Reserve the private directory before the first durable reference to this
+	// command. Even a refusal or a crash must not publish into an older job.
+	if err := os.Mkdir(filepath.Join(e.root, "jobs", i.ID), 0700); err != nil {
+		return errors.New("job_storage")
+	}
 	now := time.Now()
 	s.Job = &job{ID: i.ID, Action: action, Phase: "admission", Expected: i.Expected, Target: i.Target, Updated: now.Unix(), StartedMS: now.UnixMilli(), PhaseMS: now.UnixMilli()}
 	s.ConfigJobID = ""
@@ -389,9 +439,11 @@ func (e *engine) start(action string, i intent) error {
 		s.Used = s.Used[len(s.Used)-128:]
 	}
 	if x := e.save(); x != nil {
+		e.phaseLocked("refused", "job_storage")
 		return x
 	}
 	if x := e.projection(); x != nil {
+		e.phaseLocked("refused", "job_storage")
 		return x
 	}
 	old, fp := s.Current, s.Fingerprint
@@ -427,10 +479,6 @@ func refusalReason(err error, fallback string) string {
 func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID string, plan cutover) {
 	next := c.Release
 	dir := filepath.Join(e.root, "jobs", id)
-	if os.Mkdir(dir, 0700) != nil {
-		e.phase("refused", "job_storage")
-		return
-	}
 	call := func(op string) error { _, x := e.h.perform(op, old, next, fp, dir); return x }
 	if action == "prepare" {
 		if err := call("admit"); err != nil {
@@ -464,6 +512,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 			return
 		}
 		if e.phase("downloading", "") != nil {
+			e.phase("refused", "job_storage")
 			return
 		}
 		path := filepath.Join(dir, archiveName)
@@ -474,6 +523,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		}
 		if e.phase("staging", "") != nil {
 			releaseTransfer(path, owned)
+			e.phase("refused", "job_storage")
 			return
 		}
 		err = call("stage")
@@ -589,7 +639,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 func (e *engine) reconcile() error {
 	j := e.st.Job
 	if !active(j) {
-		return e.projection()
+		return errors.Join(e.result(), e.projection())
 	}
 	if contains([]string{"admission", "downloading", "staging"}, j.Phase) {
 		return e.phase("refused", "interrupted_before_maintenance")

@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[程序恢复与版本指针](system/ONLINE_UPDATES.md#program-interruption)、[控制器中断、Linux 和 PG17 验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-interruption)、状态及导航。保留 Windows 原生库异常和真实切换待验范围。
+
 2026-12-31 同步[交替任务执行](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#mixed-template)、[父进程复用和实际开销](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-template)、状态及导航。保留百人和 Linux 预热失败。
 
 2026-12-31 同步[解析排位与事务](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#parser-turns)、[PG17 和并发验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#parser-turns)、状态及导航。保留百人超时。

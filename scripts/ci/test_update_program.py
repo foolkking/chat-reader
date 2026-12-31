@@ -302,5 +302,264 @@ class ProtectedHost(unittest.TestCase):
                 adapter.check_core(dict(node, Mounts=[{"Destination": "/usr"}]))
 
 
+class DurableReceipts(unittest.TestCase):
+    def test_failed_writes_preserve_the_original_and_retire_only_the_private_file(self):
+        for step in ("write", "short", "sync", "replace", "foreign"):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                path = root / "current-images.env"
+                path.write_bytes(b"original")
+                foreign = []
+                failure = OSError("interrupted " + step)
+                create = tempfile.NamedTemporaryFile
+
+                def opening(*args, **kwargs):
+                    file = create(*args, **kwargs)
+                    if step in ("write", "short"):
+                        def write(data):
+                            if step == "write":
+                                raise failure
+                            return 1
+
+                        file.write = write
+                    return file
+
+                def replace(source, destination):
+                    if step == "foreign":
+                        name = Path(source)
+                        name.rename(root / "other")
+                        name.write_bytes(b"unrelated")
+                        foreign.append(name)
+                    raise failure
+
+                with patch.object(tempfile, "NamedTemporaryFile", opening), patch.object(os, "replace", replace), \
+                        patch.object(os, "fsync", side_effect=failure if step == "sync" else os.fsync), \
+                        self.assertRaises(OSError) as caught:
+                    host.durable(path, b"replacement")
+                if step == "short":
+                    self.assertIsNot(caught.exception, failure)
+                else:
+                    self.assertIs(caught.exception, failure)
+                self.assertEqual(path.read_bytes(), b"original")
+                if step == "foreign":
+                    self.assertEqual(foreign[0].read_bytes(), b"unrelated")
+                    self.assertEqual((root / "other").read_bytes(), b"replacement")
+                else:
+                    self.assertEqual(list(root.iterdir()), [path])
+
+
+class InterruptedProgramRestore(unittest.TestCase):
+    """Exercise the host protocol on disk, substituting only the host and Docker observations."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        jobs = root / "jobs"
+        profile = root / "profile"
+        profile.write_text("enabled")
+        for name, value in (("JOBS", jobs), ("GATE", root / "gate"), ("PROFILE", profile)):
+            self.enterContext(patch.object(host, name, value))
+        self.roles = ["api", "web"]
+        self.plan = {"mode": "program", "roles": self.roles}
+        stage = "a" * 32
+        source = jobs / stage
+        source.mkdir(parents=True)
+        (source / "plan.json").write_text(json.dumps(self.plan))
+        self.adapter = a = object.__new__(host.Host)
+        a.dir = jobs / ("b" * 32)
+        a.dir.mkdir()
+        a.refs = {}
+        (a.dir / "staging-job").write_text(stage)
+        (a.dir / "program.json").write_text(json.dumps({"Plan": self.plan, "Stage": stage, "Rollback": False}))
+        self.marker = a.dir / "program-mutating"
+        self.marker.write_text("1")
+
+        def release(revision):
+            return {"schema": "same", "provider_abi": "same", "job_abi": "same", "revision": revision * 40,
+                    "images": {"api": {}, "web": {}}}
+
+        a.old, a.new, a.fp = release("a"), release("b"), "unchanged"
+        a.fingerprint = lambda: a.fp
+        a.file_seal = lambda: "config"
+        a.schema = lambda: "same"
+        a.protected = lambda: {"api": ["assets"], "postgres": ["business-data"]}
+        a.pointer_matches = lambda release: self.assertIs(release, a.old)
+        a.ctr = lambda role: role
+        a.image = lambda role, release: role + "-" + release["revision"]
+        self.nodes = {role: {
+            "Id": role, "Image": a.image(role, a.old), "RestartCount": 0,
+            "State": {"StartedAt": "before", "Running": True, "Restarting": False,
+                      "OOMKilled": False, "Health": {"Status": "healthy"}},
+        } for role in host.ROLES + ("postgres",)}
+        self.baseline = {
+            "live": {"schema": "same", "config": "config", "roles": [
+                [role, node["Image"], "before", 0] for role, node in self.nodes.items()
+            ]}, "mounts": a.protected(),
+        }
+        (source / "incumbent").write_text(json.dumps(self.baseline["live"]))
+        self.receipt = a.dir / "program-baseline"
+        self.receipt.write_text(json.dumps(self.baseline))
+        a.inspect = lambda kind, role: self.nodes[role]
+        self.checked, self.calls = [], []
+
+        def live(release, running, roles):
+            for role in roles:
+                self.checked.append(role)
+                host.need(a.image(role, release) == self.nodes[role]["Image"])
+
+        a.live = live
+        a.run = lambda cmd, **kwargs: self.calls.append(("stop", cmd[4:]))
+        a.dc = lambda *args, **kwargs: self.calls.append(("up", list(args[6:])))
+        a.program_ready = lambda target, roles: self.calls.append(("verify", list(roles)))
+
+    def test_running_original_is_verified_without_another_outage(self):
+        self.adapter.program_op("program-restore")
+        self.assertEqual(self.checked, self.roles)
+        self.assertEqual(self.calls, [("verify", self.roles)])
+
+    def test_only_replaced_or_stopped_roles_are_restarted(self):
+        for changed in ("new", "stopped", "unhealthy"):
+            with self.subTest(changed=changed):
+                self.calls.clear()
+                self.checked.clear()
+                node = self.nodes["api"]
+                node["Image"] = self.adapter.image("api", self.adapter.new if changed == "new" else self.adapter.old)
+                node["State"]["Running"] = changed != "stopped"
+                node["State"]["Health"]["Status"] = "unhealthy" if changed == "unhealthy" else "healthy"
+                self.adapter.program_op("program-restore")
+                self.assertEqual(self.checked, self.roles)
+                self.assertEqual(self.calls, [("stop", ["api"]), ("up", ["api"]), ("verify", self.roles)])
+
+    def test_already_restored_but_unreachable_is_not_restarted_on_speculation(self):
+        def unavailable(*args):
+            raise ValueError("synthetic probe failure")
+
+        self.adapter.program_ready = unavailable
+        with self.assertRaises(ValueError):
+            self.adapter.program_op("program-restore")
+        self.assertFalse(self.calls)
+
+    def test_missing_baseline_role_or_changed_mount_cannot_authorize_recovery(self):
+        for key in ("missing", "mount", "marker", "worker", "foreign"):
+            with self.subTest(key=key):
+                self.calls.clear()
+                receipt = json.loads(json.dumps(self.baseline))
+                if key == "missing":
+                    receipt["live"]["roles"].pop()
+                if key == "mount":
+                    receipt["mounts"]["api"] = ["other"]
+                self.receipt.write_text(json.dumps(receipt))
+                self.marker.write_text("invalid" if key == "marker" else "1")
+                self.nodes["import-worker"]["RestartCount"] = int(key == "worker")
+                self.nodes["web"]["Image"] = "unexpected" if key == "foreign" else self.adapter.image("web", self.adapter.old)
+                with self.assertRaises(ValueError):
+                    self.adapter.program_op("program-restore")
+                self.assertFalse(self.calls)
+
+    def pointer_fixture(self):
+        a = self.adapter
+        a.pointer = a.dir.parent.parent / "images"
+        a.pointer.mkdir()
+        current = a.pointer / "current-images.env"
+        rollback = a.pointer / "rollback-images.env"
+        current.write_bytes(a.pointertext(a.old).encode())
+        a.pointer_matches = host.Host.pointer_matches.__get__(a)
+        a.program_public = lambda target: self.assertIs(target, a.new)
+        a.running_receipt = a.program_ready = lambda target, roles: {"checked": target["revision"]}
+        (a.dir / "program-healthy").write_text(json.dumps(a.running_receipt(a.new, self.roles)))
+        return current, rollback
+
+    def test_current_write_failure_preserves_prior_rollback(self):
+        current, rollback = self.pointer_fixture()
+        previous = b"prior image reference"
+        rollback.write_bytes(previous)
+
+        def write(path, data):
+            if path == current:
+                raise OSError("synthetic interruption")
+            path.write_bytes(data.encode())
+
+        with patch.object(host, "durable", write), self.assertRaises(OSError):
+            self.adapter.program_op("program-commit")
+        self.adapter.pointer_matches(self.adapter.old)
+        self.assertEqual(rollback.read_bytes(), previous)
+
+    def test_recovery_completes_only_the_recorded_pointer_change(self):
+        current, rollback = self.pointer_fixture()
+        a = self.adapter
+        before = b"previous deployment"
+        writes = []
+
+        def write(path, data):
+            writes.append(path)
+            if path == rollback:
+                raise OSError("synthetic interruption")
+            path.write_bytes(data.encode())
+
+        for had_previous in (False, True):
+            with self.subTest(had_previous=had_previous):
+                (a.dir / "program-pointers").unlink(missing_ok=True)
+                current.write_bytes(a.pointertext(a.old).encode())
+                rollback.unlink(missing_ok=True)
+                if had_previous:
+                    rollback.write_bytes(before)
+                with patch.object(host, "durable", write), self.assertRaises(OSError):
+                    a.program_op("program-commit")
+                a.pointer_matches(a.new)
+                self.assertNotIn(before, (a.dir / "program-pointers").read_bytes())
+                rollback.write_bytes(b"other deployment")
+                with patch.object(host, "durable", write), self.assertRaises(ValueError):
+                    a.program_op("program-committed")
+                self.assertEqual(rollback.read_bytes(), b"other deployment")
+                if had_previous:
+                    rollback.write_bytes(before)
+                else:
+                    rollback.unlink()
+                writes.clear()
+
+                def repair(path, data):
+                    writes.append(path)
+                    path.write_bytes(data.encode())
+
+                with patch.object(host, "durable", repair):
+                    a.program_op("program-committed")
+                    a.program_op("program-committed")
+                self.assertEqual(writes.count(rollback), 1)
+                self.assertNotIn(current, writes)
+                self.assertEqual(rollback.read_bytes(), a.pointertext(a.old).encode())
+                self.assertFalse(self.calls)
+
+    def test_confirmed_version_without_matching_recovery_proof_is_not_enough(self):
+        current, rollback = self.pointer_fixture()
+        a = self.adapter
+        current.write_bytes(a.pointertext(a.new).encode())
+        rollback.write_bytes(b"other deployment")
+        with patch.object(host, "durable") as write, self.assertRaises(ValueError):
+            a.program_op("program-committed")
+        write.assert_not_called()
+        self.assertFalse(self.calls)
+
+    def test_program_commit_rechecks_runtime_after_public_probe(self):
+        current, rollback = self.pointer_fixture()
+        a = self.adapter
+        a.program_public = lambda target: setattr(a, "fingerprint", lambda: "changed")
+        with patch.object(host, "durable") as write, self.assertRaises(ValueError):
+            a.program_op("program-commit")
+        write.assert_not_called()
+        self.assertEqual(current.read_bytes(), a.pointertext(a.old).encode())
+        self.assertFalse(rollback.exists())
+
+    def test_previous_pointer_must_be_an_ordinary_file(self):
+        current, rollback = self.pointer_fixture()
+        a = self.adapter
+        rollback.mkdir()
+        with patch.object(host, "durable") as write, self.assertRaises(ValueError):
+            a.program_op("program-commit")
+        write.assert_not_called()
+        self.assertEqual(current.read_bytes(), a.pointertext(a.old).encode())
+        self.assertTrue(rollback.is_dir())
+
+
 if __name__ == "__main__":
     unittest.main()
