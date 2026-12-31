@@ -8,6 +8,7 @@ on:
       - 'codex/core-burst-standard-*'
       - 'codex/core-burst-512-*'
       - 'codex/core-burst-compact-256-*'
+      - 'codex/core-burst-progress-1024-*'
   workflow_dispatch:
     inputs:
       admission:
@@ -31,6 +32,12 @@ permissions:
   contents: read
 
 jobs:
+  progress-regression:
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-progress-1024-')
+    uses: ./.github/workflows/api-quality-shard.yml
+    with:
+      shard: 3
+
   worker-regression:
     if: github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-pair-worker-')
     strategy:
@@ -52,6 +59,7 @@ jobs:
           ${{ fromJSON(
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-compact-256-') && '[256]' ||
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-') && '[512]' ||
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-progress-1024-') && '[1024]' ||
             (inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
         profile: >-
           ${{ fromJSON(
@@ -99,6 +107,7 @@ jobs:
               case "$GITHUB_REF" in
                 refs/heads/codex/core-burst-standard-*) ;;
                 refs/heads/codex/core-burst-512-*) test "$TIER" = 512 ;;
+                refs/heads/codex/core-burst-progress-1024-*) test "$TIER" = 1024 ;;
                 refs/heads/codex/core-burst-compact-256-*)
                   test "$TIER" = 256
                   test "$MATRIX_COMPACT_WEB" = 0

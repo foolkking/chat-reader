@@ -2,6 +2,7 @@
 from collections import deque
 from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
+import re
 import secrets
 import time
 
@@ -18,6 +19,8 @@ from app.services.auth import PasswordBusy, login_deadline
 
 
 _slots = RunVar("reader_database_slots", default=None)
+_UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+_STATUS = re.compile(rf"/api/(?:(?:extension/v1/imports|tasks)/{_UUID}|imports/{_UUID}/status)")
 _admission = RunVar("reader_login_admission", default=None)
 _previews = RunVar("reader_previews", default=None)
 # Only the middle of a small-stack preview burst may use lighter cleanup.
@@ -151,6 +154,7 @@ def _limits():
             "request": CapacityLimiter(size),
             "preview": CapacityLimiter(1),
             "stream": CapacityLimiter(streams + extra),
+            "status": CapacityLimiter(1) if extra else None,
             "file": CapacityLimiter(streams),
             "password": CapacityLimiter(1),
         }
@@ -158,11 +162,27 @@ def _limits():
     return limits
 
 
-async def short_query(function, *args):
+@asynccontextmanager
+async def _database_turn(category, request):
+    limits = _limits()
+    regular = limits[category]
+    # A poll first checks credentials and then checks the current task. A burst
+    # of writes can stall it twice. Share at most one existing prepared stream
+    # permit across both queues, leaving both file-transfer permits available.
+    if (not regular.available_tokens and limits["status"] is not None and request is not None
+            and request.method == "GET" and _STATUS.fullmatch(request.url.path)):
+        async with limits["status"], limits["stream"]:
+            yield
+    else:
+        async with regular:
+            yield
+
+
+async def short_query(function, *args, request=None):
     """An authentication or policy lookup returns its connection before exit."""
     if engine.dialect.name != "postgresql":
         return await run_in_threadpool(function, *args)
-    async with _limits()["lookup"]:
+    async with _database_turn("lookup", request):
         return await run_in_threadpool(function, *args)
 
 
@@ -290,5 +310,5 @@ async def request_slot(request: Request):
         async with limits["file"], limits["stream"]:
             yield
     else:
-        async with limits["stream" if stream else "request"]:
+        async with _database_turn("stream" if stream else "request", request):
             yield

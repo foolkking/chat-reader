@@ -67,7 +67,7 @@ class AuthenticationMiddleware:
                     with SessionLocal() as db:
                         return authenticate_device(db, request.headers.get("authorization"), origin)
                 try:
-                    request.state.auth = await short_query(verify)
+                    request.state.auth = await short_query(verify, request=request)
                 except HTTPException as exc:
                     return _json_error(exc.status_code, exc.detail)
                 except SQLAlchemyError:
@@ -94,7 +94,7 @@ class AuthenticationMiddleware:
         try:
             authentication = await short_query(
                 _authenticate_request, token, settings,
-                not _passive_request(request),
+                not _passive_request(request), request=request,
             )
         except SQLAlchemyError:
             return _json_error(503, "Authentication service unavailable.")
