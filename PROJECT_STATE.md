@@ -1,5 +1,7 @@
 # Project State
 
+开发版[会话与设备查询](docs/system/AUTHENTICATION_CONTRACT.md#session-projection)逐次查库，减少无关认证字段和续期后的重复读取。[专项与整栈复测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#session-projection)中五人五轮通过，百人仍有插件超时，未见整组提速。未上线。
+
 开发版[阅读和编辑回执](docs/system/BACKEND_AND_API.md#write-receipts)在事务内固定版本、位置和附件，拒绝把其他账号的项目写入最近记录。[执行器准备超时](docs/system/OBSERVABILITY_CONTRACT.md#worker-pressure)与系统 I/O 故障分开记录。[隔离实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#write-receipts)中查询减少，编辑的申请锁至提交时间仍有增加。未上线。
 
 开发版[普通预览提交的资源等待](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)保留原任务及草稿，自动重领与手动恢复均复核到期和权限。[隔离 PostgreSQL 反例和验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#ordinary-retry)覆盖四种来源、执行中停止和旧回执。百人吞吐仍待验，未上线。

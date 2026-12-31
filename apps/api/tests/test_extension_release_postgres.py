@@ -180,6 +180,44 @@ def test_inflight_grant_cannot_outlive_its_web_authority(grants, flow, revocatio
         assert db.query(ExtensionPairing).one().device_id is None
 
 
+def test_alternating_device_checks_do_not_project_secrets_or_reuse_an_old_grant(grants):
+    from sqlalchemy import event
+
+    factory, _, context, _ = grants
+    now = datetime.now(timezone.utc)
+    tokens = [secrets.token_urlsafe(32) for _ in range(2)]
+    with factory() as db:
+        devices = [ExtensionDevice(
+            user_id=context.user_id, client=CLIENT, credential_version=1, access_hash=access.digest(token),
+            created_at=now, access_until=now + timedelta(minutes=10), expires_at=now + timedelta(hours=1),
+        ) for token in tokens]
+        db.add_all(devices)
+        db.commit()
+    columns = []
+    with factory() as polling:
+        @event.listens_for(polling.connection(), "after_cursor_execute")
+        def observe(_connection, cursor, _statement, _params, _context, _many):
+            columns.append({item[0] for item in cursor.description or ()})
+
+        def check(index):
+            approved = access.authenticate_device(polling, "Bearer " + tokens[index], "chrome-extension://" + CLIENT)
+            assert approved.session_id == devices[index].id and approved.user_id == context.user_id
+
+        check(0)
+        check(1)
+        with factory() as other:
+            other.delete(other.get(ExtensionDevice, devices[0].id))
+            other.commit()
+        with pytest.raises(HTTPException) as error:
+            check(0)
+        assert error.value.status_code == 401
+        check(1)
+    assert len(columns) == 4
+    assert all(not any(field in name for field in (
+        "code_hash", "access_hash", "refresh_hash", "challenge", "normalized_email",
+    )) for names in columns for name in names)
+
+
 def test_device_polls_use_one_fresh_authority_snapshot_and_reject_stale_sessions(grants):
     from sqlalchemy import event
 

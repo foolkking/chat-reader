@@ -39,6 +39,81 @@ def test_login_first_attempt_is_atomic_across_connections(isolated_schema):
         assert row.attempt_count == 4 and row.blocked_until
 
 
+def test_passive_session_snapshot_binds_each_account_and_excludes_unneeded_credentials(isolated_schema):
+    engine, migrate = isolated_schema
+    migrate("head")
+    settings = get_settings()
+    now = auth.utc_now()
+    accounts = []
+    with Session(engine, expire_on_commit=False) as db:
+        for index in range(2):
+            address = f"passive-{index}@example.test"
+            user, principal = auth.register_user(db, address, "synthetic account phrase")
+            user.display_name = f"Reader {index}"
+            token, session = auth.issue_session(db, principal, settings, now=now)
+            accounts.append((token, user.id, session.id, address, user.display_name))
+
+    columns = []
+    snapshots = []
+    with Session(engine, expire_on_commit=False) as db:
+        @event.listens_for(db.connection(), "after_cursor_execute")
+        def observe(_connection, cursor, _statement, _params, _context, _many):
+            columns.append({item[0] for item in cursor.description or ()})
+
+        for index in (0, 1, 0):
+            token, uid, sid, _, _ = accounts[index]
+            checked = auth.authenticate_session(db, token, settings, now=now + timedelta(seconds=1), touch=False)
+            assert checked is not None and not checked.touched
+            assert checked.context.user_id == uid and checked.context.session_id == sid
+            snapshots.append((index, checked))
+        assert len(columns) == 3
+    for index, snapshot in snapshots:
+        principal = snapshot.session.principal
+        assert snapshot.session.last_activity_at == now
+        assert snapshot.session.credential_version == principal.credential_version
+        assert (principal.user.normalized_email, principal.user.display_name) == accounts[index][3:]
+        assert principal.user.can_login and principal.user.role == snapshot.context.role
+    # Legacy ORM queries prefix labels with table names and aliases.
+    assert all(not any(field in name for field in ("password_hash", "deployment_config_digest", "token_digest"))
+               for names in columns for name in names)
+
+
+def test_request_renewal_uses_its_checked_snapshot_then_rejects_a_revoked_session(isolated_schema, monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+    from app.core import auth_middleware
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    settings = get_settings().model_copy(update={
+        "auth_inactivity_timeout_seconds": 600, "auth_activity_touch_interval_seconds": 60,
+    })
+    original = auth.utc_now() - timedelta(seconds=120)
+    address = "active-reader@example.test"
+    with Session(engine) as db:
+        _, principal = auth.register_user(db, address, "synthetic active phrase")
+        token, _ = auth.issue_session(db, principal, settings, now=original)
+    factory = sessionmaker(bind=engine, autoflush=False)
+    monkeypatch.setattr(auth_middleware, "SessionLocal", factory)
+    calls = []
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def observe(_connection, _cursor, statement, _params, _context, _many):
+        calls.append(statement.lstrip().split()[0])
+
+    checked = auth_middleware._authenticate_request(token, settings)
+    assert checked is not None and checked.touched
+    assert checked.session.last_activity_at > original
+    assert checked.session.principal.user.normalized_email == address
+    assert checked.session.principal.user.id == checked.context.user_id
+    assert engine.pool.checkedout() == 0 and calls == ["SELECT", "UPDATE"]
+    with factory() as db:
+        assert db.expire_on_commit
+        auth.revoke_session(db, token, settings)
+    calls.clear()
+    assert auth_middleware._authenticate_request(token, settings) is None
+    assert engine.pool.checkedout() == 0 and calls == ["SELECT"]
+
+
 def test_login_rechecks_account_throttle_after_concurrent_verification(isolated_schema, monkeypatch):
     engine, migrate = isolated_schema
     migrate("head")

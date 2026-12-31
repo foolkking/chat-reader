@@ -155,7 +155,9 @@ class AuthenticationMiddleware:
 def _authenticate_request(token: str | None, settings: Settings, touch: bool = True) -> SessionAuthentication | None:
     # Synchronous PostgreSQL I/O must not block the ASGI event loop, including
     # public login/session and health requests behind another request's query.
-    with SessionLocal() as db:
+    # Only this single-use lookup keeps the checked identity across its
+    # conditional touch. Close before dispatch, then recheck on the next request.
+    with SessionLocal(expire_on_commit=False) as db:
         return authenticate_session(db, token, settings, touch=touch)
 
 

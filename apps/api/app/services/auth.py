@@ -11,13 +11,14 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from typing import Protocol
 
 from argon2 import PasswordHasher, extract_parameters
 from argon2.exceptions import HashingError, InvalidHash, VerificationError
 from argon2.low_level import error_to_str, lib
-from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import bindparam, func, select, update
+from sqlalchemy.orm import Session, joinedload, load_only
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.compact import compact_workspace, current_workspace  # noqa: F401
@@ -402,6 +403,26 @@ def describe_user_agent(user_agent: str | None) -> str:
     return f"{browser} on {os_name}"
 
 
+@cache
+def _session_lookup():
+    """Reuse only the statement. Every request supplies its own digest and session."""
+    return (
+        select(AuthSession)
+        .options(
+            load_only(AuthSession.id, AuthSession.principal_id, AuthSession.credential_version,
+                      AuthSession.last_activity_at, AuthSession.revoked_at),
+            joinedload(AuthSession.principal)
+            .load_only(AuthPrincipal.id, AuthPrincipal.user_id, AuthPrincipal.credential_version)
+            .joinedload(AuthPrincipal.user)
+            .load_only(User.id, User.role, User.normalized_email, User.display_name,
+                       User.credential_version, User.status, User.approval_status,
+                       User.email_verification_required, User.email_verified_at),
+        )
+        .where(AuthSession.token_digest == bindparam("session_digest"))
+        .execution_options(populate_existing=True)
+    )
+
+
 def authenticate_session(
     db: Session,
     token: str | None,
@@ -420,15 +441,10 @@ def authenticate_session(
     # A credential change advances all three rows atomically. Separate SELECTs
     # under READ COMMITTED can straddle that commit and falsely revoke the
     # retained session. Load one statement snapshot, refreshing any cached rows.
-    query = (
-        db.query(AuthSession)
-        .options(joinedload(AuthSession.principal).joinedload(AuthPrincipal.user))
-        .populate_existing()
-        .filter(AuthSession.token_digest == digest)
-    )
+    query = _session_lookup()
     touched = False
     for _ in range(2):
-        session = query.one_or_none()
+        session = db.execute(query, {"session_digest": digest}).scalar_one_or_none()
         if session is None or session.revoked_at is not None:
             return None
         principal = session.principal

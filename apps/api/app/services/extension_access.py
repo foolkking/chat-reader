@@ -5,8 +5,10 @@ import hmac
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import cache
 
-from sqlalchemy import select
+from sqlalchemy import bindparam, select
+from sqlalchemy.orm import load_only
 
 from app.core.config import get_settings
 from app.models.auth import AuthPrincipal, AuthSession
@@ -167,6 +169,25 @@ def rotate_grant(grant, user, now):
     return result
 
 
+@cache
+def _device_lookup():
+    """A parameterized statement with no grant, account or connection retained."""
+    return (
+        select(ExtensionDevice, User, AuthPrincipal.credential_version)
+        .options(
+            load_only(ExtensionDevice.id, ExtensionDevice.user_id, ExtensionDevice.client,
+                      ExtensionDevice.credential_version, ExtensionDevice.access_until, ExtensionDevice.expires_at),
+            load_only(User.id, User.credential_version, User.status, User.approval_status,
+                      User.email_verification_required, User.email_verified_at),
+        )
+        .select_from(ExtensionDevice)
+        .outerjoin(User, User.id == ExtensionDevice.user_id)
+        .outerjoin(AuthPrincipal, AuthPrincipal.user_id == ExtensionDevice.user_id)
+        .where(ExtensionDevice.access_hash == bindparam("grant_digest"))
+        .execution_options(populate_existing=True)
+    )
+
+
 def authenticate_device(db, authorization, origin):
     import re
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", authorization or "")
@@ -174,14 +195,7 @@ def authenticate_device(db, authorization, origin):
         raise extension_error(401, "Extension authorization required.")
     # Check the device, account and live credential version in one statement
     # snapshot on every request. Never cache a prior successful authorization.
-    row = db.execute(
-        select(ExtensionDevice, User, AuthPrincipal.credential_version)
-        .select_from(ExtensionDevice)
-        .outerjoin(User, User.id == ExtensionDevice.user_id)
-        .outerjoin(AuthPrincipal, AuthPrincipal.user_id == ExtensionDevice.user_id)
-        .where(ExtensionDevice.access_hash == digest(match[1]))
-        .execution_options(populate_existing=True)
-    ).one_or_none()
+    row = db.execute(_device_lookup(), {"grant_digest": digest(match[1])}).one_or_none()
     if row is None:
         raise extension_error(401, "Reconnect the extension.")
     grant, owner, version = row

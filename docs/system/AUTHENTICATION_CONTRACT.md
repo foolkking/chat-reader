@@ -1,5 +1,22 @@
 # Authentication and account contract
 
+<a id="session-projection"></a>
+## Request identity in the development build
+
+Web sessions and extension devices reuse only the structure of two
+parameterized queries. Every request binds its own digest, reads a new
+database snapshot and refreshes any matching objects already in the session.
+Neither query returns password hashes, session token digests or extension
+grant secrets. The web query includes the account fields used by the session
+response. The device query does not fetch the account email or display name.
+
+Only the web middleware's single-use lookup keeps its checked values across
+the conditional activity update. It closes the session before dispatch.
+If another transaction wins that update, the lookup still rechecks the
+session. Passive reads never renew it. Other sessions retain their existing
+expiration behavior and write paths retain their own authority checks.
+See the [PostgreSQL checks and timing](../execution/DEEP_OPTIMIZATION_2026-12-30.md#session-projection).
+
 <a id="device-polls"></a>
 ## Extension requests in the development build
 

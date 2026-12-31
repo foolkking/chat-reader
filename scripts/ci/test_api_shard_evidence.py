@@ -104,9 +104,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8649)
-        self.assertEqual(plan["api"]["expected_passed"], 8646)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1414)
+        self.assertEqual(plan["api"]["collected_count"], 8652)
+        self.assertEqual(plan["api"]["expected_passed"], 8649)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1417)
         self.assertEqual(plan["api"]["additional_existing_cases"], 225)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 76)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -121,7 +121,7 @@ class ApiShardTests(unittest.TestCase):
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_reader_extension.py"], 19)
         for file, count in {
-            "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_extension_release_postgres.py": 19, "test_extension_retry.py": 18,
+            "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_extension_release_postgres.py": 20, "test_extension_retry.py": 18,
             "test_extension_transfer.py": 4, "test_extension_transfer_postgres.py": 2,
             "test_memory_probe_windows.py": 5, "test_reader_index_metadata.py": 19,
             "test_reader_long_message_storage.py": 83,
@@ -148,7 +148,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_bundle_progress_postgres.py", 6, 2),
             ("test_account_resources.py", 3, 4),
             ("test_login_transactions.py", 12, 3),
-            ("test_login_transactions_postgres.py", 6, 4),
+            ("test_login_transactions_postgres.py", 8, 4),
             ("test_append_write_batches.py", 11, 1),
             ("test_import_source_spool.py", 9, 4),
             ("test_extension_attachment_quotas.py", 20, 4),

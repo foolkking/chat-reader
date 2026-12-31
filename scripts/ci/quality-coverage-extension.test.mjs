@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1639);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1639);
-  assert.equal(active.api.collected_count, 8649);
-  assert.equal(active.api.expected_passed, 8646);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1642);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1642);
+  assert.equal(active.api.collected_count, 8652);
+  assert.equal(active.api.expected_passed, 8649);
   assert.equal(active.api.additional_existing_cases, 225);
   assert.equal(Object.keys(active.api.collection_revisions).length, 76);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 39);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1414);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1417);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -39,7 +39,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.equal(active.api.added_file_counts["tests/test_project_export_scope.py"], 6);
   assert.equal(active.api.added_file_counts["tests/test_selective_append.py"], 6);
   assert.equal(active.api.added_file_counts["tests/test_reader_extension.py"], 19);
-  assert.equal(active.api.added_file_counts["tests/test_extension_release_postgres.py"], 19);
+  assert.equal(active.api.added_file_counts["tests/test_extension_release_postgres.py"], 20);
   assert.equal(active.api.added_file_counts["tests/test_extension_retry.py"], 18);
   assert.equal(active.api.added_file_counts["tests/test_extension_transfer.py"], 4);
   assert.equal(active.api.added_file_counts["tests/test_extension_transfer_postgres.py"], 2);
@@ -63,7 +63,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_bundle_progress_postgres.py", 6, 2],
     ["test_account_resources.py", 3, 4],
     ["test_login_transactions.py", 12, 3],
-    ["test_login_transactions_postgres.py", 6, 4],
+    ["test_login_transactions_postgres.py", 8, 4],
     ["test_append_write_batches.py", 11, 1],
     ["test_import_source_spool.py", 9, 4],
     ["test_extension_attachment_quotas.py", 20, 4],

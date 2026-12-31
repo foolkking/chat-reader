@@ -44,9 +44,9 @@
       "source_lf_sha256": "6b069a707178f9a343203c8795f5acba23da81a706562f80bb9be153bb6d9b93"
     },
     "tests/test_extension_release_postgres.py": {
-      "count": 19,
+      "count": 20,
       "shard": 1,
-      "source_lf_sha256": "a112cef8232ec95febf6e94f7b4245a3151c10d9e8f9d7b41ddacd1f1ae4612c"
+      "source_lf_sha256": "1c2ff54f898331f65dfaf06b2ac2d35a02337d1208c4e0fe2a7161f96e95f6b1"
     },
     "tests/test_extension_retry.py": {
       "count": 18,
@@ -419,9 +419,9 @@
       "source_lf_sha256": "4d5afb5d94c9045bcaa4042be3ba2e4b6ddb84b5dc5d11c2e57bea9e8ebf51cc"
     },
     "tests/test_login_transactions_postgres.py": {
-      "count": 6,
+      "count": 8,
       "shard": 4,
-      "source_lf_sha256": "7d08010f1335d4881245c31471f3bfe78681ae57cfa2f1cb6717c88b8bb2caaa"
+      "source_lf_sha256": "8c3756e4115fb8e7089d5184c33590db9716bfb47c423441e8af2f30d371f831"
     },
     "tests/test_account_operations.py": {
       "count": 6,
@@ -6604,6 +6604,8 @@
     ],
     "tests/test_login_transactions_postgres.py": [
       "tests/test_login_transactions_postgres.py::test_login_first_attempt_is_atomic_across_connections",
+      "tests/test_login_transactions_postgres.py::test_passive_session_snapshot_binds_each_account_and_excludes_unneeded_credentials",
+      "tests/test_login_transactions_postgres.py::test_request_renewal_uses_its_checked_snapshot_then_rejects_a_revoked_session",
       "tests/test_login_transactions_postgres.py::test_login_rechecks_account_throttle_after_concurrent_verification",
       "tests/test_login_transactions_postgres.py::test_session_activity_rechecks_concurrent_commit[logout]",
       "tests/test_login_transactions_postgres.py::test_session_activity_rechecks_concurrent_commit[later_activity]",
@@ -6777,6 +6779,7 @@
       "tests/test_extension_release_postgres.py::test_inflight_grant_cannot_outlive_its_web_authority[expiry-pkce]",
       "tests/test_extension_release_postgres.py::test_inflight_grant_cannot_outlive_its_web_authority[disabled-pairing]",
       "tests/test_extension_release_postgres.py::test_inflight_grant_cannot_outlive_its_web_authority[disabled-pkce]",
+      "tests/test_extension_release_postgres.py::test_alternating_device_checks_do_not_project_secrets_or_reuse_an_old_grant",
       "tests/test_extension_release_postgres.py::test_device_polls_use_one_fresh_authority_snapshot_and_reject_stale_sessions",
       "tests/test_extension_release_postgres.py::test_grant_authority_refreshes_preloaded_identity_map",
       "tests/test_extension_release_postgres.py::test_pairing_is_single_use_and_migration_preserves_issued_grants",
