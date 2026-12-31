@@ -10,8 +10,14 @@ let browser;
   cp.execFileSync(process.execPath,[path.join(__dirname,"package-reader.cjs"),"https://reader.example.test",build]);
   fs.writeFileSync(path.join(build,"probe.html"),'<script src="sha256.js"></script><script src="package.js"></script>');
   const {default:puppeteer}=await import("puppeteer-core");
+  // chrome.downloads can use the profile's own destination independently of
+  // Browser.setDownloadBehavior. Keep both inside this disposable workspace.
+  const profile=path.join(out,"profile"),defaults=path.join(profile,"Default");
+  fs.mkdirSync(defaults,{recursive:true});
+  fs.mkdirSync(path.join(out,"Downloads"));
+  fs.writeFileSync(path.join(defaults,"Preferences"),JSON.stringify({download:{default_directory:out,prompt_for_download:false}}));
   browser=await puppeteer.launch({executablePath:"/usr/bin/google-chrome",headless:true,pipe:true,enableExtensions:true,
-    userDataDir:path.join(out,"profile"),protocolTimeout:15*60*1000,args:["--no-first-run","--enable-unsafe-extension-debugging"]});
+    userDataDir:profile,env:{...process.env,HOME:out},protocolTimeout:15*60*1000,args:["--no-first-run","--enable-unsafe-extension-debugging"]});
   report.browser=await browser.version();
   const session=await browser.target().createCDPSession();
   await session.send("Browser.setDownloadBehavior",{behavior:"allow",downloadPath:out});
@@ -70,22 +76,27 @@ let browser;
     if(names.length!==1||names[0]!=="import.zip"||file.size!==output||live!==output||
        largest>8*1024*1024||peak>Math.max(output,scratch)+9*1024*1024)throw Error("Unexpected staging footprint");
     const url=URL.createObjectURL(file);
+    let filename;
     try{
       const id=await chrome.downloads.download({url,filename:"synthetic.zip",saveAs:false});
       for(;;){
         const [item]=await chrome.downloads.search({id});
-        if(item?.state==="complete")break;
+        if(item?.state==="complete"){filename=item.filename;break;}
         if(!item||item.state!=="in_progress")throw Error("Independent download failed");
         await new Promise(ok=>setTimeout(ok,250));
       }
     }finally{URL.revokeObjectURL(url);}
-    return {zip:file.size,sha256:meta.zipDigest,scratch,peak,largest,stageMs:staged-begin,packageMs:finished-staged};
+    return {filename,zip:file.size,sha256:meta.zipDigest,scratch,peak,largest,stageMs:staged-begin,packageMs:finished-staged};
   });
   report.browserMs=performance.now()-started;
-  await browser.close();browser=null;
+  const {filename}=report.package;
+  delete report.package.filename;
+  const download=fs.realpathSync(filename);
+  assert(download.startsWith(fs.realpathSync(out)+path.sep));
+  assert.equal(fs.statSync(download).size,report.package.zip);
   console.log(JSON.stringify(report.package));
   const result=cp.execFileSync("python3",["-B",path.join(__dirname,"../tests/reader_staging_verify.py"),
-    path.join(out,"synthetic.zip"),report.package.sha256],{encoding:"utf8"});
+    download,report.package.sha256],{encoding:"utf8"});
   report.verified=JSON.parse(result);
 })().catch(e=>{report.failure=e.message;console.error(e);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
