@@ -69,6 +69,9 @@ for (const zh of [true, false]) test(`${zh ? "zh" : "en"}: queued, failed and ex
   const expired = importFailureMessage(null, "IMPORT_SOURCE_EXPIRED", "commit", zh);
   assert.match(expired, zh ? /已过期.*重新选择/ : /expired.*choose/i);
   assert.doesNotMatch(expired, /retained|重试|保留|retry/i);
+  const disabled = importFailureMessage({ code: "IMPORT_DISABLED" }, null, "commit", zh);
+  assert.match(disabled, zh ? /管理员.*关闭.*恢复后.*有效期.*重试/ : /administrator.*disabled.*enabled.*retry.*expire/i);
+  assert.doesNotMatch(disabled, /自动|automatically|已完成|completed/i);
   const legacy = importFailureMessage(null, "IMPORT_RESOURCE_WAIT_EXPIRED", "analysis", zh);
   assert.match(legacy, zh ? /旧版.*资源等待/ : /older version.*waiting for resources/i);
   assert.doesNotMatch(legacy, /30 分钟|30 minutes/);

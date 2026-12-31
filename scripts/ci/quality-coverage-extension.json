@@ -4833,7 +4833,7 @@
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",
-      "source_lf_sha256": "9d581846cd0a46ef6983da4eea475782d38e8a5b298210e5b8d207d12261746d",
+      "source_lf_sha256": "d0909d773f9101b112e557493fa6ef074957ccfe0624d2b069b29dcecbf836b5",
       "previous_nodeids": [
         "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_parse-False]",
         "tests/test_import_analysis_postgres.py::test_cancellation_during_analysis_rolls_back_before_removing_sources[json-before_parse-True]",
@@ -4883,12 +4883,30 @@
         "tests/test_import_analysis_postgres.py::test_old_failed_retry_rechecks_session_after_concurrent_replacement",
         "tests/test_import_analysis_postgres.py::test_source_exclusion_is_atomic_with_cleanup_after_outer_commit[False]",
         "tests/test_import_analysis_postgres.py::test_source_exclusion_is_atomic_with_cleanup_after_outer_commit[True]",
-        "tests/test_import_analysis_postgres.py::test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_references"
+        "tests/test_import_analysis_postgres.py::test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_references",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chatgpt_exporter_json]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chatgpt_exporter_combo]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chat_reader_canjson_v1]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chat_reader_canjson_v2]",
+        "tests/test_import_analysis_postgres.py::test_running_ordinary_commit_rechecks_policy_and_keeps_its_original_expiry",
+        "tests/test_import_analysis_postgres.py::test_ordinary_resource_wait_requires_a_live_staged_draft_and_pressure",
+        "tests/test_import_analysis_postgres.py::test_ordinary_auto_retry_respects_first_upload_draft_and_revocation[uploaded]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_auto_retry_respects_first_upload_draft_and_revocation[draft]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_auto_retry_respects_first_upload_draft_and_revocation[disabled]"
       ],
       "added_nodeids": [
-        "tests/test_import_analysis_postgres.py::test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_references"
+        "tests/test_import_analysis_postgres.py::test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_references",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chatgpt_exporter_json]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chatgpt_exporter_combo]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chat_reader_canjson_v1]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_commit_recovers_from_parser_contention[chat_reader_canjson_v2]",
+        "tests/test_import_analysis_postgres.py::test_running_ordinary_commit_rechecks_policy_and_keeps_its_original_expiry",
+        "tests/test_import_analysis_postgres.py::test_ordinary_resource_wait_requires_a_live_staged_draft_and_pressure",
+        "tests/test_import_analysis_postgres.py::test_ordinary_auto_retry_respects_first_upload_draft_and_revocation[uploaded]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_auto_retry_respects_first_upload_draft_and_revocation[draft]",
+        "tests/test_import_analysis_postgres.py::test_ordinary_auto_retry_respects_first_upload_draft_and_revocation[disabled]"
       ],
-      "reason": "Cover concurrent ZIP asset inserts, rechecking status, deduplication and owner isolation."
+      "reason": "Cover concurrent ZIP asset inserts, rechecking status, deduplication and owner isolation. Verify ordinary preview commits across real parser contention, retained stops, automatic resumption, revocation and absolute expiry."
     },
     "tests/test_offline_asset_integrity.py": {
       "previous_source_lf_sha256": "4d7f5690e67314367a73c55b0d95bed043342b7bcb4ea6c483e4e17d32d25fc7",

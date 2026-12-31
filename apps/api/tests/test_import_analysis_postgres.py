@@ -1,7 +1,10 @@
 """Cancellation must not wait for the analysis transaction's ImportRecord lock."""
+import gzip
 import os
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 import pytest
@@ -11,17 +14,24 @@ from sqlalchemy.orm import sessionmaker
 from app.api.routes.adaptive_imports import cancel_adaptive_import_session
 from app.api.routes.tasks import cancel_task
 from app.core.config import get_settings
+from app.models.administration import InstanceFeaturePolicy
 from app.models.background_job import BackgroundJob
 from app.models.conversation import Conversation
 from app.models.import_profile import ImportInputGroup, ImportStructureFamily
 from app.models.import_record import ImportRecord
 from app.models.user import User
+from app.services import uploads
 from app.services.adaptive_import import service
+from app.services.adaptive_import.resource_wait import defer_resource
 from app.services.background_jobs import claim_next_job, process_background_job
+from app.services.import_queue import claim_next_import, process_import
 from app.services.ownership import OwnershipScope
-from test_import_profile_postgres import isolated_schema as _isolated_schema
 from test_import_analysis_queue import small_conversation_zip
+from test_import_preview_exporter_combo import _json_file, _markdown_file
+from test_import_profile_postgres import isolated_schema as _isolated_schema
+from test_selective_append_postgres import pg_client as _pg_client
 
+pg_client = _pg_client
 isolated_schema = _isolated_schema
 pytestmark = pytest.mark.skipif(
     os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
@@ -576,3 +586,207 @@ def test_zip_asset_batch_rechecks_concurrent_winners_and_keeps_private_reference
     finally:
         event.remove(engine, "before_cursor_execute", win_insert)
         get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("profile", ["chatgpt_exporter_json", "chatgpt_exporter_combo",
+                                     "chat_reader_canjson_v1", "chat_reader_canjson_v2"])
+def test_ordinary_commit_recovers_from_parser_contention(pg_client, tmp_path, profile):
+    import json
+    from test_canjson_parser import _jsonl, _manifest, _message
+    from app.models.message_version import MessageVersion
+    from app.services.import_queue import finish_failed_commit
+
+    client, factory = pg_client
+    sources = [("ordinary.json", _json_file())]
+    expected = ["Content 0", "Content 1"]
+    if profile == "chatgpt_exporter_combo":
+        sources.append(("ordinary.md", _markdown_file()))
+    if profile == "chat_reader_canjson_v1":
+        raw = {"format": "chat-reader-canonical-export", "version": 1, "conversation": {"id": "legacy", "title": "Legacy"},
+               "messages": [{"id": "first", "order_key": "0001", "role": "assistant",
+                             "current_version": {"id": "original", "display_text": "Legacy body"}}]}
+        sources = [("ordinary.canonical.json", json.dumps(raw).encode())]
+        expected = ["Legacy body"]
+    if profile == "chat_reader_canjson_v2":
+        data = _jsonl(_manifest(), _message(), {"record_type": "end", "message_count": 1})
+        sources = [("ordinary.canonical.jsonl.gz", gzip.compress(data))]
+        expected = ["# Heading\n\nBody"]
+    preview = client.post("/api/imports/preview", files=[("files", source) for source in sources])
+    assert preview.status_code == 200 and preview.json()["can_commit"]
+    iid = uuid.UUID(preview.json()["import_id"])
+    source_dir = tmp_path / "IMPORT" / str(iid)
+    task = f"/api/tasks/{iid}"
+    assert client.post(f"/api/imports/{iid}/commit", json={}).status_code == 202
+    with factory() as db:
+        assert claim_next_import(db) == iid
+        record = db.get(ImportRecord, iid)
+        assert record.source_profile == profile
+        originals = {a.filename: source_dir / a.safe_filename for a in record.artifacts}
+        draft = source_dir.parent / record.draft_storage_uri
+        first = record.attempt_count, record.started_at
+        db.commit()
+    with factory() as holder:
+        assert uploads.try_analysis_lane(holder, shared=False)
+        assert process_import(iid, session_factory=factory) is None
+        assert holder.query(Conversation).count() == 0
+        waiting = holder.get(ImportRecord, iid)
+        assert draft.is_file() and all(originals[name].read_bytes() == content for name, content in sources)
+        assert (waiting.status, waiting.phase, waiting.error_message) == ("queued", "waiting_resources", None)
+        assert waiting.attempt_count == 0 and waiting.next_run_at
+        assert claim_next_import(holder) is None
+    receipt = client.get(task).json()
+    assert receipt["resource_wait"]["reason"] == "UPLOAD_QUEUE_FULL" and receipt["cancellable"]
+    if profile == "chatgpt_exporter_json":
+        with factory() as db:
+            db.get(ImportRecord, iid).next_run_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+            db.commit()
+    else:
+        assert client.post(task + "/cancel").json()["status"] == "cancelled"
+        path, raw = originals[sources[0][0]], sources[0][1]
+        path.write_bytes(b"x" + raw[1:])
+        mismatch = client.post(task + "/retry")
+        assert mismatch.status_code == 409 and mismatch.json()["detail"]["code"] == "PREVIEW_SOURCE_MISMATCH"
+        path.write_bytes(raw)
+        assert client.post(task + "/retry").json()["status"] == "queued"
+    with factory() as db:
+        assert claim_next_import(db) == iid
+        db.commit()
+        assert not finish_failed_commit(db, iid, first, RuntimeError("stale"), worker=True)
+    assert process_import(iid, session_factory=factory) is not None
+    assert process_import(iid, session_factory=factory) is None
+    receipt = client.get(task).json()
+    assert receipt["status"] == "committed" and receipt["attempt_count"] == 1
+    with factory() as db:
+        assert db.query(Conversation).one().id == db.get(ImportRecord, iid).conversation_id
+        assert sorted(v.display_text for v in db.query(MessageVersion)) == expected
+    assert not draft.exists() and all(not p.exists() for p in originals.values())
+
+
+def test_running_ordinary_commit_rechecks_policy_and_keeps_its_original_expiry(pg_client):
+    client, factory = pg_client
+    preview = client.post("/api/imports/preview", files={"files": ("source.json", _json_file())})
+    assert preview.status_code == 200
+    iid = preview.json()["import_id"]
+    assert client.post(f"/api/imports/{iid}/commit", json={}).status_code == 202
+    from test_import_reentry import stop_running
+    stop_running(client, iid)
+    retry = f"/api/tasks/{iid}/retry"
+    with factory() as db:
+        row = db.get(ImportRecord, uuid.UUID(iid))
+        expires = row.draft_expires_at
+        policy = db.get(InstanceFeaturePolicy, 1)
+        policy.allow_user_import = False
+        db.commit()
+        denied = client.post(retry)
+        assert denied.status_code == 403 and denied.json()["detail"]["code"] == "IMPORT_DISABLED"
+        policy.allow_user_import = True
+        row.draft_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+        expired = client.post(retry)
+        assert expired.status_code == 409 and expired.json()["detail"]["code"] == "IMPORT_SOURCE_EXPIRED"
+        row.draft_expires_at = expires
+        db.commit()
+        assert client.post(retry).json()["status"] == "queued"
+        db.refresh(row)
+        assert row.draft_expires_at == expires
+        assert claim_next_import(db) == row.id
+        db.commit()
+    assert process_import(uuid.UUID(iid), session_factory=factory) is not None
+    assert client.get(f"/api/tasks/{iid}").json()["status"] == "committed"
+
+
+def test_ordinary_resource_wait_requires_a_live_staged_draft_and_pressure(pg_client):
+    client, factory = pg_client
+    preview = client.post("/api/imports/preview", files={"files": ("source.json", _json_file())})
+    assert preview.status_code == 200
+    iid = uuid.UUID(preview.json()["import_id"])
+    assert client.post(f"/api/imports/{iid}/commit", json={}).status_code == 202
+    with factory() as db:
+        assert claim_next_import(db) == iid
+        db.commit()
+        row = db.get(ImportRecord, iid)
+        pressure = uploads._memory_pressure_error()
+        from sqlalchemy.exc import OperationalError
+        sql_error = OperationalError("select 1", {}, RuntimeError("connection lost"))
+        for exc in (sql_error, ValueError("damaged input"), PermissionError(), uploads.UploadLimitError(
+                "ACCOUNT_STORAGE_EXCEEDED", "quota", status_code=413)):
+            assert not defer_resource(row, row, exc, stage="commit")
+        assert not defer_resource(row, row, pressure, stage="analysis")
+        for field, value in (
+            ("source_profile", "native_conversation_append_v1"),
+            ("analysis_summary", {"extension_device": "synthetic"}),
+            ("analysis_summary", {"append_only": {"target": "synthetic"}}),
+            ("analysis_summary", {"_source_cleanup": {"reason": "abandoned"}}),
+            ("draft_expires_at", datetime.now(timezone.utc) - timedelta(seconds=1)),
+            ("file_count", 2), ("draft_storage_uri", "absent"), ("draft_sha256", None), ("source_fingerprint", "stale"),
+        ):
+            previous = getattr(row, field)
+            setattr(row, field, value)
+            assert not defer_resource(row, row, pressure, stage="commit")
+            setattr(row, field, previous)
+        artifact = row.artifacts[0]
+        source_name = artifact.safe_filename
+        for invalid in ("missing.json", "../outside.json"):
+            artifact.safe_filename = invalid
+            assert not defer_resource(row, row, pressure, stage="commit")
+        artifact.safe_filename = source_name
+        assert row.status == "processing" and row.attempt_count == 1
+        assert defer_resource(row, row, pressure, stage="commit")
+        assert row.status == "queued" and row.attempt_count == 0
+        assert row.analysis_summary["resource_wait"]["reason"] == "UPLOAD_MEMORY_PRESSURE"
+        db.rollback()
+
+
+@pytest.mark.parametrize("change", ["uploaded", "draft", "disabled"])
+def test_ordinary_auto_retry_respects_first_upload_draft_and_revocation(pg_client, tmp_path, change):
+    from app.services.adaptive_import.source_cleanup import cleanup_terminal_import_sources
+
+    client, factory = pg_client
+    preview = client.post("/api/imports/preview", files={"files": ("source.json", _json_file())})
+    assert preview.status_code == 200
+    iid = uuid.UUID(preview.json()["import_id"])
+    commit = f"/api/imports/{iid}/commit"
+    task = f"/api/tasks/{iid}"
+    assert client.post(commit, json={}).status_code == 202
+    root = tmp_path / "IMPORT"
+    with factory() as db:
+        assert claim_next_import(db) == iid
+        row = db.get(ImportRecord, iid)
+        original = root / str(iid) / row.artifacts[0].safe_filename
+        draft = root / row.draft_storage_uri
+        assert defer_resource(row, row, uploads._memory_pressure_error(), stage="commit")
+        now = datetime.now(timezone.utc)
+        row.next_run_at = now - timedelta(seconds=1)
+        if change == "uploaded":
+            row.artifacts[0].created_at = now - timedelta(hours=24, seconds=1)
+        elif change == "draft":
+            row.draft_expires_at = now - timedelta(seconds=1)
+        else:
+            db.get(InstanceFeaturePolicy, 1).allow_user_import = False
+        db.commit()
+        assert claim_next_import(db) == iid
+        db.commit()
+    assert cleanup_terminal_import_sources(factory, root)["completed"] == 0
+    assert process_import(iid, session_factory=factory) is None
+    code, status = ("IMPORT_DISABLED", 403) if change == "disabled" else ("IMPORT_SOURCE_EXPIRED", 409)
+    response = client.get(task).json()
+    assert response["status"] == "failed" and response["failure"]["code"] == code
+    assert response["error_message"] == code and response["resource_wait"] is None
+    for url in (task + "/retry", commit):
+        denied = client.post(url, json={})
+        assert denied.status_code == status and denied.json()["detail"]["code"] == code
+    with factory() as db:
+        assert claim_next_import(db) is None and db.query(Conversation).count() == 0
+    assert original.is_file() and draft.is_file()
+    if change == "disabled":
+        with factory() as db:
+            db.get(InstanceFeaturePolicy, 1).allow_user_import = True
+            db.commit()
+        assert client.post(task + "/retry").json()["status"] == "queued"
+        with factory() as db:
+            assert claim_next_import(db) == iid
+            db.commit()
+        assert process_import(iid, session_factory=factory) is not None
+    else:
+        assert cleanup_terminal_import_sources(factory, root)["completed"] == 1
+        assert not draft.exists() and original.exists() == (change == "draft")

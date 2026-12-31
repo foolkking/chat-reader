@@ -352,6 +352,7 @@ export function importFailureMessage(
       ? "UPLOAD_MEMORY_PRESSURE" : legacyError ?? ""
   );
   if (code === "IMPORT_SOURCE_EXPIRED") return zh ? "源文件已过期，请重新选择文件开始导入。" : "Source files expired. Choose files again to start an import.";
+  if (code === "IMPORT_DISABLED") return zh ? "管理员已关闭导入。功能恢复后，若源文件仍在有效期内，可重试原任务。" : "An administrator disabled imports. Once enabled, retry this task before the sources expire.";
   if (code === "SOURCE_MISSING") return zh ? "源文件不可用，请检查并更换来源。" : "Source files are unavailable. Review and replace them.";
   if (Object.hasOwn(quotaReasons, code)) return quotaReasons[code][zh ? 0 : 1];
   if (attachmentFailureCode(code)) return attachmentFailures[code][zh ? 0 : 1];

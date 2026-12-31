@@ -30,7 +30,7 @@ from app.services.task_errors import ARCHIVE_FAILURE_MESSAGE, public_import_fail
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
 from app.services.adaptive_import.source_cleanup import KEY as SOURCE_CLEANUP_KEY, UNFINISHED, public_receipt
 from app.services.adaptive_import.reentry import (
-    recovery_mode, require_standard, retain_stopped_commit, verify_retained_commit,
+    recovery_mode, require_ordinary_commit, require_standard, retain_stopped_commit, verify_retained_commit,
 )
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -232,6 +232,7 @@ def retry_task(
             return _import_task(record, db)
         if record.phase == "analysis_failed":
             raise HTTPException(409, detail="Retry the analysis task, not an import commit.")
+        require_ordinary_commit(db, record)
         retry_import_manually(record, db)
         db.commit()
         return _import_task(record, db)

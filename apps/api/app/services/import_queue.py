@@ -236,6 +236,12 @@ def process_import(
             if record.status != "processing" or record.committed_at is not None:
                 return None
             execution = (record.attempt_count, record.started_at)
+            if record.source_profile not in {"adaptive_json_markdown", "native_conversation_append_v1"}:
+                from app.services.adaptive_import.reentry import ordinary_commit_blocker
+                blocker = ordinary_commit_blocker(db, record)
+                if blocker:
+                    from app.services.adaptive_import.contracts import AdaptiveImportError
+                    raise AdaptiveImportError(blocker, "Import admission changed.", layer="commit")
             if record.draft_storage_uri and record.source_profile != "native_conversation_append_v1":
                 from app.services.uploads import reserve_analysis_before_writes
                 reserve_analysis_before_writes(db)

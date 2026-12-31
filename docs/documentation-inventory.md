@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[普通预览提交、等待和恢复](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)、[真实锁竞争与自动重领验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#ordinary-retry)、状态及导航。保留首次上传过期后仍能写入的修复前反例。
+
 2026-12-31 同步[连续预览的内存回收及事务超时](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-reclaim)、[分段观测和两档人数实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#preview-reclaim)、状态及导航。保留普通提交失败和插件分析等待。
 
 2026-12-31 同步[清扫和局部重建的执行依赖](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#derived-models)、[独立进程与混合压力证据](execution/DEEP_OPTIMIZATION_2026-12-30.md#derived-models)、状态及导航。区分局部 CPU、整组耗时与未通过的百人目标。

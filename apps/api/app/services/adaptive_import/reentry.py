@@ -107,7 +107,70 @@ def _binding(record):
               summary.get("source_order"),
               summary.get("commit_options"), summary.get("target_project_id"),
               summary.get("append_only"), summary.get("extension_device"), summary.get(REVIEW_EPOCH)]
+    if ordinary_preview(record):
+        # Keep existing adaptive receipts stable. A stopped ordinary preview
+        # must not be resumed under another parser's profile.
+        values.append(record.source_profile)
     return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def ordinary_preview(record):
+    from app.schemas.source_profile import SourceProfile
+
+    return record.source_profile in {
+        SourceProfile.chatgpt_exporter_json, SourceProfile.chatgpt_exporter_combo,
+        SourceProfile.chat_reader_canjson_v1, SourceProfile.chat_reader_canjson_v2,
+    } and recovery_mode(record) == "standard"
+
+
+def ordinary_commit_blocker(db, record):
+    """Check a direct preview at both queue admission and actual execution."""
+    if not ordinary_preview(record):
+        return None
+    from app.services.feature_policies import get_feature_policy
+
+    if not get_feature_policy(db).allow_user_import:
+        return "IMPORT_DISABLED"
+    # Draft cleanup may already have removed the URI. Its remaining deadline
+    # must never turn an expired preview into a draftless legacy import.
+    if (record.draft_storage_uri or record.draft_expires_at) and retained_expired(record):
+        return "IMPORT_SOURCE_EXPIRED"
+    return None
+
+
+def require_ordinary_commit(db, record):
+    blocker = ordinary_commit_blocker(db, record)
+    if blocker:
+        from fastapi import HTTPException
+
+        raise HTTPException(403 if blocker == "IMPORT_DISABLED" else 409, detail={"code": blocker})
+
+
+def _staged_file(root, path, size=None):
+    return (path.parent == root and not path.is_symlink() and path.resolve().parent == root
+            and path.is_file() and (size is None or path.stat().st_size == size))
+
+
+def ordinary_commit_can_wait(record):
+    """Only defer a live, uncommitted preview with its original staged files."""
+    if (not ordinary_preview(record) or record.status != "processing" or record.committed_at is not None
+            or record.conversation_id is not None or (record.analysis_summary or {}).get("_source_cleanup")
+            or not record.draft_storage_uri or not record.draft_sha256 or retained_expired(record)):
+        return False
+    from app.core.config import get_settings
+
+    # A pressure check must not stream a multi-GiB input again. Manual
+    # resumption still verifies hashes, current policy and project ownership.
+    try:
+        base = Path(get_settings().import_storage_dir).resolve()
+        root = base / str(record.id)
+        originals = record.artifacts
+        return (root.resolve() == root and _staged_file(root, base / record.draft_storage_uri)
+                and bool(originals) and len(originals) == record.file_count
+                and ",".join(sorted(a.sha256 for a in originals)) == record.source_fingerprint
+                and all(_staged_file(root, root / a.safe_filename, a.byte_size) for a in originals))
+    except (OSError, ValueError, RuntimeError):
+        return False
 
 
 def retain_stopped_commit(record):
@@ -129,7 +192,8 @@ def retain_stopped_commit(record):
 def retained_wait(record):
     summary = record.analysis_summary or {}
     return (record.status == "cancelled" and record.phase == "cancelled" and record.session_state == "READY"
-            and record.source_profile == "adaptive_json_markdown" and record.committed_at is None
+            and (record.source_profile == "adaptive_json_markdown" or ordinary_preview(record))
+            and record.committed_at is None
             and record.conversation_id is None and not summary.get("_source_cleanup")
             and bool(record.draft_sha256 and record.draft_storage_uri and record.draft_expires_at)
             and summary.get(RETAINED) == _binding(record))
@@ -199,8 +263,7 @@ def verify_retained_commit(db, record):
         files = [(root / a.safe_filename, a.sha256, a.byte_size) for a in record.artifacts]
         files.append((draft, record.draft_sha256, None))
         for path, digest, size in files:
-            if (path.parent != root or path.is_symlink() or path.resolve().parent != root or not path.is_file()
-                    or (size is not None and path.stat().st_size != size) or file_hash(path) != digest):
+            if not _staged_file(root, path, size) or file_hash(path) != digest:
                 raise HTTPException(409, detail={"code": "PREVIEW_SOURCE_MISMATCH"})
         if (record.draft_summary or {}).get("format_version") == 2:
             from app.services.import_pipeline.stream_draft import owned_stream_draft_paths

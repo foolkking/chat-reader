@@ -127,7 +127,10 @@
     - 09.05p.1 `09x3` 出现普通提交 `IMPORT_FAILED` 和 PostgreSQL 锁等待超时。先用隔离 PostgreSQL 的两个独立连接重现“领取已提交、预览随后拿到解析锁”的确切窗口，捕获内部异常类型和公开状态。验证不写半份对话、保留草稿与原件、不消耗业务失败次数、任务中心可解释并能取消。区分锁竞争、内存不足和文件损坏、权限、存储容量与真实 SQL 异常，不把未知失败改成重试。
     - 09.05p.2 仅对具备有效暂存与草稿的普通 Exporter JSON、配对文件、CanJSON v1/v2 后台提交采用已有资源等待合同。复查原任务在到期前不能被抢跑，到期或取消后手动继续只提交一次，确认旧执行回执无权覆盖新状态、读回正确、成功后临时资料回收。自适应分析、插件、原生追加和同步预览各自的错误与重试语义独立验证。
       - 09.05p.2a 等待中取消与执行中停止经过不同事务。两处都要绑定同一份草稿、用户、原件和原项目，不延长保留时间。逐一拒绝被替换、缺失、已过期、路径异常或导入权限已撤销的输入，不能把原生追加或插件决策作为普通导入授权。
+      - 09.05p.2b 自动唤醒与手动继续走不同入口。分别让首次上传超过 24 小时、草稿到期、管理员在排队期间关闭导入。核实重领后先复核，不能发布对话、无限排队或绕过拒绝，核对公开原因、两条手动入口和独立清扫。使用已要求显式选择隔离 PostgreSQL 的测试组，普通单测不创建数据库。
     - 09.05p.3 资源等待保底不算吞吐验收。核实能否在领取到执行之间避免解析锁被后续预览抢占，单独比较普通、插件、追加和编辑在百人首轮的首次领取、最慢等待和实际结果，不延长超时，不以多个任务反复等待冒充成功。
+      - 09.05p.3a 交接实验用两个独立事务固定先后次序。监督器已提交领取、执行进程尚未拿锁时到达的普通预览，观察谁先开始解析。只允许尚在交接中的真实解析任务获得短暂优先。结束、停止、旧尝试、非解析任务和失联的控制记录不得锁死前台。保持 1.02 秒总等待预算、更短的数据库超时、取消及事务回滚。独占工作区不能等待被自身挡住的执行进程。
+      - 09.05p.3b 保留原测试客户端、固定 Web 镜像和禁交换配置，分别保存正常包和计时包的哈希。对照五人五轮和百人首轮的成功、失败、三类分位、整组 CPU、峰值、磁盘等待和真实领取，若让行仅转移了失败，撤回该性能方案并保留测试依据。
 - [ ] 09.06 同环境 1 GiB 下 1,000 人并发，另测 1,100 人扩展。排除客户端瓶颈，不用轮换冒充同时高负载。
   - 09.06a 1,000 与 1,100 人各自核实连接并行度、客户端 CPU、端口与连接池等待。对比服务端请求到达数、同时在途数和各用户完整完成数。客户端饱和时不推断服务端上限。
   - 09.06b 本机 Docker 虚拟机可见 915,616 KiB，实际物理总量低于 1 GiB。原驱动要求独立 Linux 宿主至少 2 GiB，保留限制和两组人数。等具备独立资源再跑足额档，禁止用容器标称上限代替有效总量。
@@ -1175,6 +1178,32 @@ Windows 同一临时库交替运行修前源码和候选，各 12 次。`api09s5
 20:56 `api09x7` 全部收集 8,622 项，11.00 秒。与 `api09w6` 原顺序逐条对照，新增 1 项、无删除。节点 SHA-256 `5dcd8cf39ecfcbd9a25e6000164c98320a8e4ea14bfe208ccdfc010473ec63f0`，清册 `2327b6aac339e6a09be90fe4353599c1419603767b86bed753aa4173ade14f36`。21:10 Node 清册 5 过 1.285 秒，Python 分片与调度 35 过 5.41 秒，命令同[上一组](#derived-models)，均退出 0。
 
 **专项回归。** 21:07:39 `suites09x.ps1 -id api09x8`，PG17，`python -m pytest -q --tb=short --basetemp <专属临时目录> -rs --maxfail=1`。范围为 `small_stack_processing`、`canjson_memory_bounds`、`compact_server`、`memory_probe_windows`、`upload_admission`、`small_zip_memory_budget`、`login_transactions`、`login_transactions_postgres`、`import_preview_api`、`import_preview_exporter_combo`、`import_preview_failure_boundaries`、`import_preview_official`、`import_responsiveness`、`adaptive_import_api`、`tasks_api`、`worker_maintenance_postgres`、`worker_liveness`、`worker_supervisor`、`worker_maintenance_isolation`、`worker_maintenance_import_budget`、`background_parallel_postgres`、`supervisor_recovery_admission`、`supervised_execution_postgres`。483 过，2 项外部文件未配置而跳过，Alembic 配置弃用警告 1 条，848.89 秒，退出 0。21:23:12 `api09x9` 在任务临时目录生成 398 条交替消息和 1 条单独回答的合成配对输入，补跑 `test_import_preview_exporter_combo.py`，18 过，37.18 秒，退出 0。保留先前跳过记录，未验证原外部样本。
+
+<a id="ordinary-retry"></a>
+### 09.05p.1–2 普通导入的资源等待和恢复
+
+2026-12-31，Asia/Shanghai。基线 `12b66ec6a57cbbabb0f3a749377c29f9080e0a92`。隔离 PG17、合成账号和文件，`scope07run.ps1` 执行 `python -m pytest -q --tb=short --basetemp <专属临时目录> -rs --maxfail=1`。只查脱敏的原因、状态和读回结果。每次失败均在首错处停下。
+
+| 时间及运行 | 证据 |
+|---|---|
+| 21:09:31 `api09y1` | 两个真实连接，领取提交后由另一事务持有解析锁。旧版普通导入成为 `failed/failed/UPLOAD_QUEUE_FULL`，没有等待。1 败 12.05 秒，退出 1。证明这一窗口足以引发相同公开失败，无法反推 `09x3` 单次日志的全部因果。 |
+| 21:12:28 `api09y2`、21:15 `api09y3` | 仅在隔离进程注入候选逻辑，普通 JSON 1 过 13.88 秒，扩展四格式 4 过 34.60 秒，退出 0。 |
+| 21:18:39 `api09y4`、21:21 `api09y5` | 旧实现执行中停止后重试，预期撤权 403，实际状态无效 409，1 败 11.36 秒。新增仓库用例复现锁竞争，1 败、21 未选，11.06 秒。均退出 1。 |
+| 21:28:17 `api09y6` | 第一版 `test_import_reentry.py -k 'ordinary_commit_recovers or running_ordinary_commit or ordinary_resource_wait'` 6 过、21 未选，38.47 秒，退出 0。后将新增测试移入现有显式隔离 PG 套件，避免在普通测试环境创建数据库。 |
+| 21:32:05 `api09y7` | 补查自动重领。只把首份原件的上传时间设为超过 24 小时，草稿还有效。后台错误地提交了一份对话。`test_import_analysis_postgres.py -k ordinary_auto_retry` 1 败、30 未选，10.00 秒，退出 1。 |
+| 21:33:12 `api09y8` | 修正后 `test_import_analysis_postgres.py -k ordinary` 9 过、24 未选，51.38 秒，退出 0。 |
+
+四类真实预览从 HTTP 提交、原件保留、到期前不可抢跑，走到自动重领或取消再继续。验证同大小替换被拒、旧回执无权修改新状态、正文和归属读回、只提交一次、临时资料回收。另测执行中停止及恢复时不续期、SQL 失败与权限和容量不进资源等待、路径和指纹异常、内存压力、撤权与恢复权限、首次上传过期和仅草稿过期。活动时清扫为零，退出后分别清理。重试沿用原任务和已有等待间隔，压力测试仍将资源重试判为未通过。
+
+**清册及提示。** 21:34:55 Node 24 `node --test --test-concurrency=1` 运行 `scripts/ux` 中 `import-acknowledgement-copy`、`import-background-analysis`、`resumed-source-gates`、`task-status-recovery`，162 过 11.940 秒。21:35:07 `api09y10 --collect-only tests` 8,631 项，11.89 秒。与 `api09x7` 逐个比较，原 8,622 项及顺序保持，原 PG 分片增加 9 项。节点 SHA-256 `3f6f13e69ceae1e6a3e86e319e6a678736674e88ac6fe609f6cfa20f4c73d8e8`，清册 `f57b9ade4782e80d42cefa732a800a4a93285af7709bf7e40c0b4a30669688ff`。21:35:49 `validate_api_sources` 和 `validate_api_collection` 均通过。`node --test scripts/ci/quality-coverage-extension.test.mjs` 5 过 0.472 秒，`python -B -m pytest -q --tb=short -x scripts/ci/test_api_shard_evidence.py scripts/ci/test_quality_scheduling.py` 35 过 4.70 秒。21:41:35 `corepack pnpm --filter web exec eslint features/import/import-workspace-copy.ts --max-warnings=0` 和 `tsc --noEmit --tsBuildInfoFile <任务临时文件>` 通过。均退出 0。未作视觉验收。
+
+**实栈。** `drivers09x.py 09y` 核对 975 项输入，树 `c3092ead95c68cc8f2c93972cfefd4bda8612714d7485a113193965127055b50`，API 包 `d1b0037e4443b21b517c0098d373bc0872e416ca4168c2c393dcb65172a98eb5`。与 `09x` 固定相同 Web 包 `325225e9c749b398356f7aa2e96bafd8e197cdbde266bf80f02bff90cd181734` 和客户端。新提示另用 Web 测试核对。1 vCPU、512 MiB、禁交换，客户端独立。
+
+21:36:56 `run09msmoke.py 09y1 work 512`，五人五轮 25 个混合操作、读回和重新登录通过。1,848 次请求全关闭，183.833 秒，CPU 124.915 秒，峰值 391122944 B。轮内首部 P50/P95/P99 为 0.0227/0.2198/0.7854 秒。无触顶、OOM 和交换，退出 0。事件 `1232baec8841616c22eebd5196bbc909ee95b94a95e72456f5ff0035bcbf5eaa`。与 `09x1` 相比全程慢 87.775 秒，宿主累计 I/O 全阻塞从 9.103 到 77.410 秒，期间 Windows PG 专项并行运行。只作为正确性证据，不能据此判断性能差值。
+
+**专项回归。** 21:34:31 `suites09y.ps1 -id api09y9` 依次运行 `execution_reconciliation_imports`、`worker_import_boundaries`、`task_error_projection`、`import_reentry`、`tasks_api`、`import_source_cleanup`、`import_analysis_queue`、`import_analysis_postgres`、`supervised_execution_postgres`、`import_preview_failure_boundaries`、`import_preview_api`、`upload_admission`、`background_parallel_postgres`、`small_stack_processing`、`selective_append_postgres`。378 过，Windows 无法创建符号链接 2 跳，Alembic `path_separator` 配置弃用警告 1 条，960.75 秒，退出 0。
+
+21:44:01 `linux09y.ps1 -iteration y1` 单独执行两个未能在 Windows 运行的原测试 `test_expired_draft_cleanup_refuses_commit_scratch_symlink` 和 `test_changed_directory_is_protected_not_reported_as_removed[symlink]`。断网 Linux，单核 512 MiB 禁交换，镜像 `sha256:9b3289ce75af7761349b31d50b20de99ceca21e8401289f02213dd7a213b04a7`，测试输入包 `3b150e9c4262ed2eb8ab1196a3fa6a06e5bc8ab437d60bb29f2317c2d04c965a`，2 过 3.44 秒，退出 0。保留 Windows 跳过记录。
 
 <a id="mixed-pressure"></a>
 ### 09.04c 256 MiB 五人轮换的导入压力

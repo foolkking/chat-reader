@@ -42,7 +42,9 @@ from app.services.import_queue import (
 from app.services.task_errors import import_failure_from_exception, public_task_error
 from app.services.import_pipeline.canonical_draft import CanonicalDraftConversation, preview_markdown, preview_text
 from app.services.adaptive_import.contracts import AdaptiveImportError, SourceDocument
-from app.services.adaptive_import.reentry import recovery_mode, require_standard, verify_retained_commit
+from app.services.adaptive_import.reentry import (
+    recovery_mode, require_ordinary_commit, require_standard, verify_retained_commit,
+)
 from app.services.import_pipeline.exporter_json_parser import ExporterJsonParseError
 from app.services.import_pipeline.exporter_markdown_parser import ExporterMarkdownPairingError
 from app.services.import_pipeline.canjson_parser import CanJsonParseError
@@ -475,6 +477,8 @@ def _commit_import(import_record: ImportRecord, response: Response, options: Imp
         require_standard(import_record)
         if import_record.status in {"cancelled", "canceled"}:
             verify_retained_commit(db, import_record)
+        elif import_record.status not in {"queued", "processing", "committed"}:
+            require_ordinary_commit(db, import_record)
     elif (recovery_mode(import_record) != "extension"
           or (import_record.analysis_summary or {}).get("extension_device") != str(device_id)):
         raise HTTPException(404)

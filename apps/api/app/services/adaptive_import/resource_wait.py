@@ -89,8 +89,13 @@ def defer_parallel_job(row, *, now, progress_at):
 
 def defer_resource(row, record, exc, *, stage):
     failure = import_failure_from_exception(exc, stage=stage)
-    if record.source_profile != "adaptive_json_markdown" or failure["code"] not in UPLOAD_PRESSURE:
+    if failure["code"] not in UPLOAD_PRESSURE:
         return False
+    if record.source_profile != "adaptive_json_markdown":
+        from app.services.adaptive_import.reentry import ordinary_commit_can_wait
+
+        if row is not record or stage != "commit" or not ordinary_commit_can_wait(record):
+            return False
     field = "analysis_summary" if row is record else "result"
     wait = _queue_wait(row, field, failure["code"], datetime.now(timezone.utc))
     row.attempt_count = max(0, row.attempt_count - 1)
