@@ -45,6 +45,13 @@ particular, the 256 MiB compact operations launcher accepts only the original
 operations and peers drivers. The burst runs use the extension fixture and
 the multi-user gateway backlog. Each run starts with an isolated database.
 
+In `Concurrent Reader users`, the manual `burst` choice defaults to `disabled`.
+Select `simultaneous` for all three tiers or `expanded` for the two larger
+tiers. Both require admission, cohorts and preload to be off. The 512 MiB
+burst uses compact Web. The other burst tiers use the standard stack. A
+standard 256 MiB burst does not certify compact Web at 256 MiB. Preserve the
+separate compact peers run, browser-paced login and five-user cohorts.
+
 Provisioning is serial. A barrier starts each of five measured rounds. Each
 account rotates through ordinary JSON, extension ZIP, selective append with
 receipt replay, edit with a stale version check, and Reader, search, position,

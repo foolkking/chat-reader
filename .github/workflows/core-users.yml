@@ -13,23 +13,33 @@ on:
         description: "100 and 1000 accounts, five at a time, each rotating through all write and read roles"
         type: boolean
         default: false
+      burst:
+        description: "Five simultaneous mixed rounds. Leave admission and cohorts off when selecting a burst."
+        type: choice
+        options:
+          - disabled
+          - simultaneous
+          - expanded
+        default: disabled
 
 permissions:
   contents: read
 
 jobs:
   users:
-    name: ${{ inputs.cohorts && 'cohorts' || inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }} (${{ matrix.mib }})
+    name: ${{ matrix.profile }} (${{ matrix.mib }})
     runs-on: ubuntu-24.04
     timeout-minutes: 175
     strategy:
       fail-fast: false
       matrix:
-        mib: ${{ fromJSON(inputs.cohorts && '[512,1024]' || '[256,512,1024]') }}
+        mib: ${{ fromJSON((inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
+        profile:
+          - ${{ inputs.burst == 'simultaneous' && 'simultaneous' || inputs.burst == 'expanded' && 'expanded' || inputs.cohorts && 'cohorts' || inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
     env:
       TIER: ${{ matrix.mib }}
-      MATRIX_PROFILE: ${{ inputs.cohorts && 'cohorts' || inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
-      MATRIX_COMPACT_WEB: ${{ (inputs.cohorts && matrix.mib == 512 || inputs.admission && matrix.mib == 256) && '1' || '0' }}
+      MATRIX_PROFILE: ${{ matrix.profile }}
+      MATRIX_COMPACT_WEB: ${{ ((matrix.profile == 'cohorts' || matrix.profile == 'simultaneous' || matrix.profile == 'expanded') && matrix.mib == 512 || matrix.profile == 'admission' && matrix.mib == 256) && '1' || '0' }}
       MATRIX_PRELOAD: ${{ contains(github.ref_name, '-preload-') && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -41,6 +51,12 @@ jobs:
         run: |
           set -euo pipefail
           test "${{ inputs.cohorts && inputs.admission }}" != true
+          test "${{ !inputs.burst || inputs.burst == 'disabled' || inputs.burst == 'simultaneous' || inputs.burst == 'expanded' }}" = true
+          if [[ "$MATRIX_PROFILE" == simultaneous || "$MATRIX_PROFILE" == expanded ]]; then
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test "${{ inputs.cohorts || inputs.admission }}" != true
+            test "$MATRIX_PRELOAD" = 0
+          fi
           test "$MATRIX_HOST_CLASS" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export RUNNER_ENVIRONMENT="$MATRIX_HOST_CLASS"

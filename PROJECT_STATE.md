@@ -1,5 +1,7 @@
 # Project State
 
+开发版[独立容量工作流](docs/system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)补齐同时混合读写的手动选择。[本地检查](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-selection)覆盖旧触发、两组人数、冲突和启动限制，远端未运行。百人诊断仍见准备超时。
+
 开发版[插件进度](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#plugin-progress)在同一 PostgreSQL 快照中核对绑定和当前分析。分析阶段少一次查询，提交读回略慢。[隔离百人复测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-progress)首错停止时，20 个分析任务未领，最老已等 65.586 秒。未上线。
 
 开发版[多人压测](docs/system/PERFORMANCE_CAPACITY_CONTRACT.md#round-evidence)结束后按账号、角色和轮次核对完成情况。已[回放 17 轮事件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#round-evidence)。百人两次首轮均只有 4 人完成，插件等待缺少实际排队时长。尚未通过容量验收。
