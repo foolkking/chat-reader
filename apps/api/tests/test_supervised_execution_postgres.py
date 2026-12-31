@@ -44,6 +44,58 @@ def queued(factory, kind="personal_search_backfill", payload=None):
         return row.id
 
 
+def test_fresh_children_finish_scan_and_reindex_only_the_current_version(runtime):
+    from app.models.content_cleanup import ContentCleanupOccurrence, ContentCleanupScan
+    from app.models.heading import Heading
+    from app.models.message import Message
+    from app.models.message_version import MessageVersion
+    from app.models.search_document import SearchDocument
+    from app.services.background_jobs import queue_conversation_derived_rebuild
+    from app.services.editing.message_edit_service import edit_message
+    from test_cleanup_scan_lifecycle_postgres import seed
+
+    engine, factory = runtime
+    scan_id, scan_job, mid, scope = seed(engine)
+
+    def run_claim(job_id, expected):
+        with factory() as db:
+            identity = supervisor.claim(db)
+            assert identity and identity[:2] == ("job", job_id)
+        child = supervisor.spawn(*identity)
+        try:
+            assert child.wait(timeout=15) == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+        with factory() as db:
+            control = db.get(TaskExecutionControl, SLOT)
+            assert control.token == identity[2] and control.finished_at is not None
+            assert db.get(BackgroundJob, job_id).status == expected
+
+    # A manual scan persists the page cursor, then confirms EOF in a new child.
+    run_claim(scan_job, "queued")
+    run_claim(scan_job, "committed")
+    with factory() as db:
+        assert db.get(ContentCleanupScan, scan_id).status == "READY"
+        assert db.query(ContentCleanupOccurrence).filter_by(scan_id=scan_id, message_id=mid).count() >= 1
+        message = db.get(Message, mid)
+        original = message.current_version_id
+        current = edit_message(db, mid, "## Local\n\nMarkerword").current_version.id
+        job_id = queue_conversation_derived_rebuild(
+            db, conversation_id=message.conversation_id, idempotency_key=None,
+            rebuild_versions=False, message_ids=[mid], ownership_scope=scope,
+        ).id
+        db.commit()
+    run_claim(job_id, "committed")
+    with factory() as db:
+        assert db.get(Message, mid).current_version_id == current
+        assert {row.id for row in db.query(MessageVersion).filter_by(message_id=mid)} == {original, current}
+        assert db.query(Heading).filter_by(message_id=mid, message_version_id=current).one().text == "Local"
+        indexed = db.query(SearchDocument).filter_by(message_id=mid, document_type="message").one()
+        assert indexed.message_version_id == current and "Markerword" in indexed.plain_text
+
+
 def test_repeated_progress_and_heartbeat_are_not_business_progress(runtime):
     from sqlalchemy import event
 

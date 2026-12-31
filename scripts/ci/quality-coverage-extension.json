@@ -3503,7 +3503,7 @@
     },
     "tests/test_supervised_execution_postgres.py": {
       "previous_source_lf_sha256": "d9b1068a7c0cbccab0ddfde1554c94fdf49b9e7b57c1b70b18d7aea6a1153901",
-      "source_lf_sha256": "c11974879b6226f52936495a175f607fb081e55602f7c9237267a8b1a4635fb3",
+      "source_lf_sha256": "c4be36e8be37e4e2be093471338e43135de8de972e90c96c1e39b9d2b2cb1ff9",
       "previous_nodeids": [
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
@@ -3520,6 +3520,7 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
       "nodeids": [
+        "tests/test_supervised_execution_postgres.py::test_fresh_children_finish_scan_and_reindex_only_the_current_version",
         "tests/test_supervised_execution_postgres.py::test_repeated_progress_and_heartbeat_are_not_business_progress",
         "tests/test_supervised_execution_postgres.py::test_cancellation_is_independent_of_locked_canonical_row",
         "tests/test_supervised_execution_postgres.py::test_all_job_progress_skips_own_row_lock",
@@ -3536,9 +3537,10 @@
         "tests/test_supervised_execution_postgres.py::test_actual_supervisor_process_drains_two_jobs_without_overlapping[20]"
       ],
       "added_nodeids": [
+        "tests/test_supervised_execution_postgres.py::test_fresh_children_finish_scan_and_reindex_only_the_current_version",
         "tests/test_supervised_execution_postgres.py::test_supervisor_takeover_waits_for_executor_and_fences_old_publication"
       ],
-      "reason": "Update the explicit sole-head expectation to migration 20261219_0074; preserve all prior PostgreSQL migration/rollback cases and identities. Create an owned conversation for the lock test and verify rejection of another owner. Exercise supervisor lease handover, reconciliation, stale publication and exactly one subsequent execution."
+      "reason": "Update the explicit sole-head expectation to migration 20261219_0074; preserve all prior PostgreSQL migration/rollback cases and identities. Create an owned conversation for the lock test and verify rejection of another owner. Exercise supervisor lease handover, reconciliation, stale publication and exactly one subsequent execution. Verify scan handoff and current-version reindex with fresh execution processes."
     },
     "tests/test_worker_maintenance_import_budget.py": {
       "previous_source_lf_sha256": "ee6dd8fe1ac30e112e8d0472cc3cd4d7a9d005af31d38e7b47284ff79573071a",
@@ -5412,7 +5414,7 @@
     },
     "tests/test_worker_model_registration.py": {
       "previous_source_lf_sha256": "388401a205c3e4c57eac2407aef276049464007aa41f387490dc2f91fe704988",
-      "source_lf_sha256": "1542b02026da0a15f14cdd561c281241342598efcbe94cfcb320b9aad846f513",
+      "source_lf_sha256": "145128820a825076e79800f9097a9d03e861b5b1dc1bca804761350ca7293f62",
       "previous_nodeids": [
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[none]",
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[uvicorn.__main__]",
@@ -5439,6 +5441,8 @@
         "tests/test_worker_model_registration.py::test_default_and_nonworker_registration_keep_every_declared_table[unrecognized.worker]",
         "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.import_worker-SUPERVISOR_MODULES-36]",
         "tests/test_worker_model_registration.py::test_eager_worker_profile_is_a_complete_fk_and_relationship_closure[app.workers.execution_child-EXECUTION_MODULES-45]",
+        "tests/test_worker_model_registration.py::test_index_and_scan_registration_follows_stored_job_and_upgrades_safely[content_noise_scan-82-other]",
+        "tests/test_worker_model_registration.py::test_index_and_scan_registration_follows_stored_job_and_upgrades_safely[conversation_derived_rebuild-76-history]",
         "tests/test_worker_model_registration.py::test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables",
         "tests/test_worker_model_registration.py::test_offline_registration_has_complete_relationships_and_can_upgrade",
         "tests/test_worker_model_registration.py::test_explicit_legacy_package_export_upgrades_worker_to_complete_registration[ContextBinding]",
@@ -5453,9 +5457,11 @@
         "tests/test_worker_model_registration.py::test_selected_service_reexports_are_the_original_objects[app.services.sharing.share_service-verify_password-app.services.auth]"
       ],
       "added_nodeids": [
+        "tests/test_worker_model_registration.py::test_index_and_scan_registration_follows_stored_job_and_upgrades_safely[content_noise_scan-82-other]",
+        "tests/test_worker_model_registration.py::test_index_and_scan_registration_follows_stored_job_and_upgrades_safely[conversation_derived_rebuild-76-history]",
         "tests/test_worker_model_registration.py::test_offline_registration_has_complete_relationships_and_can_upgrade"
       ],
-      "reason": "Bind the new preference adoption mapper and retain original export identity. Check the complete offline mapper graph and promotion to full registration."
+      "reason": "Bind the new preference adoption mapper and retain original export identity. Check the complete offline mapper graph and promotion to full registration. Validate stored partial index and scan profiles, complete relationship closure and fallback to full registration."
     },
     "tests/test_background_parallel_postgres.py": {
       "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",

@@ -36,8 +36,16 @@ def _select_model_registration(kind, task_id):
         from app.models.background_job import BackgroundJob
         with SessionLocal() as db:
             job = db.get(BackgroundJob, task_id)
+            payload = job.payload if job is not None and isinstance(job.payload, dict) else {}
             if job is not None and job.job_type == "offline_package":
                 models._register_offline_models()
+            elif job is not None and job.job_type == "content_noise_scan" and isinstance(payload.get("scan_id"), str):
+                models._register_derived_models(scan=True)
+            elif (job is not None and job.job_type == "conversation_derived_rebuild"
+                  and payload.get("rebuild_versions") is False
+                  and isinstance(payload.get("message_ids"), list) and payload["message_ids"]):
+                # Never infer the smaller profile for a legacy or full rebuild.
+                models._register_derived_models(scan=False)
             elif job is None or job.job_type != "adaptive_import_analysis":
                 models._register_all_models()
     else:

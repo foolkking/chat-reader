@@ -64,6 +64,14 @@ SUPERVISOR_MODULES = frozenset({
 EXECUTION_MODULES = SUPERVISOR_MODULES | {
     "annotation", "attachment_public_link", "heading", "search_document", "share", "share_snapshot",
 }
+# Both handlers run inside the normal account policy, capacity ledger and
+# artifact finalization path. Include their dependencies before monitoring.
+_DERIVED_JOB_MODULES = EXECUTION_MODULES | {
+    "administration", "context_continuation", "export_artifact", "offline_package_artifact",
+    "reader_extension", "skill_bundle", "support_request", "user_skill",
+}
+INDEX_MODULES = _DERIVED_JOB_MODULES | {"archive_restore", "user_preference"}
+SCAN_MODULES = _DERIVED_JOB_MODULES | {"content_cleanup"}
 MAINTENANCE_MODULES = EXECUTION_MODULES | {
     "administration", "export_artifact", "offline_package_artifact", "offline_package_lease", "user_preference",
 }

@@ -87,6 +87,60 @@ def test_eager_worker_profile_is_a_complete_fk_and_relationship_closure(role, pr
     assert result["mappers"] == count
 
 
+@pytest.mark.parametrize(("job_type", "expected", "fallback"), [
+    ("content_noise_scan", 82, "other"),
+    ("conversation_derived_rebuild", 76, "history"),
+])
+def test_index_and_scan_registration_follows_stored_job_and_upgrades_safely(tmp_path, job_type, expected, fallback):
+    result = _fresh(tmp_path, """
+        import uuid
+        from importlib.machinery import ModuleSpec
+        sys.modules["__main__"].__spec__ = ModuleSpec("app.workers.execution_child", None)
+    """ + _FACTS + """
+        from app.core.database import SessionLocal, engine
+        from app.workers.execution_child import _select_model_registration
+        from app.models.background_job import BackgroundJob
+        BackgroundJob.__table__.create(engine)
+        selected, following = uuid.uuid4(), uuid.uuid4()
+        with SessionLocal() as db:
+            db.add(BackgroundJob(id=selected, job_type=sys.argv[3], payload=(
+                {"scan_id": str(uuid.uuid4())} if sys.argv[3] == "content_noise_scan" else
+                {"rebuild_versions": False, "message_ids": [str(uuid.uuid4())]}
+            )))
+            db.add(BackgroundJob(id=following, job_type=(
+                "unknown" if sys.argv[4] == "other" else "conversation_derived_rebuild"
+            ), payload={"rebuild_versions": True}))
+            db.commit()
+        _select_model_registration("job", selected)
+        configure_mappers()
+        for table in Base.metadata.tables.values():
+            for foreign in table.foreign_keys:
+                assert foreign.column.table.name in Base.metadata.tables
+        for mapper in Base.registry.mappers:
+            for relation in mapper.relationships:
+                assert relation.mapper.registry is Base.registry
+        partial = facts()
+        from app.services import background_jobs, account_storage, export_retention
+        if sys.argv[3] == "content_noise_scan":
+            from app.services import content_cleanup
+        else:
+            from app.services import derived_rebuild
+        configure_mappers()
+        assert partial == facts()
+        _select_model_registration("job", following)
+        configure_mappers()
+        assert models.BackgroundJob is BackgroundJob
+        print(json.dumps({"partial": partial, **facts()}))
+    """, job_type, fallback)
+    partial = result["partial"]
+    assert partial["mappers"] == len(partial["tables"]) == expected
+    assert {"administration", "support_request", "skill_bundle", "context_continuation"} <= set(partial["modules"])
+    assert ("content_cleanup" in partial["modules"]) == (job_type == "content_noise_scan")
+    assert {"append_item", "access", "conversation_split"}.isdisjoint(partial["modules"])
+    assert result["tables"] == _declared_tables()
+    assert result["mappers"] == 97
+
+
 def test_maintenance_and_complete_upgrade_preserve_class_identity_and_all_tables(tmp_path):
     result = _fresh(tmp_path, """
         from importlib.machinery import ModuleSpec
