@@ -1,5 +1,10 @@
 # PWA and Offline Resilience Contract
 
+<a id="account-switch"></a>
+## 账号切换与原副本保护
+
+在认证模式下，服务端身份必须与当前资料库所有者相符。换号会中止旧下载并撤销本窗口的附件链接。重新验证期间可查看原暂停回执，不能用另一账号提交、恢复或撤销。批量失败仅重试未完成目标，目录或本机副本变化时重新核对。完整和差分写入先在事务中撤下待替换记录。若新记录与保留记录或其他对话冲突，则整笔撤回。待同步内容继续按本机版本保留。见[换号验证](../execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-accounts)和[历史包断网重开](../execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-history)。
+
 <a id="record-updates"></a>
 ## 按记录更新本机副本
 

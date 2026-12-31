@@ -1,5 +1,7 @@
 # Project State
 
+开发版[离线下载换号保护](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#account-switch)已修复链接残留、跨对话覆盖和错账号提交。[v1/v2/v3 升级与断网重开](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-history)已用合成资料验证，未上线。
+
 开发版[本机空间恢复](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#storage-recovery)可从离线下载失败处查看短缺量、清理所选附件和继续原任务。[切换、故障与浏览器验收](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-space)已在隔离环境通过，未上线。
 
 开发版[离线更新](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#record-updates)可按记录更新并复用实际核验过的本机附件。完整下载仍为 v3，旧包与 Dexie v2 保持兼容。[小样本、历史版本和故障测试](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-changes)与[原替换基线](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)分列。整栈、大包和生产尚待核验。
