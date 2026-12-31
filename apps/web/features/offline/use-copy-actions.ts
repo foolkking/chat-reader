@@ -10,7 +10,7 @@ import { OfflinePendingChangedError, readOfflinePending } from "../../lib/offlin
 
 export type CopyAction = "download" | "update" | "clear" | "remove";
 
-type CopyNotice = { message: string; error: boolean; jobs?: Set<string> };
+type CopyNotice = { message: string; error: boolean; jobs?: Set<string>; manageStorage?: boolean };
 
 function batchFeedback(notice: CopyNotice | null, downloads: OfflineDownload[], zh: boolean) {
   if (!notice?.jobs) return notice;
@@ -25,10 +25,11 @@ function batchFeedback(notice: CopyNotice | null, downloads: OfflineDownload[], 
   if (current) parts.push(`${current.label} ${current.progress}%`);
   if (cancelled) parts.push(zh ? `已取消 ${cancelled}` : `${cancelled} cancelled`);
   if (failed.length) {
-    const first = failed[0];
+    const first = failed.find(row => row.error === "QUOTA") ?? failed[0];
     parts.push(zh ? `${failed.length} 项未完成` : `${failed.length} failed`);
     parts.push(`${first.label}: ${offlineDownloadFailureMessage(first.error, zh, false)}`);
-    parts.push(zh ? "请在「离线与同步」查看任务。" : "Review tasks in Offline & sync.");
+    if (first.error !== "QUOTA") parts.push(zh ? "请在「离线与同步」查看任务。" : "Review tasks in Offline & sync.");
+    else return { jobs: ids, message: parts.join(" · "), error: true, manageStorage: true };
   }
   return { jobs: ids, message: parts.join(" · "), error: !!failed.length };
 }

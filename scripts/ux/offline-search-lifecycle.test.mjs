@@ -100,6 +100,7 @@ function fixture({ allowed = true } = {}) {
       setTimeout: setTimer, clearTimeout: clearTimer,
     },
     setTimeout: setTimer, clearTimeout: clearTimer, navigator: {},
+    offlineStorageEstimate: async () => undefined,
     libraryActivityTime: () => 0, searchOfflinePage: async query => ({ items: await search(query), has_more: false }),
     searchComposing: false, searchOffset: 0, setSearchPageBusy: setter("busy"), setSearchMore: setter("more"),
     searchIndexReady: true,

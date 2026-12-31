@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { strToU8, zipSync } from "fflate";
 
 async function openCopies(page: Page, betaAvailable = true) {
   const conversations = ["Alpha", "Beta", "Gamma"].map(id => ({
@@ -40,6 +42,114 @@ async function openCopies(page: Page, betaAvailable = true) {
   await expect(manager.getByRole("checkbox", { name: /Beta/ })).toBeVisible();
   return { manager, requests };
 }
+
+for (const width of [360, 1440]) test(`${width}px: storage recovery protects pending copies and retries the accepted package`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: width === 360 ? 720 : 900 });
+  const { manager, requests } = await openCopies(page);
+  await page.keyboard.press("Escape");
+  await expect(manager).toHaveCount(0);
+  const bytes = Buffer.alloc(8192, 97);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const cacheSize = () => page.evaluate(async () => (await (await caches.open("chat-reader-offline-assets-v1")).keys()).length);
+  await page.evaluate(async ({ hash, size }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("chat-reader-offline-library");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction(["attachments", "settings"], "readwrite");
+    for (const id of ["Alpha", "Beta"]) tx.objectStore("attachments").put({
+      id, conversation_id: id, sha256: hash, byte_size: size, display_name: `${id}.txt`,
+      content_path: `assets/${id}.txt`, detected_mime_type: "text/plain", resolution_status: "ready",
+    });
+    tx.objectStore("settings").put({ key: "notebook-draft:Beta", value: { conversation_id: "Beta", text: "Local changes" } });
+    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); });
+    db.close();
+    const cache = await caches.open("chat-reader-offline-assets-v1");
+    for (const id of ["Alpha", "Beta"]) await cache.put(`https://offline.chat-reader.local/assets/${id}/${hash}`, new Response(new Uint8Array(size).fill(97)));
+  }, { hash, size: bytes.length });
+  await page.goto("/library?manage=storage");
+  await expect(manager).toBeVisible();
+  await expect(manager.getByRole("button", { name: /空间管理|Storage/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(manager.getByText(/^(可清理附件约|Removable files ≈) 8\.0 KiB$/)).toBeVisible();
+  expect(await cacheSize()).toBe(2);
+  await page.keyboard.press("Escape");
+  await expect(manager).toHaveCount(0);
+  const admissions: string[] = [], downloads: string[] = [];
+  const body = Buffer.from(zipSync({ "package.json": strToU8(JSON.stringify({
+    format: "chat-reader-offline-package", version: 3, scope: "conversation", scope_id: "Gamma", asset_mode: "none",
+    catalog_revision: "synthetic", update_mode: "conversation-delta",
+    conversations: [{ id: "Gamma", title: "Gamma installed", display_title: "Gamma installed", offline_revision: 2,
+      messages: [], headings: [], annotations: [], search_documents: [], attachments: [], message_count: 0, turn_count: 0 }],
+  })) }));
+  await page.route("**/api/offline/packages", route => {
+    admissions.push(route.request().postDataJSON().conversation_id);
+    return route.fulfill({ json: { job_id: "gamma-job", package_id: "gamma-package" } });
+  });
+  await page.route("**/api/tasks/gamma-job", route => route.fulfill({ json: {
+    status: "committed", result: { package_id: "gamma-package", sha256: createHash("sha256").update(body).digest("hex") },
+  } }));
+  await page.route("**/api/offline/packages/gamma-package/download", route => {
+    downloads.push("Gamma");
+    return route.fulfill({ contentType: "application/zip", body });
+  });
+  await page.evaluate(() => {
+    navigator.storage.estimate = async () => ({
+      quota: 2 * 1024 ** 2,
+      usage: (await (await caches.open("chat-reader-offline-assets-v1")).keys()).length === 2 ? 1024 ** 2 : 1024 ** 2 - 8192,
+    });
+  });
+  const shelf = page.locator("aside:visible").first();
+  await shelf.getByRole("button", { name: /^(下载对话|Download)$/ }).click();
+  await manager.getByRole("checkbox", { name: /Gamma/ }).check();
+  await manager.getByRole("button", { name: /下载所选|Download selected/ }).click();
+  const confirm = page.locator('[aria-labelledby="interaction-dialog-title"]');
+  await confirm.getByRole("button", { name: /^(下载|Download)$/ }).click();
+  await expect(manager.getByRole("alert")).toContainText(/浏览器空间不足|Browser storage is full/);
+  await manager.getByRole("button", { name: /管理本机空间|Manage device storage/ }).press("Enter");
+  await expect(manager.getByRole("searchbox")).toBeFocused();
+  await expect(manager.getByText(/^(可清理附件约|Removable files ≈) 8\.0 KiB$/)).toBeVisible();
+  expect(await cacheSize()).toBe(2);
+  await page.keyboard.press("Escape");
+  const manage = shelf.getByRole("button", { name: /管理本机空间|Manage device storage/ });
+  await expect(manage).toBeVisible();
+  await expect(shelf.getByText(/已完成 0\/1|0\/1 completed/)).toHaveCount(1);
+  await expect(shelf.getByText(/还差约|Short by about/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("quota-shortfall.png") });
+  await manage.press("Enter");
+  await expect(manager.getByText(/^(可清理附件约|Removable files ≈) 8\.0 KiB$/)).toBeVisible();
+  const beta = manager.getByRole("checkbox", { name: /Beta/ });
+  await beta.check();
+  const clear = manager.getByRole("button", { name: /^(仅清附件|Clear files only)$/ });
+  await expect(clear).toBeDisabled();
+  await expect(manager.getByRole("button", { name: /移除本机副本|Remove copies/ })).toBeDisabled();
+  await expect(manager.locator("footer")).toContainText(/先同步或取消选择|Sync or deselect/);
+  await page.screenshot({ path: info.outputPath("quota-protected.png") });
+  await beta.uncheck();
+  await manager.getByRole("checkbox", { name: /Alpha/ }).check();
+  await expect(clear).toBeEnabled();
+  expect(await manager.evaluate(el => el.scrollWidth <= el.clientWidth && Array.from(el.querySelectorAll("button,select,input"))
+    .every(node => node.getBoundingClientRect().right <= innerWidth + 1))).toBe(true);
+  await clear.press("Enter");
+  await expect(confirm).toContainText("8.0 KiB");
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  expect(await cacheSize()).toBe(2);
+  await clear.click();
+  await confirm.getByRole("button", { name: /^(仅清附件|Clear files)$/ }).click();
+  await expect(manager.getByText(/^(可清理附件约|Removable files ≈) 0 B$/)).toBeVisible();
+  expect(await cacheSize()).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(manage).toBeFocused();
+  await shelf.getByRole("button", { name: /重试离线下载|Retry offline download/ }).click();
+  await expect(shelf.getByRole("button", { name: /^(已下载|Downloaded) \(3\)$/ })).toBeVisible();
+  await expect(manage).toHaveCount(0);
+  expect(admissions).toEqual(["Gamma"]);
+  expect(downloads).toEqual(["Gamma", "Gamma"]);
+  expect(requests).toEqual([]);
+  expect(await cacheSize()).toBe(1);
+});
 
 for (const width of [320, 360, 1440]) test(`${width}px: filtered removal and single-copy actions preserve other selections`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: width === 320 ? 568 : width === 360 ? 680 : 850 });

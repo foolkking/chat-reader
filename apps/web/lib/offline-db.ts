@@ -604,6 +604,30 @@ function estimateOfflineStorageBytes(
   );
 }
 
+export async function offlineStorageEstimate() {
+  try { return await navigator.storage?.estimate?.(); } catch { return undefined; }
+}
+
+async function checkOfflineSpace(required: number, stage: "transfer" | "write") {
+  if (required <= 0 || !Number.isSafeInteger(required)) return;
+  const estimate = await offlineStorageEstimate();
+  if (estimate?.quota === undefined || estimate.usage === undefined) return;
+  const available = Math.max(0, Math.floor(estimate.quota - estimate.usage));
+  if (required > available) {
+    throw new OfflinePackageImportError("QUOTA", "Insufficient space for this offline package.", undefined,
+      { stage, required, available });
+  }
+}
+
+// Dexie may wrap the browser exception in a BulkError or an inner error.
+function isOfflineQuotaError(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== "object" || depth > 3) return false;
+  const { name, inner, cause, failures } = error as { name?: string; inner?: unknown; cause?: unknown; failures?: unknown[] };
+  return name === "QuotaExceededError" || isOfflineQuotaError(inner, depth + 1)
+    || isOfflineQuotaError(cause, depth + 1)
+    || (Array.isArray(failures) && failures.some(item => isOfflineQuotaError(item, depth + 1)));
+}
+
 export async function importOfflinePackage(packageId: string, response: Response, options: {
   signal?: AbortSignal; onWriting?: () => void | Promise<void>; expectedConversationId?: string;
   minimumRevision?: number; expectedHash?: string;
@@ -620,10 +644,7 @@ export async function importOfflinePackage(packageId: string, response: Response
   if (Number.isFinite(declaredBytes) && declaredBytes > compressedLimit) {
     throw new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
   }
-  const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
-  if (declaredBytes > 0 && estimate?.quota !== undefined && estimate?.usage !== undefined && declaredBytes > estimate.quota - estimate.usage) {
-    throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.");
-  }
+  await checkOfflineSpace(declaredBytes, "transfer");
   const compressed = await readOfflineArchiveBounded(response, options.signal, compressedLimit, options.expectedChange?.sha256 ?? options.expectedHash);
   options.signal?.throwIfAborted();
   const check = () => { options.signal?.throwIfAborted(); assertOfflineAccess(access); };
@@ -687,10 +708,7 @@ export async function importOfflinePackage(packageId: string, response: Response
   // failure is reported immediately instead of aborting halfway through a
   // thousands-of-documents bulk write.
   const requiredStorageBytes = estimateOfflineStorageBytes(payload, packageJsonBytes, archive.expanded - packageJsonBytes);
-  const currentEstimate = await navigator.storage?.estimate?.().catch(() => estimate);
-  if (currentEstimate?.quota !== undefined && currentEstimate.usage !== undefined && requiredStorageBytes > currentEstimate.quota - currentEstimate.usage) {
-    throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.");
-  }
+  await checkOfflineSpace(requiredStorageBytes, "write");
   const packageMeta: OfflinePackageMeta = {
     id: packageId,
     scope: payload.scope,
@@ -952,7 +970,7 @@ export async function importOfflinePackage(packageId: string, response: Response
     }
     const errorName = error instanceof Error ? error.name : "";
     const errorMessage = error instanceof Error ? error.message : String(error);
-    if (errorName === "QuotaExceededError") {
+    if (isOfflineQuotaError(error)) {
       throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.", { cause: error });
     }
     if (errorName === "AbortError" || /transaction was aborted|operations failed/i.test(errorMessage)) {
@@ -1136,7 +1154,7 @@ export async function measureOfflineStorage(signal: AbortSignal) {
       summary.cacheReadFailed = true;
     }
   }
-  const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
+  const estimate = await offlineStorageEstimate();
   check();
   summary.browserUsage = estimate?.usage ?? null;
   summary.browserQuota = estimate?.quota ?? null;
@@ -1542,7 +1560,7 @@ function offlineAttachmentCacheUrl(attachmentId: string, sha256?: string): strin
 
 export async function requestPersistentStorage(): Promise<{ persisted: boolean; quota: number | null; usage: number | null }> {
   const persisted = await navigator.storage?.persist?.().catch(() => false) ?? false;
-  const estimate: StorageEstimate | undefined = await navigator.storage?.estimate?.().catch(() => undefined);
+  const estimate = await offlineStorageEstimate();
   return { persisted, quota: estimate?.quota ?? null, usage: estimate?.usage ?? null };
 }
 

@@ -11,8 +11,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ConversationReader } from "../conversations/conversation-reader";
 import { ApiRequestError, getOfflineCatalog } from "../../lib/api";
-import { OfflinePackageImportError, offlineDb, subscribeCopyCleanup, type OfflineConversationRecord, type OfflineSearchDocument } from "../../lib/offline-db";
-import { offlineDownloadSummary, offlineQueueIsPaused } from "../../lib/offline-download-progress";
+import { OfflinePackageImportError, offlineDb, offlineStorageEstimate, subscribeCopyCleanup, type OfflineConversationRecord, type OfflineSearchDocument } from "../../lib/offline-db";
+import { offlineQueueIsPaused } from "../../lib/offline-download-progress";
 import { OfflineDownloadRecovery } from "../../components/offline-download-recovery";
 import { offlineReaderDataSource, resolveOfflineSearchResult } from "../../lib/reader-data-source";
 import { matchesLibrarySearchTarget, searchResultHref, type SearchResultReplay } from "../search/search-result-target";
@@ -69,6 +69,7 @@ export function LibraryShell() {
   const copyActions = useCopyActions(zh, downloadRecords);
   const [conversations, setConversations] = useState<OfflineConversationRecord[]>([]);
   const requestedId = searchParams?.get("conversationId") ?? null;
+  const storageRequested = searchParams?.get("manage") === "storage";
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [appliedRequestedId, setAppliedRequestedId] = useState<string | null>();
   const [mobileOpen, setMobileOpen] = useState(!selectedId);
@@ -137,6 +138,14 @@ export function LibraryShell() {
     if (requestedId) { setSelectedId(requestedId); setMobileOpen(false); }
     setAppliedRequestedId(requestedId);
   }, [requestedId]);
+
+  useEffect(() => {
+    if (!storageRequested || localRead.phase !== "ready") return;
+    setManager("storage");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("manage");
+    window.history.replaceState(null, "", url);
+  }, [storageRequested, localRead.phase]);
 
   // A cached Library navigation can complete without replaying the global
   // window-load hook that normally starts shell reconciliation. Keep the
@@ -336,8 +345,8 @@ export function LibraryShell() {
         if (libraryMountedRef.current && sequence === reloadSequenceRef.current) setSearchFailed(true);
       }
       if (!libraryMountedRef.current || sequence !== reloadSequenceRef.current) return;
-      const estimate: StorageEstimate | undefined = await navigator.storage?.estimate?.().catch(() => undefined);
-      const persisted = await navigator.storage?.persisted?.().catch(() => false);
+      const estimate = await offlineStorageEstimate();
+      const persisted = await Promise.resolve().then(() => navigator.storage?.persisted?.()).catch(() => false);
       if (!libraryMountedRef.current || sequence !== reloadSequenceRef.current) return;
       setStorage({ persisted: persisted ?? false, quota: estimate?.quota ?? null, usage: estimate?.usage ?? null });
     });
@@ -589,9 +598,10 @@ export function LibraryShell() {
   const retainedFailureCopy = downloadFailure && conversations.some(conversation => downloadFailure.scope === "all"
     || downloadFailure.scope === "conversation" && downloadFailure.scopeId === conversation.id
     || downloadFailure.scope === "project" && downloadFailure.scopeId === conversation.project_id);
-  const sidebarError = error ?? requestedFailureMessage ?? (downloadFailure ? `${offlineDownloadSummary(downloadFailure, zh)} · ${offlineDownloadFailureMessage(downloadFailure.error, zh, Boolean(retainedFailureCopy))}` : catalogQuery.isError ? offlineCatalogErrorMessage(catalogQuery.error, zh) : null);
+  const sidebarError = error ?? requestedFailureMessage ?? (downloadFailure ? offlineDownloadFailureMessage(downloadFailure.error, zh, Boolean(retainedFailureCopy)) : catalogQuery.isError ? offlineCatalogErrorMessage(catalogQuery.error, zh) : null);
   const recoveryControls = downloadFailure && !failedDownload ? <OfflineDownloadRecovery
     key={downloadFailure.id} item={downloadFailure} zh={zh} disabled={!online || Boolean(download) || retryingDownload}
+    onManageStorage={localRead.phase === "ready" ? () => manage("storage") : undefined}
     retryLabel={zh ? "重试离线下载" : "Retry offline download"} onRetry={retryDownload} onAction={async work => {
       if (retryingDownload) return;
       setRetryingDownload(true); setError(null);

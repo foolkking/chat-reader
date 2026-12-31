@@ -3,11 +3,14 @@ import { Sha256Accumulator } from "./offline-sha256";
 
 export type OfflinePackageImportErrorCode = "DOWNLOAD" | "QUOTA" | "CAPACITY" | "MALFORMED" | "STORAGE_WRITE" | "OFFLINE_BASE_CHANGED" | "OFFLINE_SOURCE_CHANGED";
 
+export type OfflineSpaceEstimate = { stage: "transfer" | "write"; required: number; available: number };
+
 export class OfflinePackageImportError extends Error {
   constructor(
     public readonly code: OfflinePackageImportErrorCode,
     message: string,
     options?: ErrorOptions,
+    readonly space?: OfflineSpaceEstimate,
   ) {
     super(message, options);
     this.name = "OfflinePackageImportError";

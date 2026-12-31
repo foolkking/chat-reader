@@ -31,6 +31,7 @@ const access = { captureOfflineAccess: () => 1, assertOfflineAccess: () => {} };
 
 function fixture() {
   const assets = new Map(), versions = [], rows = {};
+  const storage = { estimate: async () => ({ quota: 1e9, usage: 123 }) };
   const cache = {
     match: async url => assets.has(url) ? new Response(assets.get(url)) : undefined,
     put: async (url, response) => assets.set(url, new Uint8Array(await response.arrayBuffer())),
@@ -47,7 +48,7 @@ function fixture() {
     "./offline-write-guard": {}, "./offline-download-progress": {}, "./request-deadline": deadline,
     "./reading-position-sync": {}, "./offline-continuation": { readOfflineContinuation: async () => undefined },
     "./image-display": { validatedImageDisplay: () => null, validatedImageGeometry: () => null },
-  }, { navigator: { storage: { estimate: async () => ({ quota: 1e9, usage: 123 }) } }, caches: { open: async () => cache } });
+  }, { navigator: { storage }, caches: { open: async () => cache } });
   assert.deepEqual(versions, [1, 2]);
   const db = module.offlineDb;
   for (const name of ["conversations", "messages", "blocks", "headings", "searchDocuments", "attachments", "packages",
@@ -67,8 +68,53 @@ function fixture() {
     const packed = zipSync({ ...extra, "package.json": strToU8(JSON.stringify(payload)) });
     return module.importOfflinePackage("p", new Response(packed), { expectedConversationId: "c", signal });
   };
-  return { run, assets, db, module, rows, cache };
+  return { run, assets, db, module, rows, cache, storage };
 }
+
+test("space preflight measures the current write, accepts an exact fit and handles unavailable estimates", async () => {
+  const f = fixture();
+  const install = () => f.run(3, [attachment("f")], { [path]: synthetic });
+  f.storage.estimate = async () => ({ quota: 0, usage: 0 });
+  let required;
+  await assert.rejects(install(), error => {
+    assert.equal(error.code, "QUOTA");
+    assert.equal(error.space.stage, "write");
+    assert.equal(error.space.available, 0);
+    required = error.space.required;
+    assert.ok(required > synthetic.length);
+    return true;
+  });
+  f.storage.estimate = async () => ({ quota: required + 10, usage: 11 });
+  await assert.rejects(install(), error => {
+    assert.deepEqual(error.space, { required, available: required - 1, stage: "write" });
+    return true;
+  });
+  assert.equal(f.assets.size, 0);
+  assert.equal(f.rows.packages.length, 0);
+  f.storage.estimate = async () => ({ quota: required + 11, usage: 11 });
+  await install();
+  assert.equal(f.assets.size, 1);
+  f.storage.estimate = () => { throw new DOMException("unavailable", "SecurityError"); };
+  await install();
+  delete f.storage.estimate;
+  await install();
+  f.storage.estimate = async () => ({ quota: 11, usage: 9 });
+  await assert.rejects(f.module.importOfflinePackage("p", new Response("zip", { headers: { "Content-Length": "3" } })), error => {
+    assert.deepEqual(error.space, { required: 3, available: 2, stage: "transfer" });
+    return true;
+  });
+});
+
+test("quota failure inside a browser bulk write retains the reason and restores cached originals", async () => {
+  const f = fixture();
+  f.db.attachments.bulkPut = async () => {
+    throw Object.assign(new Error("some operations failed"), { name: "BulkError",
+      failures: [new DOMException("device filled during write", "QuotaExceededError")] });
+  };
+  await assert.rejects(f.run(3, [attachment("a")], { [path]: synthetic }), { code: "QUOTA" });
+  assert.equal(f.assets.size, 0);
+  assert.equal(f.rows.packages.length, 0);
+});
 
 for (const version of [1, 2, 3]) test(`v${version} offline import retains Dexie v2 and accepts an unknown transport length`, async () => {
   const f = fixture();

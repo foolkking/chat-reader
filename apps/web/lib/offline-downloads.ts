@@ -5,6 +5,7 @@ import { liveQuery } from "dexie";
 import { assertOfflineAccess, captureOfflineAccess, notifyAuthenticationFailure, authenticationGeneration } from "./offline-access";
 import { importOfflinePackage, inspectOfflineCopyAssets, offlineDb, OfflinePackageImportError, prepareOfflineChanges } from "./offline-db";
 import type { OfflineChangeBase } from "./offline-changes";
+import type { OfflineSpaceEstimate } from "./offline-archive";
 import { planOfflineConversationDownloads, sameOfflineDownloadTargets } from "./offline-download-plan";
 import { canUseServer } from "./server-session";
 import { offlineAuthenticationRequired } from "./offline-access";
@@ -21,6 +22,7 @@ export type OfflineDownload = {
   createdAt: string; updatedAt: string;
   admissionStarted?: boolean;
   pendingBase?: OfflineChangeBase;
+  space?: OfflineSpaceEstimate;
   expectedCopy?: { revision: number; generation: string } | null;
   expectsChanges?: boolean;
   fullRetryIds?: string[];
@@ -339,7 +341,7 @@ export async function retryOfflineDownload(
       await db.settings.put({ key: CANCELLATION_PREFIX + current.idempotencyKey,
         value: { download: current, attempts: 0, retryAt: 0 } satisfies PendingCancellation });
     }
-    await patch(db, id, { state: "queued", progress: 0, error: null, cancelRequested: false, queuePaused: false,
+    await patch(db, id, { state: "queued", progress: 0, error: null, space: undefined, cancelRequested: false, queuePaused: false,
       assetMode, conversationResults, attemptRevision: (current.attemptRevision ?? 0) + 1,
       ...(reducedAssets && (current.jobId || current.admissionStarted) ? { serverCancellation: "pending" as const } : {}),
       ...(rebuild ? { jobId: null, packageId: null, admissionStarted: false, currentConversationId: undefined, currentConversationLabel: undefined,
@@ -619,7 +621,8 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
       return; // Navigation/network loss retains resumable state.
     } else {
       const code = downloadFailureCode(error);
-      await patch(db, record.id, { state: "failed", error: code, queuePaused: offlineFailurePausesQueue(code) });
+      await patch(db, record.id, { state: "failed", error: code, queuePaused: offlineFailurePausesQueue(code),
+        space: error instanceof OfflinePackageImportError && code === "QUOTA" ? error.space : undefined });
     }
   } finally { cancellation.unsubscribe(); controllers.delete(initial.id); changed(); }
 }

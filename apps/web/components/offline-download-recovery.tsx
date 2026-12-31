@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { offlineDownloadFailureMessage, offlineFailureCanRetry } from "../lib/offline-download-errors";
 import { offlineDownloadCounts, offlineDownloadSummary } from "../lib/offline-download-progress";
+import { inventoryBytes } from "../lib/offline-inventory";
 import { retryOfflineDownload, type OfflineAssetMode, type OfflineDownload } from "../lib/offline-downloads";
 import { assertOfflineAccess, captureOfflineAccess } from "../lib/offline-access";
 import { useInteractionDialog } from "./interaction-dialog-provider";
@@ -10,15 +11,20 @@ import { useInteractionDialog } from "./interaction-dialog-provider";
 // A reader recovers unfinished copies without redoing their successful work.
 // Existing paper/graphite/sea-green tokens, flat divided rows, no raised cards;
 // application text-sm/text-xs and the 4px spacing grid, with 44px controls.
-export function OfflineDownloadRecovery({ item, zh, disabled, onRetry, onAction, retryLabel }: {
+export function OfflineDownloadRecovery({ item, zh, disabled, onRetry, onAction, retryLabel, onManageStorage }: {
   item: OfflineDownload; zh: boolean; disabled: boolean;
   retryLabel?: string;
+  onManageStorage?: () => void;
   onRetry: () => void;
   onAction: (work: () => Promise<unknown>) => Promise<unknown>;
 }) {
   const { confirm } = useInteractionDialog();
   const [shown, setShown] = useState(10);
   const counts = offlineDownloadCounts(item);
+  const quota = item.state === "failed" && item.error === "QUOTA";
+  const space = quota && item.space && item.space.required > item.space.available ? item.space : undefined;
+  const manageLabel = zh ? "管理本机空间" : "Manage device storage";
+  const manageStyle = "inline-flex min-h-11 items-center font-medium text-[var(--link)] underline underline-offset-2";
   const failures = (item.targetConversationIds ?? []).flatMap((id, index) => {
     const result = item.conversationResults?.[id];
     return result?.state === "failed" ? [{ id, index, ...result }] : [];
@@ -41,7 +47,15 @@ export function OfflineDownloadRecovery({ item, zh, disabled, onRetry, onAction,
   return <div className="space-y-2 text-xs text-secondary">
     {counts.total ? <p>{offlineDownloadSummary(item, zh)}</p> : null}
     {item.state === "failed" && item.currentConversationLabel ? <p className="break-words">{zh ? "停在：" : "Stopped at: "}{item.currentConversationLabel}</p> : null}
-    {item.queuePaused ? <p>{zh ? "后续下载已暂停；处理此项后继续。旧副本仍可阅读。" : "Later downloads are paused until this item is resolved. Older copies remain readable."}</p> : null}
+    {item.queuePaused ? <p>{zh ? "后续下载已暂停。处理此项后继续，旧副本仍可阅读。" : "Later downloads are paused until this item is resolved. Older copies remain readable."}</p> : null}
+    {quota && <div className="border-l-2 border-[var(--border)] pl-3">
+      {space && <p className="tabular-nums leading-5">{zh
+        ? `${space.stage === "transfer" ? "下载此包" : "写入本机"}还差约 ${inventoryBytes(space.required - space.available)}。`
+        : `Short by about ${inventoryBytes(space.required - space.available)} for this ${space.stage === "transfer" ? "download" : "write"}.`}</p>}
+      {onManageStorage
+        ? <button type="button" className={manageStyle} onClick={onManageStorage}>{manageLabel}</button>
+        : <a className={manageStyle} href="/library?manage=storage">{manageLabel}</a>}
+    </div>}
     {failures.length > 1 || failures.length === 1 && counts.total > 1 ? <details>
       <summary className="flex min-h-11 cursor-pointer items-center text-primary">{zh ? "查看未完成项及原因" : "Review unfinished items and reasons"}</summary>
       <ul className="divide-y divide-[var(--border)]">

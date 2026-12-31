@@ -211,11 +211,27 @@ try {
       await page.screenshot({ path: join(out, `${width}-${locale}-${theme}-paused.png`), fullPage: true });
       const retry = failed.getByRole("button", { name: /仅重试未完成项|Retry unfinished only/ });
       interruption = null;
+      const required = archive("synthetic-5", 2, 3, "all").length;
+      await page.evaluate(quota => {
+        navigator.storage.estimate = async () => ({ quota, usage: 1 });
+      }, required);
+      await retry.press("Enter");
+      await expect.poll(async () => (await snapshot()).downloads.find(item => item.id === ids.first).state).toBe("queued");
+      await page.evaluate(() => window.gate.resumeOfflineDownloads(new AbortController().signal));
+      state = await snapshot(); row = state.downloads.find(item => item.id === ids.first);
+      assert.equal(row.error, "QUOTA"); assert.equal(row.queuePaused, true);
+      assert.deepEqual(row.space, { stage: "transfer", required, available: required - 1 });
+      assert.equal(row.jobId, pausedJob); assert.equal(admissions.length, 5);
+      assert.equal(state.downloads.find(item => item.id === ids.later).state, "queued");
+      await expect(failed).toContainText(locale === "zh-CN" ? "还差约 1 B" : "Short by about 1 B");
+      await expect(failed.getByRole("link", { name: /管理本机空间|Manage device storage/ })).toHaveAttribute("href", "/library?manage=storage");
+      await page.evaluate(() => { delete navigator.storage.estimate; });
       await retry.focus(); await retry.press("Enter");
       await expect.poll(async () => (await snapshot()).downloads.find(item => item.id === ids.first).state).toBe("queued");
       await page.evaluate(() => window.gate.resumeOfflineDownloads(new AbortController().signal));
       state = await snapshot(); row = state.downloads.find(item => item.id === ids.first);
       assert.equal(row.error, "PARTIAL"); assert.equal(row.queuePaused, false);
+      assert.equal(row.space, undefined);
       await page.evaluate(() => window.gate.resumeOfflineDownloads(new AbortController().signal));
       assert.equal((await snapshot()).downloads.find(item => item.id === ids.later).state, "completed");
       // Retry repairs the damaged package, not capacity and not completed rows.
