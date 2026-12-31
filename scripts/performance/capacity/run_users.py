@@ -22,6 +22,8 @@ from truth import Reject, check, fields, loads, one, uid
 
 TARGETS = {256: 5, 512: 100, 1024: 1000}
 ROUNDS = 3
+CONTROL_REVISION = "83f9c9ac2ac1b6d65b1f483c2060bc86977b0f0c"
+CONTROL_TREE = "315e2502757dd138b0c00490a16080215dd276cb8d3b0c580b46693166136e67"
 
 
 def distribution(samples):
@@ -339,6 +341,36 @@ def exercise(admin, result, *, admission=False):
     check(all(not row["first_error"] for row in scenarios.values()), "scenario.failed")
 
 
+def paired_control(root, output, storage, source, receipt, workload):
+    """Run the same driver on the pinned service in an independent, disposable stack."""
+    from peer_operations import exercise as peers
+    from simultaneous import exercise as burst
+
+    profile = receipt["profile"]
+    check(receipt["tier"] == 512 and profile in ("peers", "simultaneous")
+          and workload is (peers if profile == "peers" else burst)
+          and os.environ.get("MATRIX_COMPACT_WEB") == "1"
+          and os.environ.get("MATRIX_PRELOAD") != "1" and os.environ.get("MATRIX_COMPACT_BURST") != "1"
+          and os.environ.get("GITHUB_EVENT_NAME") == "push"
+          and os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-512-pair-"),
+          "invalid_paired_profile")
+    control = source / ".burst-control"
+    check(not control.is_symlink() and control.is_dir() and (control / ".git").is_dir()
+          and subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=control, text=True,
+                                      timeout=10).strip() == CONTROL_REVISION, "invalid_control_revision")
+    directory = output / "control"
+    directory.mkdir()
+    # Keep the historical 4 GiB 'baseline' variant and its source pin separate.
+    result = case(root, directory, storage, "candidate", control, CONTROL_REVISION, 512, CONTROL_TREE,
+                  user_workload=workload, operations=True, operation_burst=profile == "simultaneous")
+    receipt["control"] = {key: result.get(key) for key in ("revision", "tree_sha256", "status", "stage", "reason")}
+    # A workload failure is evidence. A setup or isolation failure invalidates
+    # the pair and must not lead to a second measurement in a dirty environment.
+    check(result.get("revision") == CONTROL_REVISION and result.get("tree_sha256") == CONTROL_TREE
+          and result.get("removed_own_container") and result.get("removed_workspace")
+          and not result.get("cleanup_error") and result.get("stage_stats"), "invalid_control_measurement")
+
+
 def main():
     root = check_host()
     tier = int(os.environ["TIER"])
@@ -375,12 +407,18 @@ def main():
             resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
         docker = receipt["docker"] = docker_config()
         storage = {"runner": root, "docker": Path(docker["DockerRootDir"])}
+        if os.environ.get("MATRIX_PAIRED") == "1":
+            paired_control(root, output, storage, source, receipt, workload)
         result = case(root, output, storage, "candidate", source, sha, tier, None,
                       user_workload=workload,
                       operation_burst=profile in ("simultaneous", "expanded"),
                       operations=profile in ("operations", "peers", "cohorts", "simultaneous", "expanded"))
         receipt["status"] = result["status"]
-        return int(result["status"] != "passed")
+        if "control" in receipt:
+            receipt["candidate_status"] = result["status"]
+            if receipt["control"]["status"] != "passed":
+                receipt["status"] = "failed"
+        return int(receipt["status"] != "passed")
     finally:
         write(output / "run.json", dict(receipt, end=now()))
 

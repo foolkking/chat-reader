@@ -1,6 +1,8 @@
 from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -9,8 +11,79 @@ from unittest.mock import Mock, patch
 from probe import Probe, error_code
 from round_metrics import reconcile
 from run_matrix import attach_queue_snapshot, attach_round_metrics
-from run_users import (Participant, Reject, Scenario, TARGETS, collect_packages, distribution,
-                       exercise, recoverable_error)
+from run_users import (CONTROL_REVISION, CONTROL_TREE, Participant, Reject, Scenario, TARGETS,
+                       collect_packages, distribution, exercise, main, recoverable_error)
+
+
+class PairedRunTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.source = self.root / "workspace"
+        (self.source / ".burst-control" / ".git").mkdir(parents=True)
+        self.env = dict(GITHUB_WORKSPACE=str(self.source), GITHUB_SHA="a" * 40, GITHUB_RUN_ID="123",
+                        GITHUB_RUN_ATTEMPT="1", TIER="512", MATRIX_PROFILE="simultaneous",
+                        MATRIX_PAIRED="1", MATRIX_COMPACT_WEB="1", MATRIX_PRELOAD="0",
+                        GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/codex/core-burst-512-pair-test")
+        self.control = dict(status="failed", revision=CONTROL_REVISION, tree_sha256=CONTROL_TREE,
+                            stage_stats={"round_0": {}}, removed_own_container=True, removed_workspace=True)
+        self.measure = Mock(side_effect=[self.control, dict(status="passed")])
+
+    def invoke(self, revision=CONTROL_REVISION):
+        limits = SimpleNamespace(RLIMIT_NOFILE=7, getrlimit=lambda _: (4096, 4096))
+        with (patch.dict(os.environ, self.env), patch.dict(sys.modules, resource=limits),
+              patch("run_users.check_host", return_value=self.root),
+              patch("run_users.docker_config", return_value={"DockerRootDir": str(self.root)}),
+              patch("run_users.subprocess.check_output", return_value=revision),
+              patch("run_users.case", self.measure)):
+            return main()
+
+    def test_control_failure_preserves_both_results_and_fails_gate(self):
+        self.assertEqual(self.invoke(), 1)
+        before, after = self.measure.call_args_list
+        self.assertEqual(before.kwargs, after.kwargs)
+        self.assertTrue(before.kwargs["operation_burst"])
+        self.assertEqual(before.args[1], after.args[1] / "control")
+        self.assertEqual(before.args[4:], (self.source / ".burst-control", CONTROL_REVISION, 512, CONTROL_TREE))
+        self.assertEqual(after.args[4:], (self.source, self.env["GITHUB_SHA"], 512, None))
+        receipt = json.loads((after.args[1] / "run.json").read_text(encoding="utf8"))
+        self.assertEqual(receipt["source"], self.env["GITHUB_SHA"])
+        self.assertEqual(receipt["candidate_status"], "passed")
+        self.assertEqual(receipt["control"]["status"], "failed")
+        self.assertEqual(receipt["status"], "failed")
+
+    def test_peers_use_the_original_driver(self):
+        from peer_operations import exercise as peers
+        self.env["MATRIX_PROFILE"] = "peers"
+        self.control["status"] = "passed"
+        self.assertEqual(self.invoke(), 0)
+        self.assertEqual(self.measure.call_count, 2)
+        for call in self.measure.call_args_list:
+            self.assertIs(call.kwargs["user_workload"], peers)
+            self.assertFalse(call.kwargs["operation_burst"])
+
+    def test_candidate_failure_is_fatal(self):
+        self.control["status"] = "passed"
+        self.measure.side_effect = [self.control, dict(status="oom")]
+        self.assertEqual(self.invoke(), 1)
+
+    def test_unclean_control_stops_before_candidate(self):
+        self.control["removed_workspace"] = False
+        with self.assertRaisesRegex(Reject, "invalid_control_measurement"):
+            self.invoke()
+        self.measure.assert_called_once()
+
+    def test_wrong_revision_stops_before_build(self):
+        with self.assertRaisesRegex(Reject, "invalid_control_revision"):
+            self.invoke("b" * 40)
+        self.measure.assert_not_called()
+
+    def test_other_tier_is_not_a_control(self):
+        self.env["TIER"] = "256"
+        with self.assertRaisesRegex(Reject, "invalid_paired_profile"):
+            self.invoke()
+        self.measure.assert_not_called()
 
 
 class QueueSnapshotTests(unittest.TestCase):

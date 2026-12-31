@@ -31,6 +31,16 @@ permissions:
   contents: read
 
 jobs:
+  worker-regression:
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-pair-worker-')
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [3, 4]
+    uses: ./.github/workflows/api-quality-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+
   users:
     name: ${{ matrix.profile }} (${{ matrix.mib }})
     runs-on: ubuntu-24.04
@@ -43,17 +53,29 @@ jobs:
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-compact-256-') && '[256]' ||
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-') && '[512]' ||
             (inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
-        profile:
-          - ${{ (inputs.burst == 'simultaneous' || github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-')) && 'simultaneous' || inputs.burst == 'expanded' && 'expanded' || inputs.cohorts && 'cohorts' || inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
+        profile: >-
+          ${{ fromJSON(
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-pair-') && '["simultaneous","peers"]' ||
+            (inputs.burst == 'simultaneous' || github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-')) && '["simultaneous"]' ||
+            inputs.burst == 'expanded' && '["expanded"]' || inputs.cohorts && '["cohorts"]' ||
+            inputs.admission && '["admission"]' || startsWith(github.ref_name, 'codex/core-ops-') && '["operations"]' || '["users"]') }}
     env:
       TIER: ${{ matrix.mib }}
       MATRIX_PROFILE: ${{ matrix.profile }}
-      MATRIX_COMPACT_WEB: ${{ ((matrix.profile == 'cohorts' || matrix.profile == 'simultaneous' || matrix.profile == 'expanded') && matrix.mib == 512 || matrix.profile == 'admission' && matrix.mib == 256) && '1' || '0' }}
+      MATRIX_COMPACT_WEB: ${{ ((matrix.profile == 'cohorts' || matrix.profile == 'simultaneous' || matrix.profile == 'expanded' || matrix.profile == 'peers') && matrix.mib == 512 || matrix.profile == 'admission' && matrix.mib == 256) && '1' || '0' }}
       MATRIX_PRELOAD: ${{ contains(github.ref_name, '-preload-') && '1' || '0' }}
+      MATRIX_PAIRED: ${{ github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-pair-') && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check out the fixed service control outside the build inputs
+        if: env.MATRIX_PAIRED == '1'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 83f9c9ac2ac1b6d65b1f483c2060bc86977b0f0c
+          path: .burst-control
       - name: Measure the selected workload against the isolated stack
         env:
           MATRIX_HOST_CLASS: ${{ runner.environment }}
@@ -61,6 +83,16 @@ jobs:
           set -euo pipefail
           test "${{ inputs.cohorts && inputs.admission }}" != true
           test "${{ !inputs.burst || inputs.burst == 'disabled' || inputs.burst == 'simultaneous' || inputs.burst == 'expanded' }}" = true
+          if [[ "$MATRIX_PAIRED" == 1 ]]; then
+            test "$GITHUB_EVENT_NAME" = push
+            [[ "$GITHUB_REF" == refs/heads/codex/core-burst-512-pair-* ]]
+            [[ "$MATRIX_PROFILE" == simultaneous || "$MATRIX_PROFILE" == peers ]]
+            test "$TIER" = 512
+            test "$MATRIX_COMPACT_WEB" = 1
+            test "$MATRIX_PRELOAD" = 0
+          else
+            test "$MATRIX_PROFILE" != peers
+          fi
           if [[ "$MATRIX_PROFILE" == simultaneous || "$MATRIX_PROFILE" == expanded ]]; then
             if [[ "$GITHUB_EVENT_NAME" == push ]]; then
               test "$MATRIX_PROFILE" = simultaneous
@@ -86,7 +118,7 @@ jobs:
           export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
           cd scripts/performance/capacity
           python3 -B -m unittest -v test_matrix test_users test_operations
-          if [[ "${MATRIX_COMPACT_BURST:-}" == 1 ]]; then
+          if [[ "${MATRIX_COMPACT_BURST:-}" == 1 || "$MATRIX_PAIRED" == 1 ]]; then
             python3 -B -m unittest -v test_compact_web
           fi
           python3 -B -u run_users.py

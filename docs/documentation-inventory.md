@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 补充[轻量五人同步实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-compact-five)、[托管同机对照](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[通用执行模板](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#mixed-template)、状态及导航。启动布局和实际负载分别验收。
+
 2027-01-01 同步[256 MiB 五人轻量对照](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[十个托管作业的原始结论](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-baseline)、状态及导航。三档同步压力结果和七项独立回归分列。
 
 2027-01-01 同步[托管容量测试分支与队列统计](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[触发和只读核验](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-burst)、状态及导航。保留此前未能创建容器的记录。

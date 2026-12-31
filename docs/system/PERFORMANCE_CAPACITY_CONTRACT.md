@@ -64,6 +64,18 @@ job alone cannot qualify the matrix. A push receipt establishes the source
 revision only. Use each attempt's `run.json`, `candidate/result.json` and
 `candidate/events.jsonl` to check the workload and outcomes.
 
+Under `codex/core-burst-512-pair-*`, two independent hosted jobs measure
+the five-account `peers` and 100-account `simultaneous` workloads. Each
+job runs the current driver twice on the same runner, first with service
+revision `83f9c9ac2ac1b6d65b1f483c2060bc86977b0f0c` and its pinned build
+fingerprint, then with the pushed service. Each stack has a fresh database
+and cgroup. Compare `control/candidate/` with `candidate/` within that job.
+An invalid control or failed cleanup stops the pair. A control workload
+failure still allows the independent candidate measurement but fails the
+job. The `pair-worker-` subprefix also runs API shards 3 and 4 for process
+isolation, task delivery, model registration and supervisor checks. This
+comparison leaves the historical archive baseline unchanged.
+
 Provisioning is serial. A barrier starts each of five measured rounds. Each
 account rotates through ordinary JSON, extension ZIP, selective append with
 receipt replay, edit with a stale version check, and Reader, search, position,
