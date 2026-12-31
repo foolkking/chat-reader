@@ -40,7 +40,7 @@ def catalog(client, cid):
     return next(row for row in response.json()["conversations"] if row["id"] == cid)
 
 
-def package(client, cid, known=None, mode="all"):
+def run_package_job(client, cid, known=None, mode="all"):
     response = client.post("/api/offline/packages", headers={"Idempotency-Key": str(uuid.uuid4())}, json={
         "scope": "conversation", "conversation_id": cid, "include_assets": mode,
         "known_revisions": {} if known is None else {cid: known},
@@ -52,7 +52,11 @@ def package(client, cid, known=None, mode="all"):
         assert claim_next_job(db, job_type="offline_package") == job_id
         db.commit()
     process_background_job(job_id, session_factory=factory)
-    task = client.get(f"/api/tasks/{job_id}").json()
+    return client.get(f"/api/tasks/{job_id}").json()
+
+
+def package(client, cid, known=None, mode="all"):
+    task = run_package_job(client, cid, known, mode)
     assert task["status"] == "committed", task.get("error_message")
     download = client.get(task["result"]["download_url"])
     assert download.status_code == 200
@@ -152,12 +156,31 @@ def test_detach_keeps_historical_versions_and_rejects_current_references(owner):
     assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == "attachment_in_use"
     assert catalog(owner, cid) == before
     version = placed.json()["current_version_id"]
-    assert owner.patch(url, json={"content_markdown": "New version", "base_version_id": version}).status_code == 200
+    changed = owner.patch(url, json={"content_markdown": "New version", "base_version_id": version})
+    assert changed.status_code == 200
     assert owner.delete(path).status_code == 204
     assert owner.get(f"/api/conversations/{cid}/attachments").json()["items"] == []
     assert owner.get(f"/api/attachments/{aid}/content").content == BODY
     assert owner.get("/api/me/storage").json()["breakdown"]["attachments"] == len(BODY)
+    # Forcing a package ahead of its index must not publish stale references.
+    pending = run_package_job(owner, cid)
+    assert pending["status"] == "failed" and pending["error_message"] == "OFFLINE_INDEX_PENDING"
+    assert not (pending.get("result") or {}).get("download_url")
+    # Both edits were queued before the worker could claim the first one.
+    rebuild = uuid.UUID(changed.json()["derived_job_id"])
+    assert rebuild == uuid.UUID(placed.json()["derived_job_id"])
+    factory = auth_middleware.SessionLocal
+    with factory() as db:
+        assert claim_next_job(db) == rebuild
+        db.commit()
+    process_background_job(rebuild, session_factory=factory)
+    assert owner.get(f"/api/tasks/{rebuild}").json()["status"] == "committed"
     rows, objects = package(owner, cid)
+    current = rows[0]["messages"][0]["current_version"]
+    assert current["id"] == changed.json()["current_version_id"] and current["display_text"] == "New version"
+    document, = [row for row in rows[0]["search_documents"]
+                 if row["message_id"] == message["id"] and row["document_type"] == "message"]
+    assert document["message_version_id"] == current["id"] and document["plain_text"] == current["display_text"]
     file, = rows[0]["attachments"]
     assert file["id"] == aid and file["status"] == "detached" and file["occurrences"] == []
     assert objects == {file["content_path"]: BODY}

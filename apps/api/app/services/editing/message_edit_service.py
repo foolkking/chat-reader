@@ -31,7 +31,7 @@ from app.services.import_pipeline.canonical_draft import (
     SEARCH_DOCUMENT_VERSION,
     content_hash,
 )
-from app.services.projects.project_service import add_conversation_to_project, ensure_default_project
+from app.services.projects.project_service import add_conversation_to_project, ensure_default_project, place_conversation
 from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope, get_owned
 from app.services.search.search_indexer import (
     rebuild_search_and_toc_for_conversation,
@@ -1168,11 +1168,40 @@ def _create_version(
     relocate_existing: bool = True,
     merged_occurrences: list[MessageVersionAttachment] | None = None,
 ) -> MessageVersion:
-    import time
     _lock_unchanged_message(db, message)
+    return _persist_version(
+        db, message, text, edit_type, edit_reason, created_by, based_on_version_id,
+        version_number=_next_version_number(db, message.id),
+        plain_text=plain_text,
+        timings=timings,
+        attachment_occurrences=attachment_occurrences,
+        retained_missing_counts=retained_missing_counts,
+        relocate_existing=relocate_existing,
+        merged_occurrences=merged_occurrences,
+    )
+
+
+def _persist_version(
+    db: Session,
+    message: Message,
+    text: str,
+    edit_type: str,
+    edit_reason: str,
+    created_by: str,
+    based_on_version_id: uuid.UUID | None,
+    *,
+    version_number: int,
+    relocate_existing: bool,
+    plain_text: str | None = None,
+    timings: dict[str, float] | None = None,
+    attachment_occurrences=None,
+    retained_missing_counts: dict[uuid.UUID, int] | None = None,
+    merged_occurrences: list[MessageVersionAttachment] | None = None,
+) -> MessageVersion:
+    """Write the projection for a row just inserted or locked by this transaction."""
+    import time
     _ensure_no_transient_upload_references(text)
     parse_started = time.perf_counter()
-    next_version_number = _next_version_number(db, message.id)
     plain = plain_text if plain_text is not None else text
     block_drafts = build_basic_render_blocks(text)
     if timings is not None:
@@ -1181,7 +1210,7 @@ def _create_version(
     version = MessageVersion(
         id=uuid.uuid4(),
         message_id=message.id,
-        version_number=next_version_number,
+        version_number=version_number,
         plain_text=plain,
         display_text=text,
         blocks=[],
@@ -1267,9 +1296,11 @@ def _sync_version_attachment_links(
     import time
     version = db.get(MessageVersion, version_id)
     message = db.get(Message, version.message_id)
-    previous_links = db.query(MessageVersionAttachment).filter(
-        MessageVersionAttachment.message_version_id == message.current_version_id,
-    ).order_by(MessageVersionAttachment.display_order).all()
+    previous_links = []
+    if message.current_version_id is not None:
+        previous_links = db.query(MessageVersionAttachment).filter(
+            MessageVersionAttachment.message_version_id == message.current_version_id,
+        ).order_by(MessageVersionAttachment.display_order).all()
     previous_counts = Counter(link.attachment_id for link in previous_links)
     if replace_existing:
         db.query(MessageVersionAttachment).filter(
@@ -1498,10 +1529,14 @@ def _create_message_with_version(
     )
     db.add(message)
     db.flush()
-    version = _create_version(
+    # This UUID was inserted above. A split may have lineage in a different
+    # message, but no version or annotation can predate this new row.
+    version = _persist_version(
         db=db,
         message=message,
         text=clean_text,
+        version_number=1,
+        relocate_existing=False,
         edit_type=edit_type,
         edit_reason=edit_reason,
         created_by=created_by,
@@ -1696,12 +1731,16 @@ def create_manual_conversation(
     conversation.created_at = now
     conversation.updated_at = now
     conversation.sort_time = now
-    if project_id is None:
-        project_id = ensure_default_project(db, ownership_scope).id
-    add_conversation_to_project(
+    # A new active conversation has no prior placement to move. The placement
+    # operation locks the order and validates the owner and destination.
+    place_conversation(
         db,
-        project_id,
-        conversation.id,
+        conversation_id=conversation.id,
+        target_project_id=project_id,
+        target_section="normal",
+        before_conversation_id=None,
+        after_conversation_id=None,
+        expected_offline_revision=None,
         added_by="user",
         ownership_scope=ownership_scope,
     )

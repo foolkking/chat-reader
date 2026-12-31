@@ -400,11 +400,17 @@ def place_conversation(
     if target_section not in {"pinned", "normal"}:
         raise ProjectServiceError("Invalid target section.")
 
-    default_project = ensure_default_project(db, ownership_scope)
-    resolved_project_id = target_project_id or default_project.id
-    project = get_owned(db, Project, resolved_project_id, ownership_scope)
+    # An explicit destination must be eligible before Inbox initialization:
+    # that repair can adopt and unarchive an old project named "Inbox".
+    project = (
+        get_owned(db, Project, target_project_id, ownership_scope)
+        if target_project_id is not None else ensure_default_project(db, ownership_scope)
+    )
     if project is None or project.is_archived:
         raise ProjectServiceError("Project not found.")
+    if not project.is_default:
+        ensure_default_project(db, ownership_scope)
+    resolved_project_id = project.id
 
     relation = (
         db.query(ProjectConversation)

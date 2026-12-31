@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[手工新建与已有消息的版本处理](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#first-turn)、[PG17 读回与混合请求验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#first-turn-cost)、状态及导航。分开记录准备耗时、并发超时及离线索引依赖。
+
 2026-12-31 同步[更新空间预算与标签验证](system/ONLINE_UPDATES.md#program-space)、[临界值和合成镜像测量](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-space)、状态及导航。区分磁盘采样、预算和真实发行验收。
 
 2026-12-31 同步[程序恢复与版本指针](system/ONLINE_UPDATES.md#program-interruption)、[控制器中断、Linux 和 PG17 验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-interruption)、状态及导航。保留 Windows 原生库异常和真实切换待验范围。

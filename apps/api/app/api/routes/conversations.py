@@ -133,16 +133,18 @@ def create_conversation_endpoint(
             project_id=payload.project_id,
             ownership_scope=ownership_scope,
         )
+        # Materialize this transaction's complete turn before commit expires
+        # the ORM rows. A failed quota settlement still prevents publication.
+        response = ConversationCreateResponse(
+            conversation=_conversation_detail(result.conversation),
+            messages=_message_page(result.messages, True, db, offset=0),
+        )
         db.commit()
-        db.refresh(result.conversation)
     except (MessageEditError, ProjectServiceError) as exc:
         db.rollback()
         detail = exc.detail if isinstance(exc, MessageEditError) else str(exc)
         raise HTTPException(status_code=getattr(exc, "status_code", 422), detail=detail) from exc
-    return ConversationCreateResponse(
-        conversation=_conversation_detail(result.conversation),
-        messages=[_message_item(message, True, db, ordinal=index + 1) for index, message in enumerate(result.messages)],
-    )
+    return response
 
 
 @router.post("/{conversation_id}/messages/insert", response_model=MessageInsertResponse, status_code=status.HTTP_201_CREATED)
