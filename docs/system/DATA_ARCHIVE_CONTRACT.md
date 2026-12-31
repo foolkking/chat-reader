@@ -1,5 +1,14 @@
 # Data archive contract
 
+<a id="archive-access"></a>
+## 附件随包交付
+
+个人 v1 和系统 v6 `.cr` 继续保留迁移范围内的附件记录与历史引用。只有可用、已解析、扫描通过或部署明确允许的引用，才能带出同样符合条件且未删除的对象。已分离或已删除的历史条目还须存在归属这条对话的版本引用。拦截项不随其他同哈希引用重新关联，缺失的原件在清单中标明。正文点击下载的授权不因迁移规则而扩大。
+
+带附件的 Markdown 和 CanJSON、Context、离线包、个人与系统归档及单独打包的附件在 ZIP 校验后、提交领取记录前检查原件与引用。打包期间失去权限时任务失败，未提交的文件随事务回收。已在生成前不可用的原件按各格式的缺失规则处理。普通带附件包允许同一引用在生成期间合法更换对象，交付仍取一致快照，原对象也必须可用。下载后的本地文件无法远程收回。
+
+迁移和离线写入器仅临时记录引用、对话和对象三个标识，每条 48 字节，超过 64 KiB 转入同目录的临时文件。每批最多核对 200 条，发布事务完成前保留相应行锁。详见[跨入口与并发测试](../execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip)。
+
 ## Conversation integrity and reading position — local candidate, 2026-12-08
 
 At the 2026-12-08 checkpoint, single-conversation archives wrote

@@ -1,5 +1,12 @@
 # Adaptive Import ZIP Contract
 
+<a id="attachment-bundle"></a>
+## 带附件的 CanJSON 回导
+
+开发版导出的 `.context.zip` 在两份清单写入相同的包标识、对话修订和消息范围。正文仍为 CanJSON v2，附件模式标明随包提供原件。普通 CanJSON 文件和批量 ZIP 仍仅含附件元数据。附件缺失、不可用或重复引用的处理见[随包交付](DATA_ARCHIVE_CONTRACT.md#archive-access)。
+
+历史服务端的带附件包和离线快照都可能缺少包标识及范围。前者须符合旧写入器的完整对话结构、附件统计、原件字节总和、批注扩展和旧正文头，不能自行声明为兼容类型。后者仍须有离线标记，恢复时保留快照提示。两种解析路径均核对文件摘要、消息顺序、归属、引用和结束记录。不能证明来源结构时不猜测缺失字段。
+
 <a id="canjson-batch"></a>
 ## 批量导出的 ZIP 回导
 

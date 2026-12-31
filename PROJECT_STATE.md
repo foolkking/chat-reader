@@ -1,6 +1,8 @@
 # Project State
 
-开发版[附件巡检和修复](docs/system/DATA_AND_STORAGE.md#attachment-audit)已核对当前版本归属和已拦截附件。隔离 PostgreSQL 的 [65,537 版本与 15,000 消息验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-audit)通过。长事务仍需持锁，导出包跨入口回导另验。未上线。
+开发版支持[带附件的 CanJSON 回导](docs/system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#attachment-bundle)，七种制品在发布前[复核附件授权](docs/system/DATA_ARCHIVE_CONTRACT.md#archive-access)。[同账户跨入口、重试与实际解压](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip)已本地验收。[离线更新基线](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)确认仅追加文字仍会重写完整副本。差分更新待实现，生产未变更。
+
+开发版[附件巡检和修复](docs/system/DATA_AND_STORAGE.md#attachment-audit)已核对当前版本归属和已拦截附件。隔离 PostgreSQL 的 [65,537 版本与 15,000 消息验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-audit)通过。长事务仍需持锁。未上线。
 
 开发版[上传暂存和续传](docs/system/ADMINISTRATIVE_QUOTAS.md#staging-space)修复了小尾片误拒、短写确认和附件重试中断。[故障、浏览器和跨平台验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-disk)已完成，保留 256 MiB 混合运行时登录被拒的样本。未上线。
 
