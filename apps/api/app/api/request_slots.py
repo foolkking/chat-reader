@@ -6,7 +6,7 @@ import re
 import secrets
 import time
 
-from anyio import CapacityLimiter, fail_after
+from anyio import CapacityLimiter, WouldBlock, fail_after
 from anyio.lowlevel import RunVar
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -169,10 +169,20 @@ async def _database_turn(category, request):
     # A poll first checks credentials and then checks the current task. A burst
     # of writes can stall it twice. Share at most one existing prepared stream
     # permit across both queues, leaving both file-transfer permits available.
-    if (not regular.available_tokens and limits["status"] is not None and request is not None
+    if (limits["status"] is not None and request is not None
             and request.method == "GET" and _STATUS.fullmatch(request.url.path)):
-        async with limits["status"], limits["stream"]:
-            yield
+        # A token released to a queued task can be counted as available until
+        # the waiter resumes. Only an actual acquisition proves we can proceed.
+        try:
+            regular.acquire_nowait()
+        except WouldBlock:
+            async with limits["status"], limits["stream"]:
+                yield
+        else:
+            try:
+                yield
+            finally:
+                regular.release()
     else:
         async with regular:
             yield
