@@ -7,7 +7,7 @@ import secrets
 import uuid
 
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.attachment import AssetDerivative, AssetObject, Attachment, MessageVersionAttachment
 from app.models.attachment_public_link import AttachmentPublicLink
@@ -15,7 +15,9 @@ from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.services.assets.asset_store import get_asset_store
-from app.services.assets.attachment_service import AttachmentAccessError, attachment_content, get_owner_attachment
+from app.services.assets.attachment_service import (
+    AttachmentAccessError, attachment_available, attachment_content, get_owner_attachment,
+)
 from app.services.assets.scanner import scan_status_allows_use
 from app.services.exporting.archive_transaction import track_archive_object
 from app.services.editing.markdown_attachment_references import attachment_references
@@ -36,7 +38,7 @@ MAX_COPY_IMAGES = 100
 def message_copy_source(db: Session, message_id: uuid.UUID, scope: OwnershipScope, base_version_id=None):
     message = (
         db.query(Message).join(Conversation, Conversation.id == Message.conversation_id)
-        .filter(Message.id == message_id, Message.is_deleted.is_(False),
+        .filter(Message.id == message_id, Message.is_deleted.is_(False), Message.deleted_at.is_(None),
                 Conversation.deleted_at.is_(None), scope.predicate(Conversation))
         .with_for_update(of=Message).first()
     )
@@ -44,7 +46,7 @@ def message_copy_source(db: Session, message_id: uuid.UUID, scope: OwnershipScop
         raise AttachmentAccessError("Message not found.")
     if base_version_id is not None and message.current_version_id != base_version_id:
         raise AttachmentAccessError("The message version changed. Refresh before copying.", 409)
-    version = db.get(MessageVersion, message.current_version_id)
+    version = db.query(MessageVersion).filter_by(id=message.current_version_id, message_id=message.id).first()
     if version is None:
         raise AttachmentAccessError("Message version not found.")
     if len(version.display_text.encode("utf-8")) > MAX_COPY_BYTES:
@@ -60,7 +62,7 @@ def message_copy_source(db: Session, message_id: uuid.UUID, scope: OwnershipScop
     ))
     if len(ids) > 1000:
         raise AttachmentAccessError("Message exceeds the attachment copy limit. Use export instead.", 413)
-    attachments = db.query(Attachment).filter(
+    attachments = db.query(Attachment).options(joinedload(Attachment.asset_object)).filter(
         Attachment.id.in_(ids), Attachment.conversation_id == message.conversation_id,
     ).all() if ids else []
     return version, {str(row.id): row for row in attachments}
@@ -75,7 +77,7 @@ def copy_plan(db: Session, message_id: uuid.UUID, scope: OwnershipScope):
             "mime_type": row.asset_object.detected_mime_type if row.asset_object else row.detected_mime_type,
             "source_sha256": row.asset_object.sha256 if row.asset_object else None,
             "content_url": f"/api/attachments/{row.id}/content",
-            "available": row.deleted_at is None and row.status == "available" and row.resolution_status == "resolved",
+            "available": attachment_available(row),
         } for row in attachments.values()],
     }
 

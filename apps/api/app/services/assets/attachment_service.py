@@ -58,14 +58,17 @@ def get_share_attachment(db: Session, share: Share, attachment_id: uuid.UUID) ->
     query = (
         db.query(Attachment)
         .join(MessageVersionAttachment, MessageVersionAttachment.attachment_id == Attachment.id)
-        .join(Message, Message.current_version_id == MessageVersionAttachment.message_version_id)
+        .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
+        .join(Message, Message.id == MessageVersion.message_id)
         .filter(
+            Message.current_version_id == MessageVersion.id,
             Attachment.id == attachment_id,
             Attachment.conversation_id == share.conversation_id,
             Attachment.deleted_at.is_(None),
             Attachment.status != "detached",
             Message.conversation_id == share.conversation_id,
             Message.is_deleted.is_(False),
+            Message.deleted_at.is_(None),
         )
     )
     if share.scope == "selected_messages":
@@ -74,6 +77,20 @@ def get_share_attachment(db: Session, share: Share, attachment_id: uuid.UUID) ->
     if attachment is None:
         raise AttachmentAccessError("Attachment not found.")
     return attachment
+
+
+def attachment_available(attachment: Attachment, *, allow_detached: bool = False) -> bool:
+    """Check both the conversation's reference and the shared object after authorization."""
+    asset = attachment.asset_object
+    return (
+        attachment.deleted_at is None
+        and (attachment.status == "available" or (allow_detached and attachment.status == "detached"))
+        and attachment.resolution_status == "resolved"
+        and scan_status_allows_use(attachment.scan_status)
+        and asset is not None and asset.status == "available"
+        and asset.deleted_at is None and asset.storage_deleted_at is None
+        and scan_status_allows_use(asset.scan_status)
+    )
 
 
 def attachment_content(attachment: Attachment) -> AttachmentContent:
@@ -85,7 +102,7 @@ def attachment_content(attachment: Attachment) -> AttachmentContent:
     asset = attachment.asset_object
     if attachment.resolution_status != "resolved" or asset is None:
         raise AttachmentAccessError("Attachment content is unresolved.", 409)
-    if asset.status != "available" or not scan_status_allows_use(asset.scan_status) or asset.deleted_at is not None:
+    if not attachment_available(attachment, allow_detached=True):
         raise AttachmentAccessError("Attachment content is not available.", 423)
     try:
         path = get_asset_store().resolve_key(asset.storage_key)
@@ -107,15 +124,7 @@ def attachment_read(attachment: Attachment, *, content_prefix: str = "/api/attac
             metadata[KEY] = geometry
         if display := selected_display(attachment):
             metadata[DISPLAY_KEY] = display
-    content_available = bool(
-        attachment.deleted_at is None
-        and (attachment.status == "available" or (not shared and attachment.status == "detached"))
-        and attachment.resolution_status == "resolved"
-        and asset is not None
-        and asset.status == "available"
-        and scan_status_allows_use(asset.scan_status)
-        and asset.deleted_at is None
-    )
+    content_available = attachment_available(attachment, allow_detached=not shared)
     asset_read = AssetObjectRead(
         id=asset.id,
         sha256=asset.sha256,

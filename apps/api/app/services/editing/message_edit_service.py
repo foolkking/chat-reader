@@ -46,7 +46,7 @@ from app.services.editing.attachment_reference_rewriter import (
     attachment_markdown_ids,
     attachment_source_references,
 )
-from app.services.assets.scanner import scan_status_allows_use
+from app.services.assets.scanner import allowed_scan_statuses
 from app.services.database.bulk_insert import insert_rows
 from app.services.editing.transient_upload_references import find_transient_upload_references
 from app.services.editing.errors import MessageEditError
@@ -1341,17 +1341,17 @@ def _sync_version_attachment_links(
             Attachment.deleted_at.is_(None),
             Attachment.resolution_status == "resolved",
             Attachment.status.in_(("available", "detached")),
+            Attachment.scan_status.in_(allowed_scan_statuses()),
             AssetObject.status == "available",
+            AssetObject.deleted_at.is_(None),
+            AssetObject.storage_deleted_at.is_(None),
+            AssetObject.scan_status.in_(allowed_scan_statuses()),
         )
         .order_by(Attachment.id)
         .with_for_update(of=Attachment, key_share=True)
         .all()
     )
-    available = {
-        attachment.id
-        for attachment, asset in available_rows
-        if scan_status_allows_use(asset.scan_status)
-    }
+    available = {attachment.id for attachment, _ in available_rows}
     # Retaining an already-owned missing reference is not granting file access.
     # Do not allow new missing references, additional copies, foreign owners,
     # deleted metadata or quarantined objects through this compatibility path.

@@ -7,7 +7,7 @@ import uuid
 
 from app.core.database import SessionLocal
 from app.models.conversation import Conversation
-from app.services.editing.attachment_integrity import audit_conversation_attachment_integrity
+from app.services.editing.attachment_integrity import iter_conversation_attachment_issues
 
 
 def main() -> None:
@@ -37,20 +37,26 @@ def main() -> None:
             complete = len(rows) <= args.max_conversations
             conversation_ids = [row[0] for row in rows[:args.max_conversations]]
 
-        issues = [
-            issue
-            for conversation_id in conversation_ids
-            for issue in audit_conversation_attachment_integrity(db, conversation_id)
-        ]
+        counts = Counter()
+        affected = 0
+        issues = []
+        for conversation_id in conversation_ids:
+            found = False
+            for issue in iter_conversation_attachment_issues(db, conversation_id):
+                found = True
+                counts[issue.code] += 1
+                if args.conversation_id is not None:
+                    issues.append(issue)
+            affected += int(found)
         db.rollback()
 
     payload: dict[str, object] = {
         "read_only": True,
         "complete": complete,
         "scanned_conversation_count": len(conversation_ids),
-        "affected_conversation_count": len({issue.conversation_id for issue in issues}),
-        "issue_count": len(issues),
-        "issue_counts": dict(sorted(Counter(issue.code for issue in issues).items())),
+        "affected_conversation_count": affected,
+        "issue_count": sum(counts.values()),
+        "issue_counts": dict(sorted(counts.items())),
     }
     if args.conversation_id is not None:
         payload["conversation_id"] = str(args.conversation_id)
