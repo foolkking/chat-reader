@@ -1,5 +1,7 @@
 # Project State
 
+开发版[阅读和编辑回执](docs/system/BACKEND_AND_API.md#write-receipts)在事务内固定版本、位置和附件，拒绝把其他账号的项目写入最近记录。[执行器准备超时](docs/system/OBSERVABILITY_CONTRACT.md#worker-pressure)与系统 I/O 故障分开记录。[隔离实测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#write-receipts)中查询减少，编辑的申请锁至提交时间仍有增加。未上线。
+
 开发版[普通预览提交的资源等待](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)保留原任务及草稿，自动重领与手动恢复均复核到期和权限。[隔离 PostgreSQL 反例和验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#ordinary-retry)覆盖四种来源、执行中停止和旧回执。百人吞吐仍待验，未上线。
 
 开发版[连续小预览](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-reclaim)在余量充足时减少重复全堆回收，后台短事务合并设置超时。[五人五轮与百人诊断](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#preview-reclaim)显示预览 CPU 减少，百人仍未通过。未上线。

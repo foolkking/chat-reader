@@ -498,7 +498,9 @@ def queue_conversation_derived_rebuild(
     # NO KEY UPDATE serializes writers but does not upgrade an edit's existing
     # row lock against the worker's KEY SHARE deletion fence. FOR UPDATE here
     # forms a cycle when that worker is about to update conversation statistics.
-    db.query(Conversation.id).filter(Conversation.id == conversation_id).with_for_update(key_share=True).one()
+    locked = (db.query(Conversation.id, Conversation.offline_revision)
+              .filter(Conversation.id == conversation_id)
+              .with_for_update(key_share=True).one())
     if message_ids is not None:
         message_ids = sorted(set(message_ids), key=str)
         if rebuild_versions or not message_ids:
@@ -511,8 +513,7 @@ def queue_conversation_derived_rebuild(
             # Replacing the current version or reselecting a prior version can
             # reuse its UUID. A committed task for an older revision is not a
             # receipt for this new edit.
-            revision = db.query(Conversation.offline_revision).filter_by(id=conversation_id).scalar()
-            idempotency_key = f"{idempotency_key}:revision:{revision}"
+            idempotency_key = f"{idempotency_key}:revision:{locked.offline_revision}"
     if idempotency_key:
         existing = (
             db.query(BackgroundJob)

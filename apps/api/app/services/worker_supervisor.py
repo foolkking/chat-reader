@@ -45,8 +45,18 @@ INTERPRETER_BYTES = 64 * MIB
 WORKSPACE_BYTES = (128 + 64) * MIB
 
 
+class _StandbyUnavailable(OSError):
+    """No task has been claimed. Preserve the normal scheduling poll."""
+
+    def __init__(self, *, timed_out=False):
+        super().__init__("Worker interpreter readiness is unavailable")
+        self.timed_out = timed_out
+
+
 def _scheduling_reason(error):
     # Never include command lines, SQL, connection strings or driver messages.
+    if isinstance(error, _StandbyUnavailable):
+        return "standby_timeout" if error.timed_out else "standby_unavailable"
     if isinstance(error, OSError):
         return RESOURCE_ERRORS.get(error.errno, "system_io")
     if isinstance(error, PoolTimeout):
@@ -442,14 +452,18 @@ class PreparedExecution:
 def prepare_execution_child(shutdown, *, compact_serial=False):
     options = {"compact_serial": True} if compact_serial else {}
     child = PreparedExecution(spawn("standby", uuid.UUID(int=0), uuid.UUID(int=0), **options))
-    return _await_prepared(child, shutdown)
+    return _await_prepared(child, shutdown, required=True)
 
 
-def _await_prepared(child, shutdown):
+def _await_prepared(child, shutdown, *, required=False):
     deadline = time.monotonic() + 5
     while not child.ready.wait(timeout=0.05):
         if shutdown.requested or time.monotonic() >= deadline:
             child.close()
+            # A speculative Windows handoff can expire after the active child
+            # succeeded. It must not turn that completed cycle into a pause.
+            if required and not shutdown.requested:
+                raise _StandbyUnavailable(timed_out=True)
             return None
     if shutdown.requested or not child.valid or child.process.poll() is not None:
         child.close()
@@ -938,7 +952,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         if shutdown.requested or reporter.superseded:
                             break
                         if prepare_child is not None and not defer_preparation and prepared is None and template is None:
-                            raise OSError("Worker interpreter readiness is unavailable")
+                            raise _StandbyUnavailable()
                         prepared_at = time.monotonic()
                         if not reporter_started:
                             # The elected supervisor has reconciled both slots

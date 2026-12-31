@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[写入回执](system/BACKEND_AND_API.md#write-receipts)、[预备进程诊断](system/OBSERVABILITY_CONTRACT.md#worker-pressure)、[交错提交和运行成本](execution/DEEP_OPTIMIZATION_2026-12-30.md#write-receipts)、状态和导航。保留 Linux 空闲维护失败及编辑响应故障反例。
+
 2026-12-31 同步[普通预览提交、等待和恢复](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)、[真实锁竞争与自动重领验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#ordinary-retry)、状态及导航。保留首次上传过期后仍能写入的修复前反例。
 
 2026-12-31 同步[连续预览的内存回收及事务超时](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-reclaim)、[分段观测和两档人数实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#preview-reclaim)、状态及导航。保留普通提交失败和插件分析等待。

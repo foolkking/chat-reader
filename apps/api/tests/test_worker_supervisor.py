@@ -165,6 +165,62 @@ class Loop:
         assert self.events[-1] == ("reporter_stop",)
 
 
+@pytest.mark.parametrize(("outcome", "reason"), [
+    ("timeout", "standby_timeout"), ("invalid", "standby_unavailable"),
+    ("exited", "standby_unavailable"), ("shutdown", None), ("io", "system_io"),
+])
+def test_standby_failure_reports_only_the_observed_reason_before_claim(monkeypatch, outcome, reason):
+    loop = Loop(monkeypatch, jobs=1, stop_after_waits=2)
+    closes, pauses = [], []
+
+    def prepare():
+        started = loop.clock
+
+        def wait(timeout):
+            assert timeout == 0.05
+            if outcome == "shutdown":
+                loop.shutdown.requested = True
+            if outcome == "timeout":
+                loop.clock += 1
+            return outcome not in {"shutdown", "timeout"}
+
+        return SimpleNamespace(
+            ready=SimpleNamespace(wait=wait), valid=outcome != "invalid",
+            process=SimpleNamespace(poll=lambda: 1 if outcome == "exited" else None),
+            close=lambda: closes.append(loop.clock - started),
+        )
+
+    def start(*args):
+        if outcome == "io":
+            raise OSError(errno.EIO, "private process detail")
+        return prepare()
+
+    monkeypatch.setattr(supervisor, "spawn", start)
+    monkeypatch.setattr(supervisor, "PreparedExecution", lambda child: child)
+    monkeypatch.setattr(supervisor, "structured_event",
+                        lambda _, level, event, **data: pauses.append((event, data)))
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, prepare_child=supervisor.prepare_execution_child)
+    assert not loop.held and len(loop.jobs) == 1
+    assert not any(event[0] in {"reporter_start", "claim", "busy"} for event in loop.events)
+    assert closes == {"timeout": [5, 5], "shutdown": [0], "io": []}.get(outcome, [0, 0])
+    assert [e for e in loop.events if e[0] == "poll_wait"] == ([("poll_wait", 1.0)] * 2 if reason else [])
+    assert pauses == ([("worker_scheduling_paused", {"reason": reason, "retry_after_seconds": 1.0})]
+                      if reason else [])
+
+
+def test_speculative_standby_timeout_only_retires_the_unused_child(monkeypatch):
+    loop = Loop(monkeypatch)
+    closed = []
+
+    def wait(timeout):
+        loop.clock += 1
+        return False
+
+    child = SimpleNamespace(ready=SimpleNamespace(wait=wait), close=lambda: closed.append(loop.clock))
+    assert supervisor._await_prepared(child, loop.shutdown) is None
+    assert closed == [105] and not loop.shutdown.requested
+
+
 def test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll(monkeypatch):
     loop = Loop(monkeypatch, jobs=2)
     identities = list(loop.jobs)

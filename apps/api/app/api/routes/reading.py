@@ -159,11 +159,14 @@ def put_position(
             anchor_data=payload.anchor_data,
             ownership_scope=ownership_scope_from_request(request),
         )
+        # The service has flushed the write. After commit the ORM would reload
+        # the row, which could already belong to the next device's revision.
+        response = _position_read(position)
         db.commit()
     except ReadingServiceError as exc:
         db.rollback()
         raise HTTPException(status_code=_status_for_reading_error(exc), detail=str(exc)) from exc
-    return _position_read(position)
+    return response
 
 
 @router.post("/api/conversations/{conversation_id}/recent", response_model=RecentItemRead)
@@ -183,11 +186,12 @@ def record_recent(
             context=payload.context,
             ownership_scope=ownership_scope_from_request(request),
         )
+        response = _recent_read(recent)
         db.commit()
     except ReadingServiceError as exc:
         db.rollback()
         raise HTTPException(status_code=_status_for_reading_error(exc), detail=str(exc)) from exc
-    return _recent_read(recent)
+    return response
 
 
 @router.get("/api/recent-items", response_model=list[RecentItemRead])

@@ -482,6 +482,11 @@
       "count": 3,
       "shard": 2,
       "source_lf_sha256": "0a41b9510ddcae1ea1e4e0692e40818a46dad87e6ed48f94d64eaa086b6a179a"
+    },
+    "tests/test_write_receipts_postgres.py": {
+      "count": 12,
+      "shard": 2,
+      "source_lf_sha256": "a89d205e5610acba5e93898e546c6d430da86c80b65e6c5f9122636a6e79a08e"
     }
   },
   "api_fixture_revisions": {
@@ -4744,7 +4749,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "5af2dce9ff6186d85588ed96c8bbf317bbdfd0eb0cdd9439b11ca54861a5df28",
+      "source_lf_sha256": "e6eb51ddc3235bd5f781d5f53f90d74b264641c64772f498b9f02b28c2ccd048",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -4766,6 +4771,12 @@
       ],
       "nodeids": [
         "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[timeout-standby_timeout]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[invalid-standby_unavailable]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[exited-standby_unavailable]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[shutdown-None]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[io-system_io]",
+        "tests/test_worker_supervisor.py::test_speculative_standby_timeout_only_retires_the_unused_child",
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
         "tests/test_worker_supervisor.py::test_completed_child_immediately_checks_empty_queue_then_backs_off",
@@ -4807,6 +4818,12 @@
       ],
       "added_nodeids": [
         "tests/test_worker_supervisor.py::test_template_is_optional_and_rechecks_live_memory",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[timeout-standby_timeout]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[invalid-standby_unavailable]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[exited-standby_unavailable]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[shutdown-None]",
+        "tests/test_worker_supervisor.py::test_standby_failure_reports_only_the_observed_reason_before_claim[io-system_io]",
+        "tests/test_worker_supervisor.py::test_speculative_standby_timeout_only_retires_the_unused_child",
         "tests/test_worker_supervisor.py::test_guarded_maintenance_yields_workspace_before_claim_even_after_slow_download[False]",
         "tests/test_worker_supervisor.py::test_guarded_maintenance_yields_workspace_before_claim_even_after_slow_download[True]",
         "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery",
@@ -4829,7 +4846,7 @@
         "tests/test_worker_supervisor.py::test_pressure_reasons_use_only_known_signals_and_back_off_on_exhaustion",
         "tests/test_worker_supervisor.py::test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill"
       ],
-      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure."
+      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",
@@ -6770,6 +6787,20 @@
       "tests/test_manual_creation_postgres.py::test_first_turn_response_matches_committed_inbox_project_blocks_and_search",
       "tests/test_manual_creation_postgres.py::test_denied_project_or_invalid_second_message_leaves_no_first_message",
       "tests/test_manual_creation_postgres.py::test_index_failure_and_commit_time_storage_rejection_do_not_publish"
+    ],
+    "tests/test_write_receipts_postgres.py": [
+      "tests/test_write_receipts_postgres.py::test_position_keeps_its_own_anchor_and_revision_across_the_next_write",
+      "tests/test_write_receipts_postgres.py::test_recent_keeps_its_own_context_summary_and_open_count",
+      "tests/test_write_receipts_postgres.py::test_preloaded_recent_is_refreshed_after_acquiring_the_conversation_lock",
+      "tests/test_write_receipts_postgres.py::test_unavailable_project_cannot_replace_the_recent_project_or_advance_progress",
+      "tests/test_write_receipts_postgres.py::test_attachment_metadata_queries_do_not_grow_per_asset_or_duplicate",
+      "tests/test_write_receipts_postgres.py::test_edit_does_not_mix_versions_blocks_or_assets_with_a_later_save",
+      "tests/test_write_receipts_postgres.py::test_selected_version_can_be_deleted_by_a_later_writer_without_breaking_response",
+      "tests/test_write_receipts_postgres.py::test_task_version_and_soft_delete_receipts_are_complete_before_session_expiry",
+      "tests/test_write_receipts_postgres.py::test_split_and_merge_return_the_exact_created_versions_without_reopening_a_transaction",
+      "tests/test_write_receipts_postgres.py::test_failed_commit_and_foreign_scope_cannot_publish_a_write[position]",
+      "tests/test_write_receipts_postgres.py::test_failed_commit_and_foreign_scope_cannot_publish_a_write[recent]",
+      "tests/test_write_receipts_postgres.py::test_failed_commit_and_foreign_scope_cannot_publish_a_write[edit]"
     ]
   }
 }

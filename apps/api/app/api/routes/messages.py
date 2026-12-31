@@ -4,10 +4,11 @@ import time
 import uuid
 import hashlib
 import json
+from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.observability import structured_event
@@ -39,6 +40,7 @@ from app.schemas.attachment import MessageVersionAttachmentRead
 from app.schemas.message import MessageDetail, MessageVersionRead, RenderBlockRead, version_blocks_for_detail
 from app.services.editing.message_edit_service import (
     MessageEditError,
+    MessageEditResult,
     edit_message,
     delete_message_version,
     list_message_versions,
@@ -74,17 +76,18 @@ def merge_messages_endpoint(
             edit_reason=payload.edit_reason,
             ownership_scope=ownership_scope_from_request(request),
         )
+        response = MessageMergeResponse(
+            conversation_id=result.survivor_message.conversation_id,
+            survivor_message_id=result.survivor_message.id,
+            merged_message_ids=result.merged_message_ids,
+            current_version_id=result.current_version.id,
+            version_number=result.current_version.version_number,
+        )
         db.commit()
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return MessageMergeResponse(
-        conversation_id=result.survivor_message.conversation_id,
-        survivor_message_id=result.survivor_message.id,
-        merged_message_ids=result.merged_message_ids,
-        current_version_id=result.current_version.id,
-        version_number=result.current_version.version_number,
-    )
+    return response
 
 
 @router.get("/{message_id}", response_model=MessageDetail)
@@ -117,6 +120,15 @@ def _get_message_detail(
         else []
     )
     occurrences = _occurrences_by_block(db, message.current_version_id)
+    return _message_detail_read(
+        message, _version_read(version, blocks) if version else None,
+        [_block_read(block, occurrences.get(block.block_index, [])) for block in blocks],
+    )
+
+
+def _message_detail_read(
+    message: Message, version: MessageVersionRead | None, blocks: list[RenderBlockRead],
+) -> MessageDetail:
     return MessageDetail(
         id=message.id,
         conversation_id=message.conversation_id,
@@ -124,8 +136,8 @@ def _get_message_detail(
         order_key=message.order_key,
         turn_index=message.turn_index,
         created_at=message.created_at,
-        current_version=_version_read(version, blocks) if version else None,
-        render_blocks=[_block_read(block, occurrences.get(block.block_index, [])) for block in blocks],
+        current_version=version,
+        render_blocks=blocks,
         block_count=message.block_count,
         char_count=message.char_count,
         is_heavy=message.is_heavy,
@@ -143,6 +155,19 @@ def _get_message_detail(
             }
             for ref in message.source_refs
         ],
+    )
+
+
+def _delete_response(db: Session, message: Message, *, deleted: bool) -> MessageDeleteResponse:
+    conversation = db.get(Conversation, message.conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    return MessageDeleteResponse(
+        message_id=message.id,
+        conversation_id=message.conversation_id,
+        deleted=deleted,
+        conversation_revision=conversation.offline_revision,
+        message=_get_message_detail(message.id, db),
     )
 
 
@@ -166,20 +191,12 @@ def delete_message_endpoint(
             message_ids=[message_id],
             ownership_scope=scope,
         )
+        response = _delete_response(db, result.message, deleted=True)
         db.commit()
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    conversation = db.get(Conversation, conversation_id)
-    if conversation is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    return MessageDeleteResponse(
-        message_id=result.message.id,
-        conversation_id=conversation_id,
-        deleted=True,
-        conversation_revision=conversation.offline_revision,
-        message=_get_message_detail(result.message.id, db),
-    )
+    return response
 
 
 @router.post("/{message_id}/restore", response_model=MessageDeleteResponse)
@@ -202,20 +219,14 @@ def restore_deleted_message_endpoint(
             message_ids=[message_id],
             ownership_scope=scope,
         )
+        response = _delete_response(db, result.message, deleted=False)
         db.commit()
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    conversation = db.get(Conversation, conversation_id)
-    if conversation is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    return MessageDeleteResponse(
-        message_id=result.message.id,
-        conversation_id=conversation_id,
-        deleted=False,
-        conversation_revision=conversation.offline_revision,
-        message=_get_message_detail(result.message.id, db),
-    )
+    return response
+
+
 @router.post("/{message_id}/split", response_model=MessageSplitResponse)
 def split_message_endpoint(
     message_id: uuid.UUID,
@@ -231,17 +242,18 @@ def split_message_endpoint(
             split_offset=payload.split_offset,
             edit_reason=payload.edit_reason,
         )
+        response = MessageSplitResponse(
+            conversation_id=result.original_message.conversation_id,
+            original_message_id=result.original_message.id,
+            new_message_id=result.new_message.id,
+            original_version_id=result.original_version.id,
+            new_version_id=result.new_version.id,
+        )
         db.commit()
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return MessageSplitResponse(
-        conversation_id=result.original_message.conversation_id,
-        original_message_id=result.original_message.id,
-        new_message_id=result.new_message.id,
-        original_version_id=result.original_version.id,
-        new_version_id=result.new_version.id,
-    )
+    return response
 
 
 @router.get("/{message_id}/save-requests/{operation_id}", response_model=MessageSaveReceipt)
@@ -272,16 +284,15 @@ def update_message(
     try:
         from sqlalchemy import text as sql_text
         if db.get_bind().dialect.name == "postgresql":
-            db.execute(sql_text("SET LOCAL lock_timeout = '1500ms'"))
-            db.execute(sql_text("SET LOCAL statement_timeout = '30000ms'"))
+            db.execute(sql_text(
+                "SELECT set_config('lock_timeout', '1500ms', true), "
+                "set_config('statement_timeout', '30000ms', true)"
+            ))
         scope = ownership_scope_from_request(request)
-        _require_owned_message(db, message_id, scope)
         # Check the operation and baseline under the same source-write lock.
         # Event PK is the request UUID: replay lookup is bounded and needs no
         # second receipt table or unbounded JSON scan.
-        db.query(Message).filter(Message.id == message_id).with_for_update(
-            of=Message, key_share=True,
-        ).populate_existing().one()
+        locked_message = _require_owned_message(db, message_id, scope, for_update=True)
         if payload.operation_id:
             request_hash = _message_save_hash(payload)
             event = db.get(ConversationEvent, payload.operation_id)
@@ -311,7 +322,7 @@ def update_message(
                 raise MessageEditError("Attachment occurrence declarations do not match the Markdown references.", 422)
         result = edit_message(
             db=db,
-            message_id=message_id,
+            message_id=locked_message.id,
             new_text=source_text,
             edit_reason=payload.edit_reason,
             base_version_id=payload.base_version_id,
@@ -346,29 +357,22 @@ def update_message(
             rebuild_versions=False, message_ids=[message_id], ownership_scope=scope,
         )
         timings["derived_queue_ms"] = round((time.perf_counter() - queue_started) * 1000, 3)
+        # Freeze the version, occurrences and revision under the write lock.
+        # Nothing from this response is published unless commit succeeds.
+        snapshot_started = time.perf_counter()
+        snapshot = _edit_snapshot(db, result, derived_job.id)
+        timings["response_snapshot_ms"] = round((time.perf_counter() - snapshot_started) * 1000, 3)
         commit_started = time.perf_counter()
         db.commit()
         timings["commit_ms"] = round((time.perf_counter() - commit_started) * 1000, 3)
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    except Exception as exc:
+    except Exception:
         db.rollback()
         raise
     response_started = time.perf_counter()
-    message = db.get(Message, result.message.id)
-    if message is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found.")
-    response = _edit_response(
-        message=message,
-        previous_version_id=result.previous_version_id,
-        current_version_id=result.current_version.id,
-        version_number=result.current_version.version_number,
-        warnings=result.warnings,
-        db=db,
-        derived_status="queued",
-        derived_job_id=derived_job.id,
-    )
+    response = _edit_response(snapshot=snapshot)
     timings["response_serialize_ms"] = round((time.perf_counter() - response_started) * 1000, 3)
     timings["total_ms"] = round((time.perf_counter() - request_started) * 1000, 3)
     for name in (
@@ -383,7 +387,8 @@ def update_message(
     ):
         timings.setdefault(name, 0.0)
     log = logger.warning if timings["total_ms"] > 1000 else logger.info
-    log("message_save_timing message_id=%s conversation_id=%s timings=%s", message.id, message.conversation_id, timings)
+    log("message_save_timing message_id=%s conversation_id=%s timings=%s",
+        response.message_id, response.conversation_id, timings)
     return response
 
 
@@ -409,14 +414,7 @@ def toggle_message_task(
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Markdown task was not found in the current version.")
     if task.checked == payload.checked:
-        return _edit_response(
-            message=message,
-            previous_version_id=current_version.id,
-            current_version_id=current_version.id,
-            version_number=current_version.version_number,
-            warnings=[],
-            db=db,
-        )
+        return _edit_response(snapshot=_edit_snapshot(db, MessageEditResult(message, current_version.id, current_version)))
     marker = current_version.display_text[task.checked_offset: task.checked_offset + 1]
     if marker not in {" ", "x", "X"}:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Markdown task position is stale.")
@@ -455,6 +453,7 @@ def toggle_message_task(
             idempotency_key=f"message-task-derived:{result.message.conversation_id}:{result.current_version.id}",
             message_ids=[message_id], ownership_scope=scope, rebuild_versions=False,
         )
+        snapshot = _edit_snapshot(db, result, derived_job.id)
         db.commit()
     except MessageEditError as exc:
         db.rollback()
@@ -462,20 +461,7 @@ def toggle_message_task(
     except Exception:
         db.rollback()
         raise
-    refreshed_message = db.get(Message, result.message.id)
-    if refreshed_message is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found.")
-    response = _edit_response(
-        message=refreshed_message,
-        previous_version_id=result.previous_version_id,
-        current_version_id=result.current_version.id,
-        version_number=result.current_version.version_number,
-        warnings=result.warnings,
-        db=db,
-        derived_status="queued",
-        derived_job_id=derived_job.id,
-    )
-    return response
+    return _edit_response(snapshot=snapshot)
 
 
 @router.get("/{message_id}/versions", response_model=MessageVersionHistoryResponse)
@@ -537,22 +523,12 @@ def select_message_version_endpoint(
                 message_ids=[message_id],
                 ownership_scope=scope,
             )
+        snapshot = _edit_snapshot(db, result, derived_job.id if derived_job is not None else None)
         db.commit()
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    message = db.get(Message, result.message.id)
-    assert message is not None
-    return _edit_response(
-        message,
-        result.previous_version_id,
-        result.current_version.id,
-        result.current_version.version_number,
-        result.warnings,
-        db,
-        derived_status="queued" if derived_job is not None else "ready",
-        derived_job_id=derived_job.id if derived_job is not None else None,
-    )
+    return _edit_response(snapshot=snapshot)
 
 
 @router.delete("/{message_id}/versions/{version_id}", response_model=MessageVersionDeleteResponse)
@@ -574,25 +550,24 @@ def delete_message_version_endpoint(
             message_ids=[message_id],
             ownership_scope=scope,
         )
+        conversation = db.get(Conversation, result.message.conversation_id)
+        if conversation is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+        response = MessageVersionDeleteResponse(
+            message_id=message_id,
+            deleted_version_id=result.deleted_version_id,
+            current_version_id=result.current_version.id,
+            message=_get_message_detail(message_id, db),
+            conversation_revision=conversation.offline_revision,
+            warnings=result.warnings,
+            derived_status="queued",
+            derived_job_id=derived_job.id,
+        )
         db.commit()
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    message = db.get(Message, result.message.id)
-    assert message is not None
-    conversation = db.get(Conversation, message.conversation_id)
-    if conversation is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    return MessageVersionDeleteResponse(
-        message_id=message.id,
-        deleted_version_id=result.deleted_version_id,
-        current_version_id=result.current_version.id,
-        message=_get_message_detail(message.id, db),
-        conversation_revision=conversation.offline_revision,
-        warnings=result.warnings,
-        derived_status="queued",
-        derived_job_id=derived_job.id,
-    )
+    return response
 
 
 @router.post("/{message_id}/versions/{version_id}/restore", response_model=MessageEditResponse)
@@ -611,21 +586,12 @@ def restore_message_version_endpoint(
             version_id=version_id,
             edit_reason=payload.edit_reason if payload else None,
         )
+        snapshot = _edit_snapshot(db, result)
         db.commit()
     except MessageEditError as exc:
         db.rollback()
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    message = db.get(Message, result.message.id)
-    if message is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found.")
-    return _edit_response(
-        message=message,
-        previous_version_id=result.previous_version_id,
-        current_version_id=result.current_version.id,
-        version_number=result.current_version.version_number,
-        warnings=result.warnings,
-        db=db,
-    )
+    return _edit_response(snapshot=snapshot)
 
 
 @router.get("/{message_id}/blocks", response_model=list[RenderBlockRead])
@@ -651,35 +617,48 @@ def get_message_blocks(
     return [_block_read(block, occurrences.get(block.block_index, [])) for block in blocks]
 
 
-def _owned_message(db: Session, message_id: uuid.UUID, scope: OwnershipScope) -> Message | None:
-    return (
+def _owned_message(
+    db: Session, message_id: uuid.UUID, scope: OwnershipScope, *, for_update: bool = False,
+) -> Message | None:
+    query = (
         db.query(Message)
         .join(Conversation, Conversation.id == Message.conversation_id)
         .filter(Message.id == message_id, scope.predicate(Conversation))
-        .first()
     )
+    if for_update:
+        query = query.with_for_update(of=Message, key_share=True).populate_existing()
+    return query.one_or_none()
 
 
-def _require_owned_message(db: Session, message_id: uuid.UUID, scope: OwnershipScope) -> Message:
-    message = _owned_message(db, message_id, scope)
+def _require_owned_message(
+    db: Session, message_id: uuid.UUID, scope: OwnershipScope, *, for_update: bool = False,
+) -> Message:
+    message = _owned_message(db, message_id, scope, for_update=for_update)
     if message is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found.")
     return message
 
 
-def _edit_response(
-    message: Message,
-    previous_version_id: uuid.UUID | None,
-    current_version_id: uuid.UUID,
-    version_number: int,
-    warnings: list[str],
+@dataclass(frozen=True, slots=True)
+class _EditSnapshot:
+    message: MessageDetail
+    previous_version_id: uuid.UUID | None
+    attachment_occurrences: list[MessageVersionAttachmentRead]
+    attachment_summary: dict
+    conversation_revision: int
+    warnings: list[str]
+    derived_job_id: uuid.UUID | None
+
+
+def _edit_snapshot(
     db: Session,
-    derived_status: str = "ready",
+    result: MessageEditResult,
     derived_job_id: uuid.UUID | None = None,
-) -> MessageEditResponse:
-    current_version = db.get(MessageVersion, current_version_id)
-    if current_version is None:
-        raise HTTPException(status_code=404, detail="Message version not found.")
+) -> _EditSnapshot:
+    message, current_version = result.message, result.current_version
+    current_version_id = current_version.id
+    if current_version.message_id != message.id or message.current_version_id != current_version_id:
+        raise MessageEditError("Message version changed. Reload the conversation.", status.HTTP_409_CONFLICT)
     blocks = (
         db.query(RenderBlock)
         .filter(RenderBlock.message_version_id == current_version_id)
@@ -690,8 +669,9 @@ def _edit_response(
     links = (
         db.query(MessageVersionAttachment, Attachment)
         .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
+        .options(joinedload(Attachment.asset_object))
         .filter(MessageVersionAttachment.message_version_id == current_version_id)
-        .order_by(MessageVersionAttachment.display_order.asc())
+        .order_by(MessageVersionAttachment.display_order.asc(), MessageVersionAttachment.occurrence_key.asc())
         .all()
     )
     occurrences: dict[int, list[MessageVersionAttachment]] = {}
@@ -715,25 +695,36 @@ def _edit_response(
         )
         for link, attachment in links
     ]
-    attachment_summary = _conversation_attachment_summary(db, message.conversation_id)
-    conversation = db.get(Conversation, message.conversation_id)
-    if conversation is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    return MessageEditResponse(
-        message_id=message.id,
-        conversation_id=message.conversation_id,
-        previous_version_id=previous_version_id,
-        current_version_id=current_version_id,
-        version_number=version_number,
-        message=_get_message_detail(message.id, db),
-        message_version=_version_read(current_version, blocks),
-        render_blocks=[_block_read(block, occurrences.get(block.block_index, [])) for block in blocks],
+    attachment_summary, revision = _attachment_summary_and_revision(db, message.conversation_id)
+    version_read = _version_read(current_version, blocks)
+    block_reads = [_block_read(block, occurrences.get(block.block_index, [])) for block in blocks]
+    return _EditSnapshot(
+        message=_message_detail_read(message, version_read, block_reads),
+        previous_version_id=result.previous_version_id,
         attachment_occurrences=attachment_occurrences,
-        conversation_attachment_summary=attachment_summary,
-        conversation_revision=conversation.offline_revision,
-        warnings=warnings,
-        derived_status=derived_status,
+        attachment_summary=attachment_summary,
+        conversation_revision=revision,
+        warnings=result.warnings,
         derived_job_id=derived_job_id,
+    )
+
+
+def _edit_response(*, snapshot: _EditSnapshot) -> MessageEditResponse:
+    """Build the wire response without a session, including after a lost acknowledgement."""
+    message = snapshot.message
+    version = message.current_version
+    assert version is not None
+    return MessageEditResponse(
+        message_id=message.id, conversation_id=message.conversation_id,
+        previous_version_id=snapshot.previous_version_id,
+        current_version_id=version.id, version_number=version.version_number,
+        message=message, message_version=version, render_blocks=message.render_blocks,
+        attachment_occurrences=snapshot.attachment_occurrences,
+        conversation_attachment_summary=snapshot.attachment_summary,
+        conversation_revision=snapshot.conversation_revision,
+        warnings=snapshot.warnings,
+        derived_status="queued" if snapshot.derived_job_id is not None else "ready",
+        derived_job_id=snapshot.derived_job_id,
     )
 
 
@@ -767,16 +758,16 @@ def _message_save_hash(payload: MessageEditRequest) -> str:
     return digest.hexdigest()
 
 
-def _conversation_attachment_summary(db: Session, conversation_id: uuid.UUID) -> dict:
-    total, missing = (
-        db.query(func.count(Attachment.id), func.count(Attachment.id).filter(Attachment.resolution_status == "missing"))
-        .filter(Attachment.conversation_id == conversation_id, Attachment.deleted_at.is_(None),
-                Attachment.status != "detached")
-        .one()
+def _attachment_summary_and_revision(db: Session, conversation_id: uuid.UUID) -> tuple[dict, int]:
+    # Keep the two aggregates independent. Joining occurrences to the outer
+    # count would multiply attachments with multiple placements or versions.
+    active = (
+        Attachment.conversation_id == conversation_id,
+        Attachment.deleted_at.is_(None),
+        Attachment.status != "detached",
     )
-    return {
-        "total": total,
-        "used": db.query(MessageVersionAttachment.attachment_id)
+    used = (
+        db.query(func.count(MessageVersionAttachment.attachment_id.distinct()))
         .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
         .join(Message, Message.id == MessageVersion.message_id)
         .join(Attachment, Attachment.id == MessageVersionAttachment.attachment_id)
@@ -784,14 +775,19 @@ def _conversation_attachment_summary(db: Session, conversation_id: uuid.UUID) ->
             Message.conversation_id == conversation_id,
             Message.current_version_id == MessageVersionAttachment.message_version_id,
             Message.is_deleted.is_(False),
-            Attachment.conversation_id == conversation_id,
-            Attachment.deleted_at.is_(None),
-            Attachment.status != "detached",
+            *active,
         )
-        .distinct()
-        .count(),
-        "missing": missing,
-    }
+        .correlate(None).scalar_subquery()
+    )
+    revision = db.query(Conversation.offline_revision).filter(Conversation.id == conversation_id).scalar_subquery()
+    total, missing, used_count, current = db.query(
+        func.count(Attachment.id),
+        func.count(Attachment.id).filter(Attachment.resolution_status == "missing"),
+        used, revision,
+    ).filter(*active).one()
+    if current is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    return {"total": total, "used": used_count, "missing": missing}, current
 
 
 def _apply_removed_attachment_actions(db: Session, message: Message, actions) -> None:

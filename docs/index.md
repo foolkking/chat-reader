@@ -1,5 +1,6 @@
 # 文档导航
 
+- [阅读与编辑回执](system/BACKEND_AND_API.md#write-receipts) · [监督器准备失败](system/OBSERVABILITY_CONTRACT.md#worker-pressure) · [并发、回滚和查询代价](execution/DEEP_OPTIMIZATION_2026-12-30.md#write-receipts)
 - [普通预览的资源等待和继续](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry) · [竞争、撤权、首次上传期限与清扫实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#ordinary-retry)
 - [连续预览与短事务](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-reclaim) · [排队时长、回收及执行时间分解](execution/DEEP_OPTIMIZATION_2026-12-30.md#preview-reclaim)
 - [清扫和局部索引的模型加载](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#derived-models) · [新进程、五人五轮和百人首轮实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#derived-models)
