@@ -17,16 +17,16 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1586);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1586);
-  assert.equal(active.api.collected_count, 8596);
-  assert.equal(active.api.expected_passed, 8593);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1588);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1588);
+  assert.equal(active.api.collected_count, 8598);
+  assert.equal(active.api.expected_passed, 8595);
   assert.equal(active.api.additional_existing_cases, 200);
   assert.equal(Object.keys(active.api.collection_revisions).length, 75);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 36);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1386);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1388);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -57,7 +57,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_import_reentry.py", 21, 1],
     ["test_small_stack_processing.py", 37, 1],
     ["test_compact_server.py", 19, 4],
-    ["test_login_admission.py", 5, 3],
+    ["test_login_admission.py", 7, 3],
     ["test_bundle_progress_postgres.py", 6, 2],
     ["test_account_resources.py", 3, 4],
     ["test_login_transactions.py", 12, 3],
@@ -153,7 +153,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
 test("reviewed Web sources and the original Settings inventory stay pinned", () => {
   const sources = {
     "auth-gate.spec.ts": "c9e6cea16bef05a785e812db1da948d11c014b8f6ca0a1cd88d7f57cf0325974",
-    "auth-recovery.spec.ts": "8d259e7afa167379102c90d5729d922b9101fc2683effc7a87aa7d9bdfb670e4",
+    "auth-recovery.spec.ts": "219538bdbc8c9c6967ad0ad9b8555537d3a4ce76175584efc57ffd6f8b833fc1",
     "library-offline.spec.ts": "bc24aabc53da5c98028a46e7ee2c2acdeb85aea23a85201643821e9ed41b588f",
   };
   for (const [file, expected] of Object.entries(sources)) {

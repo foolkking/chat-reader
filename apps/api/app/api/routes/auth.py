@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -8,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.request_slots import login_admission_enabled, poll_login_admission
+from app.api.request_slots import cancel_login_admission, login_admission_enabled, poll_login_admission
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.observability import login_metrics, login_timer, structured_event
@@ -223,13 +224,28 @@ def setup_upgrade(input: LegacyUpgradeInput, request: Request, response: Respons
     structured_event(auth_logger, logging.INFO, "legacy_account_upgraded", sessions_invalidated=True)
 
 
-@router.post("/login/admission")
-async def login_admission(request: Request):
+def _admission_place(request: Request) -> str | None:
     if not get_settings().auth_enabled:
         raise HTTPException(status_code=404, detail="Not found.")
     if request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers:
         raise HTTPException(status_code=400, detail="No request body expected.")
-    return poll_login_admission(request.headers.get("X-Login-Place"))
+    places = request.headers.getlist("X-Login-Place")
+    if len(places) > 1:
+        raise HTTPException(status_code=400, detail="Expected a single login place.")
+    return places[0] if places else None
+
+
+@router.post("/login/admission")
+async def login_admission(request: Request):
+    return poll_login_admission(_admission_place(request))
+
+
+@router.delete("/login/admission", status_code=204)
+async def leave_login_admission(request: Request) -> None:
+    place = _admission_place(request)
+    if place is None or not re.fullmatch(r"[A-Za-z0-9_-]{32}", place):
+        raise HTTPException(status_code=400, detail="Invalid login place.")
+    cancel_login_admission(place)
 
 
 @router.post("/login", response_model=AuthSessionRead)

@@ -161,3 +161,49 @@ def test_sustained_login_queue_paces_only_the_back_and_forgets_idle_periods():
     assert queue.poll(places[45], queue.WINDOW, 8)["wait_ms"] == 21 * 120
     assert queue.poll(None, 0, 40) == {"ready": True}
     assert not queue.pending and not queue.departures
+
+
+def test_cancelled_burst_releases_only_its_places_without_claiming_password_slots():
+    queue = request_slots.LoginAdmission()
+    places = [queue.poll(None, queue.WINDOW, 0)["place"] for _ in range(1000)]
+    retained = places[::100]
+    for place in reversed(places):
+        if place not in retained:
+            queue.cancel(place)
+            queue.cancel(place)
+    assert list(queue.pending) == retained
+    assert not queue.issued and not queue.departures
+    assert queue.poll(None, 0, .05) == {"ready": True}
+    with pytest.raises(PasswordBusy):
+        queue.poll(places[-1], 0, .06)
+    for place in retained:
+        queue.cancel(place)
+    assert not queue.pending and not queue.departures
+    assert len(queue.issued) == 1
+    assert queue.poll(None, queue.WINDOW, .07)["ready"] is False
+    assert queue.next_expiry < 7
+
+
+def test_anonymous_cancel_is_idempotent_same_origin_and_never_authenticates(auth_client, monkeypatch):
+    url = "/api/auth/login/admission"
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 5))
+    monkeypatch.setattr(request_slots, "engine", fake)
+    monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 256 << 20)
+    monkeypatch.setattr(request_slots.LoginAdmission, "WINDOW", 0)
+    checkouts = []
+    event.listen(auth_middleware.SessionLocal.kw["bind"], "checkout", lambda *_: checkouts.append(1))
+    first, second = [auth_client.post(url).json()["place"] for _ in range(2)]
+    headers = {"X-Login-Place": first}
+    assert auth_client.delete(url, headers={**headers, "Origin": "https://other.example"}).status_code == 403
+    assert auth_client.request("DELETE", url, headers=headers, content=b"invalid").status_code == 400
+    assert auth_client.delete(url).status_code == 400
+    assert auth_client.delete(url, headers={"X-Login-Place": "x" * 33}).status_code == 400
+    assert auth_client.post(url, headers=headers).json()["place"] == first
+    for place in ("x" * 32, first, first):
+        cancelled = auth_client.delete(url, headers={"X-Login-Place": place})
+        assert cancelled.status_code == 204 and not cancelled.content
+        assert cancelled.headers["cache-control"] == "no-store" and "set-cookie" not in cancelled.headers
+    assert auth_client.post(url, headers=headers).status_code == 503
+    assert auth_client.post(url, headers={"X-Login-Place": second}).json()["place"] == second
+    assert not checkouts
+    assert not auth_client.get("/api/auth/session").json()["authenticated"]

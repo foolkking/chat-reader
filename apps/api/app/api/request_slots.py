@@ -40,6 +40,14 @@ class LoginAdmission:
         self.next_expiry = float("inf")
         self.capacity_checked_until = 0.0
 
+    def cancel(self, place: str) -> None:
+        # A cancellation is not a handoff. It must neither inflate the
+        # observed verification rate nor release an already issued allowance.
+        self.pending.pop(place, None)
+        if not self.pending:
+            self.next_expiry = float("inf")
+            self.departures.clear()
+
     def poll(self, place: str | None, active: int, now: float):
         # Keep a short allowance for the trip from ready response to POST.
         # Including the actual queue protects slower hosts and direct clients.
@@ -96,6 +104,12 @@ class LoginAdmission:
 def login_admission_enabled() -> bool:
     capacity = effective_total_memory_bytes()
     return engine.dialect.name == "postgresql" and capacity is not None and capacity <= 1024**3
+
+
+def cancel_login_admission(place: str) -> None:
+    queue = _admission.get()
+    if queue is not None:
+        queue.cancel(place)
 
 
 def poll_login_admission(place: str | None):

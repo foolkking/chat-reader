@@ -122,27 +122,43 @@ export async function waitForLoginAdmission(signal: AbortSignal, onWait: () => v
     signal.throwIfAborted();
     if (Date.now() >= until || version !== sessionVersion) throw new AuthRequestError("Login wait ended.", 503);
   };
-  while (true) {
-    check();
-    const response = await fetch("/api/auth/login/admission", {
-      method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
-      headers: place ? { "X-Login-Place": place } : {},
-      signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(AUTH_REQUEST_TIMEOUT_MS, until - Date.now()))]),
-    });
-    if (!response.ok) throw new AuthRequestError("Login wait unavailable.", response.status);
-    const state = await response.json();
-    check();
-    // The final local cleanup check also yields to other tabs. Revalidate
-    // the same generation after it, immediately before sending credentials.
-    if (state?.ready === true) return check;
-    if (state?.ready !== false || typeof state.place !== "string" || !/^[\w-]{32}$/.test(state.place)
-      || (place && state.place !== place) || !Number.isInteger(state.wait_ms)
-      || state.wait_ms < 400 || state.wait_ms > 20_000) {
-      throw new AuthRequestError("Invalid login wait response.", 502);
+  try {
+    while (true) {
+      check();
+      const response = await fetch("/api/auth/login/admission", {
+        method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+        headers: place ? { "X-Login-Place": place } : {},
+        signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(AUTH_REQUEST_TIMEOUT_MS, until - Date.now())))]),
+      });
+      if (!response.ok) throw new AuthRequestError("Login wait unavailable.", response.status);
+      const state = await response.json();
+      // The final local cleanup check also yields to other tabs. Revalidate
+      // the same generation after it, immediately before sending credentials.
+      if (state?.ready === true) {
+        place = undefined;
+        check();
+        return check;
+      }
+      if (state?.ready !== false || typeof state.place !== "string" || !/^[\w-]{32}$/.test(state.place)
+        || (place && state.place !== place) || !Number.isInteger(state.wait_ms)
+        || state.wait_ms < 400 || state.wait_ms > 20_000) {
+        throw new AuthRequestError("Invalid login wait response.", 502);
+      }
+      const first = !place;
+      place = state.place;
+      check();
+      if (first) onWait();
+      await delayLoginPoll(Math.min(state.wait_ms, until - Date.now()), signal);
     }
-    if (!place) onWait();
-    place = state.place;
-    await delayLoginPoll(Math.min(state.wait_ms, until - Date.now()), signal);
+  } finally {
+    if (place) {
+      // Allow pagehide to release the place even after the poll was aborted.
+      // A lost cancellation expires server-side and must never hold up the UI.
+      void fetch("/api/auth/login/admission", {
+        method: "DELETE", cache: "no-store", credentials: "omit", redirect: "error",
+        headers: { "X-Login-Place": place }, keepalive: true, signal: AbortSignal.timeout(3000),
+      }).catch(() => undefined);
+    }
   }
 }
 
