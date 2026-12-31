@@ -77,6 +77,93 @@ def test_public_units_are_measured_not_estimated_and_expose_no_source_fields():
 
 
 @pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
+                    reason="explicit disposable PostgreSQL required")
+def test_progress_poll_uses_one_fresh_snapshot_for_only_this_device_and_analysis(isolated_schema):
+    from fastapi import HTTPException
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    from app.api.routes.reader_extension import import_state
+    from app.models.import_record import ImportRecord
+    from app.models.user import User
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    owner, other, device, iid, task = (uuid.uuid4() for _ in range(5))
+    auth = SimpleNamespace(user_id=owner, session_id=device)
+    request = SimpleNamespace(state=SimpleNamespace(auth=auth))
+    summary = dict(analysis_task_id=str(task), extension_device=str(device))
+    progress = dict(stage="validation", completed=True, unit_index=2, unit_total=6, name=PRIVATE)
+    with Session(engine) as writer:
+        writer.add_all([User(id=owner, normalized_email="one@example.test"),
+                        User(id=other, normalized_email="two@example.test")])
+        writer.flush()
+        writer.add(ImportRecord(id=iid, owner_user_id=owner, source_profile="adaptive_json_markdown",
+                                source_fingerprint="fixture", session_state="ANALYZING", status="analyzing",
+                                phase="queued", analysis_summary=summary))
+        writer.add(BackgroundJob(id=task, owner_user_id=owner, job_type="adaptive_import_analysis",
+                                 status="queued", payload={"import_id": str(iid)},
+                                 result={"analysis_progress": progress}))
+        writer.commit()
+
+    statements = []
+
+    def count_sql(*_):
+        statements.append(1)
+
+    with Session(engine) as reader, Session(engine) as writer:
+        # The worker publishes progress independently of the import transaction.
+        # Keep the old ORM identity alive across retries and device changes.
+        previous = reader.get(ImportRecord, iid)
+        event.listen(reader.connection(), "before_cursor_execute", count_sql)
+
+        def poll():
+            statements.clear()
+            result = import_state(iid, request, reader)
+            assert len(statements) == 1
+            assert PRIVATE not in repr(result)
+            return result.get("progress_units")
+
+        assert poll() is None
+        job = writer.get(BackgroundJob, task)
+        job.status = "processing"
+        writer.commit()
+        units = {"stage": "validation", "done": 2, "total": 6}
+        assert poll() == units
+        for field, wrong in (("owner_user_id", other), ("payload", {"import_id": str(uuid.uuid4())}),
+                             ("job_type", "offline_package"), ("status", "committed")):
+            original = getattr(job, field)
+            setattr(job, field, wrong)
+            writer.commit()
+            assert poll() is None
+            setattr(job, field, original)
+            writer.commit()
+            assert poll() == units
+
+        record = writer.get(ImportRecord, iid)
+        for stale in (str(uuid.uuid4()), "invalid", {}, None):
+            record.analysis_summary = {**summary, "analysis_task_id": stale}
+            writer.commit()
+            assert poll() is None
+        record.analysis_summary = summary
+        record.status, record.session_state, record.phase = "processing", "IMPORTING", "checking_draft"
+        record.attempt_count = 3
+        record.draft_summary = {"commit_units": dict(phase=record.phase, attempt=3, done=3, total=7)}
+        writer.commit()
+        assert poll() == {"stage": "checking_draft", "done": 3, "total": 7}
+        assert previous.session_state == "IMPORTING"
+        record.analysis_summary = {**summary, "extension_device": str(uuid.uuid4())}
+        writer.commit()
+        with pytest.raises(HTTPException) as denied:
+            poll()
+        assert denied.value.status_code == 404 and len(statements) == 1
+        auth.user_id = other
+        with pytest.raises(HTTPException) as denied:
+            poll()
+        assert denied.value.status_code == 404 and len(statements) == 1
+
+
+@pytest.mark.skipif(os.environ.get("SETTINGS_POSTGRES_INTEGRATION") != "1",
     reason="explicit disposable PostgreSQL required")
 def test_terminal_receipt_held_by_supervisor_does_not_reexecute_work(runtime, monkeypatch):
     from app.services import execution_reconciliation as finalizer

@@ -17,23 +17,23 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1643);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1643);
-  assert.equal(active.api.collected_count, 8653);
-  assert.equal(active.api.expected_passed, 8650);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1644);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1644);
+  assert.equal(active.api.collected_count, 8654);
+  assert.equal(active.api.expected_passed, 8651);
   assert.equal(active.api.additional_existing_cases, 226);
   assert.equal(Object.keys(active.api.collection_revisions).length, 76);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 7);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
-  assert.equal(Object.keys(active.api.new_file_nodeids).length, 39);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1417);
+  assert.equal(Object.keys(active.api.new_file_nodeids).length, 40);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1418);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
     "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_reading_presets.py": 7, "test_extension_diagnostics.py": 40, "test_append_selection_ranges.py": 24,
     "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
     "test_append_recovery.py": 7, "test_derived_rebuild_delete_postgres.py": 6,
-    "test_extension_batch_recovery.py": 5, "test_extension_parallel.py": 5,
+    "test_extension_batch_recovery.py": 6, "test_extension_parallel.py": 5,
     "test_merge_search_publication_postgres.py": 5, "test_fixed_append_and_organize.py": 6, "test_scoped_quotas_and_grants.py": 11,
   })) assert.equal(active.api.added_file_counts[`tests/${file}`], count);
   assert.equal(active.api.added_file_counts["tests/test_project_export_scope.py"], 6);

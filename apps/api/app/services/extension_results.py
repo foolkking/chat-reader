@@ -1,18 +1,54 @@
 """Receipts describe a committed Reader operation, not a requested destination."""
 from datetime import datetime, timezone
+from functools import cache
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Uuid, and_, bindparam, case, cast, select
 
+from app.models.background_job import BackgroundJob
 from app.models.project import Project
 from app.models.project_conversation import ProjectConversation
 from app.models.import_record import ImportRecord
 from app.services.task_errors import adaptive_import_failure, public_import_failure
 
 
-def measured_units(db, record):
+def _analysis_progress(task, owner, reference):
+    return select(BackgroundJob.result["analysis_progress"]).where(
+        BackgroundJob.id == task, BackgroundJob.owner_user_id == owner,
+        BackgroundJob.job_type == "adaptive_import_analysis", BackgroundJob.status == "processing",
+        BackgroundJob.payload["import_id"].as_string() == reference)
+
+
+@cache
+def _progress_statement():
+    # PostgreSQL evaluates the UUID cast only for a valid stored pointer.
+    # Keep the indexed job ID unmodified. The import phase can still be
+    # "queued" while the worker publishes progress in another transaction.
+    key = ImportRecord.analysis_summary["analysis_task_id"].as_string()
+    valid = key.regexp_match(r"^([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$", flags="i")
+    progress = _analysis_progress(
+        case((valid, cast(key, Uuid))), ImportRecord.owner_user_id, bindparam("reference")
+    ).correlate(ImportRecord).scalar_subquery()
+    analyzing = and_(ImportRecord.status.in_(("analyzing", "processing")),
+                     ImportRecord.session_state == "ANALYZING")
+    return (select(ImportRecord, case((analyzing, progress)))
+            .where(ImportRecord.id == bindparam("iid"), ImportRecord.owner_user_id == bindparam("owner"),
+                   ImportRecord.analysis_summary["extension_device"].as_string() == bindparam("device"))
+            .execution_options(populate_existing=True))
+
+
+def progress_snapshot(db, iid, owner, device):
+    """Read the record and its current analysis together, without caching either."""
+    return db.execute(_progress_statement(), {
+        "iid": iid, "owner": owner, "reference": str(iid), "device": str(device),
+    }).one_or_none()
+
+
+_NOT_LOADED = object()
+
+
+def measured_units(db, record, *, analysis=_NOT_LOADED):
     """Project only counters measured by the current analysis or commit attempt."""
-    from app.models.background_job import BackgroundJob
     if record.status == "processing" and record.session_state == "IMPORTING":
         from app.services.import_pipeline.commit_progress import commit_units
         phase = getattr(record, "phase", None)
@@ -32,10 +68,9 @@ def measured_units(db, record):
         job_id = UUID(str(record.analysis_summary.get("analysis_task_id")))
     except ValueError:
         return None
-    units = db.scalar(select(BackgroundJob.result["analysis_progress"]).where(
-        BackgroundJob.id == job_id, BackgroundJob.owner_user_id == record.owner_user_id,
-        BackgroundJob.job_type == "adaptive_import_analysis", BackgroundJob.status == "processing",
-        BackgroundJob.payload["import_id"].as_string() == str(record.id)))
+    units = analysis
+    if units is _NOT_LOADED:
+        units = db.scalar(_analysis_progress(job_id, record.owner_user_id, str(record.id)))
     if not isinstance(units, dict) or units.get("stage") not in ("archives", "recognition", "validation", "draft"):
         return None
     index, total, completed = (units.get(key) for key in ("unit_index", "unit_total", "completed"))

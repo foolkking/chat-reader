@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 同步[插件状态查询](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#plugin-progress)、[实际排队与各阶段查询成本](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-progress)、状态和导航。保留读写竞争的旧反例、回执比对及未通过的百人场景。
+
 2027-01-01 同步[多人分轮核验](system/PERFORMANCE_CAPACITY_CONTRACT.md#round-evidence)、[实测回放与异常反例](execution/DEEP_OPTIMIZATION_2026-12-30.md#round-evidence)、状态和导航。区分操作完成、阶段通过、状态未变和真实队列等待。
 
 2026-12-31 同步[清扫依赖、上传取消和离线回收](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#maintenance-imports)、[新进程和整栈验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#maintenance-imports)、状态及导航。保留原始失败、两个平台的链接验证和整组时间代价。

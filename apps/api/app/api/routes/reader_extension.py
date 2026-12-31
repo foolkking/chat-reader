@@ -510,10 +510,19 @@ def upload_receipt(key: UUID, request: Request, db: Session = DB):
 @api.get("/imports/{iid}")
 def import_state(iid: UUID, request: Request, db: Session = DB, source_details: bool = False):
     from app.services.adaptive_import.reentry import recovery_mode, retained_review_available
-    from app.services.extension_import import inspect
     from app.services.adaptive_import.resource_wait import public_wait
-    from app.services.extension_results import measured_units, public_append_status, public_failure, public_result
-    record = _record(db, request, iid)
+    from app.services.extension_results import (
+        measured_units, progress_snapshot, public_append_status, public_failure, public_result,
+    )
+    snapshot = None
+    if db.get_bind().dialect.name == "postgresql":
+        auth = request.state.auth
+        snapshot = progress_snapshot(db, iid, auth.user_id, auth.session_id)
+        if snapshot is None:
+            raise HTTPException(404)
+        record = snapshot[0]
+    else:
+        record = _record(db, request, iid)
     summary = record.analysis_summary or {}
     pause = summary.get("pause")
     retained = bool(record.status == "paused" and record.session_state == "PAUSED" and isinstance(pause, dict) and pause.get("task_id") and pause["task_id"] == summary.get("analysis_task_id"))
@@ -530,10 +539,11 @@ def import_state(iid: UUID, request: Request, db: Session = DB, source_details: 
         from app.services.processing_quotas import processing_values
         with processing_values(scoped_policy(db, record.owner_user_id, initialize=False)):
             if record.status == "previewed" or retained_review_available(record):
+                from app.services.extension_import import inspect
                 info = inspect(db, record)[0]
     from app.models.conversation import Conversation
     saved = get_owned(db, Conversation, record.conversation_id, ownership_scope_from_request(request)) if record.status == "committed" and record.conversation_id else None
-    units = measured_units(db, record)
+    units = measured_units(db, record, analysis=snapshot[1]) if snapshot is not None else measured_units(db, record)
     return {**flags, "id": iid, "state": record.session_state, "status": record.status, "phase": record.phase,
             "progress": record.progress, **({"progress_units": units} if units else {}),
             "review": info, "wait": public_wait(record.analysis_summary) if record.phase == "waiting_resources" else None,

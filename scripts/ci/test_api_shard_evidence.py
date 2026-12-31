@@ -104,9 +104,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8653)
-        self.assertEqual(plan["api"]["expected_passed"], 8650)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1417)
+        self.assertEqual(plan["api"]["collected_count"], 8654)
+        self.assertEqual(plan["api"]["expected_passed"], 8651)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1418)
         self.assertEqual(plan["api"]["additional_existing_cases"], 226)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 76)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -115,7 +115,7 @@ class ApiShardTests(unittest.TestCase):
         ])
         self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_cleanup_scan_lifecycle_postgres.py"]["added_nodeids"]), 7)
         self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_prepared_worker_execution.py"]["added_nodeids"]), 5)
-        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 39)
+        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 40)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
@@ -128,7 +128,7 @@ class ApiShardTests(unittest.TestCase):
             "test_extension_diagnostics.py": 40, "test_append_selection_ranges.py": 24,
             "test_selective_append_postgres.py": 8, "test_append_ranges_postgres.py": 6,
             "test_append_recovery.py": 7, "test_derived_rebuild_delete_postgres.py": 6,
-            "test_extension_batch_recovery.py": 5, "test_extension_parallel.py": 5,
+            "test_extension_batch_recovery.py": 6, "test_extension_parallel.py": 5,
             "test_merge_search_publication_postgres.py": 5, "test_fixed_append_and_organize.py": 6, "test_scoped_quotas_and_grants.py": 11,
         }.items():
             self.assertEqual(plan["api"]["added_file_counts"]["tests/" + file], count)
