@@ -1,5 +1,6 @@
 # 文档导航
 
+- [本机容量预检、清理与恢复](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#storage-recovery) · [本机切换](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-atomic) · [竞争与续传](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-writers) · [空间不足](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-space)
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
 - [离线差分请求、附件复用与旧包兼容](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#record-updates) · [实包与本机读写对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-changes)
 - [带原件的 CanJSON 回导](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#attachment-bundle) · [七种制品交付前复核](system/DATA_ARCHIVE_CONTRACT.md#archive-access) · [跨入口验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip) · [离线替换基线](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)

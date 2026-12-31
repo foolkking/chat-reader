@@ -1,5 +1,7 @@
 # Project State
 
+开发版[本机空间恢复](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#storage-recovery)可从离线下载失败处查看短缺量、清理所选附件和继续原任务。[切换、故障与浏览器验收](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-space)已在隔离环境通过，未上线。
+
 开发版[离线更新](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#record-updates)可按记录更新并复用实际核验过的本机附件。完整下载仍为 v3，旧包与 Dexie v2 保持兼容。[小样本、历史版本和故障测试](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-changes)与[原替换基线](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)分列。整栈、大包和生产尚待核验。
 
 开发版支持[带附件的 CanJSON 回导](docs/system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#attachment-bundle)，七种制品在发布前[复核附件授权](docs/system/DATA_ARCHIVE_CONTRACT.md#archive-access)。[同账户跨入口、重试与实际解压](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip)已本地验收。生产未变更。
