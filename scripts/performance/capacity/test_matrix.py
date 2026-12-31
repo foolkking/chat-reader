@@ -146,6 +146,28 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(Reject):
             run_matrix.require_compact_profile(256, peer_operations.exercise_cohorts, True)
 
+    def test_compact_burst_is_separate_from_all_existing_profiles(self):
+        import simultaneous
+        import peer_operations
+
+        args = ["candidate", 256, simultaneous.exercise, True, True, False]
+        with patch.dict("os.environ", {"MATRIX_PROFILE": "simultaneous"}, clear=True):
+            run_matrix.require_compact_burst(*args)
+            with self.assertRaises(Reject):
+                run_matrix.require_compact_profile(256, simultaneous.exercise, True)
+            for index, value in ((0, "baseline"), (1, 512), (1, 1024), (2, simultaneous.expand),
+                                 (2, peer_operations.exercise), (2, None), (3, False), (4, False), (5, True)):
+                changed = args.copy()
+                changed[index] = value
+                with self.subTest(index=index, value=value), self.assertRaises(Reject):
+                    run_matrix.require_compact_burst(*changed)
+            for key, value in (("MATRIX_PRELOAD", "1"), ("MATRIX_COMPACT_WEB", "1"),
+                               ("MATRIX_PROFILE", "expanded")):
+                with patch.dict("os.environ", {key: value}), self.assertRaises(Reject):
+                    run_matrix.require_compact_burst(*args)
+            with patch.dict(simultaneous.TARGETS, {256: 10}), self.assertRaises(Reject):
+                run_matrix.require_compact_burst(*args)
+
     def test_compact_boot_accepts_each_driver_and_rejects_ambiguous_profiles(self):
         script = Path(__file__).with_name("boot.sh").read_text(encoding="utf-8")
         # Run just the actual shell preflight, without touching initdb or services.

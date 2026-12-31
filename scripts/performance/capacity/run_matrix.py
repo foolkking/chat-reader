@@ -406,6 +406,18 @@ def require_compact_archive(variant, tier, user_workload, operations):
           and os.environ.get("MATRIX_COMPACT_WEB") != "1", "invalid_archive_experiment")
 
 
+def require_compact_burst(variant, tier, workload, operations, operation_burst, compact_archive):
+    # Separate opt-in, never extend the existing compact profiles to arbitrary
+    # operation drivers or change the standard 256 MiB control.
+    from simultaneous import exercise
+    from run_users import TARGETS
+    check(variant == "candidate" and tier == 256 and TARGETS[tier] == 5
+          and workload is exercise and operations and operation_burst and not compact_archive
+          and os.environ.get("MATRIX_PROFILE") == "simultaneous"
+          and os.environ.get("MATRIX_PRELOAD") != "1" and os.environ.get("MATRIX_COMPACT_WEB") != "1",
+          "invalid_compact_burst")
+
+
 def attach_round_metrics(path, result):
     """Never allow incomplete evidence to certify a pass or hide the original failure."""
     try:
@@ -458,8 +470,11 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
     owned = Owned(token, result)
     run = None
     try:
-        compact = compact_archive or os.environ.get("MATRIX_COMPACT_WEB") == "1"
-        if compact_archive:
+        compact_burst = os.environ.get("MATRIX_COMPACT_BURST") == "1"
+        compact = compact_burst or compact_archive or os.environ.get("MATRIX_COMPACT_WEB") == "1"
+        if compact_burst:
+            require_compact_burst(variant, tier, user_workload, operations, operation_burst, compact_archive)
+        elif compact_archive:
             require_compact_archive(variant, tier, user_workload, operations)
         elif compact:
             require_compact_profile(tier, user_workload, operations)

@@ -7,6 +7,7 @@ on:
       - 'codex/core-ops-*'
       - 'codex/core-burst-standard-*'
       - 'codex/core-burst-512-*'
+      - 'codex/core-burst-compact-256-*'
   workflow_dispatch:
     inputs:
       admission:
@@ -37,7 +38,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mib: ${{ fromJSON(github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-') && '[512]' || (inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
+        mib: >-
+          ${{ fromJSON(
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-compact-256-') && '[256]' ||
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-') && '[512]' ||
+            (inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
         profile:
           - ${{ (inputs.burst == 'simultaneous' || github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-')) && 'simultaneous' || inputs.burst == 'expanded' && 'expanded' || inputs.cohorts && 'cohorts' || inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
     env:
@@ -62,6 +67,11 @@ jobs:
               case "$GITHUB_REF" in
                 refs/heads/codex/core-burst-standard-*) ;;
                 refs/heads/codex/core-burst-512-*) test "$TIER" = 512 ;;
+                refs/heads/codex/core-burst-compact-256-*)
+                  test "$TIER" = 256
+                  test "$MATRIX_COMPACT_WEB" = 0
+                  export MATRIX_COMPACT_BURST=1
+                  ;;
                 *) exit 1 ;;
               esac
             else
@@ -76,6 +86,9 @@ jobs:
           export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP" TMPDIR="$RUNNER_TEMP"
           cd scripts/performance/capacity
           python3 -B -m unittest -v test_matrix test_users test_operations
+          if [[ "${MATRIX_COMPACT_BURST:-}" == 1 ]]; then
+            python3 -B -m unittest -v test_compact_web
+          fi
           python3 -B -u run_users.py
       - name: Preserve partial and failed scenarios
         if: always()

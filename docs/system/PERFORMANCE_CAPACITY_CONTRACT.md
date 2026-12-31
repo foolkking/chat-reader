@@ -41,8 +41,8 @@ not authorize production stress testing.
 `scripts/performance/capacity/run_users.py` accepts `MATRIX_PROFILE=simultaneous`
 for the configured 5, 100 and 1,000 accounts. `expanded` uses 150 and 1,100
 at 512 MiB and 1 GiB. The existing launcher restrictions still apply. In
-particular, the 256 MiB compact operations launcher accepts only the original
-operations and peers drivers. The burst runs use the extension fixture and
+particular, the original 256 MiB compact operations launcher accepts only
+the operations and peers drivers. The burst runs use the extension fixture and
 the multi-user gateway backlog. Each run starts with an isolated database.
 
 In `Concurrent Reader users`, the manual `burst` choice defaults to `disabled`.
@@ -54,7 +54,11 @@ separate compact peers run, browser-paced login and five-user cohorts.
 
 Pushing a test branch matching `codex/core-burst-standard-*` selects the
 same three simultaneous tiers. `codex/core-burst-512-*` selects only the
-100-account tier for diagnosis. Neither branch selection applies to a manual
+100-account tier for diagnosis. `codex/core-burst-compact-256-*` measures
+the same five simultaneous participants with compact Web, separately from
+the standard 256 MiB control. It requires the candidate, the original
+simultaneous driver, both operations flags and no archive, preload or
+ordinary compact override. Branch selections do not apply to a manual
 dispatch. These jobs require a fresh GitHub-hosted Linux runner. The 512 MiB
 job alone cannot qualify the matrix. A push receipt establishes the source
 revision only. Use each attempt's `run.json`, `candidate/result.json` and
