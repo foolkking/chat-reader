@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 from zipfile import ZipFile
 
-from probe import Probe, delta, error_code, tag
+from probe import Probe, delta, error_code, participant_fields, tag
 from truth import Reject, check, fields, one, uid
 
 CONVERSATIONS = "/api/conversations"
@@ -68,7 +68,7 @@ def wait(client, path, *, headers=None, review=False, analysis=False):
         waiting = row.get("wait") or row.get("resource_wait")
         reason = tag(waiting.get("reason")) if isinstance(waiting, dict) else None
         code = error_code(row) or reason or tag(row.get("error_message"))
-        client.run.log("operation_poll", state=state, phase_name=phase,
+        client.run.log("operation_poll", state=state, phase_name=phase, **participant_fields(),
                        failure_code=code if code in {
                            "UPLOAD_MEMORY_PRESSURE", "IMPORT_WORKSPACE_EXCEEDED", "UPLOAD_QUEUE_FULL",
                            "UPLOAD_QUEUE_TIMEOUT", "IMPORT_FAILED", "ACCOUNT_STORAGE_EXCEEDED",

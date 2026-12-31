@@ -96,7 +96,7 @@ if [[ "${MATRIX_SQL:-}" == 1 ]]; then
     gosu postgres psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d chat_reader -c 'SELECT pg_stat_statements_reset()'
 fi
 stage start
-if [[ "${MATRIX_MULTI_USER:-}" == 1 ]]; then
+if [[ "${MATRIX_MULTI_USER:-}" == 1 || "${MATRIX_OPERATION_BURST:-}" == 1 ]]; then
     # The Unix listener must be able to queue the whole synchronized burst.
     # A full listen queue returns EAGAIN before any HTTP request is submitted,
     # even when the worker still has room for both ends of every proxy pair.

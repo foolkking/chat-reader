@@ -6,9 +6,10 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
+from functools import cache
 
-from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import bindparam, literal, select, text
+from sqlalchemy.orm import Bundle, Session
 
 from app.core.config import get_settings
 from app.models.administration import InstanceFeaturePolicy
@@ -161,8 +162,39 @@ def deployment_bounds(db=None) -> dict[str, int]:
             "worker_queue": settings.upload_queue_max_size, "memory_reserve_mib": settings.upload_memory_reserve_mb}
 
 
+@cache
+def _policy_query():
+    """Reuse the column layout only. Bind the owner and execute for every read."""
+    from app.models.support_request import UserLimitOverride
+
+    # Even before the instance singleton exists, return any account override.
+    singleton = select(literal(1).label("id")).subquery()
+    return (
+        select(Bundle("defaults", *InstanceFeaturePolicy.__table__.c),
+               Bundle("account", *UserLimitOverride.__table__.c))
+        .select_from(singleton)
+        .outerjoin(InstanceFeaturePolicy, InstanceFeaturePolicy.id == singleton.c.id)
+        .outerjoin(UserLimitOverride, UserLimitOverride.user_id == bindparam("owner"))
+        .execution_options(autoflush=False)
+    )
+
+
 def scoped_policy(db, user_id=None, *, initialize=True):
     from app.models.support_request import UserLimitOverride
+
+    if user_id and not initialize:
+        # A long-lived session can still hold last request's policy. Read
+        # columns without populating or flushing either managed object.
+        row, override = db.execute(_policy_query(), {"owner": user_id}).one()
+
+        def current(model, key, snapshot):
+            local = db.identity_map.get(db.identity_key(model, key))
+            return local if local is not None and db.is_modified(local) else snapshot
+
+        return resolve_policy(
+            current(InstanceFeaturePolicy, 1, row if row.id is not None else None),
+            current(UserLimitOverride, user_id, override if override.user_id is not None else None),
+        )
     row = get_feature_policy(db) if initialize else db.get(InstanceFeaturePolicy, 1)
     override = db.get(UserLimitOverride, user_id) if user_id else None
     return resolve_policy(row, override)

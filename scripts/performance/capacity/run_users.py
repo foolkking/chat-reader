@@ -344,7 +344,8 @@ def main():
     tier = int(os.environ["TIER"])
     check(tier in TARGETS, "unsupported_tier")
     profile = os.environ.get("MATRIX_PROFILE", "users")
-    check(profile in ("operations", "users", "peers", "admission", "cohorts"), "unsupported_profile")
+    check(profile in ("operations", "users", "peers", "admission", "cohorts", "simultaneous", "expanded"),
+          "unsupported_profile")
     output = root / f"reader-{profile}-{tier}"
     output.mkdir(mode=0o700)
     source = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
@@ -357,6 +358,12 @@ def main():
         from peer_operations import exercise as workload
     elif profile == "cohorts":
         from peer_operations import exercise_cohorts as workload
+    elif profile in ("simultaneous", "expanded"):
+        from simultaneous import EXPANDED, exercise as simultaneous, expand
+        targets = EXPANDED if profile == "expanded" else TARGETS
+        check(tier in targets, "simultaneous.tier")
+        receipt["target_users"] = targets[tier]
+        workload = expand if profile == "expanded" else simultaneous
     else:
         from functools import partial
         receipt["target_users"] = TARGETS[tier]
@@ -369,7 +376,9 @@ def main():
         docker = receipt["docker"] = docker_config()
         storage = {"runner": root, "docker": Path(docker["DockerRootDir"])}
         result = case(root, output, storage, "candidate", source, sha, tier, None,
-                      user_workload=workload, operations=profile in ("operations", "peers", "cohorts"))
+                      user_workload=workload,
+                      operation_burst=profile in ("simultaneous", "expanded"),
+                      operations=profile in ("operations", "peers", "cohorts", "simultaneous", "expanded"))
         receipt["status"] = result["status"]
         return int(result["status"] != "passed")
     finally:

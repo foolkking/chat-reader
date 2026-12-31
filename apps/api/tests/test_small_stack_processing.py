@@ -27,9 +27,11 @@ from test_import_analysis_postgres import controlled_analysis as _controlled_ana
 from test_import_preview_api import client as _client
 from test_import_profile_postgres import isolated_schema as _isolated_schema
 from test_prepared_worker_execution import _prepared_loop
+from test_reader_extension import paired as _paired
 
 client = _client
 auth_client = _auth_client
+paired = _paired
 controlled_analysis = _controlled_analysis
 isolated_schema = _isolated_schema
 
@@ -163,6 +165,222 @@ def test_endpoint_waiters_do_not_occupy_threads_or_starve_health_and_downloads(m
 
     for capacity, expected in ((None, 2), (256 << 20, 2), (512 << 20, 2), (1024 << 20, 3)):
         asyncio.run(check_stream_budget(capacity, expected))
+
+
+def test_read_only_quota_snapshot_keeps_each_override_even_without_instance_defaults(isolated_schema):
+    from app.models.administration import InstanceFeaturePolicy
+    from app.models.support_request import UserLimitOverride
+    from app.services.feature_policies import get_feature_policy, resolve_policy, scoped_policy
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with factory() as writer:
+        writer.query(InstanceFeaturePolicy).delete()
+        users = [User(normalized_email=f"quiet-{i}@example.test") for i in range(2)]
+        writer.add_all(users)
+        writer.flush()
+        first, second = [user.id for user in users]
+        override = UserLimitOverride(user_id=first, storage_bytes=17, import_size_mb=0)
+        writer.add(override)
+        writer.commit()
+
+        def snapshot(owner, expected):
+            with factory() as db:
+                queries = []
+                event.listen(db.connection(), "before_cursor_execute", lambda *args: queries.append(1))
+                assert scoped_policy(db, owner, initialize=False) == expected
+                assert len(queries) == 1 and not db.new and not db.dirty
+
+        snapshot(first, resolve_policy(None, override))
+        snapshot(second, resolve_policy(None, None))
+        assert writer.get(InstanceFeaturePolicy, 1) is None
+        defaults = get_feature_policy(writer)
+        defaults.storage_quota_enabled = True
+        defaults.maximum_storage_bytes = 4096
+        writer.commit()
+        snapshot(first, resolve_policy(defaults, override))
+        snapshot(second, resolve_policy(defaults, None))
+        with factory() as polling:
+            cached = polling.get(UserLimitOverride, first)
+            assert scoped_policy(polling, first, initialize=False)["storage_bytes"] == 17
+            override.storage_bytes = 0
+            writer.commit()
+            assert cached.storage_bytes == 17
+            assert scoped_policy(polling, first, initialize=False)["storage_bytes"] == 0
+            cached.storage_bytes = 13
+            assert scoped_policy(polling, first, initialize=False)["storage_bytes"] == 13
+            assert cached in polling.dirty
+            with polling.no_autoflush:
+                local_defaults = polling.get(InstanceFeaturePolicy, 1)
+            defaults.maximum_storage_bytes = 8192
+            writer.commit()
+            assert scoped_policy(polling, second, initialize=False)["storage_bytes"] == 8192
+            assert local_defaults.maximum_storage_bytes == 4096 and cached in polling.dirty
+            local_defaults.maximum_storage_bytes = 23
+            assert scoped_policy(polling, second, initialize=False)["storage_bytes"] == 23
+            assert local_defaults in polling.dirty and cached in polling.dirty
+        snapshot(first, resolve_policy(defaults, override))
+
+
+def test_status_polls_bind_parser_limits_only_when_needed(paired, monkeypatch):
+    from app.api import processing_policy
+    from app.services import extension_import, feature_policies, processing_quotas
+    from test_reader_extension import EXT, ROWS, drive_analysis, package
+
+    client, headers, grant = paired
+    response = client.post(EXT + "/imports", files={"files": ("reader.zip", package(ROWS), "application/zip")},
+                           headers={**headers, "Idempotency-Key": str(uuid.uuid4())})
+    assert response.status_code == 201
+    iid = response.json()["id"]
+    path = EXT + "/imports/" + iid
+    calls = []
+    original = feature_policies.scoped_policy
+
+    def policy(db, user_id=None, *, initialize=True):
+        calls.append((str(user_id), initialize))
+        values = original(db, user_id, initialize=initialize)
+        return {**values, "storage_quota_enabled": False, "canonical_depth": 41}
+
+    monkeypatch.setattr(processing_policy, "scoped_policy", policy)
+    monkeypatch.setattr(feature_policies, "scoped_policy", policy)
+    assert client.get(path, headers=headers).json()["review"] is None
+    assert client.get("/api/imports/" + iid + "/status").status_code == 200
+    assert client.get(EXT + "/imports/" + str(uuid.uuid4()), headers=headers).status_code == 404
+    assert calls == []
+    # Append metadata advertises effective selection limits, even on GET.
+    assert client.get("/api/append-imports/" + iid).status_code == 404
+    assert calls == [(str(grant["user_id"]), False)]
+    drive_analysis()
+    calls.clear()
+    inspect = extension_import.inspect
+    depths = []
+
+    def review(db, record):
+        depths.append(processing_quotas.get_settings().canjson_max_json_depth)
+        return inspect(db, record)
+
+    monkeypatch.setattr(extension_import, "inspect", review)
+    assert client.get(path, headers=headers).json()["review"]
+    assert depths == [41] and calls == [(str(grant["user_id"]), False)]
+    calls.clear()
+    assert client.get(path, headers=headers).json()["review"]
+    assert depths == [41, 41] and calls == [(str(grant["user_id"]), False)]
+
+
+def test_postgres_preview_burst_queues_before_connections_without_blocking_reads(monkeypatch):
+    from app.api import request_slots
+
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 5))
+    monkeypatch.setattr(request_slots, "engine", fake)
+    monkeypatch.setattr(request_slots, "effective_total_memory_bytes", lambda: 512 << 20)
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/imports/preview"), method="POST")
+
+    async def exercise():
+        release = asyncio.Event()
+        entered = []
+        limits = request_slots._limits()
+
+        async def preview(index):
+            async for _ in request_slots.request_slot(request):
+                assert limits["request"].borrowed_tokens == limits["preview"].borrowed_tokens == 1
+                entered.append(index)
+                await release.wait()
+
+        jobs = [asyncio.create_task(preview(i)) for i in range(20)]
+        while not entered or limits["preview"].statistics().tasks_waiting < 19:
+            await asyncio.sleep(0)
+        assert entered == [0]
+        assert limits["request"].total_tokens == 4
+        jobs[1].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await jobs[1]
+        for path, method in (("/api/search", "GET"), ("/api/imports/preview", "GET"),
+                             ("/api/imports/example/commit", "POST")):
+            other = SimpleNamespace(url=SimpleNamespace(path=path), method=method)
+            async for _ in request_slots.request_slot(other):
+                assert limits["request"].borrowed_tokens == 2
+        release.set()
+        await asyncio.gather(jobs[0], *jobs[2:])
+        assert entered == [0, *range(2, 20)]
+        assert limits["request"].total_tokens == 5
+        assert all(not slot.borrowed_tokens and not slot.statistics().tasks_waiting for slot in limits.values())
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=5))
+
+
+def test_postgres_preview_timeout_and_endpoint_failure_release_only_owned_permits(monkeypatch):
+    from fastapi import HTTPException
+    from app.api import request_slots
+    from app.core import config
+
+    fake = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), pool=SimpleNamespace(size=lambda: 5))
+    monkeypatch.setattr(request_slots, "engine", fake)
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(upload_queue_wait_seconds=0.02))
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/imports/preview"), method="POST")
+
+    async def exercise():
+        from contextlib import asynccontextmanager
+        slot = asynccontextmanager(request_slots.request_slot)
+        limits = request_slots._limits()
+        async with slot(request):
+            with pytest.raises(HTTPException) as expired:
+                await asyncio.create_task(anext(request_slots.request_slot(request)))
+            assert expired.value.status_code == 429 and expired.value.detail["code"] == "UPLOAD_QUEUE_TIMEOUT"
+            assert expired.value.headers["Retry-After"] == "2"
+            assert limits["request"].borrowed_tokens == limits["preview"].borrowed_tokens == 1
+        with pytest.raises(TimeoutError, match="endpoint"):
+            async with slot(request):
+                raise TimeoutError("endpoint")
+        async with slot(request):
+            assert limits["request"].borrowed_tokens == limits["preview"].borrowed_tokens == 1
+        assert all(not slot.borrowed_tokens and not slot.statistics().tasks_waiting for slot in limits.values())
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=5))
+
+
+def test_postgres_preview_handoff_does_not_let_pollers_retire_the_next_turn_or_leak_a_slot():
+    from anyio import CapacityLimiter
+    from app.api.request_slots import _PreviewRequests
+
+    async def exercise():
+        queue = _PreviewRequests()
+        requests = CapacityLimiter(2)
+        limits = {"request": requests, "preview": CapacityLimiter(1)}
+        entered = []
+
+        async def poll():
+            async with requests:
+                entered.append("poll")
+
+        async def preview():
+            async with queue.admit(limits, timeout=2):
+                entered.append("preview")
+
+        async with requests:
+            async with queue.admit(limits, timeout=2):
+                polling = asyncio.create_task(poll())
+                following = asyncio.create_task(preview())
+                while not requests.statistics().tasks_waiting or queue.pending < 2:
+                    await asyncio.sleep(0)
+            await asyncio.gather(following, polling)
+            assert entered == ["preview", "poll"]
+            # Cancel while the first preview still waits for a request slot.
+            extra = object()
+            await requests.acquire_on_behalf_of(extra)
+            try:
+                waiting = asyncio.create_task(preview())
+                while not requests.statistics().tasks_waiting:
+                    await asyncio.sleep(0)
+                waiting.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiting
+                assert not queue.reserved and queue.pending == limits["preview"].borrowed_tokens == 0
+            finally:
+                requests.release_on_behalf_of(extra)
+        assert not requests.borrowed_tokens
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=5))
 
 
 def test_login_admission_times_out_before_checking_out_a_connection(monkeypatch):

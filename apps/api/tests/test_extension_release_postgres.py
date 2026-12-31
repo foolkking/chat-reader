@@ -180,6 +180,55 @@ def test_inflight_grant_cannot_outlive_its_web_authority(grants, flow, revocatio
         assert db.query(ExtensionPairing).one().device_id is None
 
 
+def test_device_polls_use_one_fresh_authority_snapshot_and_reject_stale_sessions(grants):
+    from sqlalchemy import event
+
+    factory, _, context, _ = grants
+    now = datetime.now(timezone.utc)
+    token = secrets.token_urlsafe(32)
+    with factory() as db:
+        grant = ExtensionDevice(user_id=context.user_id, client=CLIENT, credential_version=1,
+                                access_hash=access.digest(token), created_at=now,
+                                access_until=now + timedelta(minutes=10), expires_at=now + timedelta(hours=1))
+        db.add(grant)
+        db.commit()
+        gid = grant.id
+    with factory() as polling:
+        cached = [polling.get(ExtensionDevice, gid), polling.get(User, context.user_id)]
+        queries = []
+        event.listen(polling.connection(), "before_cursor_execute", lambda *args: queries.append(1))
+
+        def authorize(origin=CLIENT):
+            queries.clear()
+            try:
+                return access.authenticate_device(polling, "Bearer " + token, "chrome-extension://" + origin)
+            finally:
+                assert len(queries) == 1
+
+        assert authorize().session_id == gid
+        with pytest.raises(HTTPException) as forbidden:
+            authorize("b" * 32)
+        assert forbidden.value.status_code == 403
+        for change in ("disabled", "approval", "email", "rotated", "user_version", "expired", "revoked"):
+            with factory() as writer:
+                user = writer.get(User, context.user_id)
+                user.status = "DISABLED" if change == "disabled" else "ACTIVE"
+                user.approval_status = "PENDING" if change == "approval" else "APPROVED"
+                user.email_verification_required = change == "email"
+                user.email_verified_at = None
+                user.credential_version = 2 if change == "user_version" else 1
+                writer.get(AuthPrincipal, context.principal_id).credential_version = 2 if change == "rotated" else 1
+                grant = writer.get(ExtensionDevice, gid)
+                grant.access_until = now + timedelta(minutes=-1 if change == "expired" else 10)
+                if change == "revoked":
+                    writer.delete(grant)
+                writer.commit()
+            with pytest.raises(HTTPException) as rejected:
+                authorize()
+            assert rejected.value.status_code == 401
+        assert cached[0].id == gid
+
+
 def test_grant_authority_refreshes_preloaded_identity_map(grants):
     factory, _, context, token = grants
     with factory() as pending:

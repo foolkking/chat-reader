@@ -1,6 +1,7 @@
 """Group-external client. No URLs, database hosts or credentials accepted from the caller."""
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 import hashlib
 import http.client
@@ -16,6 +17,16 @@ from fixture import EACH, LENGTH, N, SHA, asset_name, replay
 from formats import canonical, directory, markdown, reopen
 from truth import COUNTS, HEADER, ROWS, PROFILE, Spec, Truth, Reject, check, fields, one, uid, loads, phrase
 from wire import Count, blocks, consume, gzip_data
+
+
+# A participant uses both a browser and an independent extension client.
+# Correlate their requests on the caller's thread, never by URL or cookie.
+request_observer = ContextVar("request_observer", default=None)
+
+
+def participant_fields():
+    observer = request_observer.get()
+    return {} if observer is None else {"participant": observer.index, "role": observer.role}
 
 
 PG_ACTIVITY = """
@@ -170,6 +181,10 @@ class Probe:
     def request(self, route, method="GET", status=200, data=None, stream=None, headers=None, timeout=7200):
         self.run.guard()
         check(route.startswith(("/api/", "/login")) and ".." not in route and "://" not in route, "route")
+        observer = request_observer.get()
+        if observer is not None:
+            observer.check_stop()
+            timeout = min(timeout, 60)
         client = Local(self.path, timeout)
         h = {
             "Origin": "http://matrix.invalid",
@@ -186,6 +201,7 @@ class Probe:
             h["Content-Length"] = "0"
         sent = 0
         start = time.monotonic()
+        dispatched = False
         try:
             client.putrequest(method, route, skip_accept_encoding=True)
             for k, v in h.items():
@@ -199,9 +215,13 @@ class Probe:
                 except BrokenPipeError:
                     # A proxy may have already returned a precise HTTP 413.
                     pass
+            if observer is not None and sent == int(h.get("Content-Length", "0")):
+                observer.sent()
+                dispatched = True
             with client.getresponse() as resp:
                 self.run.log(
-                    "http", status=resp.status, headers_s=round(time.monotonic() - start, 4), sent=sent
+                    "http", status=resp.status, headers_s=round(time.monotonic() - start, 4), sent=sent,
+                    **participant_fields(),
                 )
                 if resp.status != status:
                     raw = resp.read(65536)
@@ -220,6 +240,8 @@ class Probe:
             if self.run.phase == "upload":
                 self.run.log("bytes_sent", multipart_bytes=sent, expected=int(h["Content-Length"]))
             client.close()
+            if dispatched:
+                observer.closed(time.monotonic() - start)
 
     def get(self, route, method="GET", **kw):
         with self.request(route, method, **kw) as resp:

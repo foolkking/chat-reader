@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[同时读写](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[预览请求交接](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-turns)、[账号额度](system/ADMINISTRATIVE_QUOTAS.md#policy-snapshot)、[每次设备授权](system/AUTHENTICATION_CONTRACT.md#device-polls)、[配对结果与失败](execution/DEEP_OPTIMIZATION_2026-12-30.md#simultaneous-requests)、状态及导航。
+
 2026-12-31 同步[追加校验、路由和清扫交接](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#compact-handoff)、[下载超时与整组对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#compact-handoff)、状态及导航。保留未通过的导入和耗时回退。
 
 2026-12-31 同步[本机附件核验和兼容路径](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#asset-verification)、[首次安装和差分更新对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-browser-cost)、[512 MiB 五人轮换](execution/DEEP_OPTIMIZATION_2026-12-30.md#operations-check)、状态与导航。

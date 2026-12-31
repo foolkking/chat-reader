@@ -52,7 +52,12 @@ def principal_for(db, grant):
     check_client(grant.client)
     user = db.get(User, grant.user_id)
     principal = db.scalar(select(AuthPrincipal).where(AuthPrincipal.user_id == grant.user_id))
-    if not user or not user.can_login or not principal or principal.credential_version != grant.credential_version:
+    return _verified_owner(grant, user, principal.credential_version if principal else None)
+
+
+def _verified_owner(grant, user, version):
+    if (user is None or not user.can_login or version is None or version != grant.credential_version
+            or user.credential_version != version):
         raise extension_error(401, "Reconnect the extension.")
     return user
 
@@ -69,7 +74,9 @@ def grant_inventory(db, user_id, *, include_inactive=False):
         ExtensionDevice.code_hash.is_(None), ExtensionDevice.refresh_hash.is_not(None)).order_by(ExtensionDevice.created_at.desc()))
     items = []
     for g in rows:
-        valid = bool(user.can_login and principal and principal.credential_version == g.credential_version and g.client in enabled)
+        valid = bool(user.can_login and principal
+                     and user.credential_version == principal.credential_version == g.credential_version
+                     and g.client in enabled)
         state = "expired" if not alive(g.expires_at, now) else "valid" if valid else "invalid"
         if state == "valid" or include_inactive:
             utc = lambda t: t.replace(tzinfo=t.tzinfo or timezone.utc) if t else None
@@ -165,8 +172,21 @@ def authenticate_device(db, authorization, origin):
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", authorization or "")
     if not match:
         raise extension_error(401, "Extension authorization required.")
-    grant = db.scalar(select(ExtensionDevice).where(ExtensionDevice.access_hash == digest(match[1])))
-    user = principal_for(db, grant)
+    # Check the device, account and live credential version in one statement
+    # snapshot on every request. Never cache a prior successful authorization.
+    row = db.execute(
+        select(ExtensionDevice, User, AuthPrincipal.credential_version)
+        .select_from(ExtensionDevice)
+        .outerjoin(User, User.id == ExtensionDevice.user_id)
+        .outerjoin(AuthPrincipal, AuthPrincipal.user_id == ExtensionDevice.user_id)
+        .where(ExtensionDevice.access_hash == digest(match[1]))
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if row is None:
+        raise extension_error(401, "Reconnect the extension.")
+    grant, owner, version = row
+    check_client(grant.client)
+    user = _verified_owner(grant, owner, version)
     now = datetime.now(timezone.utc)
     if not alive(grant.access_until, now) or not alive(grant.expires_at, now):
         raise extension_error(401, "Extension authorization expired.")

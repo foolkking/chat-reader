@@ -81,6 +81,14 @@ class ContentRequestBudget:
 
 async def request_processing_policy(request: Request, db: Session = Depends(get_db)):
     path = request.url.path
+    # Only these exact GET handlers can answer from stored task state. A
+    # ready extension review binds fresh limits when it opens the ZIP.
+    # Append status also returns live selection limits and must stay scoped.
+    if request.method == "GET" and getattr(request.scope.get("route"), "path", None) in (
+        "/api/imports/{import_id}/status", "/api/extension/v1/imports/{iid}",
+    ):
+        yield
+        return
     # Direct V2 downloads bind the owner and policy in the export snapshot.
     # Do not open a separate transaction before the read-only snapshot.
     if request.method == "GET" and path.startswith("/api/conversations/") and path.endswith(

@@ -522,8 +522,15 @@ def import_state(iid: UUID, request: Request, db: Session = DB, source_details: 
     if recovery_mode(record) == "selective_append":
         return {**flags, "id": iid, "state": record.session_state, "status": record.status, "mode": "selective_append",
                 "failure": failure, **public_append_status(record)}
-    info = inspect(db, record)[0] if record.session_state == "READY" and (
-        record.status == "previewed" or retained_review_available(record)) else None
+    info = None
+    if record.session_state == "READY":
+        # Most polls only project stored progress. Resolve the owner's
+        # *current* parser budget before checking retained files or review.
+        from app.services.feature_policies import scoped_policy
+        from app.services.processing_quotas import processing_values
+        with processing_values(scoped_policy(db, record.owner_user_id, initialize=False)):
+            if record.status == "previewed" or retained_review_available(record):
+                info = inspect(db, record)[0]
     from app.models.conversation import Conversation
     saved = get_owned(db, Conversation, record.conversation_id, ownership_scope_from_request(request)) if record.status == "committed" and record.conversation_id else None
     units = measured_units(db, record)

@@ -104,9 +104,9 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8605)
-        self.assertEqual(plan["api"]["expected_passed"], 8602)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1390)
+        self.assertEqual(plan["api"]["collected_count"], 8611)
+        self.assertEqual(plan["api"]["expected_passed"], 8608)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1396)
         self.assertEqual(plan["api"]["additional_existing_cases"], 205)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 76)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
@@ -115,13 +115,13 @@ class ApiShardTests(unittest.TestCase):
         ])
         self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_cleanup_scan_lifecycle_postgres.py"]["added_nodeids"]), 7)
         self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_prepared_worker_execution.py"]["added_nodeids"]), 5)
-        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 36)
+        self.assertEqual(len(plan["api"]["new_file_nodeids"]), 37)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_project_export_scope.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_selective_append.py"], 6)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_reader_extension.py"], 19)
         for file, count in {
-            "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_extension_release_postgres.py": 18, "test_extension_retry.py": 18,
+            "test_extension_local_edits.py": 16, "test_extension_local_edits_postgres.py": 5, "test_extension_source_updates.py": 5, "test_extension_rebind.py": 4, "test_extension_release_postgres.py": 19, "test_extension_retry.py": 18,
             "test_extension_transfer.py": 4, "test_extension_transfer_postgres.py": 2,
             "test_memory_probe_windows.py": 5, "test_reader_index_metadata.py": 19,
             "test_reader_long_message_storage.py": 83,
@@ -140,7 +140,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_edit_copy_integrity.py", 8, 2),
             ("test_attachment_detach_offline.py", 4, 4),
             ("test_import_reentry.py", 21, 1),
-            ("test_small_stack_processing.py", 39, 1),
+            ("test_small_stack_processing.py", 44, 1),
             ("test_compact_server.py", 19, 4),
             ("test_login_admission.py", 7, 3),
             ("test_bundle_progress_postgres.py", 6, 2),

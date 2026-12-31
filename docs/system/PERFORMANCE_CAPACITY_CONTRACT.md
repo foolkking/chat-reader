@@ -35,6 +35,32 @@ not authorize production stress testing.
 - Query decisions use `EXPLAIN (ANALYZE, BUFFERS)` against deterministic
   synthetic data. A sequential scan alone is not evidence for an index.
 
+<a id="simultaneous-users"></a>
+## Simultaneous mixed operations
+
+`scripts/performance/capacity/run_users.py` accepts `MATRIX_PROFILE=simultaneous`
+for the configured 5, 100 and 1,000 accounts. `expanded` uses 150 and 1,100
+at 512 MiB and 1 GiB. The existing launcher restrictions still apply. In
+particular, the 256 MiB compact operations launcher accepts only the original
+operations and peers drivers. The burst runs use the extension fixture and
+the multi-user gateway backlog. Each run starts with an isolated database.
+
+Provisioning is serial. A barrier starts each of five measured rounds. Each
+account rotates through ordinary JSON, extension ZIP, selective append with
+receipt replay, edit with a stale version check, and Reader, search, position,
+Markdown and offline download. Compare the completed archive and attachments
+with the expected bytes. Verify ownership, denied reads and writes, storage
+charges and the original and replacement sessions. Revoke the device.
+
+Count requests from complete body dispatch through response closure, including
+errors and timeouts. Keep participants, maximum outstanding requests, completed
+journeys and interrupted journeys separate. The first failure stops new steps
+and subsequent rounds. Account setup, simultaneous client requests, concurrent
+server execution and sustained throughput are separate measurements. Keep the
+earlier deadlines of individual operations. The burst sets a 60-second upper
+bound on individual socket timeouts. No bearer credentials, URLs or message
+contents belong in the event stream.
+
 ## Fixture profiles
 
 | Profile | Contents |

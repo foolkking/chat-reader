@@ -162,6 +162,26 @@ class Contracts(unittest.TestCase):
                     allowed = (tier, users, operations) in {(256, 1, 0), (256, 0, 1), (512, 0, 1)}
                     self.assertEqual(check.returncode, 0 if allowed else 2, check.stderr)
 
+    def test_simultaneous_operations_use_the_multi_user_gateway_without_changing_single_runs(self):
+        script = Path(__file__).with_name("boot.sh").read_text(encoding="utf-8")
+        setup = script[script.index('if [[ "${MATRIX_MULTI_USER:-}"'):script.index('if [[ "${MATRIX_OPERATIONS:-}"')]
+        config = Path(__file__).with_name("matrix.nginx.conf").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp, "test.conf")
+            shell = setup.replace("/etc/nginx/nginx.conf", '"$SAMPLE"').replace("nginx -t", "test -s \"$SAMPLE\"")
+            for key in ("MATRIX_MULTI_USER", "MATRIX_OPERATION_BURST", None):
+                target.write_text(config, encoding="utf-8")
+                env = {"SAMPLE": str(target)}
+                if key:
+                    env[key] = "1"
+                subprocess.run(["bash", "-eu", "-c", shell], env=env, check=True, capture_output=True)
+                actual = target.read_text(encoding="utf-8")
+                if key:
+                    self.assertIn("worker_connections 4096;", actual)
+                    self.assertIn("gateway.sock backlog=2048;", actual)
+                else:
+                    self.assertEqual(actual, config)
+
     def test_compact_archive_is_a_separate_candidate_experiment(self):
         script = Path(__file__).with_name("boot.sh").read_text(encoding="utf-8")
         preflight = script[script.index("buffers=12MB"):script.index("gosu postgres postgres -h")]

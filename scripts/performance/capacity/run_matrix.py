@@ -407,7 +407,8 @@ def require_compact_archive(variant, tier, user_workload, operations):
 
 
 def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
-         operations=False, compact_archive=False, measure_sql=False, catalog_recovery=False):
+         operations=False, compact_archive=False, measure_sql=False, catalog_recovery=False,
+         operation_burst=False):
     out = output / variant
     out.mkdir()
     token = secrets.token_hex(12)
@@ -463,6 +464,10 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             args[-1:-1] = ["--env", "MATRIX_PRELOAD=1"]
         if operations:
             args[-1:-1] = ["--env", "MATRIX_OPERATIONS=1"]
+            # Operation bursts need both the test extension and the multi-user
+            # gateway backlog. Keep the compact layout preflight unchanged.
+            if operation_burst:
+                args[-1:-1] = ["--env", "MATRIX_OPERATION_BURST=1"]
         elif user_workload is not None:
             args[-1:-1] = ["--env", "MATRIX_MULTI_USER=1"]
         owned.cid = command(args, env={**os.environ, "ADMIN_PASSWORD": pw}, timeout=60)

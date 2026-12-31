@@ -1,6 +1,6 @@
 """Keep database waiters out of the synchronous request thread pool."""
 from collections import deque
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 import secrets
 import time
 
@@ -18,6 +18,7 @@ from app.services.auth import PasswordBusy, login_deadline
 
 _slots = RunVar("reader_database_slots", default=None)
 _admission = RunVar("reader_login_admission", default=None)
+_previews = RunVar("reader_previews", default=None)
 # Reserve time for verification, the final transaction and delivery within
 # the Web client's ten-second request deadline. Never start a second wait.
 PASSWORD_WAIT_SECONDS = 8.0
@@ -144,6 +145,7 @@ def _limits():
         limits = {
             "lookup": CapacityLimiter(size),
             "request": CapacityLimiter(size),
+            "preview": CapacityLimiter(1),
             "stream": CapacityLimiter(streams + extra),
             "file": CapacityLimiter(streams),
             "password": CapacityLimiter(1),
@@ -160,6 +162,54 @@ async def short_query(function, *args):
         return await run_in_threadpool(function, *args)
 
 
+class _PreviewRequests:
+    """One HTTP slot for a burst of exclusive previews, with no shared DB session."""
+
+    def __init__(self, *, small_stack=False):
+        self.pending = 0
+        self.reserved = False
+        self.small_stack = small_stack
+        self.restore_size = None
+
+    @asynccontextmanager
+    async def admit(self, limits, timeout):
+        # Rejoining the back of the general queue after *each* preview costs
+        # a full round trip through all active pollers. Hand on just the slot,
+        # after get_db has closed. All state belongs to one ASGI event loop.
+        requests, turn = limits["request"], limits["preview"]
+        self.pending += 1
+        # On the measured small stack leave three slots for other work
+        # alongside the parser. Do not resize a custom pool or evict borrowers.
+        if self.pending == 2 and self.small_stack and requests.total_tokens == 5:
+            self.restore_size = requests.total_tokens
+            requests.total_tokens = 4
+        acquired = False
+        try:
+            try:
+                with fail_after(timeout):
+                    await turn.acquire()
+                    acquired = True
+                    if not self.reserved:
+                        await requests.acquire_on_behalf_of(self)
+                        self.reserved = True
+            except TimeoutError as exc:
+                raise HTTPException(429, detail={"code": "UPLOAD_QUEUE_TIMEOUT"},
+                                    headers={"Retry-After": "2"}) from exc
+            yield
+        finally:
+            self.pending -= 1
+            # A cancelled final waiter can be the last owner of the reservation.
+            # A pool of one must always give queued non-preview work a turn.
+            if self.reserved and (not self.pending or (acquired and requests.total_tokens == 1)):
+                requests.release_on_behalf_of(self)
+                self.reserved = False
+            if acquired:
+                turn.release()
+            if not self.pending and self.restore_size is not None:
+                requests.total_tokens = self.restore_size
+                self.restore_size = None
+
+
 async def request_slot(request: Request):
     # FastAPI reads the body before dependencies. A slow upload therefore
     # cannot occupy an endpoint slot. Register before get_db so its finalizer
@@ -172,11 +222,12 @@ async def request_slot(request: Request):
         return
     limits = _limits()
     workspace = current_workspace.get()
-    if workspace is not None and path == "/api/imports/preview" and request.method == "POST":
-        capacity = effective_total_memory_bytes()
-        if capacity is not None and 0 < capacity <= 256 << 20:
-            from app.core.config import get_settings
-            settings = get_settings()
+    if path == "/api/imports/preview" and request.method == "POST":
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        capacity = effective_total_memory_bytes() if workspace is not None else None
+        if workspace is not None and capacity is not None and 0 < capacity <= 256 << 20:
             async with workspace.preview_turn(
                 timeout=settings.upload_queue_wait_seconds, queue_size=settings.upload_queue_max_size,
             ) as error:
@@ -185,6 +236,18 @@ async def request_slot(request: Request):
                 async with limits["request"]:
                     yield
             return
+        # Ordinary previews all need the same exclusive transaction lock.
+        # Serialize these HTTP requests before they can consume database slots,
+        # pool threads or analysis queue entries racing each other. The parser
+        # still checks cross-process exclusion, staging and live capacity.
+        previews = _previews.get()
+        if previews is None:
+            capacity = effective_total_memory_bytes()
+            previews = _PreviewRequests(small_stack=capacity is not None and 0 < capacity <= 512 << 20)
+            _previews.set(previews)
+        async with previews.admit(limits, settings.upload_queue_wait_seconds):
+            yield
+        return
     if path == "/api/auth/login" or (
         workspace is not None
         and path in ("/api/auth/register", "/api/auth/password-reset", "/api/auth/password")

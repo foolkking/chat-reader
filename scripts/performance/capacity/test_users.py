@@ -235,3 +235,121 @@ class CohortTests(unittest.TestCase):
                 self.assertEqual((reopen.call_count, mixed.call_count), (15, 5))
                 self.assertEqual(result["first_wave_rechecked"], 5)
                 self.assertEqual(sum(c.kwargs.get("status") == 404 for c in content.call_args_list), 10)
+
+    def test_simultaneous_accounts_each_finish_all_roles_and_counters_balance(self):
+        import simultaneous as workload
+        from probe import request_observer
+        from threading import Barrier
+
+        admin = SimpleNamespace(run=self.run, sample_database=Mock())
+        seen = {i: [] for i in range(10)}
+        together = Barrier(10)
+
+        def request():
+            tracker = request_observer.get()
+            tracker.sent()
+            if tracker.role.startswith("role_"):
+                seen[tracker.index].append(tracker.role)
+                together.wait(timeout=4)
+            tracker.closed(.001)
+
+        def provision(user, scenario):
+            user.owner = user.cid = user.project = user.client.session = user.index
+            request()
+
+        def make_role(i):
+            def role(user, scenario):
+                request()
+            role.__name__ = f"role_{i}"
+            return role
+
+        roles = tuple(make_role(i) for i in range(5))
+        with (patch.dict(workload.TARGETS, {256: 10}), patch.object(workload, "configure"),
+              patch.object(workload, "prepare", provision), patch.object(workload, "ROLES", roles),
+              patch.object(workload, "check_access", provision), patch.object(workload, "reopen", provision)):
+            result = {}
+            workload.exercise(admin, result)
+        self.assertIsNone(request_observer.get())
+        self.assertEqual(result["completed_rounds"], 5)
+        self.assertEqual(admin.sample_database.call_count, 5)
+        for index, calls in seen.items():
+            self.assertEqual(calls, [f"role_{(index+i) % 5}" for i in range(5)])
+        for name, summary in result["scenarios"].items():
+            self.assertEqual(summary["outcomes"], {"completed": 10})
+            self.assertEqual((summary["sending_users"], summary["sent_requests"], summary["pending"]), (10, 10, 0))
+            if name.startswith("round_"):
+                self.assertEqual(summary["peak_outstanding"], 10)
+
+    def test_simultaneous_failure_keeps_every_actor_and_never_claims_unattempted_rounds(self):
+        import simultaneous as workload
+        from probe import request_observer
+
+        def fail(user, scenario):
+            tracker = request_observer.get()
+            tracker.sent()
+            tracker.closed(.001)
+            raise Reject("operation.resource_retry")
+
+        result = {"scenarios": {}}
+        with self.assertRaisesRegex(Reject, "operation.resource_retry"):
+            workload._stage(self.run, self.users, result, "round_0", lambda _: fail)
+        summary = result["scenarios"]["round_0"]
+        self.assertEqual(sum(summary["outcomes"].values()), 5)
+        self.assertGreater(summary["outcomes"]["failed"], 0)
+        self.assertEqual(summary["pending"], 0)
+        self.assertEqual(summary["first_error"]["reason"], "operation.resource_retry")
+        self.assertIsNone(request_observer.get())
+
+    def test_simultaneous_probe_tracks_real_dispatch_and_timeout_without_exposing_route(self):
+        from probe import request_observer
+        from simultaneous import Activity
+
+        self.run.phase = "round_0"
+        s = Scenario(self.run, "round_0", self.users)
+        s.requests = s.outstanding = s.peak_outstanding = 0
+        s.senders = set()
+        token = request_observer.set(Activity(s, 3, "plugin"))
+        try:
+            with patch("probe.Local") as conn:
+                conn.return_value.getresponse.side_effect = TimeoutError
+                with self.assertRaises(TimeoutError):
+                    self.users[3].client.get("/api/private-route-for-test", timeout=10)
+                self.assertEqual(conn.call_args.args[1], 10)
+                conn.return_value.endheaders.side_effect = OSError
+                with self.assertRaises(OSError):
+                    self.users[3].client.get("/api/private-route-for-test")
+                self.assertEqual(conn.call_args.args[1], 60)
+        finally:
+            request_observer.reset(token)
+        self.assertEqual((s.requests, s.peak_outstanding, s.outstanding, s.senders), (1, 1, 0, {3}))
+        self.assertNotIn("private-route-for-test", str(self.run.log.call_args_list))
+        self.assertEqual([call.args[0] for call in self.run.log.call_args_list], ["request_sent", "request_closed"])
+
+    def test_reopen_replays_each_revoked_cookie_even_if_session_probe_clears_it(self):
+        import simultaneous as workload
+
+        user = self.users[0]
+        user.client.session = "first"
+        user.route, user.headers, user.device = "/api/test", {}, object()
+        seen = []
+
+        def call(client, path, *args, **kwargs):
+            if client is user.client:
+                seen.append((path, client.session, kwargs["status"]))
+                client.session = None
+
+        def probe(path):
+            call(user.client, path, status=200)
+            return {"authenticated": False}
+
+        def login(scenario):
+            self.assertIsNone(user.client.session)
+            user.client.session = "second"
+
+        with (patch.object(workload, "raw", call), patch.object(workload, "check_access"),
+              patch.object(user, "admission", login), patch.object(user.client, "get", probe)):
+            workload.reopen(user, None)
+        self.assertIsNone(user.client.session)
+        self.assertEqual(seen, [(url, session, status) for session in ("first", "second")
+                                for url, status in (("/api/auth/logout", 204), ("/api/auth/session", 200),
+                                                    (user.route, 401))])

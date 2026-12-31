@@ -1,5 +1,16 @@
 # Authentication and account contract
 
+<a id="device-polls"></a>
+## Extension requests in the development build
+
+Each bearer request reads the device, its owner and the principal's credential
+version in one database statement. All three credential versions must match.
+Device inventory uses the same version rule. The server checks the registered
+client, account eligibility, origin, grant expiry and access token expiry on
+each request. A prior success never authorizes a later poll. Web session
+logout and explicit device revocation are verified separately in the
+[mixed workload](../execution/DEEP_OPTIMIZATION_2026-12-30.md#simultaneous-requests).
+
 <a id="session-pressure"></a>
 ## Development build on 2026-12-31
 
