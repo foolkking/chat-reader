@@ -89,6 +89,25 @@ def test_shipped_readers_recover_exported_bodies_locators_and_attachments(archiv
     ]))
     archive_db.commit()
 
+    # A clean object alone cannot authorize a conversation reference. Keep
+    # the old "active" fixture as a negative case before exercising real,
+    # available attachments with both shipped readers.
+    if not partial:
+        denied = create_context_package(
+            archive_db, conversation_id=conversation.id, job_id=uuid.uuid4(),
+            scope_kind='full_conversation', start_message_id=None, subject_key=owner,
+            output_directory=tmp_path / 'denied', record_artifact=False,
+            include_attachments=include_attachments,
+        )
+        with zipfile.ZipFile(denied.storage_uri) as package:
+            denied_records = [json.loads(line) for line in package.read('conversation.canjsonl').splitlines()]
+            denied_attachment, = [record for record in denied_records if record['record_type'] == 'attachment']
+            assert denied_attachment['resolution_status'] == 'missing'
+            assert denied_attachment['object'] is None
+            assert not any(name.startswith('assets/objects/') for name in package.namelist())
+    attachment.status = 'available'
+    archive_db.commit()
+
     artifact = create_context_package(archive_db, conversation_id=conversation.id, job_id=uuid.uuid4(),
         scope_kind='reading_scope' if partial else 'full_conversation', start_message_id=second.id if partial else None,
         subject_key=owner, output_directory=tmp_path / 'exports', record_artifact=False, include_attachments=include_attachments)
@@ -119,6 +138,9 @@ def test_shipped_readers_recover_exported_bodies_locators_and_attachments(archiv
             assert attached.object_sha256 == asset.sha256
             if include_attachments:
                 assert source.read_bytes(attached.object_path) == b'synthetic attachment'
+            else:
+                with zipfile.ZipFile(artifact.storage_uri) as package:
+                    assert attached.object_path not in package.namelist()
         expected_fingerprint = shipped_reader['fingerprints'].fingerprint_messages(messages, snapshot, 'prefix')
         raw = source.read_bytes(manifest.entrypoint)
         assert b'Foreign private annotation' not in raw

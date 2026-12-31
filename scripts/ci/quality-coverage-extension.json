@@ -490,6 +490,21 @@
     }
   },
   "api_fixture_revisions": {
+    "tests/test_context_default_skill_interop.py": {
+      "previous_source_lf_sha256": "ef8056d3431727058673f1d017f8d501005e18904e650e1a26beba3f38bccea9",
+      "source_lf_sha256": "53b4517ac6b25ce61acce93b8b1e1e6ac4d23b2c10f3344c8a4100f0face0ba0",
+      "nodeids": [
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-acquisition-True-True]",
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-acquisition-True-False]",
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-acquisition-False-True]",
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-acquisition-False-False]",
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-continuation-maintainer-True-True]",
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-continuation-maintainer-True-False]",
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-continuation-maintainer-False-True]",
+        "tests/test_context_default_skill_interop.py::test_shipped_readers_recover_exported_bodies_locators_and_attachments[context-continuation-maintainer-False-False]"
+      ],
+      "reason": "Keep all eight reader and scope combinations. Exercise both unavailable and available attachment references after the export authorization change and assert metadata-only ZIPs omit the object bytes."
+    },
     "tests/test_observability.py": {
       "previous_source_lf_sha256": "8437ec5637c16ec76ed85d6d1e215fe5ca78b9197e8e0e8a572c22a625776b9f",
       "source_lf_sha256": "3e92cbf45df80de54d3c41f71e99ec2d75eb559be194e9b4712aa00749a22421",
