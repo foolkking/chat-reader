@@ -11,7 +11,7 @@ export function offlineGenerationFailureCode(message: string | null | undefined)
 
 export function offlineFailureNeedsRebuild(code: string | null): boolean {
   return ["GONE", "EXPIRED_ARTIFACT", "GENERATION", "MALFORMED", "PARTIAL", "OFFLINE_MESSAGE_INCOMPLETE",
-    "OFFLINE_INDEX_PENDING", "OFFLINE_INDEX_INCOMPLETE", "OFFLINE_BASE_CHANGED",
+    "OFFLINE_INDEX_PENDING", "OFFLINE_INDEX_INCOMPLETE", "OFFLINE_BASE_CHANGED", "OFFLINE_SOURCE_CHANGED",
     "OFFLINE_ASSET_INTEGRITY", "OFFLINE_ASSET_IO", "OFFLINE_CONTEXT_UNAVAILABLE", "OFFLINE_CONTEXT_INTEGRITY"].includes(code ?? "");
 }
 
@@ -23,7 +23,7 @@ export function offlineFailurePausesQueue(code: string): boolean {
  * Authorization/scope changes, unknown admissions and local I/O never do. */
 export function offlineFailureIsIndependent(code: string): boolean {
   return ["CAPACITY", "GENERATION", "MALFORMED", "GONE", "EXPIRED_ARTIFACT", "OFFLINE_MESSAGE_INCOMPLETE", "OFFLINE_ASSET_INTEGRITY",
-    "OFFLINE_INDEX_PENDING", "OFFLINE_INDEX_INCOMPLETE", "OFFLINE_BASE_CHANGED",
+    "OFFLINE_INDEX_PENDING", "OFFLINE_INDEX_INCOMPLETE", "OFFLINE_BASE_CHANGED", "OFFLINE_SOURCE_CHANGED",
     "OFFLINE_CONTEXT_UNAVAILABLE", "OFFLINE_CONTEXT_INTEGRITY"].includes(code);
 }
 
@@ -33,6 +33,9 @@ export function offlineFailureCanRetry(code: string | null): boolean {
 
 export function offlineDownloadFailureMessage(code: string | null, zh: boolean, hasExistingCopies: boolean): string {
   const retained = hasExistingCopies ? (zh ? "现有副本已保留。" : " Existing copies are retained.") : "";
+  if (code === "OFFLINE_SOURCE_CHANGED") return (zh
+    ? "服务端对话已更新。请重试，获取最新内容。"
+    : "The conversation has changed on the server. Retry to fetch the latest version.") + retained;
   if (code === "OFFLINE_BASE_CHANGED") return (zh
     ? "更新期间本机副本或附件发生变化。重试会重新核对账号和对话，下载完整副本。"
     : "The local copy or its files changed. Retry to verify the account and conversation and download a full copy.") + retained;

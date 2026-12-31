@@ -84,6 +84,7 @@ const browser = await chromium.launch({ headless: true, channel: process.env.PLA
 const results = [], errors = [];
 try {
   await exerciseRecordUpdates();
+  await exerciseCompetingWriters();
   for (const width of [375, 800, 1440]) for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: true });
     const page = await context.newPage();
@@ -570,6 +571,31 @@ async function exerciseRecordUpdates() {
     await rejectUpdate("counts", "MALFORMED", body => { body.changes.counts.attachments++; });
     await rejectUpdate("target", "MALFORMED", body => { body.changes.target_revision++; });
     await rejectUpdate("other", "OFFLINE_BASE_CHANGED", body => { body.changes.account_id = randomUUID(); });
+    await rejectUpdate("wrong-format", "OFFLINE_BASE_CHANGED", body => {
+      body.version = 3; body.update_mode = "conversation-delta"; delete body.changes;
+    });
+    await page.evaluate(async () => {
+      const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
+      const key = (await cache.keys()).find(k => k.url.includes("/assets/b/"));
+      window.evicted = [key, await cache.match(key)];
+      await cache.delete(key);
+    });
+    const repeatPackage = () => page.evaluate(async ({ id, digest }) => {
+      try {
+        await gate.storage.importOfflinePackage("stale", await fetch("/fault-digest"), {
+          expectedConversationId: id, expectedChange: { sha256: digest, assetMode: "all" },
+        });
+      } catch (error) { return error.code; }
+    }, { id, digest: hash(update) });
+    assert.equal(await repeatPackage(), "OFFLINE_BASE_CHANGED");
+    assert.deepEqual(await read("c"), Array.from(file.alpha));
+    assert.deepEqual(await workingCopy(), pending);
+    await page.evaluate(async () => {
+      const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
+      await cache.put(...window.evicted);
+      delete window.evicted;
+    });
+    assert.deepEqual(await keys(), beforeUpdate);
     const attemptCount = admissions.length, next = await run(failed.id);
     assert.equal(next.status, "completed"); assert.equal(next.rev, 5); assert.equal(next.rows, 5);
     assert.deepEqual(await workingCopy(), pending);
@@ -580,6 +606,9 @@ async function exerciseRecordUpdates() {
     assert.equal(afterUpdate.length, 2);
     assert.ok(!afterUpdate.some(url => url.includes(hash(file.alpha))));
     assert.ok(afterUpdate.some(url => url.includes(hash(file.gamma))));
+    assert.equal(await repeatPackage(), "OFFLINE_BASE_CHANGED");
+    assert.deepEqual(await keys(), afterUpdate);
+    assert.deepEqual(await workingCopy(), pending);
     // A legacy ID-only key is valid only for the original hash. Lowering the
     // tier cannot make an older file appear as another, same-sized file.
     await page.evaluate(async () => {
@@ -603,4 +632,110 @@ async function exerciseRecordUpdates() {
     assert.deepEqual(await workingCopy(), pending);
     console.log("Offline record updates passed with receipt replay, cache reuse, same-size repair, removal, conflict and full retry.");
   } finally { await context.close(); }
+}
+
+// Model two tabs of one browser, a service that remembers idempotency keys,
+// and a catalog that can advance while an earlier package is in flight.
+async function exerciseCompetingWriters() {
+  const context = await browser.newContext(), id = randomUUID(), owner = randomUUID();
+  const jobs = new Map(), calls = [], downloads = [], stopped = [];
+  let revision = 2, hold = true, expire = false, lose = false;
+  const opened = Promise.withResolvers(), release = Promise.withResolvers();
+  await context.addInitScript(owner => { window.changeOwner = owner; }, owner);
+  await context.route("https://offline-recovery.synthetic/**", async route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (path === "/api/offline/catalog") return route.fulfill({ json: { projects: [], conversations: [
+      { id, display_title: "Shared tabs", revision, estimated_bytes: 2000 },
+    ] } });
+    if (path === "/api/offline/packages") {
+      const key = request.headers()["idempotency-key"], input = request.postData();
+      calls.push({ key, input });
+      if (jobs.has(key)) assert.equal(jobs.get(key).input, input);
+      else jobs.set(key, { input, bytes: archive(id, revision, 3, request.postDataJSON().include_assets) });
+      if (lose) { lose = false; return route.abort("connectionreset"); }
+      return route.fulfill({ status: 202, json: { job_id: key, package_id: key } });
+    }
+    if (path.endsWith("/cancel")) {
+      stopped.push(path.split("/").at(-2));
+      return route.fulfill({ json: { status: "cancelled" } });
+    }
+    if (path.startsWith("/api/tasks/")) {
+      const key = path.split("/").at(-1);
+      return route.fulfill({ json: { status: "committed", result: {
+        package_id: key, sha256: createHash("sha256").update(jobs.get(key).bytes).digest("hex"),
+      } } });
+    }
+    if (path.endsWith("/download")) {
+      const key = path.split("/").at(-2);
+      downloads.push(key);
+      if (hold) {
+        hold = false; opened.resolve(); await release.promise;
+        return route.abort("aborted").catch(() => {});
+      }
+      if (expire) { expire = false; return route.fulfill({ status: 410, body: "gone" }); }
+      return route.fulfill({ body: jobs.get(key).bytes });
+    }
+    return route.fulfill({ contentType: path === "/bundle.js" ? "text/javascript" : path === "/style.css" ? "text/css" : "text/html",
+      body: path === "/bundle.js" ? bundle : path === "/style.css" ? styles.css : html });
+  });
+  try {
+    const open = async () => {
+      const page = await context.newPage();
+      page.on("pageerror", error => errors.push(error.message));
+      await page.goto("https://offline-recovery.synthetic/");
+      await page.waitForFunction(() => Boolean(window.gate));
+      return page;
+    };
+    const first = await open(), second = await open();
+    const enqueue = page => page.evaluate(async id => (await gate.enqueueOfflineDownload({
+      scope: "conversation", scopeId: id, assetMode: "all",
+    })).id, id);
+    const resume = page => page.evaluate(() => gate.resumeOfflineDownloads(new AbortController().signal));
+    const read = task => second.evaluate(async ({ task, id }) => {
+      const entry = (await gate.listOfflineDownloads()).find(item => item.id === task);
+      return [entry.state, entry.error, (await gate.storage.offlineDb.conversations.get(id))?.offline_revision ?? 0,
+        Boolean(entry.pendingBase), entry.serverCancellation ?? null];
+    }, { task, id });
+    const task = await enqueue(first);
+    await first.evaluate(() => {
+      window.running = new AbortController();
+      window.finished = gate.resumeOfflineDownloads(running.signal);
+    });
+    await Promise.race([opened.promise, first.waitForTimeout(10000).then(() => { throw Error("writer did not start"); })]);
+    assert.equal(await enqueue(second), task);
+    await resume(second);
+    assert.equal(calls.length, 1);
+    assert.equal(downloads.length, 1);
+    assert.deepEqual(await read(task), ["downloading", null, 0, false, null]);
+    await first.evaluate(async () => { running.abort(); await finished; });
+    release.resolve();
+    await first.close();
+    await second.reload(); await second.waitForFunction(() => Boolean(window.gate));
+    revision = 3;
+    await resume(second);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(await read(task), ["failed", "OFFLINE_SOURCE_CHANGED", 0, false, null]);
+    const retry = () => second.evaluate(task => gate.retryOfflineDownload(task), task);
+    expire = true;
+    await retry(); await resume(second);
+    assert.deepEqual(await read(task), ["failed", "EXPIRED_ARTIFACT", 0, false, null]);
+    await retry(); await resume(second);
+    assert.deepEqual(await read(task), ["completed", null, 3, false, null]);
+    assert.equal(jobs.size, 3);
+    revision = 4; lose = true;
+    const lost = await enqueue(second);
+    await resume(second);
+    assert.deepEqual(await read(lost), ["failed", "NETWORK", 3, true, null]);
+    const original = calls.at(-1);
+    assert.ok(JSON.parse(original.input).change_base);
+    await second.evaluate(task => gate.cancelOfflineDownload(task), lost);
+    assert.deepEqual(await read(lost), ["cancelled", "NETWORK", 3, false, "pending"]);
+    await second.reload(); await second.waitForFunction(() => Boolean(window.gate));
+    await second.evaluate(() => gate.resumeOfflineServerCancellations(new AbortController().signal));
+    assert.deepEqual(calls.at(-1), original);
+    assert.deepEqual(stopped, [original.key]);
+    assert.equal(jobs.size, 4);
+    assert.deepEqual(await read(lost), ["cancelled", "NETWORK", 3, false, null]);
+    console.log("Offline competing writers, stale snapshot, expiry and cancelled admission replay passed.");
+  } finally { release.resolve(); await context.close(); }
 }

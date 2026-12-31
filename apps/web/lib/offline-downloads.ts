@@ -254,7 +254,7 @@ export async function cancelOfflineDownload(id: string, expectedAttemptRevision?
       const remote = Boolean(record.jobId || record.admissionStarted);
       if (remote) await db.settings.put({ key: CANCELLATION_PREFIX + record.idempotencyKey,
         value: { download: record, attempts: 0, retryAt: 0 } satisfies PendingCancellation });
-      await patch(db, id, { state: "cancelled", cancelRequested: true, queuePaused: false,
+      await patch(db, id, { state: "cancelled", cancelRequested: true, queuePaused: false, pendingBase: undefined,
         serverCancellation: record.serverCancellation === "failed" ? "failed" : remote ? "pending" : record.serverCancellation });
     }
   });
@@ -534,6 +534,8 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                 await importOfflinePackage(packageId, response, {
                   signal,
                   expectedConversationId: conversationId,
+                  minimumRevision: catalogConversation.revision,
+                  expectedHash: typeof task.result.sha256 === "string" ? task.result.sha256 : undefined,
                   expectedCopy: record.expectedCopy,
                   expectedChange: record.expectsChanges
                     ? { sha256: String(task.result.sha256 ?? ""), assetMode: record.assetMode } : undefined,
@@ -610,7 +612,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
       await db.transaction("rw", db.settings, async () => {
         const remote = Boolean(record.jobId || record.admissionStarted);
         if (remote) await db.settings.put({ key: CANCELLATION_PREFIX + record.idempotencyKey, value: { download: record, attempts: 0, retryAt: 0 } satisfies PendingCancellation });
-        await patch(db, record.id, { state: "cancelled", error: null,
+        await patch(db, record.id, { state: "cancelled", error: null, pendingBase: undefined,
           serverCancellation: record.serverCancellation === "failed" ? "failed" : remote ? "pending" : record.serverCancellation });
       });
     } else if (parentSignal.aborted) {
@@ -721,6 +723,7 @@ async function resumeServerCancellation(db: typeof offlineDb, access: number, si
       const queued = await queueOfflinePackage(admission.input, admission.idempotencyKey, requestSignal(signal));
       assertOfflineAccess(access);
       pending.download.jobId = queued.job_id;
+      pending.download.pendingBase = undefined;
       await db.settings.put({ key: row.key, value: pending });
     }
     await cancelTask(pending.download.jobId, requestSignal(signal));

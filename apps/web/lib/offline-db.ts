@@ -606,6 +606,7 @@ function estimateOfflineStorageBytes(
 
 export async function importOfflinePackage(packageId: string, response: Response, options: {
   signal?: AbortSignal; onWriting?: () => void | Promise<void>; expectedConversationId?: string;
+  minimumRevision?: number; expectedHash?: string;
   expectedChange?: { sha256: string; assetMode: "none" | "small" | "all" };
   expectedCopy?: { revision: number; generation: string } | null;
 } = {}): Promise<OfflinePackageMeta> {
@@ -623,7 +624,7 @@ export async function importOfflinePackage(packageId: string, response: Response
   if (declaredBytes > 0 && estimate?.quota !== undefined && estimate?.usage !== undefined && declaredBytes > estimate.quota - estimate.usage) {
     throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.");
   }
-  const compressed = await readOfflineArchiveBounded(response, options.signal, compressedLimit, options.expectedChange?.sha256);
+  const compressed = await readOfflineArchiveBounded(response, options.signal, compressedLimit, options.expectedChange?.sha256 ?? options.expectedHash);
   options.signal?.throwIfAborted();
   const check = () => { options.signal?.throwIfAborted(); assertOfflineAccess(access); };
   let archive: Awaited<ReturnType<typeof openOfflineArchive>>;
@@ -651,6 +652,18 @@ export async function importOfflinePackage(packageId: string, response: Response
     throw new OfflinePackageImportError("MALFORMED", "Offline package does not match the selected conversation.");
   }
   validateOfflinePackageStoreShape(payload);
+  // After a restart the queue can hold a valid receipt for an older snapshot
+  // than the one already advertised by the current catalog.
+  if (options.expectedConversationId && options.minimumRevision !== undefined && payload.version >= 3) {
+    const revision = payload.conversations[0].offline_revision;
+    if (!Number.isSafeInteger(revision)) throw new OfflinePackageImportError("MALFORMED", "Missing offline revision.");
+    if (Number(revision) < options.minimumRevision) {
+      throw new OfflinePackageImportError("OFFLINE_SOURCE_CHANGED", "The source conversation has a newer revision.");
+    }
+  }
+  if (options.expectedChange && payload.version !== 4) {
+    throw new OfflinePackageImportError("OFFLINE_BASE_CHANGED", "The server did not return the requested offline change set.");
+  }
   if (payload.version === 4 && (!options.expectedConversationId || !options.expectedChange?.sha256
       || payload.scope !== "conversation" || payload.scope_id !== options.expectedConversationId
       || payload.asset_mode !== options.expectedChange.assetMode || payload.update_mode !== "record-delta")) {
