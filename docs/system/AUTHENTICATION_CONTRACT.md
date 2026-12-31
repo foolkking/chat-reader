@@ -1,5 +1,23 @@
 # Authentication and account contract
 
+<a id="session-pressure"></a>
+## Development build on 2026-12-31
+
+When a measured budget of 1 GiB or less could fit the full verification but
+currently falls short, one caller may ask the Linux allocator to release
+unused pages. Calls share a five-second cooldown per process. The caller
+checks the original deadline and measures the available bytes again. No
+expected saving is credited. Unknown or insufficient headroom still returns
+503. `reclaim_ms` records the time separately from verification. Other
+platforms may return no pages. The stored Argon2 parameters still apply.
+
+Activity updates and automatic revocation check the observed activity time,
+credential version and unrevoked state in the write itself. If another
+request changed any of them, the original request can read a fresh joined
+snapshot once. A second conflict fails closed. A stale request cannot move
+activity backwards, expire a renewed session or change a logout into expiry.
+Read-only requests retain the statement snapshot semantics described below.
+
 ## Waiting before password submission
 
 On a PostgreSQL server with measured capacity at most 1 GiB, the completed

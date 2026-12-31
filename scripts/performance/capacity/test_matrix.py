@@ -273,6 +273,35 @@ class Contracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing input"):
                 fingerprint(base)
 
+    def test_chunk_writer_is_staged_only_for_revisions_that_use_it(self):
+        writer = "apps/api/app/services/storage/upload_chunk.py"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            base = root / "source"
+            for directory in DIRS:
+                (base / directory).mkdir(parents=True, exist_ok=True)
+            for path in FILES:
+                (base / path).parent.mkdir(parents=True, exist_ok=True)
+                (base / path).touch()
+            legacy = fingerprint(base)
+            self.assertNotIn(writer, legacy["manifest"])
+            for consumer in ("extension_transfer.py", "adaptive_import/web_upload.py"):
+                endpoint = base / "apps/api/app/services" / consumer
+                endpoint.parent.mkdir(parents=True, exist_ok=True)
+                endpoint.write_bytes(b"from app.services.storage.upload_chunk import write_verified_chunk\n")
+                with self.assertRaisesRegex(ValueError, "missing input.*upload_chunk"):
+                    fingerprint(base)
+                endpoint.unlink()
+            (base / writer).write_bytes(b"def write_verified_chunk(): pass\n")
+            (base / writer).with_name("unrelated.py").touch()
+            staged = root / "stage"
+            manifest = fingerprint(base, staged)["manifest"]
+            self.assertEqual(set(manifest) - set(legacy["manifest"]), {writer})
+            self.assertEqual((staged / writer).read_bytes(), (base / writer).read_bytes())
+            self.assertFalse((staged / writer).with_name("unrelated.py").exists())
+            (base / writer).write_bytes(b"def write_verified_chunk(): return 1\n")
+            self.assertNotEqual(fingerprint(base)["manifest"][writer], manifest[writer])
+
     def test_exit_evidence_is_sanitized(self):
         with tempfile.TemporaryDirectory() as folder:
             wire = Path(folder)

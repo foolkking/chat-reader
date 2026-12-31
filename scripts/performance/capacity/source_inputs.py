@@ -30,8 +30,7 @@ DIRS = (
 FILES = (
     *ROOT_FILES,
     "packages/shared/package.json",
-    # The recursive filter excludes runtime "storage" trees. These three
-    # modules are importable application code, not apps/api/storage data.
+    # Only named source modules may cross the storage exclusion.
     "apps/api/app/services/storage/__init__.py",
     "apps/api/app/services/storage/disk_admission.py",
     "apps/api/app/services/storage/local_storage.py",
@@ -41,6 +40,7 @@ FILES = (
         for p in ("requirements-runtime.lock", "requirements-build.lock", "pyproject.toml", "alembic.ini")
     ),
 )
+CHUNK_WRITER = "apps/api/app/services/storage/upload_chunk.py"
 SKIP = {
     "node_modules",
     "__pycache__",
@@ -82,11 +82,19 @@ def fingerprint(src, stage=None):
         require(not stage.resolve().is_relative_to(src), "staging must be external to the source")
         stage.mkdir(exist_ok=False)
     manifest = {}
-    for item in (*FILES, *DIRS):
+    # The pinned baseline predates the shared upload writer. Keep its input
+    # digest unchanged, but fail before build for an incomplete newer source.
+    storage = (src / CHUNK_WRITER).parent
+    require(storage.resolve() == storage, "unsafe source link")
+    writer = src / CHUNK_WRITER
+    extra = (CHUNK_WRITER,) if writer.exists() or writer.is_symlink() else ()
+    for item in (*FILES, *extra, *DIRS):
         start = src / item
         for p in walk(src, start):
             name = p.relative_to(src).as_posix()
             contents = p.read_bytes()
+            if not extra and name.startswith("apps/api/app/") and name.endswith(".py"):
+                require(b"app.services.storage.upload_chunk" not in contents, "missing input: " + CHUNK_WRITER)
             manifest[name] = hashlib.sha256(contents).hexdigest()
             if stage:
                 target = stage / name

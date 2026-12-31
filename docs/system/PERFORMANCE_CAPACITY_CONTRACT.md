@@ -6,6 +6,14 @@ not authorize production stress testing.
 
 ## Measurement boundary
 
+- The build input excludes runtime `storage` directories. It admits the named
+  storage source files and the shared chunk writer when present. A checkout
+  that references the writer but lacks the file fails before build. The
+  pinned older baseline retains its original file set. The image check loads
+  both Web and extension upload modules. A local runtime with mounted sources
+  is diagnostic evidence only. The hosted runner still requires its own
+  source fingerprint, complete build, resource checks and results.
+
 - Large fixtures run only in an isolated Linux stack with PostgreSQL, API,
   worker, production Web build, and Chromium.
 - King production is limited to health, resource, version, and lightweight
