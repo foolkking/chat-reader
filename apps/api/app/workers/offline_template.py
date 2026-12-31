@@ -39,14 +39,10 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
 
         models._register_offline_models()
         from app.services import background_jobs, offline_download, offline_packages  # noqa: F401
-    else:
-        # Share dispatch code but keep parsers and task-specific mapper
-        # registration in the fresh child, after receiving its fenced identity.
-        from app.services import background_jobs  # noqa: F401
+        from app.services import extension_parallel, feature_policies  # noqa: F401
 
-    # Load the policy and eligibility code without reading any account or
-    # policy values. _clean checks the pool and descriptors before every fork.
-    from app.services import extension_parallel, feature_policies  # noqa: F401
+    # General children start with exactly the standby mapper graph. They
+    # choose the parser, model profile and connection pool after forking.
     configure_mappers()
     gc.collect()
     gc.freeze()
