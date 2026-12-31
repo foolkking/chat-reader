@@ -102,8 +102,37 @@
   const display=ReaderProgress.throttle(p=>$("activity").textContent=ReaderProgress.describe(p,zh));
   const canTarget=()=>!!selectionModel&&!refreshing&&!sourceBlocked&&!reading&&chosen.size>0&&!(source?.kind==="web"&&!source.scope);
   let rowEpoch=0,taskEpoch=0,activeRun=null,closed=false,selectionView="";
-  const heldDirs=new Map();
-  async function releaseDir(name){if(name&&!heldDirs.get(name)&&sourceDirName!==name)await (await root).removeEntry(name,{recursive:true}).catch(()=>{});}
+  const heldDirs=new Map(),catalogueLeases=new Map(),cataloguePrefix="reader-catalogue-";
+  // pagehide is best effort. A Web Lock survives for the lifetime of the
+  // selected source and its active readers, but not a renderer crash.
+  async function sweepCatalogues(){
+    const fs=await root;
+    for await(const [name,entry] of fs){
+      if(entry.kind!=="directory"||!name.startsWith(cataloguePrefix)||!uuid(name.slice(cataloguePrefix.length)))continue;
+      await navigator.locks.request(name,{ifAvailable:true},async lock=>{
+        if(!lock)return;
+        for await(const [file,handle] of entry)
+          if(handle.kind!=="file"||!["catalogue.json","project-names.json"].includes(file))return;
+        await fs.removeEntry(name,{recursive:true});
+      }).catch(()=>{}); // A later opening can retry a busy or missing file.
+    }
+  }
+  const swept=sweepCatalogues().catch(()=>{});
+  async function openCatalogue(name){
+    await swept;
+    await new Promise((resolve,reject)=>{
+      navigator.locks.request(name,()=>new Promise(release=>{
+        catalogueLeases.set(name,release);resolve();
+      })).catch(reject);
+    });
+    return (await root).getDirectoryHandle(name,{create:true});
+  }
+  async function releaseDir(name){
+    if(!catalogueLeases.has(name)||heldDirs.get(name)||sourceDirName===name)return;
+    const release=catalogueLeases.get(name);catalogueLeases.delete(name);
+    try{await (await root).removeEntry(name,{recursive:true}).catch(()=>{});}
+    finally{release();}
+  }
   let rowsTimer;
   function queueRows(){if(!rowsTimer)rowsTimer=setTimeout(()=>{rowsTimer=null;if(!closed&&globalThis.document)void patchRows();},80);}
   async function patchRows(){
@@ -411,8 +440,9 @@
     if(!file||reading)return;reading=true;sourceRun++;const existing=plan;
     const version=++readVersion,check=()=>{if(version!==readVersion)throw new DOMException("Cancelled","AbortError");};
     $("source-file").disabled=$("resume-file").disabled=true;
-    const name="reader-catalogue-"+crypto.randomUUID(),dir=await (await root).getDirectoryHandle(name,{create:true});
+    const name=cataloguePrefix+crypto.randomUUID();
     try{
+      const dir=await openCatalogue(name);check();
       const parsed=await ReaderLocalArchive.open(file,dir,check,display.update);check();
       if(resume&&(!existing||existing.source.kind!=="archive"||existing.source.scope!==parsed.digest))throw Error("source-changed");
       const next={...parsed,kind:"archive",scope:parsed.digest};
@@ -423,7 +453,7 @@
       if(resume){$("source-needed").hidden=$("resume-file-label").hidden=true;$("activity").textContent=L("已核实原导出包，可继续。","Original export verified. Ready to resume.");}
       else catalogue();
       if(previous)await releaseDir(previous);
-    }catch(e){await (await root).removeEntry(name,{recursive:true}).catch(()=>{});throw e;}
+    }catch(e){await releaseDir(name);throw e;}
     finally{reading=false;$("source-file").disabled=$("resume-file").disabled=false;display.flush();if(selectionModel)counts();else updateWorkspace();}
   }
   $("source-file").onchange=()=>work(()=>pick($("source-file").files[0]));

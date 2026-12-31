@@ -424,7 +424,7 @@ chrome.runtime.onConnect.addListener(port=>{
   if(!port.name.startsWith("reader:")||!uuid(port.name.slice(7)))return;
   const sender=port.sender,u=new URL(sender.url);
   if(!sender.tab||sender.frameId!==0||u.origin!=="https://chatgpt.com")return;
-  let key=crypto.randomUUID(),t,dir,archive,current,assetPath,meta,count=0,finished=false,working=false,closed=false,report,writing=false,assetIndex=0;
+  let key=crypto.randomUUID(),t,dir,archive,current,assetPath,meta,count=0,finished=false,working=false,closed=false,report,writing=false;
   let staticAbort,pendingStatic=null,staticInput=null;
   captures.set(port,()=>t?.device);
   const assets=new Map(),assetOwners=new Map(),usedAssets=new Set();let lastSelectedUser=null,delivered=false,noticed=false,sourceStop,stopped;
@@ -501,7 +501,7 @@ chrome.runtime.onConnect.addListener(port=>{
         else{
           const digest=new ReaderSHA256();digest.update(new TextEncoder().encode(m.id+":"+url.href));
           const head=new Uint8Array(1024);
-          const handle=await dir.getFileHandle("asset-"+assetIndex++,{create:true}),w=await handle.createWritable(),reader=file.body.getReader(),before=report.assetBytes;let bytes=0,failed=false;
+          const handle=archive.stage(),w=await handle.createWritable(),reader=file.body.getReader(),before=report.assetBytes;let bytes=0,failed=false;
           try{
             for(;;){let chunk;
               try{chunk=await reader.read();}catch{staticAbort.signal.throwIfAborted();failed=true;break;}
@@ -513,7 +513,7 @@ chrome.runtime.onConnect.addListener(port=>{
             const size=file.headers.get("Content-Encoding")?null:file.headers.get("Content-Length");
             const ext=pictureType(head.subarray(0,Math.min(bytes,head.length)),mime);
             if(!ext||!bytes||size!==null&&Number(size)!==bytes)failed=true;
-            if(failed){await w.abort();await dir.removeEntry(handle.name);response={image:{missing:true,bytes}};}
+            if(failed){await w.abort();response={image:{missing:true,bytes}};}
             else{
               const path="assets/"+digest.hex().slice(0,20)+"-ui-image."+ext;
               if(assets.has(path))throw Error("Duplicate card image");
@@ -539,7 +539,7 @@ chrome.runtime.onConnect.addListener(port=>{
         const value=await ReaderStatic.capture({id,dil:input.dil,contentReferences:input.contentReferences},{
           textOnly:t.textOnly===true,signal:staticAbort.signal,progress:report.update,pictures,readImage:path=>assets.get(path).getFile(),store:async(path,bytes)=>{
             if(assets.has(path))throw Error("Duplicate static asset");
-            const handle=await dir.getFileHandle("asset-"+assetIndex++,{create:true}),w=await handle.createWritable();
+            const handle=archive.stage(),w=await handle.createWritable();
             try{await w.write(bytes);await w.close();}catch(e){await w.abort().catch(()=>{});throw e;}
             assets.set(path,handle);
           }});
@@ -553,13 +553,13 @@ chrome.runtime.onConnect.addListener(port=>{
         }
         const {body,...metadata}=value;response={static:metadata};
       }else if(m.op==="asset"&&meta&&!current&&!writing&&typeof m.path==="string"&&/^assets\/[\p{L}\p{N}_.-]{1,200}$/u.test(m.path)&&!assets.has(m.path)){
-        assetPath=m.path;const handle=await dir.getFileHandle("asset-"+assetIndex++,{create:true});assets.set(assetPath,handle);current=await handle.createWritable();
+        assetPath=m.path;const handle=archive.stage();assets.set(assetPath,handle);current=await handle.createWritable();
         if(typeof m.id==="string")assetOwners.set(assetPath,m.id);
       }else if(m.op==="chunk"&&current&&typeof m.data==="string"&&m.data.length<=262144){
         const data=Uint8Array.from(atob(m.data),x=>x.charCodeAt(0));
         await current.write(data);
-      }else if(m.op==="dropAsset"&&current){await current.abort();current=null;const h=assets.get(assetPath);
-        assets.delete(assetPath);await dir.removeEntry(h.name);
+      }else if(m.op==="dropAsset"&&current){await current.abort();current=null;
+        assets.delete(assetPath);assetOwners.delete(assetPath);
       }else if(m.op==="endAsset"&&current){await current.close();current=null;
       }else if(m.op==="message-start"&&meta&&!current&&!writing){
         const row=m.row;if(!row||!Array.isArray(row.assets)||row.assets.some(p=>!assets.has(p)))throw Error("Invalid source message");

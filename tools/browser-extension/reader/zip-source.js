@@ -73,7 +73,7 @@ globalThis.ReaderZipSource = (() => {
     }
     if(pos!==limit)bad();
     windowBytes=null;
-    async function extract(member,handle,report=()=>{},guard=check) {
+    async function extractTo(member,handle,report=()=>{},guard=check) {
       const active=()=>{check();if(guard!==check)guard();};
       active();if(members.get(member?.name)!==member)bad();
       const h=view(await read(member.at,30));
@@ -81,9 +81,8 @@ globalThis.ReaderZipSource = (() => {
       const nl=h.getUint16(26,true),xl=h.getUint16(28,true),start=member.at+30+nl+xl;
       if(name(await read(member.at+30,nl))!==member.name||safe(start+member.packed)>offset)bad();
       if(!member.method&&member.size!==member.packed)bad();
-      const estimate=await navigator.storage?.estimate?.();
-      // A real disk budget, not a message-count or conversation-size limit.
-      if(estimate?.quota&&member.size>Math.max(0,estimate.quota-estimate.usage-8388608))throw Error("storage-full");
+      // An origin-wide estimate is neither exact nor a reservation. Let OPFS
+      // report a real quota failure at write/close; keep size and CRC checks.
       active();
       const out=await handle.createWritable();let crc=0xffffffff,done=0,written=0;
       async function write(bytes){
@@ -125,10 +124,14 @@ globalThis.ReaderZipSource = (() => {
         if(!member.packed&&inflate)inflate.push(new Uint8Array(),true);
         if(written!==member.size||done!==member.size||((crc^0xffffffff)>>>0)!==member.crc)bad();
         active();
-        await out.close();return handle.getFile();
+        await out.close();
       }catch(e){await out.abort().catch(()=>{});throw e;}
     }
-    return {members,extract};
+    async function extract(member,handle,report,guard){
+      await extractTo(member,handle,report,guard);
+      return handle.getFile();
+    }
+    return {members,extract,extractTo};
   }
   return {open};
 })();

@@ -98,8 +98,8 @@ globalThis.ReaderLocalArchive=(()=>{
         const member=memberFor(a.ref,a.name);let path=member&&seen.get(member.name);
         if(member&&!path){
           path="assets/"+(++fileCount)+"-"+FastTextExporter.archiveName(member.name.split("/").at(-1));
-          const handle=await output.getFileHandle("asset-"+fileCount,{create:true});
-          try{await zip.extract(member,handle,p=>progress({stage:"asset",files:fileCount,done:p.done,total:p.total}),guard);}
+          const handle=writer.stage();
+          try{await zip.extractTo(member,handle,p=>progress({stage:"asset",files:fileCount,done:p.done,total:p.total}),guard);}
           catch(e){
             if(e.message==="archive-format")throw Object.assign(Error("Archive attachment failed integrity checks"),{code:"SOURCE_ATTACHMENT_FAILED"});
             throw e;
@@ -120,7 +120,8 @@ globalThis.ReaderLocalArchive=(()=>{
             if(!globalThis.ReaderStatic)visible={...visible,missing:true};
             else{
               const value=await ReaderStatic.capture(m,{textOnly:!attachments,check:guard,progress,pictures,readImage:path=>assets.get(path).getFile(),store:async(path,bytes)=>{
-                const handle=await output.getFileHandle("static-"+(++fileCount),{create:true}),w=await handle.createWritable();
+                fileCount++;
+                const handle=writer.stage(),w=await handle.createWritable();
                 try{await w.write(bytes);await w.close();}catch(e){await w.abort().catch(()=>{});throw e;}
                 assets.set(path,handle);
                 progress({stage:"asset",files:fileCount,done:bytes.length,total:bytes.length});

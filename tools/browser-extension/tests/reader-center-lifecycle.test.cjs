@@ -35,8 +35,12 @@ async function fixture({plan=old,jobs=[],shared,search="",tabs=[],rows=[{id:"one
     const task=(locks.get(name)||Promise.resolve()).catch(()=>{}).then(()=>f({name}));
     locks.set(name,task);return task.finally(()=>{if(locks.get(name)===task)locks.delete(name);});
   }};
-  const root={async getDirectoryHandle(){return {async removeEntry(name){removed.push(name);},async *[Symbol.asyncIterator](){}};},
-    async removeEntry(name){removed.push(name);}};
+  const dirs=shared.dirs??=new Map();
+  const root={async getDirectoryHandle(name){
+      if(!dirs.has(name))dirs.set(name,{kind:"directory",async removeEntry(file){removed.push(file);},async *[Symbol.asyncIterator](){}});
+      return dirs.get(name);
+    },async *[Symbol.asyncIterator](){yield* dirs;},
+    async removeEntry(name){dirs.delete(name);removed.push(name);}};
   w.navigator.storage={getDirectory:async()=>root};w.READER_ORIGIN=device.origin;w.crypto.randomUUID=()=>crypto.randomUUID();w.TextEncoder=TextEncoder;Object.defineProperty(w.crypto,"subtle",{value:crypto.webcrypto.subtle});
   w.ChatExportI18n={setLocale(){}};
   w.eval(fs.readFileSync(path.join(dir,"progress.js"),"utf8"));
@@ -76,6 +80,27 @@ async function fixture({plan=old,jobs=[],shared,search="",tabs=[],rows=[{id:"one
 
   }};
 }
+test("catalogue cleanup only reclaims abandoned known files and respects other open centers",async()=>{
+  const first=await fixture({plan:null});let second;
+  try{
+    await first.choose();
+    const {dirs,locks}=first.shared;
+    const active=[...dirs.keys()][0],orphan="reader-catalogue-"+crypto.randomUUID();
+    assert.ok(active.startsWith("reader-catalogue-")&&locks.has(active));
+    function entry(file){return {kind:"directory",async *[Symbol.asyncIterator](){yield [file,{kind:"file"}];}};}
+    const unknown="reader-catalogue-"+crypto.randomUUID();
+    dirs.set(orphan,entry("catalogue.json"));dirs.set(unknown,entry("unrelated"));
+    dirs.set(key,entry("import.zip"));dirs.set("reader-catalogue-other",entry("project-names.json"));
+    second=await fixture({plan:null,shared:first.shared});
+    await until(()=>!dirs.has(orphan));
+    assert.deepEqual(second.removed,[orphan]);
+    assert.ok(dirs.has(active)&&locks.has(active));
+    first.w.dispatchEvent(new first.w.Event("pagehide"));
+    await until(()=>!locks.has(active));
+    assert.ok(!dirs.has(active));
+    assert.deepEqual([...dirs.keys()],[unknown,key,"reader-catalogue-other"]);
+  }finally{first.close();second?.close();}
+});
 test("first import activation shows source loading, never the old source-selection step before discovery",async()=>{
   const gate=deferred(),f=await fixture({plan:null,frame:{view:"import",tab:7},tabs:[{id:7,active:true,sameWindow:true}],discover:()=>gate.promise});
   try{

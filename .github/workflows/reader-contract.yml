@@ -9,6 +9,27 @@ on:
 permissions:
   contents: read
 jobs:
+  staging:
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'codex/reader-staging-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: tools/browser-extension
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '24'}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Stage 15,000 turns and 15,000 attachments including a file larger than 4 GiB in Chrome
+        run: node scripts/reader-staging-check.cjs
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader-staging-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reader-staging-*/result.json
+          if-no-files-found: error
   test:
     defaults:
       run:

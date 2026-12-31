@@ -55,10 +55,87 @@ globalThis.ReaderArchive = (() => {
     end.u64(40,length);end.u64(48,start);locator.u64(8,start+length);locator.u32(16,1);
     return [end.bytes,locator.bytes,tail.bytes];
   }
+  // OPFS cannot free a prefix of a file as it is copied into the upload ZIP.
+  // Keep scratch segments aligned to the digest chain's 256 KiB units. This
+  // bounds duplicate storage even when the only member is several GiB.
+  const SEGMENT=32*CHUNK;
+  function scratch(dir,name,owned) {
+    const parts=[];
+    let size=0,active,started=false,closed=false;
+    async function seal(){
+      if(active){await active.stream.close();active=null;}
+    }
+    async function remove(part){
+      if(part.removed)return;
+      await dir.removeEntry?.(part.name);
+      part.removed=true;
+    }
+    async function abort(){
+      if(active)await active.stream.abort().catch(()=>{});
+      active=null;closed=true;
+      for(const part of parts)await remove(part);
+    }
+    async function read(part){
+      if(!closed||part.removed)throw Error("archive-format");
+      const file=await part.handle.getFile();
+      if(file.size!==part.size)throw Error("archive-format");
+      return file;
+    }
+    const handle={
+      async createWritable(){
+        if(started)throw Error("archive-format");
+        started=true;
+        return {
+          async write(data){
+            if(closed)throw Error("archive-format");
+            const length=data.size??data.byteLength;
+            if(!Number.isSafeInteger(length)||length<0)throw Error("archive-format");
+            for(let p=0;p<length;){
+              if(!active){
+                const key=parts.length?name+"."+parts.length:name;
+                const file=await dir.getFileHandle(key,{create:true});
+                const part={name:key,handle:file,size:0};
+                parts.push(part);
+                active={part,stream:await file.createWritable()};
+              }
+              const n=Math.min(length-p,SEGMENT-active.part.size);
+              const piece=p===0&&n===length?data:data.subarray?data.subarray(p,p+n):data.slice(p,p+n);
+              await active.stream.write(piece);
+              active.part.size+=n;size+=n;p+=n;
+              if(active.part.size===SEGMENT)await seal();
+            }
+          },
+          async close(){await seal();closed=true;},
+          abort
+        };
+      },
+      // Only static card previews need a Blob before final packaging.
+      async getFile(){
+        const blobs=[];
+        for(const part of parts)blobs.push(await read(part));
+        return blobs.length===1?blobs[0]:new Blob(blobs);
+      }
+    };
+    owned.set(handle,{
+      get size(){if(!closed)throw Error("archive-format");return size;},
+      async *consume(){
+        for(const part of parts){
+          yield await read(part);
+          // The encoder has copied the last slice. No pending write refers
+          // to the OPFS file, and no later preview can request this member.
+          await remove(part);
+        }
+      }
+    });
+    return handle;
+  }
   async function writer(dir,meta) {
     if(!id(meta.id)||!["tree","list"].includes(meta.lineage))throw Error("Invalid conversation identity");
     const title=String(meta.title||"ChatGPT").replace(/[\r\n]/g," ").slice(0,512)||"ChatGPT";
-    const [bodyFile,indexFile]=await Promise.all(["body.tmp","index.tmp"].map(k=>dir.getFileHandle(k,{create:true})));
+    const owned=new WeakMap();
+    let assetIndex=0;
+    const stage=()=>scratch(dir,"asset-"+(++assetIndex),owned);
+    const bodyFile=scratch(dir,"body.tmp",owned),indexFile=scratch(dir,"index.tmp",owned);
     const body=buffered(await bodyFile.createWritable()),index=buffered(await indexFile.createWritable());
     const header=enc.encode(`# ${title}\n\n`),newline=enc.encode("\n\n");
     let position=header.length,prev=null,count=0,row,hash,bytes;await body.write(header);
@@ -94,19 +171,25 @@ globalThis.ReaderArchive = (() => {
         }
         archiveHash.update(part);
       }
-      async function member(path,file,computeRoot=false){
-        const name=enc.encode(path),size=file.size,at=written;
+      async function member(path,handle,computeRoot=false){
+        // External handles (including caller-owned input files) are read only.
+        const source=owned.get(handle)??await handle.getFile();
+        const name=enc.encode(path),size=source.size,at=written;
         if(name.length>65535||!Number.isSafeInteger(size)||size<0)throw Error("archive-format");
         await emit(zipHeader({name,size,at},false));
         let digest=new Uint8Array(32),crc=MAX32;
-        for(let p=0;p<size;p+=CHUNK){
-          check();
-          const part=new Uint8Array(await file.slice(p,p+CHUNK).arrayBuffer());
-          if(part.length!==Math.min(size-p,CHUNK))throw Error("archive-format");
-          if(computeRoot)digest=await nextRoot(digest,part);
-          for(let i=0;i<part.length;i++)crc=crcTable[(crc^part[i])&255]^(crc>>>8);
-          await emit(part);report({stage:"package",done:written});
+        let received=0;
+        for await(const file of owned.has(handle)?source.consume():[source]){
+          for(let p=0;p<file.size;p+=CHUNK){
+            check();
+            const part=new Uint8Array(await file.slice(p,p+CHUNK).arrayBuffer());
+            if(part.length!==Math.min(size-received,CHUNK))throw Error("archive-format");
+            if(computeRoot)digest=await nextRoot(digest,part);
+            for(let i=0;i<part.length;i++)crc=crcTable[(crc^part[i])&255]^(crc>>>8);
+            await emit(part);received+=part.length;report({stage:"package",done:written});
+          }
         }
+        if(received!==size)throw Error("archive-format");
         crc=(crc^MAX32)>>>0;
         const wide=size>=MAX32,d=record(wide?24:16,0x08074b50);
         d.u32(4,crc);
@@ -116,9 +199,9 @@ globalThis.ReaderArchive = (() => {
       try{
         const manifest={version:"reader-chat-v1",source_id:meta.id,title,lineage:meta.lineage,messages:[],assets:[],partial:!!meta.partial};
         const images=new Set(meta.images);
-        for(const [path,handle] of assets)manifest.assets.push({path,kind:images.has(path)?"image":"file",root:await member(path,await handle.getFile(),true)});
-        await member("conversation.md",await bodyFile.getFile());await member("reader/source.jsonl",await indexFile.getFile());
-        await member("manifest.json",new Blob([JSON.stringify(manifest)]));
+        for(const [path,handle] of assets)manifest.assets.push({path,kind:images.has(path)?"image":"file",root:await member(path,handle,true)});
+        await member("conversation.md",bodyFile);await member("reader/source.jsonl",indexFile);
+        await member("manifest.json",{getFile:()=>new Blob([JSON.stringify(manifest)])});
         const start=written;
         for(const entry of directory)await emit(zipHeader(entry,true));
         for(const part of trailer(directory.length,start,written-start))await emit(part);
@@ -127,7 +210,7 @@ globalThis.ReaderArchive = (() => {
         return output.getFile();
       }catch(e){await out.abort().catch(()=>{});throw e;}
     }
-    return {begin,text,end,finish,abort:()=>Promise.allSettled([body.abort(),index.abort()])};
+    return {begin,text,end,stage,finish,abort:()=>Promise.allSettled([body.abort(),index.abort()])};
   }
   async function build(dir,meta,readRows,assets,report){
     const archive=await writer(dir,meta);
