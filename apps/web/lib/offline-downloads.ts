@@ -2,13 +2,12 @@ import { offlineFailureCanRetry, offlineGenerationFailureCode, offlineFailureNee
 export { offlineDownloadFailureMessage } from "./offline-download-errors";
 import { ApiRequestError, cancelTask, getOfflineCatalog, getTask, queueOfflinePackage } from "./api";
 import { liveQuery } from "dexie";
-import { assertOfflineAccess, captureOfflineAccess, notifyAuthenticationFailure, authenticationGeneration } from "./offline-access";
-import { importOfflinePackage, inspectOfflineCopyAssets, offlineDb, OfflinePackageImportError, prepareOfflineChanges } from "./offline-db";
+import { assertOfflineAccess, captureOfflineAccess, notifyAuthenticationFailure, authenticationGeneration, AUTH_GENERATION_CHANGED_EVENT, offlineAuthenticationRequired } from "./offline-access";
+import { getActiveOfflineStorageContext, importOfflinePackage, inspectOfflineCopyAssets, offlineDb, OfflinePackageImportError, prepareOfflineChanges } from "./offline-db";
 import type { OfflineChangeBase } from "./offline-changes";
 import type { OfflineSpaceEstimate } from "./offline-archive";
 import { planOfflineConversationDownloads, sameOfflineDownloadTargets } from "./offline-download-plan";
 import { canUseServer } from "./server-session";
-import { offlineAuthenticationRequired } from "./offline-access";
 import { offlineConversationResult, offlineGenerationPollDelay, offlineQueueIsPaused } from "./offline-download-progress";
 import { withRequestDeadline } from "./request-deadline";
 import type { CopySelection } from "./offline-inventory";
@@ -43,6 +42,24 @@ const CANCELLATION_PREFIX = "offline-cancellation:";
 type PendingCancellation = { download: OfflineDownload; attempts: number; retryAt: number };
 const ACTIVE = new Set(["queued", "generating", "downloading", "writing"]);
 const controllers = new Map<string, AbortController>();
+
+function serverMatchesLibrary() {
+  if (!offlineAuthenticationRequired()) return true;
+  const owner = getActiveOfflineStorageContext().userId;
+  return Boolean(owner && canUseServer(owner));
+}
+
+function requireLibrarySession(access: number) {
+  assertOfflineAccess(access);
+  if (!serverMatchesLibrary()) throw new DownloadFailure("AUTH");
+}
+
+async function readLibraryCatalog(access: number, signal?: AbortSignal) {
+  requireLibrarySession(access);
+  const catalog = await withRequestDeadline(() => getOfflineCatalog(), signal);
+  requireLibrarySession(access);
+  return catalog;
+}
 
 export async function listOfflineDownloads(db = offlineDb): Promise<OfflineDownload[]> {
   return (await db.settings.where("key").startsWith(PREFIX).toArray()).map((row) => row.value as OfflineDownload)
@@ -88,7 +105,7 @@ export async function usableOfflineRevisions(mode: OfflineAssetMode, ids?: reado
  * turn an update into a new download, even while a confirmation is open. */
 export async function reviewCopySelection(selection: CopySelection[], mode: OfflineAssetMode) {
   const access = captureOfflineAccess(), db = offlineDb;
-  const catalog = await withRequestDeadline(() => getOfflineCatalog());
+  const catalog = await readLibraryCatalog(access);
   assertOfflineAccess(access);
   const online = new Map(catalog.conversations.map(row => [row.id, row]));
   const unique = Array.from(new Map(selection.map(row => [row.id, row])).values());
@@ -159,7 +176,18 @@ export async function enqueueCopySelection(review: Awaited<ReturnType<typeof rev
 
 export async function enqueueOfflineDownload(input: { scope: OfflineDownload["scope"]; scopeId?: string; assetMode: OfflineAssetMode }, expectedTargetIds?: readonly string[]): Promise<OfflineDownload> {
   const access = captureOfflineAccess(), db = offlineDb;
-  const catalog = await withRequestDeadline(() => getOfflineCatalog());
+  const existingForScope = (item: OfflineDownload) => (ACTIVE.has(item.state)
+    || item.state === "failed" && (item.queuePaused || ["NETWORK", "DOWNLOAD"].includes(item.error ?? "")))
+    && !item.cancelRequested && item.scope === input.scope && item.scopeId === input.scopeId && item.assetMode === input.assetMode;
+  if (!serverMatchesLibrary()) {
+    // A paused receipt remains readable during reauthentication. Never load a
+    // different account's catalog or take this click as consent to resume.
+    const existing = (await listOfflineDownloads(db)).find(existingForScope);
+    assertOfflineAccess(access);
+    if (existing) return existing;
+    throw new DownloadFailure("AUTH");
+  }
+  const catalog = await readLibraryCatalog(access);
   assertOfflineAccess(access);
   const knownRevisions = await usableOfflineRevisions(input.assetMode, catalogScopeConversationIds(catalog, input.scope, input.scopeId), catalog.conversations);
   assertOfflineAccess(access);
@@ -171,7 +199,7 @@ export async function enqueueOfflineDownload(input: { scope: OfflineDownload["sc
     : input.scope === "project" ? catalog.projects.find((item) => item.id === input.scopeId)?.name : "";
   const result = await db.transaction("rw", db.settings, async () => {
     const records = await listOfflineDownloads(db);
-    const existing = records.find((item) => (ACTIVE.has(item.state) || item.state === "failed" && (item.queuePaused || ["NETWORK", "DOWNLOAD"].includes(item.error ?? ""))) && !item.cancelRequested && item.scope === input.scope && item.scopeId === input.scopeId && item.assetMode === input.assetMode);
+    const existing = records.find(existingForScope);
     if (existing) {
       if (existing.state === "failed") {
         if (existing.targetConversationIds === undefined) {
@@ -207,7 +235,7 @@ export async function inspectOfflineDownloadRetryScope(id: string): Promise<{
   if (!record || record.error !== "UNAVAILABLE_TARGET" || record.targetConversationIds === undefined) {
     throw new Error("OFFLINE_RETRY_REVIEW_UNAVAILABLE");
   }
-  const catalog = await withRequestDeadline(() => getOfflineCatalog());
+  const catalog = await readLibraryCatalog(access);
   assertOfflineAccess(access);
   const currentScopeIds = catalogScopeConversationIds(catalog, record.scope, record.scopeId);
   const knownRevisions = await usableOfflineRevisions(record.assetMode, currentScopeIds, catalog.conversations);
@@ -284,7 +312,7 @@ export async function retryOfflineDownload(
   if (options.assetMode !== undefined && !reducedAssets) throw new Error("OFFLINE_ASSET_POLICY_UNCHANGED");
   const legacy = record.targetConversationIds === undefined;
   if (needsTargetReview && !options.confirmedTargetIds) return;
-  const catalog = legacy || needsTargetReview ? await withRequestDeadline(() => getOfflineCatalog()) : undefined;
+  const catalog = legacy || needsTargetReview ? await readLibraryCatalog(access) : undefined;
   const rebuild = legacy || needsTargetReview || record.state === "cancelled" || offlineFailureNeedsRebuild(record.error) || reducedAssets;
   const assetMode = options.assetMode ?? record.assetMode;
   assertOfflineAccess(access);
@@ -361,7 +389,7 @@ export async function resumeOfflineDownloads(signal: AbortSignal): Promise<void>
     const records = await listOfflineDownloads(db);
     // Cancellation must not wait for a connection or another queued download.
     const record = records.find((item) => ACTIVE.has(item.state) && item.cancelRequested)
-      ?? (!offlineQueueIsPaused(records) && navigator.onLine && (!offlineAuthenticationRequired() || canUseServer()) ? records.reverse().find((item) => ACTIVE.has(item.state)) : undefined);
+      ?? (!offlineQueueIsPaused(records) && navigator.onLine && serverMatchesLibrary() ? records.reverse().find((item) => ACTIVE.has(item.state)) : undefined);
     if (record) await runDownload(db, record, access, signal);
   };
   if (navigator.locks) await navigator.locks.request(`chat-reader:downloads:${db.name}`, { ifAvailable: true }, async (lock) => { if (lock) await work(); });
@@ -370,7 +398,7 @@ export async function resumeOfflineDownloads(signal: AbortSignal): Promise<void>
 
 /** Remote acknowledgements cannot delay local cancellation or cleanup. */
 export async function resumeOfflineServerCancellations(signal: AbortSignal): Promise<void> {
-  if (!navigator.onLine || signal.aborted || offlineAuthenticationRequired() && !canUseServer()) return;
+  if (!navigator.onLine || signal.aborted || !serverMatchesLibrary()) return;
   const access = captureOfflineAccess(), db = offlineDb;
   const cancel = () => resumeServerCancellation(db, access, signal);
   if (navigator.locks) await navigator.locks.request(`chat-reader:download-cancellations:${db.name}`, { ifAvailable: true }, async lock => { if (lock) await cancel(); });
@@ -392,6 +420,8 @@ export async function retryOfflineCancellation(id: string): Promise<void> {
 async function runDownload(db: typeof offlineDb, initial: OfflineDownload, access: number, parentSignal: AbortSignal) {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, parentSignal]);
+  const retire = () => controller.abort();
+  window.addEventListener(AUTH_GENERATION_CHANGED_EVENT, retire);
   controllers.set(initial.id, controller);
   const cancellation = liveQuery(() => db.settings.get(PREFIX + initial.id)).subscribe({ next: (row) => {
     if ((row?.value as OfflineDownload | undefined)?.cancelRequested) controller.abort();
@@ -410,7 +440,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
         await patch(db, record.id, { state: "completed", progress: 100 });
         return;
       }
-      const catalog = await withRequestDeadline(() => getOfflineCatalog(), signal);
+      const catalog = await readLibraryCatalog(access, signal);
       assertOfflineAccess(access);
       const knownRevisions = await usableOfflineRevisions(record.assetMode, catalogScopeConversationIds(catalog, record.scope, record.scopeId), catalog.conversations);
       await check();
@@ -423,7 +453,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
     }
     if (record.targetConversationIds) {
       const targetConversationIds = record.targetConversationIds;
-      const catalog = await withRequestDeadline(() => getOfflineCatalog(), signal);
+      const catalog = await readLibraryCatalog(access, signal);
       await check();
       const catalogById = new Map(catalog.conversations.map(conversation => [conversation.id, conversation]));
       const total = targetConversationIds.length;
@@ -488,7 +518,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                 known_revisions: record.knownRevisions[conversationId] === undefined
                   ? {}
                   : { [conversationId]: record.knownRevisions[conversationId] },
-              }, childIdempotencyKey, requestSignal(signal));
+              }, childIdempotencyKey, requestSignal(signal, access));
             } catch (error) {
               if (record.pendingBase && error instanceof ApiRequestError && [409, 413, 422].includes(error.status)) {
                 throw new DownloadFailure("OFFLINE_BASE_CHANGED");
@@ -510,7 +540,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
           let processingStartedAt: number | undefined;
           while (true) {
             await check();
-            const task = await getTask(record.jobId!, requestSignal(signal));
+            const task = await getTask(record.jobId!, requestSignal(signal, access));
             await check();
             if (task.status === "processing" && processingStartedAt === undefined) {
               processingStartedAt = performance.now();
@@ -525,6 +555,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
             if (task.status === "committed") {
               const packageId = String(task.result.package_id ?? record.packageId);
               record = await patch(db, record.id, { packageId, state: "downloading", progress: overallProgress });
+              requireLibrarySession(access);
               const generation = authenticationGeneration();
               const response = await withRequestDeadline(headerSignal => fetch(`/api/offline/packages/${encodeURIComponent(packageId)}/download`, {
                 credentials: "same-origin", cache: "no-store", signal: AbortSignal.any([signal, headerSignal]),
@@ -533,6 +564,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                 if (response.status === 401) notifyAuthenticationFailure(generation);
                 if (!response.ok) throw new DownloadFailure(artifactHttpFailure(response.status));
                 await check();
+                requireLibrarySession(access);
                 await importOfflinePackage(packageId, response, {
                   signal,
                   expectedConversationId: conversationId,
@@ -624,7 +656,12 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
       await patch(db, record.id, { state: "failed", error: code, queuePaused: offlineFailurePausesQueue(code),
         space: error instanceof OfflinePackageImportError && code === "QUOTA" ? error.space : undefined });
     }
-  } finally { cancellation.unsubscribe(); controllers.delete(initial.id); changed(); }
+  } finally {
+    window.removeEventListener(AUTH_GENERATION_CHANGED_EVENT, retire);
+    cancellation.unsubscribe();
+    controllers.delete(initial.id);
+    changed();
+  }
 }
 
 async function finishDownload(db: typeof offlineDb, record: OfflineDownload) {
@@ -711,7 +748,10 @@ function activePackageAdmission(record: OfflineDownload): { input: Parameters<ty
   };
 }
 
-function requestSignal(signal: AbortSignal) { return AbortSignal.any([signal, AbortSignal.timeout(15_000)]); }
+function requestSignal(signal: AbortSignal, access: number) {
+  requireLibrarySession(access);
+  return AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+}
 
 async function resumeServerCancellation(db: typeof offlineDb, access: number, signal: AbortSignal) {
   const row = await db.settings.where("key").startsWith(CANCELLATION_PREFIX)
@@ -723,25 +763,25 @@ async function resumeServerCancellation(db: typeof offlineDb, access: number, si
     // Reuse the original admission key, never the key of a later retry.
     if (!pending.download.jobId) {
       const admission = activePackageAdmission(pending.download);
-      const queued = await queueOfflinePackage(admission.input, admission.idempotencyKey, requestSignal(signal));
+      const queued = await queueOfflinePackage(admission.input, admission.idempotencyKey, requestSignal(signal, access));
       assertOfflineAccess(access);
       pending.download.jobId = queued.job_id;
       pending.download.pendingBase = undefined;
       await db.settings.put({ key: row.key, value: pending });
     }
-    await cancelTask(pending.download.jobId, requestSignal(signal));
+    await cancelTask(pending.download.jobId, requestSignal(signal, access));
     assertOfflineAccess(access);
     await acknowledge();
   } catch (error) {
     assertOfflineAccess(access);
-    if (signal.aborted) return;
+    if (signal.aborted || !serverMatchesLibrary()) return;
     if (error instanceof ApiRequestError && error.status === 404) { await acknowledge(); return; }
     if (error instanceof ApiRequestError && error.status === 409 && pending.download.jobId) {
       // A job may have finished before the cancellation arrived. Only a fresh
       // terminal read confirms there is no server work left to stop; a generic
       // conflict or failed lookup must retain the cancellation intent.
       try {
-        const task = await getTask(pending.download.jobId, requestSignal(signal));
+        const task = await getTask(pending.download.jobId, requestSignal(signal, access));
         assertOfflineAccess(access);
         if (["committed", "failed", "cancelled"].includes(task.status)) { await acknowledge(); return; }
       } catch {

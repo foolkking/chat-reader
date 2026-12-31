@@ -58,6 +58,7 @@ function fixture() {
       where() { return this; }, anyOf() { return this; }, equals() { return this; }, startsWith() { return this; },
       toArray: async () => rows[name], each: async fn => { rows[name].forEach(fn); }, bulkGet: async () => [],
       delete: async () => { rows[name] = []; }, put: async row => { rows[name].push(row); },
+      bulkAdd: async items => { rows[name].push(...items); },
       bulkPut: async items => { rows[name].push(...items); }, count: async () => rows[name].length,
     };
   }
@@ -107,7 +108,7 @@ test("space preflight measures the current write, accepts an exact fit and handl
 
 test("quota failure inside a browser bulk write retains the reason and restores cached originals", async () => {
   const f = fixture();
-  f.db.attachments.bulkPut = async () => {
+  f.db.attachments.bulkAdd = async () => {
     throw Object.assign(new Error("some operations failed"), { name: "BulkError",
       failures: [new DOMException("device filled during write", "QuotaExceededError")] });
   };

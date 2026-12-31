@@ -30,14 +30,15 @@ import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {OfflineSyncCenter} from ${modulePath("components/offline-sync-center.tsx")};
 import {InteractionDialogProvider} from ${modulePath("components/interaction-dialog-provider.tsx")};
-import {configureOfflineAccess} from ${modulePath("lib/offline-access.ts")};
+import * as access from ${modulePath("lib/offline-access.ts")};
+import {setServerSession} from ${modulePath("lib/server-session.ts")};
 import * as storage from ${modulePath("lib/offline-db.ts")};
 import * as downloads from ${modulePath("lib/offline-downloads.ts")};
 import {saveLocalReadingPosition} from ${modulePath("lib/reading-position-sync.ts")};
 async function main(){
- configureOfflineAccess(false);
+ access.configureOfflineAccess(false);
  await storage.activateProtectedOfflineData(window.changeOwner ?? "synthetic-recovery-owner");
- window.gate={...downloads,storage,saveLocalReadingPosition,snapshot:async()=>({
+ window.gate={...downloads,storage,access,setServerSession,saveLocalReadingPosition,snapshot:async()=>({
    downloads:await downloads.listOfflineDownloads(),messages:await storage.offlineDb.messages.toArray(),
    conversations:await storage.offlineDb.conversations.toArray()
  }),seed:async(id)=>storage.importOfflinePackage("seed-"+id,await fetch("/seed/"+id))};
@@ -83,6 +84,7 @@ const { chromium, expect } = require("@playwright/test");
 const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_USE_BUNDLED_CHROMIUM === "1" ? "chromium" : "chrome" });
 const results = [], errors = [];
 try {
+  await exerciseAccountBoundaries();
   await exerciseRecordUpdates();
   await exerciseCompetingWriters();
   for (const width of [375, 800, 1440]) for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"]) {
@@ -753,5 +755,159 @@ async function exerciseCompetingWriters() {
     assert.equal(jobs.size, 4);
     assert.deepEqual(await read(lost), ["cancelled", "NETWORK", 3, false, null]);
     console.log("Offline competing writers, stale snapshot, expiry and cancelled admission replay passed.");
+  } finally { release.resolve(); await context.close(); }
+}
+
+async function exerciseAccountBoundaries() {
+  const context = await browser.newContext(), page = await context.newPage();
+  const accounts = [randomUUID(), randomUUID()], id = randomUUID(), other = randomUUID();
+  const fixture = (cid, content, attachment, revision = 1) => {
+    const files = unzipSync(archive(cid, revision)), meta = JSON.parse(strFromU8(files["package.json"]));
+    const body = Buffer.from(content), copy = meta.conversations[0];
+    copy.attachments = [{ id: attachment, conversation_id: cid, display_name: "synthetic.txt", original_filename: "synthetic.txt",
+      sha256: createHash("sha256").update(body).digest("hex"), byte_size: body.length, detected_mime_type: "text/plain",
+      downloadable: true, resolution_status: "ready", content_path: "assets/file", occurrences: [] }];
+    return Buffer.from(zipSync({ "package.json": strToU8(JSON.stringify(meta)), "assets/file": body }));
+  };
+  const files = new Map([["first", fixture(id, "alpha", "shared")], ["second", fixture(id, "bravo", "shared")],
+    ["write", fixture(id, "delta", "shared", 2)], ["collision", fixture(other, "gamma", "shared")]]);
+  let online = [id, other], revision = 2, busy = false, hold = false;
+  const calls = [], cancelled = [], opened = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.addInitScript(owner => { window.changeOwner = owner; }, accounts[0]);
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("https://offline-recovery.synthetic/**", async route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (path.startsWith("/seed/")) return route.fulfill({ body: files.get(path.split("/").at(-1)) });
+    if (path === "/api/offline/catalog") return route.fulfill({ json: { projects: [], conversations: online.map(cid =>
+      ({ id: cid, display_title: "Current selection", revision, estimated_bytes: 2000 })) } });
+    if (path === "/api/offline/packages") {
+      calls.push(request.postDataJSON().conversation_id);
+      return route.fulfill({ status: 202, json: { job_id: "job", package_id: "job" } });
+    }
+    if (path.endsWith("/cancel")) { cancelled.push(path); return route.fulfill({ json: { status: "cancelled" } }); }
+    if (path.startsWith("/api/tasks/")) return route.fulfill({ json: { status: "committed", result: { package_id: "job" } } });
+    if (path.endsWith("/download")) {
+      if (hold) { opened.resolve(); await release.promise; }
+      return route.fulfill({ status: busy ? 503 : 200, body: archive(other) }).catch(() => {});
+    }
+    return route.fulfill({ contentType: path === "/bundle.js" ? "text/javascript" : path === "/style.css" ? "text/css" : "text/html",
+      body: path === "/bundle.js" ? bundle : path === "/style.css" ? styles.css : html });
+  });
+  try {
+    await page.goto("https://offline-recovery.synthetic/");
+    await page.waitForFunction(() => Boolean(window.gate));
+    await page.evaluate(owners => {
+      gate.access.configureOfflineAccess(true);
+      gate.session = index => gate.setServerSession({ userId: owners[index], status: "verified", expiresAt: Date.now() + 60000, checkedAt: Date.now() });
+      gate.select = async index => {
+        await gate.storage.activateProtectedOfflineData(owners[index]);
+        gate.access.authorizeOfflineAccess(owners[index], Date.now() + 60000, () => true);
+        gate.session(index);
+      };
+      gate.file = async () => new TextDecoder().decode(await gate.storage.getOfflineAttachmentBytes("shared"));
+    }, accounts);
+    const select = index => page.evaluate(index => gate.select(index), index);
+    const read = () => page.evaluate(async () => {
+      const current = gate.storage.getActiveOfflineStorageContext();
+      return [await gate.file(), (await gate.snapshot()).conversations.length, (await (await caches.open(current.assetCacheName)).keys()).length];
+    });
+    await select(0);
+    await page.evaluate(() => gate.seed("first"));
+    const old = await page.evaluate(async () => (await gate.storage.getOfflineAttachment("shared")).content_url);
+    assert.equal(await page.evaluate(url => fetch(url).then(r => r.text()), old), "alpha");
+    await select(1);
+    assert.equal(await page.evaluate(url => fetch(url).then(() => true, () => false), old), false, "retire old file URLs on direct account switch");
+    assert.equal(await page.evaluate(() => gate.storage.getOfflineAttachmentBytes("shared")), null);
+    await page.evaluate(() => gate.seed("second"));
+    assert.deepEqual(await read(), ["bravo", 1, 1]);
+    await select(0);
+    await assert.rejects(page.evaluate(() => gate.seed("collision")), /conflicting record identifiers/);
+    assert.deepEqual(await read(), ["alpha", 1, 1]);
+    for (const point of ["match", "put"]) {
+      const result = await page.evaluate(async ({ point, id }) => {
+        const original = Cache.prototype[point]; let triggered = false;
+        Cache.prototype[point] = async function (...args) {
+          const value = await original.apply(this, args);
+          if (!triggered) { triggered = true; await gate.select(1); }
+          return value;
+        };
+        try {
+          if (point === "match") await gate.storage.prepareOfflineChanges(id, "all", new AbortController().signal);
+          else await gate.seed("write");
+          return "unexpected success";
+        } catch { return triggered ? "retired" : "too early"; }
+        finally { Cache.prototype[point] = original; }
+      }, { point, id });
+      assert.equal(result, "retired", point);
+      assert.deepEqual(await read(), ["bravo", 1, 1]);
+      await select(0); assert.deepEqual(await read(), ["alpha", 1, 1]);
+    }
+    const enqueue = () => page.evaluate(async scopeId => (await gate.enqueueOfflineDownload({ scope: "conversation", scopeId, assetMode: "all" })).id, other);
+    const resume = () => page.evaluate(() => gate.resumeOfflineDownloads(new AbortController().signal));
+    const task = await enqueue();
+    await page.evaluate(() => gate.session(1));
+    await resume(); assert.deepEqual(calls, [], "do not send another account's pending receipt");
+    await page.evaluate(() => gate.session(0));
+    hold = true;
+    await page.evaluate(() => { window.finish = gate.resumeOfflineDownloads(new AbortController().signal).then(() => "done", () => "retired"); });
+    await Promise.race([opened.promise, page.waitForTimeout(10000).then(() => { throw Error("did not start download"); })]);
+    await select(1); release.resolve();
+    await page.evaluate(() => window.finish);
+    assert.deepEqual(await read(), ["bravo", 1, 1]);
+    assert.deepEqual(await page.evaluate(() => gate.listOfflineDownloads()), []);
+    await select(0); assert.deepEqual(await read(), ["alpha", 1, 1]);
+    hold = false; busy = true; await resume();
+    assert.equal(await page.evaluate(async () => (await gate.listOfflineDownloads())[0].error), "SERVER_BUSY");
+    await page.evaluate(task => gate.cancelOfflineDownload(task), task);
+    const cancel = () => page.evaluate(() => gate.resumeOfflineServerCancellations(new AbortController().signal));
+    await page.evaluate(() => gate.session(1)); await cancel(); assert.deepEqual(cancelled, []);
+    await select(1); await cancel(); assert.deepEqual(cancelled, []);
+    await select(0); await cancel(); assert.deepEqual(cancelled, ["/api/tasks/job/cancel"]);
+    await page.evaluate(task => gate.retryOfflineDownload(task), task);
+    online = [id]; await resume();
+    assert.equal(await page.evaluate(async () => (await gate.listOfflineDownloads())[0].error), "UNAVAILABLE_TARGET");
+    online = [id, other];
+    await assert.rejects(page.evaluate(task => gate.retryOfflineDownloadWithReview(task, async () => { await gate.select(1); return true; }), task), /locked|account changed/i);
+    assert.deepEqual(await page.evaluate(() => gate.listOfflineDownloads()), []);
+    await select(0);
+    assert.equal(await page.evaluate(async () => (await gate.listOfflineDownloads())[0].error), "UNAVAILABLE_TARGET");
+    assert.deepEqual(calls, [other]);
+    await page.evaluate(() => gate.storage.lockProtectedOfflineData());
+    await assert.rejects(page.evaluate(() => gate.file()), /locked/i);
+    await select(1); assert.deepEqual(await read(), ["bravo", 1, 1]);
+    // A multi-selection is fixed at confirmation, including results no longer
+    // visible on the current page. Do not replace an unavailable row with a
+    // different, newly available target or a later revision.
+    const missing = randomUUID();
+    const review = () => page.evaluate(async ({ id, other, missing }) => {
+      const local = await gate.storage.offlineDb.conversations.get(id);
+      const chosen = [{ id, downloadedAt: local.downloaded_at, revision: local.offline_revision },
+        ...[other, missing].map(id => ({ id, downloadedAt: null, revision: null }))];
+      window.selection = await gate.reviewCopySelection(chosen, "all");
+      return [selection.targets.map(item => item.remote.id), selection.unavailable];
+    }, { id, other, missing });
+    const admit = () => page.evaluate(() => gate.enqueueCopySelection(window.selection));
+    assert.deepEqual(await review(), [[id, other], 1]);
+    online = [id, missing];
+    await assert.rejects(admit(), /OFFLINE_TARGET_SCOPE_CHANGED/);
+    online = [id, other]; revision++;
+    await assert.rejects(admit(), /OFFLINE_TARGET_SCOPE_CHANGED/);
+    assert.deepEqual(await page.evaluate(() => gate.listOfflineDownloads()), []);
+    assert.deepEqual(await review(), [[id, other], 1]);
+    const selected = await admit();
+    assert.equal(selected.length, 2);
+    await page.evaluate(async ids => {
+      for (const task of ids) {
+        await gate.cancelOfflineDownload(task);
+        await gate.resumeOfflineDownloads(new AbortController().signal);
+      }
+    }, selected);
+    assert.deepEqual(await page.evaluate(async () => (await gate.listOfflineDownloads()).map(row =>
+      [row.targetConversationIds[0], row.state]).reverse()), [[id, "cancelled"], [other, "cancelled"]]);
+    assert.deepEqual(calls, [other]);
+    assert.deepEqual(await read(), ["bravo", 1, 1]);
+    await page.evaluate(() => gate.storage.clearProtectedOfflineData());
+    await select(0); assert.deepEqual(await read(), ["alpha", 1, 1]);
+    console.log("Offline account switch during hashing, download, write and retry, cancellation binding and conflicting IDs passed.");
   } finally { release.resolve(); await context.close(); }
 }

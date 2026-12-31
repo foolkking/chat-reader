@@ -261,6 +261,12 @@ export let offlineDb = new OfflineLibraryDatabase(activeOfflineContext.databaseN
 const attachmentObjectUrls = new Set<string>();
 const attachmentObjectUrlsByKey = new Map<string, string>();
 
+function revokeOfflineAttachmentUrls(): void {
+  for (const url of attachmentObjectUrls) URL.revokeObjectURL(url);
+  attachmentObjectUrls.clear();
+  attachmentObjectUrlsByKey.clear();
+}
+
 export function lockProtectedOfflineData(notify = true): void {
   abortProtectedTransactions();
   lockOfflineAccess(notify);
@@ -270,9 +276,7 @@ export function lockProtectedOfflineData(notify = true): void {
   activeOfflineContext = { userId: null, namespace: "locked", databaseName: "chat-reader-offline-locked", assetCacheName: "chat-reader-offline-locked", usesLegacyStorage: false };
   offlineDb = new OfflineLibraryDatabase(activeOfflineContext.databaseName);
   offlineDb.close();
-  for (const url of attachmentObjectUrls) URL.revokeObjectURL(url);
-  attachmentObjectUrls.clear();
-  attachmentObjectUrlsByKey.clear();
+  revokeOfflineAttachmentUrls();
 }
 
 export function getActiveOfflineStorageContext(): OfflineStorageContext {
@@ -311,6 +315,8 @@ export async function activateProtectedOfflineData(
   offlineDb.close();
   offlineDb = nextDb;
   abortProtectedTransactions();
+  // Direct account changes do not necessarily pass through the logout path.
+  revokeOfflineAttachmentUrls();
   lockOfflineAccess(false);
   activeOfflineContext = context;
   if (typeof window !== "undefined") {
@@ -485,7 +491,7 @@ function validateOfflinePackageStoreShape(payload: OfflinePackagePayload): void 
   });
 }
 
-type BulkPutTable<T> = { bulkPut(items: T[]): Promise<unknown> };
+type RowWriter<T> = (items: T[]) => Promise<unknown>;
 
 const OFFLINE_STORAGE_FIXED_RESERVE_BYTES = 1024 * 1024;
 const OFFLINE_JSON_INDEXED_DB_MULTIPLIER = 2.25;
@@ -560,9 +566,9 @@ function isBrowserCapacityError(cause: unknown): boolean {
   return /out of memory|allocation failed|invalid string length|array buffer allocation/i.test(cause.message);
 }
 
-async function bulkPutChunked<T>(table: BulkPutTable<T>, items: T[], chunkSize = 100): Promise<void> {
+async function writeChunked<T>(write: RowWriter<T>, items: T[], chunkSize = 100): Promise<void> {
   for (let offset = 0; offset < items.length; offset += chunkSize) {
-    await table.bulkPut(items.slice(offset, offset + chunkSize));
+    await write(items.slice(offset, offset + chunkSize));
   }
 }
 
@@ -571,8 +577,8 @@ async function inspectOfflineBulkPutChunking(itemCount: number): Promise<number[
     throw new Error("Offline chunk probe item count is out of bounds.");
   }
   const batchSizes: number[] = [];
-  await bulkPutChunked(
-    { bulkPut: async (items: number[]) => { batchSizes.push(items.length); } },
+  await writeChunked(
+    async (items: number[]) => { batchSizes.push(items.length); },
     Array.from({ length: itemCount }, (_, index) => index),
   );
   return batchSizes;
@@ -620,12 +626,12 @@ async function checkOfflineSpace(required: number, stage: "transfer" | "write") 
 }
 
 // Dexie may wrap the browser exception in a BulkError or an inner error.
-function isOfflineQuotaError(error: unknown, depth = 0): boolean {
+function hasStorageError(error: unknown, code: string, depth = 0): boolean {
   if (!error || typeof error !== "object" || depth > 3) return false;
   const { name, inner, cause, failures } = error as { name?: string; inner?: unknown; cause?: unknown; failures?: unknown[] };
-  return name === "QuotaExceededError" || isOfflineQuotaError(inner, depth + 1)
-    || isOfflineQuotaError(cause, depth + 1)
-    || (Array.isArray(failures) && failures.some(item => isOfflineQuotaError(item, depth + 1)));
+  return name === code || hasStorageError(inner, code, depth + 1)
+    || hasStorageError(cause, code, depth + 1)
+    || (Array.isArray(failures) && failures.some(item => hasStorageError(item, code, depth + 1)));
 }
 
 export async function importOfflinePackage(packageId: string, response: Response, options: {
@@ -700,6 +706,9 @@ export async function importOfflinePackage(packageId: string, response: Response
   validateOfflinePackageMessageCounts(payload);
   const now = new Date().toISOString();
   const conversationIds = payload.conversations.map((conversation) => conversation.id);
+  if (new Set(conversationIds).size !== conversationIds.length) {
+    throw new OfflinePackageImportError("MALFORMED", "Duplicate offline conversation.");
+  }
   if (!conversationIds.length && payload.version === 1) {
     throw new OfflinePackageImportError("MALFORMED", "Offline package does not contain conversations.");
   }
@@ -905,7 +914,10 @@ export async function importOfflinePackage(packageId: string, response: Response
         // (often reported as "N of M operations failed"). Chunking preserves
         // the package transaction/rollback semantics while avoiding oversized
         // request queues.
-        if (messages.length) await bulkPutChunked(db.messages, messages);
+        // The selected copy's replaced rows were removed above. Any collision
+        // now belongs to another copy, a retained row or a duplicate in the
+        // package. Let IndexedDB reject it atomically, without a second scan.
+        if (messages.length) await writeChunked(rows => db.messages.bulkAdd(rows), messages);
         // A package that advertises messages but writes none is corrupt. Do
         // not leave a misleading conversation shell in IndexedDB: fail the
         // package transaction so the previous offline copy remains intact.
@@ -916,8 +928,8 @@ export async function importOfflinePackage(packageId: string, response: Response
           }
           if (changes ? storedCount !== changes.counts.messages : storedCount < messages.length) throw new OfflinePackageImportError("STORAGE_WRITE", "Offline package message records could not be verified.");
         }
-        if (blocks.length) await bulkPutChunked(db.blocks, blocks);
-        if (raw.headings?.length) await bulkPutChunked(db.headings, raw.headings.map((item) => ({ ...item, conversation_id: raw.id })));
+        if (blocks.length) await writeChunked(rows => db.blocks.bulkAdd(rows), blocks);
+        if (raw.headings?.length) await writeChunked(rows => db.headings.bulkAdd(rows), raw.headings.map((item) => ({ ...item, conversation_id: raw.id })));
         if (raw.search_documents?.length) {
           const documents = raw.search_documents.map((item) => {
             const { search_text, ...rest } = item;
@@ -927,13 +939,14 @@ export async function importOfflinePackage(packageId: string, response: Response
               conversation_id: raw.id,
             };
           });
-          await bulkPutChunked(db.searchDocuments, documents);
+          await writeChunked(rows => db.searchDocuments.bulkAdd(rows), documents);
         }
-        if (raw.annotations?.length) await bulkPutChunked(db.annotations, raw.annotations);
-        if (raw.notebook && !pendingNotebookConversations.has(raw.id)) await db.notebooks.put(raw.notebook);
-        if (raw.reading_position) await ingestReadingPosition(raw.id, raw.reading_position, db);
+        if (raw.annotations?.length) await writeChunked(rows => db.annotations.bulkAdd(rows),
+          raw.annotations.map(item => ({ ...item, conversation_id: raw.id })));
+        if (raw.notebook && !pendingNotebookConversations.has(raw.id)) await db.notebooks.add({ ...raw.notebook, conversation_id: raw.id });
+        if (raw.reading_position) await ingestReadingPosition(raw.id, { ...raw.reading_position, conversation_id: raw.id }, db);
         if (raw.attachments?.length) {
-          await bulkPutChunked(db.attachments, raw.attachments.map((attachment) => ({
+          await writeChunked(rows => db.attachments.bulkAdd(rows), raw.attachments.map((attachment) => ({
             ...attachment, conversation_id: raw.id,
             offline_cache_id: reused.get(attachment.id) === attachment.id ? undefined : reused.get(attachment.id),
             image_display_v1: validatedImageDisplay(attachment.image_display_v1, attachment.sha256),
@@ -953,9 +966,9 @@ export async function importOfflinePackage(packageId: string, response: Response
       }
       const localAnnotations = pendingAnnotations.filter((item): item is AnnotationRead => Boolean(item));
       const localNotebooks = pendingNotebooks.filter((item): item is NotebookRead => Boolean(item));
-      if (localAnnotations.length) await bulkPutChunked(db.annotations, localAnnotations);
+      if (localAnnotations.length) await writeChunked(rows => db.annotations.bulkPut(rows), localAnnotations);
       for (const annotation of localAnnotations) await syncOfflineAnnotationSearch(annotation, db);
-      if (localNotebooks.length) await bulkPutChunked(db.notebooks, localNotebooks);
+      if (localNotebooks.length) await writeChunked(rows => db.notebooks.bulkPut(rows), localNotebooks);
       await db.packages.put(packageMeta);
     },
     );
@@ -970,8 +983,11 @@ export async function importOfflinePackage(packageId: string, response: Response
     }
     const errorName = error instanceof Error ? error.name : "";
     const errorMessage = error instanceof Error ? error.message : String(error);
-    if (isOfflineQuotaError(error)) {
+    if (hasStorageError(error, "QuotaExceededError")) {
       throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.", { cause: error });
+    }
+    if (hasStorageError(error, "ConstraintError")) {
+      throw new OfflinePackageImportError("MALFORMED", "Offline package contains conflicting record identifiers.", { cause: error });
     }
     if (errorName === "AbortError" || /transaction was aborted|operations failed/i.test(errorMessage)) {
       throw new OfflinePackageImportError("STORAGE_WRITE", "Offline package storage transaction was aborted.", { cause: error });

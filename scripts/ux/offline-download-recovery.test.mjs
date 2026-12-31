@@ -70,7 +70,7 @@ function fixture(count = 4, clock) {
     "./offline-download-errors": errors, "./offline-download-progress": progress,
     "./offline-download-plan": plan, "./request-deadline": deadline,
     dexie: { liveQuery: () => ({ subscribe: () => ({ unsubscribe() {} }) }) },
-    "./offline-db": { offlineDb: db, OfflinePackageImportError,
+    "./offline-db": { offlineDb: db, OfflinePackageImportError, getActiveOfflineStorageContext: () => ({ userId: db.name }),
       inspectOfflineCopyAssets: async id => { inspections.push(id); return { metadataKnown: true, missing: 0 }; },
       importOfflinePackage: async (packageId, _response, options) => {
         const job = jobs.get(packageId);
@@ -89,7 +89,7 @@ function fixture(count = 4, clock) {
   const timers = new Map();
   new Function("exports", "require", "window", "navigator", "crypto", "fetch", "performance", "setTimeout", "clearTimeout", moduleSource)(
     exports, name => { assert.ok(deps[name], name); return deps[name]; },
-    { dispatchEvent() {} }, { onLine: true }, { randomUUID }, async url => {
+    new EventTarget(), { onLine: true }, { randomUUID }, async url => {
       const key = url.split("/").at(-2), failure = failures.get(jobs.get(key)?.id);
       if (failure?.fetch) return new Response(null, { status: failure.fetch });
       return new Response("synthetic");
