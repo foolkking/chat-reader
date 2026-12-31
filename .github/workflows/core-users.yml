@@ -7,6 +7,7 @@ on:
       - 'codex/core-ops-*'
       - 'codex/core-burst-standard-*'
       - 'codex/core-burst-512-*'
+      - 'codex/core-burst-trace-1024-*'
       - 'codex/core-burst-compact-256-*'
   workflow_dispatch:
     inputs:
@@ -40,6 +41,7 @@ jobs:
       matrix:
         mib: >-
           ${{ fromJSON(
+            github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-trace-1024-') && '[1024]' ||
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-compact-256-') && '[256]' ||
             github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-') && '[512]' ||
             (inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
@@ -67,6 +69,7 @@ jobs:
               case "$GITHUB_REF" in
                 refs/heads/codex/core-burst-standard-*) ;;
                 refs/heads/codex/core-burst-512-*) test "$TIER" = 512 ;;
+                refs/heads/codex/core-burst-trace-1024-*) test "$TIER" = 1024 ;;
                 refs/heads/codex/core-burst-compact-256-*)
                   test "$TIER" = 256
                   test "$MATRIX_COMPACT_WEB" = 0

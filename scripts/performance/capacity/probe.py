@@ -194,6 +194,9 @@ class Probe:
         }
         if self.session:
             h["Cookie"] = self.session
+        if (observer is not None and self.run.phase == "round_0" and method == "GET"
+                and route.startswith("/api/extension/v1/imports/") and observer.role == "plugin"):
+            h["X-Matrix-Ordinal"] = str(observer.index)
         if data is not None:
             stream = [json.dumps(data).encode()]
             h.update({"Content-Length": str(len(stream[0])), "Content-Type": "application/json"})
