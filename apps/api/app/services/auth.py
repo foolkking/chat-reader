@@ -22,7 +22,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.compact import compact_workspace, current_workspace  # noqa: F401
 from app.core.config import Settings
-from app.core.memory import available_memory_bytes, effective_total_memory_bytes
+from app.core.memory import available_memory_bytes, effective_total_memory_bytes, release_idle_heap
 from app.core.observability import login_metrics, login_timer
 from app.models.auth import AuthLoginThrottle, AuthPrincipal, AuthSession
 from app.models.user import User
@@ -48,6 +48,8 @@ LOGIN_BACKOFF_MAX_SECONDS = 30
 
 _password_hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
 _password_lock = threading.RLock()
+_password_reclaim_lock = threading.Lock()
+_next_password_reclaim = 0.0
 _allocation_error = error_to_str(lib.ARGON2_MEMORY_ALLOCATION_ERROR)
 PASSWORD_WAIT_SECONDS = 1.5
 login_deadline: ContextVar[float | None] = ContextVar("login_deadline", default=None)
@@ -146,12 +148,39 @@ class PasswordBusy(RuntimeError):
             metrics.busy_reason = reason
 
 
+def _reclaim_password_memory() -> bool:
+    """Return idle allocator pages once per burst, without queueing a second lock."""
+    global _next_password_reclaim
+    if not _password_reclaim_lock.acquire(blocking=False):
+        return False
+    try:
+        now = time.monotonic()
+        if now < _next_password_reclaim:
+            return False
+        deadline = login_deadline.get()
+        if deadline is not None and now >= deadline:
+            raise PasswordBusy("lock_timeout")
+        _next_password_reclaim = now + 5.0
+        with login_timer("reclaim_ms"):
+            release_idle_heap()
+        if deadline is not None and time.monotonic() >= deadline:
+            raise PasswordBusy("lock_timeout")
+        return True
+    finally:
+        _password_reclaim_lock.release()
+
+
 def check_password_memory(memory_kib: int = _password_hasher.memory_cost, *, capacity=None) -> None:
     if capacity is None:
         capacity = effective_total_memory_bytes()
     compact = current_workspace.get() is not None and capacity is not None and capacity <= 256 << 20
     available = available_memory_bytes(compact_password=True) if compact else available_memory_bytes()
     required = max(memory_kib, _password_hasher.memory_cost) * 1024 + 4 * 1024**2
+    # A preceding import or archive can leave large free arenas resident.
+    # Count only space actually returned, never a predicted saving.
+    if (available is not None and available < required and capacity is not None
+            and required <= capacity <= 1024**3 and _reclaim_password_memory()):
+        available = available_memory_bytes(compact_password=True) if compact else available_memory_bytes()
     if (metrics := login_metrics.get()) is not None:
         metrics.available_bytes = available
         metrics.required_bytes = required
@@ -391,39 +420,54 @@ def authenticate_session(
     # A credential change advances all three rows atomically. Separate SELECTs
     # under READ COMMITTED can straddle that commit and falsely revoke the
     # retained session. Load one statement snapshot, refreshing any cached rows.
-    session = (
+    query = (
         db.query(AuthSession)
         .options(joinedload(AuthSession.principal).joinedload(AuthPrincipal.user))
         .populate_existing()
         .filter(AuthSession.token_digest == digest)
-        .one_or_none()
     )
-    if session is None or session.revoked_at is not None:
-        return None
-    principal = session.principal
-    if principal is None or session.credential_version != principal.credential_version:
-        return None
-    user = principal.user
-    if (user is None and (principal.user_id is not None or principal.id != OWNER_PRINCIPAL_ID)) or (
-        user is not None and (not user.can_login or session.credential_version != user.credential_version)
-    ):
-        session.revoked_at = now
-        session.revocation_reason = "account_restricted" if user is not None and not user.can_login else "credentials_changed"
-        db.commit()
-        return None
-    if now - _utc(session.last_activity_at) >= timedelta(seconds=settings.auth_inactivity_timeout_seconds):
-        session.revoked_at = now
-        session.revocation_reason = "expired"
-        db.commit()
-        return None
-
     touched = False
-    if touch and now - _utc(session.last_activity_at) >= timedelta(
-        seconds=settings.auth_activity_touch_interval_seconds
-    ):
-        session.last_activity_at = now
+    for _ in range(2):
+        session = query.one_or_none()
+        if session is None or session.revoked_at is not None:
+            return None
+        principal = session.principal
+        if principal is None or session.credential_version != principal.credential_version:
+            return None
+        user = principal.user
+        elapsed = now - _utc(session.last_activity_at)
+        reason = None
+        if (user is None and (principal.user_id is not None or principal.id != OWNER_PRINCIPAL_ID)) or (
+            user is not None and (not user.can_login or session.credential_version != user.credential_version)
+        ):
+            reason = "account_restricted" if user is not None and not user.can_login else "credentials_changed"
+        elif elapsed >= timedelta(seconds=settings.auth_inactivity_timeout_seconds):
+            reason = "expired"
+        elif not touch or elapsed < timedelta(seconds=settings.auth_activity_touch_interval_seconds):
+            break
+
+        # Another request may have renewed, revoked or rotated this exact
+        # session since SELECT. Only change the version we actually assessed.
+        fields = dict(revoked_at=now, revocation_reason=reason) if reason else dict(last_activity_at=now)
+        changed = db.execute(
+            update(AuthSession).where(
+                AuthSession.id == session.id,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.credential_version == session.credential_version,
+                AuthSession.last_activity_at == session.last_activity_at,
+            ).values(**fields).execution_options(synchronize_session=False)
+        )
+        if changed.rowcount != 1:
+            continue
+        for key, value in fields.items():
+            set_committed_value(session, key, value)
         db.commit()
+        if reason:
+            return None
         touched = True
+        break
+    else:
+        return None
     return SessionAuthentication(
         context=AuthContext(
             principal_id=principal.id,

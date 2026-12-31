@@ -274,19 +274,25 @@ def auth_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Te
 
     app.dependency_overrides[get_db] = override_get_db
     monkeypatch.setattr(auth_middleware, "SessionLocal", factory)
-    with factory() as db:
-        principal = provision_owner(db, "correct horse battery staple", get_settings())
-        user = db.get(User, principal.user_id)
-        assert user is not None
-        user.normalized_email = "admin@example.test"
-        db.commit()
+    try:
+        with factory() as db:
+            principal = provision_owner(db, "correct horse battery staple", get_settings())
+            user = db.get(User, principal.user_id)
+            assert user is not None
+            user.normalized_email = "admin@example.test"
+            db.commit()
 
-    with TestClient(app) as test_client:
-        test_client.headers.update({"Origin": "http://testserver"})
-        yield test_client
-
-    app.dependency_overrides.clear()
-    get_settings.cache_clear()
+        with TestClient(app) as test_client:
+            test_client.headers.update({"Origin": "http://testserver"})
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+        # FastAPI can retain the override callable after the client closes.
+        # Never retain earlier SQLite pools across unrelated login attempts.
+        del factory
+        engine.clear_compiled_cache()
+        engine.dispose()
 
 
 def test_business_routes_are_protected_but_health_and_login_are_public(auth_client: TestClient) -> None:

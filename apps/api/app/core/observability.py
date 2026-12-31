@@ -35,6 +35,7 @@ class LoginMetrics:
     queue_depth: int = 0
     queue_ms: float = 0
     lock_ms: float = 0
+    reclaim_ms: float = 0
     verify_ms: float = 0
     lookup_ms: float = 0
     finalize_ms: float = 0

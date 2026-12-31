@@ -133,3 +133,67 @@ def test_queue_and_lock_share_one_deadline(monkeypatch):
             observability.login_metrics.reset(token)
 
     asyncio.run(exercise())
+
+
+def test_pressure_reclaims_once_and_remeasures_before_verifying(auth_client, monkeypatch):
+    available = [65 << 20]
+    trims = []
+    verified = []
+    verify = auth.verify_password
+
+    def reclaim():
+        trims.append(available[0])
+        available[0] = 68 << 20
+
+    def real_check(*args):
+        verified.append(available[0])
+        return verify(*args)
+
+    monkeypatch.setattr(auth, "effective_total_memory_bytes", lambda: 256 << 20)
+    monkeypatch.setattr(auth, "available_memory_bytes", lambda: available[0])
+    monkeypatch.setattr(auth, "release_idle_heap", reclaim)
+    monkeypatch.setattr(auth, "_next_password_reclaim", 0.0)
+    monkeypatch.setattr(auth, "verify_password", real_check)
+    assert owner_login(auth_client, "deliberately incorrect").status_code == 401
+    assert trims == [65 << 20] and verified == [68 << 20]
+    assert not auth_client.get("/api/auth/session").json()["authenticated"]
+    assert owner_login(auth_client).status_code == 200
+    assert verified == [68 << 20, 68 << 20]
+    assert len(trims) == 1
+    assert auth_client.get("/api/auth/session").json()["authenticated"]
+
+
+def test_reclaim_never_counts_unreleased_memory_or_starts_a_second_wait(monkeypatch):
+    clock = [100.0]
+    trims = []
+    available = [None]
+
+    def reclaim():
+        trims.append(clock[0])
+        clock[0] += .2
+
+    monkeypatch.setattr(auth, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(auth, "available_memory_bytes", lambda: available[0])
+    monkeypatch.setattr(auth, "release_idle_heap", reclaim)
+    monkeypatch.setattr(auth, "_next_password_reclaim", 0.0)
+    with pytest.raises(auth.PasswordBusy):
+        auth.check_password_memory(capacity=256 << 20)
+    assert not trims
+    available[0] = (68 << 20) - 1
+    for _ in range(3):
+        with pytest.raises(auth.PasswordBusy):
+            auth.check_password_memory(capacity=256 << 20)
+    assert trims == [100.0]
+    clock[0] += 10
+    token = auth.login_deadline.set(clock[0] + .1)
+    try:
+        def slow_reclaim():
+            reclaim()
+            available[0] = 128 << 20
+
+        monkeypatch.setattr(auth, "release_idle_heap", slow_reclaim)
+        with pytest.raises(auth.PasswordBusy):
+            auth.check_password_memory(capacity=256 << 20)
+        assert trims == [100.0, 110.2]
+    finally:
+        auth.login_deadline.reset(token)

@@ -1,7 +1,10 @@
 """Concurrent authentication accounting against a disposable PostgreSQL database."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 
+import pytest
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -50,7 +53,6 @@ def test_login_rechecks_account_throttle_after_concurrent_verification(isolated_
         assert engine.pool.checkedout() == 0
         result = original(*args)
         with Session(engine) as other:
-            from datetime import timedelta
             other.add(AuthLoginThrottle(principal_id=identity, failed_attempts=7,
                                         blocked_until=auth.utc_now() + timedelta(seconds=25)))
             other.commit()
@@ -67,3 +69,49 @@ def test_login_rechecks_account_throttle_after_concurrent_verification(isolated_
         db.commit()
         assert db.query(AuthLoginThrottle).one().failed_attempts == 7
         assert not db.query(AuthSession).count()
+
+
+@pytest.mark.parametrize("action", ["logout", "later_activity", "late_expiry", "logout_before_expiry"])
+def test_session_activity_rechecks_concurrent_commit(isolated_schema, action):
+    """Freeze the first statement snapshot, then commit on another connection."""
+    engine, migrate = isolated_schema
+    migrate("head")
+    settings = get_settings().model_copy(update={
+        "auth_inactivity_timeout_seconds": 600,
+        "auth_activity_touch_interval_seconds": 60,
+    })
+    now = auth.utc_now()
+    expired = action in {"late_expiry", "logout_before_expiry"}
+    original = now - timedelta(seconds=600 if expired else 120)
+    newer = now + timedelta(seconds=-1 if expired else 1)
+    logout = action in {"logout", "logout_before_expiry"}
+    with Session(engine, expire_on_commit=False) as db:
+        _, principal = auth.register_user(db, "session@example.test", "synthetic session secret")
+        token, session = auth.issue_session(db, principal, settings, now=original)
+        before = session.id
+        intervened = []
+
+        def other_request(conn, cursor, statement, parameters, context, many):
+            if intervened or not statement.lstrip().upper().startswith("SELECT") or "auth_sessions" not in statement:
+                return
+            intervened.append(True)
+            with Session(engine) as other:
+                if logout:
+                    auth.revoke_session(other, token, settings, now=newer)
+                else:
+                    accepted = auth.authenticate_session(other, token, settings, now=newer)
+                    assert accepted is not None and accepted.touched
+
+        event.listen(db.connection(), "after_cursor_execute", other_request)
+        outcome = auth.authenticate_session(db, token, settings, now=now, touch=not expired)
+        assert intervened == [True]
+        if logout:
+            assert outcome is None
+        else:
+            assert outcome is not None and not outcome.touched
+            assert outcome.session.last_activity_at == newer
+    with Session(engine) as db:
+        current = db.get(AuthSession, before)
+        assert current.last_activity_at == (original if logout else newer)
+        assert current.revocation_reason == ("revoked" if logout else None)
+        assert current.revoked_at == (newer if logout else None)
