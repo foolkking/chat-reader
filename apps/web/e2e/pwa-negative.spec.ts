@@ -841,6 +841,97 @@ test.describe("Release E PWA negative matrix", () => {
     }
   });
 
+  for (const version of [1, 2, 3]) test(`v${version} copy in an existing library survives offline restart and v3 replacement`, async ({ playwright }, testInfo) => {
+    const parent = path.resolve(process.env.RELEASE_E_PROFILE_ROOT ?? path.join(tmpdir(), "chat-reader-release-e"));
+    await mkdir(parent, { recursive: true });
+    const profile = await mkdtemp(path.join(parent, "compat-"));
+    const open = () => playwright.chromium.launchPersistentContext(profile, {
+      ...testInfo.project.use.launchOptions, channel: testInfo.project.use.channel,
+      baseURL: testInfo.project.use.baseURL, headless: true, serviceWorkers: "allow",
+    });
+    let context: BrowserContext | undefined;
+    try {
+      context = await open();
+      let page = context.pages()[0] ?? await context.newPage();
+      await seedMinimalOfflineFixture(page);
+      const original = await readFixtureState(page);
+      const before = await page.evaluate(async () => (await indexedDB.databases()).find(db => db.name === "chat-reader-offline-library")!.version);
+      expect(before).toBe(20); // IndexedDB stores Dexie versions multiplied by ten.
+      expect(await importWithFault(page, historyPackage(version, 1), "history-1", null)).toMatchObject({ ok: true });
+      await context.setOffline(true);
+      await page.evaluate(async name => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = indexedDB.open(name);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        const tx = db.transaction("settings", "readwrite");
+        tx.objectStore("settings").put({ key: "notebook-draft:history", value: { conversation_id: "history", text: "Pending note" } });
+        await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); });
+        db.close();
+      }, DATABASE);
+      for (const revision of [1, 2]) {
+        await context.close();
+        context = await open();
+        await context.setOffline(true);
+        page = context.pages()[0] ?? await context.newPage();
+        const onlineSearches: string[] = [];
+        page.on("request", request => {
+          if (new URL(request.url()).pathname === "/api/search") onlineSearches.push(request.method());
+        });
+        await page.goto("/library?conversationId=history", { waitUntil: "domcontentloaded" });
+        await expect(page.locator("#block-history-m20-0")).toBeVisible();
+        await expect.poll(() => page.evaluate(() => {
+          const block = document.getElementById("block-history-m20-0"), root = document.querySelector("[data-navigation-stage]");
+          return block && root ? Math.abs(block.getBoundingClientRect().top - root.getBoundingClientRect().top - 120) : Infinity;
+        })).toBeLessThan(36);
+        await expect(page.getByTestId("reader-scroll-root")).toContainText(`History ${revision} paragraph 20`);
+        const saved = await page.evaluate(async name => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open(name);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          const fields = [["conversations", "history"], ["notebooks", "history-note"], ["annotations", "history-mark"],
+            ["readingPositions", "history"], ["settings", "conversation-tags:history"], ["settings", "notebook-draft:history"],
+            ["attachments", "history-file"]];
+          const tx = db.transaction([...new Set(fields.map(([table]) => table))]);
+          const [copy, note, mark, position, tags, draft, file] = await Promise.all(fields.map(([table, id]) =>
+            new Promise((resolve, reject) => {
+              const req = tx.objectStore(table).get(id);
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => reject(req.error);
+            }))) as IDBHistoryRows;
+          db.close();
+          const cache = await caches.open("chat-reader-offline-assets-v1");
+          const bytes = file && await (await cache.match(`https://offline.chat-reader.local/assets/history-file/${file.sha256}`))?.text();
+          return { version: db.version, project: copy.project_name, revision: copy.offline_revision, note: note.blocks[0].markdown,
+            mark: mark.comment_markdown, position: position.message_id, tags: tags.value, draft: draft.value.text,
+            order: file?.occurrences.map(item => item.message_id) ?? [], bytes: bytes ?? null };
+        }, DATABASE);
+        const withFiles = version === 3 || revision === 2;
+        expect(saved).toEqual({ version: before, project: "History project", revision, note: `Note ${revision}`,
+          mark: `Mark ${revision}`, position: "history-m20", tags: ["归档", "history"], draft: "Pending note",
+          order: withFiles ? ["history-m3", "history-m18"] : [], bytes: withFiles ? "History attachment" : null });
+        expect(await readFixtureState(page)).toMatchObject({ revision: original.revision, assetText: original.assetText });
+        const sidebar = page.locator("[data-reader-primary-sidebar]:visible");
+        await sidebar.locator('input[placeholder*="Search offline"],input[placeholder*="搜索本地"]').fill("historyneedle");
+        await sidebar.getByRole("button", { name: /historyneedle/i }).click();
+        await expect(page.locator("#block-history-m34-0")).toContainText("historyneedle");
+        await expect.poll(() => new URL(page.url()).searchParams.get("messageId")).toBe("history-m34");
+        expect(onlineSearches).toEqual([]);
+        if (revision === 1) {
+          expect(await importWithFault(page, historyPackage(3, 2), "history-2", null)).toMatchObject({ ok: true });
+        }
+      }
+    } finally {
+      await context?.close();
+      if (path.dirname(path.resolve(profile)) === parent && path.basename(profile).startsWith("compat-")) {
+        await rm(profile, { recursive: true, force: true });
+      }
+    }
+  });
+
   test("PWA-NEG-018..019 offline to online recovery remains bounded", async ({ page, context }) => {
     await seedMinimalOfflineFixture(page);
     const packageRequests: string[] = [];
@@ -856,6 +947,47 @@ test.describe("Release E PWA negative matrix", () => {
     expect(packageRequests.length).toBeLessThanOrEqual(1);
   });
 });
+
+type IDBHistoryRows = [
+  { project_name: string; offline_revision: number }, { blocks: { markdown: string }[] }, { comment_markdown: string },
+  { message_id: string }, { value: string[] }, { value: { text: string } },
+  { sha256: string; occurrences: { message_id: string }[] } | undefined,
+];
+
+function historyPackage(version: number, revision: number) {
+  const common = { conversation_id: "history", created_at: "2026-08-15T00:00:00Z", updated_at: "2026-08-15T00:00:00Z" };
+  const messages = Array.from({ length: 48 }, (_, i) => {
+    const n = i + 1, text = `History ${revision} paragraph ${n}${n === 34 ? " historyneedle" : ""}`;
+    return { ...common, id: `history-m${n}`, ordinal: n, role: n % 2 ? "user" : "assistant", turn_index: Math.ceil(n / 2),
+      order_key: String(n).padStart(6, "0"), block_count: 1, char_count: text.length, is_heavy: false,
+      current_version: { id: `history-v${n}`, version_number: revision, display_text: text, plain_text: text },
+      render_blocks: [{ id: `history-b${n}`, block_type: "paragraph", block_index: 0, data: { text }, plain_text: text }] };
+  });
+  const file = strToU8("History attachment"), content_path = "assets/history.txt";
+  const copy = {
+    id: "history", title: "History", display_title: "History", project_id: "history-project", project_name: "History project",
+    tags: ["归档", "history"], offline_revision: revision, message_count: 48, turn_count: 24, messages, headings: [],
+    annotations: [{ ...common, id: "history-mark", message_id: "history-m10", message_version_id: "history-v10", revision,
+      quote: "History", start_block_index: 0, end_block_index: 0, start_offset: 0, end_offset: 7, color: "yellow",
+      annotation_type: "highlight", anchor_status: "valid", is_deleted: false, comment_markdown: `Mark ${revision}`, metadata: {} }],
+    notebook: { ...common, id: "history-note", title: "Notes", blocks: [{ id: "n", type: "markdown", markdown: `Note ${revision}` }], revision },
+    reading_position: { ...common, id: "history-position", message_id: "history-m20", block_index: 0, scroll_offset: 0, revision,
+      anchor_data: { position_mode: "block-relative-v1", order_key: "000020", ordinal: 20, current_version_id: "history-v20" } },
+    search_documents: [{ id: "history-doc", message_id: "history-m34", message_version_id: "history-v34", document_type: "message",
+      role: "assistant", title: "History", plain_text: messages[33].current_version.plain_text, order_key: "000034", turn_index: 17,
+      metadata: { block_index: 0 } }],
+    ...(version === 3 ? { attachments: [{ ...common, id: "history-file", display_name: "history.txt", original_filename: "history.txt",
+      detected_mime_type: "text/plain", byte_size: file.length, content_path, sha256: createHash("sha256").update(file).digest("hex"),
+      resolution_status: "resolved", downloadable: true, occurrences: [3, 18].map((n, index) => ({
+        message_id: `history-m${n}`, message_version_id: `history-v${n}`, occurrence_key: `history-${index}`,
+        placement: "block", relation_type: "attachment", block_index: 0, display_order: index, display_mode: "auto",
+      })) }] } : {}),
+  };
+  return Array.from(zipSync({ "package.json": strToU8(JSON.stringify({
+    format: "chat-reader-offline-package", version, catalog_revision: `history-${revision}`,
+    scope: "conversation", scope_id: "history", conversations: [copy],
+  })), ...(version === 3 ? { [content_path]: file } : {}) }));
+}
 
 type ActiveRecord = { revision: string; cacheName: string; assets: string[]; criticalAssets?: string[]; workerUrl: string };
 type ShellResult = { ok: boolean; protocolVersion?: number; status?: { ready: boolean; revision: string | null; missing: string[] }; error?: string };
