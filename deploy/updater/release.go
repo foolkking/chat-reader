@@ -324,15 +324,36 @@ func (s *source) checkManifest(expected string) (candidate, error) {
 	}
 	return candidate{r, files[archiveName].ID}, nil
 }
-func (s *source) download(c candidate, path string) error {
+
+// A failed transfer must not accumulate full image archives. Only unlink the
+// regular file we opened exclusively, never a replacement, link or directory.
+func releaseTransfer(path string, owned os.FileInfo) error {
+	current, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if owned == nil || !current.Mode().IsRegular() || !os.SameFile(owned, current) {
+		return errors.New("transfer_identity_changed")
+	}
+	return os.Remove(path)
+}
+
+func (s *source) download(c candidate, path string) (os.FileInfo, error) {
 	r, e := s.get(s.asset(c.Asset), "application/octet-stream")
 	if e != nil {
-		return e
+		return nil, e
 	}
 	defer r.Close()
 	f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if e != nil {
-		return e
+		return nil, e
+	}
+	owned, e := f.Stat()
+	if e != nil {
+		return nil, errors.Join(e, f.Close())
 	}
 	h := sha256.New()
 	n, e := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, c.Release.Bytes+1))
@@ -341,7 +362,7 @@ func (s *source) download(c candidate, path string) error {
 	}
 	ce := f.Close()
 	if e != nil || ce != nil || n != c.Release.Bytes || hex.EncodeToString(h.Sum(nil)) != c.Release.ArchiveSHA {
-		return errors.New("archive_verification")
+		return nil, errors.Join(errors.New("archive_verification"), e, ce, releaseTransfer(path, owned))
 	}
-	return nil
+	return owned, nil
 }

@@ -100,7 +100,7 @@ type deployHost interface {
 }
 type originSource interface {
 	check() (candidate, error)
-	download(candidate, string) error
+	download(candidate, string) (os.FileInfo, error)
 }
 type engine struct {
 	mu            sync.Mutex
@@ -225,7 +225,8 @@ func (e *engine) phaseLocked(p, reason string) error {
 func (s *state) ready() bool {
 	p := s.Prepared
 	return p != nil && idRE.MatchString(p.JobID) && s.Candidate != nil && p.Expires > time.Now().Unix() && p.From == identity(s.Current) &&
-		p.Fingerprint == s.Fingerprint && reflect.DeepEqual(*s.Candidate, p.Candidate)
+		p.Fingerprint == s.Fingerprint && reflect.DeepEqual(*s.Candidate, p.Candidate) &&
+		(p.Configuration != nil || matchesProgram(s.Current, p.Candidate.Release, p.Plan))
 }
 func (e *engine) view() view {
 	e.mu.Lock()
@@ -254,31 +255,17 @@ func (e *engine) view() view {
 			v.DownloadMS = s.Prepared.DownloadMS
 			v.ReadyMS = s.Prepared.ReadyMS
 			p := s.Prepared.Plan
-			if e.configuration == nil && p.Mode != "program" {
-				// A prepared job from an older updater may have authorized the
-				// former full-maintenance path. Never present that as a web action;
-				// if the signed pair still qualifies, allow a fresh preparation.
-				v.Prepared = false
-				v.Preparation = ""
-				v.Plan = nil
-			} else {
-				if p.Mode == "" {
-					p = cutover{Mode: "full", Reason: "no_pair_proof"}
-				}
-				v.Plan = &p
-				v.Preparation = s.Prepared.JobID
-			}
+			v.Plan = &p
+			v.Preparation = s.Prepared.JobID
 		}
 		if !eligible(s.Current, r) {
 			v.Blocked = "incompatible_release"
 		}
 	}
-	if s.Previous != nil && s.ConfigPrevious != identity(*s.Previous) && reversible(s.Current, *s.Previous) {
-		if s.FastPrevious != nil {
-			v.Previous = s.Previous.Version
-			v.PreviousID = identity(*s.Previous)
-			v.RollbackPlan = &s.FastPrevious.Plan
-		}
+	if s.canRollBackProgram() {
+		v.Previous = s.Previous.Version
+		v.PreviousID = identity(*s.Previous)
+		v.RollbackPlan = &s.FastPrevious.Plan
 	}
 	if s.Prepared != nil && s.Prepared.Configuration != nil {
 		// A root-only plan has no web confirmation action or transferable plan.
@@ -362,8 +349,7 @@ func (e *engine) start(action string, i intent) error {
 		if action == "apply" && !ready {
 			return errors.New("preparation_required_or_already_ready")
 		}
-		if action == "prepare" && ready &&
-			!(e.configuration == nil && s.Prepared.Plan.Mode != "program" && qualifies(s.Current, c.Release)) {
+		if action == "prepare" && ready {
 			return errors.New("preparation_required_or_already_ready")
 		}
 		if action == "apply" && ((i.Preparation != "" && i.Preparation != s.Prepared.JobID) ||
@@ -378,8 +364,7 @@ func (e *engine) start(action string, i intent) error {
 		if s.Previous == nil || s.ConfigPrevious == identity(*s.Previous) || !reversible(s.Current, *s.Previous) {
 			return errors.New("unsafe_rollback")
 		}
-		if e.configuration == nil && (s.FastPrevious == nil ||
-			s.FastPrevious.StageID == "" || s.FastPrevious.Plan.Mode != "program") {
+		if e.configuration == nil && !s.canRollBackProgram() {
 			return errors.New("program_rollback_unavailable")
 		}
 		c.Release = *s.Previous
@@ -481,20 +466,28 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 		if e.phase("downloading", "") != nil {
 			return
 		}
-		if e.s.download(c, filepath.Join(dir, archiveName)) != nil {
+		path := filepath.Join(dir, archiveName)
+		owned, err := e.s.download(c, path)
+		if err != nil {
 			e.phase("refused", "download_verification")
 			return
 		}
 		if e.phase("staging", "") != nil {
+			releaseTransfer(path, owned)
 			return
 		}
-		if err := call("stage"); err != nil || (e.configuration != nil && call("alias-stage") != nil) {
+		err = call("stage")
+		if err == nil && e.configuration != nil {
+			err = call("alias-stage")
+		}
+		// No later step reads the transport. Keep the verified images,
+		// rollback references and receipts, including after failed staging.
+		cleanup := releaseTransfer(path, owned)
+		if err != nil {
 			e.phase("refused", refusalReason(err, "capacity_or_images"))
 			return
 		}
-		// Only delete our own successful transport spool. The exact images are
-		// retained by Docker; this is never a backup, journal, or operator file.
-		if err := os.Remove(filepath.Join(dir, archiveName)); err != nil && !os.IsNotExist(err) {
+		if cleanup != nil {
 			e.phase("refused", "job_storage")
 			return
 		}
@@ -516,11 +509,14 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 	}
 	if plan.Mode == "program" {
 		if action == "apply" {
-			if !qualifies(old, next) {
+			if !matchesProgram(old, next, plan) {
 				e.phase("refused", "source_changed")
 				return
 			}
 			next = programLayout(old, next, plan.Roles)
+		} else if !installedProgramPair(old, next, plan) {
+			e.phase("refused", "source_changed")
+			return
 		}
 		e.program(dir, old, next, fp, preparedID, plan, action)
 		return

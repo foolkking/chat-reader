@@ -1,5 +1,6 @@
 # 文档导航
 
+- [程序切换和传输包清理](system/ONLINE_UPDATES.md#program-receipts) · [双向角色核对、预检期间失效和文件归属验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-receipts)
 - [多人混合操作](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users) · [预览排队](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-turns) · [设备授权](system/AUTHENTICATION_CONTRACT.md#device-polls) · [额度读取](system/ADMINISTRATIVE_QUOTAS.md#policy-snapshot) · [同时读写与失败分解](execution/DEEP_OPTIMIZATION_2026-12-30.md#simultaneous-requests)
 - [追加校验与清扫后的工作区交接](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#compact-handoff) · [下载超时、冷启动与五人配对结果](execution/DEEP_OPTIMIZATION_2026-12-30.md#compact-handoff)
 - [执行器冷启动与队列判断](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#cold-executor) · [四类内存实验和回归](execution/DEEP_OPTIMIZATION_2026-12-30.md#executor-research) · [512 MiB 核心操作对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#operations-check)

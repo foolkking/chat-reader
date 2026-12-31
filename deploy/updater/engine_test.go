@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -72,11 +73,17 @@ type fakeSource struct {
 }
 
 func (s fakeSource) check() (candidate, error) { return s.c, nil }
-func (s fakeSource) download(candidate, string) error {
+func (s fakeSource) download(_ candidate, path string) (os.FileInfo, error) {
 	if s.bad {
-		return errors.New("broken transfer")
+		return nil, errors.New("broken transfer")
 	}
-	return nil
+	f, err := os.OpenFile(path, os.O_EXCL|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.Write([]byte("abc"))
+	owned, statErr := f.Stat()
+	return owned, errors.Join(err, statErr, f.Close())
 }
 func fixture(t *testing.T) (*engine, *fakeHost, func()) {
 	t.Helper()
@@ -282,10 +289,112 @@ func TestDownloadIntegrity(t *testing.T) {
 		}))
 		s := newSource(Config{RepoID: 12, Repository: "fixture/archive"}, "test-read-only")
 		s.base = srv.URL
-		err := s.download(candidate{r, 9}, filepath.Join(t.TempDir(), "archive"))
+		path := filepath.Join(t.TempDir(), "archive")
+		_, err := s.download(candidate{r, 9}, path)
 		srv.Close()
 		if (err == nil) != (body == "abc") {
 			t.Fatal("size/digest not enforced")
 		}
+		if err != nil {
+			if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
+				t.Error("failed transfer retained bytes", len(body))
+			}
+		} else if data, readErr := os.ReadFile(path); readErr != nil || string(data) != body {
+			t.Fatal("verified archive missing before staging")
+		}
+	}
+}
+
+func TestDownloadCollisionPreservesExistingFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("abc")) }))
+	defer srv.Close()
+	src := newSource(Config{RepoID: 12, Repository: "fixture/archive"}, "test-read-only")
+	src.base = srv.URL
+	path := filepath.Join(t.TempDir(), archiveName)
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.download(candidate{testRelease("v1.0.0", "a"), 9}, path); err == nil {
+		t.Fatal("expected exclusive creation")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+		t.Fatal("removed or overwrote an unrelated file")
+	}
+}
+
+type stagingHost struct {
+	programHost
+	stage func(string) error
+}
+
+func (h *stagingHost) perform(op string, old, next Release, fp, dir string) (string, error) {
+	reply, err := h.programHost.perform(op, old, next, fp, dir)
+	if op == "stage" && err == nil {
+		return "", h.stage(dir)
+	}
+	return reply, err
+}
+
+func TestPrepareReclaimsOnlyTheOriginalTransferAfterStage(t *testing.T) {
+	for _, kind := range []string{"ok", "space", "load", "replaced", "directory"} {
+		t.Run(kind, func(t *testing.T) {
+			e, _, run := fixture(t)
+			c := *e.st.Candidate
+			c.Release.Transition = pair(e.st.Current, c.Release)
+			e.st.Candidate, e.s = &c, fakeSource{c, false}
+			h := &stagingHost{}
+			e.h = h
+			h.stage = func(dir string) error {
+				path := filepath.Join(dir, archiveName)
+				if obj, err := os.Stat(path); err != nil || obj.Size() != c.Release.Bytes {
+					t.Fatal("archive missing while staging")
+				}
+				if err := os.WriteFile(filepath.Join(dir, "incumbent"), []byte("keep"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				switch kind {
+				case "space":
+					return errSpace
+				case "load":
+					return errors.New("image rejected")
+				case "replaced", "directory":
+					if err := os.Rename(path, path+".elsewhere"); err != nil {
+						t.Fatal(err)
+					}
+					if kind == "directory" {
+						return os.Mkdir(path, 0700)
+					}
+					return os.WriteFile(path, []byte("new"), 0600)
+				}
+				return nil
+			}
+			i := accepted(t, e, "prepare", c.Release, "a")
+			run()
+			dir := filepath.Join(e.root, "jobs", i.ID)
+			path := filepath.Join(dir, archiveName)
+			if v, err := os.ReadFile(filepath.Join(dir, "incumbent")); err != nil || string(v) != "keep" {
+				t.Fatal("lost receipt")
+			}
+			expected := map[string]string{"ok": "", "load": "capacity_or_images", "space": "insufficient_space",
+				"replaced": "job_storage", "directory": "job_storage"}[kind]
+			if e.st.Job.Reason != expected || (e.st.Job.Phase == "prepared") != (kind == "ok") ||
+				!reflect.DeepEqual(h.calls, []string{"admit", "classify-program", "space", "stage"}) {
+				t.Fatal(e.st.Job, h.calls)
+			}
+			switch kind {
+			case "replaced":
+				if data, err := os.ReadFile(path); err != nil || string(data) != "new" {
+					t.Fatal("removed replacement")
+				}
+			case "directory":
+				if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+					t.Fatal("removed directory")
+				}
+			default:
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Fatal("transport spool retained")
+				}
+			}
+		})
 	}
 }

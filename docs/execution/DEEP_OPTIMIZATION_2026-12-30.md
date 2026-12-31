@@ -1082,3 +1082,14 @@ Windows 本地 PG17，`scope07run.ps1 -id api09k1` 运行追加、分享、附�
 - 追加少用 15.9–17.8 秒。首包多用 26.5–42.7 秒，三轮临时 Blob、附件缓存及 IndexedDB 的合计峰值仍为 8,587,797,180 B。`09j3` 分段采样，原件解压、校验并落 Blob 54.314 秒，`Cache.put` 95.614 秒。基线未对这两段分别打点，不能归因首包差值。192 MiB 单独用 `inflate.cjs` 比较，原生解压 1.84、1.41 秒，兼容解压 2.47、3.59 秒。继续优先原生。保留首包写盘和帧间隔代价，不认定端到端全部提速。
 - `node --test scripts/ux/offline-streaming.test.mjs` 首次 22 过 1 败，夹具错将条目字节上限填成 1。保留拒绝断言并补恰好等于原件大小的用例，23 过。`node --test --test-concurrency=1` 枚举 26 个 `*offline*.test.mjs`，首次 252 过，新增旧回执拒绝反例后 253 过，退出 0、零跳过。覆盖加速和降级、初始化中止、缓存变化、截断、同长损坏、撤权和取消。`node scripts/ux/offline-recovery-browser.mjs` 的 `gate09j5` 退出 0，12 组真实缓存和任务场景含逐出、换号和回执重放。
 - `09j4` 隔离 PG17、API、worker、正式 Web 构建，`corepack pnpm exec playwright test --config=playwright.config.ts` 指定 `library-offline`、`offline-copy-manager`、`context-offline-parity`、`settings-offline-center`，33 过、5 项依赖单独环境跳过。`09j6` 开启 `E2E_CONTEXT_EXPORT` 后真实包通过，旧包测试改了 ZIP 未改任务校验值，正确触发损坏提示，60 秒等不到消息，1 过 1 败。旧包夹具先核验原 HTTP 包和真实回执，再成对模拟旧 ZIP、长度和摘要。`09j9` 两项通过，53.3 秒。`09j7` 测试邮箱与 API 端口冲突未启动，`09j8` 复用访客构建导致账号登录 404，1 败后停止。`09j10` 区分邮箱和 API 端口，按账号环境重新构建，`E2E_SETTINGS_MAILBOX` 下 375、768、1440 宽的 3 项全部通过，42.4 秒。`09j4/10` 的 `corepack pnpm run typecheck`、`corepack pnpm run lint` 和 `corepack pnpm --filter web build` 均退出 0。共 38 个不同用例分组通过。尚未验证远端和生产。
+
+<a id="program-receipts"></a>
+### 10.01b、10.02b–c、10.03b、10.09b 程序角色与失败清理，局部验收
+
+2026-12-31 17:22–17:44 +08:00，`f2525b23d156a8b09ab5ed0b4cd3886c197dbabd` 上的更新器与 `ddfdb11c0542504d2860fef34bf2d6674c77ba62` 相同。叠加本节改动，16 个 `deploy/updater/*.go` 按路径排序的 `路径 空格 文件LF摘要 换行` 合计 SHA-256 为 `59f827a64692bcc8067568ff83cabb89967788d3a0e9adbb32f7d406c663e1c9`。Go 1.26.3，`GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 go test -count=1 -v ./...`，Windows amd64，本机合成发行源、独立临时目录和模拟宿主。以下数量按顶层用例计。
+
+- `10a1` 原版 28 过，8.463 秒。`10a2 -run '^TestWeb(Preparation|Rollback)'` 2 败，2.740 秒。准备时指定的 Web 可被不同角色替换，控制器仍显示并受理。回退矩阵的 84 个子例中 60 个未按预期拒绝。这验证的是展示和受理，实际宿主仍有独立保护。修复后 `10a3` 总计 30 过，5.185 秒。三个角色组合均核对前进、退回以及再次前进所需的条件。
+- `10a4 -run '^TestProgramRechecks'` 1 败，6 个子例均进入模拟切换，2.164 秒。宿主预检中准备过期、指纹改变、角色改变、准备号改变、回退准备号或角色变化。把复核和进入切换阶段放到同一个锁内后 `10a5` 31 过，6.930 秒。`10a6` 在仓库根目录 `python -B -m unittest discover -s scripts/ci -p 'test_update*.py' -v`，57 过，3.331 秒。
+- `10b1 -run '^Test(Download|PrepareReclaims)'` 1 过 2 败，1.710 秒。短包、超长包、同长错摘要在失败后仍存在。空间和镜像验收失败时遗留传输包，同名替换文件与空目录可被错误移除。独占创建后保留打开时的文件身份，仅在传输或装载结束后按原路径复核并回收。`10b2` Windows 33 过，7.648 秒。以上失败均退出 1，成功均退出 0。
+- `GOOS=linux GOARCH=amd64 go test -c` 与 `go vet ./...` 退出 0。Linux 程序 `b0116e2443709c9befcf5382aa220b5ae47c003f5d75adb745f5ef1853a37499` 在断网、根目录只读、1 核、256 MiB、禁交换容器运行。`10b3` 首次 PowerShell 拆开带点参数，退出 2，未执行测试。`10b4` 同一二进制将 `'-test.count=1' '-test.v' '-test.timeout=2m'` 分别引用，34 过、零跳过、退出 0。额外验证指向原文件的符号链接与另一个任务的文件均保持原样。
+- 上述结果不包括生产登记、真实镜像冷暖加载、实际停服测量、授权发布和双域恢复。进程被杀后没有原文件身份证据的旧包仍需独立核对。未清理线上文件，未切换或操作生产数据。

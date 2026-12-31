@@ -35,6 +35,11 @@ type cutover struct {
 	Roles  []string `json:"roles,omitempty"`
 }
 
+func programRoles(roles []string) bool {
+	return reflect.DeepEqual(roles, []string{"api"}) || reflect.DeepEqual(roles, []string{"web"}) ||
+		reflect.DeepEqual(roles, []string{"api", "web"})
+}
+
 func verifyTransition(c Config, r Release, manifest, raw, sig []byte) (*transition, error) {
 	var t transition
 	key, a := base64.StdEncoding.DecodeString(c.PublicKey)
@@ -44,9 +49,7 @@ func verifyTransition(c Config, r Release, manifest, raw, sig []byte) (*transiti
 		!tagRE.MatchString(t.FromVersion) || !newer(r.Version, t.FromVersion) ||
 		!shaRE.MatchString(t.FromRevision) || t.FromRevision == r.Revision || !hashRE.MatchString(t.FromArchive) ||
 		t.TargetManifest != hash(manifest) || !hashRE.MatchString(t.Evidence) || len(t.FromConfig) != 2 ||
-		!digest(t.FromConfig["web"]) || !digest(t.FromConfig["api"]) ||
-		!(reflect.DeepEqual(t.Roles, []string{"api"}) || reflect.DeepEqual(t.Roles, []string{"web"}) ||
-			reflect.DeepEqual(t.Roles, []string{"api", "web"})) {
+		!digest(t.FromConfig["web"]) || !digest(t.FromConfig["api"]) || !programRoles(t.Roles) {
 		return nil, errors.New("invalid_transition")
 	}
 	return &t, nil
@@ -64,11 +67,33 @@ func qualifies(old, next Release) bool {
 			return false
 		}
 	}
-	return t != nil && old.Repository == next.Repository && old.RepoID == next.RepoID &&
+	return t != nil && t.Format == 1 && t.Repository == next.Repository && t.RepoID == next.RepoID &&
+		programRoles(t.Roles) && eligible(old, next) && newer(next.Version, old.Version) &&
+		old.Revision != next.Revision && identity(old) != identity(next) &&
+		old.Repository == next.Repository && old.RepoID == next.RepoID &&
 		reversible(old, next) && old.Version == t.FromVersion && old.Revision == t.FromRevision &&
 		identity(old) == t.FromArchive && old.Images["api"].Config == t.FromConfig["api"] &&
 		old.Images["web"].Config == t.FromConfig["web"]
 }
+
+func matchesProgram(old, next Release, plan cutover) bool {
+	return plan.Mode == "program" && qualifies(old, next) && reflect.DeepEqual(plan.Roles, next.Transition.Roles)
+}
+
+// The proof always points from the baseline to the newer release, including
+// when the operator has already rolled back and wants to undo that rollback.
+func installedProgramPair(a, b Release, plan cutover) bool {
+	if newer(a.Version, b.Version) {
+		a, b = b, a
+	}
+	return matchesProgram(a, b, plan) && reflect.DeepEqual(b.Layout, programLayout(a, b, plan.Roles).Layout)
+}
+
+func (s *state) canRollBackProgram() bool {
+	return s.Previous != nil && s.ConfigPrevious != identity(*s.Previous) && s.FastPrevious != nil &&
+		idRE.MatchString(s.FastPrevious.StageID) && installedProgramPair(s.Current, *s.Previous, s.FastPrevious.Plan)
+}
+
 func roleImage(r Release, role string) installedRole {
 	if v, ok := r.Layout[role]; ok {
 		return v

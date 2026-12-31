@@ -1,6 +1,9 @@
 package main
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"reflect"
+)
 
 type programJournal struct {
 	Old, Next Release
@@ -29,6 +32,35 @@ func (e *engine) finishProgram(j programJournal) error {
 	return e.phaseLocked("succeeded", "")
 }
 
+// Preflight includes live HTTPS probes. A receipt valid at the click can
+// expire before the first stop. Check and record the decision under one lock.
+// Once a switch starts, recovery must still work after the receipt expires.
+func (e *engine) beginProgramSwitch(id, fingerprint string, j programJournal) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := &e.st
+	if s.Job == nil || s.Job.ID != id || s.Job.Phase != "admission" {
+		return false
+	}
+	ok := s.Fingerprint == fingerprint && reflect.DeepEqual(s.Current, j.Old) &&
+		s.Job.Expected == identity(j.Old) && s.Job.Target == identity(j.Next)
+	if j.Rollback {
+		ok = ok && s.Job.Action == "rollback" && s.canRollBackProgram() &&
+			s.FastPrevious.StageID == j.Stage && reflect.DeepEqual(s.FastPrevious.Plan, j.Plan) &&
+			reflect.DeepEqual(*s.Previous, j.Next)
+	} else {
+		ok = ok && s.Job.Action == "apply" && s.ready() && s.Prepared.Configuration == nil &&
+			s.Prepared.JobID == j.Stage && reflect.DeepEqual(s.Prepared.Plan, j.Plan) &&
+			reflect.DeepEqual(programLayout(s.Current, s.Prepared.Candidate.Release, j.Plan.Roles), j.Next)
+	}
+	if !ok {
+		s.Prepared = nil
+		e.phaseLocked("refused", "source_changed")
+		return false
+	}
+	return e.phaseLocked("program-switch", "") == nil
+}
+
 func (e *engine) program(dir string, old, next Release, fp, stage string, p cutover, action string) {
 	j := programJournal{old, next, p, stage, action == "rollback"}
 	if atomic(filepath.Join(dir, "program.json"), j, 0600) != nil {
@@ -40,8 +72,11 @@ func (e *engine) program(dir string, old, next Release, fp, stage string, p cuto
 		e.endProgram("refused", "recovery_or_profile")
 		return
 	}
+	if !e.beginProgramSwitch(filepath.Base(dir), fp, j) {
+		return
+	}
 	for _, phase := range []string{"program-switch", "program-health", "program-commit"} {
-		if e.phase(phase, "") != nil {
+		if phase != "program-switch" && e.phase(phase, "") != nil {
 			return
 		}
 		if !call(phase) {
