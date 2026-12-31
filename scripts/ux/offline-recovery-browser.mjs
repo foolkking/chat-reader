@@ -65,7 +65,7 @@ const styles = await require("postcss")([require("tailwindcss")({
 })]).process(readFileSync(join(web, "app/globals.css"), "utf8"), { from: join(web, "app/globals.css") });
 const bundle = readFileSync(join(out, "bundle.js"));
 const html = '<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><body><div id="root"></div><script src="/bundle.js"></script></body></html>';
-const { zipSync, strToU8 } = require("fflate");
+const { zipSync, unzipSync, strToU8, strFromU8 } = require("fflate");
 function archive(id, revision = 2, version = 3, assetMode = "all") {
   const text = `Synthetic retained message ${id} revision ${revision}`;
   return Buffer.from(zipSync({ "package.json": strToU8(JSON.stringify({
@@ -438,12 +438,17 @@ async function exerciseRecordUpdates() {
     assert.deepEqual(await workingCopy(), pending);
     const read = key => page.evaluate(async key => Array.from(await gate.storage.getOfflineAttachmentBytes(key)), key);
     assert.deepEqual(await read("c"), Array.from(file.alpha));
-    const sizes = await page.evaluate(async id => {
+    const space = () => page.evaluate(async id => {
       const measure = await gate.storage.measureOfflineStorage(new AbortController().signal);
-      return measure.sizes.get(id);
+      const { available, files, missing } = measure.sizes.get(id);
+      const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
+      const keys = await cache.keys();
+      let bytes = 0;
+      for (const key of keys) bytes += (await (await cache.match(key)).blob()).size;
+      return { available, files, missing, keys: keys.length, bytes };
     }, id);
-    assert.equal(sizes.available, 3);
-    assert.equal(sizes.files, file.alpha.length + file.beta.length);
+    const shared = { available: 3, files: file.alpha.length + file.beta.length, missing: 0, keys: 2, bytes: file.alpha.length + file.beta.length };
+    assert.deepEqual(await space(), shared);
     // A tab can disappear after the library commit but before advancing
     // the persistent queue cursor. The installed receipt completes recovery.
     const before = admissions.length;
@@ -471,6 +476,7 @@ async function exerciseRecordUpdates() {
     assert.equal(removed.status, "completed"); assert.equal(removed.rows, 3); assert.equal(removed.updates, 1);
     assert.deepEqual(await read("c"), Array.from(file.alpha));
     assert.equal(await page.evaluate(() => gate.storage.offlineDb.attachments.count()), 2);
+    assert.deepEqual(await space(), { ...shared, available: 2 });
     // Decreasing the tier must not evict an original kept under another
     // attachment's older cache key.
     lower = snapshot(3);
@@ -478,6 +484,7 @@ async function exerciseRecordUpdates() {
     await page.route("https://offline-recovery.synthetic/lower", route => route.fulfill({ body: pack(lower, [], undefined, "none") }));
     await page.evaluate(async () => gate.storage.importOfflinePackage("lower", await fetch("/lower")));
     assert.deepEqual(await read("c"), Array.from(file.alpha));
+    assert.deepEqual(await space(), { ...shared, available: 2 });
     changeGeneration = true; target = 4;
     const race = await run();
     assert.equal(race.error, "OFFLINE_BASE_CHANGED"); assert.equal(race.rows, 3); assert.equal(race.updates, 1);
@@ -514,6 +521,55 @@ async function exerciseRecordUpdates() {
     const keys = () => page.evaluate(async () => (await (await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName)).keys())
       .map(key => key.url).sort());
     assert.deepEqual(await keys(), beforeUpdate);
+    // A cancelled stream, forged manifest or failed write cannot become
+    // visible, including in the transient interval before the final commit.
+    const update = receipts.get(admissions.at(-1).key);
+    const rejectUpdate = async (scenario, expected, modify) => {
+      const entries = unzipSync(update);
+      const payload = JSON.parse(strFromU8(entries["package.json"]));
+      modify?.(payload);
+      const bytes = modify ? Buffer.from(zipSync({ ...entries, "package.json": strToU8(JSON.stringify(payload)) })) : update;
+      const path = `https://offline-recovery.synthetic/fault-${scenario}`;
+      await page.route(path, route => route.fulfill({ body: bytes }));
+      const result = await page.evaluate(async ({ id, path, sha256, scenario }) => {
+        const control = new AbortController(), original = Cache.prototype.put;
+        const db = gate.storage.offlineDb;
+        let response = await fetch(path);
+        if (scenario === "download") {
+          const data = new Uint8Array(await response.arrayBuffer());
+          response = new Response(new ReadableStream({ pull(controller) {
+            controller.enqueue(data.subarray(0, 12));
+            control.abort();
+            controller.close();
+          } }));
+        }
+        if (scenario === "cache") Cache.prototype.put = async function (...args) {
+          await original.apply(this, args);
+          control.abort();
+        };
+        let cause;
+        try {
+          await gate.storage.importOfflinePackage("broken", response, {
+            expectedConversationId: id, expectedChange: { sha256, assetMode: "all" }, signal: control.signal,
+          });
+        } catch (error) { cause = error.name === "AbortError" ? "AbortError" : error.code ?? error.name; }
+        finally { Cache.prototype.put = original; }
+        return [cause, (await db.conversations.get(id)).offline_revision, await db.messages.count(),
+          await db.blocks.count(), Boolean(await db.packages.get("broken"))];
+      }, { id, path, scenario, sha256: scenario === "digest" ? "0".repeat(64) : hash(bytes) });
+      assert.deepEqual(result, [expected, 4, 4, 4, false], scenario);
+      assert.deepEqual(await keys(), beforeUpdate);
+      assert.deepEqual(await workingCopy(), pending);
+      assert.deepEqual(await read("c"), Array.from(file.alpha));
+    };
+    await rejectUpdate("download", "AbortError");
+    await rejectUpdate("cache", "STORAGE_WRITE");
+    await rejectUpdate("digest", "MALFORMED");
+    await rejectUpdate("mask", "MALFORMED", body => { body.changes.kept = ""; });
+    await rejectUpdate("signature", "OFFLINE_BASE_CHANGED", body => { body.changes.base.signature = "0".repeat(64); });
+    await rejectUpdate("counts", "MALFORMED", body => { body.changes.counts.attachments++; });
+    await rejectUpdate("target", "MALFORMED", body => { body.changes.target_revision++; });
+    await rejectUpdate("other", "OFFLINE_BASE_CHANGED", body => { body.changes.account_id = randomUUID(); });
     const attemptCount = admissions.length, next = await run(failed.id);
     assert.equal(next.status, "completed"); assert.equal(next.rev, 5); assert.equal(next.rows, 5);
     assert.deepEqual(await workingCopy(), pending);
@@ -524,6 +580,27 @@ async function exerciseRecordUpdates() {
     assert.equal(afterUpdate.length, 2);
     assert.ok(!afterUpdate.some(url => url.includes(hash(file.alpha))));
     assert.ok(afterUpdate.some(url => url.includes(hash(file.gamma))));
+    // A legacy ID-only key is valid only for the original hash. Lowering the
+    // tier cannot make an older file appear as another, same-sized file.
+    await page.evaluate(async () => {
+      const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
+      const key = (await cache.keys()).find(k => k.url.includes("/assets/b/"));
+      await cache.put(key.url.slice(0, key.url.lastIndexOf("/")), await cache.match(key));
+      await cache.delete(key);
+    });
+    const noFiles = snapshot(5);
+    noFiles.attachments = [asset("b", "alpha"), asset("c", "gamma")].map(row => ({ ...row, content_path: null }));
+    await page.route("https://offline-recovery.synthetic/replace", route => route.fulfill({ body: pack(noFiles, [], undefined, "none") }));
+    await page.evaluate(async () => gate.storage.importOfflinePackage("replace", await fetch("/replace")));
+    assert.equal(file.alpha.length, file.beta.length);
+    assert.equal(await page.evaluate(() => gate.storage.getOfflineAttachmentBytes("b")), null);
+    assert.deepEqual(await read("c"), Array.from(file.gamma));
+    assert.equal((await keys()).length, 1);
+    assert.deepEqual(await workingCopy(), pending);
+    assert.deepEqual(await space(), { available: 1, files: file.gamma.length, missing: 1, keys: 1, bytes: file.gamma.length });
+    await assert.rejects(page.evaluate(id => gate.storage.clearOfflineAttachmentCache([id]), id), /Unsynced changes/);
+    assert.deepEqual(await read("c"), Array.from(file.gamma));
+    assert.deepEqual(await workingCopy(), pending);
     console.log("Offline record updates passed with receipt replay, cache reuse, same-size repair, removal, conflict and full retry.");
   } finally { await context.close(); }
 }

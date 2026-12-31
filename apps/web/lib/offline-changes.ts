@@ -6,7 +6,7 @@ const stores = ["messages", "headings", "search_documents", "attachments", "anno
 type Store = typeof stores[number];
 type LocalRow = { kind: Store; id: string; hash: string };
 type AssetMode = "none" | "small" | "all";
-type AssetProofs = Map<string, OfflineAttachmentRecord>;
+type AssetProofs = ReadonlyMap<string, Pick<OfflineAttachmentRecord, "id" | "offline_cache_id" | "byte_size">>;
 export type OfflineChangeBase = {
   version: 1; account_id: string; conversation_id: string; revision: number; generation: string;
   rows: string; assets: string;

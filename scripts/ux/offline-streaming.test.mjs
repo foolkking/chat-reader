@@ -257,6 +257,45 @@ test("offline ZIP budgets apply to uncompressed UTF-8 bytes, including the annot
   assert.throws(() => streams.assertOfflineExportSize(17 * MiB, 16 * MiB + 1), /16 MiB/);
 });
 
+test("a stale ID-only file cannot masquerade as an equal-size replacement, even if cache cleanup failed", async () => {
+  const f = fixture(), legacy = "https://offline.chat-reader.local/assets/a";
+  f.rows.conversations.push({ id: "c" });
+  f.rows.attachments.push({ ...attachment("a"), sha256: digest(new Uint8Array(synthetic.length)) });
+  f.db.attachments.get = async () => f.rows.attachments[0];
+  f.assets.set(legacy, new Uint8Array(synthetic.length));
+  f.cache.delete = async () => { throw new Error("synthetic cache unavailable"); };
+  await f.run(3, [{ ...attachment("a"), content_path: null }]);
+  assert.equal(await f.module.getOfflineAttachmentBytes("a"), null);
+  const { sizes } = await f.module.measureOfflineStorage(new AbortController().signal);
+  assert.equal(sizes.get("c").files, 0);
+  assert.equal(sizes.get("c").missing, 1);
+  assert.ok(f.assets.has(legacy));
+  f.assets.set(legacy, synthetic);
+  assert.deepEqual(await f.module.getOfflineAttachmentBytes("a"), synthetic);
+});
+
+test("retiring a large attachment index does not bulk-load occurrences or issue all deletions at once", async () => {
+  const f = fixture();
+  const total = 15000;
+  const hash = digest(synthetic);
+  for (let n = 0; n < total; n++) {
+    f.rows.attachments.push({ id: String(n), conversation_id: "c", sha256: hash, byte_size: synthetic.length,
+      get occurrences() { throw new Error("do not retain occurrences"); } });
+  }
+  f.db.attachments.toArray = async () => { throw new Error("do not materialize the table"); };
+  let calls = 0, active = 0, peak = 0;
+  f.cache.delete = async () => {
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--; calls++;
+    return true;
+  };
+  await f.run(3);
+  assert.equal(calls, total * 2);
+  assert.ok(peak > 0 && peak <= 16);
+  assert.equal(active, 0);
+});
+
 const { OfflineFileWriter } = load("offline-file-writer", {
   "./offline-sha256": sha, "./offline-export-stream": streams,
 });

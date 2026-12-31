@@ -117,6 +117,33 @@ export type OfflineAttachmentRecord = {
   }>;
 };
 
+type AssetReference = Pick<OfflineAttachmentRecord, "id" | "offline_cache_id" | "conversation_id" |
+  "sha256" | "byte_size" | "downloadable" | "resolution_status">;
+
+// Keep the small cache index, never an extra copy of every occurrence and
+// rendering attribute in the conversation. Dexie releases each cursor value.
+async function assetReferences(db: OfflineLibraryDatabase, ids: string[]) {
+  const references: AssetReference[] = [];
+  if (ids.length) await db.attachments.where("conversation_id").anyOf(ids).each(row => {
+    const { id, offline_cache_id, conversation_id, sha256, byte_size, downloadable, resolution_status } = row;
+    references.push({ id, offline_cache_id, conversation_id, sha256, byte_size, downloadable, resolution_status });
+  });
+  return references;
+}
+
+async function removeCacheEntries(cache: Cache, urls: Iterable<string>, bestEffort = false) {
+  let batch: Promise<boolean>[] = [];
+  for (const url of urls) {
+    const deleted = cache.delete(url);
+    batch.push(bestEffort ? deleted.catch(() => false) : deleted);
+    if (batch.length === 16) {
+      await Promise.all(batch);
+      batch = [];
+    }
+  }
+  await Promise.all(batch);
+}
+
 const protectedTransactions = new Set<DBCoreTransaction>();
 
 function abortProtectedTransactions(): void {
@@ -489,28 +516,38 @@ async function readOfflineArchiveBounded(response: Response, signal?: AbortSigna
   if (!reader) throw new OfflinePackageImportError("MALFORMED", "Offline package response is empty.");
   let received = 0;
   const digest = expectedHash ? new Sha256Accumulator() : undefined;
+  let streamError: unknown;
   try {
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
-        signal?.throwIfAborted();
-        // Inactivity only. A slow, progressing transfer has no overall timeout.
-        const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
-        if (done) {
-          if (length !== null && received !== length) throw new OfflinePackageImportError("MALFORMED", "Offline package download was truncated.");
-          if (digest && digest.digestHex() !== expectedHash) throw new OfflinePackageImportError("MALFORMED", "Offline package checksum mismatch.");
-          controller.close();
-          return;
+        try {
+          signal?.throwIfAborted();
+          // Inactivity only. A slow, progressing transfer has no overall timeout.
+          const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
+          if (done) {
+            if (length !== null && received !== length) throw new OfflinePackageImportError("MALFORMED", "Offline package download was truncated.");
+            if (digest && digest.digestHex() !== expectedHash) throw new OfflinePackageImportError("MALFORMED", "Offline package checksum mismatch.");
+            controller.close();
+            return;
+          }
+          received += value.byteLength;
+          if (received > maximum) throw capacity();
+          digest?.update(value);
+          controller.enqueue(value);
+        } catch (error) {
+          // Chromium can replace a stream failure with TypeError in blob().
+          // Preserve the category so a corrupt package is rebuilt on retry.
+          streamError = error;
+          throw error;
         }
-        received += value.byteLength;
-        if (received > maximum) throw capacity();
-        digest?.update(value);
-        controller.enqueue(value);
       },
     });
     const blob = await new Response(stream).blob();
     return { blob, length: blob.size };
   } catch (error) {
     void reader.cancel().catch(() => undefined);
+    if (streamError !== undefined) throw streamError;
+    signal?.throwIfAborted();
     throw error;
   } finally {
     reader.releaseLock();
@@ -655,9 +692,7 @@ export async function importOfflinePackage(packageId: string, response: Response
   const cache = await caches.open(context.assetCacheName);
   const cachedUrls = new Set<string>();
   const previousCacheEntries = new Map<string, Response | null>();
-  const previousAttachments = conversationIds.length
-    ? await db.attachments.where("conversation_id").anyOf(conversationIds).toArray()
-    : [];
+  const previousAttachments = await assetReferences(db, conversationIds);
   const previousById = new Map(previousAttachments.map(row => [row.id, row]));
   const checkCopy = (local?: OfflineConversationRecord) => {
     if (options.expectedCopy === undefined || !options.expectedConversationId) return;
@@ -675,7 +710,7 @@ export async function importOfflinePackage(packageId: string, response: Response
     context.userId, payload.asset_mode, await db.conversations.get(conversationIds[0])) : undefined;
   // The device can evict a file between admission and download. Recheck
   // before any writes, including when the server retained every metadata row.
-  const proofs = changes ? await verifiedAssets(previousAttachments, payload.asset_mode!, check, options.signal) : new Map<string, OfflineAttachmentRecord>();
+  const proofs = changes ? await verifiedAssets(previousAttachments, payload.asset_mode!, check, options.signal) : new Map<string, AssetReference>();
   const reused = new Map<string, string>();
 
   try {
@@ -913,22 +948,24 @@ export async function importOfflinePackage(packageId: string, response: Response
     throw error;
   }
   const retainedCacheUrls = new Set(cachedUrls);
-  // A lower download tier never clears files that are already available.
-  if (changes || reused.size) {
-    await db.attachments.where("conversation_id").anyOf(conversationIds).each(attachment => {
-      for (const url of offlineAttachmentCacheUrls(attachment)) retainedCacheUrls.add(url);
-    });
-  } else {
-    for (const raw of payload.conversations) for (const attachment of raw.attachments ?? []) {
-      for (const url of offlineAttachmentCacheUrls(attachment)) retainedCacheUrls.add(url);
-    }
+  // An ID-only key can only belong to the old (owner, hash) pair. Retain
+  // it if that exact file is still referenced and no new primary replaced it.
+  const previousKeys = new Set(previousAttachments.map(row => offlineAttachmentCacheUrls(row)[0]));
+  function retain(row: AssetReference) {
+    const [primary, legacy] = offlineAttachmentCacheUrls(row);
+    retainedCacheUrls.add(primary);
+    if (previousKeys.has(primary) && !cachedUrls.has(primary)) retainedCacheUrls.add(legacy);
   }
-  await Promise.all(
-    previousAttachments
-      .flatMap(offlineAttachmentCacheUrls)
-      .filter((url) => !retainedCacheUrls.has(url))
-      .map((url) => cache.delete(url).catch(() => false)),
-  );
+  if (changes || reused.size) {
+    await db.attachments.where("conversation_id").anyOf(conversationIds).each(retain);
+  } else {
+    for (const raw of payload.conversations) for (const attachment of raw.attachments ?? []) retain(attachment);
+  }
+  const obsolete = new Set<string>();
+  for (const row of previousAttachments) for (const url of offlineAttachmentCacheUrls(row)) {
+    if (!retainedCacheUrls.has(url)) obsolete.add(url);
+  }
+  await removeCacheEntries(cache, obsolete, true);
   return packageMeta;
 }
 
@@ -985,16 +1022,23 @@ function spaceBucketForSetting(row: OfflineSetting): "pending" | "metadata" {
   return "metadata";
 }
 
-async function responseBodyBytes(response: Response, check: () => void): Promise<number> {
+async function responseBodyBytes(response: Response, check: () => void, expectedHash?: string, signal?: AbortSignal, max = Infinity): Promise<number> {
   if (!response.body) return 0;
   const reader = response.body.getReader();
+  const digest = expectedHash ? new Sha256Accumulator() : null;
   let total = 0;
   try {
     while (true) {
       check();
-      const { done, value } = await reader.read();
-      if (done) return total;
+      const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
+      check();
+      if (done) return digest && digest.digestHex() !== expectedHash ? -1 : total;
       total += value.byteLength;
+      if (total > max) {
+        void reader.cancel().catch(() => undefined);
+        return -1;
+      }
+      digest?.update(value);
     }
   } catch (error) {
     void reader.cancel().catch(() => undefined);
@@ -1058,11 +1102,11 @@ export async function measureOfflineStorage(signal: AbortSignal) {
         const size = sizes.get(item.conversation_id);
         let available = false;
         // A legacy cache key can coexist with its hashed replacement.
-        for (const url of offlineAttachmentCacheUrls(item)) {
+        for (const [index, url] of offlineAttachmentCacheUrls(item).entries()) {
           const response = await cache.match(url);
           if (!response) continue;
-          const length = await responseBodyBytes(response, check);
-          if (item.byte_size >= 0 && length !== item.byte_size) continue;
+          const length = await responseBodyBytes(response, check, index ? item.sha256 : undefined, signal);
+          if (length < 0 || (item.byte_size >= 0 && length !== item.byte_size)) continue;
           if (!counted.has(url)) {
             summary.attachments.bytes += length;
             if (size) size.files += length;
@@ -1165,9 +1209,7 @@ async function removeOfflineConversationsUnlocked(conversationIds: string[], rev
   const access = captureOfflineAccess();
   const db = offlineDb;
   const context = getActiveOfflineStorageContext();
-  const attachments = conversationIds.length
-    ? await db.attachments.where("conversation_id").anyOf(conversationIds).toArray()
-    : [];
+  const attachments = await assetReferences(db, conversationIds);
   await db.transaction(
     "rw",
     [db.conversations, db.messages, db.blocks, db.headings, db.searchDocuments, db.annotations, db.notebooks, db.readingPositions, db.packages, db.attachments, db.outbox, db.settings],
@@ -1206,7 +1248,7 @@ async function removeOfflineConversationsUnlocked(conversationIds: string[], rev
     if (attachments.length) {
       assertOfflineAccess(access);
       const cache = await caches.open(context.assetCacheName);
-      await Promise.all(attachments.flatMap(offlineAttachmentCacheUrls).map((url) => cache.delete(url)));
+      await removeCacheEntries(cache, new Set(attachments.flatMap(offlineAttachmentCacheUrls)));
     }
   } finally { notifyCopyCleanup(); }
 }
@@ -1256,27 +1298,31 @@ export async function getOfflineAttachmentBytes(attachmentId: string): Promise<U
 export async function listOfflineConversationAttachments(conversationId: string): Promise<AttachmentRead[]> {
   const access = captureOfflineAccess();
   const records = await offlineDb.attachments.where("conversation_id").equals(conversationId).toArray();
-  const cached = await Promise.all(records.map(async (record) => Boolean(await readVerifiedCachedAttachment(record))));
+  const cached: boolean[] = [];
+  for (let start = 0; start < records.length; start += 16) {
+    assertOfflineAccess(access);
+    cached.push(...await Promise.all(records.slice(start, start + 16).map(async record => Boolean(await readVerifiedCachedAttachment(record)))));
+  }
   assertOfflineAccess(access);
   return records
     .map((record, index) => offlineAttachmentRead(record, null, cached[index]))
     .sort((left, right) => left.display_name.localeCompare(right.display_name));
 }
 
-async function readVerifiedCachedAttachment(record: OfflineAttachmentRecord): Promise<Response | null> {
+async function readVerifiedCachedAttachment(record: AssetReference): Promise<Response | null> {
   const access = captureOfflineAccess();
   if (!record.sha256 || record.resolution_status === "missing" || record.downloadable === false) return null;
   try {
     const cache = await caches.open(activeOfflineContext.assetCacheName);
-    for (const url of offlineAttachmentCacheUrls(record)) {
+    for (const [index, url] of offlineAttachmentCacheUrls(record).entries()) {
       const response = await cache.match(url);
       if (!response) continue;
       const blob = await response.blob();
       assertOfflineAccess(access);
-      if (record.byte_size >= 0 && blob.size !== record.byte_size) {
-        await cache.delete(url);
-        continue;
-      }
+      if (record.byte_size >= 0 && blob.size !== record.byte_size) continue;
+      // Old caches have no digest in their URL. The ID can now denote a
+      // different file, even one with the same length. Reading is non-mutating.
+      if (index && await responseBodyBytes(new Response(blob), () => assertOfflineAccess(access), record.sha256) < 0) continue;
       return new Response(blob, { headers: response.headers });
     }
     return null;
@@ -1285,41 +1331,24 @@ async function readVerifiedCachedAttachment(record: OfflineAttachmentRecord): Pr
   }
 }
 
-function requiredAsset(record: OfflineAttachmentRecord, mode: "none" | "small" | "all") {
+function requiredAsset(record: AssetReference, mode: "none" | "small" | "all") {
   return mode !== "none" && Boolean(record.sha256) && record.resolution_status !== "missing" && record.downloadable !== false
     && (mode === "all" || record.byte_size <= 10 * 1024 * 1024);
 }
 
-async function verifyCachedFile(cache: Cache, record: OfflineAttachmentRecord, check: () => void, signal?: AbortSignal) {
+async function verifyCachedFile(cache: Cache, record: AssetReference, check: () => void, signal?: AbortSignal) {
   for (const url of offlineAttachmentCacheUrls(record)) {
     const response = await cache.match(url);
     check();
-    const reader = response?.body?.getReader();
-    if (!reader) continue;
-    const digest = new Sha256Accumulator();
-    let size = 0;
-    try {
-      while (true) {
-        const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
-        check();
-        if (done) break;
-        size += value.byteLength;
-        if (size > record.byte_size) return false;
-        digest.update(value);
-      }
-      // Do not certify a legacy key behind a corrupt primary key. The
-      // Reader opens the primary first, so repair it with the next download.
-      return size === record.byte_size && digest.digestHex() === record.sha256;
-    } finally {
-      void reader.cancel().catch(() => undefined);
-      reader.releaseLock();
-    }
+    if (!response?.body) continue;
+    // Do not certify a legacy key behind a corrupt primary key.
+    return await responseBodyBytes(response, check, record.sha256, signal, record.byte_size) === record.byte_size;
   }
   return false;
 }
 
-async function verifiedAssets(records: OfflineAttachmentRecord[], mode: "none" | "small" | "all", check: () => void, signal?: AbortSignal) {
-  const verified = new Map<string, OfflineAttachmentRecord>();
+async function verifiedAssets(records: AssetReference[], mode: "none" | "small" | "all", check: () => void, signal?: AbortSignal) {
+  const verified = new Map<string, AssetReference>();
   if (mode === "none") return verified;
   const cache = await caches.open(getActiveOfflineStorageContext().assetCacheName);
   const seen = new Set<string>(), damaged = new Set<string>();
@@ -1341,7 +1370,7 @@ export async function prepareOfflineChanges(cid: string, mode: "none" | "small" 
   const check = () => { signal.throwIfAborted(); assertOfflineAccess(access); };
   const local = await db.conversations.get(cid);
   if (!local?.offline_asset_mode) return;
-  const attachments = await db.attachments.where("conversation_id").equals(cid).toArray();
+  const attachments = await assetReferences(db, [cid]);
   check();
   const proofs = await verifiedAssets(attachments, mode, check, signal);
   check();
@@ -1354,7 +1383,7 @@ type AssetInspection = { total: number; available: number; required: number; mis
 export async function inspectOfflineCopyAssets(conversationId: string, mode: "none" | "small" | "all", verify = false): Promise<AssetInspection> {
   const access = captureOfflineAccess(), db = offlineDb;
   const conversation = await db.conversations.get(conversationId);
-  const attachments = await db.attachments.where("conversation_id").equals(conversationId).toArray();
+  const attachments = await assetReferences(db, [conversationId]);
   let available = 0, required = 0, missing = 0;
   const proofs = verify ? await verifiedAssets(attachments, mode, () => assertOfflineAccess(access)) : undefined;
   for (const attachment of attachments) {
@@ -1387,7 +1416,7 @@ async function clearOfflineAttachmentCacheUnlocked(conversationIds: string[], re
     await assertNoActiveOfflineDownload(db);
     await verifyReviewedCopies(conversationIds, copies);
     await verifyReviewedPending(conversationIds, reviewedFingerprint);
-    const attachments = await db.attachments.where("conversation_id").anyOf(conversationIds).toArray();
+    const attachments = await assetReferences(db, conversationIds);
     await Dexie.waitFor((async () => {
       const cache = await caches.open(context.assetCacheName);
       for (const attachment of attachments) for (const url of offlineAttachmentCacheUrls(attachment)) {
