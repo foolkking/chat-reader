@@ -1,5 +1,7 @@
 # Project State
 
+开发版[后台任务冷启动](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#cold-executor)减少了 HTTP 依赖和独立 worker 的无效队列查询。[512 MiB 操作测试](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#operations-check)完成 72 个阶段。[256 MiB 混合导入](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#executor-research)仍受资源压力影响，未降低准入或放宽超时。尚未上线。
+
 开发版[登录取消](docs/system/AUTHENTICATION_CONTRACT.md#leave-admission)可主动释放未使用的匿名排位。隔离环境 [512 MiB 轻量布局的 100、150 账号读写](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#hundred-users)已完成，排队仍慢。[256 MiB 五人轮换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-pressure)复现了导入资源不足。持续混合操作尚待验收，未上线。
 
 开发版[登录与会话](docs/system/AUTHENTICATION_CONTRACT.md#session-pressure)在低内存时先尝试释放闲置页再核验实际余量。并发续期和注销会核对旧会话状态。已完成[登录与清理回归](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#login-pressure)及 [256 MiB 五人短测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#stack-inputs)。持续高负载、远端和生产另验。

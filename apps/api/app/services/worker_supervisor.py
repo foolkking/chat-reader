@@ -887,9 +887,13 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                         # in its prepared process. Keeping a fork parent as well
                         # adds copy-on-write pages with no startup time to save.
                         # Switch only between jobs, never discard a ready child.
+                        # Don't scan both queues for a second row if we can't
+                        # start a template anyway. The ordinary due-work check
+                        # below still admits a single fresh executor.
                         if (not defer_preparation and reuse_standby and not template_unavailable and not previous_offline
                                 and prepared is None
-                                and (compact_template or template is not None or _standalone_backlog())):
+                                and (compact_template or template is not None
+                                     or (_room_for_standby(running=False) and _standalone_backlog()))):
                             queue_hint = queue_hint if queue_hint is not None else _queue_state()
                             due, legacy_recovery_needed = queue_hint
                             prepare_compact(due)

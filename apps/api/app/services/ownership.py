@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from sqlalchemy import false, or_
 from sqlalchemy.orm import Query, Session
-from starlette.requests import Request
+
+if TYPE_CHECKING:
+    from app.services.request_ownership import Request, ownership_scope_from_request, subject_key_from_request
 
 
 OwnedModel = TypeVar("OwnedModel")
@@ -45,34 +47,15 @@ LEGACY_OWNERSHIP_SCOPE = OwnershipScope.legacy()
 LEGACY_SUBJECT_KEY = str(LEGACY_OWNER_USER_ID)
 
 
-def ownership_scope_from_request(request: Request) -> OwnershipScope:
-    """Derive private-data scope exclusively from server-authenticated state."""
-    auth = getattr(request.state, "auth", None)
-    if auth is None:
-        # AUTH_ENABLED=false retains the pre-account single-owner development
-        # behavior. Production rejects that configuration.
-        return LEGACY_OWNERSHIP_SCOPE
-    user_id = getattr(auth, "user_id", None)
-    principal_id = getattr(auth, "principal_id", None)
-    return OwnershipScope(
-        owner_user_id=user_id,
-        include_legacy_unowned=principal_id == "owner",
-    )
+def __getattr__(name: str) -> Any:
+    # Workers need the predicates, never the HTTP stack. Re-export the actual
+    # functions so FastAPI resolves Request and dependency overrides as before.
+    if name in {"Request", "ownership_scope_from_request", "subject_key_from_request"}:
+        from app.services import request_ownership
 
-
-def subject_key_from_request(request: Request) -> str:
-    """Return the account-local subject used by preferences and Reader state.
-
-    Authenticated accounts, including the migrated administrator, are
-    namespaced by their server-issued user UUID. Auth-disabled development
-    uses that same migrated administrator namespace; ``local:default`` is
-    retained only as a pre-account migration marker.
-    """
-    auth = getattr(request.state, "auth", None)
-    if auth is None:
-        return LEGACY_SUBJECT_KEY
-    user_id = getattr(auth, "user_id", None)
-    return str(user_id) if user_id is not None else LEGACY_SUBJECT_KEY
+        globals()[name] = value = getattr(request_ownership, name)
+        return value
+    raise AttributeError(name)
 
 
 def owned_query(db: Session, model: type[OwnedModel], scope: OwnershipScope) -> Query:

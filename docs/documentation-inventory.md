@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[后台进程加载和任务探测](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#cold-executor)、[第 09 组冷启动和整栈对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#executor-research)、状态与导航。分开记录模块节省、整组峰值与仍未通过的操作。
+
 2026-12-31 同步[离开匿名登录队列](system/AUTHENTICATION_CONTRACT.md#leave-admission)、[09.03 交接与取消](execution/DEEP_OPTIMIZATION_2026-12-30.md#admission-cancel)、[多人实测和反例](execution/DEEP_OPTIMIZATION_2026-12-30.md#hundred-users)、入口及项目状态。
 
 2026-12-31 同步[登录与会话](system/AUTHENTICATION_CONTRACT.md#session-pressure)、[容量输入](system/PERFORMANCE_CAPACITY_CONTRACT.md#measurement-boundary)、[09.02 本地验证及整栈对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#login-pressure)、状态与导航。

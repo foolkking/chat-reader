@@ -820,6 +820,26 @@ def test_pressure_only_defers_preparation_until_work_is_due(monkeypatch):
     assert loop.completed == 1 and not loop.held
 
 
+@pytest.mark.parametrize("capacity", [512, 1024])
+def test_no_second_queue_probe_under_standby_pressure(monkeypatch, capacity):
+    loop, prepare, _ = _prepared_loop(monkeypatch, jobs=1, stop_after_waits=2)
+    spec = SimpleNamespace(name="app.workers.import_worker")
+    monkeypatch.setattr(supervisor, "sys", SimpleNamespace(
+        platform="linux", modules={"__main__": SimpleNamespace(__spec__=spec)},
+    ))
+    monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: capacity << 20)
+    monkeypatch.setattr(supervisor, "available_memory_bytes", lambda: (256 << 20) - 1)
+    monkeypatch.setattr(supervisor, "prepare_execution_child", prepare)
+    monkeypatch.setattr(supervisor, "_standalone_backlog",
+                        lambda: pytest.fail("A second queued row cannot enable a template under pressure"))
+    monkeypatch.setattr(supervisor, "_queue_state", lambda: (loop.wait_count == 1 and bool(loop.jobs), False))
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown)
+    events = [event[0] for event in loop.events]
+    assert events.count("prepared") == events.count("activate") == events.count("claim") == 1
+    assert events.index("poll_wait") < events.index("prepared") < events.index("claim") < events.index("activate")
+    assert loop.completed == 1 and not loop.held
+
+
 def test_shared_host_only_keeps_the_child_during_a_real_handoff(monkeypatch):
     loop, prepare, children = _prepared_loop(monkeypatch, jobs=1, stop_after_waits=5)
     spec = SimpleNamespace(name="app.workers.import_worker")

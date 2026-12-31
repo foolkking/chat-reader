@@ -88,6 +88,43 @@ def test_passive_worker_path_does_not_load_api_or_remote_scanner(module, tmp_pat
     """, module) == {"module": module, "unselected_dependencies_loaded": False}
 
 
+@pytest.mark.parametrize("module", ["app.services.background_jobs", "app.services.import_queue"])
+def test_fresh_executor_does_not_load_request_parsers_for_ownership(module, tmp_path):
+    assert _fresh(tmp_path, """
+        blocked += ("starlette.requests", "anyio", "python_multipart")
+        import sqlalchemy
+        sqlalchemy.engine.Engine.connect = forbidden
+        importlib.import_module(sys.argv[3])
+        from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope
+        assert isinstance(LEGACY_OWNERSHIP_SCOPE, OwnershipScope)
+        assert not any(name in sys.modules for name in blocked)
+        print(json.dumps({"cold": True}))
+    """, module) == {"cold": True}
+
+
+def test_http_ownership_aliases_preserve_dependency_identity_and_authenticated_scope():
+    from types import SimpleNamespace
+    from typing import get_type_hints
+    from uuid import uuid4
+
+    from starlette.requests import Request
+    from app.services import ownership, request_ownership
+
+    for name in ("ownership_scope_from_request", "subject_key_from_request"):
+        adapter = getattr(ownership, name)
+        assert adapter is getattr(request_ownership, name)
+        assert get_type_hints(adapter)["request"] is Request
+    request = Request({"type": "http", "state": {}, "query_string": b"principal_id=owner"})
+    assert ownership.ownership_scope_from_request(request) is ownership.LEGACY_OWNERSHIP_SCOPE
+    assert ownership.subject_key_from_request(request) == ownership.LEGACY_SUBJECT_KEY
+    user_id = uuid4()
+    request.state.auth = SimpleNamespace(user_id=user_id, principal_id="user")
+    assert ownership.ownership_scope_from_request(request) == ownership.OwnershipScope(user_id)
+    assert ownership.subject_key_from_request(request) == str(user_id)
+    request.state.auth.principal_id = "owner"
+    assert ownership.ownership_scope_from_request(request) == ownership.OwnershipScope(user_id, True)
+
+
 @pytest.mark.parametrize("module", ["app.core.observability", "app.services.ownership"])
 def test_request_type_is_still_fastapis_exact_starlette_reexport(module):
     import importlib

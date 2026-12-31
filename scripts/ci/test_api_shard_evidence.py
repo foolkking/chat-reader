@@ -104,11 +104,11 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8598)
-        self.assertEqual(plan["api"]["expected_passed"], 8595)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1388)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 200)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 75)
+        self.assertEqual(plan["api"]["collected_count"], 8603)
+        self.assertEqual(plan["api"]["expected_passed"], 8600)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1390)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 203)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 76)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
             "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
             "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order",
@@ -140,7 +140,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_edit_copy_integrity.py", 8, 2),
             ("test_attachment_detach_offline.py", 4, 4),
             ("test_import_reentry.py", 21, 1),
-            ("test_small_stack_processing.py", 37, 1),
+            ("test_small_stack_processing.py", 39, 1),
             ("test_compact_server.py", 19, 4),
             ("test_login_admission.py", 7, 3),
             ("test_bundle_progress_postgres.py", 6, 2),
@@ -221,6 +221,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_prepared_export_response.py", 7, 6, 13, 4),
             ("test_worker_supervisor.py", 17, 18, 35, 3),
             ("test_worker_model_registration.py", 17, 1, 18, 3),
+            ("test_worker_optional_dependency_imports.py", 29, 3, 32, 4),
             ("test_offline_progress_publication_postgres.py", 12, 1, 13, 3),
             ("test_prepared_worker_processes.py", 12, 5, 17, 4),
         ):
