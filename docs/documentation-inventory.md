@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 更新[离线差分更新合同](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#record-updates)、[单对话实包及浏览器验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-changes)、状态与导航。原始规模、多账户和生产另验。
+
 2026-12-31 更新[带附件包回导](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#attachment-bundle)、[交付前复核](system/DATA_ARCHIVE_CONTRACT.md#archive-access)、[跨入口验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip)、[单对话离线替换基线](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)、导航与项目状态。
 
 2026-12-31 更新[附件巡检与修复](system/DATA_AND_STORAGE.md#attachment-audit)、[边界、配对耗时和回滚验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-audit)、索引和项目状态。将带原件的 CanJSON 回导异常保留在 07.10e。

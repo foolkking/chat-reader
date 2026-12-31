@@ -1,6 +1,7 @@
 # 文档导航
 
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+- [离线差分请求、附件复用与旧包兼容](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#record-updates) · [实包与本机读写对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-changes)
 - [带原件的 CanJSON 回导](system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#attachment-bundle) · [七种制品交付前复核](system/DATA_ARCHIVE_CONTRACT.md#archive-access) · [跨入口验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip) · [离线替换基线](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)
 - [附件引用巡检和修复](system/DATA_AND_STORAGE.md#attachment-audit) · [深历史、预演失效和事务验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-audit)
 - [上传暂存和断点](system/ADMINISTRATIVE_QUOTAS.md#staging-space) · [分片、归档与附件重试验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-disk)

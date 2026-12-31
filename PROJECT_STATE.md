@@ -1,6 +1,8 @@
 # Project State
 
-开发版支持[带附件的 CanJSON 回导](docs/system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#attachment-bundle)，七种制品在发布前[复核附件授权](docs/system/DATA_ARCHIVE_CONTRACT.md#archive-access)。[同账户跨入口、重试与实际解压](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip)已本地验收。[离线更新基线](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)确认仅追加文字仍会重写完整副本。差分更新待实现，生产未变更。
+开发版[离线更新](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#record-updates)可按记录更新并复用实际核验过的本机附件。完整下载仍为 v3，旧包与 Dexie v2 保持兼容。[小样本、历史版本和故障测试](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-changes)与[原替换基线](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-baseline)分列。整栈、大包和生产尚待核验。
+
+开发版支持[带附件的 CanJSON 回导](docs/system/ADAPTIVE_IMPORT_ARCHIVE_CONTRACT.md#attachment-bundle)，七种制品在发布前[复核附件授权](docs/system/DATA_ARCHIVE_CONTRACT.md#archive-access)。[同账户跨入口、重试与实际解压](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-roundtrip)已本地验收。生产未变更。
 
 开发版[附件巡检和修复](docs/system/DATA_AND_STORAGE.md#attachment-audit)已核对当前版本归属和已拦截附件。隔离 PostgreSQL 的 [65,537 版本与 15,000 消息验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-audit)通过。长事务仍需持锁。未上线。
 
