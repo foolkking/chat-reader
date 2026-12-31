@@ -121,6 +121,7 @@ def export_conversation_markdown_v2(
 def export_conversation_canjson_v2(
     db: Session, conversation_id: uuid.UUID, options: ExportOptions, *, record_event: bool = True,
     object_paths: dict[uuid.UUID, str] | None = None,
+    package_id: uuid.UUID | None = None,
     require_complete: bool = True,
     quota_owner_id: uuid.UUID | None = None,
     limits: Settings | None = None, limit_error: str = "PLAIN_EXPORT_LIMIT",
@@ -135,7 +136,7 @@ def export_conversation_canjson_v2(
     if record_event:
         _write_export_event(db, conversation.id, options, message_count)
     chunks = _canjson_v2_chunks(db.get_bind(), conversation.id, options, _utc_now().isoformat(), object_paths,
-                               header=_snapshot_header(db, conversation, message_count))
+                               header=_snapshot_header(db, conversation, message_count), package_id=package_id)
     chunks = _checked_canjson_lines(chunks, limits.canjson_max_line_bytes, limit_error)
     compressed = options.compression == "gzip"
     if compressed:
@@ -274,6 +275,7 @@ def _canjson_v2_chunks(
     object_paths: dict[uuid.UUID, str] | None = None,
     *,
     header: tuple[Conversation, int] | None = None,
+    package_id: uuid.UUID | None = None,
 ) -> Iterator[bytes]:
     with Session(bind=bind) as stream_db, ExitStack() as cursors:
         conversation, message_count = header or (
@@ -286,6 +288,8 @@ def _canjson_v2_chunks(
             "format": "chat-reader-canonical-jsonl",
             "version": 2,
             "exported_at": exported_at,
+            **({"package_id": str(package_id), "conversation_revision": conversation.offline_revision}
+               if package_id is not None else {}),
             "conversation": {
                 "id": str(conversation.id),
                 "title": conversation.title,
@@ -301,6 +305,7 @@ def _canjson_v2_chunks(
             "selection": {
                 "scope": "selected_messages" if options.message_ids else "all_current_messages",
                 "message_count": message_count,
+                **({"first_message_seq": 1, "last_message_seq": message_count} if package_id is not None else {}),
             },
             "content": {
                 "format": "markdown",
@@ -311,7 +316,7 @@ def _canjson_v2_chunks(
                     if options.include_annotations
                     else "current_only"
                 ),
-                "attachments": "metadata_only",
+                "attachments": "metadata_and_objects" if object_paths is not None else "metadata_only",
             },
         }
         yield from _jsonl(manifest)

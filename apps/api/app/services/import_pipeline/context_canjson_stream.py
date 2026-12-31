@@ -35,6 +35,7 @@ from app.services.import_pipeline.canjson_parser import (
     _required_id,
     _required_str,
     _role,
+    _selection_matches_context,
 )
 from app.services.import_pipeline.record_spool import MappedSequence, RecordSpool
 from app.services.adaptive_import.stream_markdown import decode_message
@@ -476,21 +477,13 @@ def _validate_index(db, manifest, end_record, record_count, context_manifest, se
     if context_manifest is not None:
         expected = context_manifest["conversation"]
         scope = context_manifest["scope"]
-        offline = scope["kind"] == "offline_snapshot"
-        extensions = manifest.get("extensions") if isinstance(manifest.get("extensions"), dict) else {}
-        offline_marker = extensions.get("chat_reader_offline_snapshot")
         if (end_record is None or end_record.get("record_count") != record_count
                 or end_record.get("message_count") != count
                 or expected.get("message_count") != count
                 or expected.get("id") != conversation.get("id")
                 or manifest.get("package_id") != context_manifest.get("package_id")
                 or selection.get("message_count") != count
-                or (offline and (not isinstance(offline_marker, dict) or offline_marker.get("version") != 1
-                                 or selection.get("scope") != "all_current_messages"))
-                or (not offline and (
-                    selection.get("first_message_seq") != scope["first_message_seq"]
-                    or selection.get("last_message_seq") != scope["last_message_seq"]
-                ))):
+                or not _selection_matches_context(manifest, selection, context_manifest)):
             raise CanJsonParseError("Context manifest, CanJSON data, or scope is inconsistent.")
 
         expected_seq = scope["first_message_seq"]

@@ -210,9 +210,13 @@ def seed_archive_source(db):
     store = get_asset_store()
     staged = store.stage(io.BytesIO(b"synthetic attachment"), max_bytes=1024, quarantine=False)
     key = store.object_key(); store.promote(staged.path, key)
-    asset = AssetObject(sha256=staged.sha256, byte_size=staged.byte_size, detected_mime_type="text/plain", storage_key=key, status="available")
+    # The retained history and corruption cases exercise an admitted file.
+    # A pending object is intentionally excluded before reading its bytes.
+    asset = AssetObject(sha256=staged.sha256, byte_size=staged.byte_size, detected_mime_type="text/plain",
+                        storage_key=key, status="available", scan_status="clean")
     db.add(asset); db.flush()
-    attachment = Attachment(conversation_id=conversations[0].id, asset_object_id=asset.id, original_filename="synthetic.txt", display_name="Synthetic", status="detached", deleted_at=users[0].created_at)
+    attachment = Attachment(conversation_id=conversations[0].id, asset_object_id=asset.id, original_filename="synthetic.txt",
+                            display_name="Synthetic", status="detached", scan_status="clean", deleted_at=users[0].created_at)
     db.add(attachment); db.flush()
     db.add(MessageVersionAttachment(message_version_id=versions[0].id, attachment_id=attachment.id))
     job = BackgroundJob(owner_user_id=users[0].id, job_type="system_archive_export", status="processing", phase="exporting", payload={}, result={})
@@ -235,6 +239,9 @@ def test_export_keeps_empty_projects_history_and_deleted_attachment_references(a
         attachments = list(_read_jsonl(archive, "data/attachments.jsonl"))
         assert len(attachments) == 1 and attachments[0]["deleted_at"] is not None
         assert len(list(_read_jsonl(archive, "data/attachment_occurrences.jsonl"))) == 1
+        asset, = _read_jsonl(archive, "data/asset_objects.jsonl")
+        assert asset["id"] == attachments[0]["asset_object_id"]
+        assert archive.read(asset["archive_path"]) == b"synthetic attachment"
 
 
 def test_export_corrupt_asset_and_cancellation_leave_no_artifact_or_staging(archive_db, tmp_path):

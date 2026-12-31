@@ -16,7 +16,9 @@ from app.core.config import get_settings
 from app.models.attachment import AssetObject, Attachment
 from app.models.conversation import Conversation
 from app.models.export_artifact import ExportArtifact
+from app.services.assets.asset_store import LocalAssetStore
 from app.services.assets.attachment_service import (
+    authorized_export_links,
     attachment_content,
     AttachmentAccessError,
 )
@@ -24,7 +26,7 @@ from app.services.assets.object_integrity import AssetIntegrityError, stream_ver
 from app.services.assets.scanner import scan_status_allows_use
 from app.services.artifact_lifecycle import discard_owned_temporary, publish_zip_artifact, staging_path
 from app.services.execution_control import business_progress
-
+from app.services.exporting.archive_transaction import track_archive_object
 from app.services.feature_policies import scoped_policy
 
 
@@ -166,6 +168,10 @@ def create_attachment_download(
             artifact_id=artifact_id,
             required_entries=(names[0],),
         )
+        track_archive_object(db, LocalAssetStore(export_root, initialize=False), destination.relative_to(export_root).as_posix())
+        links = ((key, conversation_id, obj[0]) for key, obj in zip(attachment_ids, identities, strict=True))
+        if not authorized_export_links(db, links):
+            raise AttachmentDownloadError("Attachment changed during export.", 409)
     except AssetIntegrityError as exc:
         raise AttachmentDownloadError("Attachment failed integrity verification. Upload the original file again.", 409) from exc
     except AttachmentAccessError as exc:

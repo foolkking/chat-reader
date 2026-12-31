@@ -24,7 +24,7 @@ from app.models.message import Message
 from app.models.message_version import MessageVersion
 from app.services.context_dependencies import conversation_project_context
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
-from app.services.assets.scanner import scan_status_allows_use
+from app.services.assets.attachment_service import attachment_available, authorized_export_links, usable_asset_predicate
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 from app.services.exporting.export_service import (
     INCOMPLETE_MESSAGES, ExportError, _current_version_match, _source_refs_by_message,
@@ -279,6 +279,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             records.extend(refs)
 
     asset_entries: dict[str, tuple[AssetObject, Path]] = {}
+    included_links = {}
     physical_objects: set[uuid.UUID] = set()
     missing_objects: set[str] = set()
     excluded_objects: set[uuid.UUID] = set()
@@ -290,7 +291,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             physical_objects.add(attachment.asset_object_id)
         resolution_status = attachment.resolution_status
         object_payload = None
-        if asset is None or asset.status != "available" or asset.deleted_at is not None or not scan_status_allows_use(asset.scan_status):
+        if not attachment_available(attachment):
             resolution_status = "missing"
             missing_objects.add(str(asset.id if asset is not None else attachment.id))
         else:
@@ -315,6 +316,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
                     if asset.byte_size > get_settings().bundle_max_object_bytes:
                         raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
                     asset_entries.setdefault(object_path, (asset, source_path))
+                    included_links[attachment.id] = asset.id
                     if len(asset_entries) > get_settings().bundle_max_objects:
                         raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
                 else:
@@ -484,6 +486,11 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
                 manifest["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(), "byte_size": len(data)}
     if len(asset_entries) > get_settings().bundle_max_objects or 3 + len(asset_entries) + len(continuation_members) > get_settings().bundle_max_entries:
         raise ContextPackageError("CONTEXT_EXPORT_LIMIT")
+    def check_links():
+        links = ((key, conversation_id, obj) for key, obj in included_links.items())
+        if not authorized_export_links(publication_db, links, lock=record_artifact):
+            raise ContextPackageError("CONTEXT_EXPORT_ASSET_UNAVAILABLE")
+
     if split:
         from app.services.processing_quotas import processing_quota
         from app.services.exporting.context_parts import write_parts
@@ -517,6 +524,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
             _check_publication(publication_db, conversation_id, ownership_scope, source_owner,
                 source_revision, source_dependencies, source_generation, subject_key,
                 include_continuation, {asset.id for asset, _ in asset_entries.values()}, lock=record_artifact)
+            check_links()
             first = artifacts[0]
             first.context_parts = artifacts
             first.context_delivery = {"records": attachment_count, "files": len(asset_entries),
@@ -585,6 +593,7 @@ def _create_context_package(db: Session, *, conversation_id, job_id, scope_kind,
         )
         # ZIP validation may take time: fence source access again after I/O.
         check_source(lock=record_artifact)
+        check_links()
     finally:
         temporary.unlink(missing_ok=True)
     artifact = ExportArtifact(
@@ -671,12 +680,11 @@ def _require_assets(db, ids, *, lock=False):
     ordered = sorted(ids)
     for offset in range(0, len(ordered), 200):
         batch = ordered[offset:offset + 200]
-        query = db.query(AssetObject).filter(AssetObject.id.in_(batch)).order_by(AssetObject.id).populate_existing()
+        query = db.query(AssetObject.id).filter(AssetObject.id.in_(batch), usable_asset_predicate()).order_by(AssetObject.id)
         if lock:
             query = query.with_for_update(read=True)
         rows = query.all()
-        if len(rows) != len(batch) or any(row.status != "available" or row.deleted_at is not None
-                or not scan_status_allows_use(row.scan_status) for row in rows):
+        if len(rows) != len(batch):
             raise ContextPackageError("CONTEXT_EXPORT_ASSET_UNAVAILABLE")
 
 

@@ -67,6 +67,30 @@ def materialized_size(record, artifact):
     return None
 
 
+def _legacy_attachment_bundle(manifest):
+    """Identify only the server attachment writer that preceded explicit scope."""
+    attachments = manifest.get("attachments")
+    extensions = manifest.get("extensions")
+    if not isinstance(attachments, dict) or not isinstance(extensions, dict):
+        return False
+    return (
+        "scope" not in manifest and "package_id" not in manifest
+        and manifest.get("format_version") == "1.1" and manifest.get("entrypoint") == RAW
+        and manifest.get("conversation_completeness") == "complete"
+        and manifest["conversation"].get("current_versions_only") is True
+        and type(manifest["conversation"].get("conversation_revision")) is int
+        and "policy" not in attachments and attachments.get("requested") is True
+        and attachments.get("metadata_included") is True
+        and type(attachments.get("total_available_bytes")) is int
+        and attachments["total_available_bytes"] == sum(
+            meta["byte_size"] for path, meta in manifest["files"].items() if path.startswith("assets/objects/")
+        )
+        and all(type(attachments.get(key)) is int for key in ("record_count", "reference_count"))
+        and isinstance(extensions.get("chat_reader_annotation_export"), dict)
+        and all(path in (RAW, "annotations.md") or path.startswith("assets/objects/") for path in manifest["files"])
+    )
+
+
 def inspect_context(archive, effective, artifact, wrapper, *, archive_path=None):
     from app.services.adaptive_import.archive_sources import _read_member_bytes, _refresh_catalog_summary
     from app.services.adaptive_import.memory_budget import checkpoint
@@ -120,15 +144,16 @@ def inspect_context(archive, effective, artifact, wrapper, *, archive_path=None)
     conversation, scope = manifest["conversation"], manifest.get("scope", {})
     require(isinstance(conversation.get("id"), str) and bool(conversation["id"]))
     require(type(conversation.get("message_count")) is int and conversation["message_count"] > 0)
-    # Offline Reader 1.1 exports omit scope/package_id. Defer this exact shape
-    # to the Raw offline-snapshot marker; never silently accept arbitrary gaps.
-    offline_shape = not scope and not manifest.get("package_id")
-    if offline_shape:
-        scope = {"kind": "offline_snapshot", "first_message_seq": 1,
-                 "last_message_seq": conversation["message_count"], "is_complete_conversation": False}
+    # Both historical writers omitted scope/package_id. Only derive an
+    # internal kind here. The Raw header must independently match it.
+    if not scope and not manifest.get("package_id"):
+        legacy = _legacy_attachment_bundle(manifest)
+        scope = {"kind": "legacy_attachment_bundle" if legacy else "offline_snapshot",
+                 "first_message_seq": 1, "last_message_seq": conversation["message_count"],
+                 "is_complete_conversation": legacy}
         manifest["scope"] = scope
-    require(scope.get("kind") in {"full_conversation", "reading_scope", "offline_snapshot"})
-    require((scope["kind"] == "offline_snapshot") == offline_shape)
+    else:
+        require(scope.get("kind") in {"full_conversation", "reading_scope"})
     require(type(scope.get("first_message_seq")) is int and scope["first_message_seq"] >= 1)
     require(type(scope.get("last_message_seq")) is int
             and scope["last_message_seq"] - scope["first_message_seq"] + 1 == conversation["message_count"])
@@ -151,7 +176,7 @@ def inspect_context(archive, effective, artifact, wrapper, *, archive_path=None)
         if member["path"].startswith("assets/objects/"):
             member.update(use="attachment", owner_document_ids=[raw_id])
     issues = []
-    if offline_shape:
+    if scope["kind"] == "offline_snapshot":
         issues.append(_warning("CONTEXT_OFFLINE_SNAPSHOT", "恢复离线包内的已保存快照；未核实导出时服务端是否有更新。"))
     elif manifest.get("conversation_completeness") != "complete" or scope.get("is_complete_conversation") is not True:
         issues.append(_warning("CONTEXT_PARTIAL", "仅恢复包内导出的阅读范围，不是完整对话。"))

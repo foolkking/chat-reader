@@ -43,8 +43,10 @@ from app.schemas.offline import (
 )
 from app.services.account_storage import retained_attachment
 from app.services.annotations import annotation_read, notebook_read
-from app.services.assets.asset_store import AssetStore, get_asset_store
-from app.services.assets.scanner import allowed_scan_statuses
+from app.services.assets.asset_store import AssetStore, LocalAssetStore, get_asset_store
+from app.services.assets.attachment_service import (
+    ArchiveLinks, attachment_available, authorized_export_links, usable_asset_predicate, usable_reference_predicate,
+)
 from app.services.assets.image_geometry import selected_display, selected_geometry
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 from app.services.exporting.export_service import _json_chunks, _source_ref_record
@@ -192,15 +194,14 @@ def _catalog_asset_bytes(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, i
     # Match the package manifest, including files not yet placed in a message.
     assets = (
         db.query(Attachment.conversation_id.label("cid"), Attachment.asset_object_id)
-        .filter(uuid_members(db, Attachment.conversation_id, ids), retained_attachment())
+        .filter(uuid_members(db, Attachment.conversation_id, ids), retained_attachment(),
+                usable_reference_predicate(allow_detached=True))
         .distinct().subquery()
     )
     # Deduplicate physical identities, not byte sizes. An aggregate FILTER
     # keeps the scan/status test from driving repeated scans of the status
     # index when almost every freshly imported object is actually available.
-    size = func.sum(AssetObject.byte_size).filter(
-        AssetObject.status == "available", AssetObject.scan_status.in_(allowed_scan_statuses()),
-    )
+    size = func.sum(AssetObject.byte_size).filter(usable_asset_predicate())
     return dict(db.query(assets.c.cid, func.coalesce(size, 0)).select_from(assets)
                 .join(AssetObject, AssetObject.id == assets.c.asset_object_id).group_by(assets.c.cid).all())
 
@@ -386,6 +387,7 @@ def _build_offline_package(
     if not destination.is_relative_to(root):
         raise OfflinePackageError("Invalid offline package path.")
     temporary = staging_path(destination)
+    included_links = ArchiveLinks(temporary.parent)
     try:
         with ZipFile(temporary, "w", compression=ZIP_DEFLATED, allowZip64=True, compresslevel=6) as archive:
             with BufferedWriter(archive.open("package.json", "w", force_zip64=True), 64 * 1024) as output:
@@ -396,6 +398,7 @@ def _build_offline_package(
                     conversations,
                     subject_key=subject_key,
                     progress_callback=progress_callback,
+                    included_links=included_links,
                 )
             _report(progress_callback, "packaging_assets", 92, 0, asset_count)
             if writeback is not None and asset_count >= _METADATA_BATCH_SIZE:
@@ -421,6 +424,9 @@ def _build_offline_package(
         if writeback is not None and asset_count >= _METADATA_BATCH_SIZE:
             release_idle_heap()
         _report(progress_callback, "validating_package", 98, asset_count, asset_count)
+        from app.services.exporting.archive_transaction import track_archive_object
+        if not publication_db.in_transaction():
+            publication_db.begin()
         published = publish_zip_artifact(
             temporary,
             destination,
@@ -428,7 +434,11 @@ def _build_offline_package(
             artifact_id=package_id,
             required_entries=("package.json",),
         )
+        track_archive_object(publication_db, LocalAssetStore(root, initialize=False), filename)
+        if not authorized_export_links(publication_db, included_links, allow_detached=True):
+            raise OfflineDependencyError("OFFLINE_ASSET_INTEGRITY", affected_count=1)
     finally:
+        included_links.close()
         from app.services.artifact_lifecycle import discard_owned_temporary
         discard_owned_temporary(temporary, category="offline_package")
     digest = published.sha256
@@ -552,6 +562,7 @@ def _write_package_payload(
     *,
     subject_key: str,
     progress_callback: ProgressCallback | None,
+    included_links: ArchiveLinks,
 ) -> None:
     output.write(b"{")
     first_field = True
@@ -578,6 +589,7 @@ def _write_package_payload(
             conversation,
             subject_key=subject_key,
             asset_mode=str(package_metadata.get("asset_mode") or "none"),
+            included_links=included_links,
             tags=tag_mapping.get(conversation.id, []),
             progress_callback=report_conversation_phase,
         )
@@ -594,6 +606,7 @@ def _write_conversation_payload(
     asset_mode: str = "none",
     progress_callback: ConversationProgressCallback | None = None,
     tags: list[str] | None = None,
+    included_links: ArchiveLinks | None = None,
 ) -> None:
     message_count = db.scalar(select(func.count()).select_from(Message).where(
         Message.conversation_id == conversation.id, Message.is_deleted.is_(False),
@@ -711,7 +724,8 @@ def _write_conversation_payload(
         progress_callback("packaging_metadata", 1, 1)
         progress_callback("packaging_attachments", 0, 1)
     _write_json_key(output, "attachments", first=False)
-    with closing(_offline_attachment_payloads(db, conversation.id, asset_mode, stream_occurrences=True)) as items:
+    with closing(_offline_attachment_payloads(db, conversation.id, asset_mode, stream_occurrences=True,
+                                              included_links=included_links)) as items:
         _write_json_array(output, items)
     if progress_callback:
         progress_callback("packaging_attachments", 1, 1)
@@ -839,8 +853,8 @@ def _message_payloads(db: Session, conversation_id: uuid.UUID, subject_key: str)
 
 def _offline_attachment_payloads(
     db: Session, conversation_id: uuid.UUID, asset_mode: str, *, stream_occurrences: bool = False,
+    included_links: ArchiveLinks | None = None,
 ) -> Iterator[dict[str, Any]]:
-    scan_statuses = allowed_scan_statuses()
     visible = (Attachment.conversation_id == conversation_id, retained_attachment())
     order = (Attachment.created_at, Attachment.id)
     attachments = (
@@ -869,12 +883,10 @@ def _offline_attachment_payloads(
             first = next(links, None)
             items = chain((first,), links) if first else iter(())
             asset = attachment.asset_object
-            downloadable = bool(
-                asset
-                and asset.status == "available"
-                and asset.scan_status in scan_statuses
-            )
+            downloadable = attachment_available(attachment, allow_detached=True)
             included = downloadable and (asset_mode == "all" or (asset_mode == "small" and asset.byte_size <= 10 * 1024 * 1024))
+            if included and included_links is not None:
+                included_links.add(attachment)
             yield {
                 "id": str(attachment.id),
                 "conversation_id": str(conversation_id),
@@ -921,7 +933,7 @@ def _offline_asset_query(conversations: list[Conversation], asset_mode: str):
     if asset_mode == "none" or not conversations:
         return None
     conversation_ids = [conversation.id for conversation in conversations]
-    admitted = (AssetObject.status == "available") & AssetObject.scan_status.in_(allowed_scan_statuses())
+    admitted = usable_asset_predicate() & usable_reference_predicate(allow_detached=True)
     if asset_mode == "small":
         admitted &= AssetObject.byte_size <= 10 * 1024 * 1024
     # Grouping by the object PK deduplicates repeated references. As in the

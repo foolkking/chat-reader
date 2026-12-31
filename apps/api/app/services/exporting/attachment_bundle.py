@@ -21,7 +21,7 @@ from app.models.conversation import Conversation
 from app.models.export_artifact import ExportArtifact
 from app.models.user import User
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
-from app.services.assets.scanner import scan_status_allows_use
+from app.services.assets.attachment_service import authorized_export_links, usable_asset_predicate, usable_reference_predicate
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path
 from app.services.exporting.archive_transaction import archive_read_snapshot, track_archive_object
 from app.services.exporting.export_service import (
@@ -67,7 +67,7 @@ def create_attachment_bundle(
             suffix = "-markdown.zip" if bundle_format == MARKDOWN_BUNDLE_FORMAT else ".context.zip"
             destination = directory / f"{_safe_filename(conversation.display_title)}{suffix}"
             temporary = staging_path(destination)
-            asset_ids, message_count = _write_bundle(snapshot, conversation, temporary,
+            asset_ids, included_links, message_count = _write_bundle(snapshot, conversation, temporary,
                 bundle_format, export_options, progress_callback)
         # The snapshot provides content consistency, never continuing authorization.
         _require_source(db, conversation_id, ownership_scope)
@@ -85,6 +85,10 @@ def create_attachment_bundle(
                 else ("manifest.json", "conversation.canjsonl",
                       *(("annotations.md",) if export_options.include_annotations else ()))
             ))
+        _require_source(db, conversation_id, ownership_scope)
+        _require_assets(db, asset_ids, lock=True)
+        if not authorized_export_links(db, ((key, conversation_id, None) for key in included_links)):
+            raise ExportError("ATTACHMENT_EXPORT_ASSET_UNAVAILABLE", 409)
         artifact = ExportArtifact(id=artifact_id, job_id=job_id, conversation_id=conversation_id,
             format=bundle_format, filename=destination.name, storage_uri=str(destination),
             sha256=published.sha256, byte_size=published.byte_size,
@@ -114,14 +118,14 @@ def _require_source(db: Session, conversation_id: uuid.UUID, scope: OwnershipSco
     return conversation
 
 
-def _require_assets(db: Session, asset_ids: set[uuid.UUID]) -> None:
-    remaining = iter(asset_ids)
+def _require_assets(db: Session, asset_ids: set[uuid.UUID], *, lock=False) -> None:
+    remaining = iter(sorted(asset_ids))
     while batch := list(islice(remaining, 200)):
         # Project fresh database values, even when this session has cached ORM objects.
-        rows = db.execute(select(AssetObject.status, AssetObject.deleted_at, AssetObject.scan_status)
-                          .where(AssetObject.id.in_(batch))).all()
-        if len(rows) != len(batch) or any(row.status != "available" or row.deleted_at is not None
-                or not scan_status_allows_use(row.scan_status) for row in rows):
+        query = select(AssetObject.id).where(AssetObject.id.in_(batch), usable_asset_predicate()).order_by(AssetObject.id)
+        if lock:
+            query = query.with_for_update(read=True)
+        if len(db.execute(query).all()) != len(batch):
             raise ExportError("ATTACHMENT_EXPORT_ASSET_UNAVAILABLE", 409)
 
 
@@ -151,8 +155,7 @@ def _write_bundle(db, conversation, temporary, bundle_format, export_options, pr
                 names[row.id] = row.display_name
                 # Missing attachments still reserve their original filename.
                 object_path = _portable_attachment_path(row, used, counters)
-            if (row.asset_status != "available" or row.asset_deleted_at is not None
-                    or not scan_status_allows_use(row.scan_status)):
+            if not row.usable:
                 missing_attachments += 1
                 continue
             if row.byte_size > settings.bundle_max_object_bytes:
@@ -191,8 +194,10 @@ def _write_bundle(db, conversation, temporary, bundle_format, export_options, pr
                 budget=budget,
             )
         else:
+            package_id = uuid.uuid4()
             result = export_conversation_canjson_v2(
                 db, conversation.id, export_options, record_event=False, object_paths=object_paths,
+                package_id=package_id,
                 limits=settings, limit_error="ATTACHMENT_EXPORT_LIMIT",
             )
             checksums["conversation.canjsonl"] = _write_stream(
@@ -238,6 +243,7 @@ def _write_bundle(db, conversation, temporary, bundle_format, export_options, pr
             manifest = {
                 "format": "chat-reader-context-package",
                 "format_version": "1.1",
+                "package_id": str(package_id),
                 "entrypoint": "conversation.canjsonl",
                 "conversation": {
                     "id": str(conversation.id),
@@ -246,10 +252,21 @@ def _write_bundle(db, conversation, temporary, bundle_format, export_options, pr
                     "conversation_revision": conversation.offline_revision,
                     "current_versions_only": True,
                 },
+                "scope": {
+                    "kind": "full_conversation",
+                    "conversation_id": str(conversation.id),
+                    "conversation_revision": conversation.offline_revision,
+                    "current_versions_only": True,
+                    "first_message_seq": 1,
+                    "last_message_seq": result.message_count,
+                    "message_count": result.message_count,
+                    "is_complete_conversation": True,
+                },
                 "conversation_completeness": "complete",
                 "asset_completeness": completeness,
                 "attachments": {
                     "requested": True,
+                    "policy": "include",
                     "metadata_included": True,
                     "binary_objects_included": bool(available_objects),
                     "record_count": record_count,
@@ -274,15 +291,15 @@ def _write_bundle(db, conversation, temporary, bundle_format, export_options, pr
                     included=export_options.include_annotations)},
             }
             _write_json(archive, "manifest.json", manifest, budget=budget)
-    return asset_ids, result.message_count
+    return asset_ids, object_paths.keys(), result.message_count
 
 
 def _current_attachments(db: Session, conversation_id: uuid.UUID):
     # Omit attachment metadata and ORM relationships from the ZIP planning pass.
     statement = (
         select(Attachment.id, Attachment.display_name, Attachment.original_filename, Attachment.asset_object_id,
-               AssetObject.status.label("asset_status"), AssetObject.deleted_at.label("asset_deleted_at"),
-               AssetObject.scan_status, AssetObject.sha256, AssetObject.byte_size, AssetObject.storage_key)
+               (usable_reference_predicate() & usable_asset_predicate()).label("usable"),
+               AssetObject.sha256, AssetObject.byte_size, AssetObject.storage_key)
         .outerjoin(AssetObject, AssetObject.id == Attachment.asset_object_id)
         .where(Attachment.conversation_id == conversation_id, Attachment.deleted_at.is_(None),
                Attachment.status != "detached")

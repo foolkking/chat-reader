@@ -1,7 +1,10 @@
 import uuid
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.attachment import AssetObject, Attachment, MessageVersionAttachment
@@ -11,7 +14,7 @@ from app.models.message_version import MessageVersion
 from app.models.share import Share
 from app.schemas.attachment import AssetObjectRead, AttachmentRead
 from app.services.assets.asset_store import get_asset_store
-from app.services.assets.scanner import scan_status_allows_use
+from app.services.assets.scanner import allowed_scan_statuses, scan_status_allows_use
 from app.services.exporting.selection_scope import uuid_members
 from app.services.ownership import LEGACY_OWNERSHIP_SCOPE, OwnershipScope
 
@@ -77,6 +80,85 @@ def get_share_attachment(db: Session, share: Share, attachment_id: uuid.UUID) ->
     if attachment is None:
         raise AttachmentAccessError("Attachment not found.")
     return attachment
+
+
+def usable_asset_predicate():
+    """SQL counterpart of the object checks for streamed exports and size estimates."""
+    return (
+        (AssetObject.status == "available") & AssetObject.deleted_at.is_(None)
+        & AssetObject.storage_deleted_at.is_(None) & AssetObject.scan_status.in_(allowed_scan_statuses())
+    )
+
+
+def usable_reference_predicate(*, allow_detached: bool = False):
+    # Apply this *after* selecting the appropriate ownership/history scope.
+    # Migration archives also preserve tombstones that have historical links.
+    statuses = ("available", "detached") if allow_detached else ("available",)
+    return (
+        Attachment.status.in_(statuses) & (Attachment.resolution_status == "resolved")
+        & Attachment.scan_status.in_(allowed_scan_statuses())
+    )
+
+
+def archive_reference_predicate():
+    # A historical tombstone can be exported only for a surviving version
+    # in this conversation. A link in another conversation cannot authorize it.
+    history = (
+        select(MessageVersionAttachment.id)
+        .join(MessageVersion, MessageVersion.id == MessageVersionAttachment.message_version_id)
+        .join(Message, Message.id == MessageVersion.message_id)
+        .where(MessageVersionAttachment.attachment_id == Attachment.id,
+               Message.conversation_id == Attachment.conversation_id).correlate(Attachment).exists()
+    )
+    active = Attachment.deleted_at.is_(None) & (Attachment.status == "available")
+    return usable_reference_predicate(allow_detached=True) & (active | history)
+
+
+def authorized_export_links(db, links, *, historical=False, allow_detached=False, lock=True):
+    """Recheck just the links embedded by the writer, without refreshing ORM bodies.
+
+    A plain bundle can preserve the old snapshot on legitimate replacement.
+    In that case its caller checks the original object separately.
+    """
+    predicate = archive_reference_predicate() if historical else (
+        usable_reference_predicate(allow_detached=allow_detached) & Attachment.deleted_at.is_(None)
+    )
+    remaining = iter(links)
+    while batch := list(islice(remaining, 200)):
+        expected = {key: (conversation, asset) for key, conversation, asset in batch}
+        query = (
+            select(Attachment.id, Attachment.conversation_id, Attachment.asset_object_id)
+            .join(AssetObject, AssetObject.id == Attachment.asset_object_id)
+            .where(Attachment.id.in_(expected), predicate, usable_asset_predicate())
+            .order_by(Attachment.id)
+        )
+        if lock:
+            query = query.with_for_update(read=True, of=(Attachment, AssetObject))
+        for key, conversation, asset in db.execute(query):
+            cid, original = expected.pop(key)
+            if cid != conversation or (original is not None and original != asset):
+                return False
+        if expected:
+            return False
+    return True
+
+
+class ArchiveLinks:
+    """Retain only three UUIDs per embedded reference, never body or file bytes."""
+
+    def __init__(self, directory):
+        self.stream = SpooledTemporaryFile(max_size=64 * 1024, dir=directory)
+
+    def add(self, attachment):
+        self.stream.write(attachment.id.bytes + attachment.conversation_id.bytes + attachment.asset_object_id.bytes)
+
+    def __iter__(self):
+        self.stream.seek(0)
+        while row := self.stream.read(48):
+            yield uuid.UUID(bytes=row[:16]), uuid.UUID(bytes=row[16:32]), uuid.UUID(bytes=row[32:])
+
+    def close(self):
+        self.stream.close()
 
 
 def attachment_available(attachment: Attachment, *, allow_detached: bool = False) -> bool:

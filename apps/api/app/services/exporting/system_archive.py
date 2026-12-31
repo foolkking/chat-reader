@@ -30,6 +30,9 @@ from app.models.source_message_ref import SourceMessageRef
 from app.models.user import User
 from app.services.account_storage import watch_restore_accounts
 from app.services.assets.asset_store import LocalAssetStore, get_asset_store
+from app.services.assets.attachment_service import (
+    ArchiveLinks, archive_reference_predicate, authorized_export_links, usable_asset_predicate,
+)
 from app.services.derived_rebuild import rebuild_conversation_derived_data
 from app.services.artifact_lifecycle import publish_zip_artifact, staging_path, discard_owned_temporary
 from app.services.exporting.archive_transaction import archive_read_snapshot, lock_archive_publication, track_archive_object
@@ -158,6 +161,9 @@ def _canonical_queries(db: Session, *, include_archived: bool, ownership_scope=N
     messages = db.query(Message).filter(Message.conversation_id.in_(conversation_ids))
     versions = db.query(MessageVersion).filter(MessageVersion.message_id.in_(messages.with_entities(Message.id)))
     attachments = db.query(Attachment).filter(Attachment.conversation_id.in_(conversation_ids))
+    # Keep every historical reference, but only an eligible in-scope reference
+    # may authorize embedding the underlying bytes in a migration archive.
+    authorized_assets = attachments.filter(archive_reference_predicate()).with_entities(Attachment.asset_object_id)
     rows = {
         "projects": projects_query.order_by(Project.sort_order, Project.id),
         "conversations": conversation_query.order_by(Conversation.created_at, Conversation.id),
@@ -167,7 +173,9 @@ def _canonical_queries(db: Session, *, include_archived: bool, ownership_scope=N
         ).order_by(ProjectConversation.project_id, ProjectConversation.conversation_id),
         "messages": messages.order_by(Message.conversation_id, Message.order_key),
         "message_versions": versions.order_by(MessageVersion.message_id, MessageVersion.version_number),
-        "asset_objects": db.query(AssetObject).filter(AssetObject.id.in_(attachments.with_entities(Attachment.asset_object_id))).order_by(AssetObject.id),
+        "asset_objects": db.query(AssetObject).filter(
+            AssetObject.id.in_(authorized_assets), usable_asset_predicate(),
+        ).order_by(AssetObject.id),
         "attachments": attachments.order_by(Attachment.id),
         "attachment_occurrences": db.query(MessageVersionAttachment).filter(MessageVersionAttachment.message_version_id.in_(versions.with_entities(MessageVersion.id))).order_by(MessageVersionAttachment.message_version_id, MessageVersionAttachment.display_order),
         "annotations": db.query(ConversationAnnotation).filter(ConversationAnnotation.conversation_id.in_(conversation_ids)).order_by(ConversationAnnotation.conversation_id, ConversationAnnotation.created_at),
@@ -182,8 +190,12 @@ def _canonical_queries(db: Session, *, include_archived: bool, ownership_scope=N
 
 
 def _archive_rows(name, query):
+    if name == "attachments":
+        yield from query.add_columns(archive_reference_predicate()).yield_per(250)
+        return
     if name != "messages":
-        yield from query.yield_per(250)
+        for row in query.yield_per(250):
+            yield row, None
         return
     # Validate the current pointer in the same ordered scan, before copying
     # object bytes. A tombstone can legitimately have no current version.
@@ -192,7 +204,7 @@ def _archive_rows(name, query):
     for message, version_id in rows.yield_per(250):
         if version_id is None and (not message.is_deleted or message.current_version_id is not None):
             raise SystemArchiveError("ARCHIVE_MESSAGE_INCOMPLETE")
-        yield message
+        yield message, None
 
 
 def _create_data_archive(
@@ -258,6 +270,7 @@ def _create_data_archive(
 
     files: list[dict[str, Any]] = []
     counts = {}
+    included_links = ArchiveLinks(temporary.parent)
     try:
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as archive:
             for index, (name, query) in enumerate(rows.items(), start=1):
@@ -266,7 +279,7 @@ def _create_data_archive(
                 size = 0
                 count = 0
                 with archive.open(entry, "w", force_zip64=True) as output:
-                    for row in _archive_rows(name, query):
+                    for row, eligible_link in _archive_rows(name, query):
                         payload = _model_payload(row)
                         if name == "message_versions":
                             payload.pop("blocks", None)
@@ -282,10 +295,17 @@ def _create_data_archive(
                             payload['archive_path'] = context_paths[row.sha256]
                         if name == "attachments":
                             payload["import_id"] = None
-                            if not asset_paths.get(row.asset_object_id):
+                            # An allowed sibling may name the very same object.
+                            # Do not turn this blocked reference into an allowed
+                            # one when the target deduplicates the object.
+                            if row.asset_object_id not in asset_paths or not eligible_link:
+                                payload["asset_object_id"] = None
+                            if not payload["asset_object_id"] or not asset_paths.get(row.asset_object_id):
                                 missing_attachments += 1
-                                if row.asset_object_id is None:
+                                if not payload["asset_object_id"]:
                                     unbacked_attachments += 1
+                            else:
+                                included_links.add(row)
                         if payload_transform:
                             payload = payload_transform(name, payload)
                         if payload is None:
@@ -371,7 +391,10 @@ def _create_data_archive(
             artifact_id=artifact_id,
             required_entries=("manifest.json",),
         )
+        if not authorized_export_links(db, included_links, historical=True):
+            raise SystemArchiveError("ARCHIVE_ATTACHMENT_UNAVAILABLE")
     finally:
+        included_links.close()
         discard_owned_temporary(temporary, category="system_archive_export")
     artifact = ExportArtifact(
         id=artifact_id,

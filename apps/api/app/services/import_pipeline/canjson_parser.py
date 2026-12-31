@@ -93,6 +93,35 @@ def parse_canjson_v1(content: bytes | str) -> CanJsonParseResult:
     )
 
 
+def _selection_matches_context(manifest: dict, selection: dict, context: dict) -> bool:
+    scope = context["scope"]
+    extensions = manifest.get("extensions") or {}
+    if not isinstance(extensions, dict):
+        return False
+    marker = extensions.get("chat_reader_offline_snapshot")
+    if scope["kind"] == "offline_snapshot":
+        return (isinstance(marker, dict) and marker.get("version") == 1
+                and selection.get("scope") == "all_current_messages")
+    if "chat_reader_offline_snapshot" in extensions:
+        return False
+    if scope["kind"] == "legacy_attachment_bundle":
+        content = manifest.get("content")
+        return (
+            "package_id" not in manifest and "conversation_revision" not in manifest
+            and selection == {"scope": "all_current_messages", "message_count": scope["last_message_seq"]}
+            and isinstance(content, dict) and content.get("format") == "markdown"
+            and content.get("versions") in ("current_only", "current_plus_annotation_anchors")
+            and content.get("attachments") == "metadata_only"
+        )
+    return (
+        selection.get("first_message_seq") == scope["first_message_seq"]
+        and selection.get("last_message_seq") == scope["last_message_seq"]
+        and (scope["kind"] != "full_conversation" or selection.get("scope") == "all_current_messages")
+        and ("conversation_revision" not in manifest
+             or manifest["conversation_revision"] == context["conversation"].get("conversation_revision"))
+    )
+
+
 def parse_canjson_v2(content: bytes, *, compressed: bool = False, context_manifest: dict | None = None) -> CanJsonParseResult:
     settings = get_settings()
     manifest: dict[str, Any] | None = None
@@ -215,18 +244,13 @@ def parse_canjson_v2(content: bytes, *, compressed: bool = False, context_manife
     if context_manifest is not None:
         expected = context_manifest["conversation"]
         scope = context_manifest["scope"]
-        offline = scope["kind"] == "offline_snapshot"
-        offline_marker = (manifest.get("extensions") or {}).get("chat_reader_offline_snapshot") if isinstance(manifest.get("extensions"), dict) else None
         if (end_record is None or end_record.get("record_count") != record_count
                 or end_record.get("message_count") != len(drafts)
                 or expected.get("message_count") != len(drafts)
                 or expected.get("id") != conversation.get("id")
                 or manifest.get("package_id") != context_manifest.get("package_id")
                 or selection.get("message_count") != len(drafts)
-                or (offline and (not isinstance(offline_marker, dict) or offline_marker.get("version") != 1
-                                 or selection.get("scope") != "all_current_messages"))
-                or (not offline and (selection.get("first_message_seq") != scope["first_message_seq"]
-                                     or selection.get("last_message_seq") != scope["last_message_seq"]))
+                or not _selection_matches_context(manifest, selection, context_manifest)
                 or [m.get("seq") for m in ordered_messages] != list(range(scope["first_message_seq"], scope["last_message_seq"] + 1))):
             raise CanJsonParseError("Context 清单、正文身份、顺序或结束回执不一致。")
     return CanJsonParseResult(

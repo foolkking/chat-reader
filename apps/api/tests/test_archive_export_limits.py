@@ -97,11 +97,11 @@ def test_export_limit_failure_never_publishes_a_backup(archive_db, tmp_path, mon
         key = store.object_key()
         store.promote(staged.path, key)
         asset = AssetObject(sha256=staged.sha256, byte_size=staged.byte_size, detected_mime_type="text/plain",
-                            storage_key=key, status="available")
+                            storage_key=key, status="available", scan_status="clean")
         archive_db.add(asset)
         archive_db.flush()
         archive_db.add(Attachment(conversation_id=conversations[0].id, asset_object_id=asset.id,
-                                  original_filename="second.txt", display_name="Second"))
+                                  original_filename="second.txt", display_name="Second", scan_status="clean"))
         archive_db.flush()
         monkeypatch.setattr(get_settings(), setting, 1)
     with pytest.raises(SystemArchiveError, match="limit"):
