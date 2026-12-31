@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
+from time import monotonic
 from typing import TYPE_CHECKING, AsyncIterator, Iterable, Iterator
 
 from sqlalchemy import text
@@ -238,12 +239,41 @@ def reserve_analysis_before_writes(db) -> None:
     from app.services.execution_control import shared_parser_allowed
 
     shared = shared_parser_allowed()
-    for delay in (0, 0.02, 0.04, 0.08, 0.16, 0.32, 0.4):
-        if delay:
-            time.sleep(delay)
-        if try_analysis_lane(db, shared=shared):
-            return
-    raise _lane_busy()
+    if try_analysis_lane(db, shared=shared):
+        return
+    # Keep the original 1.02 s contention budget. Let a just-finishing
+    # transaction release cheaply, then join PostgreSQL's actual lock queue.
+    # Repeated try-locks lose their place to every new preview in a burst.
+    deadline = monotonic() + 1.02
+    time.sleep(0.02)
+    if try_analysis_lane(db, shared=shared):
+        return
+
+    from sqlalchemy.exc import DBAPIError
+
+    connection = db.connection()
+    lock_sql = "SELECT pg_advisory_xact_lock_shared(:key)" if shared else "SELECT pg_advisory_xact_lock(:key)"
+    try:
+        # Use a connection savepoint. Session.begin_nested() would flush
+        # pending source rows even though we haven't secured the parser yet.
+        with connection.begin_nested():
+            previous = int(connection.scalar(text(
+                "SELECT setting FROM pg_catalog.pg_settings WHERE name = 'lock_timeout'"
+            )))
+            remaining = int((deadline - monotonic()) * 1000)
+            if remaining <= 0:
+                raise _lane_busy()
+            shorten = previous == 0 or previous > remaining
+            set_timeout = text("SELECT set_config('lock_timeout', :value, true)")
+            if shorten:
+                connection.execute(set_timeout, {"value": f"{remaining}ms"})
+            connection.execute(text(lock_sql), {"key": _ANALYSIS_LOCK_KEY})
+            if shorten:
+                connection.execute(set_timeout, {"value": f"{previous}ms"})
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "55P03":
+            raise _lane_busy() from exc
+        raise
 
 
 def _lane_busy() -> UploadLimitError:

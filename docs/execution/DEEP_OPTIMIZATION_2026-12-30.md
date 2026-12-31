@@ -108,7 +108,8 @@
   - 09.05f 统计高频进度轮询的 SQL 和实际授权开销。减少设备、用户、凭据版本和账号额度的分次查询，逐次核实撤权、停用、令牌过期和账号特例。不得跨请求复用权限判断。对照普通预览、插件轮询、其他读写和后台实际进展，检验慢请求、超时与多个账号同时切换设置的行为。
   - 09.05g 对照预览拥堵时共用请求槽与保留进度槽的代价。分别核对普通预览、插件分析、追加、编辑和阅读者从接收到完成的进展。诊断计数与不插桩运行分列。仅接受不改变事务、检查、操作比例和超时的优化。把等待后台执行与前台获取状态超时分开，复核每次轮询是否真正需要构建完整的处理配置。
   - 09.05h 额度以当前读取的可见快照为准。构造两个数据库会话分别修改默认和个人值，核对已加载的旧对象、缺失默认行、显式零值、尚未提交的改动和回滚。只读查询不能提前写入，不能以另一账户的额度作回退。登出前后分别重放旧凭据，独立验证插件设备撤销。
-  - 09.05i `09r2` 中插件已经由监督器领取，随后进入 `UPLOAD_QUEUE_FULL`。检查预览刚好在领取提交后先取得事务解析锁的时序。验证独占、共享、取消、超时、正常释放和失败后原事务仍可用。不得延长已有等待时间。该项需与 256 MiB 内存不足、百人后台吞吐不足分别验收。
+  - 09.05i `09r2` 中插件已经由监督器领取，随后进入 `UPLOAD_QUEUE_FULL`。检查预览刚好在领取提交后先取得事务解析锁的时序。验证独占、共享、取消、超时、正常释放和失败后原事务仍可用。不得延长已有等待时间。该项需与 256 MiB 内存不足、百人后台吞吐不足分别验收。已完成[解析顺序验证](#parser-turns)。
+  - 09.05j `09s1` 中 16 个插件任务等待分析超时。分开衡量 API、监督线程、数据库、独立解释器及模板派生的 CPU 时间，核对执行前准备、实际处理、释放和再次领取。查明维护、内存余量、队列空窗和任务类别切换是否使同一批任务反复冷启。先用单独诊断定位，再用原无插桩客户端及服务验收。禁止省略真实身份检查、减少操作、延长轮询时限、放松预热或解析余量。
 - [ ] 09.06 同环境 1 GiB 下 1,000 人并发，另测 1,100 人扩展。排除客户端瓶颈，不用轮换冒充同时高负载。
   - 09.06a 1,000 与 1,100 人各自核实连接并行度、客户端 CPU、端口与连接池等待。对比服务端请求到达数、同时在途数和各用户完整完成数。客户端饱和时不推断服务端上限。
   - 09.06b 本机 Docker 虚拟机可见 915,616 KiB，实际物理总量低于 1 GiB。原驱动要求独立 Linux 宿主至少 2 GiB，保留限制和两组人数。等具备独立资源再跑足额档，禁止用容器标称上限代替有效总量。
@@ -984,6 +985,26 @@ PG17 `python -m pytest -q --tb=short -x --basetemp <独立目录>` 的文件参�
 ```text
 ^test_(extension_(attachment_quotas|batch_recovery|local_edits|parallel|projects|rebind|release_postgres|retry|source_updates|transfer)|scoped_quotas|feature_policy|reader_extension|support_limit|upload_admission|login_|small_stack|compact_server|import_preview|performance_benchmark_fixture|background_parallel|exporter_draft_admission|auth\.py|admin_updates|selective_append|import_reentry)
 ```
+
+<a id="parser-turns"></a>
+#### 09.05i 领取后遇到前台预览
+
+2026-12-31 +08:00，基于 `d314ee6e1cb549364a5f9e8e5ad0bfd6a62e348b`。同一夹具 `09r` → `09s` 对照，975 个服务输入中仅 `app/services/uploads.py` 变化，`python -B prepare09k.py 09s` 摘要 `2a4eba549e4cb499c95a8d71b422f3cb3c5b4ad6cac7d24d498827670c22d38d`，API 包 `337d1345185680eaa203a27d5cbc690cd028409c62bf9be6130db32438e9359a`。服务镜像、Web、客户端和资源仍与[上组](#simultaneous-requests)相同。
+
+PG17 `api09s1` 未改动解析锁时新增等待用例失败，1 败、44 未选，6.11 秒。`api09s2/3` 选择 `test_small_stack_processing.py`、`test_background_parallel_postgres.py` 的排队和原短竞争用例，均 3 过、55 未选，10.95、11.07 秒。直接观察 `pg_locks` 中的未授予请求，核对持有者释放后新来的预览不能插队，共享和独占仍有区别。取消保留 `57014`。已有 80 ms 锁超时不放宽，回滚局部等待后原事务可读、待写记录未提前写出。
+
+Windows 同一临时库交替运行修前源码和候选，各 12 次。`api09s5` 1 过 8.23 秒，系统单调钟分辨率 15.625 ms，读到的 0 不能作为耗时。`api09s6` 改用 `perf_counter`，1 过 7.77 秒。持有者分别等待 50、120、210、380 ms，以开始提交到等待者返回为间隔，各三对的中位数为 12.98 → 2.20、23.72 → 1.76、95.70 → 1.70、246.74 → 1.83 ms。仅衡量交接。无竞争仍只试取一次。
+
+| 本地命令 `python -B` 与开始时间 | 结果 | 轮内请求 P50/P95/P99 秒 | 整组峰值 B | 事件 SHA-256 |
+|---|---|---|---:|---|
+| `run09mhundred.py 09s1 work 512` 17:54:06 | 158.527 秒，退出 1。首轮 100 在途、1350 发出并关闭，5 完成、16 插件 `operation.stalled`、79 中止 | 4.213 / 6.895 / 17.152 | 379834368 | `14f544bde4a43739eef575b8de9376ab16ca7ee4ccbe46d27878466a664b17e3` |
+| `run09msmoke.py 09s2 work 512` 17:58:31 | 101.348 秒，退出 0。五人五轮及退登、重登、重放和数据读回通过，整组 1138 请求均关闭 | 0.020 / 0.397 / 1.156 | 400973824 | `bbc694b75b805166917a32ef64803e6c50caf2cfd0d7038fb1aed35c33f4049d` |
+
+二者均为 1 vCPU、零交换、零触顶和零 OOM。百人样本未再观测到 `09r2` 的排队拒绝，仍然失败。五人相对 `09r1` 整组 106.363 → 101.348 秒，CPU 99.16 → 94.66 秒，操作五轮合计 72.347 → 69.844 秒。峰值增加 3.32 MiB，P95/P99 均变慢。仅一对成功样本，不能外推。
+
+`api09s4` 全量收集 8,613，11.25 秒。原有 8,611 项顺序不变，增加两个 PostgreSQL 用例。清册摘要 `71039ff682a7d57dbd25fd13958e1938fcc500ba3d76ab4f0fc14db313245e56`。沿用上组 Node 清册及 Python 分片、调度命令，5、10、25 过，退出 0。
+
+`api09s7` 18:00:43 开始，隔离 PostgreSQL 17。`python -m pytest -q --tb=short -rs --maxfail=1 tests/test_small_stack_processing.py tests/test_background_parallel_postgres.py tests/test_upload_admission.py tests/test_reader_extension.py tests/test_exporter_draft_admission.py tests/test_extension_parallel.py`，108 过、零跳过，268.64 秒，退出 0。
 
 <a id="mixed-pressure"></a>
 ### 09.04c 256 MiB 五人轮换的导入压力

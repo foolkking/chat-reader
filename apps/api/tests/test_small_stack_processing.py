@@ -383,6 +383,90 @@ def test_postgres_preview_handoff_does_not_let_pollers_retire_the_next_turn_or_l
     asyncio.run(asyncio.wait_for(exercise(), timeout=5))
 
 
+def test_postgres_parser_wait_queues_ahead_of_later_previews_and_recovers_on_cancel(isolated_schema, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    from threading import Event
+    from time import monotonic, sleep
+
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    from app.services import execution_control, uploads
+
+    engine, _ = isolated_schema
+
+    def wait_for_lane(cancel, channel, release):
+        with sessionmaker(bind=engine)() as waiting:
+            waiting.execute(text("SET LOCAL lock_timeout = '3s'"))
+            pid = waiting.scalar(text("SELECT pg_backend_pid()"))
+            connection = waiting.connection().connection.driver_connection
+            pending = User(normalized_email="not-yet-written@example.test")
+            waiting.add(pending)
+            channel.put((pid, connection))
+            if cancel:
+                with pytest.raises(DBAPIError) as error:
+                    uploads.reserve_analysis_before_writes(waiting)
+                assert error.value.orig.sqlstate == "57014"
+            else:
+                uploads.reserve_analysis_before_writes(waiting)
+            assert waiting.scalar(text("SHOW lock_timeout")) == "3s"
+            assert waiting.scalar(text("SELECT 1")) == 1
+            assert pending in waiting.new
+            channel.put("ready")
+            assert release.wait(5)
+
+    with sessionmaker(bind=engine)() as first, ThreadPoolExecutor(max_workers=1) as pool:
+        for cancel, shared in ((False, False), (False, True), (True, False)):
+            monkeypatch.setattr(execution_control, "shared_parser_allowed", lambda: shared)
+            channel, release = Queue(), Event()
+            assert uploads.try_analysis_lane(first, shared=False)
+            future = pool.submit(wait_for_lane, cancel, channel, release)
+            try:
+                pid, connection = channel.get(timeout=5)
+                deadline = monotonic() + 2
+                while not first.scalar(text(
+                    "SELECT EXISTS (SELECT FROM pg_locks WHERE pid = :pid AND locktype = 'advisory' AND NOT granted)"
+                ), {"pid": pid}):
+                    if future.done():
+                        future.result()
+                    assert monotonic() < deadline
+                    sleep(0.005)
+                if cancel:
+                    connection.cancel()
+                else:
+                    first.commit()
+                    assert not uploads.try_analysis_lane(first, shared=False)
+                assert channel.get(timeout=5) == "ready"
+                if not cancel:
+                    assert uploads.try_analysis_lane(first, shared=True) is shared
+            finally:
+                release.set()
+                first.rollback()
+            future.result(timeout=5)
+            assert uploads.try_analysis_lane(first, shared=False)
+            first.rollback()
+
+
+def test_postgres_parser_busy_keeps_shorter_deadline_and_outer_transaction(isolated_schema):
+    from sqlalchemy import text
+    from app.services import uploads
+
+    engine, _ = isolated_schema
+    factory = sessionmaker(bind=engine)
+    with factory() as active, factory() as waiting:
+        assert uploads.try_analysis_lane(active, shared=False)
+        waiting.execute(text("SET LOCAL lock_timeout = '80ms'"))
+        waiting.execute(text("CREATE TEMP TABLE parser_wait_marker AS SELECT 17 AS value"))
+        with pytest.raises(uploads.UploadLimitError) as busy:
+            uploads.reserve_analysis_before_writes(waiting)
+        assert busy.value.code == "UPLOAD_QUEUE_FULL"
+        assert waiting.scalar(text("SHOW lock_timeout")) == "80ms"
+        assert waiting.scalar(text("SELECT value FROM parser_wait_marker")) == 17
+        active.rollback()
+        uploads.reserve_analysis_before_writes(waiting)
+        assert not uploads.try_analysis_lane(active, shared=True)
+
+
 def test_login_admission_times_out_before_checking_out_a_connection(monkeypatch):
     from app.api import request_slots
     from app.services.auth import PasswordBusy

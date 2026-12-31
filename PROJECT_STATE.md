@@ -1,5 +1,7 @@
 # Project State
 
+开发版[预览与已领取任务的交接](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#parser-turns)在已有等待预算内保留数据库排位。[本地验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#parser-turns)覆盖取消、超时和事务保护。512 MiB 五人五轮通过，百人仍有插件分析超时。未上线。
+
 开发版[网页更新与程序退回](docs/system/ONLINE_UPDATES.md#program-receipts)校验版本对、角色布局和预检后的有效期。下载校验失败和镜像装载失败后会尝试回收本次独占创建的传输包。[更新器局部验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#program-receipts)已完成。实际双域切换、重启恢复、峰值空间及生产授权另验。
 
 开发版[普通预览排队](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-turns)按批交接一个请求名额。[设备授权](docs/system/AUTHENTICATION_CONTRACT.md#device-polls)和[个人额度](docs/system/ADMINISTRATIVE_QUOTAS.md#policy-snapshot)每次从数据库核实，纯进度读取减少解析配置查询。[512 MiB 五人五轮](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#simultaneous-requests)完成全部核验。100 人、150 人和 256 MiB 五人混合操作仍未通过。未上线。

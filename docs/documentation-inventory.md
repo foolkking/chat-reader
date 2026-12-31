@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[解析排位与事务](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#parser-turns)、[PG17 和并发验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#parser-turns)、状态及导航。保留百人超时。
+
 2026-12-31 同步[网页更新准备凭据与退回角色](system/ONLINE_UPDATES.md#program-receipts)、[宿主预检与传输包验证记录](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-receipts)、状态及导航。未变更生产登记。
 
 2026-12-31 同步[同时读写](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[预览请求交接](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-turns)、[账号额度](system/ADMINISTRATIVE_QUOTAS.md#policy-snapshot)、[每次设备授权](system/AUTHENTICATION_CONTRACT.md#device-polls)、[配对结果与失败](execution/DEEP_OPTIMIZATION_2026-12-30.md#simultaneous-requests)、状态及导航。
