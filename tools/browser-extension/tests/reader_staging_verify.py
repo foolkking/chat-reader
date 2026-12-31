@@ -42,7 +42,8 @@ def verify(path, expected):
                     assert row["assets"] == ([f"assets/file-{i}.bin"] if role == "user" else [])
                     start = row["offset"]
                     message = body[start:start + row["bytes"]]
-                    assert message == f"message-{identity}".encode()
+                    link = f" [asset](assets/file-{i}.bin)" if role == "user" else ""
+                    assert message == f"message-{identity}{link}".encode()
                     assert hashlib.sha256(message).hexdigest() == row["sha256"]
             assert next(rows, None) is None
     return {"turns": 15000, "messages": 30000, "assets": 15000, "members": len(names)}

@@ -25,9 +25,10 @@ let browser;
   const page=await browser.newPage();
   await page.goto(`chrome-extension://${id}/probe.html`);
   const started=performance.now();
-  report.package=await page.evaluate(async()=>{
+  const attempt=require("node:crypto").randomUUID();
+  report.package=await page.evaluate(async attempt=>{
     const root=await navigator.storage.getDirectory();
-    const directory=await root.getDirectoryHandle(crypto.randomUUID(),{create:true});
+    const directory=await root.getDirectoryHandle(attempt,{create:true});
     const sizes=new Map();
     let live=0,peak=0,output=0,largest=0;
     const measured={
@@ -66,7 +67,7 @@ let browser;
       for(const role of ["user","assistant"]){
         const id=`${role}-${i}`;
         await writer.begin({id,role,assets:role==="user"?[path]:[]});
-        await writer.text(`message-${id}`);await writer.end();
+        await writer.text(`message-${id}`+(role==="user"?` [asset](${path})`:""));await writer.end();
       }
     }
     const staged=performance.now(),scratch=live;
@@ -87,7 +88,7 @@ let browser;
       }
     }finally{URL.revokeObjectURL(url);}
     return {filename,zip:file.size,sha256:meta.zipDigest,scratch,peak,largest,stageMs:staged-begin,packageMs:finished-staged};
-  });
+  },attempt);
   report.browserMs=performance.now()-started;
   const {filename}=report.package;
   delete report.package.filename;
@@ -98,6 +99,15 @@ let browser;
   const result=cp.execFileSync("python3",["-B",path.join(__dirname,"../tests/reader_staging_verify.py"),
     download,report.package.sha256],{encoding:"utf8"});
   report.verified=JSON.parse(result);
+  // Only the verified download is needed for the isolated API round trip.
+  await page.evaluate(async key=>{
+    const root=await navigator.storage.getDirectory();
+    await root.removeEntry(key,{recursive:true});
+  },attempt);
+  if(process.env.GITHUB_OUTPUT){
+    assert(!/[\r\n]/.test(download));
+    fs.appendFileSync(process.env.GITHUB_OUTPUT,`archive=${download}\ndigest=${report.package.sha256}\n`);
+  }
 })().catch(e=>{report.failure=e.message;console.error(e);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
   fs.writeFileSync(path.join(out,"result.json"),JSON.stringify(report,null,2));
