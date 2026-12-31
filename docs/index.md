@@ -1,6 +1,6 @@
 # 文档导航
 
-- [同时混合读写的手动选择](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users) · [启动限制和执行进程计时](execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-selection)
+- [同时混合读写与托管测试](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users) · [启动限制](execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-selection) · [停表后的队列核验](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-burst)
 - [插件导入进度与当前任务](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#plugin-progress) · [领取快照、接口代价和并发复核](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-progress)
 - [多人同时操作的分轮统计](system/PERFORMANCE_CAPACITY_CONTRACT.md#round-evidence) · [五人五轮和百人首错回放](execution/DEEP_OPTIMIZATION_2026-12-30.md#round-evidence)
 - [后台回收、取消与下载租约](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#maintenance-imports) · [六类清扫和五人复核](execution/DEEP_OPTIMIZATION_2026-12-30.md#maintenance-imports)

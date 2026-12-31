@@ -52,6 +52,14 @@ burst uses compact Web. The other burst tiers use the standard stack. A
 standard 256 MiB burst does not certify compact Web at 256 MiB. Preserve the
 separate compact peers run, browser-paced login and five-user cohorts.
 
+Pushing a test branch matching `codex/core-burst-standard-*` selects the
+same three simultaneous tiers. `codex/core-burst-512-*` selects only the
+100-account tier for diagnosis. Neither branch selection applies to a manual
+dispatch. These jobs require a fresh GitHub-hosted Linux runner. The 512 MiB
+job alone cannot qualify the matrix. A push receipt establishes the source
+revision only. Use each attempt's `run.json`, `candidate/result.json` and
+`candidate/events.jsonl` to check the workload and outcomes.
+
 Provisioning is serial. A barrier starts each of five measured rounds. Each
 account rotates through ordinary JSON, extension ZIP, selective append with
 receipt replay, edit with a stale version check, and Reader, search, position,
@@ -92,6 +100,20 @@ scenario outcomes and stage results. A missing or inconsistent journal fails
 an otherwise successful run with `round_evidence`. Keep the original failure,
 the separate `round_metrics_error` and any earlier reconciled rounds when a
 run already failed. This replay issues no requests to the measured services.
+
+For simultaneous and expanded runs, `queue_after_stop` is a single database
+snapshot taken after stopping the clock and before teardown. It covers all
+remaining rows in this isolated run, including previous rounds. Workers can
+progress between the first client error and the snapshot. Unclaimed ages
+describe the observed queue entry, not the lifetime of an original request.
+Resource backoff can reset the attempt count and start time. Those receipts
+stay separate from unclaimed work. `retried_or_deferred` counts tasks with
+visible retry or backoff evidence, not total retries. Analysis lives in
+`background_jobs`. An import must have a matching queued, running or completed
+commit state to count as a separate operation. `unconfirmed_imports` includes
+analysis and ambiguous receipts and must not be added to the task total.
+A missing snapshot fails a successful run with `queue_evidence`. On an
+existing failure, check `queue_snapshot_error` alongside the original cause.
 
 ## Fixture profiles
 

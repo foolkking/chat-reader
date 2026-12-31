@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 同步[托管容量测试分支与队列统计](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[触发和只读核验](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-burst)、状态及导航。保留此前未能创建容器的记录。
+
 2027-01-01 同步[容量工作流](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[矩阵核对和进程准备诊断](execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-selection)、状态及导航。旧触发和轻量启动白名单保持原样。
 
 2027-01-01 同步[插件状态查询](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#plugin-progress)、[实际排队与各阶段查询成本](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-progress)、状态和导航。保留读写竞争的旧反例、回执比对及未通过的百人场景。

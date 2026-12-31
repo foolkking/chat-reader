@@ -417,6 +417,16 @@ def attach_round_metrics(path, result):
             result.update(status="failed", reason="round_evidence")
 
 
+def attach_queue_snapshot(work, result):
+    try:
+        from queue_snapshot import snapshot
+        result["queue_after_stop"] = snapshot(work)
+    except Exception as exc:
+        result["queue_snapshot_error"] = error_info(exc)
+        if result["status"] == "passed":
+            result.update(status="failed", reason="queue_evidence")
+
+
 def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
          operations=False, compact_archive=False, measure_sql=False, catalog_recovery=False,
          operation_burst=False):
@@ -537,6 +547,8 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             result.update(run.finish())
             if run.reason:
                 result.update(status=classify(run.reason), reason=run.reason)
+            if operation_burst and "rotation" in result:
+                attach_queue_snapshot(work, result)
         try:
             owned.remove()
             if result.get("before_cleanup", {}).get("OOMKilled"):

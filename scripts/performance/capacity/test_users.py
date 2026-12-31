@@ -8,9 +8,58 @@ from unittest.mock import Mock, patch
 
 from probe import Probe, error_code
 from round_metrics import reconcile
-from run_matrix import attach_round_metrics
+from run_matrix import attach_queue_snapshot, attach_round_metrics
 from run_users import (Participant, Reject, Scenario, TARGETS, collect_packages, distribution,
                        exercise, recoverable_error)
+
+
+class QueueSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.group = dict(kind="plugin_analysis", state="unclaimed", tasks=3, started=0,
+                          retried_or_deferred=0, oldest_unclaimed_s=51.5, max_queue_s=None,
+                          max_execution_s=None, longest_running_s=None)
+
+    def collect(self, *rows, status="passed", error=None):
+        result = dict(status=status)
+        if status != "passed":
+            result["reason"] = "timeout"
+        data = dict(unconfirmed_imports=3, groups=rows)
+        with (patch("queue_snapshot.database_client", return_value=(["isolated-psql"], {})) as client,
+              patch("queue_snapshot.subprocess.check_output", return_value=json.dumps(data),
+                    side_effect=error) as capture):
+            attach_queue_snapshot("isolated-work", result)
+        client.assert_called_once_with("isolated-work")
+        capture.assert_called_once()
+        self.assertEqual(capture.call_args.kwargs["timeout"], 8)
+        command, = capture.call_args.args
+        self.assertEqual(command[:5], ["isolated-psql", "-c", "BEGIN READ ONLY", "-c",
+                                       "SET LOCAL statement_timeout='2s'"])
+        self.assertEqual(command[-2:], ["-c", "COMMIT"])
+        return result
+
+    def test_after_stop_is_separate_from_the_original_outcome(self):
+        waiting = dict(self.group, state="resource_wait", retried_or_deferred=3, oldest_unclaimed_s=None)
+        result = self.collect(self.group, waiting, status="failed")
+        self.assertEqual(result["reason"], "timeout")
+        self.assertEqual(result["queue_after_stop"]["groups"], [self.group, waiting])
+        self.assertEqual(result["queue_after_stop"]["unconfirmed_imports"], 3)
+        self.assertEqual(self.collect()["queue_after_stop"]["groups"], [])
+
+    def test_invalid_or_private_results_are_not_persisted(self):
+        for changes in (dict(filename="private"), dict(kind="private"), dict(state="private"),
+                        dict(tasks=True), dict(started=4), dict(max_queue_s="private"), dict(max_execution_s=-1)):
+            with self.subTest(changes=changes):
+                result = self.collect(dict(self.group, **changes))
+                self.assertEqual(result["reason"], "queue_evidence")
+                self.assertNotIn("queue_after_stop", result)
+                self.assertNotIn("private", json.dumps(result))
+        self.assertEqual(self.collect(self.group, self.group)["queue_snapshot_error"]["reason"], "queue.count")
+
+    def test_failed_probe_does_not_replace_first_failure_or_leak_messages(self):
+        result = self.collect(status="failed", error=TimeoutError("private"))
+        self.assertEqual(result["reason"], "timeout")
+        self.assertEqual(result["queue_snapshot_error"]["reason"], "TimeoutError")
+        self.assertNotIn("private", json.dumps(result))
 
 
 class RoundEvidenceTests(unittest.TestCase):

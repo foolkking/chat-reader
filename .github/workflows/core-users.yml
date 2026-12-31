@@ -2,7 +2,11 @@ name: Concurrent Reader users
 
 on:
   push:
-    branches: ['codex/core-users-*', 'codex/core-ops-*']
+    branches:
+      - 'codex/core-users-*'
+      - 'codex/core-ops-*'
+      - 'codex/core-burst-standard-*'
+      - 'codex/core-burst-512-*'
   workflow_dispatch:
     inputs:
       admission:
@@ -33,9 +37,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mib: ${{ fromJSON((inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
+        mib: ${{ fromJSON(github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-512-') && '[512]' || (inputs.cohorts || inputs.burst == 'expanded') && '[512,1024]' || '[256,512,1024]') }}
         profile:
-          - ${{ inputs.burst == 'simultaneous' && 'simultaneous' || inputs.burst == 'expanded' && 'expanded' || inputs.cohorts && 'cohorts' || inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
+          - ${{ (inputs.burst == 'simultaneous' || github.event_name == 'push' && startsWith(github.ref_name, 'codex/core-burst-')) && 'simultaneous' || inputs.burst == 'expanded' && 'expanded' || inputs.cohorts && 'cohorts' || inputs.admission && 'admission' || startsWith(github.ref_name, 'codex/core-ops-') && 'operations' || 'users' }}
     env:
       TIER: ${{ matrix.mib }}
       MATRIX_PROFILE: ${{ matrix.profile }}
@@ -53,7 +57,16 @@ jobs:
           test "${{ inputs.cohorts && inputs.admission }}" != true
           test "${{ !inputs.burst || inputs.burst == 'disabled' || inputs.burst == 'simultaneous' || inputs.burst == 'expanded' }}" = true
           if [[ "$MATRIX_PROFILE" == simultaneous || "$MATRIX_PROFILE" == expanded ]]; then
-            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              test "$MATRIX_PROFILE" = simultaneous
+              case "$GITHUB_REF" in
+                refs/heads/codex/core-burst-standard-*) ;;
+                refs/heads/codex/core-burst-512-*) test "$TIER" = 512 ;;
+                *) exit 1 ;;
+              esac
+            else
+              test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            fi
             test "${{ inputs.cohorts || inputs.admission }}" != true
             test "$MATRIX_PRELOAD" = 0
           fi
