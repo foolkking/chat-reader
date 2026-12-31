@@ -10,6 +10,7 @@ import binascii
 import hashlib
 import mmap
 import shutil
+import stat
 import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from uuid import UUID
 
 from app.core.config import get_settings
 from app.schemas.offline import OfflineChangeBase
+from app.services.artifact_lifecycle import change_inventory_path
 from app.services.assets.asset_store import LocalAssetStore
 from app.services.exporting.archive_transaction import release_staging_after_commit, track_archive_object
 from app.services.offline_continuation import OfflineDependencyError
@@ -24,7 +26,7 @@ from app.services.offline_continuation import OfflineDependencyError
 
 def _file(job_id: UUID, package_id: UUID) -> Path:
     root = Path(get_settings().offline_storage_dir).resolve()
-    return root / f".offline-conversation-{job_id}.crpkg.tmp.{package_id.hex}"
+    return change_inventory_path(root, job_id, package_id)
 
 
 def _decode(value):
@@ -139,7 +141,9 @@ def open_changes(job_id, package_id, receipt, account, conversation, mode):
     with ExitStack() as stack:
         try:
             size = (receipt["rows"] + receipt["assets"]) * 32
-            if path.is_symlink() or path.stat().st_size != size or conversation.offline_revision < receipt["revision"]:
+            info = path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != size
+                    or conversation.offline_revision < receipt["revision"]):
                 raise ValueError("Mismatched offline inventory.")
             source = stack.enter_context(path.open("rb"))
             data = stack.enter_context(mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)) if size else b""
@@ -155,3 +159,18 @@ def open_changes(job_id, package_id, receipt, account, conversation, mode):
 def release_changes(db, job_id, package_id):
     path = _file(job_id, package_id)
     release_staging_after_commit(db, LocalAssetStore(path.parent, initialize=False), path.name)
+
+
+def validate_change_retry(db, job, now):
+    """Check a failed job's inventory while the caller holds its retry lock."""
+    from app.models.conversation import Conversation
+    from app.services.offline_download import change_retry_expired
+
+    payload = job.payload
+    if not change_retry_expired(job, now):
+        conversation = db.get(Conversation, UUID(payload["conversation_id"]))
+        if conversation is not None and conversation.owner_user_id == job.owner_user_id:
+            with open_changes(job.id, UUID(payload["package_id"]), payload["change_base"],
+                              payload["subject_key"], conversation, payload["include_assets"]):
+                return
+    raise OfflineDependencyError("OFFLINE_BASE_CHANGED", affected_count=1)

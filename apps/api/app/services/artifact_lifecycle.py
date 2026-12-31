@@ -18,6 +18,11 @@ from app.core.observability import structured_event
 logger = logging.getLogger(__name__)
 
 
+def change_inventory_path(root: Path, job_id: uuid.UUID, package_id: uuid.UUID) -> Path:
+    """Offline reader and maintenance share the admitted input's exact name."""
+    return root / f".offline-conversation-{job_id}.crpkg.tmp.{package_id.hex}"
+
+
 def discard_owned_temporary(path: Path, *, category: str) -> bool:
     """Only an operation-owned temporary, never a final or unknown artifact."""
     try:

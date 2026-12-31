@@ -65,9 +65,13 @@ def run_worker_maintenance(
 
     def cleanup_offline():
         from app.core.config import get_settings
-        from app.services.offline_download import reclaim_expired_offline_packages
+        from app.services.offline_download import reclaim_change_inventories, reclaim_expired_offline_packages
         if permitted():
             reclaim_expired_offline_packages(
+                session_factory, Path(get_settings().offline_storage_dir), limit=20, should_continue=permitted,
+            )
+        if permitted():
+            reclaim_change_inventories(
                 session_factory, Path(get_settings().offline_storage_dir), limit=20, should_continue=permitted,
             )
 

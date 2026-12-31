@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -107,6 +109,187 @@ def _claim(kind):
 
 def _run(jid):
     background_jobs.process_background_job(jid, session_factory=auth_middleware.SessionLocal)
+
+
+def test_superseded_download_reclaimed_on_release_and_expiry(paired, monkeypatch):
+    from app.services import offline_download as downloads
+    from app.services.worker_maintenance import run_worker_maintenance
+
+    c, _, _ = paired
+    cid = target(c)
+    factory = auth_middleware.SessionLocal
+    assert c.post("/api/offline/packages", json={"scope": "all"}).status_code == 422
+
+    def generate():
+        job, *_ = _queue_download(c, cid, "offline")
+        _complete(c, job)
+        with factory() as db:
+            row = db.query(OfflinePackageArtifact).filter_by(job_id=uuid.UUID(job)).one()
+            assert row.conversation_count == 1 and str(row.scope_id) == cid
+            path = Path(row.storage_uri)
+            assert path.is_file() and path.stat().st_size == row.byte_size
+            return row.id, path, row.byte_size
+
+    first, original, original_size = generate()
+    root = original.parent
+    with factory() as db:
+        lease = downloads.acquire_offline_download(db, str(original))
+        db.commit()
+    second, current, size = generate()
+    assert current != original and original.stat().st_size == original_size
+    assert c.get(f"/api/offline/packages/{first}/download").status_code == 404
+    assert downloads.reclaim_expired_offline_packages(factory, root, superseded_ids=[first])["deferred"] == 1
+    downloads.release_offline_download(factory, str(original), lease)
+    run_worker_maintenance(factory, root.parent / "exports", start_lane=4, should_continue=lambda: True)
+    assert not original.exists() and current.stat().st_size == size
+    with factory() as db:
+        assert db.get(OfflinePackageArtifact, first) is None
+        created = db.get(OfflinePackageArtifact, second).created_at
+        start = downloads._as_utc(created)
+        lease = downloads.acquire_offline_download(db, str(current), now=start + timedelta(seconds=100))
+        db.commit()
+    monkeypatch.setattr(downloads, "_now", lambda: start + timedelta(seconds=179))
+    assert downloads.renew_offline_download(factory, str(current), lease)
+    # Lose the response process without releasing the renewed lease.
+    for elapsed in (180, 268.999):
+        assert downloads.reclaim_expired_offline_packages(
+            factory, root, now=start + timedelta(seconds=elapsed))["reclaimed"] == 0
+        assert current.stat().st_size == size
+    assert downloads.reclaim_expired_offline_packages(
+        factory, root, now=start + timedelta(seconds=269)) == dict(reclaimed=1, bytes=size, deferred=0, failed=0)
+    assert not current.exists()
+    third, last, size = generate()
+    with factory() as db:
+        start = downloads._as_utc(db.get(OfflinePackageArtifact, third).created_at)
+    assert downloads.reclaim_expired_offline_packages(
+        factory, root, now=start + timedelta(seconds=179.999))["reclaimed"] == 0
+    assert last.stat().st_size == size
+    assert downloads.reclaim_expired_offline_packages(
+        factory, root, now=start + timedelta(seconds=180))["bytes"] == size
+    assert not list(root.glob("*.crpkg"))
+
+
+def _stage_change(c):
+    cid = target(c)
+    base, _ = _inventory(c, _snapshot(c, cid))
+    body = dict(scope="conversation", conversation_id=cid, change_base=base)
+
+    def stage():
+        admitted = c.post("/api/offline/packages", json=body)
+        assert admitted.status_code == 202
+        jid = uuid.UUID(admitted.json()["job_id"])
+        path = _file(jid, uuid.UUID(admitted.json()["package_id"]))
+        assert path.stat().st_size > 0
+        return jid, path
+
+    return stage
+
+
+def test_regular_maintenance_releases_only_owned_terminal_inventories(paired, monkeypatch):
+    from app.services.worker_maintenance import run_worker_maintenance
+    from app.services.offline_download import acquire_offline_download, release_offline_download
+
+    c, _, _ = paired
+    stage = _stage_change(c)
+    active_id, active = stage()
+    cancelled_id, cancelled = stage()
+    failed_id, failed = stage()
+    foreign = _file(cancelled_id, uuid.uuid4())
+    foreign.write_bytes(b"not the admitted package")
+    factory = auth_middleware.SessionLocal
+
+    def maintenance():
+        run_worker_maintenance(factory, active.parent.parent / "exports", start_lane=4, should_continue=lambda: True)
+
+    with factory() as db:
+        lease = acquire_offline_download(db, str(cancelled))
+        failure = db.get(BackgroundJob, failed_id)
+        failure.status = "failed"
+        failure.completed_at = datetime.now(timezone.utc) - timedelta(seconds=181)
+        db.commit()
+    assert c.post(f"/api/tasks/{cancelled_id}/cancel").json()["status"] == "cancelled"
+    assert _claim("offline_package") == active_id
+    with monkeypatch.context() as patch:
+        original = Path.unlink
+
+        def fail_once(path, *args, **kwargs):
+            if path == failed:
+                raise OSError("simulated busy file")
+            return original(path, *args, **kwargs)
+
+        patch.setattr(Path, "unlink", fail_once)
+        maintenance()
+        assert failed.exists() and cancelled.exists() and active.exists()
+    maintenance()
+    assert cancelled.exists() and active.exists() and not failed.exists()
+    release_offline_download(factory, str(cancelled), lease)
+    maintenance()
+    assert not cancelled.exists() and active.exists() and foreign.read_bytes() == b"not the admitted package"
+    assert c.post(f"/api/tasks/{failed_id}/retry").status_code == 409
+    _run(active_id)
+    assert c.get(f"/api/tasks/{active_id}").json()["status"] == "committed"
+    assert not active.exists()
+
+
+def test_inventory_rollback_retry_and_locked_cleanup(paired, monkeypatch):
+    from app.services.offline_changes import ChangeRequest
+    from app.services.offline_download import reclaim_change_inventories
+    from app.services.offline_packages import OfflinePackageError
+
+    c, _, _ = paired
+    stage = _stage_change(c)
+    factory = auth_middleware.SessionLocal
+    staged = []
+    write = ChangeRequest.stage
+
+    def abort(self, db, job):
+        write(self, db, job)
+        staged.append(_file(job.id, uuid.UUID(job.payload["package_id"])))
+        assert staged[-1].exists()
+        raise OfflinePackageError("synthetic failure after writing inventory", 409)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ChangeRequest, "stage", abort)
+        # Exercise the real request rollback, including the filesystem hook.
+        cid = target(c)
+        base, _ = _inventory(c, _snapshot(c, cid))
+        response = c.post("/api/offline/packages", json=dict(
+            scope="conversation", conversation_id=cid, change_base=base))
+        assert response.status_code == 409
+    assert len(staged) == 1 and not staged[0].exists()
+    jid, path = stage()
+    size, root = path.stat().st_size, path.parent
+    now = datetime.now(timezone.utc)
+    with factory() as db:
+        job = db.get(BackgroundJob, jid)
+        job.status = "failed"
+        job.completed_at = now
+        db.commit()
+    assert reclaim_change_inventories(factory, root, now=now + timedelta(seconds=179.999))["reclaimed"] == 0
+    assert path.stat().st_size == size
+    # When a retry wins the lock, even a cleaner that observed the previous
+    # failure as expired must leave the requeued input in place.
+    with factory() as db:
+        job = background_jobs.retry_background_job(db.get(BackgroundJob, jid))
+        assert job.status == "queued"
+        if db.get_bind().dialect.name == "postgresql":
+            assert reclaim_change_inventories(factory, root, now=now + timedelta(seconds=180))["reclaimed"] == 0
+        db.commit()
+    assert reclaim_change_inventories(factory, root, now=now + timedelta(seconds=181))["reclaimed"] == 0
+    assert path.stat().st_size == size
+    with factory() as db:
+        job = db.get(BackgroundJob, jid)
+        job.status = "failed"
+        job.completed_at = now
+        db.commit()
+    assert reclaim_change_inventories(factory, root, now=now + timedelta(seconds=180),
+                                      should_continue=lambda: False)["reclaimed"] == 0
+    assert path.stat().st_size == size
+    assert reclaim_change_inventories(factory, root, now=now + timedelta(seconds=180))["bytes"] == size
+    assert not path.exists()
+    retry = c.post(f"/api/tasks/{jid}/retry")
+    assert retry.status_code == 409 and retry.json()["detail"] == "OFFLINE_BASE_CHANGED"
+    assert c.get(f"/api/tasks/{jid}").json()["status"] == "failed"
 
 
 def test_unfinished_index_cannot_replace_an_offline_copy(paired, monkeypatch):
@@ -247,6 +430,8 @@ def test_verified_update_only_sends_changed_rows_and_missing_assets(paired):
 
 
 def test_change_base_rejects_wrong_owner_receipt_and_damaged_stage(paired):
+    from app.services.offline_download import reclaim_change_inventories
+
     c, _, _ = paired
     cid = target(c)
     old = _snapshot(c, cid)
@@ -275,6 +460,10 @@ def test_change_base_rejects_wrong_owner_receipt_and_damaged_stage(paired):
         _run(jid)
         failed = c.get(f"/api/tasks/{jid}").json()
         assert failed["status"] == "failed" and failed["error_message"] == "OFFLINE_BASE_CHANGED"
+        retry = c.post(f"/api/tasks/{jid}/retry")
+        assert retry.status_code == 409 and retry.json()["detail"] == "OFFLINE_BASE_CHANGED"
+        stats = reclaim_change_inventories(auth_middleware.SessionLocal, path.parent)
+        assert stats["reclaimed"] == int(not missing) and not path.exists()
         with auth_middleware.SessionLocal() as db:
             assert db.query(OfflinePackageArtifact).count() == 1
 

@@ -1951,6 +1951,19 @@ def retry_background_job(job: BackgroundJob) -> BackgroundJob:
         return job
     if job.job_type == "conversation_split" and job.error_message in SPLIT_RESELECT_ERRORS:
         raise MessageEditError("Review the source and destination and submit a new split.", 409, code=job.error_message)
+    if job.job_type == "offline_package" and (job.payload or {}).get("change_base"):
+        from app.services.offline_changes import validate_change_retry
+        from app.services.offline_continuation import OfflineDependencyError
+        db = object_session(job)
+        if db is None:
+            raise MessageEditError("OFFLINE_BASE_CHANGED", 409)
+        db.refresh(job, with_for_update=True)
+        if job.status != "failed":
+            return job
+        try:
+            validate_change_retry(db, job, datetime.now(timezone.utc))
+        except OfflineDependencyError as exc:
+            raise MessageEditError("OFFLINE_BASE_CHANGED", 409) from exc
     if job.job_type == "context_return":
         from app.services.context_return_jobs import context_return_recovery
         db = object_session(job)
