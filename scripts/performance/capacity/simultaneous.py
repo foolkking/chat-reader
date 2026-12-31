@@ -45,6 +45,10 @@ def read_and_download(user, scenario):
     user.download(scenario)
 
 
+def rotation():
+    return tuple(read_and_download if role is Participant.mixed else role for role in ROLES)
+
+
 def check_access(user, scenario):
     verify(user, scenario)
     other = scenario.users[(user.index + 1) % len(scenario.users)]
@@ -112,11 +116,12 @@ def exercise(admin, result, *, expanded=False):
     targets = EXPANDED if expanded else TARGETS
     check(run.tier in targets, "simultaneous.tier")
     target = targets[run.tier]
-    roles = tuple(read_and_download if role is Participant.mixed else role for role in ROLES)
+    roles = rotation()
     check(target >= len(roles) and target % len(roles) == 0, "simultaneous.size")
     users = [Participant(run, index) for index in range(target)]
     result.update(profile="expanded" if expanded else "simultaneous",
-                  target_users=target, completed_rounds=0, scenarios={})
+                  target_users=target, completed_rounds=0, scenarios={},
+                  rotation=[role.__name__ for role in roles])
     configure(admin)
     _stage(run, users, result, "setup", lambda _: prepare, ramp=True)
     for field in ("owner", "cid", "project"):

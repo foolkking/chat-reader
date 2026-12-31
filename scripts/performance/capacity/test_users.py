@@ -1,13 +1,216 @@
 from contextlib import nullcontext
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from probe import Probe, error_code
+from round_metrics import reconcile
+from run_matrix import attach_round_metrics
 from run_users import (Participant, Reject, Scenario, TARGETS, collect_packages, distribution,
                        exercise, recoverable_error)
+
+
+class RoundEvidenceTests(unittest.TestCase):
+    @staticmethod
+    def events(number=0, *, fail=False):
+        stage = f"round_{number}"
+        rows = []
+
+        def emit(event, **data):
+            rows.append(dict(event=event, stage=stage, seconds=len(rows) + 1, **data))
+
+        emit("stage_started")
+        role = ("plugin", "edit")[number]
+        for state, phase, queued in [
+            ("analyzing", "queued", None), ("analyzing", "queued", None),
+            ("analyzing", "reading", 2), ("committed", "done", 2),
+        ]:
+            emit("request_sent", participant=0, role=role, outstanding=1)
+            emit("http", participant=0, role=role, headers_s=.25, status=200)
+            emit("request_closed", participant=0, role=role, outstanding=0, elapsed_s=.4)
+            emit("operation_poll", participant=0, role=role, state=state, phase_name=phase, queued_s=queued)
+        if fail:
+            # The HTTP response says committed but the subsequent data check failed.
+            emit("user_error", participant=0, operation=role)
+            outcomes = {"failed": 1, "interrupted": 1}
+        else:
+            emit("user_time", participant=0, operation=role, elapsed_s=16)
+            emit("user_time", participant=0, operation="journey", elapsed_s=17)
+            other = ("edit", "plugin")[number]
+            emit("request_sent", participant=1, role=other, outstanding=1)
+            emit("http", participant=1, role=other, headers_s=.5, status=200)
+            emit("request_closed", participant=1, role=other, outstanding=0, elapsed_s=.8)
+            emit("user_time", participant=1, operation=other, elapsed_s=15)
+            emit("user_time", participant=1, operation="journey", elapsed_s=18)
+            outcomes = {"completed": 2}
+        timings = {} if fail else {role: distribution([16]), other: distribution([15]),
+                                   "journey": distribution([17, 18])}
+        emit("scenario", target=2, outcomes=outcomes, pending=0, peak_outstanding=1, ramp=False,
+             timings=timings, first_error={"reason": "readback"} if fail else None,
+             sent_requests=4 if fail else 5, sending_users=1 if fail else 2)
+        emit("stage_finished", completed=not fail, stage_seconds=len(rows))
+        return rows
+
+    def test_poll_spans_reset_on_phase_change_and_wait_samples_do_not_multiply(self):
+        metrics = {}
+        reconcile(self.events() + self.events(1), 2, ["plugin", "edit"], metrics)
+        self.assertEqual(len(metrics), 2)
+        first = metrics["round_0"]["roles"]["plugin"]
+        self.assertEqual(first["max_observed_queue_per_user"], distribution([2]))
+        self.assertEqual(first["max_observed_execution_per_user"], {"n": 0})
+        self.assertEqual(first["longest_unchanged_poll_span_per_user"], distribution([4]))
+        self.assertEqual(first["headers"], distribution([.25] * 4))
+        self.assertEqual(first["closed"], distribution([.4] * 4))
+        self.assertEqual(first["request_time_per_sender"], distribution([1.6]))
+        self.assertEqual(first["completed_journeys"], distribution([17]))
+        self.assertIsNone(first["completion_spread_s"])
+        self.assertEqual(metrics["round_1"]["roles"]["plugin"]["completed_journeys"], distribution([18]))
+
+    def test_interrupted_before_dispatch_and_failed_after_commit_are_not_successes(self):
+        metrics = {}
+        reconcile(self.events(fail=True), 2, ["plugin", "edit"], metrics)
+        result = metrics["round_0"]
+        self.assertFalse(result["complete"])
+        self.assertEqual(result["completed_per_second"], 0)
+        self.assertEqual(result["roles"]["plugin"]["outcomes"], {"failed": 1})
+        self.assertEqual(result["roles"]["edit"]["outcomes"], {"interrupted": 1})
+        self.assertEqual(result["roles"]["edit"]["sending_users"], 0)
+        self.assertEqual(result["roles"]["edit"]["request_time_per_sender"], {"n": 0})
+        with self.assertRaises(Reject):
+            reconcile(self.events(fail=True) + self.events(1), 2, ["plugin", "edit"], {})
+
+    def test_damaged_rounds_and_wrong_rotation_are_never_certified(self):
+        for event, changes in [
+            ("scenario", {"sent_requests": 6}), ("scenario", {"outcomes": {"interrupted": 2}}),
+            ("request_closed", {"outstanding": 1}), ("request_sent", {"role": "edit"}),
+            ("request_sent", {"participant": -1}), ("http", {"headers_s": float("nan")}),
+            ("operation_poll", {"seconds": 0}), ("stage_finished", {"completed": 1}),
+            ("user_time", {"elapsed_s": 13}), ("scenario", {"ramp": True}),
+            ("scenario", {"timings": {}}), ("scenario", {"first_error": {"reason": "failed"}}),
+        ]:
+            with self.subTest(event=event, changes=changes), self.assertRaises(Reject):
+                rows = self.events()
+                next(r for r in rows if r["event"] == event).update(changes)
+                reconcile(rows, 2, ["plugin", "edit"], {})
+        for event in ("user_time", "request_closed", "http", "scenario", "stage_finished"):
+            with self.subTest(missing=event), self.assertRaises(Reject):
+                rows = self.events()
+                rows.remove(next(r for r in rows if r["event"] == event))
+                reconcile(rows, 2, ["plugin", "edit"], {})
+
+    def test_failed_final_sample_keeps_business_completions_without_certifying_the_stage(self):
+        rows = self.events()
+        rows[-1]["completed"] = False
+        metrics = {}
+        reconcile(rows, 2, ["plugin", "edit"], metrics)
+        self.assertFalse(metrics["round_0"]["complete"])
+        self.assertTrue(metrics["round_0"]["journeys_complete"])
+        self.assertGreater(metrics["round_0"]["completed_per_second"], 0)
+        with self.assertRaises(Reject):
+            reconcile(rows + self.events(1), 2, ["plugin", "edit"], {})
+        rows = self.events(fail=True)
+        rows[-1]["completed"] = True
+        with self.assertRaises(Reject):
+            reconcile(rows, 2, ["plugin", "edit"], {})
+
+    def test_early_response_and_timeout_never_inflate_completion_counts(self):
+        for early in (True, False):
+            with self.subTest(early=early):
+                rows = self.events(fail=True)
+                rows[2]["status"] = 413
+                rows[-2].update(sent_requests=int(not early), sending_users=int(not early),
+                                peak_outstanding=int(not early))
+                rows = rows[:1] + (rows[2:3] if early else [rows[1], rows[3]]) + rows[-3:]
+                metrics = {}
+                reconcile(rows, 2, ["plugin", "edit"], metrics)
+                role = metrics["round_0"]["roles"]["plugin"]
+                self.assertEqual(role["headers_before_dispatch"]["n"], int(early))
+                self.assertEqual(role["missing_headers"], int(not early))
+                self.assertEqual(role["headers"]["n"], 0)
+                self.assertEqual(role["outcomes"], {"failed": 1})
+
+    def test_invalid_evidence_preserves_the_original_error_and_any_earlier_rounds(self):
+        rotation = [SimpleNamespace(__name__=name) for name in ("plugin", "edit")]
+        with TemporaryDirectory() as tmp, patch("simultaneous.rotation", return_value=rotation):
+            path = Path(tmp) / "events.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in self.events()) + "private bad tail\n")
+            for status, reason in (("failed", "operation.stalled"), ("passed", None)):
+                result = dict(target_users=2, completed_rounds=1, status=status, reason=reason,
+                              rotation=["plugin", "edit"])
+                attach_round_metrics(path, result)
+                self.assertEqual(result["status"], "failed")
+                self.assertEqual(result["reason"], reason or "round_evidence")
+                self.assertEqual(set(result["round_metrics"]), {"round_0"})
+                self.assertNotIn("private", json.dumps(result))
+            path.write_text("")
+            result = dict(target_users=2, completed_rounds=0, status="passed", rotation=["plugin", "edit"])
+            attach_round_metrics(path, result)
+            self.assertEqual(result["round_metrics_error"]["reason"], "round.missing")
+            self.assertEqual(result["status"], "failed")
+            for roles in (None, ["edit", "plugin"]):
+                result = dict(status="passed", rotation=roles)
+                attach_round_metrics(path, result)
+                self.assertEqual(result["round_metrics_error"]["reason"], "round.rotation")
+                self.assertEqual(result["status"], "failed")
+            with patch.dict("sys.modules", {"round_metrics": None}):
+                result = dict(status="failed", reason="first_error")
+                attach_round_metrics(path, result)
+                self.assertEqual(result["reason"], "first_error")
+                self.assertEqual(result["round_metrics_error"]["reason"], "ModuleNotFoundError")
+
+    def test_real_monitor_envelopes_reconcile_concurrent_requests_across_every_rotation(self):
+        from threading import Barrier, RLock
+        import time
+
+        from monitor import Run
+        from probe import request_observer
+        from simultaneous import _stage
+
+        # The synthetic roles can all finish within one Windows monotonic tick.
+        with TemporaryDirectory() as tmp, patch("monitor.time", SimpleNamespace(monotonic=time.perf_counter)):
+            run = Run.__new__(Run)
+            run.start, run.tier, run.out, run.lock = time.perf_counter(), 256, Path(tmp), RLock()
+            run.work = run.out
+            run.high, run.steps, run.peak, run.reason = {}, {}, 0, None
+            run.last = {"cpu": {"usage_usec": 0}}
+            run.sample = lambda: run.last
+            users = [Participant(run, i) for i in range(10)]
+            together = Barrier(len(users))
+
+            def make_role(role):
+                def execute(user, scenario):
+                    observer = request_observer.get()
+                    observer.sent()
+                    together.wait(timeout=5)
+                    run.log("http", participant=user.index, role=role, headers_s=.001)
+                    observer.closed(.002)
+                execute.__name__ = role
+                return execute
+
+            names = ["ordinary", "plugin", "append", "edit", "read_and_download"]
+            roles = list(map(make_role, names))
+            result = dict(scenarios={}, target_users=10, status="passed", completed_rounds=5,
+                          rotation=names, stage_stats=run.steps)
+            for number in range(5):
+                _stage(run, users, result, f"round_{number}", lambda u: roles[(u.index + number) % 5])
+            attach_round_metrics(run.out / "events.jsonl", result)
+            self.assertNotIn("round_metrics_error", result)
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual(len(result["round_metrics"]), 5)
+            for data in result["round_metrics"].values():
+                self.assertEqual(data["peak_outstanding"], 10)
+                self.assertEqual(set(data["roles"]), set(names))
+                for role in data["roles"].values():
+                    self.assertEqual(role["peak_outstanding"], 2)
+                    self.assertEqual(role["outcomes"], {"completed": 2})
+                    self.assertIsNotNone(role["completion_spread_s"])
+            result["stage_stats"]["round_4"]["seconds"] += 1
+            attach_round_metrics(run.out / "events.jsonl", result)
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["round_metrics_error"]["reason"], "round.stages")
 
 
 class CohortTests(unittest.TestCase):

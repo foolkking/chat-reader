@@ -1,5 +1,7 @@
 # Project State
 
+开发版[多人压测](docs/system/PERFORMANCE_CAPACITY_CONTRACT.md#round-evidence)结束后按账号、角色和轮次核对完成情况。已[回放 17 轮事件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#round-evidence)。百人两次首轮均只有 4 人完成，插件等待缺少实际排队时长。尚未通过容量验收。
+
 开发版[后台清扫](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#maintenance-imports)分离了 HTTP 下载响应和事务清理，保留活动下载租约及提交后删除。新进程[隔离对照](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#maintenance-imports)中清扫阶段 CPU 降低，五人混合操作全程及尾延迟未改善。未上线。
 
 开发版[会话与设备查询](docs/system/AUTHENTICATION_CONTRACT.md#session-projection)逐次查库，减少无关认证字段和续期后的重复读取。[专项与整栈复测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#session-projection)中五人五轮通过，百人仍有插件超时，未见整组提速。未上线。

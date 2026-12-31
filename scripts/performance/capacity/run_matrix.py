@@ -406,6 +406,17 @@ def require_compact_archive(variant, tier, user_workload, operations):
           and os.environ.get("MATRIX_COMPACT_WEB") != "1", "invalid_archive_experiment")
 
 
+def attach_round_metrics(path, result):
+    """Never allow incomplete evidence to certify a pass or hide the original failure."""
+    try:
+        from round_metrics import attach
+        attach(path, result)
+    except Exception as exc:
+        result["round_metrics_error"] = error_info(exc)
+        if result["status"] == "passed":
+            result.update(status="failed", reason="round_evidence")
+
+
 def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
          operations=False, compact_archive=False, measure_sql=False, catalog_recovery=False,
          operation_burst=False):
@@ -538,6 +549,8 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                 result.update(status="failed", reason="cleanup_failed")
         result["end"] = now()
         result["free_after_cleanup"] = {k: shutil.disk_usage(v).free for k, v in storage.items()}
+        if operation_burst and ("rotation" in result or result["status"] == "passed"):
+            attach_round_metrics(out / "events.jsonl", result)
         write(out / "result.json", result)
         print(variant, result["status"], result.get("reason", ""), result["stage"], flush=True)
     return result

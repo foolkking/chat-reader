@@ -61,6 +61,31 @@ earlier deadlines of individual operations. The burst sets a 60-second upper
 bound on individual socket timeouts. No bearer credentials, URLs or message
 contents belong in the event stream.
 
+<a id="round-evidence"></a>
+### Per-round evidence
+
+After teardown the simultaneous and expanded clients replay `events.jsonl`
+into `result.json` under `round_metrics`. For each round and role, report
+accounts assigned, accounts that fully dispatched a request, peak outstanding,
+outcomes, response headers, request closure, summed request time per sender,
+completed journeys and the first and last completions relative to stage start.
+Throughput counts completed journeys per measured stage second. Distribution
+percentiles use nearest rank. An empty sample has `n=0`. An early response
+before the body was sent is separate from fully dispatched requests.
+
+Each account contributes at most one maximum to each queue and execution
+distribution in a round. Repeated identical status and phase observations
+bound how long the client saw no change. They cannot establish when a worker
+claimed a job. A journey requires the matching role completion, even if the
+server already returned a committed state. `journeys_complete` can be true
+while `complete` is false if the final resource sample fails.
+
+Reconcile participants, rotations, transport counters, timing distributions,
+scenario outcomes and stage results. A missing or inconsistent journal fails
+an otherwise successful run with `round_evidence`. Keep the original failure,
+the separate `round_metrics_error` and any earlier reconciled rounds when a
+run already failed. This replay issues no requests to the measured services.
+
 ## Fixture profiles
 
 | Profile | Contents |
