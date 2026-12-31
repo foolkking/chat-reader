@@ -1,5 +1,6 @@
 # 文档导航
 
+- [程序更新空间和镜像层](system/ONLINE_UPDATES.md#program-space) · [同盘、分盘及 Docker 装载实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-space)
 - [程序更新中断与版本指针](system/ONLINE_UPDATES.md#program-interruption) · [回执、Linux 写入和业务数据读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-interruption)
 - [离线包与普通任务交替](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#mixed-template) · [进程启动、CPU 与压力实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-template)
 - [预览和后台解析顺序](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#parser-turns) · [锁竞争、撤销和并发实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#parser-turns)

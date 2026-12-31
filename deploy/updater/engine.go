@@ -496,7 +496,7 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 			reply, err := e.h.perform("classify-program", old, next, fp, dir)
 			if err != nil || strict([]byte(reply), &plan) != nil ||
 				!(plan.Mode == "program" && reflect.DeepEqual(plan.Roles, next.Transition.Roles)) {
-				e.phase("refused", "program_profile_or_state")
+				e.phase("refused", refusalReason(err, "program_profile_or_state"))
 				return
 			}
 		} else {
@@ -507,8 +507,8 @@ func (e *engine) run(id string, old Release, c candidate, fp, action, preparedID
 			e.phase("refused", "job_storage")
 			return
 		}
-		if call("space") != nil {
-			e.phase("refused", "insufficient_space")
+		if err := call("space"); err != nil {
+			e.phase("refused", refusalReason(err, "configuration_or_runtime"))
 			return
 		}
 		if e.phase("downloading", "") != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -347,6 +348,56 @@ func TestAdmissionNeverClaimsAnExistingJobDirectory(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatal("wrote an error receipt into an unowned directory")
+	}
+}
+
+type preflightFailure struct {
+	deployHost
+	step string
+	err  error
+}
+
+func (p preflightFailure) perform(op string, old, next Release, fp, dir string) (string, error) {
+	if op == p.step {
+		return "", p.err
+	}
+	return p.deployHost.perform(op, old, next, fp, dir)
+}
+
+func TestProgramPreflightPropagatesOnlyConfirmedRefusalReasons(t *testing.T) {
+	for _, tc := range []struct {
+		step string
+		err  error
+		want string
+	}{
+		{"classify-program", errPublicProbe, "public_probe_failed"},
+		{"classify-program", errors.New("profile changed"), "program_profile_or_state"},
+		{"space", errSpace, "insufficient_space"},
+		{"space", errors.New("cannot inspect mount"), "configuration_or_runtime"},
+		{"program-preflight", errSpace, "insufficient_space"},
+		{"program-preflight", errPublicProbe, "public_probe_failed"},
+		{"program-preflight", errors.New("profile changed"), "recovery_or_profile"},
+	} {
+		t.Run(tc.step+"/"+tc.want, func(t *testing.T) {
+			e, h, run := receiptFixture(t)
+			e.h = preflightFailure{h, tc.step, tc.err}
+			original := e.st.Current
+			i := accepted(t, e, "prepare", e.st.Candidate.Release, "a")
+			run()
+			if tc.step == "program-preflight" {
+				h.calls = nil
+				i.ID, i.Preparation = strings.Repeat("b", 32), e.view().Preparation
+				if _, err := e.ticket(i.ID); err != nil || e.start("apply", i) != nil {
+					t.Fatal("apply")
+				}
+				run()
+			}
+			if j := e.view().Job; j.Phase != "refused" || j.Reason != tc.want || !reflect.DeepEqual(e.st.Current, original) ||
+				contains(h.calls, "stage") || contains(h.calls, "program-switch") || contains(h.calls, "program-restore") {
+				t.Fatal("wrong diagnosis or host action", j.Phase, j.Reason, h.calls)
+			}
+			restartAndVerifyReceipt(t, e, h, i.ID, "refused")
+		})
 	}
 }
 

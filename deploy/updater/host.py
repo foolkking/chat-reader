@@ -53,6 +53,10 @@ class PublicProbeFailed(ValueError):
     """No URLs, provider responses or credentials cross the control socket."""
 
 
+class ImageAbsent(ValueError):
+    """Only an explicit image lookup miss permits an unoccupied release tag."""
+
+
 def docker_read(path):
     """Local host only. Avoid launching dozens of CLI processes for small read
     probes in the cutover window. No URL, verb or socket path is an API input."""
@@ -72,6 +76,8 @@ def docker_read(path):
     try:
         conn.request("GET", "/v1.41/" + path)
         response = conn.getresponse()
+        if response.status == 404 and path.startswith("images/") and path.endswith("/json"):
+            raise ImageAbsent()
         need(response.status == 200)
         data = response.read((16 << 20) + 1)
         need(len(data) <= (16 << 20))
@@ -243,13 +249,48 @@ def durable(path, data, mode=0o600):
         os.close(fd)
 
 
-def poll(check, seconds=150):
+def poll(check, seconds=150, timeout_error=ValueError):
     stop = time.monotonic() + seconds
     while True:
         if check():
             return
-        need(time.monotonic() < stop)
+        if time.monotonic() >= stop:
+            raise timeout_error("guard")
         time.sleep(0.3)
+
+
+def measure_blob(reader, member, path, remaining):
+    """Read once. A cached layer still has to match the signed uncompressed diff ID."""
+    first = reader.read(min(64, member.size))
+    need(not first.startswith(b"\x28\xb5\x2f\xfd"))  # unsupported zstd
+    compressed = first.startswith(b"\x1f\x8b")
+    decoder = zlib.decompressobj(31) if compressed else None
+    digest = hashlib.sha256()
+    oci = path.startswith("blobs/sha256/")
+    encoded = hashlib.sha256() if compressed and oci else None
+    # Only small, plain OCI documents are needed after this member.
+    document = bytearray() if oci and not compressed and member.size <= 2 << 20 else None
+    size = 0
+    chunk = first
+    while chunk:
+        if encoded:
+            encoded.update(chunk)
+        while chunk:
+            block = decoder.decompress(chunk, 1 << 20) if decoder else chunk
+            size += len(block)
+            need(size <= remaining)
+            digest.update(block)
+            if document is not None:
+                document.extend(block)
+            if not decoder:
+                break
+            need(not decoder.unused_data)
+            chunk = decoder.unconsumed_tail
+        chunk = reader.read(1 << 20)
+    need(not decoder or decoder.eof)
+    if oci:
+        need(path == "blobs/sha256/" + (encoded or digest).hexdigest())
+    return size, "sha256:" + digest.hexdigest(), document
 
 
 def archive_admission(archive, release, measure_layers=False, retained=()):
@@ -265,7 +306,7 @@ def archive_admission(archive, release, measure_layers=False, retained=()):
     index = None
     documents = {}
     load_budget = 0
-    sizes = {}
+    measured = {}
     with gzip.open(str(archive), "rb") as stream, tarfile.open(
         fileobj=stream, mode="r|", bufsize=1024 * 1024
     ) as data:
@@ -288,25 +329,11 @@ def archive_admission(archive, release, measure_layers=False, retained=()):
             # OCI payloads can already be compressed inside docker save. Do not
             # use a guessed compression ratio to budget an unpacked image.
             if measure_layers and (path.startswith("blobs/sha256/") or path.endswith("layer.tar")):
-                start_size = load_budget
-                reader = data.extractfile(member)
-                first = reader.read(min(64, member.size))
-                need(not first.startswith(b"\x28\xb5\x2f\xfd"))  # Unsupported zstd => refuse before load.
-                if first.startswith(b"\x1f\x8b"):
-                    dec = zlib.decompressobj(31)
-                    chunk = first
-                    while chunk:
-                        load_budget += len(dec.decompress(chunk, 1 << 20))
-                        need(load_budget <= 32 << 30 and not dec.unused_data)
-                        chunk = dec.unconsumed_tail or reader.read(1 << 20)
-                    need(dec.eof)
-                    sizes[path] = load_budget - start_size
+                size, digest, raw = measure_blob(data.extractfile(member), member, path, (32 << 30) - load_budget)
+                load_budget += size
+                measured[path] = (size, digest)
+                if raw is None:
                     continue
-                load_budget += member.size
-                sizes[path] = member.size
-                if member.size > 2 * 1024**2:
-                    continue
-                raw = first + reader.read()
             elif member.size > 2 * 1024**2:
                 continue
             else:
@@ -328,6 +355,7 @@ def archive_admission(archive, release, measure_layers=False, retained=()):
         while stream.read(1024 * 1024):
             need(stream.tell() <= 32 * 1024**3)
         expanded = stream.tell()
+        need(expanded <= 32 << 30)
     need(manifest and len(manifest) <= 4)
     if index is not None:
         roots = index["manifests"]
@@ -383,10 +411,10 @@ def archive_admission(archive, release, measure_layers=False, retained=()):
         layers = cfg["rootfs"]["diff_ids"]
         need(len(layers) == len(row["Layers"]))
         for n, path in enumerate(row["Layers"], 1):
+            need(path in measured and measured[path][1] == layers[n - 1])
             chain = tuple(layers[:n])
             if chain not in chains:
-                need(path in sizes)
-                missing += sizes[path]
+                missing += measured[path][0]
                 chains.add(chain)
     return expanded + missing
 
@@ -1127,13 +1155,29 @@ class Host:
         need(actual == record["stamp"])
         return actual
 
-    def program_budget(self, load_bytes=0):
+    def release_layers(self, release, *, allow_missing):
+        # docker load assigns all four tags, including aliases that Compose
+        # normally resolves through API_IMAGE. An occupied tag must match.
+        layers = []
+        for tag in (*ROLES, "migrate"):
+            role = "web" if tag == "web" else "api"
+            ref = "chat-reader-" + tag + ":" + release["revision"]
+            try:
+                self.image(role, release, ref)
+            except ImageAbsent:
+                if allow_missing:
+                    continue
+                raise
+            layers.append(release["images"][role]["rootfs"])
+        return layers
+
+    def program_budget(self, load_bytes=0, download_bytes=0):
         # Account per actual filesystem. No new DB/volume archive is created.
         journal = self.dir
         docker = exact(docker_read("info")["DockerRootDir"], "dir")
         budget = {}
         for path, amount in (
-            (journal, 128 << 20),
+            (journal, (128 << 20) + download_bytes),
             (docker, (512 << 20) + load_bytes),
         ):
             dev = path.stat().st_dev
@@ -1146,8 +1190,10 @@ class Host:
         for role, path in (("web", "/login"), ("api", "/api/health")):
             rev, _ = self.role_image(role, target)
             marker = hashlib.sha256(("reader:" + role + ":" + rev).encode()).hexdigest()
-            need(self.probe(path, 200, marker))
-        need(self.probe("/api/admin/runtime-status", 401) and self.probe("/__updates/status", 404))
+            if not self.probe(path, 200, marker):
+                raise PublicProbeFailed()
+        if not (self.probe("/api/admin/runtime-status", 401) and self.probe("/__updates/status", 404)):
+            raise PublicProbeFailed()
 
     def program_ready(self, target, changed):
         # The image healthcheck runs on a timer. An actual HTTPS response from
@@ -1156,11 +1202,11 @@ class Host:
             try:
                 self.program_public(target)
                 return True
-            except ValueError:
+            except PublicProbeFailed:
                 return False
 
         self.live(target)
-        poll(ready, 60)
+        poll(ready, 60, PublicProbeFailed)
         receipt = self.running_receipt(target, changed)
         need(receipt["schema"] == target["schema"])
         started = receipt["roles"][ROLES.index("import-worker")][2]
@@ -1911,17 +1957,24 @@ class Host:
         f = self.dir
         old, new = self.old, self.new
         if op == "space":
-            need(shutil.disk_usage(str(f)).free >= new["archive_bytes"] + (128 << 20))
+            plan = distinct_json(exact(f / "plan.json").read_text())
+            if plan["mode"] == "program":
+                self.program_budget(download_bytes=new["archive_bytes"])
+            elif shutil.disk_usage(str(f)).free < new["archive_bytes"] + (128 << 20):
+                raise InsufficientSpace()
         elif op == "stage":
             archive = exact(f / "chat-reader-images.tar.gz")
-            plan = json.loads(exact(f / "plan.json").read_text())
+            plan = distinct_json(exact(f / "plan.json").read_text())
             fast = plan["mode"] == "program"
-            held = (
-                [self.inspect("image", self.image(k, old))["RootFS"]["Layers"] for k in ROLES] if fast else ()
-            )
-            expanded = archive_admission(archive, new, fast, held)
+            held = []
             if fast:
                 need(PROFILE.is_file() and plan["roles"] == new["transition"]["roles"])
+                for role in ROLES:
+                    self.image(role, old)
+                    held.append(self.role_image(role, old)[1]["rootfs"])
+                held.extend(self.release_layers(new, allow_missing=True))
+            expanded = archive_admission(archive, new, fast, held)
+            if fast:
                 self.program_budget(expanded)
             else:
                 self.run(
@@ -1931,8 +1984,13 @@ class Host:
                     quiet=True,
                 )
             self.run(["docker", "load", "-i", archive], timeout=3600, quiet=True)
-            for role in ROLES:
-                self.image(role, new)
+            if fast:
+                # Tag bindings may have changed during load. Re-read every one.
+                self.immutables.clear()
+                self.release_layers(new, allow_missing=False)
+            else:
+                for role in ROLES:
+                    self.image(role, new)
             need(
                 self.run(
                     [

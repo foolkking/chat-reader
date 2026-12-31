@@ -74,8 +74,8 @@ func (e *engine) program(dir string, old, next Release, fp, stage string, p cuto
 		return
 	}
 	call := func(op string) bool { _, err := e.h.perform(op, old, next, fp, dir); return err == nil }
-	if !call("program-preflight") {
-		e.endProgram("refused", "recovery_or_profile")
+	if _, err := e.h.perform("program-preflight", old, next, fp, dir); err != nil {
+		e.endProgram("refused", refusalReason(err, "recovery_or_profile"))
 		return
 	}
 	if !e.beginProgramSwitch(filepath.Base(dir), fp, j) {

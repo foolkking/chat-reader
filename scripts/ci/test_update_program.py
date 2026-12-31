@@ -9,6 +9,7 @@ import tarfile
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -300,6 +301,239 @@ class ProtectedHost(unittest.TestCase):
                     adapter.check_core(dict(node, HostConfig=dict(node["HostConfig"], **edits)))
             with self.assertRaises(ValueError):
                 adapter.check_core(dict(node, Mounts=[{"Destination": "/usr"}]))
+
+
+class ProgramImageAdmission(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.docker = self.root / "docker"
+        self.docker.mkdir()
+        self.h = h = object.__new__(host.Host)
+        h.dir = self.root / "job"
+        h.dir.mkdir()
+        h.immutables = {}
+        self.archive = h.dir / "chat-reader-images.tar.gz"
+        self.plan = {"mode": "program", "roles": ["web"]}
+        (h.dir / "plan.json").write_text(json.dumps(self.plan))
+        self.enterContext(patch.object(host, "PROFILE", h.dir / "plan.json"))
+        self.enterContext(patch.object(host, "docker_read", self.read_docker))
+        # The fixture disk holds only small tar files. Exercise the host's
+        # capacity checks independently with exact per-mount free byte counts.
+        self.enterContext(patch.object(host.shutil, "disk_usage", return_value=SimpleNamespace(free=1 << 30)))
+        self.commands = []
+        h.run = self.command
+        self.cached = {}
+        self.make_archive()
+
+    @staticmethod
+    def tar(entries):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w") as archive:
+            for name, data in entries.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        return out.getvalue()
+
+    def make_archive(self, *, different_parent=False, fault="", big=False):
+        # Legacy Docker save and nested gzip layers. The configs bind the
+        # uncompressed layer bytes, irrespective of their transport encoding.
+        h = self.h
+        revision = "b" * 40
+        h.new = {"revision": revision, "images": {}, "transition": self.plan,
+                 "repository": "fixture/reader", "schema": "same"}
+        top = self.tar({"top": b"x" * ((3 << 20) if big else 23781)})
+        root = self.tar({"base": b"common"})
+        raw = {"api": root, "web": self.tar({"base": b"second"}) if different_parent else root}
+        self.base, self.top = len(root), len(top)
+        files = {}
+        manifest = []
+        for role in ("api", "web"):
+            layers = [raw[role], top]
+            digests = ["sha256:" + host.sha(b) for b in layers]
+            labels = {"org.opencontainers.image.revision": revision,
+                      "org.opencontainers.image.source": "https://github.com/fixture/reader"}
+            cfg = json.dumps({"config": {"Labels": labels, "Env": ["ROLE=" + role]},
+                              "os": "linux", "architecture": "amd64",
+                              "rootfs": {"type": "layers", "diff_ids": digests}}).encode()
+            key = host.sha(cfg)
+            files[key + ".json"] = cfg
+            h.new["images"][role] = {"config": "sha256:" + key, "rootfs": digests, "engine_ids": ["sha256:" + key]}
+            tags = ["web"] if role == "web" else ["api", "import-worker", "migrate"]
+            paths = []
+            for n, data in enumerate(layers):
+                name = role + str(n) + "/layer.tar"
+                if role == "web" and fault == ("compressed" if n else "plain"):
+                    data = data[:-1] + b"!"
+                payload = gzip.compress(data, mtime=0) if n else data
+                if role == "web" and n and fault == "truncated":
+                    payload = payload[:-4]
+                files[name] = payload
+                paths.append(name)
+            manifest.append({"RepoTags": [f"chat-reader-{tag}:{revision}" for tag in tags],
+                             "Config": key + ".json", "Layers": paths})
+        files["manifest.json"] = json.dumps(manifest).encode()
+        raw = self.tar(files)
+        self.expanded = len(raw)
+        self.archive.write_bytes(gzip.compress(raw, mtime=0))
+        h.new["archive_bytes"] = self.archive.stat().st_size
+        h.old = dict(h.new, revision="a" * 40)
+        self.cache(h.old)
+
+    def cache(self, release):
+        for tag in (*host.ROLES, "migrate"):
+            role = "web" if tag == "web" else "api"
+            image = release["images"][role]
+            rev = release["revision"]
+            record = {"Id": image["config"], "RootFS": {"Layers": image["rootfs"]},
+                      "Os": "linux", "Architecture": "amd64", "Config": {"Labels": {
+                          "org.opencontainers.image.source": "https://github.com/fixture/reader",
+                          "org.opencontainers.image.revision": rev}}}
+            self.cached[f"chat-reader-{tag}:{rev}"] = self.cached[record["Id"]] = record
+
+    def read_docker(self, path):
+        if path == "info":
+            return {"DockerRootDir": str(self.docker)}
+        self.assertTrue(path.startswith("images/") and path.endswith("/json"))
+        ref = path[7:-5].replace("%3A", ":")
+        if ref not in self.cached:
+            raise host.ImageAbsent()
+        return self.cached[ref]
+
+    def command(self, args, **kwargs):
+        self.commands.append(args[:2])
+        if args[:2] == ["docker", "load"]:
+            self.cache(self.h.new)
+        else:
+            self.assertEqual(args[:2], ["docker", "run"])
+            return "same (head)"
+
+    def test_charge_only_verified_chains_including_distinct_parents(self):
+        for different in (False, True):
+            self.make_archive(different_parent=different, big=True)
+            layers = self.h.new["images"]["api"]["rootfs"]
+            distinct = (self.base + self.top) if different else 0
+            for held, missing in (([], self.base + self.top), ([layers[:1]], self.top), ([layers], 0)):
+                with self.subTest(different=different, missing=missing):
+                    self.assertEqual(host.archive_admission(self.archive, self.h.new, True, held),
+                                     self.expanded + missing + distinct)
+
+    def test_oci_name_and_unpacked_digest_cover_different_bytes(self):
+        layer = self.tar({"top": bytes(range(255)) * 16000})
+        for data in (layer, gzip.compress(layer, mtime=0)):
+            with self.subTest(compressed=data != layer):
+                name = "blobs/sha256/" + host.sha(data)
+                member = SimpleNamespace(size=len(data))
+                size, digest, _ = host.measure_blob(io.BytesIO(data), member, name, len(layer))
+                self.assertEqual((size, digest), (len(layer), "sha256:" + host.sha(layer)))
+                with self.assertRaises(ValueError):
+                    host.measure_blob(io.BytesIO(data), member, "blobs/sha256/" + "0" * 64, len(layer))
+                with self.assertRaises(ValueError):
+                    host.measure_blob(io.BytesIO(data), member, name, len(layer) - 1)
+
+    def test_damaged_layer_rejected_even_when_claimed_as_cached(self):
+        for fault in ("plain", "compressed", "truncated"):
+            with self.subTest(fault=fault):
+                self.commands.clear()
+                self.make_archive(fault=fault, big=True)
+                with self.assertRaises(ValueError) as refused:
+                    self.h.do("stage")
+                self.assertNotIsInstance(refused.exception, host.InsufficientSpace)
+                self.assertFalse(self.commands)
+
+    def test_program_public_timeout_identifies_an_unreachable_site_only(self):
+        h = self.h
+        h.live = lambda target: None
+        h.probe = lambda *args: False
+        with self.assertRaises(host.PublicProbeFailed):
+            h.do("classify-program")
+        with patch.object(host.time, "monotonic", side_effect=[0, 61]), self.assertRaises(host.PublicProbeFailed):
+            h.program_ready(h.new, ["web"])
+        with self.assertRaises(ValueError) as invalid:
+            h.program_ready(dict(h.new, revision="invalid"), ["web"])
+        self.assertNotIsInstance(invalid.exception, host.PublicProbeFailed)
+
+    def test_candidate_cache_credits_only_the_installed_prefix(self):
+        h = self.h
+        budget = []
+        h.program_budget = budget.append
+        for cached in ("none", "web", "all"):
+            with self.subTest(cached=cached):
+                self.make_archive(different_parent=True)
+                self.cached.clear()
+                h.immutables.clear()
+                h.old["images"] = {}
+                for role, image in h.new["images"].items():
+                    key = "sha256:" + host.sha(role.encode())
+                    h.old["images"][role] = dict(image, config=key, engine_ids=[key], rootfs=image["rootfs"][:1])
+                self.cache(h.old)
+                if cached != "none":
+                    self.cache(h.new)
+                    if cached == "web":
+                        for tag in ("api", "migrate", "import-worker"):
+                            self.cached.pop("chat-reader-" + tag + ":" + h.new["revision"])
+                h.do("stage")
+                expected = {"none": 2, "web": 1, "all": 0}[cached]
+                self.assertEqual(budget[-1], self.expanded + expected * self.top)
+
+    def test_budget_at_each_boundary_before_and_after_download(self):
+        # Simulate mount identity separately from reported free bytes.
+        real_stat = Path.stat
+        h = self.h
+        for split in (True, False):
+            def stat(path, *args, **kwargs):
+                result = real_stat(path, *args, **kwargs)
+                if path == self.docker and split:
+                    return os.stat_result((result.st_mode, result.st_ino, result.st_dev + 1, *result[3:]))
+                return result
+
+            for op in ("space", "stage", "switch"):
+                journal = (128 << 20) + (h.new["archive_bytes"] if op == "space" else 0)
+                engine = (512 << 20) + (self.expanded if op == "stage" else 0)
+                demand = {h.dir: journal, self.docker: engine} if split else {h.dir: journal + engine}
+                for low in [*demand, None]:
+                    with self.subTest(split=split, op=op, low=low):
+                        self.commands.clear()
+
+                        def usage(path):
+                            mount = Path(path) if split else h.dir
+                            return SimpleNamespace(free=demand[mount] - int(mount == low))
+
+                        def perform():
+                            h.program_budget() if op == "switch" else h.do(op)
+
+                        with patch.object(Path, "stat", stat), patch.object(host.shutil, "disk_usage", usage):
+                            if low:
+                                with self.assertRaises(host.InsufficientSpace):
+                                    perform()
+                            else:
+                                perform()
+                        self.assertEqual(self.commands, [["docker", "load"], ["docker", "run"]]
+                                         if not low and op == "stage" else [])
+
+    def test_same_tag_must_match_before_and_after_loading(self):
+        h = self.h
+        self.cache(h.new)
+        tag = "chat-reader-migrate:" + h.new["revision"]
+        self.cached[tag] = dict(self.cached[tag], Id="unexpected")
+        with self.assertRaises(ValueError) as refused:
+            h.do("stage")
+        self.assertNotIsInstance(refused.exception, host.InsufficientSpace)
+        self.assertFalse(self.commands)
+        self.cache(h.new)
+        h.immutables.clear()
+
+        def substitute(args, **kwargs):
+            self.command(args, **kwargs)
+            if args[:2] == ["docker", "load"]:
+                self.cached[tag] = dict(self.cached[tag], Id="unexpected")
+
+        h.run = substitute
+        with self.assertRaises(ValueError):
+            h.do("stage")
+        self.assertEqual(self.commands, [["docker", "load"]])
 
 
 class DurableReceipts(unittest.TestCase):
