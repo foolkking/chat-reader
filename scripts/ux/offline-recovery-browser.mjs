@@ -33,10 +33,11 @@ import {InteractionDialogProvider} from ${modulePath("components/interaction-dia
 import {configureOfflineAccess} from ${modulePath("lib/offline-access.ts")};
 import * as storage from ${modulePath("lib/offline-db.ts")};
 import * as downloads from ${modulePath("lib/offline-downloads.ts")};
+import {saveLocalReadingPosition} from ${modulePath("lib/reading-position-sync.ts")};
 async function main(){
  configureOfflineAccess(false);
  await storage.activateProtectedOfflineData(window.changeOwner ?? "synthetic-recovery-owner");
- window.gate={...downloads,storage,snapshot:async()=>({
+ window.gate={...downloads,storage,saveLocalReadingPosition,snapshot:async()=>({
    downloads:await downloads.listOfflineDownloads(),messages:await storage.offlineDb.messages.toArray(),
    conversations:await storage.offlineDb.conversations.toArray()
  }),seed:async(id)=>storage.importOfflinePackage("seed-"+id,await fetch("/seed/"+id))};
@@ -288,6 +289,16 @@ async function exerciseRecordUpdates() {
   const message = n => ({ id: `m${n}`, role: "user", conversation_id: id, order_key: String(n), turn_index: n,
     current_version: { id: `v${n}`, display_text: `数据 ${n} 🌊`, plain_text: `数据 ${n} 🌊` },
     render_blocks: [{ id: `block${n}`, block_index: 0, plain_text: `数据 ${n} 🌊` }], block_count: 1 });
+  const annotations = ["queued", "original", "copy"].map(key => ({
+    id: key, conversation_id: id, message_id: "m1", message_version_id: "v1", is_deleted: false,
+    annotation_type: "comment", comment_markdown: `Local ${key}`, quote: "数据", start_block_index: 0, start_offset: 1,
+    conflict_of_id: key === "copy" ? "original" : null, metadata: { message_order_key: "1" },
+  }));
+  const localSearch = annotations.map(item => ({
+    id: `local-annotation:${item.id}`, message_id: "m1", message_version_id: "v1", document_type: "annotation",
+    role: null, title: "Synthetic", plain_text: `Local ${item.id} 数据`, search_text: `Local ${item.id} 数据`,
+    order_key: "1", turn_index: null, metadata: { annotation_id: item.id, annotation_type: "comment", block_index: 0, character_offset: 1 },
+  }));
   const snapshot = revision => {
     const messages = Array.from({ length: revision }, (_, i) => message(i + 1));
     const attachments = [asset("b", "beta")];
@@ -295,10 +306,16 @@ async function exerciseRecordUpdates() {
     if (revision > 1) attachments.push(asset("c", "alpha"));
     if (revision === 5) attachments.splice(1, 1, asset("c", "gamma"));
     return { id, title: "Synthetic", offline_revision: revision, message_count: revision, turn_count: revision,
-      messages, headings: [], annotations: [], attachments, reading_position: null, notebook: null,
+      messages, headings: [], annotations: [], attachments,
+      reading_position: { id: "point", conversation_id: id, revision, message_id: `m${revision}`, block_index: 0,
+        scroll_offset: 42, anchor_data: { source: "remote" } },
+      notebook: revision > 1 ? { id: "draft", conversation_id: id, content_markdown: "Remote text" } : null,
       search_documents: messages.map(m => ({ id: "s" + m.id, message_id: m.id, document_type: "message", plain_text: m.current_version.plain_text })) };
   };
-  const inventory = copy => entries.flatMap(kind => copy[kind].map(row => hash(kind + "\n" + compact(row)))).sort();
+  const inventory = copy => entries.flatMap(kind => {
+    const rows = kind === "annotations" ? annotations : kind === "search_documents" ? [...copy[kind], ...localSearch] : copy[kind];
+    return rows.map(row => hash(kind + "\n" + compact(row)));
+  }).sort();
   const pack = (row, objects, changes, mode = "all") => Buffer.from(zipSync({
     "package.json": strToU8(JSON.stringify({ format: "chat-reader-offline-package", version: changes ? 4 : 3,
       update_mode: changes ? "record-delta" : "conversation-delta", changes, catalog_revision: "synthetic",
@@ -366,7 +383,7 @@ async function exerciseRecordUpdates() {
   try {
     await page.goto("https://offline-recovery.synthetic/");
     await page.waitForFunction(() => Boolean(window.gate));
-    await page.evaluate(async id => {
+    await page.evaluate(async ({ id, annotations }) => {
       await gate.seed(id);
       const db = gate.storage.offlineDb;
       const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
@@ -375,10 +392,33 @@ async function exerciseRecordUpdates() {
       await cache.delete(hashed);
       await db.notebooks.put({ id: "draft", conversation_id: id, content_markdown: "Local unsent text" });
       await db.outbox.put({ operation_id: "draft-op", conversation_id: id, entity_type: "notebook", entity_id: "draft" });
+      await db.annotations.bulkPut(annotations);
+      for (const item of annotations) await gate.storage.syncOfflineAnnotationSearch(item);
+      await db.outbox.put({ operation_id: "comment-op", conversation_id: id, entity_type: "annotation",
+        entity_id: "queued", payload: { comment_markdown: annotations[0].comment_markdown }, submitted: true });
+      await db.settings.put({ key: "sync-conflict:annotation:original", value: {
+        entity_type: "annotation", conversation_id: id, entity_id: "original", local_entity_id: "original", conflict_copy_id: "copy",
+      } });
+      await gate.saveLocalReadingPosition(id, { message_id: "m1", block_index: 0, scroll_offset: 73, anchor_data: { source: "local" } });
       window.writes = [];
       const put = Cache.prototype.put;
       Cache.prototype.put = function(key, response) { writes.push(key); return put.call(this, key, response); };
+    }, { id, annotations });
+    const workingCopy = () => page.evaluate(async id => {
+      const db = gate.storage.offlineDb;
+      return {
+        notes: await db.notebooks.toArray(), annotations: await db.annotations.toArray(),
+        index: await db.searchDocuments.where("document_type").equals("annotation").toArray(),
+        conflict: await db.settings.get("sync-conflict:annotation:original"),
+        outbox: await db.outbox.toArray(), position: await db.readingPositions.get(id),
+      };
     }, id);
+    const pending = await workingCopy();
+    assert.equal(pending.outbox.length, 3);
+    assert.equal(pending.position.scroll_offset, 73);
+    assert.deepEqual(pending.annotations, [...annotations].sort((a, b) => a.id.localeCompare(b.id)));
+    assert.equal(pending.index.length, 3);
+    assert.ok(pending.index.every(item => item.message_version_id === "v1" && item.plain_text.includes(item.metadata.annotation_id)));
     const run = prior => page.evaluate(async ({ id, prior }) => {
       if (prior) await gate.retryOfflineDownload(prior);
       const key = prior ?? (await gate.enqueueOfflineDownload({ scope: "conversation", scopeId: id, label: "Synthetic", assetMode: "all" })).id;
@@ -395,6 +435,7 @@ async function exerciseRecordUpdates() {
     assert.deepEqual(admissions[0], admissions[1]);
     assert.equal(first.status, "completed"); assert.equal(first.rows, 2); assert.equal(first.blocks, 2);
     assert.equal(first.updates, 0); assert.equal(first.pending, false); assert.equal(first.note, "Local unsent text");
+    assert.deepEqual(await workingCopy(), pending);
     const read = key => page.evaluate(async key => Array.from(await gate.storage.getOfflineAttachmentBytes(key)), key);
     assert.deepEqual(await read("c"), Array.from(file.alpha));
     const sizes = await page.evaluate(async id => {
@@ -442,6 +483,7 @@ async function exerciseRecordUpdates() {
     assert.equal(race.error, "OFFLINE_BASE_CHANGED"); assert.equal(race.rows, 3); assert.equal(race.updates, 1);
     const full = await run(race.id);
     assert.equal(full.status, "completed"); assert.equal(full.rev, 4); assert.equal(full.note, "Local unsent text");
+    assert.deepEqual(await workingCopy(), pending);
     assert.ok(!admissions.at(-1).input.change_base);
     assert.deepEqual(admissions.at(-1).input.known_revisions, {});
     lower = undefined; target = 5; file.gamma = Buffer.from("newer synthetic file");
@@ -466,6 +508,7 @@ async function exerciseRecordUpdates() {
     const failed = await run();
     assert.equal(failed.error, "QUOTA"); assert.equal(failed.rev, 4); assert.equal(failed.rows, 4);
     assert.equal(failed.blocks, 4); assert.equal(failed.note, "Local unsent text");
+    assert.deepEqual(await workingCopy(), pending);
     assert.deepEqual(await page.evaluate(() => window.oldDuringWrite), { messages: 4, data: Array.from(file.alpha) });
     assert.deepEqual(await read("c"), Array.from(file.alpha));
     const keys = () => page.evaluate(async () => (await (await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName)).keys())
@@ -473,6 +516,8 @@ async function exerciseRecordUpdates() {
     assert.deepEqual(await keys(), beforeUpdate);
     const attemptCount = admissions.length, next = await run(failed.id);
     assert.equal(next.status, "completed"); assert.equal(next.rev, 5); assert.equal(next.rows, 5);
+    assert.deepEqual(await workingCopy(), pending);
+    assert.equal(await page.evaluate(async id => (await gate.storage.offlineDb.settings.get(`reading-sync:${id}`)).value.server.revision, id), 5);
     assert.equal(admissions.length, attemptCount);
     assert.deepEqual(await read("c"), Array.from(file.gamma));
     const afterUpdate = await keys();
