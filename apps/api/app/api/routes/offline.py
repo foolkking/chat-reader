@@ -43,6 +43,7 @@ def create_offline_package(
             project_id=payload.project_id,
             known_revisions=payload.known_revisions,
             include_assets=payload.include_assets,
+            change_base=payload.change_base,
             idempotency_key=idempotency_key,
             subject_key=subject_key_from_request(request),
             ownership_scope=ownership_scope,
@@ -51,7 +52,8 @@ def create_offline_package(
         if not catalog.conversations:
             raise OfflinePackageError("Conversation not found.", 404)
         selected = catalog.conversations[0]
-        estimate = 0 if payload.known_revisions.get(selected.id) == selected.revision else selected.estimated_bytes
+        unchanged = not payload.change_base and payload.known_revisions.get(selected.id) == selected.revision
+        estimate = 0 if unchanged else selected.estimated_bytes
         db.commit()
         return OfflinePackageQueued(
             package_id=uuid.UUID(str(job.payload["package_id"])),

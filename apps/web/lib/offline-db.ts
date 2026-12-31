@@ -1,5 +1,7 @@
 import Dexie, { type DBCoreTransaction, type EntityTable } from "dexie";
 import { OfflinePackageImportError, openOfflineArchive } from "./offline-archive";
+import { offerOfflineChanges, removeChangedRows, verifyChangeTarget, type OfflineChangeManifest } from "./offline-changes";
+import { Sha256Accumulator } from "./offline-sha256";
 import { assertOfflineAccess, captureOfflineAccess, lockOfflineAccess } from "./offline-access";
 import { assertOfflineWritable } from "./offline-write-guard";
 import { offlineDownloadBlocksCleanup } from "./offline-download-progress";
@@ -24,6 +26,8 @@ export type OfflineConversationRecord = ConversationDetail & {
   downloaded_at: string;
   last_read_at: string | null;
   offline_asset_mode?: "none" | "small" | "all";
+  offline_generation?: string;
+  offline_package_id?: string;
   continuation?: OfflineContinuation;
   project_context?: { record_type: "project_context"; project_id: string; name: string; description: string | null; conversation_role: "member" } | null;
 };
@@ -75,6 +79,8 @@ type OfflinePackageMeta = {
 export type OfflineOutboxRecord = Omit<AnnotationSyncOperation, "entity_type"> & { entity_type: AnnotationSyncOperation["entity_type"] | "reading_position"; queued_at: string; attempts: number; last_error: string | null; submitted?: boolean; retry_after?: number };
 type OfflineSetting = { key: string; value: unknown };
 export type OfflineAttachmentRecord = {
+  /** Local cache owner for an identical verified file in this conversation. Never a server claim. */
+  offline_cache_id?: string;
   image_display_v1?: ImageDisplay | null;
   image_geometry_v1?: ImageGeometry | null;
   id: string;
@@ -379,7 +385,7 @@ async function resolveOfflineStorageContext(
   return namespacedOfflineStorageContext(userId);
 }
 
-type PackageConversation = Record<string, unknown> & {
+export type PackageConversation = Record<string, unknown> & {
   id: string;
   messages: Array<MessageListItem & Pick<OfflineMessageRecord, "source_refs" | "annotation_versions" | "author_label">>;
   headings: TocItem[];
@@ -393,9 +399,10 @@ type PackageConversation = Record<string, unknown> & {
 
 type OfflinePackagePayload = {
   format: "chat-reader-offline-package";
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   asset_mode?: "none" | "small" | "all";
-  update_mode?: "conversation-delta";
+  update_mode?: "conversation-delta" | "record-delta";
+  changes?: OfflineChangeManifest;
   base_revisions?: Record<string, number>;
   catalog_revision: string;
   scope: "conversation" | "project" | "all";
@@ -420,7 +427,8 @@ function validateOfflinePackageMessageCounts(payload: OfflinePackagePayload): vo
     // the embedded records before any previous offline copy is touched.
     if (declared === undefined || declared === null) continue;
     const expected = Number(declared);
-    if (!Number.isSafeInteger(expected) || expected < 0 || expected !== conversation.messages.length) {
+    if (!Number.isSafeInteger(expected) || expected < 0 ||
+        (payload.version === 4 ? expected < conversation.messages.length : expected !== conversation.messages.length)) {
       throw new OfflinePackageImportError("MALFORMED", "Offline package message count does not match its message records.");
     }
   }
@@ -444,7 +452,7 @@ function validateOfflinePackageStoreShape(payload: OfflinePackagePayload): void 
     if (conversation.reading_position !== null && conversation.reading_position !== undefined && typeof conversation.reading_position !== "object") {
       throw new OfflinePackageImportError("MALFORMED", `Offline package schema mismatch: conversations[${index}].reading_position must be an object or null.`);
     }
-    if (payload.version === 3 && conversation.attachments !== undefined && !Array.isArray(conversation.attachments)) {
+    if (payload.version >= 3 && conversation.attachments !== undefined && !Array.isArray(conversation.attachments)) {
       throw new OfflinePackageImportError("MALFORMED", `Offline package schema mismatch: conversations[${index}].attachments must be an array.`);
     }
   });
@@ -472,7 +480,7 @@ function offlineArchiveBudget(response: Response) {
   return [MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES, MAX_OFFLINE_ARCHIVE_ENTRY_BYTES, MAX_OFFLINE_ARCHIVE_EXPANDED_BYTES];
 }
 
-async function readOfflineArchiveBounded(response: Response, signal?: AbortSignal, maximum = MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES) {
+async function readOfflineArchiveBounded(response: Response, signal?: AbortSignal, maximum = MAX_OFFLINE_ARCHIVE_COMPRESSED_BYTES, expectedHash?: string) {
   const declared = response.headers.get("content-length");
   const length = declared === null ? null : Number(declared);
   const capacity = () => new OfflinePackageImportError("CAPACITY", "Offline package exceeds the safe per-conversation browser import limit.");
@@ -480,6 +488,7 @@ async function readOfflineArchiveBounded(response: Response, signal?: AbortSigna
   const reader = response.body?.getReader();
   if (!reader) throw new OfflinePackageImportError("MALFORMED", "Offline package response is empty.");
   let received = 0;
+  const digest = expectedHash ? new Sha256Accumulator() : undefined;
   try {
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -488,11 +497,13 @@ async function readOfflineArchiveBounded(response: Response, signal?: AbortSigna
         const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
         if (done) {
           if (length !== null && received !== length) throw new OfflinePackageImportError("MALFORMED", "Offline package download was truncated.");
+          if (digest && digest.digestHex() !== expectedHash) throw new OfflinePackageImportError("MALFORMED", "Offline package checksum mismatch.");
           controller.close();
           return;
         }
         received += value.byteLength;
         if (received > maximum) throw capacity();
+        digest?.update(value);
         controller.enqueue(value);
       },
     });
@@ -556,7 +567,11 @@ function estimateOfflineStorageBytes(
   );
 }
 
-export async function importOfflinePackage(packageId: string, response: Response, options: { signal?: AbortSignal; onWriting?: () => void | Promise<void>; expectedConversationId?: string } = {}): Promise<OfflinePackageMeta> {
+export async function importOfflinePackage(packageId: string, response: Response, options: {
+  signal?: AbortSignal; onWriting?: () => void | Promise<void>; expectedConversationId?: string;
+  expectedChange?: { sha256: string; assetMode: "none" | "small" | "all" };
+  expectedCopy?: { revision: number; generation: string } | null;
+} = {}): Promise<OfflinePackageMeta> {
   options.signal?.throwIfAborted();
   const access = captureOfflineAccess();
   const db = offlineDb;
@@ -571,7 +586,7 @@ export async function importOfflinePackage(packageId: string, response: Response
   if (declaredBytes > 0 && estimate?.quota !== undefined && estimate?.usage !== undefined && declaredBytes > estimate.quota - estimate.usage) {
     throw new OfflinePackageImportError("QUOTA", "Browser storage quota is too small for this offline package.");
   }
-  const compressed = await readOfflineArchiveBounded(response, options.signal, compressedLimit);
+  const compressed = await readOfflineArchiveBounded(response, options.signal, compressedLimit, options.expectedChange?.sha256);
   options.signal?.throwIfAborted();
   const check = () => { options.signal?.throwIfAborted(); assertOfflineAccess(access); };
   let archive: Awaited<ReturnType<typeof openOfflineArchive>>;
@@ -591,7 +606,7 @@ export async function importOfflinePackage(packageId: string, response: Response
     }
     throw new OfflinePackageImportError("MALFORMED", "Offline package metadata could not be read.", { cause });
   }
-  if (!payload || payload.format !== "chat-reader-offline-package" || ![1, 2, 3].includes(payload.version)) {
+  if (!payload || payload.format !== "chat-reader-offline-package" || ![1, 2, 3, 4].includes(payload.version)) {
     throw new OfflinePackageImportError("MALFORMED", "Unsupported offline package version.");
   }
   if (!Array.isArray(payload.conversations)) throw new OfflinePackageImportError("MALFORMED", "Offline package does not contain a valid conversation list.");
@@ -599,6 +614,14 @@ export async function importOfflinePackage(packageId: string, response: Response
     throw new OfflinePackageImportError("MALFORMED", "Offline package does not match the selected conversation.");
   }
   validateOfflinePackageStoreShape(payload);
+  if (payload.version === 4 && (!options.expectedConversationId || !options.expectedChange?.sha256
+      || payload.scope !== "conversation" || payload.scope_id !== options.expectedConversationId
+      || payload.asset_mode !== options.expectedChange.assetMode || payload.update_mode !== "record-delta")) {
+    throw new OfflinePackageImportError("MALFORMED", "Unexpected offline update.");
+  }
+  if (payload.version !== 4 && (payload.changes || payload.update_mode === "record-delta")) {
+    throw new OfflinePackageImportError("MALFORMED", "Invalid offline package format.");
+  }
   for (const conversation of payload.conversations) {
     try { conversation.continuation = await readOfflineContinuation(conversation.continuation); }
     catch (cause) { throw new OfflinePackageImportError("MALFORMED", "Offline Context files could not be read.", { cause }); }
@@ -635,16 +658,49 @@ export async function importOfflinePackage(packageId: string, response: Response
   const previousAttachments = conversationIds.length
     ? await db.attachments.where("conversation_id").anyOf(conversationIds).toArray()
     : [];
+  const previousById = new Map(previousAttachments.map(row => [row.id, row]));
+  const checkCopy = (local?: OfflineConversationRecord) => {
+    if (options.expectedCopy === undefined || !options.expectedConversationId) return;
+    const same = local
+      ? options.expectedCopy?.revision === local.offline_revision
+        && options.expectedCopy.generation === (local.offline_generation ?? local.downloaded_at)
+        && Number(payload.conversations[0].offline_revision) >= local.offline_revision
+      : options.expectedCopy === null;
+    if (!same) throw new OfflinePackageImportError("OFFLINE_BASE_CHANGED", "The selected offline copy changed.");
+  };
+  if (options.expectedConversationId && options.expectedCopy !== undefined) {
+    checkCopy(await db.conversations.get(options.expectedConversationId));
+  }
+  const changes = payload.version === 4 ? verifyChangeTarget(payload.changes, payload.conversations[0],
+    context.userId, payload.asset_mode, await db.conversations.get(conversationIds[0])) : undefined;
+  // The device can evict a file between admission and download. Recheck
+  // before any writes, including when the server retained every metadata row.
+  const proofs = changes ? await verifiedAssets(previousAttachments, payload.asset_mode!, check, options.signal) : new Map<string, OfflineAttachmentRecord>();
+  const reused = new Map<string, string>();
 
   try {
     await options.onWriting?.();
-    if (payload.version === 3) {
+    if (payload.version >= 3) {
       // Multiple attachment records can refer to the same physical object.
       const byPath = new Map<string, OfflineAttachmentRecord[]>();
       for (const conversation of payload.conversations) {
         for (const attachment of conversation.attachments ?? []) {
+          delete attachment.offline_cache_id;
+          // A change in tier can remove content_path, but never evicts an
+          // already downloaded original, including one shared by two IDs.
+          const existing = previousById.get(attachment.id);
+          if (!attachment.content_path && existing?.offline_cache_id && existing.conversation_id === conversation.id
+              && existing.sha256 === attachment.sha256 && existing.byte_size === attachment.byte_size) {
+            reused.set(attachment.id, existing.offline_cache_id);
+          }
+          const prior = proofs.get(attachment.sha256);
+          if (prior && prior.byte_size === attachment.byte_size) {
+            reused.set(attachment.id, prior.offline_cache_id ?? prior.id);
+            continue;
+          }
           if (!attachment.content_path) continue;
           const entry = archive.entries.get(attachment.content_path);
+          if (!entry && changes) throw new OfflinePackageImportError("OFFLINE_BASE_CHANGED", "An offline file is no longer available.");
           if (!entry || entry.name === "package.json" || entry.size !== attachment.byte_size || !/^[a-f0-9]{64}$/i.test(attachment.sha256)) {
             throw new OfflinePackageImportError("MALFORMED", "Offline attachment metadata does not match its archive entry.");
           }
@@ -668,6 +724,10 @@ export async function importOfflinePackage(packageId: string, response: Response
         }
         for (const attachment of records) {
           check();
+          if (changes && attachment !== records[0]) {
+            reused.set(attachment.id, records[0].id);
+            continue;
+          }
           const url = offlineAttachmentCacheUrl(attachment.id, attachment.sha256);
           if (!previousCacheEntries.has(url)) previousCacheEntries.set(url, await cache.match(url) ?? null);
           check();
@@ -692,6 +752,7 @@ export async function importOfflinePackage(packageId: string, response: Response
           .filter((item): item is OfflineConversationRecord => Boolean(item))
           .map((item) => [item.id, item]),
       );
+      if (options.expectedConversationId) checkCopy(existingConversations.get(options.expectedConversationId));
       const pendingOperations = conversationIds.length
         ? await db.outbox.where("conversation_id").anyOf(conversationIds).toArray()
         : [];
@@ -717,7 +778,12 @@ export async function importOfflinePackage(packageId: string, response: Response
       }
       const pendingAnnotations = await db.annotations.bulkGet(Array.from(pendingAnnotationIds));
       const pendingNotebooks = await db.notebooks.bulkGet(Array.from(pendingNotebookIds));
-      if (conversationIds.length) {
+      if (changes) {
+        const raw = payload.conversations[0];
+        verifyChangeTarget(changes, raw, context.userId, payload.asset_mode, existingConversations.get(raw.id));
+        await removeChangedRows(db, changes, raw, payload.asset_mode!, proofs, check);
+        await db.notebooks.where("conversation_id").equals(raw.id).delete();
+      } else if (conversationIds.length) {
         await Promise.all([
           db.messages.where("conversation_id").anyOf(conversationIds).delete(),
           db.blocks.where("conversation_id").anyOf(conversationIds).delete(),
@@ -758,6 +824,9 @@ export async function importOfflinePackage(packageId: string, response: Response
           }
         }
         const conversation = normalizeOfflineConversation(raw, now);
+        if (changes) conversation.message_count = changes.counts.messages;
+        conversation.offline_generation = crypto.randomUUID();
+        conversation.offline_package_id = packageId;
         conversation.offline_asset_mode = payload.asset_mode ?? (payload.version === 3 ? "all" : undefined);
         if (Array.isArray(raw.tags)) {
           await db.settings.put({ key: `conversation-tags:${raw.id}`, value: raw.tags });
@@ -774,12 +843,12 @@ export async function importOfflinePackage(packageId: string, response: Response
         // A package that advertises messages but writes none is corrupt. Do
         // not leave a misleading conversation shell in IndexedDB: fail the
         // package transaction so the previous offline copy remains intact.
-        if (messages.length) {
+        if (messages.length || changes) {
           let storedCount = await db.messages.where("conversation_id").equals(String(raw.id)).count();
-          if (storedCount === 0) {
+          if (!changes && storedCount === 0) {
             storedCount = (await db.messages.toArray()).filter((item) => String(item.conversation_id) === String(raw.id)).length;
           }
-          if (storedCount < messages.length) throw new OfflinePackageImportError("STORAGE_WRITE", "Offline package message records could not be verified.");
+          if (changes ? storedCount !== changes.counts.messages : storedCount < messages.length) throw new OfflinePackageImportError("STORAGE_WRITE", "Offline package message records could not be verified.");
         }
         if (blocks.length) await bulkPutChunked(db.blocks, blocks);
         if (raw.headings?.length) await bulkPutChunked(db.headings, raw.headings.map((item) => ({ ...item, conversation_id: raw.id })));
@@ -788,7 +857,7 @@ export async function importOfflinePackage(packageId: string, response: Response
             const { search_text, ...rest } = item;
             return {
               ...rest,
-              ...(search_text && search_text !== item.plain_text ? { search_text } : {}),
+              ...(typeof search_text === "string" && search_text !== item.plain_text ? { search_text } : {}),
               conversation_id: raw.id,
             };
           });
@@ -800,9 +869,20 @@ export async function importOfflinePackage(packageId: string, response: Response
         if (raw.attachments?.length) {
           await bulkPutChunked(db.attachments, raw.attachments.map((attachment) => ({
             ...attachment, conversation_id: raw.id,
+            offline_cache_id: reused.get(attachment.id) === attachment.id ? undefined : reused.get(attachment.id),
             image_display_v1: validatedImageDisplay(attachment.image_display_v1, attachment.sha256),
             image_geometry_v1: validatedImageGeometry(attachment.image_geometry_v1, attachment.sha256),
           })));
+        }
+        if (changes) {
+          const counts = await Promise.all([db.headings, db.searchDocuments, db.annotations, db.attachments].map(
+            table => table.where("conversation_id").equals(raw.id).count(),
+          ));
+          const target = changes.counts;
+          if (counts[0] !== target.headings || counts[1] !== target.search_documents
+              || counts[2] !== target.annotations || counts[3] !== target.attachments) {
+            throw new OfflinePackageImportError("STORAGE_WRITE", "Offline update could not be verified.");
+          }
         }
       }
       const localAnnotations = pendingAnnotations.filter((item): item is AnnotationRead => Boolean(item));
@@ -834,8 +914,14 @@ export async function importOfflinePackage(packageId: string, response: Response
   }
   const retainedCacheUrls = new Set(cachedUrls);
   // A lower download tier never clears files that are already available.
-  for (const raw of payload.conversations) for (const attachment of raw.attachments ?? []) {
-    for (const url of offlineAttachmentCacheUrls(attachment)) retainedCacheUrls.add(url);
+  if (changes || reused.size) {
+    await db.attachments.where("conversation_id").anyOf(conversationIds).each(attachment => {
+      for (const url of offlineAttachmentCacheUrls(attachment)) retainedCacheUrls.add(url);
+    });
+  } else {
+    for (const raw of payload.conversations) for (const attachment of raw.attachments ?? []) {
+      for (const url of offlineAttachmentCacheUrls(attachment)) retainedCacheUrls.add(url);
+    }
   }
   await Promise.all(
     previousAttachments
@@ -936,7 +1022,7 @@ export async function measureOfflineStorage(signal: AbortSignal) {
     bucket.records++;
     if (size) size.records += bytes;
   };
-  const attachments: Pick<OfflineAttachmentRecord, "conversation_id" | "id" | "sha256" | "byte_size">[] = [];
+  const attachments: Pick<OfflineAttachmentRecord, "conversation_id" | "id" | "sha256" | "byte_size" | "offline_cache_id">[] = [];
   const tables = [
     [db.messages, summary.content], [db.blocks, summary.content], [db.headings, summary.content],
     [db.searchDocuments, summary.searchIndex], [db.annotations, summary.notes], [db.notebooks, summary.notes],
@@ -957,8 +1043,8 @@ export async function measureOfflineStorage(signal: AbortSignal) {
       add(summary.attachments, item, size);
       if (size) size.total++;
       if (item.sha256 && item.resolution_status !== "missing" && item.downloadable !== false) {
-        const { id, conversation_id, sha256, byte_size } = item;
-        attachments.push({ id, conversation_id, sha256, byte_size });
+        const { id, conversation_id, sha256, byte_size, offline_cache_id } = item;
+        attachments.push({ id, conversation_id, sha256, byte_size, offline_cache_id });
       }
     });
   });
@@ -966,6 +1052,7 @@ export async function measureOfflineStorage(signal: AbortSignal) {
   if (attachments.length) {
     try {
       const cache = await caches.open(context.assetCacheName);
+      const counted = new Set<string>();
       for (const item of attachments) {
         check();
         const size = sizes.get(item.conversation_id);
@@ -976,8 +1063,12 @@ export async function measureOfflineStorage(signal: AbortSignal) {
           if (!response) continue;
           const length = await responseBodyBytes(response, check);
           if (item.byte_size >= 0 && length !== item.byte_size) continue;
-          summary.attachments.bytes += length;
-          if (size) { size.files += length; size.available++; }
+          if (!counted.has(url)) {
+            summary.attachments.bytes += length;
+            if (size) size.files += length;
+            counted.add(url);
+          }
+          if (size) size.available++;
           available = true;
           break;
         }
@@ -1194,16 +1285,82 @@ async function readVerifiedCachedAttachment(record: OfflineAttachmentRecord): Pr
   }
 }
 
-export async function inspectOfflineCopyAssets(conversationId: string, mode: "none" | "small" | "all"): Promise<{ total: number; available: number; required: number; missing: number; metadataKnown: boolean }> {
+function requiredAsset(record: OfflineAttachmentRecord, mode: "none" | "small" | "all") {
+  return mode !== "none" && Boolean(record.sha256) && record.resolution_status !== "missing" && record.downloadable !== false
+    && (mode === "all" || record.byte_size <= 10 * 1024 * 1024);
+}
+
+async function verifyCachedFile(cache: Cache, record: OfflineAttachmentRecord, check: () => void, signal?: AbortSignal) {
+  for (const url of offlineAttachmentCacheUrls(record)) {
+    const response = await cache.match(url);
+    check();
+    const reader = response?.body?.getReader();
+    if (!reader) continue;
+    const digest = new Sha256Accumulator();
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
+        check();
+        if (done) break;
+        size += value.byteLength;
+        if (size > record.byte_size) return false;
+        digest.update(value);
+      }
+      // Do not certify a legacy key behind a corrupt primary key. The
+      // Reader opens the primary first, so repair it with the next download.
+      return size === record.byte_size && digest.digestHex() === record.sha256;
+    } finally {
+      void reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+  }
+  return false;
+}
+
+async function verifiedAssets(records: OfflineAttachmentRecord[], mode: "none" | "small" | "all", check: () => void, signal?: AbortSignal) {
+  const verified = new Map<string, OfflineAttachmentRecord>();
+  if (mode === "none") return verified;
+  const cache = await caches.open(getActiveOfflineStorageContext().assetCacheName);
+  const seen = new Set<string>(), damaged = new Set<string>();
+  for (const record of records) {
+    check();
+    if (!requiredAsset(record, mode)) continue;
+    const key = offlineAttachmentCacheUrls(record)[0];
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (await verifyCachedFile(cache, record, check, signal)) verified.set(record.sha256, record);
+    else damaged.add(record.sha256);
+  }
+  for (const hash of damaged) verified.delete(hash);
+  return verified;
+}
+
+export async function prepareOfflineChanges(cid: string, mode: "none" | "small" | "all", signal: AbortSignal) {
+  const access = captureOfflineAccess(), db = offlineDb;
+  const check = () => { signal.throwIfAborted(); assertOfflineAccess(access); };
+  const local = await db.conversations.get(cid);
+  if (!local?.offline_asset_mode) return;
+  const attachments = await db.attachments.where("conversation_id").equals(cid).toArray();
+  check();
+  const proofs = await verifiedAssets(attachments, mode, check, signal);
+  check();
+  const base = await offerOfflineChanges(db, cid, getActiveOfflineStorageContext().userId, proofs, check);
+  check();
+  return base;
+}
+
+type AssetInspection = { total: number; available: number; required: number; missing: number; metadataKnown: boolean };
+export async function inspectOfflineCopyAssets(conversationId: string, mode: "none" | "small" | "all", verify = false): Promise<AssetInspection> {
   const access = captureOfflineAccess(), db = offlineDb;
   const conversation = await db.conversations.get(conversationId);
   const attachments = await db.attachments.where("conversation_id").equals(conversationId).toArray();
   let available = 0, required = 0, missing = 0;
+  const proofs = verify ? await verifiedAssets(attachments, mode, () => assertOfflineAccess(access)) : undefined;
   for (const attachment of attachments) {
-    const cached = Boolean(await readVerifiedCachedAttachment(attachment));
+    const needed = requiredAsset(attachment, mode);
+    const cached = proofs ? proofs.has(attachment.sha256) : Boolean(await readVerifiedCachedAttachment(attachment));
     if (cached) available += 1;
-    const needed = mode !== "none" && Boolean(attachment.sha256) && attachment.resolution_status !== "missing" && attachment.downloadable !== false
-      && (mode === "all" || attachment.byte_size <= 10 * 1024 * 1024);
     if (needed) { required += 1; if (!cached) missing += 1; }
   }
   assertOfflineAccess(access);
@@ -1328,10 +1485,11 @@ function offlineAttachmentRead(record: OfflineAttachmentRecord, contentUrl: stri
   };
 }
 
-function offlineAttachmentCacheUrls(record: Pick<OfflineAttachmentRecord, "id" | "sha256">): string[] {
+function offlineAttachmentCacheUrls(record: Pick<OfflineAttachmentRecord, "id" | "sha256" | "offline_cache_id">): string[] {
+  const id = record.offline_cache_id ?? record.id;
   return [
-    offlineAttachmentCacheUrl(record.id, record.sha256),
-    offlineAttachmentCacheUrl(record.id),
+    offlineAttachmentCacheUrl(id, record.sha256),
+    offlineAttachmentCacheUrl(id),
   ];
 }
 

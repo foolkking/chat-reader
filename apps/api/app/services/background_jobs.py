@@ -700,6 +700,7 @@ def queue_offline_package(
     known_revisions: dict[uuid.UUID, int] | None,
     idempotency_key: str | None,
     include_assets: str = "all",
+    change_base=None,
     subject_key: str = "local:default",
     ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
 ) -> BackgroundJob:
@@ -714,7 +715,14 @@ def queue_offline_package(
         ownership_scope=ownership_scope,
     )
     base_revisions = target_revisions(conversation_id, known_revisions)
-    changed = changed_conversations(conversations, base_revisions)
+    changes = None
+    if change_base is not None:
+        from app.services.offline_changes import ChangeRequest
+        try:
+            changes = ChangeRequest(change_base, subject_key, conversations[0], include_assets)
+        except ValueError as exc:
+            raise OfflinePackageError("OFFLINE_BASE_CHANGED", 409) from exc
+    changed = conversations if changes else changed_conversations(conversations, base_revisions)
     if idempotency_key:
         if len(idempotency_key) > 200:
             raise OfflinePackageError("Idempotency key is too long.")
@@ -734,7 +742,8 @@ def queue_offline_package(
         if existing is not None:
             expected = {"scope": scope, "conversation_id": str(conversation_id) if conversation_id else None,
                 "project_id": str(project_id) if project_id else None,
-                "known_revisions": {str(key): value for key, value in base_revisions.items()}, "include_assets": include_assets}
+                "known_revisions": {str(key): value for key, value in base_revisions.items()}, "include_assets": include_assets,
+                "change_base": changes.receipt if changes else None}
             # Older receipts could include the entire device catalog. Only the
             # selected conversation's base version affects this download.
             previous = dict(existing.payload)
@@ -760,6 +769,7 @@ def queue_offline_package(
             "project_id": str(project_id) if project_id else None,
             "known_revisions": {str(key): value for key, value in base_revisions.items()},
             "include_assets": include_assets,
+            **({"change_base": changes.receipt} if changes else {}),
             "subject_key": subject_key,
         },
         result={},
@@ -768,6 +778,8 @@ def queue_offline_package(
     )
     db.add(job)
     db.flush()
+    if changes:
+        changes.stage(db, job)
     return job
 
 
@@ -1621,6 +1633,7 @@ def process_background_job(
                         for key, value in dict(payload.get("known_revisions") or {}).items()
                     },
                     include_assets=str(payload.get("include_assets") or "all"),
+                    change_base=payload.get("change_base"),
                     progress_callback=report,
                     subject_key=str(
                         payload.get("subject_key")

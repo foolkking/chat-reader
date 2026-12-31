@@ -1,5 +1,7 @@
 /** Persist only recognized failure categories, never raw server exception text. */
 export function offlineGenerationFailureCode(message: string | null | undefined): string {
+  if (message === "OFFLINE_BASE_CHANGED") return message;
+  if (message === "OFFLINE_INDEX_PENDING" || message === "OFFLINE_INDEX_INCOMPLETE") return message;
   if (message === "OFFLINE_MESSAGE_INCOMPLETE") return message;
   if (message === "OFFLINE_CONTEXT_UNAVAILABLE" || message === "OFFLINE_CONTEXT_INTEGRITY") return message;
   if (message === "OFFLINE_ASSET_INTEGRITY" || message === "Offline attachment integrity check failed. Retry after repairing the attachment.") return "OFFLINE_ASSET_INTEGRITY";
@@ -9,6 +11,7 @@ export function offlineGenerationFailureCode(message: string | null | undefined)
 
 export function offlineFailureNeedsRebuild(code: string | null): boolean {
   return ["GONE", "EXPIRED_ARTIFACT", "GENERATION", "MALFORMED", "PARTIAL", "OFFLINE_MESSAGE_INCOMPLETE",
+    "OFFLINE_INDEX_PENDING", "OFFLINE_INDEX_INCOMPLETE", "OFFLINE_BASE_CHANGED",
     "OFFLINE_ASSET_INTEGRITY", "OFFLINE_ASSET_IO", "OFFLINE_CONTEXT_UNAVAILABLE", "OFFLINE_CONTEXT_INTEGRITY"].includes(code ?? "");
 }
 
@@ -20,6 +23,7 @@ export function offlineFailurePausesQueue(code: string): boolean {
  * Authorization/scope changes, unknown admissions and local I/O never do. */
 export function offlineFailureIsIndependent(code: string): boolean {
   return ["CAPACITY", "GENERATION", "MALFORMED", "GONE", "EXPIRED_ARTIFACT", "OFFLINE_MESSAGE_INCOMPLETE", "OFFLINE_ASSET_INTEGRITY",
+    "OFFLINE_INDEX_PENDING", "OFFLINE_INDEX_INCOMPLETE", "OFFLINE_BASE_CHANGED",
     "OFFLINE_CONTEXT_UNAVAILABLE", "OFFLINE_CONTEXT_INTEGRITY"].includes(code);
 }
 
@@ -29,6 +33,15 @@ export function offlineFailureCanRetry(code: string | null): boolean {
 
 export function offlineDownloadFailureMessage(code: string | null, zh: boolean, hasExistingCopies: boolean): string {
   const retained = hasExistingCopies ? (zh ? "现有副本已保留。" : " Existing copies are retained.") : "";
+  if (code === "OFFLINE_BASE_CHANGED") return (zh
+    ? "更新期间本机副本或附件发生变化。重试会重新核对账号和对话，下载完整副本。"
+    : "The local copy or its files changed. Retry to verify the account and conversation and download a full copy.") + retained;
+  if (code === "OFFLINE_INDEX_PENDING") return (zh
+    ? "这条对话的目录和搜索还在更新。请等任务完成后单独重试。"
+    : "The outline and search index are updating. Retry this conversation when the task finishes.") + retained;
+  if (code === "OFFLINE_INDEX_INCOMPLETE") return (zh
+    ? "这条对话的目录或搜索与正文不一致。请先在任务中重试索引重建，完成后再下载。"
+    : "The outline or search index is out of date. Retry the index rebuild in Tasks before downloading again.") + retained;
   if (code === "OFFLINE_MESSAGE_INCOMPLETE") return (zh
     ? "这条对话有消息缺少有效的当前版本。请联系管理员检查后，单独重试这条对话。"
     : "A message in this conversation has no valid current version. Ask an administrator to check it, then retry this conversation.") + retained;

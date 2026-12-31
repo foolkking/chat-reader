@@ -495,6 +495,7 @@ export async function queueOfflinePackage(
     conversation_id?: string;
     project_id?: string;
     known_revisions?: Record<string, number>;
+    change_base?: import("./offline-changes").OfflineChangeBase;
     include_assets?: "none" | "small" | "all";
   },
   idempotencyKey?: string,

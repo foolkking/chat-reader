@@ -31,12 +31,25 @@ class OfflineCatalogResponse(BaseModel):
     projects: list[OfflineCatalogProject]
 
 
+class OfflineChangeBase(BaseModel):
+    """The device's actual local copy. Neither identity nor hashes grant access."""
+
+    version: Literal[1]
+    account_id: UUID
+    conversation_id: UUID
+    revision: int = Field(ge=1)
+    generation: str = Field(pattern=r"^[a-f0-9]{64}$")
+    rows: str
+    assets: str
+
+
 class OfflinePackageCreate(BaseModel):
     scope: Literal["conversation"]
     conversation_id: UUID | None = None
     project_id: UUID | None = None
     known_revisions: dict[UUID, int] = Field(default_factory=dict)
     include_assets: Literal["none", "small", "all"] = "all"
+    change_base: OfflineChangeBase | None = None
 
     @model_validator(mode="after")
     def validate_scope_id(self) -> "OfflinePackageCreate":
@@ -44,6 +57,11 @@ class OfflinePackageCreate(BaseModel):
             raise ValueError("conversation_id is required for conversation scope.")
         if any(revision < 0 for revision in self.known_revisions.values()):
             raise ValueError("known_revisions values must be non-negative.")
+        if self.change_base is not None and (
+            self.change_base.conversation_id != self.conversation_id
+            or self.known_revisions.get(self.conversation_id, self.change_base.revision) != self.change_base.revision
+        ):
+            raise ValueError("Offline update base does not match the selected conversation.")
         return self
 
 

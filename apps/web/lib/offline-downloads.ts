@@ -3,7 +3,8 @@ export { offlineDownloadFailureMessage } from "./offline-download-errors";
 import { ApiRequestError, cancelTask, getOfflineCatalog, getTask, queueOfflinePackage } from "./api";
 import { liveQuery } from "dexie";
 import { assertOfflineAccess, captureOfflineAccess, notifyAuthenticationFailure, authenticationGeneration } from "./offline-access";
-import { importOfflinePackage, inspectOfflineCopyAssets, offlineDb, OfflinePackageImportError } from "./offline-db";
+import { importOfflinePackage, inspectOfflineCopyAssets, offlineDb, OfflinePackageImportError, prepareOfflineChanges } from "./offline-db";
+import type { OfflineChangeBase } from "./offline-changes";
 import { planOfflineConversationDownloads, sameOfflineDownloadTargets } from "./offline-download-plan";
 import { canUseServer } from "./server-session";
 import { offlineAuthenticationRequired } from "./offline-access";
@@ -19,6 +20,10 @@ export type OfflineDownload = {
   knownRevisions: Record<string, number>; cancelRequested: boolean; error: string | null;
   createdAt: string; updatedAt: string;
   admissionStarted?: boolean;
+  pendingBase?: OfflineChangeBase;
+  expectedCopy?: { revision: number; generation: string } | null;
+  expectsChanges?: boolean;
+  fullRetryIds?: string[];
   attemptRevision?: number;
   serverCancellation?: "pending" | "failed";
   targetConversationIds?: string[];
@@ -42,23 +47,35 @@ export async function listOfflineDownloads(db = offlineDb): Promise<OfflineDownl
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (b.enqueueOrder ?? 0) - (a.enqueueOrder ?? 0));
 }
 
-export async function usableOfflineRevisions(mode: OfflineAssetMode, ids?: readonly string[]): Promise<Record<string, number>> {
+export async function usableOfflineRevisions(mode: OfflineAssetMode, ids?: readonly string[],
+  remote?: readonly { id: string; revision: number }[]): Promise<Record<string, number>> {
   const access = captureOfflineAccess(), db = offlineDb;
   const revisions: Record<string, number> = {};
+  const latest = new Map(remote?.map(row => [row.id, row.revision]));
+  const outdated = new Set<string>();
+  function remember(local: { id: string; offline_revision: number; offline_asset_mode?: string }) {
+    revisions[local.id] = local.offline_revision;
+    if (local.offline_asset_mode && latest.has(local.id) && latest.get(local.id) !== local.offline_revision) {
+      outdated.add(local.id);
+    }
+  }
   // Only keep IDs and revisions across cache reads. Conversation rows can
   // contain large continuation files that are irrelevant to download planning.
   const selected = ids && new Set(ids);
   if (ids?.length === 1) {
     const local = await db.conversations.get(ids[0]);
-    if (local) revisions[local.id] = local.offline_revision;
+    if (local) remember(local);
   } else if (!selected || selected.size) {
     await db.conversations.each(local => {
-      if (!selected || selected.has(local.id)) revisions[local.id] = local.offline_revision;
+      if (!selected || selected.has(local.id)) remember(local);
     });
   }
   for (const id of Object.keys(revisions)) {
     assertOfflineAccess(access);
-    const assets = await inspectOfflineCopyAssets(id, mode);
+    // An outdated copy will be admitted regardless of asset state. Hash its
+    // files once when preparing that request, not during selection as well.
+    if (outdated.has(id)) continue;
+    const assets = await inspectOfflineCopyAssets(id, mode, true);
     if (!assets.metadataKnown || assets.missing) delete revisions[id];
   }
   assertOfflineAccess(access);
@@ -83,7 +100,7 @@ export async function reviewCopySelection(selection: CopySelection[], mode: Offl
     }
     if (!remote) { unavailable++; continue; }
     if (local && local.offline_revision === remote.revision) {
-      const assets = await inspectOfflineCopyAssets(item.id, mode);
+      const assets = await inspectOfflineCopyAssets(item.id, mode, true);
       if (assets.metadataKnown && !assets.missing) continue;
     }
     targets.push({ item, remote });
@@ -142,7 +159,7 @@ export async function enqueueOfflineDownload(input: { scope: OfflineDownload["sc
   const access = captureOfflineAccess(), db = offlineDb;
   const catalog = await withRequestDeadline(() => getOfflineCatalog());
   assertOfflineAccess(access);
-  const knownRevisions = await usableOfflineRevisions(input.assetMode, catalogScopeConversationIds(catalog, input.scope, input.scopeId));
+  const knownRevisions = await usableOfflineRevisions(input.assetMode, catalogScopeConversationIds(catalog, input.scope, input.scopeId), catalog.conversations);
   assertOfflineAccess(access);
   const targetConversationIds = planOfflineConversationDownloads(catalog, input.scope, input.scopeId, knownRevisions);
   if (expectedTargetIds && !sameOfflineDownloadTargets(expectedTargetIds, targetConversationIds)) {
@@ -191,7 +208,7 @@ export async function inspectOfflineDownloadRetryScope(id: string): Promise<{
   const catalog = await withRequestDeadline(() => getOfflineCatalog());
   assertOfflineAccess(access);
   const currentScopeIds = catalogScopeConversationIds(catalog, record.scope, record.scopeId);
-  const knownRevisions = await usableOfflineRevisions(record.assetMode, currentScopeIds);
+  const knownRevisions = await usableOfflineRevisions(record.assetMode, currentScopeIds, catalog.conversations);
   assertOfflineAccess(access);
   const originalIds = new Set(record.targetConversationIds);
   const targetConversationIds = planOfflineConversationDownloads(catalog, record.scope, record.scopeId, knownRevisions);
@@ -270,7 +287,7 @@ export async function retryOfflineDownload(
   const assetMode = options.assetMode ?? record.assetMode;
   assertOfflineAccess(access);
   const members = catalog ? catalogScopeConversationIds(catalog, record.scope, record.scopeId) : record.targetConversationIds;
-  const knownRevisions = rebuild ? await usableOfflineRevisions(assetMode, members) : record.knownRevisions;
+  const knownRevisions = rebuild ? await usableOfflineRevisions(assetMode, members, catalog?.conversations) : record.knownRevisions;
   assertOfflineAccess(access);
   const targetConversationIds = needsTargetReview && catalog
     ? planOfflineConversationDownloads(catalog, record.scope, record.scopeId, knownRevisions)
@@ -282,8 +299,13 @@ export async function retryOfflineDownload(
     ? Object.fromEntries(targetConversationIds.map(conversationId => [conversationId, crypto.randomUUID()]))
     : record.conversationIdempotencyKeys;
   const conversationResults: NonNullable<OfflineDownload["conversationResults"]> = rebuild ? {} : { ...record.conversationResults };
+  const fullRetryIds = new Set(record.fullRetryIds ?? []);
   if (rebuild && !needsTargetReview) (record.targetConversationIds ?? []).forEach((conversationId, index) => {
     const result = offlineConversationResult(record, conversationId, index);
+    if (result?.error === "OFFLINE_BASE_CHANGED") {
+      fullRetryIds.add(conversationId);
+      delete knownRevisions[conversationId];
+    }
     if (result?.state === "completed") conversationResults[conversationId] = result;
     // An unchanged capacity retry would be futile. Other failed children can
     // retry while this one remains visibly unresolved.
@@ -321,6 +343,7 @@ export async function retryOfflineDownload(
       assetMode, conversationResults, attemptRevision: (current.attemptRevision ?? 0) + 1,
       ...(reducedAssets && (current.jobId || current.admissionStarted) ? { serverCancellation: "pending" as const } : {}),
       ...(rebuild ? { jobId: null, packageId: null, admissionStarted: false, currentConversationId: undefined, currentConversationLabel: undefined,
+        pendingBase: undefined, expectedCopy: undefined, expectsChanges: false, fullRetryIds: [...fullRetryIds],
         idempotencyKey: crypto.randomUUID(), conversationIdempotencyKeys, knownRevisions,
         targetConversationIds, conversationCursor: 0 } : {}) });
   });
@@ -387,7 +410,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
       }
       const catalog = await withRequestDeadline(() => getOfflineCatalog(), signal);
       assertOfflineAccess(access);
-      const knownRevisions = await usableOfflineRevisions(record.assetMode, catalogScopeConversationIds(catalog, record.scope, record.scopeId));
+      const knownRevisions = await usableOfflineRevisions(record.assetMode, catalogScopeConversationIds(catalog, record.scope, record.scopeId), catalog.conversations);
       await check();
       record = await db.transaction("rw", db.settings, async () => {
         const current = (await db.settings.get(PREFIX + record.id))?.value as OfflineDownload;
@@ -415,7 +438,12 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
         }
         try {
           if (!catalogConversation) throw new DownloadFailure("UNAVAILABLE_TARGET");
-          if (record.knownRevisions[conversationId] === catalogConversation.revision) {
+          // Chromium may have committed Dexie just before the queue's cursor
+          // write was interrupted. Only the currently installed receipt counts.
+          const installed = record.currentConversationId === conversationId && record.packageId
+            ? await db.conversations.get(conversationId) : undefined;
+          const received = Boolean(installed && record.packageId === installed.offline_package_id);
+          if (received || (!record.currentConversationId && record.knownRevisions[conversationId] === catalogConversation.revision)) {
             cursor += 1;
             record = await patch(db, record.id, {
               conversationResults: { ...record.conversationResults, [conversationId]: {
@@ -424,7 +452,8 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
               conversationCursor: cursor,
               progress: Math.floor(cursor / Math.max(total, 1) * 100),
               ...(record.currentConversationId === conversationId
-              ? { jobId: null, packageId: null, currentConversationId: undefined, currentConversationLabel: undefined, admissionStarted: false }
+              ? { jobId: null, packageId: null, currentConversationId: undefined, currentConversationLabel: undefined, admissionStarted: false,
+                pendingBase: undefined, expectedCopy: undefined, expectsChanges: false }
                 : {}),
             });
             continue;
@@ -438,7 +467,13 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
             throw new OfflinePackageImportError("STORAGE_WRITE", "Offline download continuation is missing its retry receipt.");
           }
           if (!record.currentConversationId) {
-            record = await patch(db, record.id, { currentConversationId: conversationId, currentConversationLabel: catalogConversation.display_title, admissionStarted: true });
+            const local = await db.conversations.get(conversationId);
+            const pendingBase = local?.offline_asset_mode && !record.fullRetryIds?.includes(conversationId)
+              ? await prepareOfflineChanges(conversationId, record.assetMode, signal) : undefined;
+            await check();
+            record = await patch(db, record.id, { currentConversationId: conversationId, currentConversationLabel: catalogConversation.display_title,
+              expectedCopy: local ? { revision: local.offline_revision, generation: local.offline_generation ?? local.downloaded_at } : null,
+              admissionStarted: true, pendingBase, expectsChanges: Boolean(pendingBase) });
           }
           if (!record.jobId) {
             let queued: Awaited<ReturnType<typeof queueOfflinePackage>>;
@@ -447,11 +482,15 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                 scope: "conversation",
                 conversation_id: conversationId,
                 include_assets: record.assetMode,
+                ...(record.pendingBase ? { change_base: record.pendingBase } : {}),
                 known_revisions: record.knownRevisions[conversationId] === undefined
                   ? {}
                   : { [conversationId]: record.knownRevisions[conversationId] },
               }, childIdempotencyKey, requestSignal(signal));
             } catch (error) {
+              if (record.pendingBase && error instanceof ApiRequestError && [409, 413, 422].includes(error.status)) {
+                throw new DownloadFailure("OFFLINE_BASE_CHANGED");
+              }
               if (error instanceof ApiRequestError && [403, 404].includes(error.status)) {
                 throw new DownloadFailure("UNAVAILABLE_TARGET");
               }
@@ -461,6 +500,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
             record = await patch(db, record.id, {
               jobId: queued.job_id,
               packageId: queued.package_id,
+              pendingBase: undefined,
               state: "generating",
             });
           }
@@ -494,6 +534,9 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                 await importOfflinePackage(packageId, response, {
                   signal,
                   expectedConversationId: conversationId,
+                  expectedCopy: record.expectedCopy,
+                  expectedChange: record.expectsChanges
+                    ? { sha256: String(task.result.sha256 ?? ""), assetMode: record.assetMode } : undefined,
                   onWriting: async () => {
                     const writingProgress = Math.min(99, Math.floor((cursor + 0.98) / Math.max(total, 1) * 100));
                     record = await patch(db, record.id, { state: "writing", progress: writingProgress });
@@ -518,6 +561,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
                 packageId: null,
                 currentConversationId: undefined,
                 currentConversationLabel: undefined,
+                pendingBase: undefined, expectedCopy: undefined, expectsChanges: false,
                 admissionStarted: false,
                 state: "downloading",
                 progress: Math.floor(cursor / Math.max(total, 1) * 100),
@@ -543,6 +587,7 @@ async function runDownload(db: typeof offlineDb, initial: OfflineDownload, acces
               state: "failed", error: code, label: catalogConversation?.display_title, assetMode: record.assetMode, jobId: record.jobId ?? undefined,
             } },
             conversationCursor: cursor, jobId: null, packageId: null, currentConversationId: undefined, currentConversationLabel: undefined,
+            pendingBase: undefined, expectedCopy: undefined, expectsChanges: false,
             admissionStarted: false, state: "downloading", progress: Math.floor(cursor / Math.max(total, 1) * 100),
           });
         }
@@ -642,7 +687,7 @@ function packageInput(record: OfflineDownload) {
     project_id: record.scope === "project" ? record.scopeId : undefined, include_assets: record.assetMode, known_revisions: record.knownRevisions };
 }
 
-function activePackageAdmission(record: OfflineDownload): { input: ReturnType<typeof packageInput>; idempotencyKey: string } {
+function activePackageAdmission(record: OfflineDownload): { input: Parameters<typeof queueOfflinePackage>[0]; idempotencyKey: string } {
   const conversationId = record.currentConversationId;
   const childKey = conversationId ? record.conversationIdempotencyKeys?.[conversationId] : undefined;
   if (!conversationId || !childKey) return { input: packageInput(record), idempotencyKey: record.idempotencyKey };
@@ -652,6 +697,7 @@ function activePackageAdmission(record: OfflineDownload): { input: ReturnType<ty
       conversation_id: conversationId,
       project_id: undefined,
       include_assets: record.assetMode,
+      ...(record.pendingBase ? { change_base: record.pendingBase } : {}),
       known_revisions: record.knownRevisions[conversationId] === undefined
         ? {}
         : { [conversationId]: record.knownRevisions[conversationId] },

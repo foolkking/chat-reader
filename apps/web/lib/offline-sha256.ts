@@ -92,7 +92,11 @@ export class Sha256Accumulator {
       const s1 = rotateRight(words[index - 2], 17) ^ rotateRight(words[index - 2], 19) ^ (words[index - 2] >>> 10);
       words[index] = (words[index - 16] + s0 + words[index - 7] + s1) >>> 0;
     }
-    let [a, b, c, d, e, f, g, h] = this.state;
+    // This is the inner loop for every 64 bytes of a streamed file. Avoid
+    // constructing and advancing a typed-array iterator on every block.
+    const state = this.state;
+    let a = state[0], b = state[1], c = state[2], d = state[3];
+    let e = state[4], f = state[5], g = state[6], h = state[7];
     for (let index = 0; index < 64; index++) {
       const s1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);
       const choice = (e & f) ^ (~e & g);

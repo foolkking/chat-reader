@@ -15,7 +15,7 @@ from app.models.conversation_event import ConversationEvent
 from app.models.heading import Heading
 from app.services.conversation_revision import bump_offline_revision
 from app.models.import_record import utc_now
-from app.models.message import Message
+from app.models.message import Message, STANDALONE_ANSWER
 from app.services.canonical.turns import TurnCounter, renumbered_turns
 from app.services.exporting.selection_scope import uuid_members
 from app.models.message_version import MessageVersion
@@ -1729,6 +1729,55 @@ def create_manual_conversation(
     return ConversationCreateResult(conversation=conversation, messages=messages)
 
 
+def _tail_positions(
+    db: Session, conversation_id: uuid.UUID, anchor_id: uuid.UUID, count: int,
+) -> tuple[str, int, list[str]] | None:
+    """Preserve an established import's position convention on pure appends.
+
+    The caller holds the conversation lock. Check a bounded cursor of just the
+    navigation fields. Mixed formats, answer-only histories and exhausted key
+    widths still need the general insertion/renumbering path.
+    """
+    rows = db.query(Message.id, Message.role, Message.author_label, Message.turn_index, Message.order_key).filter(
+        Message.conversation_id == conversation_id, Message.is_deleted.is_(False),
+    ).order_by(Message.order_key)
+    last = rows.order_by(None).order_by(Message.order_key.desc()).first()
+    if (last is None or last.id != anchor_id or last.turn_index is None
+            or last.author_label == STANDALONE_ANSWER):
+        return None
+    width = len(last.order_key)
+    manual = width == MESSAGE_ORDER_INTEGER_WIDTH + 7
+
+    def compatible(key: str) -> bool:
+        if len(key) != width or not key.isascii():
+            return False
+        if manual:
+            return key[-7] == "." and key[:-7].isdigit() and key[-6:].isdigit()
+        return width in (6, 8) and key.isdigit()
+
+    if not compatible(last.order_key):
+        return None
+    if not manual:
+        keys = [str(int(last.order_key) + n).zfill(width) for n in range(1, count + 1)]
+    else:
+        keys = [_format_message_order_key(_order_value(last.order_key) + MESSAGE_ORDER_SCALE * n)
+                for n in range(1, count + 1)]
+    if len(keys[-1]) != width:
+        return None
+    base = None
+    turns = TurnCounter()
+    for row in rows.yield_per(128):
+        if not compatible(row.order_key) or row.role not in {"user", "assistant"}:
+            return None
+        if base is None:
+            if row.role != "user" or row.turn_index not in (0, 1):
+                return None
+            base = row.turn_index
+        if row.turn_index != turns.add(row) - 1 + base:
+            return None
+    return last.role, last.turn_index, keys
+
+
 def insert_manual_messages(
     db: Session,
     *,
@@ -1753,17 +1802,49 @@ def insert_manual_messages(
     elif len(messages) != 1:
         raise MessageEditError("A single insertion must contain exactly one message.", HTTPStatus.UNPROCESSABLE_ENTITY)
 
-    active = _active_messages(db, conversation_id)
-    anchor_index = _message_index(active, anchor_message_id)
-    anchor = active[anchor_index]
+    tail = _tail_positions(db, conversation_id, anchor_message_id, len(messages)) if position == "after" else None
+    if tail:
+        previous_role, turn, keys = tail
+    else:
+        active = _active_messages(db, conversation_id)
+        anchor_index = _message_index(active, anchor_message_id)
+        previous_role = active[anchor_index - 1 if position == "before" and anchor_index else anchor_index].role
     if mode == "single" and not messages[0][0]:
-        previous = anchor if position == "after" else (active[anchor_index - 1] if anchor_index > 0 else anchor)
-        messages = [("assistant" if previous.role == "user" else "user", messages[0][1])]
+        messages = [("assistant" if previous_role == "user" else "user", messages[0][1])]
     for role, text in messages:
         if role not in {"user", "assistant"}:
             raise MessageEditError("Only user and assistant messages can be inserted.", HTTPStatus.UNPROCESSABLE_ENTITY)
         _validate_message_text(db, conversation_id, text)
 
+    if not tail:
+        keys = _insertion_keys(db, active, conversation_id, anchor_message_id, position, len(messages))
+    now = utc_now()
+    created: list[Message] = []
+    for (role, text), key in zip(messages, keys, strict=True):
+        if tail and role == "user":
+            turn += 1
+        message, _version = _create_message_with_version(
+            db=db,
+            conversation_id=conversation_id,
+            role=role,
+            text=text,
+            order_key=key,
+            turn_index=turn if tail else None,
+            created_at=now,
+            edit_type="manual_insert",
+            edit_reason="manual message insertion",
+            created_by="user",
+            source_type="manual",
+            based_on_version_id=None,
+        )
+        created.append(message)
+    if not tail:
+        _refresh_turn_indexes(db, conversation_id)
+    _refresh_conversation_stats(db, conversation_id)
+    return MessageInsertResult(conversation=conversation, messages=created)
+
+
+def _insertion_keys(db, active, conversation_id, anchor_message_id, position, count):
     _ensure_gapped_order_keys(db, active)
     active = _active_messages(db, conversation_id)
     anchor_index = _message_index(active, anchor_message_id)
@@ -1774,44 +1855,13 @@ def insert_manual_messages(
         _order_value(active[anchor_index + 1].order_key) if anchor_index + 1 < len(active) else None
     )
     if right is None:
-        right = left + MESSAGE_ORDER_SCALE * (len(messages) + 1)
-    step = (right - left) / Decimal(len(messages) + 1)
+        right = left + MESSAGE_ORDER_SCALE * (count + 1)
+    step = (right - left) / Decimal(count + 1)
     if step < Decimal("0.000001"):
         _rebalance_active_order_keys(db, active)
         active = _active_messages(db, conversation_id)
-        anchor_index = _message_index(active, anchor_message_id)
-        return insert_manual_messages(
-            db,
-            conversation_id=conversation_id,
-            anchor_message_id=anchor_message_id,
-            position=position,
-            mode=mode,
-            messages=messages,
-            expected_offline_revision=expected_offline_revision,
-        )
-
-    now = utc_now()
-    created: list[Message] = []
-    for index, (role, text) in enumerate(messages, start=1):
-        order_value = left + (step * index)
-        message, _version = _create_message_with_version(
-            db=db,
-            conversation_id=conversation_id,
-            role=role,
-            text=text,
-            order_key=_format_message_order_key(order_value),
-            turn_index=None,
-            created_at=now,
-            edit_type="manual_insert",
-            edit_reason="manual message insertion",
-            created_by="user",
-            source_type="manual",
-            based_on_version_id=None,
-        )
-        created.append(message)
-    _refresh_turn_indexes(db, conversation_id)
-    _refresh_conversation_stats(db, conversation_id)
-    return MessageInsertResult(conversation=conversation, messages=created)
+        return _insertion_keys(db, active, conversation_id, anchor_message_id, position, count)
+    return [_format_message_order_key(left + step * index) for index in range(1, count + 1)]
 
 
 def _message_for_delete_or_restore(

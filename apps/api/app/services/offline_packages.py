@@ -271,6 +271,33 @@ def changed_conversations(
     ]
 
 
+def _check_offline_indexes(db: Session, conversation: Conversation) -> None:
+    """Read edit receipts in the same snapshot as the bodies and indexes.
+
+    Edit and enqueue commit together. The follow-up publishes the indexes
+    without advancing offline_revision again, so publishing in between would
+    leave a device permanently convinced that its stale index was current.
+    """
+    from app.services.background_jobs import ACTIVE_JOB_STATUSES
+
+    states = set(db.scalars(select(BackgroundJob.status).where(
+        BackgroundJob.job_type == "conversation_derived_rebuild",
+        # Legacy unowned conversations may have been edited by the migrated owner.
+        # The authorized conversation UUID, not a client field, scopes this read.
+        BackgroundJob.payload["conversation_id"].as_string() == str(conversation.id),
+        BackgroundJob.status != "committed",
+    ).distinct()))
+    if states.intersection(ACTIVE_JOB_STATUSES):
+        raise OfflineDependencyError("OFFLINE_INDEX_PENDING")
+    if states:
+        # A failed/cancelled task may since have been repaired by a different
+        # job. Its status alone cannot tell us whether this snapshot is valid.
+        from app.services.search.projection_check import inspect_projection
+
+        if inspect_projection(db, conversation.id).counts:
+            raise OfflineDependencyError("OFFLINE_INDEX_INCOMPLETE")
+
+
 def build_offline_package(
     db: Session,
     *,
@@ -280,6 +307,7 @@ def build_offline_package(
     conversation_id: uuid.UUID | None,
     project_id: uuid.UUID | None,
     known_revisions: dict[uuid.UUID, int] | None = None,
+    change_base: dict | None = None,
     include_assets: str = "all",
     progress_callback: ProgressCallback | None = None,
     subject_key: str = "local:default",
@@ -287,12 +315,20 @@ def build_offline_package(
 ) -> OfflinePackageArtifact:
     from app.services.exporting.archive_transaction import archive_read_snapshot
 
+    from app.services.offline_changes import open_changes, release_changes
+
     with archive_read_snapshot(db) as snapshot:
-        return _build_offline_package(snapshot, publication_db=db, job_id=job_id,
-            package_id=package_id, scope=scope, conversation_id=conversation_id,
-            project_id=project_id, known_revisions=known_revisions,
-            include_assets=include_assets, progress_callback=progress_callback,
-            subject_key=subject_key, ownership_scope=ownership_scope)
+        targets = select_conversations(snapshot, scope=scope, conversation_id=conversation_id,
+                                       project_id=project_id, ownership_scope=ownership_scope)
+        with open_changes(job_id, package_id, change_base, subject_key, targets[0], include_assets) as changes:
+            artifact = _build_offline_package(snapshot, publication_db=db, job_id=job_id,
+                package_id=package_id, scope=scope, conversation_id=conversation_id,
+                project_id=project_id, known_revisions=known_revisions,
+                include_assets=include_assets, progress_callback=progress_callback,
+                subject_key=subject_key, selected_conversations=targets, changes=changes)
+        if change_base:
+            release_changes(db, job_id, package_id)
+        return artifact
 
 
 def _build_offline_package(
@@ -308,19 +344,13 @@ def _build_offline_package(
     include_assets: str = "all",
     progress_callback: ProgressCallback | None = None,
     subject_key: str = "local:default",
-    ownership_scope: OwnershipScope = LEGACY_OWNERSHIP_SCOPE,
+    selected_conversations: list[Conversation],
+    changes,
 ) -> OfflinePackageArtifact:
     if include_assets not in {"none", "small", "all"}:
         raise OfflinePackageError("Unsupported offline attachment mode.")
-    selected_conversations = select_conversations(
-        db,
-        scope=scope,
-        conversation_id=conversation_id,
-        project_id=project_id,
-        ownership_scope=ownership_scope,
-    )
     base_revisions = target_revisions(selected_conversations[0].id, known_revisions)
-    conversations = changed_conversations(selected_conversations, base_revisions)
+    conversations = selected_conversations if changes else changed_conversations(selected_conversations, base_revisions)
     # Fail before serializing bodies, but retain final byte checks below: the
     # filesystem does not participate in the database's repeatable-read snapshot.
     affected = []
@@ -328,6 +358,7 @@ def _build_offline_package(
     for index, conversation in enumerate(conversations):
         _report(progress_callback, "checking_dependencies", 0, index, len(conversations))
         try:
+            _check_offline_indexes(db, conversation)
             offline_continuation(db, conversation.id)
         except OfflineDependencyError as exc:
             failure_code = failure_code or str(exc)
@@ -342,8 +373,12 @@ def _build_offline_package(
     capacity = effective_total_memory_bytes() if asset_count else None
     writeback = _CompactWriteback() if capacity and capacity <= 256 << 20 else None
     store = None
+    reused = 0
     for index, asset in enumerate(_asset_rows(db, assets)):
         _report(progress_callback, "checking_dependencies", 0, index, asset_count)
+        if changes and changes.has_asset(asset.sha256):
+            reused += 1
+            continue
         try:
             if store is None:
                 store = get_asset_store()
@@ -361,6 +396,7 @@ def _build_offline_package(
             raise
         except (OSError, ValueError) as exc:
             raise OfflineDependencyError("OFFLINE_ASSET_IO", affected_count=1) from exc
+    asset_count -= reused
     # Include the target even for an empty delta. Never enumerate unrelated
     # conversations, estimate their assets or place their IDs in the archive.
     catalog = _catalog_for_conversations(db, selected_conversations)
@@ -368,8 +404,9 @@ def _build_offline_package(
     total = max(len(conversations), 1)
     package_metadata = {
         "format": "chat-reader-offline-package",
-        "version": 3,
-        "update_mode": "conversation-delta",
+        # An old reader must never interpret a partial set as a replacement.
+        "version": 4 if changes else 3,
+        "update_mode": "record-delta" if changes else "conversation-delta",
         "base_revisions": {str(key): value for key, value in base_revisions.items()},
         "catalog_revision": catalog_revision,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -399,13 +436,18 @@ def _build_offline_package(
                     subject_key=subject_key,
                     progress_callback=progress_callback,
                     included_links=included_links,
+                    changes=changes,
                 )
             _report(progress_callback, "packaging_assets", 92, 0, asset_count)
             if writeback is not None and asset_count >= _METADATA_BATCH_SIZE:
                 # The message and search cursors are closed. Return parser
                 # scratch space before the first attachment and ZIP directory.
                 release_idle_heap()
-            for index, asset in enumerate(_asset_rows(db, assets), start=1):
+            index = 0
+            for asset in _asset_rows(db, assets):
+                if changes and changes.has_asset(asset.sha256):
+                    continue
+                index += 1
                 _write_verified_asset(archive, asset, progress_callback, index, asset_count,
                                       store=store, writeback=writeback)
                 _report(
@@ -563,6 +605,7 @@ def _write_package_payload(
     subject_key: str,
     progress_callback: ProgressCallback | None,
     included_links: ArchiveLinks,
+    changes=None,
 ) -> None:
     output.write(b"{")
     first_field = True
@@ -592,9 +635,13 @@ def _write_package_payload(
             included_links=included_links,
             tags=tag_mapping.get(conversation.id, []),
             progress_callback=report_conversation_phase,
+            changes=changes,
         )
         _report(progress_callback, "packaging_conversations", min(92, round(index * 90 / total)), index, total)
-    output.write(b"]}")
+    output.write(b"]")
+    if changes:
+        _write_json_field(output, "changes", changes.manifest(subject_key, conversations[0]), first=False)
+    output.write(b"}")
 
 
 def _write_conversation_payload(
@@ -607,6 +654,7 @@ def _write_conversation_payload(
     progress_callback: ConversationProgressCallback | None = None,
     tags: list[str] | None = None,
     included_links: ArchiveLinks | None = None,
+    changes=None,
 ) -> None:
     message_count = db.scalar(select(func.count()).select_from(Message).where(
         Message.conversation_id == conversation.id, Message.is_deleted.is_(False),
@@ -659,31 +707,36 @@ def _write_conversation_payload(
     for key, value in metadata.items():
         first_field = _write_json_field(output, key, value, first=first_field)
 
-    _write_json_key(output, "messages", first=first_field)
-    output.write(b"[")
+    def records(kind, values):
+        _write_json_key(output, kind, first=False)
+        if changes:
+            changes.write(output, kind, values, _write_json_value)
+        else:
+            _write_json_array(output, values)
+
     if progress_callback:
         progress_callback("packaging_messages", 0, message_count)
     processed = 0
-    with closing(_message_payloads(db, conversation.id, subject_key)) as messages:
+
+    def counted(messages):
+        nonlocal processed
         for message in messages:
-            if processed:
-                output.write(b",")
-            _write_json_value(output, message)
+            yield message
             processed += 1
             del message
             if progress_callback and (processed % _MESSAGE_BATCH_SIZE == 0 or processed == message_count):
                 progress_callback("packaging_messages", processed, message_count)
+
+    with closing(_message_payloads(db, conversation.id, subject_key)) as messages:
+        records("messages", counted(messages))
     if processed != message_count:
         raise OfflinePackageError("OFFLINE_MESSAGE_INCOMPLETE")
     if not message_count and progress_callback:
         progress_callback("packaging_messages", 1, 1)
-    output.write(b"]")
-
     if progress_callback:
         progress_callback("packaging_headings", 0, 1)
-    _write_json_key(output, "headings", first=False)
-    _write_json_array(
-        output,
+    records(
+        "headings",
         (
             _heading_payload(item)
             for item in db.query(Heading)
@@ -695,9 +748,8 @@ def _write_conversation_payload(
     if progress_callback:
         progress_callback("packaging_headings", 1, 1)
         progress_callback("packaging_search", 0, 1)
-    _write_json_key(output, "search_documents", first=False)
-    _write_json_array(
-        output,
+    records(
+        "search_documents",
         (
             _search_payload(item)
             for item in db.query(SearchDocument).options(defer(SearchDocument.search_tsv))
@@ -708,8 +760,7 @@ def _write_conversation_payload(
     if progress_callback:
         progress_callback("packaging_search", 1, 1)
         progress_callback("packaging_annotations", 0, 1)
-    _write_json_key(output, "annotations", first=False)
-    _write_json_array(output, _iter_annotations_payload(db, conversation.id, subject_key))
+    records("annotations", _iter_annotations_payload(db, conversation.id, subject_key))
     if progress_callback:
         progress_callback("packaging_annotations", 1, 1)
         progress_callback("packaging_metadata", 0, 1)
@@ -723,10 +774,9 @@ def _write_conversation_payload(
     if progress_callback:
         progress_callback("packaging_metadata", 1, 1)
         progress_callback("packaging_attachments", 0, 1)
-    _write_json_key(output, "attachments", first=False)
     with closing(_offline_attachment_payloads(db, conversation.id, asset_mode, stream_occurrences=True,
                                               included_links=included_links)) as items:
-        _write_json_array(output, items)
+        records("attachments", items)
     if progress_callback:
         progress_callback("packaging_attachments", 1, 1)
     output.write(b"}")
@@ -990,7 +1040,10 @@ def _write_json_value(output: BinaryIO, value: Any) -> None:
     elif isinstance(value, dict):
         output.write(b"{")
         first = True
-        for key, item in value.items():
+        entries = value.items()
+        if getattr(output, "sort_keys", False):
+            entries = sorted(entries, key=lambda entry: str(entry[0]).encode("utf-16-be"))
+        for key, item in entries:
             name = key if isinstance(key, str) else _JSON_ENCODER.encode(key)
             first = _write_json_field(output, name, item, first=first)
         output.write(b"}")

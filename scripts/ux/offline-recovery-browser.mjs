@@ -2,6 +2,7 @@
 // confirmation/focus. Only HTTP, preference/identity setup and unrelated
 // secondary panels are synthetic. No user archives or production services.
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -34,11 +35,12 @@ import * as storage from ${modulePath("lib/offline-db.ts")};
 import * as downloads from ${modulePath("lib/offline-downloads.ts")};
 async function main(){
  configureOfflineAccess(false);
- await storage.activateProtectedOfflineData("synthetic-recovery-owner");
+ await storage.activateProtectedOfflineData(window.changeOwner ?? "synthetic-recovery-owner");
  window.gate={...downloads,storage,snapshot:async()=>({
    downloads:await downloads.listOfflineDownloads(),messages:await storage.offlineDb.messages.toArray(),
    conversations:await storage.offlineDb.conversations.toArray()
  }),seed:async(id)=>storage.importOfflinePackage("seed-"+id,await fetch("/seed/"+id))};
+ if(window.changeOwner)return;
  const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
  createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><InteractionDialogProvider>
  <main style={{maxWidth:720,margin:"20px auto",padding:12}}><OfflineSyncCenter/></main>
@@ -80,6 +82,7 @@ const { chromium, expect } = require("@playwright/test");
 const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_USE_BUNDLED_CHROMIUM === "1" ? "chromium" : "chrome" });
 const results = [], errors = [];
 try {
+  await exerciseRecordUpdates();
   for (const width of [375, 800, 1440]) for (const locale of ["zh-CN", "en-US"]) for (const theme of ["light", "dark"]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: true });
     const page = await context.newPage();
@@ -265,3 +268,217 @@ try {
     "Synthetic HTTP/preferences/identity setup and secondary panes; real API client/queue, package decode, Dexie, Web Locks, UI and focus. Not authenticated server/PWA shell or physical device acceptance." }, null, 2));
   console.log(JSON.stringify({ passed: results.length, output: out }));
 } finally { await browser.close(); }
+
+// Independent wire-format producer. The real browser must send exactly the
+// digest of each original row, not a stored or blindly trusted inventory.
+async function exerciseRecordUpdates() {
+  const owner = randomUUID(), id = randomUUID();
+  const hash = value => createHash("sha256").update(value).digest("hex");
+  const entries = ["messages", "attachments", "headings", "annotations", "search_documents"];
+  const compact = value => JSON.stringify(value, (_key, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a === b ? 0 : 1)) : item);
+  const file = { alpha: Buffer.from("first synthetic file"), beta: Buffer.from("other synthetic file") };
+  const asset = (key, object) => ({
+    id: key, conversation_id: id, display_name: "同名.csv", original_filename: "同名.csv",
+    detected_mime_type: "text/plain", downloadable: true, resolution_status: "ready",
+    content_path: "assets/objects/" + object, byte_size: file[object].length, sha256: hash(file[object]),
+    image_display_v1: null, image_geometry_v1: null, occurrences: [],
+  });
+  const message = n => ({ id: `m${n}`, role: "user", conversation_id: id, order_key: String(n), turn_index: n,
+    current_version: { id: `v${n}`, display_text: `数据 ${n} 🌊`, plain_text: `数据 ${n} 🌊` },
+    render_blocks: [{ id: `block${n}`, block_index: 0, plain_text: `数据 ${n} 🌊` }], block_count: 1 });
+  const snapshot = revision => {
+    const messages = Array.from({ length: revision }, (_, i) => message(i + 1));
+    const attachments = [asset("b", "beta")];
+    if (revision < 3) attachments.push(asset("a", "alpha"));
+    if (revision > 1) attachments.push(asset("c", "alpha"));
+    if (revision === 5) attachments.splice(1, 1, asset("c", "gamma"));
+    return { id, title: "Synthetic", offline_revision: revision, message_count: revision, turn_count: revision,
+      messages, headings: [], annotations: [], attachments, reading_position: null, notebook: null,
+      search_documents: messages.map(m => ({ id: "s" + m.id, message_id: m.id, document_type: "message", plain_text: m.current_version.plain_text })) };
+  };
+  const inventory = copy => entries.flatMap(kind => copy[kind].map(row => hash(kind + "\n" + compact(row)))).sort();
+  const pack = (row, objects, changes, mode = "all") => Buffer.from(zipSync({
+    "package.json": strToU8(JSON.stringify({ format: "chat-reader-offline-package", version: changes ? 4 : 3,
+      update_mode: changes ? "record-delta" : "conversation-delta", changes, catalog_revision: "synthetic",
+      scope: "conversation", scope_id: id, asset_mode: mode, conversations: [row] })),
+    ...Object.fromEntries(objects.map(name => ["assets/objects/" + name, file[name]])),
+  }));
+  let target = 2, broken = false, dropReceipt = true, changeGeneration = false, lower;
+  const admissions = [], receipts = new Map();
+  const context = await browser.newContext(), page = await context.newPage();
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(owner => { window.changeOwner = owner; }, owner);
+  await page.route("https://offline-recovery.synthetic/**", async route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path === "/seed/" + id) return route.fulfill({ body: pack(snapshot(1), ["alpha", "beta"]) });
+    if (path === "/api/offline/catalog") return route.fulfill({ json: { projects: [], conversations: [
+      { id, revision: target, display_title: "Synthetic", estimated_bytes: 4000 },
+    ] } });
+    if (path === "/api/offline/packages") {
+      const key = req.headers()["idempotency-key"], input = req.postDataJSON(), base = input.change_base;
+      admissions.push({ key, input });
+      const copy = snapshot(target);
+      if (!base) {
+        receipts.set(key, pack(copy, ["alpha", "beta"]));
+      } else {
+        const prior = inventory(lower ?? snapshot(base.revision)), files = ["alpha", "beta"].filter(name => !broken || name !== "beta");
+        assert.equal(base.account_id, owner);
+        assert.equal(base.conversation_id, id);
+        assert.equal(Buffer.from(base.rows, "base64").toString("hex"), prior.join(""));
+        assert.equal(Buffer.from(base.assets, "base64").toString("hex"), files.map(name => hash(file[name])).sort().join(""));
+        const mask = Buffer.alloc(Math.ceil(prior.length / 8));
+        const counts = {};
+        for (const kind of entries) {
+          counts[kind] = copy[kind].length;
+          copy[kind] = copy[kind].filter(row => {
+            const i = prior.indexOf(hash(kind + "\n" + compact(row)));
+            if (i < 0 || broken && kind === "attachments" && row.id === "b") return true;
+            mask[i >> 3] |= 1 << (i % 8);
+            return false;
+          });
+        }
+        const signature = hash(["reader-offline-1", owner, id, "all", base.revision, base.generation,
+          hash(Buffer.from(base.rows, "base64")), hash(Buffer.from(base.assets, "base64"))].join("\n"));
+        const changes = { version: 1, account_id: owner, conversation_id: id, target_revision: target, counts,
+          kept: mask.toString("base64"), base: { revision: base.revision, generation: base.generation,
+            rows: prior.length, assets: files.length, signature } };
+        if (!receipts.has(key)) receipts.set(key, pack(copy, broken ? ["beta"] : target === 5 ? ["gamma"] : [], changes));
+      }
+      if (dropReceipt) { dropReceipt = false; return route.abort("connectionreset"); }
+      return route.fulfill({ status: 202, json: { job_id: key, package_id: key } });
+    }
+    if (path.startsWith("/api/tasks/")) {
+      const key = path.split("/").at(-1);
+      return route.fulfill({ json: { status: "committed", result: { package_id: key, sha256: hash(receipts.get(key)) } } });
+    }
+    if (path.endsWith("/download")) {
+      if (changeGeneration) {
+        changeGeneration = false;
+        await page.evaluate(id => gate.storage.offlineDb.conversations.update(id, { offline_generation: crypto.randomUUID() }), id);
+      }
+      return route.fulfill({ body: receipts.get(path.split("/").at(-2)) });
+    }
+    return route.fulfill({ contentType: path === "/bundle.js" ? "text/javascript" : path === "/style.css" ? "text/css" : "text/html",
+      body: path === "/bundle.js" ? bundle : path === "/style.css" ? styles.css : html });
+  });
+  try {
+    await page.goto("https://offline-recovery.synthetic/");
+    await page.waitForFunction(() => Boolean(window.gate));
+    await page.evaluate(async id => {
+      await gate.seed(id);
+      const db = gate.storage.offlineDb;
+      const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
+      const hashed = (await cache.keys()).find(key => key.url.includes("/assets/a/"));
+      await cache.put(hashed.url.slice(0, hashed.url.lastIndexOf("/")), await cache.match(hashed));
+      await cache.delete(hashed);
+      await db.notebooks.put({ id: "draft", conversation_id: id, content_markdown: "Local unsent text" });
+      await db.outbox.put({ operation_id: "draft-op", conversation_id: id, entity_type: "notebook", entity_id: "draft" });
+      window.writes = [];
+      const put = Cache.prototype.put;
+      Cache.prototype.put = function(key, response) { writes.push(key); return put.call(this, key, response); };
+    }, id);
+    const run = prior => page.evaluate(async ({ id, prior }) => {
+      if (prior) await gate.retryOfflineDownload(prior);
+      const key = prior ?? (await gate.enqueueOfflineDownload({ scope: "conversation", scopeId: id, label: "Synthetic", assetMode: "all" })).id;
+      await gate.resumeOfflineDownloads(new AbortController().signal);
+      const db = gate.storage.offlineDb;
+      const task = (await gate.listOfflineDownloads()).find(job => job.id === key);
+      return { id: key, status: task.state, error: task.error, rows: await db.messages.count(), blocks: await db.blocks.count(),
+        updates: writes.length, note: (await db.notebooks.get("draft"))?.content_markdown,
+        rev: (await db.conversations.get(id)).offline_revision, pending: Boolean(task.pendingBase) };
+    }, { id, prior });
+    const lost = await run();
+    assert.equal(lost.error, "NETWORK"); assert.equal(lost.rows, 1); assert.ok(lost.pending);
+    const first = await run(lost.id);
+    assert.deepEqual(admissions[0], admissions[1]);
+    assert.equal(first.status, "completed"); assert.equal(first.rows, 2); assert.equal(first.blocks, 2);
+    assert.equal(first.updates, 0); assert.equal(first.pending, false); assert.equal(first.note, "Local unsent text");
+    const read = key => page.evaluate(async key => Array.from(await gate.storage.getOfflineAttachmentBytes(key)), key);
+    assert.deepEqual(await read("c"), Array.from(file.alpha));
+    const sizes = await page.evaluate(async id => {
+      const measure = await gate.storage.measureOfflineStorage(new AbortController().signal);
+      return measure.sizes.get(id);
+    }, id);
+    assert.equal(sizes.available, 3);
+    assert.equal(sizes.files, file.alpha.length + file.beta.length);
+    // A tab can disappear after the library commit but before advancing
+    // the persistent queue cursor. The installed receipt completes recovery.
+    const before = admissions.length;
+    const resumed = await page.evaluate(async ({ taskId, id, packageId }) => {
+      const db = gate.storage.offlineDb, key = "offline-download:" + taskId;
+      const entry = await db.settings.get(key);
+      await db.settings.put({ key, value: { ...entry.value, state: "writing", conversationResults: {},
+        knownRevisions: {}, conversationCursor: 0, currentConversationId: id, packageId, jobId: packageId } });
+      await gate.resumeOfflineDownloads(new AbortController().signal);
+      return (await db.settings.get(key)).value;
+    }, { taskId: first.id, id, packageId: admissions[0].key });
+    assert.equal(resumed.state, "completed"); assert.equal(admissions.length, before);
+    await page.evaluate(async () => {
+      const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
+      const key = (await cache.keys()).find(k => k.url.includes("/assets/b/"));
+      await cache.put(key, new Response(new Uint8Array((await (await cache.match(key)).arrayBuffer()).byteLength)));
+      writes.length = 0;
+    });
+    broken = true;
+    const repair = await run();
+    assert.equal(repair.status, "completed"); assert.equal(repair.rev, 2); assert.equal(repair.updates, 1);
+    assert.deepEqual(await read("b"), Array.from(file.beta));
+    broken = false; target = 3;
+    const removed = await run();
+    assert.equal(removed.status, "completed"); assert.equal(removed.rows, 3); assert.equal(removed.updates, 1);
+    assert.deepEqual(await read("c"), Array.from(file.alpha));
+    assert.equal(await page.evaluate(() => gate.storage.offlineDb.attachments.count()), 2);
+    // Decreasing the tier must not evict an original kept under another
+    // attachment's older cache key.
+    lower = snapshot(3);
+    lower.attachments.forEach(item => { item.content_path = null; });
+    await page.route("https://offline-recovery.synthetic/lower", route => route.fulfill({ body: pack(lower, [], undefined, "none") }));
+    await page.evaluate(async () => gate.storage.importOfflinePackage("lower", await fetch("/lower")));
+    assert.deepEqual(await read("c"), Array.from(file.alpha));
+    changeGeneration = true; target = 4;
+    const race = await run();
+    assert.equal(race.error, "OFFLINE_BASE_CHANGED"); assert.equal(race.rows, 3); assert.equal(race.updates, 1);
+    const full = await run(race.id);
+    assert.equal(full.status, "completed"); assert.equal(full.rev, 4); assert.equal(full.note, "Local unsent text");
+    assert.ok(!admissions.at(-1).input.change_base);
+    assert.deepEqual(admissions.at(-1).input.known_revisions, {});
+    lower = undefined; target = 5; file.gamma = Buffer.from("newer synthetic file");
+    const beforeUpdate = await page.evaluate(async () => {
+      const db = gate.storage.offlineDb;
+      const cache = await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName);
+      const put = Cache.prototype.put;
+      Cache.prototype.put = async function (...args) {
+        await put.apply(this, args);
+        window.oldDuringWrite = {
+          messages: await db.messages.count(),
+          data: Array.from(await gate.storage.getOfflineAttachmentBytes("c")),
+        };
+      };
+      const original = db.packages.put;
+      db.packages.put = async function () {
+        db.packages.put = original;
+        throw new DOMException("Synthetic last write failed", "QuotaExceededError");
+      };
+      return (await cache.keys()).map(key => key.url).sort();
+    });
+    const failed = await run();
+    assert.equal(failed.error, "QUOTA"); assert.equal(failed.rev, 4); assert.equal(failed.rows, 4);
+    assert.equal(failed.blocks, 4); assert.equal(failed.note, "Local unsent text");
+    assert.deepEqual(await page.evaluate(() => window.oldDuringWrite), { messages: 4, data: Array.from(file.alpha) });
+    assert.deepEqual(await read("c"), Array.from(file.alpha));
+    const keys = () => page.evaluate(async () => (await (await caches.open(gate.storage.getActiveOfflineStorageContext().assetCacheName)).keys())
+      .map(key => key.url).sort());
+    assert.deepEqual(await keys(), beforeUpdate);
+    const attemptCount = admissions.length, next = await run(failed.id);
+    assert.equal(next.status, "completed"); assert.equal(next.rev, 5); assert.equal(next.rows, 5);
+    assert.equal(admissions.length, attemptCount);
+    assert.deepEqual(await read("c"), Array.from(file.gamma));
+    const afterUpdate = await keys();
+    assert.equal(afterUpdate.length, 2);
+    assert.ok(!afterUpdate.some(url => url.includes(hash(file.alpha))));
+    assert.ok(afterUpdate.some(url => url.includes(hash(file.gamma))));
+    console.log("Offline record updates passed with receipt replay, cache reuse, same-size repair, removal, conflict and full retry.");
+  } finally { await context.close(); }
+}

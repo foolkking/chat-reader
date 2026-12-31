@@ -1,7 +1,7 @@
 import { Inflate, ZipPassThrough } from "fflate";
 import { Sha256Accumulator } from "./offline-sha256";
 
-export type OfflinePackageImportErrorCode = "DOWNLOAD" | "QUOTA" | "CAPACITY" | "MALFORMED" | "STORAGE_WRITE";
+export type OfflinePackageImportErrorCode = "DOWNLOAD" | "QUOTA" | "CAPACITY" | "MALFORMED" | "STORAGE_WRITE" | "OFFLINE_BASE_CHANGED";
 
 export class OfflinePackageImportError extends Error {
   constructor(

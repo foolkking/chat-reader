@@ -21,6 +21,7 @@ function load(name, deps = {}, globals = {}) {
 const sha = load("offline-sha256");
 const streams = load("offline-export-stream", { "./offline-sha256": sha });
 const archive = load("offline-archive", { "./offline-sha256": sha });
+const changes = load("offline-changes", { "./offline-sha256": sha, "./offline-archive": archive });
 const deadline = load("request-deadline");
 const synthetic = strToU8("Synthetic attachment 数据 😀".repeat(6000));
 const path = "assets/objects/synthetic";
@@ -42,6 +43,7 @@ function fixture() {
     transaction(_mode, _tables, fn) { return fn(); }
   }
   const module = load("offline-db", { dexie: Dexie, "./offline-archive": archive, "./offline-access": access,
+    "./offline-sha256": sha, "./offline-changes": changes,
     "./offline-write-guard": {}, "./offline-download-progress": {}, "./request-deadline": deadline,
     "./reading-position-sync": {}, "./offline-continuation": { readOfflineContinuation: async () => undefined },
     "./image-display": { validatedImageDisplay: () => null, validatedImageGeometry: () => null },
