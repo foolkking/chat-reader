@@ -1,6 +1,7 @@
 # 文档导航
 
 - [2026-12-30 深度优化清单与分项验收](execution/DEEP_OPTIMIZATION_2026-12-30.md)
+- [附件引用巡检和修复](system/DATA_AND_STORAGE.md#attachment-audit) · [深历史、预演失效和事务验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-audit)
 - [上传暂存和断点](system/ADMINISTRATIVE_QUOTAS.md#staging-space) · [分片、归档与附件重试验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-disk)
 - [调额后继续](system/ADMINISTRATIVE_QUOTAS.md#recheck-limits) · [离线失败与重试](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#sync-rejection) · [选区、回执和真实调额](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-recheck)
 - [容量、全站并发和旧上限调整](system/ADMINISTRATIVE_QUOTAS.md#capacity-controls) · [迁移、冲突和实际账户额度](execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-admin)

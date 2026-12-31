@@ -1,5 +1,7 @@
 # Project State
 
+开发版[附件巡检和修复](docs/system/DATA_AND_STORAGE.md#attachment-audit)已核对当前版本归属和已拦截附件。隔离 PostgreSQL 的 [65,537 版本与 15,000 消息验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-audit)通过。长事务仍需持锁，导出包跨入口回导另验。未上线。
+
 开发版[上传暂存和续传](docs/system/ADMINISTRATIVE_QUOTAS.md#staging-space)修复了小尾片误拒、短写确认和附件重试中断。[故障、浏览器和跨平台验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-disk)已完成，保留 256 MiB 混合运行时登录被拒的样本。未上线。
 
 开发版[额度变更后继续原操作](docs/system/ADMINISTRATIVE_QUOTAS.md#recheck-limits)保留导入文件和导出选区，核对不重复提交。[离线修改](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#sync-rejection)按失败项隔离，保留真实冲突。见[07.07 隔离验证](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quota-recheck)。尚未上线。
