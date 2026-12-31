@@ -1,5 +1,6 @@
 # 文档导航
 
+- [离开登录队列](system/AUTHENTICATION_CONTRACT.md#leave-admission) · [排位交接与取消](execution/DEEP_OPTIMIZATION_2026-12-30.md#admission-cancel) · [100、150 账号实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#hundred-users) · [256 MiB 导入压力](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-pressure)
 - [低内存登录与会话竞争](system/AUTHENTICATION_CONTRACT.md#session-pressure) · [认证、注销和清理验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#login-pressure) · [容量输入与整栈短测](execution/DEEP_OPTIMIZATION_2026-12-30.md#stack-inputs)
 - [离线包、租约与临时输入](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#server-expiry) · [到期与抢锁验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-expiry) · [4 GiB 对话更新](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-large)
 - [切换账号与副本保护](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#account-switch) · [选择性重试](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-accounts) · [历史包升级与断网重开](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-history)

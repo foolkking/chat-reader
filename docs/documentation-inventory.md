@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[离开匿名登录队列](system/AUTHENTICATION_CONTRACT.md#leave-admission)、[09.03 交接与取消](execution/DEEP_OPTIMIZATION_2026-12-30.md#admission-cancel)、[多人实测和反例](execution/DEEP_OPTIMIZATION_2026-12-30.md#hundred-users)、入口及项目状态。
+
 2026-12-31 同步[登录与会话](system/AUTHENTICATION_CONTRACT.md#session-pressure)、[容量输入](system/PERFORMANCE_CAPACITY_CONTRACT.md#measurement-boundary)、[09.02 本地验证及整栈对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#login-pressure)、状态与导航。
 
 2026-12-31 同步[服务端制品清扫](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#server-expiry)、[08.09–08.10 验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-expiry)、09.01 观测起点、状态和导航。

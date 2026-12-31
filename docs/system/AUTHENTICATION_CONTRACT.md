@@ -30,6 +30,20 @@ places per event loop, in arrival order, until six seconds after the next
 check is due. A rolling window of 12 includes active and queued password
 requests and the last 1.25 seconds of ready responses. These checks use no
 account lookup, database session, database connection, password slot or login attempt.
+
+<a id="leave-admission"></a>
+
+On cancellation, page exit, a changed account or an interrupted poll, a
+browser that still holds a place sends one best-effort `DELETE` to the same
+path. It specifies the place in `X-Login-Place`, omits credentials and the
+body, and never waits for this request to finish before releasing the UI.
+The same-origin check still applies. A well-formed cancellation returns 204
+for a pending, unknown or already removed place. Only a pending place can
+be removed. The operation cannot issue a ready response, adjust the
+handoff rate, release an actual password slot or undo a successful login.
+If delivery fails, expiry still applies. A client that did not receive
+a place cannot cancel it early.
+
 Each poll runs through the usual origin checks, router, error handling and
 request logging on one ASGI task. Only this empty POST with a single JSON
 response avoids the streaming middleware bridges. While places are pending,

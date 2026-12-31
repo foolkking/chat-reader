@@ -1,5 +1,7 @@
 # Project State
 
+开发版[登录取消](docs/system/AUTHENTICATION_CONTRACT.md#leave-admission)可主动释放未使用的匿名排位。隔离环境 [512 MiB 轻量布局的 100、150 账号读写](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#hundred-users)已完成，排队仍慢。[256 MiB 五人轮换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-pressure)复现了导入资源不足。持续混合操作尚待验收，未上线。
+
 开发版[登录与会话](docs/system/AUTHENTICATION_CONTRACT.md#session-pressure)在低内存时先尝试释放闲置页再核验实际余量。并发续期和注销会核对旧会话状态。已完成[登录与清理回归](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#login-pressure)及 [256 MiB 五人短测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#stack-inputs)。持续高负载、远端和生产另验。
 
 开发版[离线包清扫](docs/system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#server-expiry)覆盖下载结束后被替换的包和终态任务暂存。[跨 4 GiB 追加](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-large)验证附件零传输和零重写。浏览器两次核验仍需约 51 秒。尚未上线。
