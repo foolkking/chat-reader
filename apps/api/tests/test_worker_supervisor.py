@@ -558,6 +558,44 @@ def test_compact_burst_reuses_only_the_clean_parent_and_switches_offline_profile
     assert loop.completed == 4 and loop.wait_count == 1 and not loop.held
 
 
+@pytest.mark.parametrize("pressure", [False, True])
+def test_single_offline_job_before_regular_work_keeps_only_an_eligible_clean_parent(monkeypatch, pressure):
+    loop, _ = _compact_loop(monkeypatch, jobs=3)
+    identities = list(loop.jobs)
+    probes = []
+
+    def claim(db, *, offline_only=False):
+        assert not offline_only
+        db.info["offline_package"] = loop.completed == 1
+        return loop.claim(db)
+
+    def pending(*, starting):
+        assert loop.held == {"guard", "execution"} and starting
+        probes.append(loop.completed)
+        return False
+
+    def room(*, running):
+        return not (pressure and running and loop.completed == 2)
+
+    def fallback(shutdown):
+        assert loop.events[-1][:2] == ("close", "compact_template")
+        return SimpleNamespace(activate=loop.spawn)
+
+    monkeypatch.setattr(supervisor, "claim", claim)
+    monkeypatch.setattr(supervisor, "_offline_waiting", pending)
+    monkeypatch.setattr(supervisor, "_room_for_standby", room)
+    monkeypatch.setattr(supervisor, "prepare_execution_child", fallback)
+    loop.after_child = lambda: setattr(loop.shutdown, "requested", loop.completed == 3)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert probes == [2]
+    assert [e[1] for e in loop.events if e[0] == "claim"] == identities
+    assert loop.events.count(("start_template", "compact_template")) == 1
+    assert loop.events.count(("fork", "compact_template")) == (2 if pressure else 3)
+    assert loop.events.count(("reconcile",)) == 3
+    assert [e[1] for e in loop.events if e[0] == "child_exited"] == [i[1] for i in identities]
+    assert loop.completed == 3 and not loop.held and loop.active_child is None and not loop.wait_count
+
+
 @pytest.mark.parametrize("reason", ["pressure", "broken", "shutdown"])
 def test_compact_failure_before_claim_retires_child_before_fallback(monkeypatch, reason):
     loop, template = _compact_loop(monkeypatch, jobs=1)

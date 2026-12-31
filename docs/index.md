@@ -1,5 +1,6 @@
 # 文档导航
 
+- [离线包与普通任务交替](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#mixed-template) · [进程启动、CPU 与压力实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-template)
 - [预览和后台解析顺序](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#parser-turns) · [锁竞争、撤销和并发实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#parser-turns)
 - [程序切换和传输包清理](system/ONLINE_UPDATES.md#program-receipts) · [双向角色核对、预检期间失效和文件归属验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-receipts)
 - [多人混合操作](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users) · [预览排队](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#preview-turns) · [设备授权](system/AUTHENTICATION_CONTRACT.md#device-polls) · [额度读取](system/ADMINISTRATIVE_QUOTAS.md#policy-snapshot) · [同时读写与失败分解](execution/DEEP_OPTIMIZATION_2026-12-30.md#simultaneous-requests)

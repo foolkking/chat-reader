@@ -4737,7 +4737,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "d4f3ab6f0402408545443d0147a3a7a90a3c9de9f5d06ec3f216e8cb93e1b6a9",
+      "source_lf_sha256": "5af2dce9ff6186d85588ed96c8bbf317bbdfd0eb0cdd9439b11ca54861a5df28",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -4787,6 +4787,8 @@
         "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[False]",
         "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[True]",
         "tests/test_worker_supervisor.py::test_compact_burst_reuses_only_the_clean_parent_and_switches_offline_profile",
+        "tests/test_worker_supervisor.py::test_single_offline_job_before_regular_work_keeps_only_an_eligible_clean_parent[False]",
+        "tests/test_worker_supervisor.py::test_single_offline_job_before_regular_work_keeps_only_an_eligible_clean_parent[True]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[pressure]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[broken]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[shutdown]",
@@ -4809,6 +4811,8 @@
         "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[False]",
         "tests/test_worker_supervisor.py::test_compact_maintenance_uses_one_fresh_child_between_leased_jobs[True]",
         "tests/test_worker_supervisor.py::test_compact_burst_reuses_only_the_clean_parent_and_switches_offline_profile",
+        "tests/test_worker_supervisor.py::test_single_offline_job_before_regular_work_keeps_only_an_eligible_clean_parent[False]",
+        "tests/test_worker_supervisor.py::test_single_offline_job_before_regular_work_keeps_only_an_eligible_clean_parent[True]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[pressure]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[broken]",
         "tests/test_worker_supervisor.py::test_compact_failure_before_claim_retires_child_before_fallback[shutdown]",
@@ -4818,7 +4822,7 @@
         "tests/test_worker_supervisor.py::test_pressure_reasons_use_only_known_signals_and_back_off_on_exhaustion",
         "tests/test_worker_supervisor.py::test_abnormal_exit_reports_cgroup_deltas_without_attributing_a_kill"
       ],
-      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work."
+      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",

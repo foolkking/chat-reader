@@ -863,14 +863,21 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 retire_idle()
                                 previous_offline = False
                         if adaptive and sys.platform == "linux" and previous_offline and not template_unavailable:
-                            if not _can_prepare_offline(template is not None) or not _offline_waiting(
-                                starting=template is None,
+                            # A general parent has not seen the offline child's
+                            # input. Switch profiles only for a predicted burst.
+                            # A mixed queue still goes through prepare_compact's
+                            # ordinary headroom, expiry and fresh-child checks.
+                            offline_ready = template is not None and template.offline_only
+                            if not _can_prepare_offline(running=offline_ready) or not _offline_waiting(
+                                starting=not offline_ready,
                             ):
-                                retire_idle()
+                                if offline_ready:
+                                    retire_idle()
                                 previous_offline = False
                             else:
                                 from app.workers.offline_template import OfflineTemplate
-                                if template is None:
+                                if not offline_ready:
+                                    retire_idle()
                                     template = OfflineTemplate(spawn("offline_template", uuid.UUID(int=0), uuid.UUID(int=0)))
                                 if not template.prepare(shutdown):
                                     retire_idle()
@@ -999,7 +1006,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 prepare_ms=round(1000 * (prepared_at - preparation_start), 3),
                                 claim_ms=round(1000 * (delivery_at - prepared_at), 3),
                                 execution_exit_ms=round(1000 * (last_execution_exit_at - delivery_at), 3))
-                        if template is not None and (child.returncode != 0 or template.offline_only != offline):
+                        if template is not None and (child.returncode != 0 or (template.offline_only and not offline)):
                             retire_idle()
                         elif template is not None and not template.offline_only:
                             standby_ready_at = last_execution_exit_at
