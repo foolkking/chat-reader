@@ -1,5 +1,6 @@
 import Dexie, { type DBCoreTransaction, type EntityTable } from "dexie";
 import { OfflinePackageImportError, openOfflineArchive } from "./offline-archive";
+import { ASSET_SLICE_BYTES, assetWorkBudget, createAssetDigest } from "./offline-asset-stream";
 import { offerOfflineChanges, removeChangedRows, verifyChangeTarget, type OfflineChangeManifest } from "./offline-changes";
 import { Sha256Accumulator } from "./offline-sha256";
 import { assertOfflineAccess, captureOfflineAccess, lockOfflineAccess } from "./offline-access";
@@ -658,7 +659,7 @@ export async function importOfflinePackage(packageId: string, response: Response
   let packageJsonBytes: number;
   let payload: OfflinePackagePayload;
   try {
-    archive = await openOfflineArchive(compressed.blob, entryLimit, expandedLimit, check);
+    archive = await openOfflineArchive(compressed.blob, entryLimit, expandedLimit, check, options.signal);
     const entry = archive.entries.get("package.json");
     if (!entry) throw new OfflinePackageImportError("MALFORMED", "Offline package is missing package.json.");
     packageJsonBytes = entry.size;
@@ -1072,9 +1073,11 @@ function spaceBucketForSetting(row: OfflineSetting): "pending" | "metadata" {
 async function responseBodyBytes(response: Response, check: () => void, expectedHash?: string, signal?: AbortSignal, max = Infinity): Promise<number> {
   if (!response.body) return 0;
   const reader = response.body.getReader();
-  const digest = expectedHash ? new Sha256Accumulator() : null;
   let total = 0;
   try {
+    check();
+    const digest = expectedHash ? await createAssetDigest(max, signal) : null;
+    const yieldIfBusy = assetWorkBudget(check);
     while (true) {
       check();
       const { done, value } = await withRequestDeadline(() => reader.read(), signal, 30_000);
@@ -1085,7 +1088,12 @@ async function responseBodyBytes(response: Response, check: () => void, expected
         void reader.cancel().catch(() => undefined);
         return -1;
       }
-      digest?.update(value);
+      if (digest) {
+        for (let offset = 0; offset < value.byteLength; offset += ASSET_SLICE_BYTES) {
+          digest.update(value.subarray(offset, offset + ASSET_SLICE_BYTES));
+          await yieldIfBusy();
+        }
+      }
     }
   } catch (error) {
     void reader.cancel().catch(() => undefined);

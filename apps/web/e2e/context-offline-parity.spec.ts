@@ -1,16 +1,66 @@
 import { openReaderAction } from "./reader-actions";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { randomUUID } from "node:crypto";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { settingsAppearance } from "./settings-test-helper";
 import { waitForAdaptiveAnalysis } from "./import-test-helper";
 
 test.use({ trace: "off", viewport: { width: 1440, height: 1000 }, extraHTTPHeaders: { Origin: "http://127.0.0.1:3107" } });
 test.skip(process.env.E2E_CONTEXT_EXPORT !== "1", "Requires isolated API and live worker");
+
+function repackedHeaders(headers: Record<string, string>, body: Buffer) {
+  const result: Record<string, string> = { ...headers, "content-length": String(body.byteLength) };
+  for (const key of ["content-encoding", "content-range", "etag", "content-md5", "transfer-encoding"]) delete result[key];
+  return result;
+}
+
+// Old producers emitted one consistent receipt and archive. Repacking only
+// the download simulates corruption, which the library must reject.
+async function serveLegacyPackage(page: Page) {
+  const prepared = new Map<string, { body: Buffer; headers: Record<string, string> }>();
+  const delivered = new Set<string>();
+  const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  await page.route(/\/api\/tasks\/[a-f0-9-]{36}$/i, async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const task = await response.json();
+    const result = task.result;
+    if (task.status !== "committed" || !result?.package_id) return route.fulfill({ response });
+    const path = `/api/offline/packages/${result.package_id}/download`;
+    expect(result.download_url).toBe(path);
+    const download = await route.fetch({ url: new URL(path, route.request().url()).href });
+    expect(download.ok()).toBe(true);
+    const original = await download.body();
+    expect(original.byteLength).toBe(result.byte_size);
+    expect(hash(original)).toBe(result.sha256);
+    const members = unzipSync(original);
+    const payload = JSON.parse(strFromU8(members["package.json"]));
+    for (const conversation of payload.conversations) {
+      delete conversation.project_context;
+      for (const message of conversation.messages) delete message.annotation_versions;
+    }
+    members["package.json"] = strToU8(JSON.stringify(payload));
+    const body = Buffer.from(zipSync(members));
+    result.byte_size = body.byteLength;
+    result.sha256 = hash(body);
+    expect(result.sha256).not.toBe(hash(original));
+    prepared.set(path, { body, headers: repackedHeaders(download.headers(), body) });
+    const receipt = Buffer.from(JSON.stringify(task));
+    await route.fulfill({ body: receipt, headers: repackedHeaders(response.headers(), receipt) });
+  });
+  await page.route("**/api/offline/packages/*/download", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const archive = prepared.get(path);
+    if (!archive) throw new Error("Missing legacy package receipt");
+    delivered.add(path);
+    await route.fulfill(archive);
+  });
+  return delivered;
+}
 
 async function downloadPackage(page: Page, info: TestInfo, name: string) {
   const pending = page.waitForEvent("download");
@@ -101,33 +151,14 @@ for (const legacy of [false, true]) test(`${legacy ? "legacy optional-member com
   const online = await downloadPackage(page, info, "online");
 
   // Exercise real worker packaging, HTTP download and app ingestion. Never seed IndexedDB.
-  if (legacy) await page.route("**/api/offline/packages/*/download", async route => {
-    const response = await route.fetch();
-    expect(response.ok()).toBe(true);
-    const members = unzipSync(await response.body());
-    const payload = JSON.parse(strFromU8(members["package.json"]));
-    for (const conversation of payload.conversations) {
-      delete conversation.project_context;
-      for (const message of conversation.messages) delete message.annotation_versions;
-    }
-    members["package.json"] = strToU8(JSON.stringify(payload));
-    const body = Buffer.from(zipSync(members));
-    const headers = response.headers();
-    // The transformed archive has a different length and representation from
-    // the fetched response. Do not retain stale transport metadata.
-    delete headers["content-encoding"];
-    delete headers["content-range"];
-    delete headers["etag"];
-    delete headers["content-md5"];
-    headers["content-length"] = String(body.byteLength);
-    await route.fulfill({ response, body, headers });
-  });
+  const legacyDownloads = legacy ? await serveLegacyPackage(page) : null;
   await page.goto(`/library?conversationId=${id}`);
   // Original-byte parity needs the reader's explicit attachment opt-in.
   await expect(page.getByRole("combobox", { name: "Offline attachments", exact: true })).toHaveValue("none");
   await page.getByRole("combobox", { name: "Offline attachments", exact: true }).selectOption("all");
   await page.getByRole("button", { name: "Download offline copy", exact: true }).click();
   await expect(page.locator(`[data-message-id="${message.id}"]`).first()).toBeVisible();
+  if (legacyDownloads) expect(legacyDownloads.size).toBe(1);
   await expect(page.locator("p:visible, span:visible", { hasText: /^(Offline ready|Existing offline version is available)/ }).first()).toBeVisible();
   await context.setOffline(true);
   await page.reload();

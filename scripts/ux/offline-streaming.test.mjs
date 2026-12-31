@@ -19,17 +19,19 @@ function load(name, deps = {}, globals = {}) {
   return exports;
 }
 const sha = load("offline-sha256");
-const streams = load("offline-export-stream", { "./offline-sha256": sha });
-const archive = load("offline-archive", { "./offline-sha256": sha });
-const changes = load("offline-changes", { "./offline-sha256": sha, "./offline-archive": archive });
 const deadline = load("request-deadline");
+const assetDeps = { "./offline-sha256": sha, "./request-deadline": deadline };
+const assetStream = load("offline-asset-stream", assetDeps);
+const streams = load("offline-export-stream", { "./offline-sha256": sha });
+const archive = load("offline-archive", { "./offline-asset-stream": assetStream });
+const changes = load("offline-changes", { "./offline-sha256": sha, "./offline-archive": archive });
 const synthetic = strToU8("Synthetic attachment 数据 😀".repeat(6000));
 const path = "assets/objects/synthetic";
 const attachment = id => ({ id, conversation_id: "c", content_path: path, byte_size: synthetic.length,
   sha256: digest(synthetic), detected_mime_type: "text/plain", display_name: "file.txt" });
 const access = { captureOfflineAccess: () => 1, assertOfflineAccess: () => {} };
 
-function fixture() {
+function fixture({ assetsModule = assetStream, accessModule = access } = {}) {
   const assets = new Map(), versions = [], rows = {};
   const storage = { estimate: async () => ({ quota: 1e9, usage: 123 }) };
   const cache = {
@@ -43,7 +45,8 @@ function fixture() {
     use() {}
     transaction(_mode, _tables, fn) { return fn(); }
   }
-  const module = load("offline-db", { dexie: Dexie, "./offline-archive": archive, "./offline-access": access,
+  const module = load("offline-db", { dexie: Dexie, "./offline-archive": archive, "./offline-access": accessModule,
+    "./offline-asset-stream": assetsModule,
     "./offline-sha256": sha, "./offline-changes": changes,
     "./offline-write-guard": {}, "./offline-download-progress": {}, "./request-deadline": deadline,
     "./reading-position-sync": {}, "./offline-continuation": { readOfflineContinuation: async () => undefined },
@@ -71,6 +74,140 @@ function fixture() {
   };
   return { run, assets, db, module, rows, cache, storage };
 }
+
+test("a repacked full download with a stale receipt cannot publish any metadata or file", async () => {
+  const f = fixture();
+  const pack = title => zipSync({ [path]: synthetic, "package.json": strToU8(JSON.stringify({
+    format: "chat-reader-offline-package", version: 3,
+    conversations: [{ id: "c", title, messages: [], headings: [], annotations: [], search_documents: [],
+      attachments: [attachment("file")] }],
+  })) });
+  const bytes = pack("repacked");
+  const install = expectedHash => f.module.importOfflinePackage("p", new Response(bytes), { expectedHash, expectedConversationId: "c" });
+  await assert.rejects(install(digest(pack("original"))), { code: "MALFORMED", message: /checksum mismatch/ });
+  assert.equal(f.rows.conversations.length, 0);
+  assert.equal(f.rows.packages.length, 0);
+  assert.equal(f.assets.size, 0);
+  await install(digest(bytes));
+  assert.equal(f.rows.packages.length, 1);
+  assert.equal(f.assets.size, 1);
+});
+
+test("large files use independent streaming digests and remain verifiable without the optional chunk", async () => {
+  const bytes = new Uint8Array(2 ** 20 + 19).fill(37), other = bytes.slice(3);
+  other[other.length - 1]++;
+  const wasm = require("hash-wasm");
+  let initialized = 0;
+  const accelerated = load("offline-asset-stream", { ...assetDeps,
+    "hash-wasm": { createSHA256() { initialized++; return wasm.createSHA256(); } } });
+  await accelerated.createAssetDigest(8);
+  assert.equal(initialized, 0);
+  const [a, b] = await Promise.all([bytes, other].map(file => accelerated.createAssetDigest(file.length)));
+  assert.equal(initialized, 2);
+  a.update(bytes.subarray(0, 17));
+  b.update(other);
+  a.update(bytes.subarray(17));
+  assert.equal(a.digestHex(), digest(bytes));
+  assert.equal(b.digestHex(), digest(other));
+
+  let failed = 0;
+  const offline = { createSHA256() { failed++; throw new Error("chunk unavailable"); } };
+  for (const supported of [false, true]) {
+    const fallback = load("offline-asset-stream", { ...assetDeps, "hash-wasm": offline },
+      { WebAssembly: supported ? WebAssembly : undefined });
+    for (const file of [bytes, other]) {
+      const hash = await fallback.createAssetDigest(file.length);
+      hash.update(file);
+      assert.equal(hash.digestHex(), digest(file));
+    }
+    assert.equal(failed, Number(supported));
+  }
+  const interrupted = load("offline-asset-stream", { ...assetDeps,
+    "hash-wasm": { createSHA256: () => new Promise(() => {}) } });
+  const controller = new AbortController();
+  const request = interrupted.createAssetDigest(bytes.length, controller.signal);
+  controller.abort();
+  await assert.rejects(request, { name: "AbortError" });
+  const broken = load("offline-asset-stream", { ...assetDeps,
+    "hash-wasm": { createSHA256: async () => ({ update() { throw new Error("digest failed"); } }) } });
+  const active = await broken.createAssetDigest(bytes.length);
+  assert.throws(() => active.update(bytes), /digest failed/);
+});
+
+test("native and fallback ZIP inflation preserve the checksum and limit individual compressed writes", async () => {
+  const bytes = new Uint8Array(10 * 1024 * 1024 + 3).fill(98);
+  const packed = new Blob([zipSync({ [path]: bytes })]);
+  assert.ok(packed.size > 2 * 4096);
+  const writes = [];
+  class ObservedInflate {
+    constructor(format) {
+      const input = new TransformStream({ transform(chunk, controller) {
+        writes.push(chunk.length);
+        controller.enqueue(chunk);
+      } });
+      this.writable = input.writable;
+      this.readable = input.readable.pipeThrough(new DecompressionStream(format));
+    }
+  }
+  for (const decoder of [ObservedInflate, undefined]) {
+    const implementation = load("offline-archive", { "./offline-asset-stream": assetStream }, { DecompressionStream: decoder });
+    await assert.rejects(implementation.openOfflineArchive(packed, 1, bytes.length, () => {}), { code: "CAPACITY" });
+    const zip = await implementation.openOfflineArchive(packed, bytes.length, bytes.length, () => {});
+    const read = async hash => new Response(await zip.body(zip.entries.get(path), hash)).arrayBuffer();
+    assert.deepEqual(new Uint8Array(await read(digest(bytes))), bytes);
+    await assert.rejects(read("0".repeat(64)), { code: "MALFORMED" });
+  }
+  assert.ok(writes.length > 2 && writes.every(size => size > 0 && size <= 4096));
+});
+
+test("an existing large file is checked on every pass, including eviction or same-length corruption", async () => {
+  const bytes = new Uint8Array(2 ** 20 + 3).fill(21);
+  const record = { ...attachment("a"), byte_size: bytes.length, sha256: digest(bytes) };
+  const f = fixture();
+  f.db.conversations.get = async () => ({ id: "c", offline_asset_mode: "all" });
+  f.rows.attachments.push(record);
+  const legacy = "https://offline.chat-reader.local/assets/a", current = `${legacy}/${record.sha256}`;
+  const check = async () => (await f.module.inspectOfflineCopyAssets("c", "all", true)).available;
+  f.assets.set(current, bytes);
+  assert.equal(await check(), 1);
+  f.assets.set(legacy, bytes);
+  for (const bad of [bytes.slice(1), new Uint8Array(bytes.length), new Uint8Array(bytes.length + 1)]) {
+    f.assets.set(current, bad);
+    assert.equal(await check(), 0);
+  }
+  f.assets.delete(current);
+  assert.equal(await check(), 1);
+  f.assets.clear();
+  assert.equal(await check(), 0);
+});
+
+test("large buffered reads give control back and cancel the stream on abort or account change", async () => {
+  for (const reason of ["abort", "switch"]) {
+    const controller = new AbortController();
+    let switched = false, cancelled = false, clock = 0, yields = 0;
+    const assetsModule = load("offline-asset-stream", assetDeps, {
+      performance: { now: () => clock += 10 },
+      globalThis: { scheduler: { async yield() {
+        yields++;
+        if (reason === "abort") controller.abort();
+        else switched = true;
+      } } },
+    });
+    const accessModule = { ...access, assertOfflineAccess() { if (switched) throw new Error("account changed"); } };
+    const f = fixture({ assetsModule, accessModule });
+    f.db.conversations.get = async () => ({ id: "c", offline_asset_mode: "all" });
+    f.rows.attachments.push({ ...attachment("file"), byte_size: 2 ** 21 });
+    f.cache.match = async () => new Response(new ReadableStream({
+      start(out) { out.enqueue(new Uint8Array(2 ** 21)); },
+      cancel() { cancelled = true; },
+    }));
+    await assert.rejects(f.module.prepareOfflineChanges("c", "all", controller.signal),
+      reason === "abort" ? { name: "AbortError" } : /account changed/);
+    assert.equal(yields, 1);
+    assert.equal(cancelled, true);
+    assert.equal(f.rows.packages.length, 0);
+  }
+});
 
 test("space preflight measures the current write, accepts an exact fit and handles unavailable estimates", async () => {
   const f = fixture();
@@ -257,7 +394,7 @@ test("ZIP64 directory and member offsets work without native raw deflate", async
   locator.writeUInt32LE(1, 16);
   footer.fill(0xff, 8, 20);
   const file = new Blob([base.subarray(0, start), directory, extra, zip64, locator, footer]);
-  const fallback = load("offline-archive", { "./offline-sha256": sha }, { DecompressionStream: undefined });
+  const fallback = load("offline-archive", { "./offline-asset-stream": assetStream }, { DecompressionStream: undefined });
   const indexed = await fallback.openOfflineArchive(file, 1e6, 1e6, () => {});
   const stream = await indexed.body(indexed.entries.get("package.json"));
   assert.deepEqual(new Uint8Array(await new Response(stream).arrayBuffer()), synthetic);

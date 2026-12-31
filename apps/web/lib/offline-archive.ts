@@ -1,5 +1,5 @@
 import { Inflate, ZipPassThrough } from "fflate";
-import { Sha256Accumulator } from "./offline-sha256";
+import { ASSET_SLICE_BYTES, assetWorkBudget, createAssetDigest } from "./offline-asset-stream";
 
 export type OfflinePackageImportErrorCode = "DOWNLOAD" | "QUOTA" | "CAPACITY" | "MALFORMED" | "STORAGE_WRITE" | "OFFLINE_BASE_CHANGED" | "OFFLINE_SOURCE_CHANGED";
 
@@ -52,7 +52,7 @@ function readZip64(entry: Entry, extra: DataView) {
 /** Inspect the central directory before inflating anything. A local-header-only
  * unzipper misses truncated directories, forged budgets and data descriptors.
  * Keep the compressed data in a browser-managed Blob and only page the headers. */
-export async function openOfflineArchive(blob: Blob, entryLimit: number, expandedLimit: number, check: () => void) {
+export async function openOfflineArchive(blob: Blob, entryLimit: number, expandedLimit: number, check: () => void, signal?: AbortSignal) {
   let base = 0, page = new ArrayBuffer(0);
   async function view(at: number, size: number) {
     check();
@@ -111,17 +111,23 @@ export async function openOfflineArchive(blob: Blob, entryLimit: number, expande
     const names = header.getUint16(26, true);
     const at = entry.offset + 30 + names + header.getUint16(28, true);
     if (entry.compressed > start - at || decoder.decode(await view(entry.offset + 30, names)) !== entry.name) malformed();
+    const hash = sha256 ? await createAssetDigest(entry.size, signal) : null;
+    check();
     const input = blob.slice(at, at + entry.compressed).stream();
     const crc = new ZipPassThrough(entry.name);
     crc.ondata = () => undefined;
-    const hash = sha256 ? new Sha256Accumulator() : null;
+    const yieldIfBusy = assetWorkBudget(check);
     const expandedBody = entry.method === 8 ? inflateRaw(input) : input;
     return expandedBody.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
+      async transform(chunk, controller) {
         check();
         if (chunk.byteLength > entry.size - crc.size) malformed();
-        crc.push(chunk, false);
-        hash?.update(chunk);
+        for (let offset = 0; offset < chunk.length; offset += ASSET_SLICE_BYTES) {
+          const slice = chunk.subarray(offset, offset + ASSET_SLICE_BYTES);
+          crc.push(slice, false);
+          hash?.update(slice);
+          await yieldIfBusy();
+        }
         controller.enqueue(chunk);
       },
       flush() {
@@ -135,32 +141,35 @@ export async function openOfflineArchive(blob: Blob, entryLimit: number, expande
 }
 
 function inflateRaw(input: ReturnType<Blob["stream"]>) {
+  // Native inflate can expand an entire multi-MiB Blob chunk before observing
+  // downstream backpressure. Feed both decoders one small slice per pull.
+  const reader = input.getReader();
+  let rest = new Uint8Array();
+  const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      if (!rest.length) {
+        const { done, value } = await reader.read();
+        if (done) {
+          reader.releaseLock();
+          controller.close();
+          return;
+        }
+        rest = value;
+      }
+      controller.enqueue(rest.subarray(0, 4096));
+      rest = rest.subarray(4096);
+    },
+    cancel: reason => reader.cancel(reason),
+  });
   try {
-    const source: ReadableStream<BufferSource> = input;
     return source.pipeThrough(new DecompressionStream("deflate-raw"));
   } catch {
-    // Older browsers support deflate but not raw ZIP deflate. Limit each
-    // synchronous inflate step even for extremely compressible input.
-    const reader = input.getReader();
-    let rest: Uint8Array = new Uint8Array();
+    // Older browsers support deflate but not raw ZIP deflate.
     let inflate: Inflate;
-    return new ReadableStream<Uint8Array>({
+    return source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       start(controller) { inflate = new Inflate(chunk => { if (chunk.length) controller.enqueue(chunk); }); },
-      async pull(controller) {
-        if (!rest.length) {
-          const { done, value } = await reader.read();
-          if (done) {
-            inflate.push(new Uint8Array(), true);
-            controller.close();
-            reader.releaseLock();
-            return;
-          }
-          rest = value;
-        }
-        inflate.push(rest.subarray(0, 4096), false);
-        rest = rest.subarray(4096);
-      },
-      cancel: reason => reader.cancel(reason),
-    });
+      transform(chunk) { inflate.push(chunk, false); },
+      flush() { inflate.push(new Uint8Array(), true); },
+    }));
   }
 }

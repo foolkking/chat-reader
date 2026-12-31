@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2026-12-31 同步[本机附件核验和兼容路径](system/PWA_OFFLINE_RESILIENCE_CONTRACT.md#asset-verification)、[首次安装和差分更新对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#offline-browser-cost)、[512 MiB 五人轮换](execution/DEEP_OPTIMIZATION_2026-12-30.md#operations-check)、状态与导航。
+
 2026-12-31 同步[后台进程加载和任务探测](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#cold-executor)、[第 09 组冷启动和整栈对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#executor-research)、状态与导航。分开记录模块节省、整组峰值与仍未通过的操作。
 
 2026-12-31 同步[离开匿名登录队列](system/AUTHENTICATION_CONTRACT.md#leave-admission)、[09.03 交接与取消](execution/DEEP_OPTIMIZATION_2026-12-30.md#admission-cancel)、[多人实测和反例](execution/DEEP_OPTIMIZATION_2026-12-30.md#hundred-users)、入口及项目状态。
