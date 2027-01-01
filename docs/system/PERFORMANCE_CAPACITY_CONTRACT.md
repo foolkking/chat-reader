@@ -76,6 +76,13 @@ job. The `pair-worker-` subprefix also runs API shards 3 and 4 for process
 isolation, task delivery, model registration and supervisor checks. This
 comparison leaves the historical archive baseline unchanged.
 
+The `pair-worker-idle-` subprefix adds the same observation to both sides
+before provisioning. Allow eight seconds for the startup handoff to expire,
+then sample five times at fourteen-second intervals. Each sample requires
+a fresh worker heartbeat. The transaction delta includes the external probes.
+Compare `stage_stats.no_clients` separately from active rounds. A healthy
+idle window cannot qualify a failed workload.
+
 Provisioning is serial. A barrier starts each of five measured rounds. Each
 account rotates through ordinary JSON, extension ZIP, selective append with
 receipt replay, edit with a stale version check, and Reader, search, position,

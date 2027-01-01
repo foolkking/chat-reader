@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 同步[空闲监督器检查](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#idle-probe)、[容量驱动](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[长时观测](execution/DEEP_OPTIMIZATION_2026-12-30.md#idle-observation)和[百人混合负载候选](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-burst)，分别记录长期基线和短时干预。
+
 2027-01-01 同步[无痕测试入口](system/BROWSER_EXTENSION.md#opfs-staging)、[浏览器权限、窗口隔离和写满恢复证据](execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)、状态及导航。普通和无痕测试负载分别记录。
 
 2027-01-01 同步[插件浏览器暂存与清理](system/BROWSER_EXTENSION.md#opfs-staging)、[单仓大包验证](execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging)、[托管同机对照和首轮查询分段](execution/DEEP_OPTIMIZATION_2026-12-30.md#paired-worker)、状态及导航。已撤回没有稳定收益的通用模板预加载。

@@ -1,5 +1,7 @@
 # 文档导航
 
+- [空闲监督器](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#idle-probe) · [24 小时观测和冷空闲对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#idle-observation) · [百人五轮与后台积压](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-burst)
+
 - [插件大包暂存、空间不足和续传](system/BROWSER_EXTENSION.md#opfs-staging) · [Chrome 4 GiB 封包与解压实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging) · [无痕隔离及写满重试](execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)
 
 - [同时混合读写与托管测试](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users) · [256 MiB 同步五人对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-compact-five) · [托管首轮与独立回归](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-baseline) · [停表后的队列核验](execution/DEEP_OPTIMIZATION_2026-12-30.md#hosted-burst)
