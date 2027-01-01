@@ -27,17 +27,17 @@ test("product coverage is additive; frozen scheduling and original skips remain 
   assert.deepEqual(active.api.allowed_skips, base.api.allowed_skips);
   assert.equal(base.api.collected_count, 7010);
   assert.equal(base.api.expected_passed, 7007);
-  assert.equal(active.api.collected_count, base.api.collected_count + 1677);
-  assert.equal(active.api.expected_passed, base.api.expected_passed + 1677);
-  assert.equal(active.api.collected_count, 8687);
-  assert.equal(active.api.expected_passed, 8684);
-  assert.equal(active.api.additional_existing_cases, 259);
+  assert.equal(active.api.collected_count, base.api.collected_count + 1679);
+  assert.equal(active.api.expected_passed, base.api.expected_passed + 1679);
+  assert.equal(active.api.collected_count, 8689);
+  assert.equal(active.api.expected_passed, 8686);
+  assert.equal(active.api.additional_existing_cases, 260);
   assert.equal(Object.keys(active.api.collection_revisions).length, 77);
   assert.equal(active.api.collection_revisions["tests/test_message_markdown_copy.py"].added_nodeids.length, 3);
   assert.equal(active.api.collection_revisions["tests/test_cleanup_scan_lifecycle_postgres.py"].added_nodeids.length, 8);
   assert.equal(active.api.collection_revisions["tests/test_prepared_worker_execution.py"].added_nodeids.length, 5);
   assert.equal(Object.keys(active.api.new_file_nodeids).length, 40);
-  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1418);
+  assert.equal(Object.values(active.api.added_file_counts).reduce((sum, count) => sum + count, 0), 1419);
   assert.equal(active.api.added_file_counts["tests/test_cr_archive_description.py"], 2);
   assert.equal(active.api.added_file_counts["tests/test_exporter_draft_admission.py"], 9);
   for (const [file, count] of Object.entries({
@@ -92,7 +92,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_export_selection_requests.py", 8, 2],
     ["test_append_capacity_quotas.py", 5, 2],
     ["test_archive_capacity_recovery.py", 24, 3],
-    ["test_background_parallel.py", 14, 2],
+    ["test_background_parallel.py", 15, 2],
     ["test_background_parallel_postgres.py", 12, 3],
     ["test_core_input_regressions.py", 19, 4],
     ["test_performance_benchmark_fixture.py", 12, 1],
@@ -134,7 +134,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_reader_locator_api.py", 2, 1, 3, 3],
     ["test_attachment_bundle.py", 21, 5, 26, 2],
     ["test_attachment_directory_api.py", 1, 3, 4, 4],
-    ["test_background_parallel.py", 10, 4, 14, 2],
+    ["test_background_parallel.py", 10, 5, 15, 2],
     ["test_background_parallel_postgres.py", 3, 9, 12, 3],
     ["test_supervised_execution_postgres.py", 13, 2, 15, 2],
     ["test_diagnostics_safety.py", 25, 10, 35, 3],
@@ -145,7 +145,7 @@ test("product coverage is additive; frozen scheduling and original skips remain 
     ["test_recovery_consistency_postgres.py", 2, 6, 8, 1],
     ["test_import_unit_admission.py", 5, 1, 6, 3],
     ["test_prepared_export_response.py", 7, 6, 13, 4],
-    ["test_tasks_api.py", 49, 13, 59, 1],
+    ["test_tasks_api.py", 49, 14, 60, 1],
     ["test_worker_supervisor.py", 17, 45, 62, 3],
     ["test_import_draft_streaming.py", 14, 6, 20, 2],
     ["test_worker_model_registration.py", 17, 5, 22, 3],
