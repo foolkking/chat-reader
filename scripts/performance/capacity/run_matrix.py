@@ -445,6 +445,18 @@ def attach_queue_snapshot(work, result):
             result.update(status="failed", reason="queue_evidence")
 
 
+def verify_compact_web(run, result, activity, stage):
+    # A compact Web renderer may legitimately retire during background work.
+    # Demand a real response and the complete service set in the same window.
+    require_heartbeat(activity)
+    with run.stage(stage):
+        with Probe(run, None).request("/login", timeout=15) as response:
+            html = response.read()
+            check(b"<!DOCTYPE html>" in html and b"</html>" in html, "web.return")
+        run.require_services("service_exit")
+        result[stage + "_bytes"] = len(html)
+
+
 def case(root, output, storage, variant, src, revision, tier, expected, *, user_workload=None,
          operations=False, compact_archive=False, measure_sql=False, catalog_recovery=False,
          operation_burst=False):
@@ -554,13 +566,7 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                        if not final["statement_evictions"] else None),
             )
         if compact:
-            require_heartbeat(final)
-            with run.stage("web_return"):
-                with Probe(run, None).request("/login", timeout=15) as response:
-                    html = response.read()
-                    check(b"<!DOCTYPE html>" in html and b"</html>" in html, "web.return")
-                run.require_services("service_exit")
-                result["web_return_bytes"] = len(html)
+            verify_compact_web(run, result, final, "web_return")
         else:
             run.require_services("service_exit")
         if operation_burst:
@@ -571,6 +577,9 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             result["foreground_elapsed_s"] = round(time.monotonic() - run.start, 4)
             with run.stage("queue_drain"):
                 drain(run, result)
+            if compact:
+                verify_compact_web(run, result, client.sample_database(), "post_drain_web_return")
+            else:
                 run.require_services("service_exit")
         result["status"] = "passed"
     except Exception as error:

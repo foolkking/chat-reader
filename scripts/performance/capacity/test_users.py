@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from probe import Probe, error_code
 from queue_snapshot import drain
 from round_metrics import reconcile
-from run_matrix import attach_queue_snapshot, attach_round_metrics
+from run_matrix import attach_queue_snapshot, attach_round_metrics, verify_compact_web
 from run_users import (CONTROL_REVISION, CONTROL_TREE, Participant, Reject, Scenario, TARGETS,
                        collect_packages, distribution, exercise, main, recoverable_error)
 
@@ -46,6 +46,30 @@ class QueueDrainTests(unittest.TestCase):
 
     def test_idle_does_not_wait(self):
         self.assertEqual(self.measure(self.sample(0, 15))["samples"], 1)
+
+    def test_compact_web_must_return_before_and_after_draining(self):
+        with patch("run_matrix.Probe") as probe:
+            run = Mock()
+            run.stage.side_effect = lambda _: nullcontext()
+            html = b"<!DOCTYPE html><html>login</html>"
+            read = probe.return_value.request.return_value.__enter__.return_value.read
+            read.return_value = html
+            for stage in ("web_return", "post_drain_web_return"):
+                verify_compact_web(run, self.result, {"heartbeat_age_ms": 1200}, stage)
+                self.assertEqual(self.result[stage + "_bytes"], len(html))
+                run.require_services.assert_called_with("service_exit")
+                probe.return_value.request.assert_called_with("/login", timeout=15)
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(run.require_services.call_count, 2)
+            with self.assertRaisesRegex(Reject, "missing_compact_heartbeat"):
+                verify_compact_web(run, {}, {"heartbeat_age_ms": 45001}, "post_drain_web_return")
+            read.return_value = b"<!DOCTYPE html><html>"
+            with self.assertRaisesRegex(Reject, "web.return"):
+                verify_compact_web(run, {}, {"heartbeat_age_ms": 0}, "post_drain_web_return")
+            read.return_value = html
+            run.require_services.side_effect = Reject("service_exit")
+            with self.assertRaisesRegex(Reject, "service_exit"):
+                verify_compact_web(run, {}, {"heartbeat_age_ms": 0}, "post_drain_web_return")
 
     def test_a_claim_alone_is_not_a_completion(self):
         with self.assertRaisesRegex(Reject, "drain.stalled"):
