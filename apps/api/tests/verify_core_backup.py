@@ -559,6 +559,78 @@ def test_pressure_degrades_safely_and_retries_do_not_change_the_backup_kind(tmp_
         schedule.sample_wal(probe, values, report, now + timedelta(hours=4))
 
 
+def test_serve_disconnects_before_sleep_even_when_busy(isolated_schema, tmp_path, monkeypatch):  # noqa: F811
+    import time
+    from unittest.mock import Mock
+
+    engine, _ = isolated_schema
+    dsn = engine.url.set(drivername='postgresql').render_as_string(hide_password=False)
+    values = dict(enabled=True, database=dsn, name='crb_idle', destination=str(tmp_path),
+                  time='03:00', timezone='UTC')
+    now = datetime(2027, 1, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(cli, 'config', lambda _: (values, os.urandom(32)))
+    cycle = cli.cycle
+    install = Mock(wraps=cli.install)
+    monkeypatch.setattr(cli, 'install', install)
+    record_alert = cli.record_alert
+    active = []
+    named_lock = 'core-backup-control:' + values['name']
+
+    class StopServing(Exception):
+        pass
+
+    with psycopg.connect(dsn, autocommit=True) as observer:
+        def clients():
+            # The updater counts even idle TCP clients. Exclude only this test's observer.
+            return observer.execute("""SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                AND client_addr IS NOT NULL AND pid<>pg_backend_pid()""").fetchall()
+
+        def check_active(db):
+            assert db.autocommit
+            assert clients() == [(db.info.backend_pid,)]
+            for lock in ('core-backup-control', named_lock):
+                assert not observer.execute('SELECT pg_try_advisory_xact_lock(hashtext(%s))', (lock,)).fetchone()[0]
+
+        def tick(db, *args, **kwargs):
+            check_active(db)
+            return cycle(db, *args, clock=lambda: now, **kwargs)
+
+        def alert(db, report):
+            check_active(db)
+            assert report['state'] == 'idle' and report['target_available']
+            active.append(db)
+            record_alert(db, report)
+
+        steps = iter((1, 2, 3))
+
+        def sleep(seconds):
+            step = next(steps)
+            assert seconds == 20
+            # PostgreSQL can take a moment to retire a disconnected backend.
+            deadline = time.monotonic() + 2
+            while clients() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert clients() == []
+            assert len(active) == (1 if step < 3 else 2)
+            assert active[-1].closed
+            heartbeat, = observer.execute(f'SELECT heartbeat FROM {cli.CONTROL}').fetchone()
+            assert (heartbeat is None) == (step == 2)
+            if step == 1:
+                observer.execute(f'UPDATE {cli.CONTROL} SET heartbeat=NULL')
+                assert observer.execute('SELECT pg_try_advisory_lock(hashtext(%s))', (named_lock,)).fetchone()[0]
+            elif step == 2:
+                assert observer.execute('SELECT pg_advisory_unlock(hashtext(%s))', (named_lock,)).fetchone()[0]
+            else:
+                raise StopServing
+
+        monkeypatch.setattr(cli, 'cycle', tick)
+        monkeypatch.setattr(cli, 'record_alert', alert)
+        monkeypatch.setattr(cli, 'time', SimpleNamespace(sleep=sleep))
+        with pytest.raises(StopServing):
+            cli.operate(SimpleNamespace(command='serve', config=None))
+        install.assert_called_once()
+
+
 def test_slow_probe_keeps_heartbeat_and_alert_survives_restart(monkeypatch, capsys):
     calls = []
     db = SimpleNamespace(execute=lambda *args: calls.append(args))

@@ -253,6 +253,24 @@ def record_alert(db, report):
         db.execute(f'UPDATE {CONTROL} SET status=status || %s', (Jsonb({'last_alert': alert}),))
 
 
+def serve(values, key):
+    installed = False
+    while True:
+        # The updater treats even an idle host session as a potential writer.
+        with psycopg.connect(values['database'], autocommit=True) as db:
+            if not installed:
+                install(db)
+                installed = True
+            try:
+                with exclusive(db, values['name']):
+                    report = cycle(db, values, key)
+                    record_alert(db, report)
+            except BackupError as exc:
+                if str(exc) != 'busy':
+                    raise
+        time.sleep(20)
+
+
 def operate(args):
     values, key = config(args.config)
     if not values.get('enabled'):
@@ -276,6 +294,8 @@ def operate(args):
             os.fsync(stream.fileno())
         sync_dir(receipt.parent)
         return result
+    if args.command == 'serve':
+        return serve(values, key)
     with psycopg.connect(values['database'], autocommit=True) as db:
         if args.command in {'gc-plan', 'gc-local'}:
             store = open_store(values, key)
@@ -298,18 +318,8 @@ def operate(args):
                                (Jsonb({'verified_point': verified}), point['end'], point['generation']))
                 return {'files': files}
         install(db)
-        while True:
-            try:
-                with exclusive(db, values['name']):
-                    report = cycle(db, values, key, manual=args.command != 'serve', compact=args.command == 'compact')
-                    if args.command == 'serve':
-                        record_alert(db, report)
-            except BackupError as exc:
-                if args.command != 'serve' or str(exc) != 'busy':
-                    raise
-            if args.command != 'serve':
-                return report
-            time.sleep(20)
+        with exclusive(db, values['name']):
+            return cycle(db, values, key, manual=True, compact=args.command == 'compact')
 
 
 def main():
