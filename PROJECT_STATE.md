@@ -1,6 +1,10 @@
 # Project State
 
-插件 0.3.31 已[通过专项 CI 并替换桌面文件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#folder-jan)。大对话可选择本机加密目录暂存，浏览器需重新加载后生效。未发布、未部署。
+插件 `reader-v0.3.32` 已[正式发布并复核下载包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan)。[桌面文件已替换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#retry-jan)，待浏览器重新加载。默认使用浏览器私有文件系统，也可选本机目录暂存密文。未封包可换位置重试，已封包从原位置续传。
+
+Reader `v0.1.87` 候选加入[搜索单快照核对](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan)、[备份空闲断开和升级恢复](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#serve-jan)。[完整 CI](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#quality-jan)按精确提交记录。生产仍按已核验的 `v0.1.86` 登记。
+
+Reader [六份大包读回](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#extra-jan)通过，包括超额恢复。三档[混合负载](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-jan)中轻量 256 MiB 五人完成，百人等待复核及千人首查仍有超时。已修正[窄屏定位和取消](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#jump-jan)。
 
 开发版 `f7189663` 的[完整 CI](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan) 19 项通过。[插件大包、续签和桌面替换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan)已核对。[256 MiB 五人持续操作](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan)在轻量布局完成，[百人并发备份](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan)有成功和超时记录，[千人同步首查](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)仍待优化。未发布、未部署。
 

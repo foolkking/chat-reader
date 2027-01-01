@@ -1,8 +1,10 @@
 # 文档导航
 
-- [插件 0.3.31 目录暂存、ZIP64 与桌面校验](execution/DEEP_OPTIMIZATION_2026-12-30.md#folder-jan)
+- [插件发布和搜索快照](execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan) · [更新恢复与备份连接](execution/DEEP_OPTIMIZATION_2026-12-30.md#serve-jan) · [集中到达复测](execution/DEEP_OPTIMIZATION_2026-12-30.md#dispatch-jan) · [完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#quality-jan)
 
-- [最新版完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan) · [插件大包与续签](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan) · [五人持续读写](execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan) · [备份与百人操作](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan) · [千人首查](execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)
+- [插件 0.3.32 暂存、失权重试与桌面校验](execution/DEEP_OPTIMIZATION_2026-12-30.md#retry-jan) · [大包与超额恢复](execution/DEEP_OPTIMIZATION_2026-12-30.md#extra-jan) · [三档并发](execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-jan) · [窄屏键盘定位](execution/DEEP_OPTIMIZATION_2026-12-30.md#jump-jan)
+
+- [较早完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#build-jan) · [插件大包与续签](execution/DEEP_OPTIMIZATION_2026-12-30.md#plugin-jan) · [五人持续读写](execution/DEEP_OPTIMIZATION_2026-12-30.md#fair-jan) · [备份与百人操作](execution/DEEP_OPTIMIZATION_2026-12-30.md#backup-overlap-jan) · [千人首查](execution/DEEP_OPTIMIZATION_2026-12-30.md#first-feedback-jan)
 
 - [完整 CI](execution/DEEP_OPTIMIZATION_2026-12-30.md#qualification-jan) · [API 与迁移](execution/DEEP_OPTIMIZATION_2026-12-30.md#api-jan) · [接口清册](execution/DEEP_OPTIMIZATION_2026-12-30.md#case-jan) · [连续浏览器](execution/DEEP_OPTIMIZATION_2026-12-30.md#journey-jan) · [更新回执](execution/DEEP_OPTIMIZATION_2026-12-30.md#update-resume) · [大包](execution/DEEP_OPTIMIZATION_2026-12-30.md#scale-jan) · [集中到达](execution/DEEP_OPTIMIZATION_2026-12-30.md#users-jan) · [千人分批](execution/DEEP_OPTIMIZATION_2026-12-30.md#cohorts-jan)
 

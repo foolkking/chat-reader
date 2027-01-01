@@ -1,5 +1,9 @@
 # Markdown 文档台账
 
+2027-01-02 记录[插件正式发布、搜索快照与未合入的并发实验](execution/DEEP_OPTIMIZATION_2026-12-30.md#closing-jan)、[备份连接与恢复核验](execution/DEEP_OPTIMIZATION_2026-12-30.md#serve-jan)和[阅读测量取证](execution/DEEP_OPTIMIZATION_2026-12-30.md#frames-jan)。同步 `system/CORE_BACKUP.md`、`system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md`、`system/ONLINE_UPDATES.md` 和传输文件清理说明。
+
+2027-01-01 更新[插件 0.3.32 与桌面结果](execution/DEEP_OPTIMIZATION_2026-12-30.md#retry-jan)、[索引复用和队列](execution/DEEP_OPTIMIZATION_2026-12-30.md#index-jan)、[程序切换与回执](execution/DEEP_OPTIMIZATION_2026-12-30.md#switch-jan)、[六组大包](execution/DEEP_OPTIMIZATION_2026-12-30.md#extra-jan)、[集中并发](execution/DEEP_OPTIMIZATION_2026-12-30.md#burst-jan)和[阅读定位](execution/DEEP_OPTIMIZATION_2026-12-30.md#jump-jan)。同步 `system/BROWSER_EXTENSION.md`、`system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md`、`system/ONLINE_UPDATES.md` 和 `system/FRONTEND_ARCHITECTURE.md`。
+
 2027-01-01 更新[插件暂存、失败恢复及桌面验收](execution/DEEP_OPTIMIZATION_2026-12-30.md#folder-jan)，同步 `system/BROWSER_EXTENSION.md` 和 `system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md` 的暂存合同。
 
 2027-01-01 更新[浏览器插件说明](../tools/browser-extension/reader/README.md)，记录 0.3.31 默认暂存与可选加密目录的授权、清理、无痕及续传边界。
