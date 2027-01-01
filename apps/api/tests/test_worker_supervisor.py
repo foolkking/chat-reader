@@ -475,12 +475,16 @@ def _compact_loop(monkeypatch, **kwargs):
         def __init__(self, kind):
             self.kind = kind
             self.offline_only = kind == "offline_template"
-            self.ready = False
+            self.state = "idle"
+
+        @property
+        def ready(self):
+            return self.state == "ready"
 
         def prepare(self, shutdown):
             assert loop.held == {"guard", "execution"} and not self.ready
             loop.events.append(("fork", self.kind))
-            self.ready = True
+            self.state = "ready"
             return True
 
         def ready_for_claim(self, shutdown):
@@ -488,7 +492,7 @@ def _compact_loop(monkeypatch, **kwargs):
 
         def activate(self, *identity):
             assert self.ready
-            self.ready = False
+            self.state = "idle"
             return loop.spawn(*identity)
 
         def close(self):
@@ -499,6 +503,81 @@ def _compact_loop(monkeypatch, **kwargs):
     monkeypatch.setattr(offline_template, "WorkerTemplate", Template)
     monkeypatch.setattr(offline_template, "OfflineTemplate", Template)
     return loop, Template
+
+
+@pytest.mark.parametrize("standalone", [False, True])
+def test_parser_wait_keeps_only_the_unassigned_child_and_reselects_under_both_leases(monkeypatch, standalone):
+    loop, _ = _compact_loop(monkeypatch, jobs=2)
+    if standalone:
+        supervisor.sys.modules["__main__"].__spec__.name = "app.workers.import_worker"
+        monkeypatch.setattr(supervisor, "effective_total_memory_bytes", lambda: 1024 * supervisor.MIB)
+        monkeypatch.setattr(supervisor, "_standalone_backlog", lambda: len(loop.jobs) >= 2)
+    cancelled, remaining = loop.jobs
+
+    def claim(db):
+        assert loop.held == {"guard", "execution"}
+        if loop.wait_count < 2:
+            db.info.update(legacy_recovery_needed=False, parser_blocked=True)
+            return None
+        return loop.claim(db)
+
+    def wait(seconds):
+        assert not loop.held and loop.active_child is None and seconds == 1
+        assert loop.events[-1] == ("lease_exit", "guard")
+        loop.wait(seconds)
+        if loop.wait_count == 2:
+            assert loop.jobs.popleft() == cancelled
+
+    monkeypatch.setattr(supervisor, "claim", claim)
+    loop.shutdown.wait = wait
+    loop.after_child = lambda: setattr(loop.shutdown, "requested", True)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=not standalone)
+    assert loop.events.count(("start_template", "compact_template")) == 1
+    assert loop.events.count(("fork", "compact_template")) == 1
+    assert loop.events.count(("reconcile",)) == 3
+    assert [e[1] for e in loop.events if e[0] == "claim"] == [remaining]
+    assert loop.completed == 1 and not loop.held
+
+
+def test_parser_wait_after_delivery_forks_a_fresh_child_and_shutdown_discards_it(monkeypatch):
+    loop, _ = _compact_loop(monkeypatch, jobs=2, stop_after_waits=1)
+    first, pending = loop.jobs
+
+    def claim(db):
+        if loop.completed:
+            db.info.update(legacy_recovery_needed=False, parser_blocked=True)
+            return None
+        return loop.claim(db)
+
+    monkeypatch.setattr(supervisor, "claim", claim)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    assert [e[0] for e in loop.events if e[0] in {"fork", "child_exited", "poll_wait", "close"}] == [
+        "fork", "child_exited", "fork", "poll_wait", "close",
+    ]
+    assert [e[1] for e in loop.events if e[0] == "claim"] == [first]
+    assert list(loop.jobs) == [pending] and loop.completed == 1 and not loop.held
+
+
+@pytest.mark.parametrize("reason", ["expiry", "pressure", "election", "empty"])
+def test_unassigned_template_retires_without_renewing_the_handoff(monkeypatch, reason):
+    waits = {"expiry": 6, "pressure": 1, "election": 2, "empty": 1}
+    loop, _ = _compact_loop(monkeypatch, jobs=2, stop_after_waits=waits[reason])
+    if reason == "election":
+        loop.guards.extend([True, False])
+
+    def claim(db):
+        db.info.update(legacy_recovery_needed=False, parser_blocked=reason != "empty")
+        if reason == "pressure":
+            monkeypatch.setattr(supervisor, "_room_for_standby", lambda *, running: False)
+
+    monkeypatch.setattr(supervisor, "claim", claim)
+    supervisor.run_task_worker_forever(shutdown=loop.shutdown, compact_template=True)
+    closes = [e for e in loop.events if e[0] == "close"]
+    if reason == "expiry":
+        assert len(closes) == 2 and 100 < closes[0][2] <= 100 + supervisor.HANDOFF_SECONDS
+    else:
+        assert loop.events.index(closes[0]) < max(i for i, e in enumerate(loop.events) if e[0] == "poll_wait")
+    assert not loop.completed and len(loop.jobs) == 2 and not loop.held
 
 
 def test_compact_empty_polls_neither_prepare_again_nor_extend_first_ready(monkeypatch):

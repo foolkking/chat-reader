@@ -138,10 +138,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8695)
-        self.assertEqual(plan["api"]["expected_passed"], 8692)
+        self.assertEqual(plan["api"]["collected_count"], 8702)
+        self.assertEqual(plan["api"]["expected_passed"], 8699)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1421)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 264)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 271)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 78)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_message_markdown_copy.py"]["added_nodeids"], [
             "tests/test_message_markdown_copy.py::test_copy_utf8_budget_precedes_materialization_and_keeps_selected_export",
@@ -262,7 +262,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_import_unit_admission.py", 5, 1, 6, 3),
             ("test_prepared_export_response.py", 7, 6, 13, 4),
             ("test_tasks_api.py", 49, 14, 60, 1),
-            ("test_worker_supervisor.py", 17, 45, 62, 3),
+            ("test_worker_supervisor.py", 17, 52, 69, 3),
             ("test_import_draft_streaming.py", 14, 6, 20, 2),
             ("test_worker_model_registration.py", 17, 5, 22, 3),
             ("test_worker_optional_dependency_imports.py", 29, 4, 33, 4),

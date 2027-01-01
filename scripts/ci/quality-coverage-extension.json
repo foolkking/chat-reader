@@ -5048,7 +5048,7 @@
     },
     "tests/test_worker_supervisor.py": {
       "previous_source_lf_sha256": "4e5486acf14d06e0a9246601de26bf2ce93c2f5c0a11a7c73ec04949e8c34d55",
-      "source_lf_sha256": "74ff3b2114785d5ebb7f0bb763efe2a203e2b1de1fe81de3f2241bb9e206c1bf",
+      "source_lf_sha256": "0592b7106b780f26bc3840df3afc9300622180bc54835e72c38d889ee0602668",
       "previous_nodeids": [
         "tests/test_worker_supervisor.py::test_busy_queue_rechecks_guard_reconciliation_and_lease_without_mandatory_poll",
         "tests/test_worker_supervisor.py::test_empty_queue_keeps_original_poll_deadline_and_does_not_busy_spin",
@@ -5096,6 +5096,13 @@
         "tests/test_worker_supervisor.py::test_spawn_error_backs_off_instead_of_busy_retrying_claimed_work",
         "tests/test_worker_supervisor.py::test_resource_backoff_is_bounded_and_resets_after_recovery",
         "tests/test_worker_supervisor.py::test_startup_stop_never_registers_or_queries",
+        "tests/test_worker_supervisor.py::test_parser_wait_keeps_only_the_unassigned_child_and_reselects_under_both_leases[False]",
+        "tests/test_worker_supervisor.py::test_parser_wait_keeps_only_the_unassigned_child_and_reselects_under_both_leases[True]",
+        "tests/test_worker_supervisor.py::test_parser_wait_after_delivery_forks_a_fresh_child_and_shutdown_discards_it",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[expiry]",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[pressure]",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[election]",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[empty]",
         "tests/test_worker_supervisor.py::test_compact_empty_polls_neither_prepare_again_nor_extend_first_ready",
         "tests/test_worker_supervisor.py::test_compact_readiness_requires_current_election_and_committed_heartbeat[True]",
         "tests/test_worker_supervisor.py::test_compact_readiness_requires_current_election_and_committed_heartbeat[False]",
@@ -5177,9 +5184,16 @@
         "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[timeout]",
         "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[repeated]",
         "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[protocol]",
-        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[pending]"
+        "tests/test_worker_supervisor.py::test_template_recovery_needs_one_fenced_fallback_and_never_replays_work[pending]",
+        "tests/test_worker_supervisor.py::test_parser_wait_keeps_only_the_unassigned_child_and_reselects_under_both_leases[False]",
+        "tests/test_worker_supervisor.py::test_parser_wait_keeps_only_the_unassigned_child_and_reselects_under_both_leases[True]",
+        "tests/test_worker_supervisor.py::test_parser_wait_after_delivery_forks_a_fresh_child_and_shutdown_discards_it",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[expiry]",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[pressure]",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[election]",
+        "tests/test_worker_supervisor.py::test_unassigned_template_retires_without_renewing_the_handoff[empty]"
       ],
-      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary. Verify cold idle probes, pending executions, queue arrival, unavailable heartbeat, lost election, database failure and maintenance without deferring active work. Check the mixed-queue template hint without selecting or changing the claimed task. Require an actual readiness deadline, a successful fenced execution and cooldown before reusing template preparation."
+      "reason": "Exercise compact idle expiry, pressure and stop before claim, fallback, offline profile transitions, and existing guard and lease checks. Check that due maintenance uses an isolated child and handles a timeout before the next lease. Validate election, registration failure and startup ordering of compact HTTP readiness. Check the standalone worker at both measured memory boundaries and outside them. Keep the burst helper off a lone job and count only due work across queues. Distinguish resource exhaustion, leases and unverified connection loss without persisting sensitive errors. Check throttling and cgroup OOM deltas, counter resets, missing observations and ambiguous exit 137. Check workspace handoff after normal and timed-out maintenance before re-election and user work. Verify fresh isolated work after a single offline job with and without memory pressure. Distinguish expired standby readiness from a failed handshake, early exit, shutdown, speculative handoff and I/O without changing the claim or retry boundary. Verify cold idle probes, pending executions, queue arrival, unavailable heartbeat, lost election, database failure and maintenance without deferring active work. Check the mixed-queue template hint without selecting or changing the claimed task. Require an actual readiness deadline, a successful fenced execution and cooldown before reusing template preparation. Check that waiting for the parser reuses only a clean unassigned child for the original handoff window, without carrying leases across polls."
     },
     "tests/test_import_analysis_postgres.py": {
       "previous_source_lf_sha256": "818993a518b069ea0c0dfcdc8a67aed8764d58ed3bfc53285ddf5dbdb86fbcbf",
@@ -5837,7 +5851,7 @@
     },
     "tests/test_background_parallel_postgres.py": {
       "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",
-      "source_lf_sha256": "94ef4054113c90a4c14fc65428d1a159b14948d3dafba33492708193b46f1026",
+      "source_lf_sha256": "e38b5bf981f9ca7322ccea9ece09bb5001e59888c3276bef3dfe5135d3578e6e",
       "previous_nodeids": [
         "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
         "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
@@ -5872,7 +5886,7 @@
         "tests/test_background_parallel_postgres.py::test_plugin_partner_skips_conflicting_analyses_without_losing_locks_or_owner_turns",
         "tests/test_background_parallel_postgres.py::test_finished_slots_share_one_probe_but_pending_secondary_still_requires_reconciliation"
       ],
-      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations. Bound queries over 300 conflicting tasks while preserving independent work, current memory limits and per-account policy. Exercise a committed partial version pass, another account, restart, retry and invalidation when the source changes. Verify that attachment conflicts do not multiply lookups or reorder waiting owners, and that unfinished secondary executions retain their recovery fence."
+      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations. Bound queries over 300 conflicting tasks while preserving independent work, current memory limits and per-account policy. Exercise a committed partial version pass, another account, restart, retry and invalidation when the source changes. Verify that attachment conflicts do not multiply lookups or reorder waiting owners, and that unfinished secondary executions retain their recovery fence. Check parser contention and cancellation before re-election without publishing an execution token."
     },
     "tests/test_prepared_worker_execution.py": {
       "previous_source_lf_sha256": "a3dd2be6f5d05f014671c821136e8d982dc966fdc7586b808e2b75554069e9c2",

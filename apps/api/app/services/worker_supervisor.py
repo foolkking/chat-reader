@@ -180,6 +180,7 @@ def parallel_backend_available(db):
 
 def claim(db, *, partner=None, offline_only=False):
     db.info["legacy_recovery_needed"] = True
+    db.info["parser_blocked"] = False
     if partner:
         from app.services.background_parallel import pair_possible
 
@@ -288,6 +289,7 @@ def claim(db, *, partner=None, offline_only=False):
             # Partners must never bypass the pair's independence/headroom proof.
             alternate = None if partner else without_parser(db, previous, eligible_at)
             if not alternate:
+                db.info["parser_blocked"] = partner is None
                 db.info["legacy_recovery_needed"] = False
                 return None
             kind, selected = alternate
@@ -773,13 +775,15 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
         if template is None:
             from app.workers.offline_template import WorkerTemplate
             template = WorkerTemplate(spawn("compact_template", uuid.UUID(int=0), uuid.UUID(int=0)))
+        fresh = template.state == "idle"
         if not template.ready_for_claim(shutdown):
             preparation_failed()
             if not shutdown.requested:
                 logger.warning("compact_template_unavailable")
         elif not _room_for_standby(running=True):
             retire_idle()
-        else:
+        elif fresh:
+            # Rechecking an undelivered child must not renew its idle window.
             standby_ready_at = time.monotonic()
 
     try:
@@ -861,6 +865,9 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                             continue
                         defer_preparation = False
                         preparation_start = time.monotonic()
+                        if (template is not None and not template.offline_only and template.state == "ready"
+                                and preparation_start - standby_ready_at >= HANDOFF_SECONDS):
+                            retire_idle()
                         if windows_handoff and prepared is not None and previous_offline:
                             if (not _room_for_standby(running=True)
                                     or time.monotonic() - last_execution_exit_at >= HANDOFF_SECONDS):
@@ -965,6 +972,7 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 else:
                                     identity = claim(db)
                                 needs_regular_child = db.info.get("needs_regular_child", False)
+                                parser_blocked = db.info.get("parser_blocked", False)
                                 bounded = db.info.get("bounded_plugin", False)
                                 parallel = db.info.get("parallel_candidate", bounded)
                                 execution = db.info.get("supervised_execution")
@@ -972,7 +980,13 @@ def run_task_worker_forever(*, shutdown=None, prepare_child=None, execution_guar
                                 cycle_kind = db.info.get("cycle_kind")
                                 legacy_recovery_needed = db.info.get("legacy_recovery_needed", True)
                             if template is not None and not identity:
-                                retire_idle()
+                                # A busy parser and no runnable alternative left the child
+                                # pristine. Release both leases and retry the full election
+                                # and locked selection on the next ordinary poll.
+                                if (not parser_blocked or template.offline_only or template.state != "ready"
+                                        or time.monotonic() + idle_poll_seconds >= standby_ready_at + HANDOFF_SECONDS
+                                        or not _room_for_standby(running=True)):
+                                    retire_idle()
                                 previous_offline = False
                                 if needs_regular_child:
                                     continue

@@ -296,6 +296,7 @@ def test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim(bu
 
 
 def test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable(isolated_schema):
+    from app.services.background_jobs import request_background_job_cancellation
     from app.services.uploads import _database_analysis_lane
 
     engine, migrate = isolated_schema
@@ -305,26 +306,35 @@ def test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnabl
         first, second = User(), User()
         db.add_all([first, second])
         db.flush()
+        cancelled = BackgroundJob(owner_user_id=first.id, job_type="adaptive_import_analysis",
+                                  queued_at=now - timedelta(seconds=11), payload={"import_id": str(uuid.uuid4())})
         analysis = BackgroundJob(owner_user_id=first.id, job_type="adaptive_import_analysis",
                                  queued_at=now - timedelta(seconds=10), payload={"import_id": str(uuid.uuid4())})
         work = ImportRecord(owner_user_id=second.id, status="queued", source_profile="adaptive_json_markdown",
                             draft_storage_uri="pending-draft", source_fingerprint=uuid.uuid4().hex,
                             queued_at=now - timedelta(seconds=5))
         export = BackgroundJob(owner_user_id=second.id, job_type="offline_package", queued_at=now)
-        db.add_all([analysis, work, export])
+        db.add_all([cancelled, analysis, work, export])
         db.flush()
+        cancelled_id = cancelled.id
         analysis_id, import_id, export_id = analysis.id, work.id, export.id
         db.commit()
 
     with Session(engine) as preview, _database_analysis_lane(preview):
         with Session(engine) as db:
             assert supervisor.claim(db)[:2] == ("job", export_id)
+            assert db.info["parser_blocked"] is False
             db.get(BackgroundJob, export_id).status = "committed"
             db.get(TaskExecutionControl, SLOT).finished_at = now
             db.commit()
         with Session(engine) as db:
             assert supervisor.claim(db) is None
             assert db.info["legacy_recovery_needed"] is False
+            assert db.info["parser_blocked"] is True
+        with Session(engine) as writer:
+            writer.execute(text("SET LOCAL lock_timeout='250ms'"))
+            request_background_job_cancellation(writer.get(BackgroundJob, cancelled_id), source_disposition="retain")
+            writer.commit()
         with Session(engine) as reader:
             job = reader.get(BackgroundJob, analysis_id)
             for row in (job, reader.get(ImportRecord, import_id)):
@@ -334,6 +344,10 @@ def test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnabl
             assert reader.get(TaskExecutionControl, SLOT).task_id == export_id
     with Session(engine) as db:
         assert supervisor.claim(db)[:2] == ("job", analysis_id)
+        assert db.info["parser_blocked"] is False
+        stopped = db.get(BackgroundJob, cancelled_id)
+        assert stopped.status == "cancelled" and stopped.attempt_count == 0 and stopped.started_at is None
+        assert "execution_token" not in stopped.payload
         assert db.get(BackgroundJob, analysis_id).attempt_count == 1
         db.get(BackgroundJob, analysis_id).status = "committed"
         db.get(TaskExecutionControl, SLOT).finished_at = now
