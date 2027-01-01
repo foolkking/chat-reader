@@ -348,6 +348,13 @@ def build(source, work, out, variant, revision, expected, token, result):
     check_identity(variant, revision, digest, expected)
     for filename in ("Matrix.Dockerfile", "boot.sh", "matrix.nginx.conf", "preload.py"):
         (stage / filename).write_bytes((HERE / filename).read_text(encoding="utf-8-sig").encode("utf-8"))
+    extra=stage/'backup';extra.mkdir()
+    src=source/'deploy'/'core_backup'
+    for file in ['__init__.py','__main__.py','capture.py','logical_replay.py','logical_replication.py','provision.py','restore.py','schedule.py','storage.py','requirements.lock']:
+        assert (src/file).is_file() and not (src/file).is_symlink()
+        shutil.copyfile(src/file,extra/file)
+    shutil.copyfile(HERE/'capture_window.py',stage/'capture_window.py')
+    result['backup_inputs']={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (*extra.iterdir(),stage/'capture_window.py')}
     actual_rev = revision if variant == "baseline" or revision not in (BASELINE, "workspace") else ""
     cmd = [
         "build",
@@ -533,7 +540,20 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         check(state["Running"], "container_start")
         run.attach(state["Pid"], owned.cid)
         client = Probe(run, pw)
+        def collect_backup(mode):
+            start=time.monotonic()
+            run.log('backup_started',mode=mode)
+            assert owned.cid and owned.inspect()[3]=='none'
+            out=subprocess.run(DOCKER+['exec','--user','chatreader','--env','PYTHONPATH=/app:/lab',owned.cid,'python','-B','/lab/capture_window.py',mode],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=40)
+            row=json.loads(out.stdout)
+            row['wall_s']=round(time.monotonic()-start,5)
+            run.log('backup_ended',mode=mode,**row)
+            result.setdefault('backups',[]).append(row)
+            check(out.returncode==0 and row['ok'] and row['generation']==len(result['backups']),'backup.capture')
+        run.collect_backup=collect_backup
         client.startup()
+        with run.stage('backup_baseline'):
+            run.collect_backup('initial')
         initial = client.sample_database()
         if compact:
             require_heartbeat(initial)
@@ -577,6 +597,9 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
             result["foreground_elapsed_s"] = round(time.monotonic() - run.start, 4)
             with run.stage("queue_drain"):
                 drain(run, result)
+            with run.stage('backup_after'):
+                run.collect_backup('after')
+                check(result['backups'][-1]['frames']>0 and result['backups'][-1]['objects']>0,'backup.delta')
             if compact:
                 verify_compact_web(run, result, client.sample_database(), "post_drain_web_return")
             else:

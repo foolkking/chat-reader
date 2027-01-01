@@ -42,7 +42,7 @@ elif [[ "${MATRIX_PRELOAD:-}" == 1 ]]; then
     [[ "$GROUP_BYTES" == 268435456 ]]
     buffers=4MB
 fi
-pg_options=()
+pg_options=(-c wal_level=logical)
 if [[ "${MATRIX_SQL:-}" == 1 ]]; then
     pg_options+=(-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=2000)
 fi
