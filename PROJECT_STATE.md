@@ -1,5 +1,7 @@
 # Project State
 
+开发版 `efcd83a5` 的[完整 CI 与插件](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#ci-jan)、[接口与额度](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#data-jan)和[登录至离线再开](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#journey-jan)已核验。[扩展大包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#scale-jan)与[千人轮换](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#cohorts-jan)单列。千人同步混合写入、生产切换仍待验，未发布。
+
 开发版[阅读定位与 API 入口](docs/system/FRONTEND_ARCHITECTURE.md#reader-navigation)、[合并和复制](docs/system/BACKEND_AND_API.md#merge-and-copy)、[队列和回执](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-queue)已分离。隔离环境完成[插件选段到入库](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#subset-wire)与[三档 4.3 GB 同包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#matrix-4g)。1 GiB 同机全程缩短 37%，定位和保存位置变慢。持续并发与生产仍待验。
 
 开发版[普通提交重试](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)区分无可用余量与暂时竞争，修复历史 Markdown 块快照。[四个 PG 分片和后台排空](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-drain)在 `8d0b6a92` 上分片合计 8,681 过、3 个既定跳过。`7f3a9d97` 轻量 256 MiB 五人五轮完成并排空，512 MiB 百人有通过和超时，150 与 1,100 人均首轮失败。[程序升级、退回和双域演练](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#program-origins)通过，未上线。
