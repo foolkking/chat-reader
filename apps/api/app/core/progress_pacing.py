@@ -23,6 +23,7 @@ class Polls:
 
     def __init__(self):
         self.recent: OrderedDict[int, float] = OrderedDict()
+        self.burst_until = 0.0
 
     def remember(self, key: int, now: float) -> None:
         self.recent[key] = now
@@ -36,11 +37,16 @@ class Polls:
         while self.recent and next(iter(self.recent.values())) <= now - 2 * _MAX_INTERVAL:
             self.recent.popitem(last=False)
         previous = self.recent.get(key)
-        if previous is None or len(self.recent) < _BURST_SIZE:
+        if previous is None:
             return 0
-        # The first step is about one 250 ms poll. Already paced clients only
-        # wait out the remainder and a large burst stays below the read timeout.
-        interval = min(_MAX_INTERVAL, (len(self.recent) - _BURST_SIZE + 4) * 0.065)
+        waiting = len(self.recent)
+        if waiting >= _BURST_SIZE:
+            self.burst_until = now + 2 * _MAX_INTERVAL
+        elif waiting < _BURST_SIZE // 2 or now >= self.burst_until:
+            return 0
+        # Let the burst tail drain gradually. Otherwise dropping below the
+        # threshold makes the last few clients poll faster than the full queue.
+        interval = min(_MAX_INTERVAL, waiting * 0.1)
         return max(0, previous + interval - now)
 
 
