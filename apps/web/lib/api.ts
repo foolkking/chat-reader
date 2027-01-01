@@ -2337,6 +2337,10 @@ async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     return undefined as T;
   }
 
+  if (path.split("?", 1)[0]?.endsWith("/reader-turn")) {
+    const body = await response.arrayBuffer();
+    return JSON.parse(new TextDecoder().decode(body)) as T;
+  }
   return response.json() as Promise<T>;
 }
 
