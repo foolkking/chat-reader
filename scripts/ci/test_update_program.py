@@ -774,6 +774,42 @@ class InterruptedProgramRestore(unittest.TestCase):
         write.assert_not_called()
         self.assertFalse(self.calls)
 
+    def test_matching_pointers_still_require_this_jobs_commit_record(self):
+        current, rollback = self.pointer_fixture()
+        a = self.adapter
+        record = a.dir / "program-pointers"
+        installed, retained = a.pointertext(a.new).encode(), a.pointertext(a.old).encode()
+        rollback.write_bytes(b"previous deployment")
+        with patch.object(host, "durable", lambda path, data: path.write_bytes(data.encode())):
+            a.program_op("program-commit")
+        intent = json.loads(record.read_bytes())
+        self.assertEqual(intent, {
+            "job": a.dir.name, "from": host.sha(retained), "to": host.sha(installed),
+            "prior": host.sha(b"previous deployment"),
+        })
+        invalid = {
+            "missing": None,
+            "other-job": json.dumps(dict(intent, job="c" * 32)),
+            "source": json.dumps({**intent, "from": host.sha(b"other")}),
+            "target": json.dumps(dict(intent, to=host.sha(b"other"))),
+            "missing-prior": json.dumps({k: v for k, v in intent.items() if k != "prior"}),
+            "invalid-prior": json.dumps(dict(intent, prior="invalid")),
+            "duplicate-job": '{"job":"other",' + json.dumps(intent)[1:],
+            "extra": json.dumps(dict(intent, extra=True)),
+        }
+        for fault, raw in invalid.items():
+            with self.subTest(fault=fault), patch.object(host, "durable") as write:
+                if raw is None:
+                    record.unlink(missing_ok=True)
+                else:
+                    record.write_text(raw)
+                with self.assertRaises(ValueError):
+                    a.program_op("program-committed")
+                write.assert_not_called()
+                self.assertEqual(current.read_bytes(), installed)
+                self.assertEqual(rollback.read_bytes(), retained)
+                self.assertFalse(self.calls)
+
     def test_program_commit_rechecks_runtime_after_public_probe(self):
         current, rollback = self.pointer_fixture()
         a = self.adapter

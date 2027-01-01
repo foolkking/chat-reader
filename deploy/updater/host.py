@@ -1222,14 +1222,17 @@ class Host:
         )
         return receipt
 
-    def program_pointer_record(self):
-        rollback = self.pointer / "rollback-images.env"
+    def program_pointer_pair(self):
         return {
             "job": self.dir.name,
             "from": sha(self.pointertext(self.old).encode()),
             "to": sha(self.pointertext(self.new).encode()),
-            "prior": sha(exact(rollback).read_bytes()) if os.path.lexists(rollback) else None,
         }
+
+    def program_pointer_record(self):
+        rollback = self.pointer / "rollback-images.env"
+        prior = sha(exact(rollback).read_bytes()) if os.path.lexists(rollback) else None
+        return dict(self.program_pointer_pair(), prior=prior)
 
     def finish_program_pointers(self):
         # A crash between the two renames leaves the new program active.
@@ -1238,9 +1241,15 @@ class Host:
         self.pointer_matches(self.new)
         rollback = self.pointer / "rollback-images.env"
         expected = self.pointertext(self.old)
-        if os.path.lexists(rollback) and exact(rollback).read_bytes() == expected.encode():
-            return
         intent = distinct_json(exact(self.dir / "program-pointers").read_text())
+        if os.path.lexists(rollback) and exact(rollback).read_bytes() == expected.encode():
+            # Both writes landed. The prior rollback bytes are gone, but the
+            # completed pair alone cannot identify the job that committed it.
+            need(isinstance(intent, dict) and "prior" in intent)
+            prior = intent.pop("prior")
+            need(prior is None or (isinstance(prior, str) and re.fullmatch("[0-9a-f]{64}", prior)))
+            need(intent == self.program_pointer_pair())
+            return
         need(intent == self.program_pointer_record())
         durable(rollback, expected)
         need(exact(rollback).read_bytes() == expected.encode())
