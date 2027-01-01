@@ -1,5 +1,9 @@
 # 文档导航
 
+- [排空与前台耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-drain) · [程序双域演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-origins) · [拆分前的依赖和行为基线](execution/DEEP_OPTIMIZATION_2026-12-30.md#structure-baseline)
+
+- [普通提交重试](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry) · [多人排队进度](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#queued-reads) · [API 分片复测与同时读写](execution/DEEP_OPTIMIZATION_2026-12-30.md#commit-recovery)
+
 - [空闲监督器](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#idle-probe) · [24 小时观测和冷空闲对照](execution/DEEP_OPTIMIZATION_2026-12-30.md#idle-observation) · [百人五轮与后台积压](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-burst)
 
 - [插件大包暂存、空间不足和续传](system/BROWSER_EXTENSION.md#opfs-staging) · [Chrome 4 GiB 封包与解压实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#extension-staging) · [无痕隔离及写满重试](execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)

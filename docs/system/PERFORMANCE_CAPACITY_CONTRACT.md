@@ -83,6 +83,14 @@ a fresh worker heartbeat. The transaction delta includes the external probes.
 Compare `stage_stats.no_clients` separately from active rounds. A healthy
 idle window cannot qualify a failed workload.
 
+`pair-worker-full-` also runs all four API shards. The separate push
+prefixes `codex/core-burst-1024-` and `codex/core-burst-expanded-` select
+the existing 1,000-account test and the 150/1,100-account extension,
+respectively. They do not replace the three-tier standard run. Sampled
+`cpu_ticks_live` excludes exited children. `cpu_ticks_reaped` accounts
+for waited-on children under the parent's role. A process can change
+attribution between samples. Use cgroup CPU for totals.
+
 Provisioning is serial. A barrier starts each of five measured rounds. Each
 account rotates through ordinary JSON, extension ZIP, selective append with
 receipt replay, edit with a stale version check, and Reader, search, position,
@@ -137,6 +145,17 @@ commit state to count as a separate operation. `unconfirmed_imports` includes
 analysis and ambiguous receipts and must not be added to the task total.
 A missing snapshot fails a successful run with `queue_evidence`. On an
 existing failure, check `queue_snapshot_error` alongside the original cause.
+
+After successful simultaneous or expanded journeys, verification and the first
+Web return, `foreground_elapsed_s` records the original foreground finish time.
+`queue_drain` then samples the database once per second until every remaining
+job and import is complete. All six foreground kinds must still have one
+completion per participant. Unconfirmed imports, retries, failures, decreasing
+counts or 60 seconds without a completion fail the run. The compact layout
+checks the heartbeat and returns to Web again after draining. Other layouts
+check service liveness. `elapsed_s` includes these checks. The final
+`queue_after_stop` snapshot still runs on failure. On an early client error,
+there is no drain stage and no inference that queued work would finish.
 
 ## Fixture profiles
 

@@ -1,5 +1,9 @@
 # Markdown 文档台账
 
+2027-01-01 同步[排空与前台耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-drain) · [程序双域演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-origins) · [拆分前的依赖和行为基线](execution/DEEP_OPTIMIZATION_2026-12-30.md#structure-baseline)
+
+2027-01-01 同步[普通提交内存准入、执行进程恢复及排队查询](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)、[容量驱动入口](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)及[恢复与并发实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#commit-recovery)。API 回归、运行时间和容量结果分开列出。
+
 2027-01-01 同步[空闲监督器检查](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#idle-probe)、[容量驱动](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)、[长时观测](execution/DEEP_OPTIMIZATION_2026-12-30.md#idle-observation)和[百人混合负载候选](execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-burst)，分别记录长期基线和短时干预。
 
 2027-01-01 同步[无痕测试入口](system/BROWSER_EXTENSION.md#opfs-staging)、[浏览器权限、窗口隔离和写满恢复证据](execution/DEEP_OPTIMIZATION_2026-12-30.md#private-window)、状态及导航。普通和无痕测试负载分别记录。
