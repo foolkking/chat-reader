@@ -916,7 +916,17 @@ export function ConversationReader({
 
   const positionQuery = useQuery({
     queryKey: ["reading-position", dataSource.mode, conversationId],
-    queryFn: () => dataSource.getReadingPosition(conversationId),
+    queryFn: async () => {
+      const log=(n:number,d:number)=> (window as unknown as {timeMarks?:number[][]}).timeMarks?.push([n,Math.round(performance.now()),d]);
+      log(80,Number(navigator.onLine));
+      try {const fresh=await dataSource.getReadingPosition(conversationId);log(81,Number(!!fresh.position));return fresh;}
+      catch (err) {
+        const error=err as Error;
+        log(82,['Error','OfflineAccessError','TypeError','DataError','InvalidStateError','NotFoundError','TransactionInactiveError','ReferenceError','RangeError','AbortError','TimeoutError','ApiRequestError'].indexOf(error.name));
+        log(83,['account changed','locked','network','undefined','null','Failed to fetch','function','key','transaction','Database','readingPositions','indexedDB','Invalid','not defined'].findIndex(t=>error.message?.includes(t)));
+        for(const item of (error.stack??'').matchAll(/:(\d+):(\d+)\)?(?:\n|$)/g))log(84+Math.min(6,Number(item[1])),Number(item[2]));throw err;
+      }
+    },
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
