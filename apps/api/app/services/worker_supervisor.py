@@ -27,7 +27,8 @@ from app.services.execution_control import SLOT, SECONDARY, lock_for, SUPERVISIO
 from app.services.worker_liveness import WorkerHeartbeatReporter
 from app.services.worker_maintenance import MAINTENANCE_LANE_COUNT, bound_worker_transaction
 from app.services.worker_queue import (
-    active_work, offline_next as _offline_next, previous_owner, priority, turn_order, without_parser,
+    active_work, offline_next as _offline_next, plugin_candidates, previous_owner, priority, turn_order,
+    without_parser,
 )
 from app.workers.shutdown import WorkerShutdown
 
@@ -144,14 +145,19 @@ def _queue_state():
         return db.execute(select(*_queue_checks())).one()
 
 
+def _unfinished_execution():
+    from sqlalchemy import select
+
+    return select(TaskExecutionControl.slot).where(TaskExecutionControl.finished_at.is_(None)).exists()
+
+
 def _still_idle():
     """Only an empty snapshot can skip a poll. It can never authorize work."""
     from sqlalchemy import or_, select
 
     with SessionLocal() as db:
         bound_worker_transaction(db)
-        unfinished = select(TaskExecutionControl.slot).where(TaskExecutionControl.finished_at.is_(None)).exists()
-        return db.scalar(select(or_(unfinished, *_queue_checks()))) is False
+        return db.scalar(select(or_(_unfinished_execution(), *_queue_checks()))) is False
 
 
 def _standalone_backlog():
@@ -235,7 +241,10 @@ def claim(db, *, partner=None, offline_only=False):
                 query = query.filter(model.owner_user_id.is_distinct_from(primary_owner))
             if kind == "job":
                 query = query.filter(candidate_filter(BackgroundJob, primary_signature))
-            for row, *_ in query.yield_per(8):
+            rows = query.with_entities(model).yield_per(8)
+            if isinstance(primary_signature, tuple) and db.get_bind().dialect.name == "postgresql":
+                rows = plugin_candidates(rows, model, primary_signature)
+            for row in rows:
                 candidate = signature(db, kind, row)
                 if independent(primary_signature, candidate) and has_headroom(primary_signature, candidate) and policy_allows(db, primary_signature, candidate):
                     locked = (db.query(model, *order).filter(model.id == row.id,
@@ -605,6 +614,14 @@ def reconcile_slot(slot, factory, retire_idle):
 
 
 def reconcile_pending(factory=SessionLocal, *, retire_idle=None):
+    from sqlalchemy import select
+
+    # Under the election lease a single empty snapshot covers both slots.
+    # Any pending work still needs the per-slot reread and execution fence.
+    with factory() as db:
+        bound_worker_transaction(db)
+        if db.scalar(select(_unfinished_execution())) is False:
+            return True
     return all(reconcile_slot(slot, factory, retire_idle) for slot in (SLOT, SECONDARY))
 
 

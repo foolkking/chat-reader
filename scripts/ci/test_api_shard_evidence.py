@@ -138,11 +138,11 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8690)
-        self.assertEqual(plan["api"]["expected_passed"], 8687)
-        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1419)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 261)
-        self.assertEqual(len(plan["api"]["collection_revisions"]), 77)
+        self.assertEqual(plan["api"]["collected_count"], 8694)
+        self.assertEqual(plan["api"]["expected_passed"], 8691)
+        self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1421)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 263)
+        self.assertEqual(len(plan["api"]["collection_revisions"]), 78)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_message_markdown_copy.py"]["added_nodeids"], [
             "tests/test_message_markdown_copy.py::test_copy_utf8_budget_precedes_materialization_and_keeps_selected_export",
             "tests/test_message_markdown_copy.py::test_copy_counts_distinct_attachments_across_inline_and_linked_sources",
@@ -205,7 +205,7 @@ class ApiShardTests(unittest.TestCase):
             ("test_append_capacity_quotas.py", 5, 2),
             ("test_archive_capacity_recovery.py", 24, 3),
             ("test_background_parallel.py", 15, 2),
-            ("test_background_parallel_postgres.py", 12, 3),
+            ("test_background_parallel_postgres.py", 14, 3),
             ("test_core_input_regressions.py", 19, 4),
             ("test_performance_benchmark_fixture.py", 12, 1),
             ("test_rehydrated_attachments.py", 13, 1),
@@ -250,7 +250,8 @@ class ApiShardTests(unittest.TestCase):
             ("test_attachment_bundle.py", 21, 5, 26, 2),
             ("test_attachment_directory_api.py", 1, 3, 4, 4),
             ("test_background_parallel.py", 10, 5, 15, 2),
-            ("test_background_parallel_postgres.py", 3, 9, 12, 3),
+            ("test_background_parallel_postgres.py", 3, 11, 14, 3),
+            ("test_worker_maintenance_postgres.py", 5, 2, 7, 1),
             ("test_supervised_execution_postgres.py", 13, 2, 15, 2),
             ("test_diagnostics_safety.py", 25, 10, 35, 3),
             ("test_export_memory_bounds.py", 23, 7, 30, 3),

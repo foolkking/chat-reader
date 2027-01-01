@@ -88,6 +88,161 @@ def test_partner_admission_skips_impossible_backlog_and_finds_independent_tail(b
         event.remove(engine, "before_cursor_execute", capture)
 
 
+def test_plugin_partner_skips_conflicting_analyses_without_losing_locks_or_owner_turns(isolated_schema, monkeypatch):
+    from sqlalchemy import event, func
+    from app.services import background_parallel, extension_parallel
+    from app.services.background_jobs import request_background_job_cancellation
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    monkeypatch.setattr(extension_parallel, "effective_total_memory_bytes", lambda: 1024**3)
+    monkeypatch.setattr(extension_parallel, "available_memory_bytes", lambda: 700 * 1024**2)
+    start = datetime.now(timezone.utc) - timedelta(minutes=10)
+    primary, first, second = sorted(uuid.uuid4() for _ in range(3))
+    with Session(engine) as db:
+        db.add_all(User(id=key) for key in (primary, first, second))
+        db.flush()
+
+        def source(owner, offset, assets, *, queued=False):
+            key = uuid.uuid4()
+            summary = {"extension_device": "synthetic"}
+            if assets is not None:
+                summary.update(extension_transfer={"accepted": True},
+                               bounded_plugin_source={"source": key.hex, "assets": assets})
+            if offset == 2:
+                # Valid PostgreSQL JSON, but field extraction would fail on U+0000.
+                summary["legacy"] = "before\x00after"
+            db.add(ImportRecord(id=key, owner_user_id=owner, status="queued" if queued else "analyzing",
+                                queued_at=start + timedelta(seconds=offset), total_bytes=100,
+                                source_profile="adaptive_json_markdown", source_fingerprint=key.hex,
+                                analysis_summary=summary))
+            return key
+
+        def analysis(owner, offset, assets, *, delayed=False):
+            key = source(owner, offset, assets)
+            ref = key.hex if offset % 2 else str(key)
+            if offset == 205:
+                ref = "{" + str(key) + "}"  # A legacy UUID spelling accepted by signature().
+            task = uuid.uuid4()
+            db.add(BackgroundJob(id=task, owner_user_id=owner, job_type="adaptive_import_analysis",
+                                 payload={"import_id": ref}, queued_at=start + timedelta(seconds=offset),
+                                 next_run_at=start + timedelta(hours=1) if delayed else None))
+            return task
+
+        head = analysis(primary, 0, ["shared"])
+        same_owner = analysis(primary, 1, [])
+        for index in range(198):
+            analysis(first, index + 2, ["shared"] if index % 2 else None)
+        delayed = analysis(first, 200, [], delayed=True)
+        held = analysis(first, 201, [])
+        cancelled = analysis(first, 202, [])
+        changed = analysis(first, 203, [])
+        next_up = analysis(first, 204, [])
+        following = analysis(first, 205, [])
+        other = analysis(second, 206, [])
+        commit = source(second, 207, [], queued=True)
+        db.commit()
+        kind, task, token = supervisor.claim(db)
+        assert (kind, task) == ("job", head) and db.info["bounded_plugin"]
+
+    # Change both a queued task and its source between the speculative proof
+    # and the locking read. Neither a stale task nor a stale proof may win.
+    original = background_parallel.signature
+    seen = set()
+
+    def race(db, kind, row):
+        proof = original(db, kind, row)
+        if row.id in (cancelled, changed) and row.id not in seen:
+            seen.add(row.id)
+            with Session(engine) as writer:
+                writer.execute(text("SET LOCAL lock_timeout='250ms'"))
+                if row.id == cancelled:
+                    request_background_job_cancellation(writer.get(BackgroundJob, cancelled), source_disposition="retain")
+                else:
+                    record = writer.get(ImportRecord, uuid.UUID(row.payload["import_id"]))
+                    binding = record.analysis_summary["bounded_plugin_source"]
+                    record.analysis_summary = {**record.analysis_summary,
+                                               "bounded_plugin_source": {**binding, "assets": ["shared"]}}
+                writer.commit()
+        return proof
+
+    monkeypatch.setattr(background_parallel, "signature", race)
+    statements = []
+
+    def count(*_):
+        statements.append(1)
+
+    with Session(engine) as locker:
+        locker.get(BackgroundJob, held, with_for_update=True)
+        # The other account gets its turn before the older, deeper queue.
+        # A fresh session must recover the secondary cursor from the slot.
+        for kind, expected in (("job", next_up), ("job", other), ("job", following),
+                               ("import", commit), ("job", same_owner)):
+            with Session(engine) as db:
+                statements.clear()
+                event.listen(engine, "before_cursor_execute", count)
+                try:
+                    selected = supervisor.claim(db, partner=token)
+                finally:
+                    event.remove(engine, "before_cursor_execute", count)
+                assert selected[:2] == (kind, expected)
+                assert len(statements) <= 64
+                task = db.get(BackgroundJob if kind == "job" else ImportRecord, expected)
+                assert task.attempt_count == 1
+                task.status = "committed"
+                db.get(TaskExecutionControl, supervisor.SECONDARY).finished_at = datetime.now(timezone.utc)
+                db.commit()
+        with Session(engine) as db:
+            assert supervisor.claim(db, partner=token) is None
+            assert seen == {cancelled, changed}
+            assert db.get(BackgroundJob, cancelled).status == "cancelled"
+            assert all(db.get(BackgroundJob, key).status == "queued" for key in (held, delayed, changed))
+            assert db.query(func.sum(BackgroundJob.attempt_count)).scalar() == 5
+            assert db.query(func.sum(ImportRecord.attempt_count)).scalar() == 1
+    with Session(engine) as db:
+        assert supervisor.claim(db, partner=token)[:2] == ("job", held)
+
+
+def test_finished_slots_share_one_probe_but_pending_secondary_still_requires_reconciliation(isolated_schema, monkeypatch):
+    from sqlalchemy import event
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    monkeypatch.setattr(supervisor, "engine", engine)
+    now = datetime.now(timezone.utc)
+
+    def factory():
+        return Session(engine)
+
+    with factory() as db:
+        for slot in (SLOT, supervisor.SECONDARY):
+            db.add(TaskExecutionControl(slot=slot, task_kind="job", task_id=uuid.uuid4(), token=uuid.uuid4(),
+                                        attempt=1, started_at=now, progress_at=now, finished_at=now))
+        db.commit()
+    statements = []
+
+    def count(*_):
+        statements.append(1)
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        assert supervisor.reconcile_pending(factory)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert len(statements) == 2  # Transaction-local deadlines and both slots.
+    with factory() as db:
+        db.get(TaskExecutionControl, supervisor.SECONDARY).finished_at = None
+        db.commit()
+    retired = []
+    with supervisor.session_lease(engine, supervisor.lock_for(supervisor.SECONDARY)) as lease:
+        assert lease is not None
+        assert not supervisor.reconcile_pending(factory, retire_idle=lambda: retired.append(True))
+        assert retired == [True]
+        with factory() as db:
+            assert db.get(TaskExecutionControl, supervisor.SECONDARY).stop_reason == "supervisor_replaced"
+            assert db.get(TaskExecutionControl, SLOT).stop_requested_at is None
+
+
 def test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim(bundle_state, monkeypatch):
     from app.models.support_request import UserLimitOverride
     from app.services import background_parallel, extension_parallel

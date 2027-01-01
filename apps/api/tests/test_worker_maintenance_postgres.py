@@ -118,3 +118,61 @@ def test_task_row_lock_does_not_suppress_worker_liveness(isolated_schema, task_k
     assert not reporter._task_failure_active
     with factory() as db:
         assert db.get(model, identity).heartbeat_at == now + timedelta(seconds=2)
+
+
+@pytest.mark.parametrize("task_kind,model", [("job", BackgroundJob), ("import", ImportRecord)])
+def test_heartbeat_uses_one_fenced_update_compatible_with_key_share(isolated_schema, task_kind, model):
+    from sqlalchemy import event
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    factory = sessionmaker(bind=engine)
+    now = datetime.now(timezone.utc)
+    token = uuid.uuid4().hex if task_kind == "job" else None
+    identity = uuid.uuid4()
+    with factory() as db:
+        owner = User()
+        db.add(owner)
+        db.flush()
+        fields = ({"job_type": "conversation_export", "payload": {"execution_token": token}} if task_kind == "job"
+                  else {"source_profile": "synthetic", "source_fingerprint": uuid.uuid4().hex})
+        db.add(model(id=identity, owner_user_id=owner.id, status="processing", attempt_count=2,
+                     started_at=now, heartbeat_at=now, **fields))
+        db.commit()
+
+    def pulse(execution):
+        with factory() as db:
+            bound_worker_transaction(db)
+            statements = []
+
+            def count(*_):
+                statements.append(1)
+
+            event.listen(engine, "before_cursor_execute", count)
+            try:
+                updated = refresh_active_task_heartbeat(db, task_kind=task_kind, task_id=identity,
+                                                        now=now + timedelta(seconds=1), execution=execution)
+            finally:
+                event.remove(engine, "before_cursor_execute", count)
+            assert len(statements) == 1
+            db.commit()
+            return updated
+
+    current = (2, now, token)
+    assert not pulse((1, now, token))
+    assert not pulse((2, now - timedelta(seconds=1), token))
+    if task_kind == "job":
+        assert not pulse((2, now, uuid.uuid4().hex))
+    with factory() as holder:
+        task = holder.get(model, identity, with_for_update=True)
+        assert task.heartbeat_at == now
+        assert not pulse(current)
+    with factory() as reader:
+        reader.scalar(select(model.id).where(model.id == identity).with_for_update(read=True, key_share=True))
+        assert pulse(current)
+    with factory() as db:
+        task = db.get(model, identity)
+        assert task.heartbeat_at == now + timedelta(seconds=1)
+        task.status = "committed"
+        db.commit()
+    assert not pulse(current)

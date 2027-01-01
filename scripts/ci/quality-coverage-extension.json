@@ -286,7 +286,7 @@
       "source_lf_sha256": "47a9bbebef304c9646b1eb12c08ba03989bc6d2311930f5c47dc246d84d7f1cf"
     },
     "tests/test_background_parallel_postgres.py": {
-      "count": 12,
+      "count": 14,
       "shard": 3,
       "source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2"
     },
@@ -5835,7 +5835,7 @@
     },
     "tests/test_background_parallel_postgres.py": {
       "previous_source_lf_sha256": "7ba136ad5cbd7bb17242b1045dc77392e38f192621e38af20b88b1b6929ecbb2",
-      "source_lf_sha256": "fcd2cf2bd83f1d88783f0ef724b4a4d72b15fd58c9c07824946ad73562b97b04",
+      "source_lf_sha256": "94ef4054113c90a4c14fc65428d1a159b14948d3dafba33492708193b46f1026",
       "previous_nodeids": [
         "tests/test_background_parallel_postgres.py::test_edit_queue_does_not_upgrade_against_active_index_deletion_fence",
         "tests/test_background_parallel_postgres.py::test_context_serialization_commits_before_active_index_finishes",
@@ -5843,6 +5843,8 @@
       ],
       "nodeids": [
         "tests/test_background_parallel_postgres.py::test_partner_admission_skips_impossible_backlog_and_finds_independent_tail",
+        "tests/test_background_parallel_postgres.py::test_plugin_partner_skips_conflicting_analyses_without_losing_locks_or_owner_turns",
+        "tests/test_background_parallel_postgres.py::test_finished_slots_share_one_probe_but_pending_secondary_still_requires_reconciliation",
         "tests/test_background_parallel_postgres.py::test_tightening_parallelism_preserves_running_tokens_and_stops_next_claim",
         "tests/test_background_parallel_postgres.py::test_occupied_preview_lane_leaves_analysis_queued_and_other_accounts_runnable",
         "tests/test_background_parallel_postgres.py::test_parser_reservation_bridges_short_races_and_preserves_exclusivity",
@@ -5864,9 +5866,11 @@
         "tests/test_background_parallel_postgres.py::test_scan_age_never_overrides_row_lock_or_retry_eligibility",
         "tests/test_background_parallel_postgres.py::test_counted_scan_gets_a_normal_final_check_without_publishing_or_skipping_older_work",
         "tests/test_background_parallel_postgres.py::test_cold_offline_hint_matches_rotation_without_claiming_or_overriding_a_new_arrival",
-        "tests/test_background_parallel_postgres.py::test_version_rebuild_yields_and_resumes_only_the_same_revision"
+        "tests/test_background_parallel_postgres.py::test_version_rebuild_yields_and_resumes_only_the_same_revision",
+        "tests/test_background_parallel_postgres.py::test_plugin_partner_skips_conflicting_analyses_without_losing_locks_or_owner_turns",
+        "tests/test_background_parallel_postgres.py::test_finished_slots_share_one_probe_but_pending_secondary_still_requires_reconciliation"
       ],
-      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations. Bound queries over 300 conflicting tasks while preserving independent work, current memory limits and per-account policy. Exercise a committed partial version pass, another account, restart, retry and invalidation when the source changes."
+      "reason": "Check per-chunk scan priority, final validation, lock exclusion, deferred retries, and offline preparation hints against actual owner rotation in migrated PostgreSQL. Cover contention with synchronous previews, unrelated-account progress, shared reservations and timeout. Verify live host and per-user tightening preserves running work without rescanning queued conversations. Bound queries over 300 conflicting tasks while preserving independent work, current memory limits and per-account policy. Exercise a committed partial version pass, another account, restart, retry and invalidation when the source changes. Verify that attachment conflicts do not multiply lookups or reorder waiting owners, and that unfinished secondary executions retain their recovery fence."
     },
     "tests/test_prepared_worker_execution.py": {
       "previous_source_lf_sha256": "a3dd2be6f5d05f014671c821136e8d982dc966fdc7586b808e2b75554069e9c2",
@@ -6616,6 +6620,31 @@
         "tests/test_message_markdown_copy.py::test_copy_image_publication_limit_is_atomic"
       ],
       "reason": "Check private UTF-8 copy and exact export, distinct attachment accounting, and atomic public-image limits. Preserve every earlier case and its original order."
+    },
+    "tests/test_worker_maintenance_postgres.py": {
+      "previous_source_lf_sha256": "a7d473c3a320084ec75ae840343d5db46ee12441217d2eb4fe9259eb07a61d3d",
+      "source_lf_sha256": "9b9fe9f562b07568db7fe3b4ceb5065ae042d5ae6d6cdef6423cc4faa605f92d",
+      "previous_nodeids": [
+        "tests/test_worker_maintenance_postgres.py::test_locked_share_is_skipped_without_blocking_other_expired_snapshots",
+        "tests/test_worker_maintenance_postgres.py::test_worker_deadlines_are_transaction_local_and_do_not_leak[commit]",
+        "tests/test_worker_maintenance_postgres.py::test_worker_deadlines_are_transaction_local_and_do_not_leak[rollback]",
+        "tests/test_worker_maintenance_postgres.py::test_task_row_lock_does_not_suppress_worker_liveness[job-BackgroundJob]",
+        "tests/test_worker_maintenance_postgres.py::test_task_row_lock_does_not_suppress_worker_liveness[import-ImportRecord]"
+      ],
+      "nodeids": [
+        "tests/test_worker_maintenance_postgres.py::test_locked_share_is_skipped_without_blocking_other_expired_snapshots",
+        "tests/test_worker_maintenance_postgres.py::test_worker_deadlines_are_transaction_local_and_do_not_leak[commit]",
+        "tests/test_worker_maintenance_postgres.py::test_worker_deadlines_are_transaction_local_and_do_not_leak[rollback]",
+        "tests/test_worker_maintenance_postgres.py::test_task_row_lock_does_not_suppress_worker_liveness[job-BackgroundJob]",
+        "tests/test_worker_maintenance_postgres.py::test_task_row_lock_does_not_suppress_worker_liveness[import-ImportRecord]",
+        "tests/test_worker_maintenance_postgres.py::test_heartbeat_uses_one_fenced_update_compatible_with_key_share[job-BackgroundJob]",
+        "tests/test_worker_maintenance_postgres.py::test_heartbeat_uses_one_fenced_update_compatible_with_key_share[import-ImportRecord]"
+      ],
+      "added_nodeids": [
+        "tests/test_worker_maintenance_postgres.py::test_heartbeat_uses_one_fenced_update_compatible_with_key_share[job-BackgroundJob]",
+        "tests/test_worker_maintenance_postgres.py::test_heartbeat_uses_one_fenced_update_compatible_with_key_share[import-ImportRecord]"
+      ],
+      "reason": "Verify that PostgreSQL heartbeats for jobs and imports avoid an extra round trip while retaining the execution fence and key-share compatibility."
     }
   },
   "api_new_file_nodeids": {

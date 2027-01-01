@@ -87,6 +87,33 @@ def priority(kind, selected):
     return selected[1:] if kind == "job" else (False, *selected[1:])
 
 
+def plugin_candidates(query, model, primary):
+    """Reject missing proofs and shared attachments in the unlocked queue scan."""
+    from sqlalchemy import Uuid, case, cast
+
+    if model is BackgroundJob:
+        # Only cast the two common UUID spellings. A missing source or a
+        # legacy spelling falls back to the ordinary signature check.
+        ref = BackgroundJob.payload["import_id"].as_string()
+        valid = ref.regexp_match(r"^([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$", flags="i")
+        source = case((valid, cast(ref, Uuid)))
+        # Project the summary after sorting, without adding the source to the
+        # identity map before the locked recheck. Legacy JSON can contain
+        # escaped NULs, so read it whole instead of extracting fields in SQL.
+        summary = select(ImportRecord.analysis_summary).where(ImportRecord.id == source).correlate(BackgroundJob)
+        rows = query.add_columns(summary.scalar_subquery())
+    else:
+        rows = ((row, row.analysis_summary) for row in query)
+    for row, summary in rows:
+        if summary is None:
+            yield row
+            continue
+        proof = summary.get("bounded_plugin_source") if isinstance(summary, dict) else None
+        roots = proof.get("assets") if isinstance(proof, dict) else None
+        if isinstance(roots, list) and all(isinstance(root, str) and root not in primary[4] for root in roots):
+            yield row
+
+
 def without_parser(db, previous, eligible_at):
     """Find runnable work behind a busy parser without locking the whole backlog."""
     candidates = []
