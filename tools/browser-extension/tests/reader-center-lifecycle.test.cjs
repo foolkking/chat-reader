@@ -9,7 +9,7 @@ const sleep=n=>new Promise(r=>setTimeout(r,n));
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 async function until(fn){for(let i=0;i<100;i++){if(fn())return;await sleep(5);}assert(fn(),"UI did not reach the expected state");}
 async function fixture({plan=old,jobs=[],shared,search="",tabs=[],rows=[{id:"one",title:"One",group:"unknown"}],
-  projects=[],sourceLookup=false,webCreate=false,frame,web,discover,wide=true,archive={}}={}){
+  projects=[],sourceLookup=false,webCreate=false,frame,web,discover,wide=true,archive={},staging}={}){
   const dir=path.join(__dirname,"../reader"),dom=new JSDOM(fs.readFileSync(path.join(dir,"center.html"),"utf8"),{
     url:"https://extension.example.test/center.html"+search,runScripts:"outside-only"
   }),w=dom.window,calls=[],requests=[],messages=[],removed=[],created=[];
@@ -42,6 +42,10 @@ async function fixture({plan=old,jobs=[],shared,search="",tabs=[],rows=[{id:"one
     },async *[Symbol.asyncIterator](){yield* dirs;},
     async removeEntry(name){dirs.delete(name);removed.push(name);}};
   w.navigator.storage={getDirectory:async()=>root};w.READER_ORIGIN=device.origin;w.crypto.randomUUID=()=>crypto.randomUUID();w.TextEncoder=TextEncoder;Object.defineProperty(w.crypto,"subtle",{value:crypto.webcrypto.subtle});
+  if(staging){
+    w.ReaderStaging={...staging,root:async()=>root};
+    w.showDirectoryPicker=staging.pick;
+  }
   w.ChatExportI18n={setLocale(){}};
   w.eval(fs.readFileSync(path.join(dir,"progress.js"),"utf8"));
   w.ReaderLocalArchive={open:async()=>({digest:"same-source",rows:clone(rows),...archive,
@@ -80,6 +84,28 @@ async function fixture({plan=old,jobs=[],shared,search="",tabs=[],rows=[{id:"one
 
   }};
 }
+test("staging settings require a deliberate choice, keep cancellation harmless and recheck the owner",async()=>{
+  let selected=null,changes=0;
+  const f=await fixture({plan:null,search:"#storage",staging:{
+    chosen:async id=>{assert.equal(id,device.id);return selected;},
+    choose:async(id,folder)=>{assert.equal(id,device.id);changes++;selected=folder;},
+    pick:async()=>{throw new DOMException("cancelled","AbortError");}
+  }});
+  try{
+    const {w}=f,$=id=>w.document.getElementById("staging-"+id);
+    await until(()=>$("dialog").open&&!$("pick").disabled);
+    assert.equal(w.location.hash,"");assert.equal(changes,0);
+    assert.match($("note").textContent,/encrypted/);assert.match($("note").textContent,/private windows/);
+    await $("pick").onclick();assert.equal(changes,0);assert.equal($("error").textContent,"");
+    w.showDirectoryPicker=async opts=>{assert.equal(opts.mode,"readwrite");return {name:"<synthetic>"};};
+    await $("pick").onclick();assert.equal(changes,1);assert.ok(!$("reset").hidden);
+    assert.match($("current").textContent,/<synthetic>/);assert.equal($("current").childElementCount,0);
+    await $("reset").onclick();assert.equal(changes,2);assert.equal(selected,null);
+    w.showDirectoryPicker=async()=>{f.state.device={...device,id:"different"};return {name:"another"};};
+    await $("pick").onclick();assert.equal(changes,2);assert.equal(selected,null);
+    assert.match($("error").textContent,/account changed/);
+  }finally{f.close();}
+});
 test("catalogue cleanup only reclaims abandoned known files and respects other open centers",async()=>{
   const first=await fixture({plan:null});let second;
   try{

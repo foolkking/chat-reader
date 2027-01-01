@@ -4,10 +4,10 @@
 <script defer src="config.js"></script><script defer src="private-storage.js"></script><script defer src="client.js"></script><script defer src="glyphs.js"></script>
 <script defer src="vendor/fflate-0.8.3.js"></script><script defer src="locales/en.js"></script><script defer src="locales/zh_CN.js"></script><script defer src="i18n.js"></script><script defer src="fast-text.js"></script>
 <script defer src="sha256.js"></script><script defer src="source-file.js"></script><script defer src="visible.js"></script>
-<script defer src="package.js"></script><script defer src="zip-source.js"></script><script defer src="static-raster.js"></script><script defer src="static-capture.js"></script><script defer src="archive-source.js"></script>
+<script defer src="staging.js"></script><script defer src="package.js"></script><script defer src="zip-source.js"></script><script defer src="static-raster.js"></script><script defer src="static-capture.js"></script><script defer src="archive-source.js"></script>
 <script defer src="progress.js"></script><script defer src="routes.js"></script><script defer src="batch-model.js"></script><script defer src="center-selection.js"></script><script defer src="center-projects.js"></script><script defer src="project-manager.js"></script><script defer src="center.js"></script>
 </head><body>
-<header class="center-head"><a id="brand" href="panel.html">Chat Reader</a><h1 id="heading"></h1><button id="library-link"></button></header>
+<header class="center-head"><a id="brand" href="panel.html">Chat Reader</a><h1 id="heading"></h1><button type="button" id="staging-location" hidden></button><button id="library-link"></button></header>
 <main class="center-main" aria-labelledby="heading">
   <div class="step-bar">
     <button type="button" id="tasks-toggle" aria-controls="tasks-step" aria-expanded="false" hidden></button>
@@ -80,6 +80,12 @@
     <ul id="task-rows" class="source-rows" tabindex="0" aria-label="导入任务"></ul>
     <div class="task-pagination"><button id="task-prev" type="button">上一页</button><span id="task-page-status" role="status"></span><button id="task-next" type="button">下一页</button></div>
   </section></dialog>
+<dialog id="staging-dialog" aria-labelledby="staging-heading">
+  <header><h2 id="staging-heading"></h2><button type="button" id="staging-close"></button></header>
+  <p id="staging-current" role="status"></p><p id="staging-note"></p>
+  <p id="staging-error" role="alert"></p>
+  <div class="queue-actions"><button type="button" class="primary" id="staging-pick"></button><button type="button" id="staging-reset" hidden></button></div>
+</dialog>
 <dialog id="project-alias" aria-labelledby="alias-label"><form id="alias-form">
   <label for="alias-name" id="alias-label"></label><input id="alias-name" maxlength="120" autocomplete="off">
   <div><button type="button" id="alias-cancel"></button><button type="submit" class="primary" id="alias-save"></button></div>

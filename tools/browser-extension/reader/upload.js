@@ -24,9 +24,9 @@ globalThis.ReaderUpload = async ({request,key,file,binding,report,signal,retryLi
     while(state.offset<file.size){
       signal?.throwIfAborted();
       const end=Math.min(state.offset+state.chunk_bytes,file.size),part=file.slice(state.offset,end);
-      const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",await part.arrayBuffer()));
+      const bytes=await part.arrayBuffer(),digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
       const form=new FormData();form.append("offset",String(state.offset));
-      form.append("sha256",Array.from(digest,x=>x.toString(16).padStart(2,"0")).join(""));form.append("chunk",part,"chunk");
+      form.append("sha256",Array.from(digest,x=>x.toString(16).padStart(2,"0")).join(""));form.append("chunk",part.encrypted?new Blob([bytes]):part,"chunk");
       const ack=await call(endpoint+"/chunks",{method:"POST",body:form});
       if(ack.offset!==end||ack.size!==file.size)
         throw Object.assign(Error("Unconfirmed Reader upload offset."),{code:"UPLOAD_OFFSET_INVALID"});

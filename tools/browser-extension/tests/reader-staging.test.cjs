@@ -122,6 +122,19 @@ test("a pessimistic quota estimate cannot reject a valid ZIP before OPFS writes"
   await verify(await catalogue.build("sample",storage(MiB)),hashes);
 });
 
+test("a package that fits exactly does not need a second copy of its current segment",async t=>{
+  const {source,hashes}=fixture([24*MiB+19,3*MiB+7]);
+  const catalogue=await ReaderLocalArchive.open(source,storage());
+  const reference=await catalogue.build("sample",storage());
+  const dir=storage(reference.file.size);
+  const result=await catalogue.build("sample",dir);
+  await verify(result,hashes);
+  assert.equal(result.sha256,reference.sha256);
+  assert.equal(dir.peak,result.file.size);
+  assert.ok(dir.maxRead<=262144);
+  t.diagnostic(JSON.stringify({zip:result.file.size,peak:dir.peak}));
+});
+
 test("a genuine quota failure aborts the staged member and the original can be retried",async()=>{
   const {source,hashes}=fixture([9*MiB+21]);
   const catalogue=await ReaderLocalArchive.open(source,storage());
@@ -169,4 +182,126 @@ test("capture keeps preview images readable until packaging and never removes bo
   assert.deepEqual([...dir.files.keys()],["user-selected.bin","import.zip"]);
   assert.equal((await borrowed.getFile()).size,11);
   assert.equal(sha(await (await dir.getFileHandle("import.zip")).getFile().then(f=>f.arrayBuffer()).then(b=>new Uint8Array(b))),meta.zipDigest);
+});
+
+// Use an independent, disposable filesystem for the chosen folder. Chrome's
+// own structured cloning, private contexts and OPFS are tested by the browser
+// gate. The shim here only maps opaque handle records to a Map in this process.
+function folders(t) {
+  const fs=require("node:fs"),os=require("node:os"),path=require("node:path"),vm=require("node:vm");
+  const target=fs.mkdtempSync(path.join(os.tmpdir(),"reader-selected-folder-"));
+  const state={allowed:true,records:new Map(),max:0};
+  const base={async getDirectoryHandle(){return storage(1024);},async *[Symbol.asyncIterator](){}};
+  const dirAt=dir=>({
+    kind:"directory",name:path.basename(dir),path:dir,
+    async queryPermission(){return state.allowed?"granted":"denied";},
+    async isSameEntry(other){return other.path===dir;},
+    async getDirectoryHandle(name,{create=false}={}){
+      const p=path.join(dir,name);
+      assert.equal(path.dirname(p),dir);
+      if(create)fs.mkdirSync(p);
+      if(!fs.existsSync(p))throw new DOMException("missing","NotFoundError");
+      return dirAt(p);
+    },
+    async getFileHandle(name){
+      const p=path.join(dir,name);
+      assert.equal(path.dirname(p),dir);
+      return {getFile:()=>fs.openAsBlob(p),async createWritable(){
+        const f=await fs.promises.open(p,"w");
+        return {async write(bytes){
+          state.max=Math.max(state.max,bytes.size);
+          await f.writeFile(new Uint8Array(await bytes.arrayBuffer()));
+        },close:()=>f.close(),abort:()=>f.close()};
+      }};
+    },
+    async *[Symbol.asyncIterator](){
+      for(const e of fs.readdirSync(dir,{withFileTypes:true}))
+        yield [e.name,{kind:e.isDirectory()?"directory":"file"}];
+    },
+    async removeEntry(n,opts){
+      assert.ok(!opts?.recursive,"no recursive removal on an external filesystem");
+      const p=path.join(dir,n);
+      assert.equal(path.dirname(p),dir);
+      if(!fs.statSync(p).isDirectory())return fs.unlinkSync(p);
+      if(fs.readdirSync(p).length)throw new DOMException("not empty","InvalidModificationError");
+      fs.rmdirSync(p);
+    }
+  });
+  const idb={open(){
+    const req={result:{transaction(){
+      const tx={objectStore:()=>({
+        get:n=>({result:state.records.get(n)}),getAllKeys:()=>({result:[...state.records.keys()]}),
+        add(v,n){assert.ok(!state.records.has(n));state.records.set(n,v);return {};},
+        put(v,n){state.records.set(n,v);return {};},delete(n){state.records.delete(n);return {};}
+      })};
+      queueMicrotask(()=>tx.oncomplete());return tx;
+    }}};
+    queueMicrotask(()=>req.onsuccess());return req;
+  }};
+  const ctx=vm.createContext({crypto,Uint8Array,Blob,TextEncoder,ReadableStream,indexedDB:idb,navigator:{storage:{getDirectory:async()=>base}}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../reader/staging.js"),"utf8"),ctx);
+  return {api:ctx.ReaderStaging,parent:dirAt(target),fs,path,state};
+}
+
+test("a full browser store can use an encrypted folder for catalogue, assets and ZIP without changing any archive bytes",async t=>{
+  const {api,parent,fs,path,state}=folders(t),root=await api.root(),device="device",key=crypto.randomUUID();
+  const catalogueKey="reader-catalogue-"+crypto.randomUUID();
+  const {source,hashes}=fixture([9*MiB+37,262144,201]);
+  const baseline=await ReaderLocalArchive.open(source,storage());
+  const normal=await baseline.build("sample",storage());
+  await assert.rejects(baseline.build("sample",await root.getDirectoryHandle(key,{create:true,device})),{name:"QuotaExceededError"});
+  await api.choose(device,parent);
+  const cat=await root.getDirectoryHandle(catalogueKey,{create:true,device});
+  const catalogue=await ReaderLocalArchive.open(source,cat);
+  const dir=await root.getDirectoryHandle(key,{create:true,device});
+  const result=await catalogue.build("sample",dir);
+  assert.equal(result.file.encrypted,true);
+  assert.equal(result.sha256,normal.sha256);
+  await verify(result,hashes);
+  assert.ok(state.max<=262144+28);
+  for(const id of [key,catalogueKey]){
+    const item=state.records.get(id);
+    assert.equal(item.key.extractable,false);
+    for(const n of fs.readdirSync(item.dir.path)){
+      const bytes=fs.readFileSync(path.join(item.dir.path,n));
+      assert.equal(bytes.includes("Staging check"),false);
+      assert.equal(bytes.includes(Buffer.alloc(128,1)),false);
+    }
+  }
+  await assert.rejects(root.getDirectoryHandle(key,{device:"other"}),{code:"STAGING_FOLDER_UNAVAILABLE"});
+  await api.choose(device,null);
+  state.allowed=false;
+  await assert.rejects(root.getDirectoryHandle(key,{device}),{code:"STAGING_FOLDER_UNAVAILABLE"});
+  await assert.rejects(root.removeEntry(key),{code:"STAGING_FOLDER_UNAVAILABLE"});
+  state.allowed=true;
+  const restored=await (await api.root()).getDirectoryHandle(key,{device});
+  const file=await (await restored.getFileHandle("import.zip")).getFile();
+  assert.equal(sha(new Uint8Array(await file.arrayBuffer())),normal.sha256);
+  await root.removeEntry(catalogueKey,{recursive:true});
+  await root.removeEntry(key,{recursive:true});
+  assert.deepEqual(fs.readdirSync(parent.path),[]);
+  assert.equal(state.records.size,0);
+});
+
+test("folder reads authenticate frames and cleanup never follows unrelated files",async t=>{
+  const {api,parent,fs,path,state}=folders(t),root=await api.root(),key=crypto.randomUUID();
+  await api.choose("paired",parent);
+  const dir=await root.getDirectoryHandle(key,{device:"paired",create:true});
+  await assert.rejects(dir.getFileHandle("../other",{create:true}),{code:"STAGING_FOLDER_UNAVAILABLE"});
+  const writer=await ReaderArchive.writer(dir,{id:"preview",lineage:"list"});
+  const asset=writer.stage(),stream=await asset.createWritable();
+  const data=Buffer.alloc(262144*2,139);
+  await stream.write(data);await stream.close();
+  assert.deepEqual(Buffer.from(await (await asset.getFile()).arrayBuffer()),data);
+  const {dir:{path:location},prefix}=state.records.get(key),file=path.join(location,prefix+"asset-1.bin");
+  const original=fs.readFileSync(file);
+  fs.writeFileSync(file,original.subarray(0,262144+28));
+  await assert.rejects(asset.getFile());
+  original[100]^=1;fs.writeFileSync(file,original);
+  await assert.rejects(asset.getFile());
+  await writer.abort();
+  fs.writeFileSync(path.join(location,"keep.txt"),"user data");
+  await root.removeEntry(key,{recursive:true});
+  assert.deepEqual(fs.readdirSync(location),["keep.txt"]);
+  assert.equal(fs.readFileSync(path.join(location,"keep.txt"),"utf8"),"user data");
 });

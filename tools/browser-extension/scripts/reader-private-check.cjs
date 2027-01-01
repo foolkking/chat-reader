@@ -83,10 +83,11 @@ async function mark(page, value) {
   }, value);
 }
 
-async function stage(page, blocks) {
-  return page.evaluate(async blocks => {
-    const root = await navigator.storage.getDirectory();
-    const dir = await root.getDirectoryHandle("scratch", {create: true});
+async function stage(page, blocks, folder = false) {
+  return page.evaluate(async ({blocks, folder}) => {
+    const root = folder ? await ReaderStaging.root() : await navigator.storage.getDirectory();
+    const key = folder ? crypto.randomUUID() : "scratch";
+    const dir = await root.getDirectoryHandle(key, {create: true, device:"fixture-device"});
     const meta = {id: "fixture", lineage: "list"};
     const writer = await ReaderArchive.writer(dir, meta);
     const asset = writer.stage(), stream = await asset.createWritable();
@@ -104,11 +105,35 @@ async function stage(page, blocks) {
       await writer.end();
       const file = await writer.finish(new Map([[ref, asset]]));
       const remaining = [];
-      for await (const name of dir.keys()) remaining.push(name);
+      for await (const [name] of dir) remaining.push(name);
       const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
       const sha = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
       if (sha !== meta.zipDigest || remaining.join() !== "import.zip" || file.size <= complete)
         throw Error("Archive digest or scratch release failed");
+      if (folder) {
+        if (!file.encrypted) throw Error("Folder was ignored");
+        // Reopen through IndexedDB, as the offscreen uploader does. Changing
+        // the preference must not orphan a paused upload or switch its bytes.
+        await ReaderStaging.choose("fixture-device", null);
+        const fresh = await ReaderStaging.root();
+        const again = await fresh.getDirectoryHandle(key, {device:"fixture-device"});
+        const sealed = await (await again.getFileHandle("import.zip")).getFile();
+        const ref = new Uint8Array(await file.arrayBuffer());
+        let sent = 0;
+        await ReaderUpload({key, file:sealed, binding:{size:file.size, sha256:sha}, report:()=>{},
+          request:async (path,opts) => {
+            if (path.startsWith("requests/")) return Response.json({id:null});
+            if (path.endsWith("/finish")) return Response.json({id:"fixture"});
+            if (path.endsWith("/chunks")) {
+              const bytes = new Uint8Array(await opts.body.get("chunk").arrayBuffer());
+              if (!bytes.length || +opts.body.get("offset") !== sent || bytes.some((v,i)=>v!==ref[sent+i]))
+                throw Error("Reopened upload differs");
+              sent += bytes.length;
+            }
+            return Response.json({size:file.size, offset:sent, chunk_bytes:4*1024*1024-3});
+          }});
+        if (sent!==ref.length) throw Error("Incomplete folder upload");
+      }
       return {complete, zip: file.size, sha};
     } catch (e) {
       await stream.abort();
@@ -116,15 +141,15 @@ async function stage(page, blocks) {
       if (e.name !== "QuotaExceededError") throw e;
       return {complete, error: e.name};
     } finally {
-      await root.removeEntry("scratch", {recursive: true});
+      await root.removeEntry(key, {recursive: true});
     }
-  }, blocks);
+  }, {blocks,folder});
 }
 
 (async () => {
   cp.execFileSync(process.execPath, [path.join(__dirname, "package-reader.cjs"), "https://reader.example.test", build]);
   fs.writeFileSync(path.join(build, "probe.html"),
-    ["config", "private-storage", "client", "sha256", "package"].map(n => `<script src="${n}.js"></script>`).join(""));
+    ["config", "private-storage", "client", "sha256", "staging", "package", "upload"].map(n => `<script src="${n}.js"></script>`).join(""));
   const {default: puppeteer} = await import("puppeteer-core");
   browser = await puppeteer.launch({executablePath: "/usr/bin/google-chrome", headless: true, pipe: true,
     enableExtensions: true, userDataDir: path.join(out, "profile"), env: {...process.env, HOME: out},
@@ -189,6 +214,22 @@ async function stage(page, blocks) {
   report.recovered = await stage(second.page, 97);
   assert.deepEqual(report.recovered, report.package);
   report.checks.push("quota-error-cleanup-and-retry");
+  // A separate real directory handle stands in for the OS picker in headless
+  // Chrome. It still shares the test profile's quota. Never pick a user folder.
+  for (const [page,other] of [[normal,second.page],[second.page,normal]]) {
+    await page.evaluate(async () => {
+      const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle("fixture-folder",{create:true});
+      await ReaderStaging.choose("fixture-device",dir);
+    });
+    assert.equal(await other.evaluate(async()=>!!await ReaderStaging.chosen("fixture-device")),false);
+    assert.deepEqual(await stage(page,97,true),report.package);
+    assert.equal(await page.evaluate(async()=>{
+      const folder=await (await navigator.storage.getDirectory()).getDirectoryHandle("fixture-folder");
+      for await (const _ of folder) return false;
+      return true;
+    }),true);
+  }
+  report.checks.push("split-encrypted-folder-reopen-upload-cleanup");
   await second.close();
   const reopened = await open("reopened");
   await inspect(reopened.page, true, null);

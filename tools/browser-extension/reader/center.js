@@ -19,8 +19,57 @@
   let aliasNames={},aliasEdit=null,nameTimer,nameRequest=0,nextOwnerCheck=0;
   let activeGroup="",projectPage=0,collapsed=false,sourceRun=0,refreshing=false,sourceBlocked=false,selectedOnly=false;
   const projectNodes=new Map(),wide=matchMedia("(min-width:601px)");
-  const root=navigator.storage.getDirectory();
+  const root=globalThis.ReaderStaging?.root()??navigator.storage.getDirectory();
   const frame=globalThis.ReaderFrameContext,embedded=frame?.view==="import"&&Number.isSafeInteger(frame.tab)&&frame.tab>=0;
+  const stagingRequested=!embedded&&globalThis.location?.hash==="#storage";
+  if(stagingRequested)history.replaceState(null,"",location.pathname);
+  async function stagingDialog(){
+    if(embedded)return chrome.tabs.create({url:chrome.runtime.getURL("center.html#storage")});
+    const dlg=$("staging-dialog"),pick=$("staging-pick"),reset=$("staging-reset"),status=$("staging-current"),error=$("staging-error");
+    const owner=await current();
+    text("staging-heading","导入暂存位置","Import staging location");
+    text("staging-close","关闭","Close");
+    text("staging-pick","选择本机文件夹","Choose local folder");
+    text("staging-reset","改用浏览器","Use browser storage");
+    text("staging-note","新导入会在所选文件夹加密暂存。上传确认或取消后清理，暂停时保留以便续传。无痕窗口全部关闭后无法续传，磁盘上可能留下加密文件。请勿选择共享或同步目录。",
+      "New imports use encrypted temporary files in the chosen folder. Confirmed or cancelled uploads are cleared. Paused uploads stay resumable. Closing all private windows ends private transfers and may leave encrypted files on disk. Avoid shared and synced folders.");
+    error.textContent="";status.textContent="";reset.hidden=true;pick.disabled=true;
+    $("staging-close").onclick=()=>dlg.close();
+    if(!dlg.open)dlg.showModal();
+    if(!owner){status.textContent=L("请先连接 Reader。","Connect to Reader first.");return;}
+    const refresh=async()=>{
+      const selected=await ReaderStaging.chosen(owner.id);
+      status.textContent=selected?L("本机文件夹 · ","Local folder · ")+selected.name:
+        L("当前使用浏览器临时空间。","Currently using browser storage.");
+      reset.hidden=!selected;
+      if(typeof globalThis.showDirectoryPicker!=="function")
+        error.textContent=L("当前浏览器不支持选择文件夹。","This browser cannot choose a local folder.");
+      pick.disabled=typeof globalThis.showDirectoryPicker!=="function";
+      reset.disabled=false;
+    };
+    const change=async useFolder=>{
+      pick.disabled=reset.disabled=true;error.textContent="";
+      try{
+        const folder=useFolder?await showDirectoryPicker({mode:"readwrite"}):null;
+        if(!dlg.open||(await current())?.id!==owner.id)throw Error("owner-changed");
+        await ReaderStaging.choose(owner.id,folder);
+        error.textContent=L("已更改。可返回原对话或队列重试。","Changed. You can retry from the conversation or queue.");
+      }catch(e){
+        if(e.name!=="AbortError")error.textContent=e.message==="owner-changed"?errors["owner-changed"]:
+          L("无法更改位置。请检查文件夹权限或重新选择。","Could not change location. Check folder access or choose another folder.");
+      }finally{
+        await refresh();
+        if(dlg.open&&!dlg.contains(document.activeElement))(pick.disabled?$("staging-close"):pick).focus();
+      }
+    };
+    pick.onclick=()=>work(()=>change(true));reset.onclick=()=>work(()=>change(false));
+    await refresh();
+  }
+  if(globalThis.ReaderStaging){
+    text("staging-location","暂存位置","Staging location");
+    $("staging-location").hidden=false;
+    $("staging-location").onclick=()=>work(stagingDialog);
+  }
   const tabHint=embedded?frame.tab:Number(new URLSearchParams(location.search).get("tab")||-1);
   if(embedded){
     document.documentElement.dataset.readerFrame="import";
@@ -77,7 +126,8 @@
     "archive-format":L("导出包损坏或含不安全的归档条目，未发送。","The archive is damaged or contains unsafe members. Nothing was sent."),
     "source-format":L("不能确认导出包的对话身份或分支。未发送不确定的内容。","Conversation identities or branches could not be verified. Uncertain content was not sent."),
     "conversation-file":L("包中需要有唯一的 conversations.json。","The export must contain exactly one conversations.json."),
-    "storage-full":L("浏览器临时空间不足。原文件和已完成的任务不受影响。","Browser temporary storage is full. Your source file and completed tasks are unchanged."),
+    "storage-full":L("本机暂存空间不足。可更换暂存位置再试，原文件和已完成的任务不受影响。","Local temporary storage is full. Change the staging location and retry. Your source file and completed tasks are unchanged."),
+    "staging-folder":L("暂存文件夹不可用。请在「暂存位置」重新授权原文件夹。","Staging folder unavailable. Allow access to the original folder again under Staging location."),
     "owner-changed":L("Reader 账号已改变，队列已暂停。请核对连接后重新选择。","Reader account changed. The queue is paused; reconnect and review your selection."),
     "source-changed":L("来源账号、工作区或文件已改变。保留原计划，不继续发送。","The source account, workspace or file changed. The original plan is retained; sending is paused."),
     "source-needed":L("重新选择同一来源后才能读取下一条。已被 Reader 接收的任务仍会继续。","Reattach the same source to read the next conversation. Reader continues accepted tasks."),
@@ -97,7 +147,10 @@
   function failure(e){$("error").textContent=(Object.hasOwn(errors,e.message)?errors[e.message]:"")||(
     e.name==="QuotaExceededError"?errors["storage-full"]:e.status===401?L("Reader 授权已失效，请重新连接。","Reader authorization expired. Reconnect."):
       e.status===403?L("没有此操作权限。","This action is not allowed."):
-      ReaderProgress.sourceReason(e.code,zh)||L("操作未完成，原选择和任务已保留。","Not completed. Selections and tasks are retained."));}
+      ReaderProgress.sourceReason(e.code,zh)||L("操作未完成，原选择和任务已保留。","Not completed. Selections and tasks are retained."));
+    if(globalThis.ReaderStaging&&(e.name==="QuotaExceededError"||["storage-full","staging-folder"].includes(e.message)))
+      $("error").append(btn(L("暂存位置","Staging location"),stagingDialog));
+  }
   async function work(fn){$("error").textContent="";try{await fn();}catch(e){if(!closed&&globalThis.document&&e.name!=="AbortError")failure(e);}}
   const display=ReaderProgress.throttle(p=>$("activity").textContent=ReaderProgress.describe(p,zh));
   const canTarget=()=>!!selectionModel&&!refreshing&&!sourceBlocked&&!reading&&chosen.size>0&&!(source?.kind==="web"&&!source.scope);
@@ -125,7 +178,7 @@
         catalogueLeases.set(name,release);resolve();
       })).catch(reject);
     });
-    return (await root).getDirectoryHandle(name,{create:true});
+    return (await root).getDirectoryHandle(name,{create:true,device:(await current())?.id});
   }
   async function releaseDir(name){
     if(!catalogueLeases.has(name)||heldDirs.get(name)||sourceDirName===name)return;
@@ -909,11 +962,12 @@
       const d=await current();if(!ReaderBatch.owned(plan,d,READER_ORIGIN))throw Error("owner-changed");
       const receipt=await requestReceipt(plan,item);
       if(uuid(receipt.id)){await journal(item,{iid:receipt.id,phase:"received",active:true});return;}
-      const dir=await (await root).getDirectoryHandle(item.key,{create:true});let sealed=false,lastStep={stage:"index",done:0};
+      let dir,sealed=false,lastStep={stage:"index",done:0};
       const report=ReaderProgress.throttle(p=>{lastStep=p;if(tasksOpen)display.update(p);void journal(item,{step:p}).catch(()=>{});},600);
       const check=()=>{if(ownerChanged)throw Error("owner-changed");if(stop)throw new DOMException("Paused","AbortError");};
       try{
         await journal(item,{phase:"reading",active:true,step:lastStep,diagnostic:null});
+        dir=await (await root).getDirectoryHandle(item.key,{create:true,device:d.id});
         const built=await source.build(item.id,dir,{attachments:plan.attachments,check,report:report.update});check();
         if(!ReaderBatch.owned(plan,await current(),READER_ORIGIN))throw Error("owner-changed");
         for await(const [name] of dir)if(name!=="import.zip")await dir.removeEntry(name);
@@ -925,14 +979,14 @@
       }catch(e){
         report.flush();
         const full=e.name==="QuotaExceededError"||e.message==="storage-full";
-        const diagnostic=full?{category:"local-storage",stage:lastStep.stage,recovery:"free_storage"}:ReaderProgress.sourceDiagnostic(e,lastStep.stage);
+        const diagnostic=full?{category:"local-storage",code:"LOCAL_STORAGE_FULL",stage:lastStep.stage,recovery:"free_storage"}:ReaderProgress.sourceDiagnostic(e,lastStep.stage);
         await journal(item,{phase:full?"storage-full":"capture-interrupted",active:false,step:lastStep,diagnostic});
         // Only a definitively invalid individual record can release the queue.
         // Storage, owner, file access and pause failures still affect the batch.
         if(isolatedSourceFailure(diagnostic))return false;
         throw e;
       }
-      finally{report.close();if(!sealed)await (await root).removeEntry(item.key,{recursive:true}).catch(()=>{});}
+      finally{report.close();if(dir&&!sealed)await (await root).removeEntry(item.key,{recursive:true}).catch(()=>{});}
     });
   }
   function pendingRead(item,actor,jobs){
@@ -1039,6 +1093,7 @@
     if(j.recoveryAction==="manual-resume")return L("Reader 已暂停，原文件已保留","Paused in Reader; the original file is retained");
     const reason=ReaderProgress.failureLabel(j,zh);
     if(reason)return reason;
+    if(j.diagnostic?.code==="STAGING_FOLDER_UNAVAILABLE")return errors["staging-folder"];
   if(j.receiptIssue?.category==="permission"||j.phase==="access-denied")return L("Reader 未允许此操作，请核对账户权限","Reader has not allowed this action. Check account permissions.");
   if(j.receiptIssue)return j.receiptIssue.category==="auth"?L("连接 Reader 后可继续","Reconnect to Reader to continue"):L("等待 Reader 确认结果","Waiting for Reader to confirm");
     if(j.active){const measured=ReaderProgress.batchText(j,zh);if(measured)return measured;}
@@ -1170,6 +1225,9 @@
           actual.state==="unclassified"?L("未分类","Unclassified"):L("项目不可用","Project unavailable")),"meta"));
         if(j?.phase==="done"&&uuid(j.cid)){const a=el("a",L("打开 Reader","Open Reader"));a.href=READER_ORIGIN+"/conversations/"+j.cid;a.target="_blank";a.rel="noopener noreferrer";a.dataset.action="open";actions.append(a);}
         rowDecisions(actions,item,j,plan);
+        if(globalThis.ReaderStaging&&(j?.phase==="storage-full"||j?.diagnostic?.code==="STAGING_FOLDER_UNAVAILABLE")){
+          const location=btn(L("暂存位置","Staging location"),stagingDialog);location.dataset.action="staging";actions.append(location);
+        }
         if(item.keptInPlan){
           const original=btn(L("查看原任务","View original task"),async()=>{
             const d=await current(),plans=ReaderBatch.plans(await storage.get(["batchPlan","batchBacklog"]));
@@ -1314,6 +1372,7 @@
   ReaderStore.onChanged.addListener((changes,area)=>{
     if(area!=="local")return;
     if(changes.device&&(changes.device.oldValue?.id!==changes.device.newValue?.id||changes.device.oldValue?.user!==changes.device.newValue?.user||changes.device.oldValue?.origin!==changes.device.newValue?.origin)){
+      if($("staging-dialog")?.open)$("staging-dialog").close();
       if(managingProjects)closeProjectManager();
       sourceRun++;cancelRefresh();projectDrafts.clear();sourceBindings.clear();mappingScope="";targetsReady=false;
       $("target-mappings").replaceChildren();
@@ -1331,6 +1390,7 @@
   addEventListener("pagehide",()=>{closed=true;clearTimeout(rowsTimer);stop=true;authorizedQueue=null;clearTimeout(recoveryTimer);sourceRun++;readVersion++;nameRequest++;clearTimeout(nameTimer);clearInterval(pairTimer);clearInterval(taskTimer);
     const previous=sourceDirName;sourceDirName=null;void releaseDir(previous);
   });
+  if(stagingRequested&&globalThis.ReaderStaging)work(stagingDialog);
   updateWorkspace();work(resumeBox);work(async()=>{await targets();if(!device&&ReaderClient.pair)await pairing("status");});
   work(async()=>{try{await chooseWeb($("web-tabs"),acceptWeb,true);}finally{sourceStarting=false;if(!closed)updateWorkspace();}});
   taskTimer=setInterval(()=>{if(tasksOpen&&!running)work(renderTasks);},3000);

@@ -420,6 +420,8 @@ async function showPair(action){
 $("connect").onclick=()=>run($("connect"),()=>showPair(device?"reconnect":"start"));$("pair-cancel").onclick=()=>run($("pair-cancel"),()=>showPair("cancel"));
 $("auth-action").onclick=()=>{ $("settings").close();$("pair").hidden=false;$("connect").click();};
 setText("mapping-settings","管理来源项目对应关系","Manage import destinations");
+setText("staging-settings","导入暂存位置","Import staging location");
+$("staging-settings").onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL("center.html#storage")});
 async function editSavedMappings(){
   const box=$("mapping-editor"),owner=device;if(!owner)return;const {batchMappings=[]}=await storage.get("batchMappings");await session(owner);
   const own=batchMappings.filter(m=>m.user===owner.user&&m.origin===READER_ORIGIN),lines=[];

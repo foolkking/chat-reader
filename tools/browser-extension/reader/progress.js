@@ -43,7 +43,7 @@ globalThis.ReaderProgress = (() => {
   const codes = new Set([...failureCodes,...sourceCodes, "ACCESS_RENEWED", "IMPORT_DISABLED", "READER_TRANSFER_PENDING", "READER_TRANSFER_CANCELED", "READER_TRANSFER_OFFSET",
     "IMPORT_UPLOAD_REQUEST_PENDING", "FILE_TOO_LARGE", "UPLOAD_RECEIPT_INVALID", "UPLOAD_OFFSET_INVALID",
     "UPLOAD_RECEIPT_UNCONFIRMED", "PACKAGE_MISSING", "CAPTURE_INTERRUPTED", "CAPTURE_CANCELLED",
-    "LOCAL_STORAGE_FULL", "SOURCE_UNAVAILABLE", "NETWORK_UNAVAILABLE","EXTENSION_IMPORT_RETRY_REVIEW","TASK_EXECUTION_STOPPING"]);
+    "LOCAL_STORAGE_FULL","STAGING_FOLDER_UNAVAILABLE", "SOURCE_UNAVAILABLE", "NETWORK_UNAVAILABLE","EXTENSION_IMPORT_RETRY_REVIEW","TASK_EXECUTION_STOPPING"]);
   const statuses = new Set([400, 401, 403, 404, 408, 409, 410, 413, 415, 422, 429, 500, 502, 503, 504, 507]);
   const recoveries = new Set(["retry_existing", "free_storage", "reconnect", "review_in_reader", "system_support","check_source"]);
   function diagnostic(value) {
@@ -164,6 +164,7 @@ globalThis.ReaderProgress = (() => {
       [intent.project,intent.existing].every(id=>id===null||typeof id==="string"&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id));
   }
   function sourceDiagnostic(error,stage="source"){
+    if(error?.code==="STAGING_FOLDER_UNAVAILABLE")return diagnostic({code:error.code,stage,category:"local-storage"});
     const code=error?.name==="AbortError"?"CAPTURE_CANCELLED":sourceCodes.has(error?.code)?error.code:"SOURCE_READ_FAILED";
     const status=code==="SOURCE_HTTP_FAILED"?error?.status:undefined;
     return diagnostic({code,stage:["source","index","messages","asset"].includes(stage)||cardStages.has(stage)?stage:"source",status,

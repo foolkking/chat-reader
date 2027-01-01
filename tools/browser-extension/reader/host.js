@@ -72,7 +72,7 @@ async function ledger(key,patch,owner){
     await rpc("saveJobs",{device:owner||patch.device||job?.device,jobs:jobs.filter(j=>kept.has(j)||parents.has(j.key)||keptKeys.has(j.replacedBy))});
   });
 }
-const root=navigator.storage.getDirectory(),live=new Set(),downloads=new Map(),captures=new Map();
+const root=globalThis.ReaderStaging?.root()??navigator.storage.getDirectory(),live=new Set(),downloads=new Map(),captures=new Map();
 async function erase(key){if(uuid(key))await (await root).removeEntry(key,{recursive:true}).catch(()=>{});}
 async function eraseUnretained(key,device){
   await navigator.locks.request("reader-local-"+key,{ifAvailable:true},async lock=>{
@@ -93,6 +93,7 @@ async function forgetDetachedDevice(){
   const current=await rpc("device");
   for(const [port,owner] of captures)if(owner()&&owner()!==current)port.disconnect();
   await initialized;
+  if(globalThis.ReaderStaging&&await rpc("device")===current)await ReaderStaging.forgetDetached(current);
   for await(const [key] of await root){
     if(await rpc("device")!==current)return;
     if(uuid(key))await eraseUnretained(key,current);
@@ -194,8 +195,10 @@ function uploadFailure(e){
   return "upload-paused";
 }
 function failureDiagnostic(e,stage){
+  if(e.name==="QuotaExceededError")return ReaderProgress.diagnostic({category:"local-storage",stage,code:"LOCAL_STORAGE_FULL",recovery:"free_storage"});
+  if(e.code==="STAGING_FOLDER_UNAVAILABLE")return ReaderProgress.sourceDiagnostic(e,stage);
   if(e.code==="SOURCE_BRANCH_UNVERIFIED")return ReaderProgress.sourceDiagnostic(e,stage);
-  const category=e.name==="QuotaExceededError"?"local-storage":e.name==="AbortError"?"cancelled":
+  const category=e.name==="AbortError"?"cancelled":
     e.code==="NETWORK_UNAVAILABLE"?"network":e.status===401?"auth":e.status===403?"permission":
     e.status===413?"limit":e.status===507?"server-storage":e.status===409?"conflict":
     e.status===404||e.name==="NotFoundError"?"unavailable":
@@ -236,7 +239,7 @@ async function advance(job,decision,resume=false,retry=false,observe=false,manua
         }
         if(!resume&&job.phase!=="upload-wait"){await record({phase:"upload-paused",active:false,...(job.active&&job.phase==="uploading"?nextCheck(job):{})});return;}
         const report=displayProgress(job.key,job.device,null,job.stats);
-        try{await initialized;const dir=await (await root).getDirectoryHandle(job.key);
+        try{await initialized;const dir=await (await root).getDirectoryHandle(job.key,{device:job.device});
           const file=await (await dir.getFileHandle("import.zip")).getFile();
           await deliver(job,file,report);}
         catch(e){try{await report.close();}catch(problem){e=problem;}await stopDelivery(job,e);}
@@ -465,7 +468,7 @@ chrome.runtime.onConnect.addListener(port=>{
         key=t.attempt;live.add(key);await ledger(key,{device:t.device,sourceKey:t.sourceKey,mode:t.mode==="append"?"append":"save",phase:"reading",active:true,diagnostic:null,...(t.batch?{batch:t.batch}:{}),
           ...(!t.batch&&/^\/(?:g\/[\w-]+\/)?c\/[\w-]{1,128}\/?$/.test(t.path)?{sourcePath:t.path}:{}),
           ...(t.replacementOf?{replacementOf:t.replacementOf}:{})});
-        await initialized;dir=await (await root).getDirectoryHandle(key,{create:true});
+        await initialized;dir=await (await root).getDirectoryHandle(key,{create:true,device:t.device});
         report=displayProgress(key,t.device,port);report.update({stage:"source",pages:1});
       }else if(m.op==="verify-source"&&t.expected&&!delivered){
         if(t.expected.scope!==m.scope)throw Object.assign(Error("Source changed"),{code:"SOURCE_BRANCH_UNVERIFIED"});
@@ -599,7 +602,13 @@ chrome.runtime.onConnect.addListener(port=>{
         finished=true;await report.close();
       }else throw Error("Invalid transfer sequence");
       if(!closed)port.postMessage({ok:true,...response});
-    }catch(e){const quota=e.name==="QuotaExceededError";if(!closed)port.postMessage({error:quota?(navigator.language.startsWith("zh")?"浏览器临时空间不足。":"Browser temporary storage is full."):e.message});closed=true;await clean(quota?"quota":null,e);port.disconnect();}
+    }catch(e){
+      const quota=e.name==="QuotaExceededError",zh=navigator.language?.startsWith("zh");
+      const message=quota?(zh?"本机暂存空间不足。请在插件设置中更改导入暂存位置后重试。":"Local staging is full. Change the import staging location in extension settings and retry."):
+        e.code==="STAGING_FOLDER_UNAVAILABLE"?(zh?"请在插件设置中重新授权原暂存文件夹。":"Allow access to the original staging folder again in extension settings."):e.message;
+      if(!closed)port.postMessage({error:message});
+      closed=true;await clean(quota?"quota":null,e);port.disconnect();
+    }
     finally{working=false;if(sourceStop)await finishStop();else if(closed&&!finished)await clean();}
   });
 });

@@ -59,6 +59,12 @@ globalThis.ReaderArchive = (() => {
   // Keep scratch segments aligned to the digest chain's 256 KiB units. This
   // bounds duplicate storage even when the only member is several GiB.
   const SEGMENT=32*CHUNK;
+  async function* slices(file,check){
+    for(let p=0;p<file.size;p+=CHUNK){
+      check();
+      yield new Uint8Array(await file.slice(p,p+CHUNK).arrayBuffer());
+    }
+  }
   function scratch(dir,name,owned) {
     const parts=[];
     let size=0,active,started=false,closed=false;
@@ -112,18 +118,24 @@ globalThis.ReaderArchive = (() => {
       // Only static card previews need a Blob before final packaging.
       async getFile(){
         const blobs=[];
-        for(const part of parts)blobs.push(await read(part));
+        for(const part of parts){
+          const file=await read(part);
+          blobs.push(file.encrypted?new Blob([await file.arrayBuffer()]):file);
+        }
         return blobs.length===1?blobs[0]:new Blob(blobs);
       }
     };
     owned.set(handle,{
       get size(){if(!closed)throw Error("archive-format");return size;},
-      async *consume(){
+      async *consume(check){
         for(const part of parts){
-          yield await read(part);
-          // The encoder has copied the last slice. No pending write refers
-          // to the OPFS file, and no later preview can request this member.
+          // Release each owned segment BEFORE writing those same bytes into
+          // the ZIP. Keep at most one segment of 256 KiB reads, never a whole
+          // attachment or an extra on-disk copy of the current segment.
+          const batch=[];
+          for await(const bytes of slices(await read(part),check))batch.push(bytes);
           await remove(part);
+          yield* batch;
         }
       }
     });
@@ -179,15 +191,12 @@ globalThis.ReaderArchive = (() => {
         await emit(zipHeader({name,size,at},false));
         let digest=new Uint8Array(32),crc=MAX32;
         let received=0;
-        for await(const file of owned.has(handle)?source.consume():[source]){
-          for(let p=0;p<file.size;p+=CHUNK){
-            check();
-            const part=new Uint8Array(await file.slice(p,p+CHUNK).arrayBuffer());
-            if(part.length!==Math.min(size-received,CHUNK))throw Error("archive-format");
-            if(computeRoot)digest=await nextRoot(digest,part);
-            for(let i=0;i<part.length;i++)crc=crcTable[(crc^part[i])&255]^(crc>>>8);
-            await emit(part);received+=part.length;report({stage:"package",done:written});
-          }
+        for await(const part of owned.has(handle)?source.consume(check):slices(source,check)){
+          check();
+          if(part.length!==Math.min(size-received,CHUNK))throw Error("archive-format");
+          if(computeRoot)digest=await nextRoot(digest,part);
+          for(let i=0;i<part.length;i++)crc=crcTable[(crc^part[i])&255]^(crc>>>8);
+          await emit(part);received+=part.length;report({stage:"package",done:written});
         }
         if(received!==size)throw Error("archive-format");
         crc=(crc^MAX32)>>>0;

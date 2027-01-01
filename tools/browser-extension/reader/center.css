@@ -127,6 +127,13 @@ aside label,#mode-label{display:block;font-size:13px;font-weight:600;margin-bott
 #connection:has(>#pair-start[hidden]):has(>#pair-info[hidden]),#saved-state-note:empty,#bindings-status:empty,#confirm-summary:empty{display:none}
 #chat-query{width:100%;margin-block-end:.4rem}#conversation-pane{min-height:0}
 .center-head{padding-block:8px}
+#staging-dialog{width:min(440px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#staging-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#staging-dialog h2{font-size:18px;margin:0}
+#staging-current{color:var(--ink);font-weight:600}
+#staging-error:empty{display:none}
+#staging-dialog .queue-actions{padding:0;border:0}
+#error button{margin-inline-start:6px}
 .center-main{padding-block:8px}
 #targets{display:flex;flex-direction:column;min-height:0}
 #targets .target-actions .check{font-size:12px}

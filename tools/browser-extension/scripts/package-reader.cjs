@@ -30,7 +30,7 @@ function copyMember(src,dest){
   const text=path.basename(src)==="LICENSE" || /\.(?:js|css|html|md|txt)$/.test(src);
   fs.writeFileSync(dest,text?Buffer.from(b.toString("latin1").replace(/\r\n/g,"\n"),"latin1"):b,{flag:"wx"});
 }
-for (const name of ["background.js","private-storage.js","client.js","source-actions.js","source-control.js","attachment-actions.js","append-picker.js","capture.js","glyphs.js","visible.js","static-raster.js","static-capture.js","static-dom.js","static-sandbox.js","static-sandbox.html","package.js","host.js","host.html","transfer-state.js",
+for (const name of ["background.js","private-storage.js","client.js","source-actions.js","source-control.js","attachment-actions.js","append-picker.js","capture.js","glyphs.js","visible.js","static-raster.js","static-capture.js","static-dom.js","static-sandbox.js","static-sandbox.html","staging.js","package.js","host.js","host.html","transfer-state.js",
                     "progress.js","sha256.js","upload.js","source-file.js","routes.js","surface-state.js","surfaces.js","frame.html","frame.js","page-index.js","outline-tree.js","launcher.js","overlay.js","native-scroll.js","native-scroll-main.js","site-diagnostics.js",
                     "center.html","center.css","center.js","center-selection.js","center-projects.js","project-manager.js","batch-model.js","zip-source.js","archive-source.js","workspace.js","batch-worker.js",
                     "panel.html","panel.js","panel-jobs.js","panel-export.js","panel.css","vendor/fflate-0.8.3.js","vendor/fflate-LICENSE.txt"]){
@@ -48,7 +48,7 @@ const id=crypto.createHash("sha256").update(Buffer.from(key,"base64")).digest("h
 fs.writeFileSync(path.join(out,"config.js"),`globalThis.READER_ORIGIN=${JSON.stringify(u.origin)};\n`+
   (sites.length>1?`globalThis.READER_SITES=Object.freeze(${JSON.stringify(sites)});\n`:""));
 fs.writeFileSync(path.join(out,"manifest.json"),JSON.stringify({
-  manifest_version:3, minimum_chrome_version:"116", name:"Chat Reader", version:"0.3.30", key,
+  manifest_version:3, minimum_chrome_version:"116", name:"Chat Reader", version:"0.3.31", key,
   description:"Browse your Reader library and save the current conversation.",
   action:{default_title:"Chat Reader",default_icon:{"16":"icons/icon16.png","32":"icons/icon32.png"}},icons:{"16":"icons/icon16.png","32":"icons/icon32.png","48":"icons/icon48.png","128":"icons/icon128.png"},
   permissions:["identity","storage","offscreen","downloads","alarms"],

@@ -34,7 +34,7 @@ function jobLabel(j){
     reading:L("正在读取当前对话","Reading conversation"),uploading:L("正在上传","Uploading"),received:L("已接收，等待处理","Received · waiting"),
     processing:L("正在保存…","Saving…"),queued:L("正在保存…","Saving…"),"resource-wait":L("已接收，等待可用内存","Received · waiting for memory"),
     review:L("保存前需确认","Review before saving"),"capture-interrupted":L("读取中断，未发送","Capture interrupted · not sent"),
-    "storage-full":L("临时空间不足，未发送","Storage full · not sent"),"capture-limit":L("旧版采集限制，请更新插件后重试","Previous capture limit · update the extension and retry"),"upload-unknown":L("上传结果待核对","Upload receipt unconfirmed"),
+    "storage-full":L("本机暂存空间不足，未发送","Local staging full · not sent"),"capture-limit":L("旧版采集限制，请更新插件后重试","Previous capture limit · update the extension and retry"),"upload-unknown":L("上传结果待核对","Upload receipt unconfirmed"),
     "upload-paused":L("上传暂停，可以继续","Upload paused · resume available"),
     "instance-limit":L("超过此 Reader 的导入配额","Reader import allowance exceeded"),
     "server-storage":L("Reader 空间不足，导入包已保留","Reader storage full · package retained"),
@@ -82,6 +82,11 @@ function taskBox(j){
   if(j.replacedBy){body.append(node("p","",L("已另行重新读取，原任务保留在历史中。","A new capture was started. This is the original task.")));return box;}
   const help=ReaderProgress.failureHelp(j,zh);
   if(help)body.append(node("p","",help));
+  if(j.phase==="storage-full"||j.diagnostic?.code==="STAGING_FOLDER_UNAVAILABLE"){
+    body.append(node("p","",j.phase==="storage-full"?L("可选择空间更大的本机文件夹，再从原对话重试。","Choose a local folder with more space, then retry from the source."):
+      L("请重新授权原暂存文件夹。","Allow access to the original staging folder again.")));
+    body.append(btn(L("暂存位置","Staging location"),()=>chrome.tabs.create({url:chrome.runtime.getURL("center.html#storage")})));
+  }
   if(j.receiptIssue){
     const auth=j.receiptIssue.category==="auth";
     body.append(btn(auth?L("核对 Reader 授权","Check Reader access"):L("重新核对","Check again"),
@@ -127,7 +132,7 @@ function taskBox(j){
   }else if(j.diagnostic?.code==="IMPORT_SOURCE_EXPIRED"||
     ["storage-full","capture-interrupted","upload-rejected","capture-limit","attention","cancelled"].includes(j.phase)&&!["retry","manual-resume"].includes(j.recoveryAction)){
     const path=j.sourcePath;
-    if(!help&&j.diagnostic?.recovery==="free_storage")body.append(node("p","",L("请先释放浏览器本机空间。","Free local browser storage first.")));
+    if(!help&&j.phase!=="storage-full"&&j.diagnostic?.recovery==="free_storage")body.append(node("p","",L("请先释放浏览器本机空间。","Free local browser storage first.")));
     else if(j.diagnostic?.code==="READER_PACKAGE_INVALID")body.append(node("p","",L("此包不能导入，请重新选择来源。","This package cannot be imported. Choose the source again.")));
     if(path&&/^\/(?:g\/[\w-]+\/)?c\/[\w-]{1,128}\/?$/.test(path))body.append(btn(L("返回原对话","Open original conversation"),async()=>{await session();await chrome.tabs.create({url:"https://chatgpt.com"+path});}));
     else body.append(btn(L("重新选择来源","Choose source again"),()=>chrome.runtime.sendMessage({kind:"open-center"})));
