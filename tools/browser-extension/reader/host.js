@@ -93,7 +93,9 @@ async function forgetDetachedDevice(){
   const current=await rpc("device");
   for(const [port,owner] of captures)if(owner()&&owner()!==current)port.disconnect();
   await initialized;
-  if(globalThis.ReaderStaging&&await rpc("device")===current)await ReaderStaging.forgetDetached(current);
+  if(globalThis.ReaderStaging)await navigator.locks.request("reader-device",async()=>{
+    if(await rpc("device")===current)await ReaderStaging.forgetDetached(()=>rpc("device"));
+  });
   for await(const [key] of await root){
     if(await rpc("device")!==current)return;
     if(uuid(key))await eraseUnretained(key,current);
@@ -430,18 +432,22 @@ chrome.runtime.onConnect.addListener(port=>{
   let key=crypto.randomUUID(),t,dir,archive,current,assetPath,meta,count=0,finished=false,working=false,closed=false,report,writing=false;
   let staticAbort,pendingStatic=null,staticInput=null;
   captures.set(port,()=>t?.device);
-  const assets=new Map(),assetOwners=new Map(),usedAssets=new Set();let lastSelectedUser=null,delivered=false,noticed=false,sourceStop,stopped;
-  async function clean(reason,error){
+  const assets=new Map(),assetOwners=new Map(),usedAssets=new Set();let lastSelectedUser=null,delivered=false,sourceStop,stopped,cleanup;
+  // Disconnect, message failure and finally can all retire the same port.
+  // A retry may already own this key by the time the last handler runs.
+  const clean=(reason,error)=>cleanup??=retire(reason,error).finally(()=>live.delete(key));
+  async function retire(reason,error){
     staticAbort?.abort();
     staticInput=null;
     try{await report?.close();}catch(problem){error||=problem;}
     await Promise.allSettled([archive,current].filter(Boolean).map(w=>w.abort()));
-    if(!delivered||t&&await rpc("device")!==t.device)await erase(key);live.delete(key);
-    if(t&&!delivered&&!noticed&&await rpc("device")===t.device){
+    // A refused directory lookup never granted this port ownership.
+    if(dir&&(!delivered||await rpc("device")!==t.device))await erase(key);
+    if(t&&!delivered&&await rpc("device")===t.device){
       const diag=reason==="quota"?failureDiagnostic(error,report?.stage||"source"):sourceStop||
         (error?failureDiagnostic(error,report?.stage||"source"):{category:reason==="cancel"?"cancelled":"source",stage:report?.stage||"source",
           code:reason==="cancel"?"CAPTURE_CANCELLED":"CAPTURE_INTERRUPTED"});
-      noticed=true;await ledger(key,{device:t.device,phase:diag.category==="cancelled"?"cancelled":reason==="quota"?"storage-full":"capture-interrupted",active:false,
+      await ledger(key,{device:t.device,phase:diag.category==="cancelled"?"cancelled":reason==="quota"?"storage-full":"capture-interrupted",active:false,
         diagnostic:diag},t.device);
     }
   }
@@ -606,8 +612,7 @@ chrome.runtime.onConnect.addListener(port=>{
           await deliver(job,zip,report);
         }catch(e){try{await report.close();}catch(problem){e=problem;}
           await stopDelivery(job,e);throw e;}
-        finally{live.delete(key);}
-        finished=true;await report.close();
+        await report.close();finished=true;live.delete(key);
       }else throw Error("Invalid transfer sequence");
       if(!closed)port.postMessage({ok:true,...response});
     }catch(e){

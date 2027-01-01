@@ -41,7 +41,7 @@ globalThis.ReaderStaging=(()=>{
       const read=store.get(name),leftover=retain?crypto.randomUUID():null;
       read.onsuccess=()=>{
         if(read.result?.prefix!==state.prefix){tx.abort();return;}
-        if(retain)store.add(read.result,leftover);
+        if(retain)store.add({...read.result,detached:true},leftover);
         store.delete(name);
       };
       tx.oncomplete=()=>resolve(leftover);
@@ -60,10 +60,19 @@ globalThis.ReaderStaging=(()=>{
     if(!folder)return record("delete","choice:"+device);
     await permission(folder);
     await record("put",folder,"choice:"+device);
+    // Regranting the old folder is a chance to release interrupted builds
+    // even if the offscreen document stays open. Never touch a live binding.
+    for(const name of await record("getAllKeys")){
+      if(!valid.test(name))continue;
+      const state=await record("get",name);
+      if(state?.detached&&state.device===device&&await folder.isSameEntry(state.parent).catch(()=>false))
+        await remove(name,state).catch(()=>{});
+    }
   }
   const chosen=device=>device?record("get","choice:"+device):null;
-  async function forgetDetached(current){
-    for(const name of await record("getAllKeys")){
+  async function forgetDetached(getCurrent){
+    const keys=await record("getAllKeys"),current=await getCurrent();
+    for(const name of keys){
       if(name.startsWith("choice:")&&name!=="choice:"+current)await record("delete",name);
     }
   }
@@ -168,13 +177,18 @@ globalThis.ReaderStaging=(()=>{
     const {parent,folder,dir}=state;
     await permission(parent);
     const current=await parent.getDirectoryHandle(folder).catch(e=>{if(e.name!=="NotFoundError")throw e;});
-    if(current&&await current.isSameEntry(dir)){
-      const own=directory(state);
-      for await(const [n] of own)await own.removeEntry(n);
-      // A foreign file must survive even if it appeared during cleanup.
-      try{await parent.removeEntry(folder);}
-      catch(e){if(e.name!=="InvalidModificationError"&&e.name!=="NotFoundError")throw e;}
+    if(!current||!await current.isSameEntry(dir)){
+      // A disconnected disk or a moved folder can make the old name disappear.
+      // Retain the handle unless the directory itself is also confirmed gone.
+      try{await dir[Symbol.asyncIterator]().next();throw unavailable();}
+      catch(e){if(e.name!=="NotFoundError")throw e;}
+      return detach(name,state,false);
     }
+    const own=directory(state);
+    for await(const [n] of own)await own.removeEntry(n);
+    // A foreign file must survive even if it appeared during cleanup.
+    try{await parent.removeEntry(folder);}
+    catch(e){if(e.name!=="InvalidModificationError"&&e.name!=="NotFoundError")throw e;}
     await detach(name,state,false);
   }
   async function root(){

@@ -142,6 +142,38 @@ async function environment({accepted=false,patch={},response,server={status:"pro
     tick:()=>vm.runInContext("tick()",env),setDevice:d=>{current=d;},
     evaluate:code=>vm.runInContext(code,env),async settled(){await turn();await locks.request("reader-jobs",()=>{});}};
 }
+test("one failed capture retires its directory only once across disconnect, catch and finally",async()=>{
+  for(const opened of [true,false]){
+    const e=await environment({patch:{phase:"source-starting",active:false,packageReady:false,binding:null}});
+    const root=await e.evaluate("root");
+    const unavailable=()=>Object.assign(Error("staging-folder"),{code:"STAGING_FOLDER_UNAVAILABLE"});
+    let removed=0,send,close;
+    const erase=root.removeEntry;
+    root.removeEntry=async name=>{removed++;await erase(name);};
+    if(!opened){
+      // An existing binding that refused the open still owns its bytes.
+      e.directories.add(key);
+      root.getDirectoryHandle=async()=>{throw unavailable();};
+    }
+    e.env.ReaderArchive={writer:async()=>{throw unavailable();}};
+    const acks=[];
+    e.connect({name:"reader:"+key,sender:{url:"https://chatgpt.com/c/synthetic",tab:{id:1},frameId:0,documentId:"synthetic"},
+      onMessage:{addListener:f=>send=f},onDisconnect:{addListener:f=>close=f},postMessage:m=>acks.push(m),disconnect:()=>close()});
+    await send({op:"hello"});
+    if(opened){
+      assert.equal(acks.at(-1).ok,true);
+      await send({op:"header",id:"synthetic",lineage:"list",title:"synthetic"});
+    }
+    await e.settled();
+    assert.equal(e.job().phase,"capture-interrupted");
+    assert.equal(e.job().diagnostic.code,"STAGING_FOLDER_UNAVAILABLE");
+    assert.equal(removed,opened?1:0);
+    assert.equal(e.directories.has(key),!opened);
+    assert.equal(e.evaluate(`live.has("${key}")`),false);
+    assert.deepEqual(e.calls,[]);
+  }
+});
+
 test("an offline selection verifies its live original before updating; a later deletion never acquires rebind permission",async()=>{
   const sourceRef="offline-source",sourceKey=require("node:crypto").createHash("sha256").update("Reader source v1\0"+sourceRef).digest("hex");
   const approval={version:1,device,user:"owner",scope:"archive",key,sourceKey,project:null,existing:null,textOnly:false,lookupPending:true,sourceRef,rebind:null};

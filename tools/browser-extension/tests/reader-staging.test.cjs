@@ -270,18 +270,33 @@ test("an unsealed retry switches storage and deferred cleanup cannot erase the n
   assert.ok(!state.records.has(name));
   const [retired]=state.records.keys();
   assert.notEqual(retired,name);
-  assert.equal(state.records.get(retired),previous);
+  assert.deepEqual({...state.records.get(retired)},{...previous,detached:true});
   state.allowed=true;
+  const resolve=parent.getDirectoryHandle;
+  parent.getDirectoryHandle=async()=>{throw new DOMException("temporarily disconnected","NotFoundError");};
   await api.choose(device,parent);
+  parent.getDirectoryHandle=resolve;
+  assert.equal(state.records.get(retired).prefix,previous.prefix);
   await root.getDirectoryHandle(name,{device,create:true,fresh:true});
   const current=state.records.get(name);
   assert.notEqual(current.prefix,previous.prefix);
-  await root.removeEntry(retired);
+  await api.choose(device,parent);
+  assert.ok(!state.records.has(retired));
   assert.ok(!fs.existsSync(previous.dir.path));
   assert.equal(state.records.get(name),current);
   assert.ok(fs.existsSync(current.dir.path));
   await root.removeEntry(name);
   assert.deepEqual(fs.readdirSync(parent.path),[]);
+});
+
+test("a late device sweep keeps the current device's newly selected folder",async t=>{
+  const {api,parent,state}=folders(t);
+  await api.choose("first",parent);
+  await api.choose("current",parent);
+  await api.forgetDetached(async()=>"current");
+  assert.equal(await api.chosen("current"),parent);
+  assert.equal(await api.chosen("first"),undefined);
+  assert.equal(state.records.size,1);
 });
 
 test("a full browser store can use an encrypted folder for catalogue, assets and ZIP without changing any archive bytes",async t=>{
