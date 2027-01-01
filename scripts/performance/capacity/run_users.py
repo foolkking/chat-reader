@@ -407,12 +407,12 @@ def main():
             resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
         docker = receipt["docker"] = docker_config()
         storage = {"runner": root, "docker": Path(docker["DockerRootDir"])}
-        experiment = os.environ.get("GITHUB_REF_NAME", "").startswith("codex/core-burst-512-byte-")
+        experiment = os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-512-byte-")
         if os.environ.get("MATRIX_PAIRED") == "1":
             paired_control(root, output, storage, source, receipt, workload)
         if experiment:
             check(profile == "simultaneous" and tier == 512 and os.environ.get("MATRIX_PAIRED") == "0", "experiment_scope")
-            reverse = "-reverse-" in os.environ["GITHUB_REF_NAME"]
+            reverse = "-reverse-" in os.environ["GITHUB_REF"]
             os.environ["READER_PYC"] = "checked" if reverse else "off"
             directory = output / "control"
             directory.mkdir(mode=0o700)
