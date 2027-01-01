@@ -25,6 +25,7 @@ class PairedRunTests(unittest.TestCase):
         self.env = dict(GITHUB_WORKSPACE=str(self.source), GITHUB_SHA="a" * 40, GITHUB_RUN_ID="123",
                         GITHUB_RUN_ATTEMPT="1", TIER="512", MATRIX_PROFILE="simultaneous",
                         MATRIX_PAIRED="1", MATRIX_COMPACT_WEB="1", MATRIX_PRELOAD="0",
+                        MATRIX_COMPACT_BURST="0",
                         GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/codex/core-burst-512-pair-test")
         self.control = dict(status="failed", revision=CONTROL_REVISION, tree_sha256=CONTROL_TREE,
                             stage_stats={"round_0": {}}, removed_own_container=True, removed_workspace=True)
@@ -81,6 +82,12 @@ class PairedRunTests(unittest.TestCase):
 
     def test_other_tier_is_not_a_control(self):
         self.env["TIER"] = "256"
+        with self.assertRaisesRegex(Reject, "invalid_paired_profile"):
+            self.invoke()
+        self.measure.assert_not_called()
+
+    def test_compact_burst_cannot_be_combined_with_paired_control(self):
+        self.env["MATRIX_COMPACT_BURST"] = "1"
         with self.assertRaisesRegex(Reject, "invalid_paired_profile"):
             self.invoke()
         self.measure.assert_not_called()
