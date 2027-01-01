@@ -351,6 +351,56 @@ test("user wheel can cancel a cold-mounted target read before it commits", async
     assert.equal(f.state.initialPaintReady, false); assert.equal(f.state.navigationInProgressRef.current, false);
   } finally { release(); f.dispose(); }
 });
+for (const reason of ["wheel", "visit", "account"]) {
+  test(`cold index read retired by ${reason} stops before requesting adjacent turns`, async () => {
+    const f = fixture({ cold: true });
+    const release = f.hold("turn");
+    try {
+      f.detailReady();
+      const pending = f.navigate();
+      await f.flush();
+      assert.equal(f.reads.length, 1);
+      if (reason === "wheel") f.userWheel(20);
+      else if (reason === "account") f.changeAccount();
+      else f.retireVisit();
+      release();
+      assert.equal((await pending).reason, "cancelled");
+      assert.deepEqual(f.reads.map(read => read.anchor), [f.firstTarget.messageId]);
+      assert.deepEqual(f.state.loadedWindow.items, []);
+      assert.deepEqual(f.saves, []);
+    } finally { release(); f.dispose(); }
+  });
+}
+
+test("a current cold index read still fetches both neighbours and commits three complete turns", async () => {
+  const f = fixture({ cold: true });
+  try {
+    f.detailReady();
+    assert.equal((await f.navigate()).ok, true);
+    assert.equal(f.reads.length, 3);
+    assert.deepEqual(f.state.loadedWindow.items, f.turns.slice(2, 5).flatMap(turn => turn.items));
+  } finally { f.dispose(); }
+});
+for (const reason of ["wheel", "shortcut cancelled"]) {
+  test(`${reason} during mounted alignment releases the viewport and locating feedback`, async () => {
+    const f = fixture();
+    const release = f.hold("mount");
+    let active = true;
+    try {
+      const pending = f.navigate(f.firstTarget, { isCurrent: () => active });
+      await f.flush();
+      assert.match(f.root.dataset.navigationStage, /^aligning:/);
+      if (reason === "wheel") f.userWheel(20);
+      else active = false;
+      release();
+      assert.equal((await pending).reason, "cancelled");
+      assert.equal(f.state.navigationStatus, "idle");
+      assert.doesNotMatch(f.root.dataset.navigationStage, /^aligning:/);
+      assert.equal(f.state.navigationInProgressRef.current, false);
+      assert.equal(f.settlements.length, 0);
+    } finally { release(); f.dispose(); }
+  });
+}
 test("navigation cancellation retains a newer already accepted complete-turn window", async () => {
   const f = fixture(); let release = () => {}; try {
     release = f.hold("turn"); const older = f.navigate({ messageId: f.turns[1].items[0].id, source: "dialogue-index" }); await f.flush();

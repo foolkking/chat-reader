@@ -7,7 +7,10 @@ async function loadCompleteTurnWindow(
   conversationId: string,
   anchorMessageId?: string,
   targetTurnCount?: number,
-  initialTurn?: Awaited<ReturnType<ReaderDataSource["getReaderTurn"]>>,
+  options?: {
+    initialTurn?: Awaited<ReturnType<ReaderDataSource["getReaderTurn"]>>;
+    isCurrent?: () => boolean;
+  },
 ): Promise<CompleteTurnWindow> {
   // Offline neighbours and the center must belong to one IndexedDB snapshot.
   // A prior target lookup may predate replacement of the downloaded copy.
@@ -15,10 +18,15 @@ async function loadCompleteTurnWindow(
     return dataSource.getReaderWindow(conversationId, anchorMessageId, targetTurnCount);
   }
   return loadTurnNeighborhood(
-    (anchor) => dataSource.getReaderTurn(conversationId, anchor),
+    (anchor) => {
+      // A shared read may finish after a jump was retired. Leave its other
+      // consumers alone and stop this window before starting another read.
+      if (options?.isCurrent?.() === false) throw new DOMException("Reader window retired", "AbortError");
+      return dataSource.getReaderTurn(conversationId, anchor);
+    },
     anchorMessageId,
     targetTurnCount,
-    initialTurn,
+    options?.initialTurn,
   );
 }
 

@@ -61,6 +61,30 @@ test("one Reader instance replays the same canonical target once per explicit ac
   assert.equal(navigations.length, 4, "file targets never become body navigation");
 });
 
+test("a pending deep link cannot become a target in the next conversation or retire its saved position", async () => {
+  const navigations = [];
+  let finish;
+  const prior = new Promise(resolve => { finish = resolve; });
+  const bindings = {
+    pendingTargetMessageId: "synthetic-A", targetMessageId: "synthetic-A",
+    targetMessageVersionId: null, targetRenderBlockId: null, targetBlockIndex: null, targetCharacterOffset: null,
+    targetEndCharacterOffset: null, targetBlockOffset: null, requestedAnnotationId: null, requestedAttachmentId: null,
+    searchReplayKey: 0, targetNavigationKeyRef: { current: null }, restoreAttemptedRef: { current: false },
+    setPendingTargetMessageId: () => {}, navigateToTarget: target => { navigations.push(target.messageId); return prior; },
+  };
+  runEffect(navigationEffect, bindings);
+  // The new route renders before the state update from its layout reset. The old
+  // completion may also arrive after that reset but before its position read.
+  bindings.targetMessageId = null;
+  bindings.targetNavigationKeyRef.current = null;
+  bindings.restoreAttemptedRef.current = false;
+  runEffect(navigationEffect, bindings);
+  finish({ ok: false, reason: "cancelled" });
+  await setImmediate();
+  assert.deepEqual({ navigations, restoreAttempted: bindings.restoreAttemptedRef.current },
+    { navigations: ["synthetic-A"], restoreAttempted: false });
+});
+
 test("attachment activation reuses focus ownership except on a new replay or target", () => {
   let memo;
   const exports = {};

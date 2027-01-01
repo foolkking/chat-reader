@@ -478,7 +478,6 @@ export function ConversationReader({
   }, []);
   const [navigationStatus, setNavigationStatus] = useState<"idle" | "loading" | "failed" | "stale">("idle");
   const [navigationFailureReason, setNavigationFailureReason] = useState<NavigationResult["reason"] | null>(null);
-  const [pendingTargetMessageId, setPendingTargetMessageId] = useState<string | null>(targetMessageId);
   const [initialPaintReady, setInitialPaintReady] = useState(false);
   const firstContentStartedAtRef = useRef<number | null>(
     typeof window === "undefined" ? null : window.performance.now(),
@@ -494,8 +493,8 @@ export function ConversationReader({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const loadPreviousSentinelRef = useRef<HTMLDivElement | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
-  const loadingPreviousRef = useRef(false);
-  const loadingNextRef = useRef(false);
+  const loadingPreviousRef = useRef<object | null>(null);
+  const loadingNextRef = useRef<object | null>(null);
   const edgeTransitionRef = useRef<"previous" | "next" | null>(null);
   const [edgeLoading, setEdgeLoading] = useState<"previous" | "next" | null>(null);
   const [edgeError, setEdgeError] = useState<"previous" | "next" | null>(null);
@@ -992,7 +991,6 @@ export function ConversationReader({
     // It still postpones idle reclamation; don't rebase under an active gesture.
     requestWindowTrimRef.current();
     preferenceStableAnchorRef.current = null;
-    setPendingTargetMessageId(null);
     if (direction) {
       // Early directional input wins over a reading-position request that is
       // still in flight. Once it completes, do not start a stale auto-restore.
@@ -1007,6 +1005,8 @@ export function ConversationReader({
     if (navigationInProgressRef.current) {
       navigationTokenRef.current += 1;
       navigationInProgressRef.current = false;
+      // The viewport suppresses geometry capture while the DOM says "aligning".
+      setNavigationStage(root, "cancelled");
       setNavigationStatus("idle");
       setNavigationFailureReason(null);
     }
@@ -1123,15 +1123,11 @@ export function ConversationReader({
   useLayoutEffect(() => {
     windowGenerationRef.current += 1;
     navigationTokenRef.current += 1;
+    setNavigationStage(scrollContainerRef.current, "idle");
     const emptyWindow = emptyLoadedWindow(windowGenerationRef.current);
     loadedWindowRef.current = emptyWindow;
     setLoadedWindow(emptyWindow);
     initialWindowAppliedRef.current = false;
-    loadingPreviousRef.current = false;
-    loadingNextRef.current = false;
-    edgeTransitionRef.current = null;
-    setEdgeLoading(null);
-    setEdgeError(null);
     previousTurnAnchorRef.current = null;
     nextTurnAnchorRef.current = null;
     setActiveMessageId(targetMessageId);
@@ -1148,7 +1144,6 @@ export function ConversationReader({
     setSourceEditorTarget(null);
     setPendingSourceEditorTarget(null);
     setSourceEditorDirty(false);
-    setPendingTargetMessageId(targetMessageId);
     targetNavigationKeyRef.current = null;
     userScrollIntentRef.current = false;
     scrollDirectionRef.current = null;
@@ -1364,85 +1359,87 @@ export function ConversationReader({
     };
   }, [applyLoadedWindow, loadedWindow, readerSurfaceAvailable, recentOwner, selectedMessageIds, sourceEditorTarget]);
 
-  const loadPreviousWindow = useCallback(async () => {
+  // The old request may outlive its window, including a jump in the same visit.
+  // Release the controls on switch without waiting for the old transport.
+  useLayoutEffect(() => {
+    loadingPreviousRef.current = null;
+    loadingNextRef.current = null;
+    edgeTransitionRef.current = null;
+    setEdgeLoading(null);
+    setEdgeError(null);
+    const root = scrollContainerRef.current;
+    if (root) delete root.dataset.readerEdgeStage;
+  }, [conversationId, dataSource, loadedWindow.generation, readerSurfaceAvailable]);
+
+  type EdgeOutcome = "settled" | "failed" | "cancelled:anchor";
+  const beginEdgeLoad = useCallback((direction: "previous" | "next") => {
     const root = scrollContainerRef.current;
     const current = loadedWindowRef.current;
-    const previousAnchor = previousTurnAnchorRef.current;
-    if (!root || navigationInProgressRef.current || edgeTransitionRef.current || loadingPreviousRef.current || !current.hasPrevious || !previousAnchor) return;
-    loadingPreviousRef.current = true;
-    edgeTransitionRef.current = "previous";
-    setReaderEdgeStage(root, "previous:loading");
-    setEdgeLoading("previous");
+    const previous = direction === "previous";
+    const anchor = previous ? previousTurnAnchorRef.current : nextTurnAnchorRef.current;
+    if (!root?.isConnected || !readerSurfaceAvailable || !ownsReaderReadRecovery(recentOwner)
+      || current.generation !== loadedWindow.generation || navigationInProgressRef.current || edgeTransitionRef.current
+      || !(previous ? current.hasPrevious : current.hasMore) || !anchor) return null;
+
+    const loading = previous ? loadingPreviousRef : loadingNextRef;
+    const request = {};
+    loading.current = request;
+    edgeTransitionRef.current = direction;
+    setReaderEdgeStage(root, `${direction}:loading`);
+    setEdgeLoading(direction);
     setEdgeError(null);
-    const generation = current.generation;
-    const transitionIsCurrent = () => (
-      loadedWindowRef.current.generation === generation &&
-      edgeTransitionRef.current === "previous" &&
-      scrollDirectionRef.current !== "down"
-    );
+    const ownsRequest = () => loading.current === request && ownsReaderReadRecovery(recentOwner)
+      && loadedWindowRef.current.generation === current.generation && scrollContainerRef.current === root;
+    const transitionIsCurrent = () => ownsRequest() && scrollDirectionRef.current !== (previous ? "down" : "up");
+    const finish = (outcome: EdgeOutcome) => {
+      if (!ownsRequest()) return false;
+      const stage = transitionIsCurrent() ? outcome : `cancelled:${edgeCancellationReason(
+        loadedWindowRef.current, current.generation, edgeTransitionRef.current, scrollDirectionRef.current, direction,
+      )}`;
+      loading.current = null;
+      edgeTransitionRef.current = null;
+      setEdgeLoading(null);
+      setReaderEdgeStage(root, `${direction}:${stage}`);
+      if (stage === "failed") setEdgeError(direction);
+      if (stage === "settled") notifyReaderWindowLayoutChanged();
+      return true;
+    };
+    return { root, current, anchor, transitionIsCurrent, finish };
+  }, [loadedWindow.generation, readerSurfaceAvailable, recentOwner]);
+
+  const loadPreviousWindow = useCallback(async () => {
+    const edge = beginEdgeLoad("previous");
+    if (!edge) return;
+    const { root, current, anchor, transitionIsCurrent } = edge;
+    let outcome: EdgeOutcome = "cancelled:anchor";
     try {
-      const page = await loadCompleteTurnWindow(dataSource, conversationId, previousAnchor);
-      if (!transitionIsCurrent()) {
-        setReaderEdgeStage(root, `previous:cancelled:${edgeCancellationReason(loadedWindowRef.current, generation, edgeTransitionRef.current, scrollDirectionRef.current, "previous")}`);
-        return;
-      }
+      const page = await loadCompleteTurnWindow(dataSource, conversationId, anchor, undefined, { isCurrent: transitionIsCurrent });
+      if (!transitionIsCurrent()) return;
       setReaderEdgeStage(root, "previous:committing");
-      if (!await commitEdgePage(root, current, page, transitionIsCurrent)) {
-        setReaderEdgeStage(root, "previous:cancelled:anchor");
-        return;
-      }
-      notifyReaderWindowLayoutChanged();
-      setReaderEdgeStage(root, "previous:settled");
+      if (await commitEdgePage(root, current, page, transitionIsCurrent)) outcome = "settled";
     } catch {
-      setReaderEdgeStage(root, "previous:failed");
-      if (loadedWindowRef.current.generation === generation) setEdgeError("previous");
+      outcome = "failed";
     } finally {
-      loadingPreviousRef.current = false;
-      if (edgeTransitionRef.current === "previous") edgeTransitionRef.current = null;
-      setEdgeLoading((currentLoading) => currentLoading === "previous" ? null : currentLoading);
-      requestWindowTrimRef.current();
+      if (edge.finish(outcome)) requestWindowTrimRef.current();
     }
-  }, [commitEdgePage, conversationId, dataSource]);
+  }, [beginEdgeLoad, commitEdgePage, conversationId, dataSource]);
 
   const loadNextWindow = useCallback(async () => {
-    const root = scrollContainerRef.current;
-    const current = loadedWindowRef.current;
-    const nextAnchor = nextTurnAnchorRef.current;
-    if (!root || navigationInProgressRef.current || edgeTransitionRef.current || loadingNextRef.current || !current.hasMore || !nextAnchor) return;
-    loadingNextRef.current = true;
-    edgeTransitionRef.current = "next";
-    setReaderEdgeStage(root, "next:loading");
-    setEdgeLoading("next");
-    setEdgeError(null);
-    const generation = current.generation;
-    const transitionIsCurrent = () => (
-      loadedWindowRef.current.generation === generation &&
-      edgeTransitionRef.current === "next" &&
-      scrollDirectionRef.current !== "up"
-    );
+    const edge = beginEdgeLoad("next");
+    if (!edge) return;
+    const { root, current, anchor, transitionIsCurrent } = edge;
+    let outcome: EdgeOutcome = "cancelled:anchor";
     try {
-      const page = await loadCompleteTurnWindow(dataSource, conversationId, nextAnchor);
-      if (!transitionIsCurrent()) {
-        setReaderEdgeStage(root, `next:cancelled:${edgeCancellationReason(loadedWindowRef.current, generation, edgeTransitionRef.current, scrollDirectionRef.current, "next")}`);
-        return;
-      }
+      const page = await loadCompleteTurnWindow(dataSource, conversationId, anchor, undefined, { isCurrent: transitionIsCurrent });
+      if (!transitionIsCurrent()) return;
       setReaderEdgeStage(root, "next:committing");
-      if (!await commitEdgePage(root, current, page, transitionIsCurrent)) {
-        setReaderEdgeStage(root, "next:cancelled:anchor");
-        return;
-      }
-      notifyReaderWindowLayoutChanged();
-      setReaderEdgeStage(root, "next:settled");
+      if (await commitEdgePage(root, current, page, transitionIsCurrent)) outcome = "settled";
     } catch {
-      setReaderEdgeStage(root, "next:failed");
-      if (loadedWindowRef.current.generation === generation) setEdgeError("next");
+      outcome = "failed";
     } finally {
-      loadingNextRef.current = false;
-      if (edgeTransitionRef.current === "next") edgeTransitionRef.current = null;
-      setEdgeLoading((currentLoading) => currentLoading === "next" ? null : currentLoading);
-      requestWindowTrimRef.current();
+      if (edge.finish(outcome)) requestWindowTrimRef.current();
     }
-  }, [commitEdgePage, conversationId, dataSource]);
+  }, [beginEdgeLoad, commitEdgePage, conversationId, dataSource]);
 
   loadPreviousActionRef.current = () => { void loadPreviousWindow(); };
   loadNextActionRef.current = () => { void loadNextWindow(); };
@@ -1521,11 +1518,15 @@ export function ConversationReader({
       // Real wheel/touch/key input still increments its own intent and cancels
       // restoration, so a user taking over is never swallowed by this guard.
       if (!options?.restorePosition) scrollIntentSequenceRef.current += 1;
-      setActiveMessageId(messageId);
-      setActiveBlockId(blockId);
       if (locatePulseTimerRef.current) window.clearTimeout(locatePulseTimerRef.current);
       setLocatePulse(null);
       setNavigationStage(scrollContainerRef.current, targetFirst ? "loading-target-context" : "loading-window");
+      const failNavigation = (reason: NonNullable<NavigationResult["reason"]>, targetId = blockId ?? messageIdDom): NavigationResult => {
+        setNavigationStage(scrollContainerRef.current, `failed:${reason}`);
+        setNavigationStatus(reason === "stale-anchor" ? "stale" : "failed");
+        setNavigationFailureReason(reason);
+        return { ok: false, targetId, reason };
+      };
       let blockLease: ReaderBlockLease | null = null;
 
       try {
@@ -1564,12 +1565,23 @@ export function ConversationReader({
               targetContext = await dataSource.getTargetContext(conversationId, locatorTarget);
               if (!tokenIsCurrent()) return { ok: false, targetId: blockId ?? messageIdDom, reason: "cancelled" };
               resolvedLocator = targetContext.resolvedLocator;
+              // A terminal locator result already explains why this jump cannot proceed.
+              // A neighbour read could fail and hide that reason.
+              if (resolvedLocator?.status === "NOT_FOUND" && target.occurrenceKey) {
+                return failNavigation("attachment-not-found", messageIdDom);
+              }
+              if (resolvedLocator?.status === "STALE" && target.occurrenceKey) {
+                return failNavigation("stale-anchor", messageIdDom);
+              }
+              if (resolvedLocator?.status === "AMBIGUOUS") {
+                return failNavigation("ambiguous", messageIdDom);
+              }
               completeWindow = await loadCompleteTurnWindow(
                 dataSource,
                 conversationId,
                 messageId,
                 undefined,
-                targetContext.readerTurn,
+                { initialTurn: targetContext.readerTurn, isCurrent: tokenIsCurrent },
               );
               if (!tokenIsCurrent()) return { ok: false, targetId: blockId ?? messageIdDom, reason: "cancelled" };
               if (target.source === "annotation" && resolvedLocator?.status === "EXACT") {
@@ -1577,16 +1589,12 @@ export function ConversationReader({
               }
             } catch {
               if (!tokenIsCurrent()) return { ok: false, targetId: blockId ?? messageIdDom, reason: "cancelled" };
-              setNavigationStatus("failed");
-              setNavigationFailureReason("target-context-failed");
-              return { ok: false, targetId: blockId ?? messageIdDom, reason: "target-context-failed" };
+              return failNavigation("target-context-failed");
             }
             if (!tokenIsCurrent()) {
               return { ok: false, targetId: blockId ?? messageIdDom, reason: "cancelled" };
             }
             targetPage = completeWindow;
-            previousTurnAnchorRef.current = completeWindow.previousTurnAnchorMessageId;
-            nextTurnAnchorRef.current = completeWindow.nextTurnAnchorMessageId;
             knownMessage = completeWindow.items.find((message) => message.id === messageId) ?? targetContext.targetMessage;
             setNavigationStage(scrollContainerRef.current, "target-context-ready");
             const sourceKey = readerCacheIdentity(dataSource, conversationQuery.data);
@@ -1600,13 +1608,14 @@ export function ConversationReader({
           // A three-turn navigation window can be shorter than the focus-mode
           // viewport. Use the ordinary first-reading budget on an explicit
           // exact return; never synthesize padding or load unbounded history.
-          const page = await loadCompleteTurnWindow(dataSource, conversationId, messageId, options?.checkpoint ? INITIAL_WINDOW_TURNS : undefined);
+          const page = await loadCompleteTurnWindow(
+            dataSource, conversationId, messageId, options?.checkpoint ? INITIAL_WINDOW_TURNS : undefined,
+            { isCurrent: tokenIsCurrent },
+          );
           if (!tokenIsCurrent()) {
             return { ok: false, targetId: blockId ?? messageIdDom, reason: "cancelled" };
           }
           targetPage = page;
-          previousTurnAnchorRef.current = page.previousTurnAnchorMessageId;
-          nextTurnAnchorRef.current = page.nextTurnAnchorMessageId;
         }
 
         knownMessage = knownMessage ?? targetPage?.items.find((message) => message.id === messageId) ??
@@ -1619,24 +1628,7 @@ export function ConversationReader({
         }
 
         if (!knownMessage) {
-          setNavigationStatus("failed");
-          setNavigationFailureReason("target-not-mounted");
-          return { ok: false, targetId: blockId ?? messageIdDom, reason: "target-not-mounted" };
-        }
-        if (resolvedLocator?.status === "NOT_FOUND" && target.occurrenceKey) {
-          setNavigationStatus("failed");
-          setNavigationFailureReason("attachment-not-found");
-          return { ok: false, targetId: messageIdDom, reason: "attachment-not-found" };
-        }
-        if (resolvedLocator?.status === "STALE" && target.occurrenceKey) {
-          setNavigationStatus("stale");
-          setNavigationFailureReason("stale-anchor");
-          return { ok: false, targetId: messageIdDom, reason: "stale-anchor" };
-        }
-        if (resolvedLocator?.status === "AMBIGUOUS") {
-          setNavigationStatus("failed");
-          setNavigationFailureReason("ambiguous");
-          return { ok: false, targetId: messageIdDom, reason: "ambiguous" };
+          return failNavigation("target-not-mounted");
         }
         const resolvedMessage = knownMessage;
         const hasSearchRange = target.source === "search" && endCharacterOffset !== undefined;
@@ -1672,6 +1664,8 @@ export function ConversationReader({
         resolutionReported = true;
         mountStartedAt = window.performance.now();
 
+        setActiveMessageId(messageId);
+        setActiveBlockId(blockId);
         if (targetPage) {
           const targetPageTurn = buildReaderTurnGroups(targetPage.turns, targetPage.items)
             .find((turn) => turn.messageIds.includes(messageId));
@@ -1688,12 +1682,16 @@ export function ConversationReader({
             root.scrollTop = 0;
             root.dataset.previousScrollTop = "0";
           }
+          // Keep both paging anchors tied to the body we actually publish.
+          previousTurnAnchorRef.current = targetPage.previousTurnAnchorMessageId;
+          nextTurnAnchorRef.current = targetPage.nextTurnAnchorMessageId;
           applyLoadedWindow(replaceLoadedWindow(targetPage, generation));
           if (expandsTargetPageTurn) {
             await new Promise<void>((resolve) => {
               window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
             });
           }
+          if (!tokenIsCurrent()) return { ok: false, targetId: blockId ?? messageIdDom, reason: "cancelled" };
           setNavigationStage(scrollContainerRef.current, "target-window-committed");
         }
 
@@ -1814,10 +1812,7 @@ export function ConversationReader({
         return result;
       } catch {
         if (!tokenIsCurrent()) return { ok: false, targetId: blockId ?? messageIdDom, reason: "cancelled" };
-        setNavigationStage(scrollContainerRef.current, "failed:load-failed");
-        setNavigationStatus("failed");
-        setNavigationFailureReason("load-failed");
-        return { ok: false, targetId: blockId ?? messageIdDom, reason: "load-failed" };
+        return failNavigation("load-failed");
       } finally {
         const unfinishedOutcome: ReaderPerformanceOutcome = tokenIsCurrent()
           ? "failed"
@@ -1856,6 +1851,13 @@ export function ConversationReader({
         }
         if (navigationTokenRef.current === token) {
           navigationInProgressRef.current = false;
+          // A cancelled shortcut can lose its own request without a newer jump
+          // taking over the Reader. Retire only that still-owned feedback.
+          if (unfinishedOutcome === "cancelled" && ownsReaderReadRecovery(recentOwner)) {
+            setNavigationStage(scrollContainerRef.current, "cancelled");
+            setNavigationStatus("idle");
+            setNavigationFailureReason(null);
+          }
         }
       }
     },
@@ -2198,7 +2200,9 @@ export function ConversationReader({
   }, []);
 
   useEffect(() => {
-    const messageId = pendingTargetMessageId ?? targetMessageId;
+    // The URL owns this activation. A prior render's pending target or its late
+    // completion must not override a new route's saved-position decision.
+    const messageId = targetMessageId;
     if (!messageId) {
       return;
     }
@@ -2220,11 +2224,8 @@ export function ConversationReader({
       ...(targetCharacterOffset === null && targetBlockOffset !== null ? { alignmentOffset: ACTIVE_READING_OFFSET - targetBlockOffset } : {}),
       annotationId: requestedAnnotationId ?? undefined,
       source: requestedAnnotationId ? "annotation" : "search",
-    }).finally(() => {
-      restoreAttemptedRef.current = true;
-      setPendingTargetMessageId(null);
     });
-  }, [navigateToTarget, pendingTargetMessageId, requestedAnnotationId, requestedAttachmentId, searchReplayKey, targetBlockIndex, targetBlockOffset, targetCharacterOffset, targetEndCharacterOffset, targetMessageId, targetMessageVersionId, targetRenderBlockId]);
+  }, [navigateToTarget, requestedAnnotationId, requestedAttachmentId, searchReplayKey, targetBlockIndex, targetBlockOffset, targetCharacterOffset, targetEndCharacterOffset, targetMessageId, targetMessageVersionId, targetRenderBlockId]);
 
   useEffect(() => {
     if (!targetMessageId && positionQuery.isError && windowQuery.isSuccess) {
@@ -2812,9 +2813,9 @@ export function ConversationReader({
     navigationInProgressRef.current = false;
     readingRestoreTokenRef.current += 1;
     restoreInProgressRef.current = false;
-    setPendingTargetMessageId(null);
     setNavigationStatus("idle");
     const root = scrollContainerRef.current;
+    setNavigationStage(root, "idle");
     const current = loadedWindowRef.current;
     const removedIds = new Set(removedMessageIds);
     const unstableIds = new Set([...removedMessageIds, ...changedMessageIds]);
@@ -3240,7 +3241,12 @@ export function ConversationReader({
     restoreAttemptedRef.current = true;
     navigationTokenRef.current += 1;
     readingRestoreTokenRef.current += 1;
-    navigationInProgressRef.current = false;
+    if (navigationInProgressRef.current) {
+      navigationInProgressRef.current = false;
+      setNavigationStage(scrollContainerRef.current, "cancelled");
+      setNavigationStatus("idle");
+      setNavigationFailureReason(null);
+    }
     restoreInProgressRef.current = false;
     setFocusMode((value) => !value);
   }, [closeSourceEditorForWorkspace]);

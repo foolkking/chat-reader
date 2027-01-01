@@ -407,6 +407,57 @@ for (const [status, reason] of [["NOT_FOUND", "attachment-not-found"], ["STALE",
   });
 }
 
+for (const status of ["NOT_FOUND", "STALE", "AMBIGUOUS"]) {
+  test(`${status} leaves the visible turn, active location and both paging anchors intact`, async () => {
+    const f = fixture();
+    const location = () => [f.state.activeMessageId, f.state.activeBlockId, f.state.previousTurnAnchorRef.current,
+      f.state.nextTurnAnchorRef.current, f.root.scrollTop];
+    const request = { ...target(A, "attachment"), occurrenceKey: "synthetic-occurrence", attachmentId: "synthetic-file" };
+    f.state.activeMessageId = B.id;
+    f.state.activeBlockId = `block-${B.id}-0`;
+    f.state.previousTurnAnchorRef.current = "before-B";
+    f.state.nextTurnAnchorRef.current = "after-B";
+    const original = location();
+    f.handlers.window = () => ({ ...page([A]), previousTurnAnchorMessageId: "before-A", nextTurnAnchorMessageId: "after-A" });
+    f.handlers.context = () => ({ targetMessage: A, readerTurn: { items: [A] }, resolvedLocator: { status } });
+    try {
+      assert.equal((await f.current.navigate(request)).ok, false);
+      assert.deepEqual(f.state.loadedWindowRef.current.items, [B]);
+      assert.deepEqual(location(), original);
+      assert.deepEqual(f.calls.windows, [], "an already rejected locator needs no neighbour reads");
+      assert.deepEqual(f.calls.cache, [], "do not publish the rejected target's navigation projections");
+      assert.equal(f.state.lastNavigationTargetRef.current, request);
+      f.handlers.context = undefined;
+      assert.equal((await f.current.navigate(request)).ok, true);
+      assert.equal(f.calls.contexts.length, 2, "retry revalidates the occurrence");
+      assert.deepEqual(f.calls.windows, [A.id]);
+      assert.deepEqual(location(), [A.id, `block-${A.id}-0`, "before-A", "after-A", 0]);
+    } finally { f.dispose(); }
+  });
+}
+
+test("a missing fallback message never replaces paging anchors with the uncommitted page's edges", async () => {
+  const f = fixture();
+  f.state.previousTurnAnchorRef.current = "before-B";
+  f.state.nextTurnAnchorRef.current = "after-B";
+  f.handlers.window = () => page([]);
+  try {
+    assert.equal((await f.current.navigate(target(A))).reason, "target-not-mounted");
+    assert.deepEqual([f.state.previousTurnAnchorRef.current, f.state.nextTurnAnchorRef.current], ["before-B", "after-B"]);
+  } finally { f.dispose(); }
+});
+
+test("a rejected attachment locator keeps its reason even if the neighbouring turn is unavailable", async () => {
+  const f = fixture();
+  f.handlers.context = () => ({ targetMessage: A, readerTurn: { items: [A] }, resolvedLocator: { status: "NOT_FOUND" } });
+  f.handlers.window = () => { throw Error("Synthetic unavailable neighbour"); };
+  try {
+    const result = await f.current.navigate({ ...target(A, "attachment"), occurrenceKey: "synthetic-occurrence" });
+    assert.equal(result.reason, "attachment-not-found");
+    assert.deepEqual(f.calls.windows, []);
+  } finally { f.dispose(); }
+});
+
 test("a current exact local search target still avoids transport and retains its short settle guard", async () => {
   const f = fixture();
   try {
