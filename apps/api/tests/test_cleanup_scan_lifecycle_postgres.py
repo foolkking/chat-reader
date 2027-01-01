@@ -270,6 +270,7 @@ def test_old_post_import_scans_share_the_queue_with_fresh_appends_across_restart
         with Session(engine) as db:
             kind, task_id, _ = worker_supervisor.claim(db)
             assert kind == ("job" if index % 2 == 0 else "import")
+            assert not db.in_transaction(), "A successful claim must not reload the expired task after commit"
             assert task_id in expected - seen
             seen.add(task_id)
             row = db.get(BackgroundJob if kind == "job" else ImportRecord, task_id)
@@ -278,3 +279,38 @@ def test_old_post_import_scans_share_the_queue_with_fresh_appends_across_restart
             db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
             db.commit()
     assert seen == expected
+
+
+def test_import_scan_uses_snapshot_rules_without_reloading_bodies_or_rewriting_targets(isolated_schema):
+    from sqlalchemy import event
+    from app.models.content_cleanup import ContentCleanupScanRule
+    from app.services.content_cleanup import process_scan_chunk
+
+    engine, migrate = isolated_schema
+    migrate("head")
+    scan_id, _, cid, _ = _import_scan(engine)
+    statements = []
+
+    def observe(_conn, _cursor, statement, *_):
+        statements.append(" ".join(statement.lower().split()))
+
+    with Session(engine, autoflush=False) as db:
+        assert db.query(ContentCleanupScanRule).filter_by(scan_id=scan_id).count() > 1
+        event.listen(engine, "before_cursor_execute", observe)
+        try:
+            result = process_scan_chunk(db, scan_id)
+        finally:
+            event.remove(engine, "before_cursor_execute", observe)
+        assert result["done"] and result["processed"] == 2 and result["occurrences"] > 0
+        assert not any(" from content_cleanup_rules " in sql for sql in statements)
+        reads = [sql for sql in statements if " from messages " in sql and "message_versions.display_text" in sql]
+        assert len(reads) == 2
+        assert not any("message_versions.blocks" in sql or "message_versions.plain_text" in sql for sql in reads)
+        # One transition into SCANNING per target in the page, one final READY.
+        assert sum(sql.startswith("update content_cleanup_scan_targets ") for sql in statements) == 2
+        db.commit()
+    with Session(engine) as db:
+        scan = db.get(ContentCleanupScan, scan_id)
+        assert scan.status == "READY" and scan.cursor_message_id is None
+        assert [(item.conversation_id, item.status) for item in scan.targets] == [(cid, "READY")]
+        assert db.query(ContentCleanupOccurrence).filter_by(scan_id=scan_id).count() == result["occurrences"]

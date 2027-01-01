@@ -364,7 +364,8 @@ def claim(db, *, partner=None, offline_only=False):
     if current is None:
         current = TaskExecutionControl(slot=slot)
         db.add(current)
-    current.token, current.task_kind, current.task_id = token, kind, task.id
+    task_id = task.id
+    current.token, current.task_kind, current.task_id = token, kind, task_id
     current.attempt, current.started_at, current.progress_at = task.attempt_count, now, now
     current.stop_requested_at = current.stop_reason = current.finished_at = current.source_disposition = None
     db.info["supervised_execution"] = (task.attempt_count, now, token.hex if kind == "job" else None)
@@ -374,7 +375,9 @@ def claim(db, *, partner=None, offline_only=False):
     elif task.job_type == "content_noise_scan":
         db.info["cycle_kind"] = "auto_scan" if (task.payload or {}).get("parent_task_id") else "scan"
     db.commit()
-    return kind, task.id, token
+    # The default Session expires the entire row at commit. Hand off only
+    # the identity that was just fenced, without starting a new transaction.
+    return kind, task_id, token
 
 
 def spawn(kind, task_id, token, *, reconcile=False, compact_serial=False):

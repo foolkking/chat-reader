@@ -104,16 +104,16 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8683)
-        self.assertEqual(plan["api"]["expected_passed"], 8680)
+        self.assertEqual(plan["api"]["collected_count"], 8684)
+        self.assertEqual(plan["api"]["expected_passed"], 8681)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1418)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 255)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 256)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 76)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_projects_api.py"]["added_nodeids"], [
             "tests/test_projects_api.py::test_placement_uses_unclassified_rank_and_rolls_back_stale_anchors",
             "tests/test_projects_api.py::test_placement_checks_project_neighbors_and_preserves_manual_order",
         ])
-        self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_cleanup_scan_lifecycle_postgres.py"]["added_nodeids"]), 7)
+        self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_cleanup_scan_lifecycle_postgres.py"]["added_nodeids"]), 8)
         self.assertEqual(len(plan["api"]["collection_revisions"]["tests/test_prepared_worker_execution.py"]["added_nodeids"]), 5)
         self.assertEqual(len(plan["api"]["new_file_nodeids"]), 40)
         self.assertEqual(plan["api"]["added_file_counts"]["tests/test_exporter_draft_admission.py"], 9)

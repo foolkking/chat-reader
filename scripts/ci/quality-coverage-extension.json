@@ -5676,7 +5676,7 @@
     },
     "tests/test_cleanup_scan_lifecycle_postgres.py": {
       "previous_source_lf_sha256": "cdfd1c4cd766b7a51fd542ec0416b2010ffdc475c8a121cda5c7d576b7a3cf94",
-      "source_lf_sha256": "02ae1200480c388545400bf834f871ad25ab9b3ca623f048474975b3cc9ea9fd",
+      "source_lf_sha256": "743ab22ed260a41e8256c43302bac691e8a60314cff5c24b3c890b98ba7bddd0",
       "previous_nodeids": [
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_cancellation_wins_chunk_requeue_or_final_publication[False]",
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_cancellation_wins_chunk_requeue_or_final_publication[True]",
@@ -5694,7 +5694,8 @@
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_cancelling_scan_accepts_concurrent_foreign_key_reads",
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_superseded_scan_cannot_requeue_over_new_execution",
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_unrelated_scans_do_not_hide_existing_import_or_trigger_per_scan_loads",
-        "tests/test_cleanup_scan_lifecycle_postgres.py::test_old_post_import_scans_share_the_queue_with_fresh_appends_across_restarts"
+        "tests/test_cleanup_scan_lifecycle_postgres.py::test_old_post_import_scans_share_the_queue_with_fresh_appends_across_restarts",
+        "tests/test_cleanup_scan_lifecycle_postgres.py::test_import_scan_uses_snapshot_rules_without_reloading_bodies_or_rewriting_targets"
       ],
       "added_nodeids": [
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_import_scan_finishes_in_one_execution_with_unflushed_hits_and_stale_count",
@@ -5703,9 +5704,10 @@
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_cancelling_scan_accepts_concurrent_foreign_key_reads",
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_superseded_scan_cannot_requeue_over_new_execution",
         "tests/test_cleanup_scan_lifecycle_postgres.py::test_unrelated_scans_do_not_hide_existing_import_or_trigger_per_scan_loads",
-        "tests/test_cleanup_scan_lifecycle_postgres.py::test_old_post_import_scans_share_the_queue_with_fresh_appends_across_restarts"
+        "tests/test_cleanup_scan_lifecycle_postgres.py::test_old_post_import_scans_share_the_queue_with_fresh_appends_across_restarts",
+        "tests/test_cleanup_scan_lifecycle_postgres.py::test_import_scan_uses_snapshot_rules_without_reloading_bodies_or_rewriting_targets"
       ],
-      "reason": "Check live post-import cursors, unflushed occurrences, target-scoped scan reuse, cancellation, replacement tokens and five-owner foreground turns on PostgreSQL."
+      "reason": "Check live post-import cursors, unflushed occurrences, target-scoped scan reuse, cancellation, replacement tokens and five-owner foreground turns on PostgreSQL. Require projected per-message reads and a single rule snapshot, no repeated target writes, and no task refresh after a fenced claim."
     },
     "tests/test_projects_api.py": {
       "previous_source_lf_sha256": "13dad399f447e38711a1ce6dc5d1e2bb89e0379a382b96cea2428b5927064d88",
