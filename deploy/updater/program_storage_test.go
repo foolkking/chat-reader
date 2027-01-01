@@ -513,3 +513,123 @@ func TestProgramCommitReplyLossChecksTheRecordedOperationOnly(t *testing.T) {
 		}
 	}
 }
+
+type restoreReplyHost struct {
+	*receiptHost
+	reply       string
+	switchError func() error
+}
+
+func (h restoreReplyHost) perform(op string, old, next Release, fp, dir string) (string, error) {
+	if op == "program-switch" && h.switchError != nil {
+		return "", h.switchError()
+	}
+	reply, err := h.receiptHost.perform(op, old, next, fp, dir)
+	if op == "program-restore" {
+		return h.reply, err
+	}
+	return reply, err
+}
+
+func TestUnrecordedSpaceRefusalCannotBeInferredAfterRestart(t *testing.T) {
+	e, h, run := receiptFixture(t)
+	i := accepted(t, e, "prepare", e.st.Candidate.Release, "a")
+	run()
+	i.ID, i.Preparation = strings.Repeat("b", 32), e.view().Preparation
+	if _, err := e.ticket(i.ID); err != nil || e.start("apply", i) != nil {
+		t.Fatal("apply")
+	}
+	path := filepath.Join(e.root, "state.json")
+	var unblock func()
+	e.h = restoreReplyHost{receiptHost: h, switchError: func() error {
+		unblock = obstructReceipt(t, path)
+		return errSpace
+	}}
+	run()
+	if job := e.view().Job; unblock == nil || job.Phase != "refused" || job.Reason != "insufficient_space" {
+		t.Fatal("expected a live refusal before the first stop", job)
+	}
+	unblock()
+	h.calls = nil
+	restarted := &engine{root: e.root, public: e.public, h: restoreReplyHost{receiptHost: h, reply: "unchanged"}}
+	if readJSON(path, &restarted.st) != nil || restarted.st.Job.Phase != "program-switch" || restarted.reconcile() != nil {
+		t.Fatal("lost switch checkpoint")
+	}
+	if job := restarted.view().Job; job.Phase != "refused" || job.Reason != "interrupted_before_maintenance" ||
+		restarted.st.Prepared != nil || !reflect.DeepEqual(h.calls, []string{"program-restore"}) {
+		t.Fatal("inferred an unrecorded failure or a rollback", job, h.calls)
+	}
+	restartAndVerifyReceipt(t, restarted, h, i.ID, "refused")
+}
+
+func TestProgramInterruptedSwitchRequiresVerifiedOutcome(t *testing.T) {
+	for _, action := range []string{"apply", "rollback"} {
+		for _, tc := range []struct {
+			name, phase, marker, reply, want, reason string
+		}{
+			{"before-stop", "program-switch", "", "unchanged", "refused", "interrupted_before_maintenance"},
+			{"marker-before-stop", "program-switch", "1", "unchanged", "refused", "interrupted_before_maintenance"},
+			{"partial", "program-switch", "1", "restored", "restored", "old_version_verified"},
+			{"legacy-restore", "program-switch", "1", "", "restored", "old_version_verified"},
+			{"missing-proof", "program-switch", "", "", "recovery_required", "preserve_and_recover"},
+			{"missing-marker", "program-switch", "", "restored", "recovery_required", "preserve_and_recover"},
+			{"invalid-marker", "program-switch", "0", "unchanged", "recovery_required", "preserve_and_recover"},
+			{"unknown-reply", "program-switch", "1", "unknown", "recovery_required", "preserve_and_recover"},
+			{"health-contradiction", "program-health", "", "unchanged", "recovery_required", "preserve_and_recover"},
+			{"lost-commit", "program-commit", "1", "restored", "restored", "old_version_verified"},
+		} {
+			t.Run(action+"/"+tc.name, func(t *testing.T) {
+				e, h, run := receiptFixture(t)
+				original := e.st.Current
+				i := accepted(t, e, "prepare", e.st.Candidate.Release, "a")
+				run()
+				stage, plan := e.st.Prepared.JobID, e.st.Prepared.Plan
+				i.ID, i.Preparation = strings.Repeat("b", 32), stage
+				if _, err := e.ticket(i.ID); err != nil || e.start("apply", i) != nil {
+					t.Fatal("apply")
+				}
+				next := programLayout(original, e.st.Candidate.Release, plan.Roles)
+				if action == "rollback" {
+					run()
+					i = accepted(t, e, "rollback", original, "c")
+					next = original
+				}
+				dir := filepath.Join(e.root, "jobs", i.ID)
+				j := programJournal{e.st.Current, next, plan, stage, action == "rollback"}
+				if atomic(filepath.Join(dir, "program.json"), j, 0600) != nil || !e.beginProgramSwitch(i.ID, e.st.Fingerprint, j) {
+					t.Fatal("missing switch checkpoint")
+				}
+				if tc.marker != "" {
+					if err := os.WriteFile(filepath.Join(dir, "program-mutating"), []byte(tc.marker), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if e.st.Prepared != nil {
+					e.st.Prepared.Expires = 1 // Recovery cannot require a fresh preparation.
+				}
+				if err := e.phase(tc.phase, ""); err != nil {
+					t.Fatal(err)
+				}
+				h.calls = nil
+				wantCalls := []string{"program-restore"}
+				if tc.phase == "program-commit" {
+					h.fail = "program-committed"
+					wantCalls = []string{"program-committed", "program-restore"}
+				}
+				restarted := &engine{root: e.root, public: e.public, h: restoreReplyHost{receiptHost: h, reply: tc.reply}}
+				if readJSON(filepath.Join(e.root, "state.json"), &restarted.st) != nil || restarted.reconcile() != nil {
+					t.Fatal("restart")
+				}
+				job := restarted.view().Job
+				if job.Phase != tc.want || job.Reason != tc.reason || restarted.view().Prepared ||
+					identity(restarted.st.Current) != i.Expected || !reflect.DeepEqual(h.calls, wantCalls) {
+					t.Fatal("incorrect recovery", job.Phase, job.Reason, h.calls)
+				}
+				if _, err := restarted.ticket(strings.Repeat("d", 32)); (err != nil) != (tc.want == "recovery_required") {
+					t.Fatal("unexpected retry eligibility")
+				}
+				restartAndVerifyReceipt(t, restarted, h, i.ID, tc.want)
+			})
+		}
+	}
+}

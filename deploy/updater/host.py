@@ -1331,14 +1331,31 @@ class Host:
             if op == "program-restore":
                 need(self.fingerprint() == self.fp)
                 marker = self.dir / "program-mutating"
-                started = marker.exists()
-                if started:
-                    need(exact(marker).read_text() == "1")
-                # A marker precedes the first Docker command and survives a
-                # successful restore. Neither case proves a restart is needed.
-                if not started or not replace:
-                    self.program_ready(self.old, roles)
-                    return
+                try:
+                    info = marker.lstat()
+                except FileNotFoundError:
+                    started = False
+                else:
+                    need(stat.S_ISREG(info.st_mode) and exact(marker).read_bytes() == b"1")
+                    started = True
+                # The marker is durable before the first stop. Compare the full
+                # running receipt under the adapter lock, including start times.
+                if not replace:
+                    current = self.program_ready(self.old, roles)
+                    self.pointer_matches(self.old)
+                    need(self.fingerprint() == self.fp and self.protected() == receipt["mounts"])
+                    if current == receipt["live"]:
+                        return "unchanged"
+                    need(
+                        started and current and current["config"] == receipt["live"]["config"]
+                        and current["schema"] == self.old["schema"] and current["roles"] != before_roles
+                        and len(current["roles"]) == len(before_roles)
+                        and all(current["roles"][i] == before_roles[i]
+                                for i, role in enumerate(ROLES + ("postgres",)) if role not in roles)
+                    )
+                    return "restored"
+                # Without a valid marker this job may not restart any role.
+                need(started)
             else:
                 # Free space can change during preflight probes. Recheck before
                 # the first mutation, never while recovering a stopped role.
@@ -1363,6 +1380,7 @@ class Host:
             self.refs.clear()
             if op == "program-restore":
                 self.program_ready(target, roles)
+                return "restored"
             return
         if op in ("program-health", "program-committed"):
             if op == "program-committed":

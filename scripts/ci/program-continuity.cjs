@@ -67,30 +67,46 @@ async function probe(send, verify) {
 async function startContinuity(request, origin, record, action) {
   const path = `${origin}/api/conversations/${record.id}`;
   const read = [], write = [];
-  // Never replay a failed write. Each observation has its own offset. The
-  // last acknowledged offset must be durable after the switch.
+  // The sole writer sends consecutive offsets. A lost reply can mean either
+  // that the PUT committed or that the server never received it.
   let offset = action === "apply" ? 0 : 100000;
+  let confirmed = null, precheckFailures = 0;
   const options = { timeout: 1800, maxRedirects: 0, maxRetries: 0 };
-  const verifyPosition = value => {
+  const verifyPosition = (value, earliest) => {
     assert.ok(value?.conversation_id === record.id && value.message_id === record.messages[0].id &&
-      value.scroll_offset === offset, "Reading position did not survive the program switch");
+      value.block_index === 0 && Number.isSafeInteger(value.scroll_offset) &&
+      value.scroll_offset >= earliest && value.scroll_offset <= offset,
+    "Reading position did not survive the program switch");
+    // A read can confirm an ambiguous PUT. Never accept an older value again.
+    confirmed = value.scroll_offset;
+  };
+  const readBack = () => probe(() => request.get(path + "/reading-position", options),
+    body => verifyPosition(body.position, confirmed));
+  const writePosition = async () => {
+    // Check before every overwrite, including the first periodic write after
+    // service resumes. An unavailable check is not a failed PUT or a retry.
+    if (confirmed !== null && !(await readBack()).ok) {
+      precheckFailures++;
+      return null;
+    }
+    offset++;
+    return probe(() => request.put(path + "/reading-position", {
+      ...options, headers: { Origin: origin },
+      data: { message_id: record.messages[0].id, block_index: 0, scroll_offset: offset },
+    }), value => verifyPosition(value, offset));
   };
   const sample = async () => {
-    offset++;
     const [r, w] = await Promise.all([
       probe(() => request.get(path + "/reader-turn", options), body => {
         assert.ok(body.items?.length === record.messages.length && record.messages.every((m, i) =>
           body.items[i].id === m.id && body.items[i].current_version.display_text === m.body),
         "Reader message order, identity or text changed during the program switch");
       }),
-      probe(() => request.put(path + "/reading-position", {
-        ...options, headers: { Origin: origin },
-        data: { message_id: record.messages[0].id, block_index: 0, scroll_offset: offset },
-      }), verifyPosition),
+      writePosition(),
     ]);
     read.push(r);
-    write.push(w);
-    return r.ok && w.ok;
+    if (w) write.push(w);
+    return r.ok && w?.ok;
   };
   assert.ok(await sample(), "Business probes failed before the program switch");
   const controller = new AbortController();
@@ -113,10 +129,10 @@ async function startContinuity(request, origin, record, action) {
     async finish(start) {
       await stop();
       assert.ok(await sample(), "Business probes failed after the program switch");
-      const saved = await probe(() => request.get(path + "/reading-position", options),
-        body => verifyPosition(body.position));
+      const saved = await readBack();
       assert.ok(saved.ok, "Cannot read back the last acknowledged position");
-      return { read: summarize(read, start), write: summarize(write, start) };
+      return { read: summarize(read, start),
+        write: { ...summarize(write, start), precheck_failures: precheckFailures } };
     },
   };
 }

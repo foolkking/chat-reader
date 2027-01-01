@@ -645,7 +645,12 @@ class InterruptedProgramRestore(unittest.TestCase):
         a.live = live
         a.run = lambda cmd, **kwargs: self.calls.append(("stop", cmd[4:]))
         a.dc = lambda *args, **kwargs: self.calls.append(("up", list(args[6:])))
-        a.program_ready = lambda target, roles: self.calls.append(("verify", list(roles)))
+
+        def ready(target, roles):
+            self.calls.append(("verify", list(roles)))
+            return self.baseline["live"]
+
+        a.program_ready = ready
 
     def test_space_lost_during_preflight_refuses_before_the_first_stop(self):
         a = self.adapter
@@ -670,6 +675,71 @@ class InterruptedProgramRestore(unittest.TestCase):
                 a.do("program-switch")
             write.assert_not_called()
         self.assertFalse(self.marker.exists())
+        self.assertFalse(self.calls)
+
+    def test_restore_reports_unchanged_only_for_the_exact_live_baseline(self):
+        a = self.adapter
+        for started in (False, True):
+            with self.subTest(started=started):
+                if started:
+                    self.marker.write_text("1")
+                else:
+                    self.marker.unlink()
+                with patch.object(a, "program_ready", return_value=self.baseline["live"]) as ready:
+                    self.assertEqual(a.do("program-restore"), "unchanged")
+                ready.assert_called_once_with(a.old, self.roles)
+                self.assertFalse(self.calls)
+
+    def test_unmarked_drift_or_incomplete_verification_never_reports_restoration(self):
+        a = self.adapter
+        self.marker.unlink()
+        for change in ("stopped", "switched", "restart", "missing-receipt", "probe-failed"):
+            with self.subTest(change=change):
+                node = self.nodes["web"]
+                node["State"]["Running"] = change != "stopped"
+                node["Image"] = a.image("web", a.new if change == "switched" else a.old)
+                live = json.loads(json.dumps(self.baseline["live"]))
+                if change == "restart":
+                    live["roles"][host.ROLES.index("web")][3] += 1
+                with patch.object(a, "program_ready", return_value=None if change == "missing-receipt" else live,
+                                  side_effect=ValueError if change == "probe-failed" else None), \
+                        self.assertRaises(ValueError):
+                    a.do("program-restore")
+                self.assertFalse(self.calls)
+
+    def test_verified_recovery_distinguishes_a_previous_restart_from_no_change(self):
+        a = self.adapter
+        live = json.loads(json.dumps(self.baseline["live"]))
+        live["roles"][0][2] = "recreated"
+        with patch.object(a, "program_ready", return_value=live):
+            self.assertEqual(a.do("program-restore"), "restored")
+        self.assertFalse(self.calls)
+        self.nodes["web"]["State"]["Running"] = False
+        self.assertEqual(a.do("program-restore"), "restored")
+        self.assertEqual(self.calls, [("stop", ["web"]), ("up", ["web"]), ("verify", self.roles)])
+
+    def test_restore_rechecks_unselected_roles_and_configuration_after_health(self):
+        a = self.adapter
+        for change in ("worker", "postgres", "config", "schema", "fingerprint", "mounts"):
+            with self.subTest(change=change):
+                current = json.loads(json.dumps(self.baseline["live"]))
+                current["roles"][0][2] = "recreated"
+                if change in ("worker", "postgres"):
+                    current["roles"][1 if change == "worker" else -1][3] += 1
+                if change in ("config", "schema"):
+                    current[change] = "drift"
+                mounts = self.baseline["mounts"]
+                with patch.object(a, "program_ready", return_value=current), \
+                        patch.object(a, "fingerprint", side_effect=[a.fp, "drift" if change == "fingerprint" else a.fp]), \
+                        patch.object(a, "protected", side_effect=[mounts, {} if change == "mounts" else mounts]), \
+                        self.assertRaises(ValueError):
+                    a.do("program-restore")
+                self.assertFalse(self.calls)
+
+    def test_ambiguous_marker_is_not_absence(self):
+        a = self.adapter
+        with patch.object(Path, "lstat", side_effect=PermissionError), self.assertRaises(PermissionError):
+            a.do("program-restore")
         self.assertFalse(self.calls)
 
     def test_low_space_never_blocks_recovery_of_a_stopped_role(self):

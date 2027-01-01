@@ -63,7 +63,7 @@ type programHost struct {
 	calls []string
 }
 
-func (h *programHost) perform(op string, _, next Release, _, _ string) (string, error) {
+func (h *programHost) perform(op string, _, next Release, _, dir string) (string, error) {
 	h.calls = append(h.calls, op)
 	if op == h.fail {
 		return "", errors.New("synthetic fault")
@@ -71,6 +71,10 @@ func (h *programHost) perform(op string, _, next Release, _, _ string) (string, 
 	if op == "classify-program" {
 		raw, _ := json.Marshal(cutover{Mode: "program", Roles: next.Transition.Roles})
 		return string(raw), nil
+	}
+	if op == "program-switch" {
+		// A successful adapter switch always leaves its pre-stop marker.
+		return "", os.WriteFile(filepath.Join(dir, "program-mutating"), []byte("1"), 0600)
 	}
 	return "", nil
 }
@@ -167,6 +171,9 @@ func TestProgramCrashNeverReplaysTheSwitch(t *testing.T) {
 		j := programJournal{old, next, cutover{Mode: "program", Roles: []string{"web"}}, strings.Repeat("a", 32), false}
 		if atomic(filepath.Join(dir, "program.json"), j, 0600) != nil {
 			t.Fatal("journal")
+		}
+		if err := os.WriteFile(filepath.Join(dir, "program-mutating"), []byte("1"), 0600); err != nil {
+			t.Fatal(err)
 		}
 		e.st.Job = &job{ID: id, Phase: stage, Expected: identity(old), Target: identity(next)}
 		h := &programHost{}

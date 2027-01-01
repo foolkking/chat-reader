@@ -68,6 +68,42 @@ func (e *engine) beginProgramSwitch(id, fingerprint string, j programJournal) bo
 	return true
 }
 
+// A missing marker is meaningful only in the original, accessible job directory.
+func programMarker(dir string) (marked, known bool) {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return false, false
+	}
+	path := filepath.Join(dir, "program-mutating")
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false, os.IsNotExist(err)
+	}
+	if !info.Mode().IsRegular() || info.Size() != 1 {
+		return false, false
+	}
+	b, err := os.ReadFile(path)
+	valid := err == nil && string(b) == "1"
+	return valid, valid
+}
+
+func (e *engine) restoreProgram(dir, fp, phase string, j programJournal) error {
+	// The adapter lock serializes this verification with a surviving switch.
+	// A marker can precede the first stop, so it alone cannot prove a restore.
+	outcome, err := e.h.perform("program-restore", j.Old, j.Next, fp, dir)
+	if err == nil {
+		marked, known := programMarker(dir)
+		if known && phase == "program-switch" && outcome == "unchanged" {
+			return e.endProgram("refused", "interrupted_before_maintenance")
+		}
+		// Older adapters returned an empty success after verifying the old
+		// program. Only retain that recovery path with a valid mutation marker.
+		if marked && (outcome == "restored" || outcome == "") {
+			return e.endProgram("restored", "old_version_verified")
+		}
+	}
+	return e.phase("recovery_required", "preserve_and_recover")
+}
+
 func (e *engine) program(dir string, old, next Release, fp, stage string, p cutover, action string) {
 	j := programJournal{old, next, p, stage, action == "rollback"}
 	if atomic(filepath.Join(dir, "program.json"), j, 0600) != nil {
@@ -95,8 +131,7 @@ func (e *engine) program(dir string, old, next Release, fp, stage string, p cuto
 			// Only a capacity refusal before the host's first mutation can
 			// bypass recovery. An ambiguous marker still requires verification.
 			if phase == "program-switch" && errors.Is(err, errSpace) {
-				_, markerErr := os.Lstat(filepath.Join(dir, "program-mutating"))
-				if info, dirErr := os.Lstat(dir); dirErr == nil && info.IsDir() && os.IsNotExist(markerErr) {
+				if marked, known := programMarker(dir); known && !marked {
 					e.endProgram("refused", "insufficient_space")
 					return
 				}
@@ -110,10 +145,8 @@ func (e *engine) program(dir string, old, next Release, fp, stage string, p cuto
 				e.finishProgram(j)
 				return
 			}
-		} else if call("program-restore") == nil {
-			// Commit was never sent. The host verifies the old pointer, role
-			// identities and mounts before restoring even a partial switch.
-			e.endProgram("restored", "old_version_verified")
+		} else {
+			e.restoreProgram(dir, fp, phase, j)
 			return
 		}
 		e.phase("recovery_required", "preserve_and_recover")
@@ -127,16 +160,12 @@ func (e *engine) reconcileProgram(dir string) error {
 	job := e.st.Job
 	if readJSON(filepath.Join(dir, "program.json"), &j) == nil && j.Plan.Mode == "program" && idRE.MatchString(j.Stage) &&
 		identity(j.Old) == job.Expected && identity(j.Next) == job.Target && identity(e.st.Current) == job.Expected {
-		call := func(op string) bool {
-			_, err := e.h.perform(op, j.Old, j.Next, e.st.Fingerprint, dir)
-			return err == nil
+		if job.Phase == "program-commit" {
+			if _, err := e.h.perform("program-committed", j.Old, j.Next, e.st.Fingerprint, dir); err == nil {
+				return e.finishProgram(j)
+			}
 		}
-		if job.Phase == "program-commit" && call("program-committed") {
-			return e.finishProgram(j)
-		}
-		if call("program-restore") {
-			return e.endProgram("restored", "old_version_verified")
-		}
+		return e.restoreProgram(dir, e.st.Fingerprint, job.Phase, j)
 	}
 	return e.phase("recovery_required", "preserve_and_recover")
 }
