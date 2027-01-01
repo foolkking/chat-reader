@@ -337,7 +337,7 @@ export const offlineReaderDataSource: ReaderDataSource = {
     return { ...base, has_more: false, total_is_exact: true, total: offset - skip + items.length };
   },
   async getReadingPosition(conversationId) {
-    return readSyncedReadingPosition(conversationId, navigator.onLine);
+    return readSyncedReadingPosition(conversationId, "library");
   },
   saveReadingPosition: saveLocalReadingPosition,
   async recordRecent(conversationId) {

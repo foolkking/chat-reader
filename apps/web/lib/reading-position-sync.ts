@@ -1,6 +1,7 @@
 import { ApiRequestError, getReadingPosition, syncReadingPosition } from "./api";
-import { assertOfflineAccess, captureOfflineAccess } from "./offline-access";
-import { offlineDb, type OfflineOutboxRecord } from "./offline-db";
+import { assertOfflineAccess, captureOfflineAccess, offlineAuthenticationRequired } from "./offline-access";
+import { getActiveOfflineStorageContext, offlineDb, type OfflineOutboxRecord } from "./offline-db";
+import { canUseServer } from "./server-session";
 import type { ReadingPositionInput, ReadingPositionRead, ReadingPositionResponse } from "./types";
 
 export const readingSyncKey = (id: string) => `reading-sync:${id}`;
@@ -74,16 +75,28 @@ export async function ingestReadingPosition(id: string, fresh: ReadingPositionRe
   }
 }
 
-export async function readSyncedReadingPosition(id: string, online: boolean, strict = false, observeActiveReader = false): Promise<ReadingPositionResponse> {
+// An offline lease can open the library while HTTP is still suspended.
+// navigator.onLine alone does not establish a session for this account.
+function librarySessionReady(): boolean {
+  if (!offlineAuthenticationRequired()) return true;
+  const owner = getActiveOfflineStorageContext().userId;
+  return Boolean(owner && canUseServer(owner));
+}
+
+export async function readSyncedReadingPosition(id: string, online: boolean | "library", strict = false, observeActiveReader = false): Promise<ReadingPositionResponse> {
   const db = offlineDb, access = captureOfflineAccess();
-  if (online && navigator.onLine) {
+  const library = online === "library";
+  if (online && navigator.onLine && (!library || librarySessionReady())) {
     let fresh: ReadingPositionResponse;
     try { fresh = await getReadingPosition(id); } catch (error) {
       assertOfflineAccess(access);
       if (strict) throw error;
       const local = await db.readingPositions.get(id);
-      if (!local) throw error;
-      return { conversation_id: id, position: local };
+      assertOfflineAccess(access);
+      const disconnected = error instanceof ApiRequestError ? error.status === 503
+        : error instanceof Error && error.message === "CONNECTION_FAILED";
+      if (!local && !(library && disconnected)) throw error;
+      return { conversation_id: id, position: local ?? null };
     }
     assertOfflineAccess(access);
     try {
@@ -100,7 +113,9 @@ export async function readSyncedReadingPosition(id: string, online: boolean, str
     notify();
   }
   assertOfflineAccess(access);
-  return { conversation_id: id, position: await db.readingPositions.get(id) ?? null };
+  const position = await db.readingPositions.get(id);
+  assertOfflineAccess(access);
+  return { conversation_id: id, position: position ?? null };
 }
 
 // Called under the same account Web Lock as annotation sync and signout.

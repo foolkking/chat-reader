@@ -32,12 +32,16 @@ const point = (revision, block=revision) => ({ id:"synthetic-position",conversat
   block_index:block,scroll_offset:12,anchor_data:{ordinal:2},revision,created_at:"2026-11-10T00:00:00Z",updated_at:"2026-11-10T00:01:00Z" });
 // Execute the actual sync module; transport/access and the in-memory table API
 // are doubles. The companion mounted gate exercises real browser Dexie.
-function fixture() {
+function fixture({owner="synthetic-owner",verified="synthetic-owner",required=true}={}) {
   const db={name:"synthetic",readingPositions:table("conversation_id"),settings:table("key"),outbox:table("operation_id"),
     transaction:async (...args)=>args.at(-1)()};
   let remote=point(1),generation=1,receipt;
-  const posts=[],exports={};
-  const api={ApiRequestError:class extends Error{},getReadingPosition:async()=>({conversation_id:"synthetic",position:remote}),
+  const posts=[],reads=[],exports={};
+  const api={ApiRequestError:class extends Error{},getReadingPosition:async id=>{
+    reads.push(id);
+    if(remote instanceof Error)throw remote;
+    return {conversation_id:id,position:remote};
+  },
     syncReadingPosition:async(id,operation)=>{
       posts.push(copy(operation));
       if(receipt)return {operation_id:operation.operation_id,...receipt};
@@ -46,12 +50,14 @@ function fixture() {
       return {operation_id:operation.operation_id,status,position:copy(remote)};
     }};
   new Function("exports","require","window","navigator",compiled)(exports,name=>{
-    if(name==="./offline-db")return {offlineDb:db};
+    if(name==="./offline-db")return {offlineDb:db,getActiveOfflineStorageContext:()=>({userId:owner})};
+    if(name==="./server-session")return {canUseServer:user=>user===verified};
     if(name==="./api")return api;
-    if(name==="./offline-access")return {captureOfflineAccess:()=>generation,assertOfflineAccess:value=>{if(value!==generation)throw Error("retired");}};
+    if(name==="./offline-access")return {offlineAuthenticationRequired:()=>required,captureOfflineAccess:()=>generation,assertOfflineAccess:value=>{if(value!==generation)throw Error("retired");}};
     throw Error(name);
   },{dispatchEvent(){}},{onLine:true,locks:{request:async(_name,fn)=>fn()}});
-  return {...exports,db,posts,setReceipt:value=>receipt=value,setRemote:value=>remote=value,remote:()=>remote,
+  return {...exports,db,posts,reads,retire:()=>generation++,api,setReceipt:value=>receipt=value,setRemote:value=>remote=value,remote:()=>remote,
+    library:()=>exports.readSyncedReadingPosition("synthetic","library"),
     initial:()=>exports.readSyncedReadingPosition("synthetic",true),
     observe:()=>exports.readSyncedReadingPosition("synthetic",true,false,true),
     save:block=>exports.saveLocalReadingPosition("synthetic",point(0,block)),
@@ -59,6 +65,34 @@ function fixture() {
     state:async()=>(await db.settings.get("reading-sync:synthetic"))?.value,
     flush:()=>exports.flushReadingPositionBatch(db,generation)};
 }
+test("a leased library starts locally even when navigator reports online without a matching session",async()=>{
+  for(const options of [{verified:null},{verified:"different"},{owner:null,verified:null}]){
+    const f=fixture(options);
+    assert.deepEqual(await f.library(),{conversation_id:"synthetic",position:null});
+    await f.db.readingPositions.put(point(4,12));
+    assert.deepEqual((await f.library()).position,point(4,12));
+    assert.deepEqual(f.reads,[]);assert.deepEqual(f.posts,[]);assert.equal(f.db.outbox.rows.size,0);
+    const read=f.library();f.retire();await assert.rejects(read,/retired/);
+  }
+  for(const options of [{},{required:false,verified:null}]){
+    const f=fixture(options);assert.deepEqual((await f.library()).position,point(1));assert.deepEqual(f.reads,["synthetic"]);
+  }
+});
+test("an empty offline position is valid during transport loss but does not hide other errors",async()=>{
+  const f=fixture();
+  for(const error of [new Error("CONNECTION_FAILED"),Object.assign(new f.api.ApiRequestError(),{status:503})]){
+    f.setRemote(error);
+    assert.equal((await f.library()).position,null);
+    await assert.rejects(f.initial(),actual=>actual===error);
+    await assert.rejects(f.readSyncedReadingPosition("synthetic",true,true),actual=>actual===error);
+  }
+  for(const status of [401,403,404,500]){
+    const error=Object.assign(new f.api.ApiRequestError(),{status});f.setRemote(error);
+    await assert.rejects(f.library(),actual=>actual===error);
+  }
+  f.db.readingPositions.get=async()=>{throw Error("local storage failure")};
+  f.setRemote(new Error("CONNECTION_FAILED"));await assert.rejects(f.library(),/local storage failure/);
+});
 test("new entry takes the confirmed server point, while observation preserves the active local point",async()=>{
   const f=fixture();await f.initial();f.setRemote(point(2,8));await f.observe();
   assert.equal((await f.local()).block_index,1);assert.equal((await f.state()).server.block_index,8);
