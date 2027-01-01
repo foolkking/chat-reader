@@ -17,6 +17,7 @@ from app.core.observability import login_metrics, login_timer
 from app.services.auth import PasswordBusy, login_deadline
 
 
+_progress = RunVar("reader_progress_credit", default=None)
 _slots = RunVar("reader_database_slots", default=None)
 _admission = RunVar("reader_login_admission", default=None)
 _previews = RunVar("reader_previews", default=None)
@@ -158,9 +159,39 @@ def _limits():
     return limits
 
 
-async def short_query(function, *args):
-    """An authentication or policy lookup returns its connection before exit."""
+@asynccontextmanager
+async def progress_turn(request):
+    """A busy poll can carry one existing stream permit from lookup through response."""
     if engine.dialect.name != "postgresql":
+        yield
+        return
+    limits = _limits()
+    if (limits["stream"].total_tokens <= limits["file"].total_tokens
+            or not any(limits[lane].statistics().tasks_waiting for lane in ("lookup", "request"))):
+        yield
+        return
+    credit = _progress.get()
+    if credit is None:
+        credit = CapacityLimiter(1)
+        _progress.set(credit)
+    # At most one on the default 1 GiB stack. Two transfer permits remain.
+    async with credit, limits["stream"]:
+        request.state.progress_credit = credit
+        try:
+            yield
+        finally:
+            del request.state.progress_credit
+
+
+def has_progress_turn(request):
+    credit = _progress.get()
+    return (credit is not None and request is not None
+            and getattr(request.state, "progress_credit", None) is credit)
+
+
+async def short_query(function, *args, request=None):
+    """An authentication or policy lookup returns its connection before exit."""
+    if engine.dialect.name != "postgresql" or has_progress_turn(request):
         return await run_in_threadpool(function, *args)
     async with _limits()["lookup"]:
         return await run_in_threadpool(function, *args)
@@ -224,7 +255,7 @@ async def request_slot(request: Request):
     # cannot occupy an endpoint slot. Register before get_db so its finalizer
     # releases the connection before we wake the next waiter.
     path = request.url.path
-    if engine.dialect.name != "postgresql" or path in (
+    if engine.dialect.name != "postgresql" or has_progress_turn(request) or path in (
         "/health", "/api/health", "/api/app-info", "/api/auth/login/admission",
     ):
         yield
