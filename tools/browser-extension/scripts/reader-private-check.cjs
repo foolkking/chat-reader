@@ -12,6 +12,19 @@ const report = {revision: process.env.GITHUB_SHA, attempt: process.env.GITHUB_RU
   started: new Date().toISOString(), checks: []};
 let browser;
 
+async function developerMode() {
+  // Unpacked extensions must be allowed to reload, including when Chrome
+  // changes their permissions. Use only the new profile created below.
+  const page = await browser.newPage();
+  await page.goto("chrome://extensions/");
+  const toggle = await page.waitForFunction(() => document.querySelector("extensions-manager")
+    ?.shadowRoot?.querySelector("extensions-toolbar")?.shadowRoot?.querySelector("#devMode"));
+  if (!await toggle.evaluate(el => el.checked)) await toggle.asElement().click();
+  await page.waitForFunction(el => el.checked, {timeout: 10000}, toggle);
+  await page.close();
+  report.checks.push("unpacked-reload-enabled");
+}
+
 async function enableInSettings(id) {
   const page = await browser.newPage();
   await page.goto(`chrome://extensions/?id=${id}`);
@@ -25,7 +38,14 @@ async function enableInSettings(id) {
   assert.equal(await toggle.evaluate(el => el.checked), false);
   await toggle.asElement().click();
   await page.waitForFunction(el => el.checked, {timeout: 10000}, toggle);
+  // The checkbox is optimistic. Wait for Chrome's extension registry,
+  // not a background worker (MV3 need not start one after a permission change).
+  await page.waitForFunction(async id => {
+    const info = await new Promise(ok => chrome.developerPrivate.getExtensionInfo(id, ok));
+    return info?.state === "ENABLED" && info.incognitoAccess?.isActive;
+  }, {timeout: 10000}, id);
   await page.close();
+  report.checks.push("incognito-permission-active");
 }
 
 async function inspect(page, privacy, expected) {
@@ -110,26 +130,22 @@ async function stage(page, blocks) {
     enableExtensions: true, userDataDir: path.join(out, "profile"), env: {...process.env, HOME: out},
     args: ["--no-first-run", "--lang=en-US", "--enable-unsafe-extension-debugging"]});
   report.browser = await browser.version();
+  await developerMode();
   const session = await browser.target().createCDPSession();
   const {id} = await session.send("Extensions.loadUnpacked", {path: build});
   const origin = `chrome-extension://${id}`;
-  const isWorker = t => t.type() === "service_worker" && t.url() === `${origin}/background.js`;
-  const originalWorker = await browser.waitForTarget(isWorker);
   const initial = await browser.newPage();
   await initial.goto(`${origin}/probe.html`);
   const allowed = () => new Promise(resolve => chrome.extension.isAllowedIncognitoAccess(resolve));
   assert.equal(await initial.evaluate(allowed), false);
   report.normalQuota = await inspect(initial, false, null);
-  await mark(initial, "normal");
   // Chrome reloads the extension and detaches its existing pages on opt-in.
   await initial.close();
   await enableInSettings(id);
-  const nextWorker = await browser.waitForTarget(t => t !== originalWorker && isWorker(t));
-  assert.equal(await (await nextWorker.worker()).evaluate(allowed), true);
-  report.checks.push("new-worker-authorized");
   const normal = await browser.newPage();
   await normal.goto(`${origin}/probe.html?regular`);
   assert.equal(await normal.evaluate(allowed), true);
+  await mark(normal, "normal");
   await inspect(normal, false, "normal");
   report.checks.push("opted-in-via-Chrome");
   async function open(label) {
