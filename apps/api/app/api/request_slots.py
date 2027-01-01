@@ -174,6 +174,7 @@ class _PreviewRequests:
         self.reserved = False
         self.small_stack = small_stack
         self.restore_size = None
+        self.lookup_size = None
 
     @asynccontextmanager
     async def admit(self, limits, timeout):
@@ -187,6 +188,10 @@ class _PreviewRequests:
         if self.pending == 2 and self.small_stack and requests.total_tokens == 5:
             self.restore_size = requests.total_tokens
             requests.total_tokens = 4
+            lookups = limits.get("lookup")
+            if lookups is not None and lookups.total_tokens == 5:
+                self.lookup_size = lookups.total_tokens
+                lookups.total_tokens = 1
         acquired = False
         try:
             try:
@@ -217,6 +222,9 @@ class _PreviewRequests:
             if not self.pending and self.restore_size is not None:
                 requests.total_tokens = self.restore_size
                 self.restore_size = None
+                if self.lookup_size is not None:
+                    limits["lookup"].total_tokens = self.lookup_size
+                    self.lookup_size = None
 
 
 async def request_slot(request: Request):
