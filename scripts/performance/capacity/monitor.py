@@ -153,6 +153,7 @@ def processes(group, descriptors=None):
             info = read(p / "stat").rsplit(")", 1)[1].split()
             rss = int(info[21]) * os.sysconf("SC_PAGE_SIZE")
             ticks = int(info[11]) + int(info[12])
+            waited = int(info[13]) + int(info[14])
         except (OSError, IndexError):
             continue
         if descriptors is not None and not unlinked_files(p, objects):
@@ -162,6 +163,9 @@ def processes(group, descriptors=None):
         r["processes"] += 1
         r["rss"] += rss
         r["cpu_ticks_live"] += ticks
+        # Include CPU from short-lived executors and database backends once
+        # reaped. It belongs to the parent's tree, not the parent's own work.
+        r["cpu_ticks_reaped"] = r.get("cpu_ticks_reaped", 0) + waited
         anon = anonymous_rss(p)
         if anon is not None:
             r["rss_anon_processes"] += 1

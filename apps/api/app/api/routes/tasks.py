@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, object_session
 
@@ -160,6 +160,7 @@ def _terminal_task_sort_key(task: BackgroundTaskRead):
 @router.get("/{job_id}", response_model=BackgroundTaskRead)
 def get_task(
     job_id: uuid.UUID,
+    request: Request,
     db: Session = Depends(get_db),
     ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
 ) -> BackgroundTaskRead:
@@ -168,9 +169,11 @@ def get_task(
     if job is not None:
         if job.job_type == "support_notification":
             raise HTTPException(404, detail="Task not found.")
+        request.state.queued_poll = job.phase == "queued" and job.status == "queued"
         return _job_task(job)
     record = get_owned(db, ImportRecord, job_id, ownership_scope)
     if record is not None:
+        request.state.queued_poll = record.phase == "queued" and record.status == "queued"
         return _import_task(record, db)
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
 

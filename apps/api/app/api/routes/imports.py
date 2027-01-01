@@ -5,7 +5,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -444,10 +444,13 @@ def list_active_imports(
 @router.get("/{import_id}/status", response_model=ImportStatusResponse)
 def get_import_status(
     import_id: uuid.UUID,
+    request: Request,
     db: Session = Depends(get_db),
     ownership_scope: OwnershipScope = Depends(ownership_scope_from_request),
 ) -> ImportStatusResponse:
-    return _import_status(_get_import_or_404(import_id, db, ownership_scope), db)
+    record = _get_import_or_404(import_id, db, ownership_scope)
+    request.state.queued_poll = record.phase == "queued" and record.status == "queued"
+    return _import_status(record, db)
 
 
 @router.post("/{import_id}/commit", response_model=CommitImportResponse, status_code=status.HTTP_202_ACCEPTED)
