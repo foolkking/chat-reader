@@ -168,6 +168,7 @@ async def short_query(function, *args, progress=False):
     limits = _limits()
     selected = limits["progress_auth"] if progress else None
     async with selected or limits["lookup"]:
+        _mark(1)
         return await run_in_threadpool(function, *args)
 
 
@@ -197,6 +198,7 @@ class _PreviewRequests:
             try:
                 with fail_after(timeout):
                     await turn.acquire()
+                    _mark(5)
                     acquired = True
                     middle = self.small_stack and self.reserved and self.pending > 1
                     if not self.reserved:
@@ -263,7 +265,9 @@ async def request_slot(request: Request):
             capacity = effective_total_memory_bytes()
             previews = _PreviewRequests(small_stack=capacity is not None and 0 < capacity <= 512 << 20)
             _previews.set(previews)
+        _mark(3)
         async with previews.admit(limits, settings.upload_queue_wait_seconds):
+            _mark(4)
             yield
         return
     if path == "/api/auth/login" or (
@@ -301,3 +305,32 @@ async def request_slot(request: Request):
     else:
         async with limits["stream" if stream else "request"]:
             yield
+
+# Synthetic lab only. Emit elapsed microseconds and statement counts. No identifiers or SQL.
+from sqlalchemy import event as _event
+_probe = ContextVar('probe', default=None)
+
+def _mark(index):
+    state = _probe.get()
+    if state is not None:
+        state[index] = (time.monotonic_ns() - state[0]) // 1000
+        if index == 6:
+            state[19] = time.thread_time_ns()
+        if index == 14:
+            state[19] = (time.thread_time_ns() - state[19]) // 1000
+
+@_event.listens_for(engine, 'before_cursor_execute')
+def _before(*args):
+    if (state := _probe.get()) is not None:
+        state[16] += 1
+        state[20] = time.monotonic_ns()
+
+@_event.listens_for(engine, 'after_cursor_execute')
+def _after(*args):
+    if (state := _probe.get()) is not None:
+        state[17] += (time.monotonic_ns() - state[20]) // 1000
+
+@_event.listens_for(engine, 'connect')
+def _connect(*args):
+    if (state := _probe.get()) is not None:
+        state[18] += 1

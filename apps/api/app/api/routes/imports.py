@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Resp
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.request_slots import preview_handoff
+from app.api.request_slots import preview_handoff, _mark
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.observability import structured_event
@@ -104,12 +104,14 @@ def preview_import(
 
 def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_scope: OwnershipScope) -> ImportPreviewResponse:
     """Stage the sources in upload order; keep both companion files off the heap."""
+    _mark(6)
     settings = get_settings()
     if not get_feature_policy(db).allow_user_import:
         raise HTTPException(status_code=403, detail="User import is disabled by the system administrator.")
     max_size_mb = effective_import_size_mb(db, ownership_scope.owner_user_id)
     max_bytes = max_size_mb * 1024 * 1024 or None
     total_limit = scoped_policy(db, ownership_scope.owner_user_id)["import_total_mb"] * 1024 * 1024
+    _mark(7)
     total = 0
     for upload in files:
         extension = _extension(upload.filename or "")
@@ -138,6 +140,7 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
                 source_path = Path(settings.import_storage_dir) / str(import_id) / stored_file.safe_filename
                 document = SourceDocument(str(uuid.uuid4()), filename, Path(filename).suffix.casefold(), b"", path=source_path)
                 staged.append((document, stored_file, digest, extension))
+        _mark(8)
         json_docs = [item[0] for item in staged if item[0].extension in {".json", ".jsonl", ".gz"}]
         markdown_docs = [item[0] for item in staged if item[0].extension in {".md", ".markdown"}]
         from types import SimpleNamespace
@@ -153,6 +156,7 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
         )
         with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis",
                                     preview=True, small_handoff=small_handoff):
+            _mark(9)
             try:
                 if not json_docs:
                     from app.services.import_pipeline.exporter_pair_stream import check_markdown_only
@@ -176,6 +180,7 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
                     status_code=status_code,
                     detail=detail,
                 ) from exc
+            _mark(10)
             builtin = match_builtin(analysis, [source_document])
             if builtin is None or builtin.key not in {
                 "builtin:canjson-v1", "builtin:canjson-v2", "builtin:chat-reader-exporter",
@@ -224,6 +229,7 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
                     status_code=422,
                     detail={"code": error_code, "message": str(exc)},
                 ) from exc
+            _mark(11)
             if not drafts:
                 raise HTTPException(
                     status_code=422,
@@ -262,10 +268,13 @@ def _preview_indexed_sources(files: list[UploadFile], db: Session, ownership_sco
                 json_filename=source_document.filename, md_filename=markdown_docs[0].filename if markdown_docs else None,
             )
             db.add(record)
+            _mark(12)
             attach_import_draft(record, drafts)
+            _mark(13)
             commit_attempted = True
             db.commit()
 
+        _mark(14)
         can_commit = conversation_preview.alignment_status not in {"conflict_detected", "failed"}
         return ImportPreviewResponse(
             import_id=import_id,

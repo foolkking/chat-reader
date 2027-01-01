@@ -227,6 +227,7 @@ def _scan_log(stream):
     refusals = deque(maxlen=256)
     cycles = CycleMeasurements()
     template_events = Counter()
+    points = deque(maxlen=256)
     admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
     count = 0
     refused = 0
@@ -246,6 +247,8 @@ def _scan_log(stream):
         if text in ("worker_template_ready_timeout", "worker_template_retry_eligible",
                     "compact_template_unavailable", "offline_template_unavailable"):
             template_events[text] += 1
+        if re.fullmatch(r'labpreview(?: [0-9]{1,21}){20}',text):
+            points.append(list(map(int, text.split()[1:])))
         cycles.observe(text)
         tail.append(text)
         if "bounded_import_pressure " in text:
@@ -257,6 +260,8 @@ def _scan_log(stream):
             refusals.append(dict(available=None if available == "None" else int(available), required=int(required)))
             refused += 1
     result = log_diagnostics("\n".join(tail))
+    if points:
+        result["preview_us"] = list(points)
     if template_events:
         result["template_events"] = dict(template_events)
     if cycles.outcomes:

@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.api.request_slots import short_query
+from app.api.request_slots import short_query, _mark, _probe
 from app.core.config import Settings, get_settings
 from app.core.database import SessionLocal
 from app.core.http_middleware import LOGIN_POLL_PATH, on_response_start
@@ -42,10 +42,24 @@ class AuthenticationMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        if scope['path'] == '/api/imports/preview' and scope['method'] == 'POST':
+            import os, time
+            state = [time.monotonic_ns()] + [0]*20
+            saved = _probe.set(state)
+            try:
+                return await self._process(scope, receive, send)
+            finally:
+                _mark(15)
+                _probe.reset(saved)
+                os.write(2, ('labpreview ' + ' '.join(str(n) for n in state[:20]) + '\n').encode())
+        return await self._process(scope, receive, send)
+
+    async def _process(self, scope, receive, send):
         request = Request(scope, receive)
         ticket = await pace(request) if get_settings().auth_enabled else None
         request.state.progress_ticket = ticket is not None
         result = await self._authorize(request, send)
+        _mark(2)
         if isinstance(result, Response):
             if ticket is not None:
                 observed(ticket, False)
