@@ -563,6 +563,15 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                 result["web_return_bytes"] = len(html)
         else:
             run.require_services("service_exit")
+        if operation_burst:
+            from queue_snapshot import drain
+
+            # Keep the user-facing end time comparable with earlier runs.
+            # Continue measuring the entire stack until the worker catches up.
+            result["foreground_elapsed_s"] = round(time.monotonic() - run.start, 4)
+            with run.stage("queue_drain"):
+                drain(run, result)
+                run.require_services("service_exit")
         result["status"] = "passed"
     except Exception as error:
         result.update(error_info(error))

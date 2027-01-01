@@ -1,4 +1,5 @@
-"""One aggregate observation after a mixed run, before removing its private database."""
+"""Read-only aggregate evidence before removing a mixed run's private database."""
+from collections import Counter
 import math
 import subprocess
 import time
@@ -26,6 +27,8 @@ WITH receipts AS (
                  THEN 'plugin_analysis' ELSE 'analysis' END
         WHEN j.job_type = 'conversation_derived_rebuild' THEN 'rebuild'
         WHEN j.job_type = 'offline_package' THEN 'offline'
+        WHEN j.job_type = 'content_noise_scan' AND j.payload->>'parent_task_id' IS NOT NULL
+             THEN 'automatic_scan'
         ELSE 'other_job' END AS kind,
         j.status, j.phase, j.queued_at, j.started_at, j.completed_at, j.attempt_count,
         j.next_run_at, j.result->>'resource_wait' IS NOT NULL AS deferred
@@ -67,7 +70,7 @@ SELECT json_build_object(
 )
 """
 
-KINDS = {"plugin_analysis", "analysis", "rebuild", "offline", "other_job",
+KINDS = {"plugin_analysis", "analysis", "rebuild", "offline", "automatic_scan", "other_job",
          "append", "plugin_commit", "ordinary", "other_commit"}
 STATES = {"resource_wait", "unclaimed", "queued", "processing", "committed",
           "completed", "failed", "paused", "cancelled", "other"}
@@ -96,3 +99,43 @@ def snapshot(work):
         check(all(row[k] is None or (type(row[k]) in (int, float) and math.isfinite(row[k]) and row[k] >= 0)
                   for k in SECONDS), "queue.time")
     return dict(data, sample_s=round(time.monotonic() - start, 5))
+
+
+def drain(run, result):
+    """Measure the tail *after* every client journey and readback succeeded."""
+    evidence = result["queue_drain"] = {"samples": 0, "longest_without_completion_s": 0}
+    last_progress = time.monotonic()
+    previous = finished = Counter()
+    while True:
+        run.guard()
+        current = snapshot(run.work)
+        now = time.monotonic()
+        evidence["samples"] += 1
+        evidence.setdefault("initial", current)
+        evidence["last"] = current
+        gap = now - last_progress
+        evidence["longest_without_completion_s"] = max(
+            evidence["longest_without_completion_s"], round(gap, 4))
+        check(not current["unconfirmed_imports"], "drain.unconfirmed")
+        totals, done = Counter(), Counter()
+        for group in current["groups"]:
+            check(not group["retried_or_deferred"], "drain.retried")
+            state, kind, count = group["state"], group["kind"], group["tasks"]
+            totals[kind] += count
+            if state in ("committed", "completed"):
+                done[kind] += count
+            else:
+                check(state in ("processing", "unclaimed", "queued"), "drain.failed")
+        # With the browsers finished, every actor has rotated through each role.
+        # No disappearing or re-opened receipt may stand in for a completion.
+        check(all(done[k] == result["target_users"] for k in (
+            "append", "offline", "ordinary", "plugin_analysis", "plugin_commit", "rebuild",
+        )), "drain.foreground")
+        check(previous <= totals and finished <= done, "drain.disappeared")
+        check(gap < 60, "drain.stalled")
+        if done == totals:
+            return
+        if done != finished:
+            last_progress = now
+        previous, finished = totals, done
+        time.sleep(1)

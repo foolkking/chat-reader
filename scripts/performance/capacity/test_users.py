@@ -9,10 +9,64 @@ import unittest
 from unittest.mock import Mock, patch
 
 from probe import Probe, error_code
+from queue_snapshot import drain
 from round_metrics import reconcile
 from run_matrix import attach_queue_snapshot, attach_round_metrics
 from run_users import (CONTROL_REVISION, CONTROL_TREE, Participant, Reject, Scenario, TARGETS,
                        collect_packages, distribution, exercise, main, recoverable_error)
+
+
+class QueueDrainTests(unittest.TestCase):
+    def setUp(self):
+        self.run = SimpleNamespace(work="private", guard=Mock())
+        self.result = {"target_users": 5}
+        self.base = [dict(kind=k, tasks=5, state="committed", retried_or_deferred=0) for k in
+                     ("append", "offline", "ordinary", "plugin_analysis", "plugin_commit", "rebuild")]
+
+    def sample(self, queued=0, done=0, state="unclaimed"):
+        rows = list(self.base)
+        for n, status in ((done, "committed"), (queued, state)):
+            if n:
+                rows.append(dict(kind="automatic_scan", tasks=n, state=status, retried_or_deferred=0))
+        return {"groups": rows, "unconfirmed_imports": 0}
+
+    def measure(self, *samples, times=None):
+        with (patch("queue_snapshot.snapshot", side_effect=samples),
+              patch("queue_snapshot.time.sleep") as sleep,
+              patch("queue_snapshot.time.monotonic", side_effect=times or range(len(samples) + 1))):
+            drain(self.run, self.result)
+        self.assertEqual(sleep.call_count, len(samples) - 1)
+        self.assertEqual(self.run.guard.call_count, len(samples))
+        return self.result["queue_drain"]
+
+    def test_tail_is_separate_and_keeps_the_actual_initial_and_final_queue(self):
+        begin, end = self.sample(2, 13), self.sample(0, 15)
+        evidence = self.measure(begin, self.sample(1, 14, "processing"), end, times=[0, 1, 50, 90])
+        self.assertEqual(evidence, dict(samples=3, initial=begin, last=end, longest_without_completion_s=49))
+
+    def test_idle_does_not_wait(self):
+        self.assertEqual(self.measure(self.sample(0, 15))["samples"], 1)
+
+    def test_a_claim_alone_is_not_a_completion(self):
+        with self.assertRaisesRegex(Reject, "drain.stalled"):
+            self.measure(self.sample(1), self.sample(1, state="processing"), times=[0, 0, 60])
+        self.assertEqual(self.result["queue_drain"]["longest_without_completion_s"], 60)
+
+    def test_loss_failure_or_deferred_work_fails_without_replaying(self):
+        bad = self.sample(1)
+        bad["groups"][-1]["retried_or_deferred"] = 1
+        for reason, samples in [
+            ("unconfirmed", [dict(self.sample(), unconfirmed_imports=1)]),
+            ("foreground", [dict(self.sample(), groups=self.base[:-1])]),
+            ("disappeared", [self.sample(1, 1), self.sample(0, 1)]),
+            ("disappeared", [self.sample(1, 1), self.sample(2, 0)]),
+            ("failed", [self.sample(1, state="failed")]),
+            ("failed", [self.sample(1, state="resource_wait")]),
+            ("retried", [bad]),
+        ]:
+            with self.subTest(reason=reason), self.assertRaisesRegex(Reject, "drain." + reason):
+                self.measure(*samples)
+            self.assertEqual(self.result["queue_drain"]["last"], samples[-1])
 
 
 class PairedRunTests(unittest.TestCase):
