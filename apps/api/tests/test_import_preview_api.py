@@ -292,3 +292,41 @@ def test_preview_binds_one_live_policy_for_the_owner_and_parser(client: TestClie
         assert observed == [9]
     finally:
         event.remove(engine, "before_cursor_execute", count_reads)
+
+
+def test_preview_reuses_only_its_own_unchanged_json_index(client: TestClient, monkeypatch):
+    from app.services.adaptive_import import analysis
+    from app.services.adaptive_import.json_disk_index import JsonDiskIndex
+
+    seen = []
+    scan = JsonDiskIndex._scan
+
+    def track(index):
+        seen.append(index)
+        return scan(index)
+
+    monkeypatch.setattr(JsonDiskIndex, "_scan", track)
+    source = b'{"metadata":{"powered_by":"ChatGPT Exporter"},"messages":[{"role":"Prompt","say":"hello"}]}'
+
+    def preview():
+        return client.post("/api/imports/preview", files={"files": ("same.json", source, "application/json")})
+
+    for count in (1, 2):
+        result = preview()
+        assert result.status_code == 200 and result.json()["can_commit"]
+        assert len(seen) == count
+        assert seen[-1].source is None and seen[-1].db is None and not seen[-1].index_path.exists()
+    assert seen[0].path != seen[1].path
+
+    analyze = analysis.analyze_documents
+
+    def modified(documents):
+        result = analyze(documents)
+        with documents[0].path.open("ab") as stream:
+            stream.write(b" ")
+        return result
+
+    monkeypatch.setattr(analysis, "analyze_documents", modified)
+    changed = preview()
+    assert changed.status_code == 422 and changed.json()["detail"]["code"] == "invalid_exporter_json"
+    assert len(seen) == 3 and seen[-1].source is None and not seen[-1].index_path.exists()

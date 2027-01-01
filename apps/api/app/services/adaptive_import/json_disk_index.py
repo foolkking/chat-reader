@@ -13,6 +13,8 @@ import re
 import sqlite3
 import tempfile
 from collections.abc import Iterable
+from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,51 @@ class JsonIndexError(ValueError):
 
 class NoMessageStructureError(JsonIndexError):
     pass
+
+
+_preview_open = ContextVar("preview_json_index", default=None)
+
+
+def _file_version(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@contextmanager
+def preview_json_index(path: Path | None):
+    """Own one lazy index across analysis and normalization of a single staged file."""
+    with ExitStack() as stack:
+        index = version = None
+
+        def borrow(source: Path):
+            nonlocal index, version
+            # CanJSON validates and passes the resolved path of the staged source.
+            if source != path and (index is None or source != index.path):
+                return JsonDiskIndex(source)
+            try:
+                current = _file_version(source.lstat())
+                if index is None:
+                    version = current
+                    index = stack.enter_context(JsonDiskIndex(source))
+                # Detect replacement of the path as well as edits to the open file.
+                if current != version or _file_version(os.fstat(index.source.fileno())) != version:
+                    raise JsonIndexError("JSON source changed while it was being read.")
+            except OSError as exc:
+                converted = storage_error(exc)
+                if converted is not exc:
+                    raise converted from exc
+                raise JsonIndexError("JSON source is unavailable.") from exc
+            return nullcontext(index)
+
+        token = _preview_open.set(borrow if path is not None else None)
+        try:
+            yield
+        finally:
+            _preview_open.reset(token)
+
+
+def open_json_index(path: Path):
+    borrow = _preview_open.get()
+    return borrow(path) if borrow is not None else JsonDiskIndex(path)
 
 
 class _Reader:

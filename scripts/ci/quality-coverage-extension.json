@@ -3464,7 +3464,7 @@
     },
     "tests/test_import_preview_api.py": {
       "previous_source_lf_sha256": "5ff037c26ffc77ac65aa230cc2dc6d4321c70e2e1c2537ac4303ae08ab15d90e",
-      "source_lf_sha256": "21a76c3e13710b7925aa460b8263d14d062841710440dc412fbadc9eb914a892",
+      "source_lf_sha256": "65e958fe92c9203e1909f544ba84848ebb48e14e36d763b9b94f45aea879eeee",
       "previous_nodeids": [
         "tests/test_import_preview_api.py::test_preview_exporter_json_and_read_artifacts",
         "tests/test_import_preview_api.py::test_preview_saves_raw_file",
@@ -3490,12 +3490,14 @@
         "tests/test_import_preview_api.py::test_removed_crbundle_product_route_is_not_exposed",
         "tests/test_import_preview_api.py::test_synthetic_client_still_rejects_unadmitted_commits_and_preserves_retry[0]",
         "tests/test_import_preview_api.py::test_synthetic_client_still_rejects_unadmitted_commits_and_preserves_retry[None]",
-        "tests/test_import_preview_api.py::test_preview_binds_one_live_policy_for_the_owner_and_parser"
+        "tests/test_import_preview_api.py::test_preview_binds_one_live_policy_for_the_owner_and_parser",
+        "tests/test_import_preview_api.py::test_preview_reuses_only_its_own_unchanged_json_index"
       ],
       "added_nodeids": [
-        "tests/test_import_preview_api.py::test_preview_binds_one_live_policy_for_the_owner_and_parser"
+        "tests/test_import_preview_api.py::test_preview_binds_one_live_policy_for_the_owner_and_parser",
+        "tests/test_import_preview_api.py::test_preview_reuses_only_its_own_unchanged_json_index"
       ],
-      "reason": "Adapt preview assertions to the current disk-index and quota contract; preserve every prior node ID and order. Dispose the database after each synthetic fixture and release the cached dependency closure. Assert the preview reads at most two policy statements and honors current owner overrides, parser bounds and revocation."
+      "reason": "Adapt preview assertions to the current disk-index and quota contract; preserve every prior node ID and order. Dispose the database after each synthetic fixture and release the cached dependency closure. Assert the preview reads at most two policy statements and honors current owner overrides, parser bounds and revocation. Verify that a preview performs one disk scan per JSON source, releases its handle, and refuses changed bytes."
     },
     "tests/test_import_preview_exporter_combo.py": {
       "previous_source_lf_sha256": "bb3f4698c3be83964941efeb6ccbec4b5ba1d7b8a3a46cf7a3b134a34429ce52",

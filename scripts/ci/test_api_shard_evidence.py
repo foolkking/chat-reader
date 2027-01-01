@@ -138,10 +138,10 @@ class ApiShardTests(unittest.TestCase):
         original = json.loads((ROOT / "scripts/ci/quality-schedule-v2.json").read_text("utf8"))
         self.assertEqual(original["api"]["collected_count"], 7010)
         self.assertEqual(original["api"]["expected_passed"], 7007)
-        self.assertEqual(plan["api"]["collected_count"], 8694)
-        self.assertEqual(plan["api"]["expected_passed"], 8691)
+        self.assertEqual(plan["api"]["collected_count"], 8695)
+        self.assertEqual(plan["api"]["expected_passed"], 8692)
         self.assertEqual(sum(plan["api"]["added_file_counts"].values()), 1421)
-        self.assertEqual(plan["api"]["additional_existing_cases"], 263)
+        self.assertEqual(plan["api"]["additional_existing_cases"], 264)
         self.assertEqual(len(plan["api"]["collection_revisions"]), 78)
         self.assertEqual(plan["api"]["collection_revisions"]["tests/test_message_markdown_copy.py"]["added_nodeids"], [
             "tests/test_message_markdown_copy.py::test_copy_utf8_budget_precedes_materialization_and_keeps_selected_export",

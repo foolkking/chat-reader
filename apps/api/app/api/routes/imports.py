@@ -150,6 +150,7 @@ def _preview_indexed_sources(
         markdown_docs = [item[0] for item in staged if item[0].extension in {".md", ".markdown"}]
         from types import SimpleNamespace
         from app.services.adaptive_import.analysis import analyze_documents
+        from app.services.adaptive_import.json_disk_index import preview_json_index
         from app.services.adaptive_import.memory_budget import bounded_unit_admission
         from app.services.adaptive_import.profiles import match_builtin, normalize_builtin
 
@@ -161,77 +162,80 @@ def _preview_indexed_sources(
         )
         with bounded_unit_admission(db, SimpleNamespace(id=import_id), stage="analysis",
                                     preview=True, small_handoff=small_handoff):
-            try:
-                if not json_docs:
-                    from app.services.import_pipeline.exporter_pair_stream import check_markdown_only
-                    for companion in markdown_docs:
-                        check_markdown_only(companion.path)
-                    raise HTTPException(422, detail={"code": "json_required", "message": "Standardized JSON is required; Markdown is an optional validation companion."})
-                if len(json_docs) != 1:
-                    raise HTTPException(422, detail={"code": "invalid_import_form", "message": "Upload one JSON file and optionally one Markdown file."})
-                source_document = json_docs[0]
-                analysis = analyze_documents([source_document])
-            except ExporterMarkdownPairingError as exc:
-                raise HTTPException(422, detail={"code": exc.code, "message": str(exc)}) from exc
-            except AdaptiveImportError as exc:
-                status_code = 507 if exc.code == "IMPORT_STORAGE_FULL" else 422
-                code = exc.code if status_code == 507 else "unsupported_source_profile"
-                detail = {"code": code, "message": str(exc)}
-                warnings = (exc.details or {}).get("warnings")
-                if isinstance(warnings, list):
-                    detail["warnings"] = [str(item) for item in warnings if isinstance(item, str)]
-                raise HTTPException(
-                    status_code=status_code,
-                    detail=detail,
-                ) from exc
-            builtin = match_builtin(analysis, [source_document])
-            if builtin is None or builtin.key not in {
-                "builtin:canjson-v1", "builtin:canjson-v2", "builtin:chat-reader-exporter",
-            }:
-                raise HTTPException(
-                    status_code=422,
-                    detail={
-                        "code": "unsupported_source_profile",
-                        "message": "JSON does not match a supported standardized import format.",
-                    },
-                )
-            try:
-                if markdown_docs:
-                    if builtin.key != "builtin:chat-reader-exporter":
-                        raise HTTPException(422, detail={"code": "invalid_import_form", "message": "CanJSON must be imported by itself."})
-                    from app.services.import_pipeline.exporter_json_stream import normalize_exporter_json_path
-                    drafts = [normalize_exporter_json_path(source_document.path, builtin.name,
-                              markdown_path=markdown_docs[0].path, require_structure=True)]
-                else:
-                    drafts = normalize_builtin(builtin.key, [source_document])
-            except ExporterMarkdownPairingError as exc:
-                raise HTTPException(422, detail={"code": exc.code, "message": str(exc)}) from exc
-            except ExporterJsonParseError as exc:
-                raise HTTPException(
-                    status_code=422,
-                    detail={"code": "invalid_exporter_json", "message": str(exc)},
-                ) from exc
-            except CanJsonParseError as exc:
-                raise HTTPException(
-                    status_code=422,
-                    detail={"code": "invalid_canjson", "message": str(exc)},
-                ) from exc
-            except AdaptiveImportError as exc:
-                status_code = 507 if exc.code == "IMPORT_STORAGE_FULL" else 422
-                raise HTTPException(
-                    status_code=status_code,
-                    detail={"code": exc.code, "message": str(exc)},
-                ) from exc
-            except ValueError as exc:
-                error_code = (
-                    "invalid_canjson"
-                    if builtin.key in {"builtin:canjson-v1", "builtin:canjson-v2"}
-                    else "invalid_exporter_json"
-                )
-                raise HTTPException(
-                    status_code=422,
-                    detail={"code": error_code, "message": str(exc)},
-                ) from exc
+            # Release the transient index before publishing any durable draft files.
+            single_json = json_docs[0].path if len(staged) == 1 and json_docs else None
+            with preview_json_index(single_json):
+                try:
+                    if not json_docs:
+                        from app.services.import_pipeline.exporter_pair_stream import check_markdown_only
+                        for companion in markdown_docs:
+                            check_markdown_only(companion.path)
+                        raise HTTPException(422, detail={"code": "json_required", "message": "Standardized JSON is required; Markdown is an optional validation companion."})
+                    if len(json_docs) != 1:
+                        raise HTTPException(422, detail={"code": "invalid_import_form", "message": "Upload one JSON file and optionally one Markdown file."})
+                    source_document = json_docs[0]
+                    analysis = analyze_documents([source_document])
+                except ExporterMarkdownPairingError as exc:
+                    raise HTTPException(422, detail={"code": exc.code, "message": str(exc)}) from exc
+                except AdaptiveImportError as exc:
+                    status_code = 507 if exc.code == "IMPORT_STORAGE_FULL" else 422
+                    code = exc.code if status_code == 507 else "unsupported_source_profile"
+                    detail = {"code": code, "message": str(exc)}
+                    warnings = (exc.details or {}).get("warnings")
+                    if isinstance(warnings, list):
+                        detail["warnings"] = [str(item) for item in warnings if isinstance(item, str)]
+                    raise HTTPException(
+                        status_code=status_code,
+                        detail=detail,
+                    ) from exc
+                builtin = match_builtin(analysis, [source_document])
+                if builtin is None or builtin.key not in {
+                    "builtin:canjson-v1", "builtin:canjson-v2", "builtin:chat-reader-exporter",
+                }:
+                    raise HTTPException(
+                        status_code=422,
+                        detail={
+                            "code": "unsupported_source_profile",
+                            "message": "JSON does not match a supported standardized import format.",
+                        },
+                    )
+                try:
+                    if markdown_docs:
+                        if builtin.key != "builtin:chat-reader-exporter":
+                            raise HTTPException(422, detail={"code": "invalid_import_form", "message": "CanJSON must be imported by itself."})
+                        from app.services.import_pipeline.exporter_json_stream import normalize_exporter_json_path
+                        drafts = [normalize_exporter_json_path(source_document.path, builtin.name,
+                                  markdown_path=markdown_docs[0].path, require_structure=True)]
+                    else:
+                        drafts = normalize_builtin(builtin.key, [source_document])
+                except ExporterMarkdownPairingError as exc:
+                    raise HTTPException(422, detail={"code": exc.code, "message": str(exc)}) from exc
+                except ExporterJsonParseError as exc:
+                    raise HTTPException(
+                        status_code=422,
+                        detail={"code": "invalid_exporter_json", "message": str(exc)},
+                    ) from exc
+                except CanJsonParseError as exc:
+                    raise HTTPException(
+                        status_code=422,
+                        detail={"code": "invalid_canjson", "message": str(exc)},
+                    ) from exc
+                except AdaptiveImportError as exc:
+                    status_code = 507 if exc.code == "IMPORT_STORAGE_FULL" else 422
+                    raise HTTPException(
+                        status_code=status_code,
+                        detail={"code": exc.code, "message": str(exc)},
+                    ) from exc
+                except ValueError as exc:
+                    error_code = (
+                        "invalid_canjson"
+                        if builtin.key in {"builtin:canjson-v1", "builtin:canjson-v2"}
+                        else "invalid_exporter_json"
+                    )
+                    raise HTTPException(
+                        status_code=422,
+                        detail={"code": error_code, "message": str(exc)},
+                    ) from exc
             if not drafts:
                 raise HTTPException(
                     status_code=422,

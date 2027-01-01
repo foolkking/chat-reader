@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.adaptive_import.bounded_io import checkpoint
-from app.services.adaptive_import.json_disk_index import JsonDiskIndex, JsonIndexError
+from app.services.adaptive_import.json_disk_index import JsonIndexError, open_json_index
 from app.services.adaptive_import.stream_markdown import decode_message
 from app.services.import_pipeline.canonical_draft import (
     CanonicalDraftMessage,
@@ -39,7 +39,7 @@ def parse_canjson_v1_path(path: Path) -> CanJsonParseResult:
 
     settings = get_settings()
     try:
-        with JsonDiskIndex(source) as index:
+        with open_json_index(source) as index:
             root = index.root_id
             if root is None or index.node_kind(root) != "object":
                 raise CanJsonParseError("CanJSON v1 manifest is invalid.")

@@ -161,7 +161,7 @@ def _canjson_v2_analysis() -> AnalysisResult:
 
 def analyze_json_path(document: SourceDocument) -> AnalysisResult:
     from app.services.adaptive_import.json_disk_index import (
-        JsonDiskIndex, JsonIndexError, NoMessageStructureError,
+        JsonIndexError, NoMessageStructureError, open_json_index,
     )
 
     if document.path is None:
@@ -170,7 +170,7 @@ def analyze_json_path(document: SourceDocument) -> AnalysisResult:
     try:
         if _canjson_v2_manifest_path(document):
             return _canjson_v2_analysis()
-        with JsonDiskIndex(document.path) as index:
+        with open_json_index(document.path) as index:
             root = index.root_id
             if root is None or index.node_kind(root) != "object":
                 official_graph = _is_official_graph_index(index)

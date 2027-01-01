@@ -33,7 +33,7 @@ def normalize_exporter_json_path(
     path: Path, profile_name: str, *, markdown_path: Path | None = None, require_structure: bool = False,
 ) -> CanonicalDraftConversation:
     """Read metadata and one message at a time; spool canonical records to disk."""
-    from app.services.adaptive_import.json_disk_index import JsonDiskIndex, JsonIndexError
+    from app.services.adaptive_import.json_disk_index import JsonIndexError, open_json_index
     from app.services.adaptive_import.stream_markdown import decode_message
     from app.services.import_pipeline.exporter_json_parser import (
         ExporterJsonParseResult,
@@ -48,7 +48,7 @@ def normalize_exporter_json_path(
     filtered_warnings: list[str] = []
     counts = {"message": 0, "empty": 0, "user": 0, "assistant": 0, "turn": 0, "first_user": None}
     try:
-        with JsonDiskIndex(path) as index:
+        with open_json_index(path) as index:
             root = index.root_id
             if root is None or index.node_kind(root) != "object":
                 raise ExporterJsonParseError("ChatGPT Exporter JSON must be a JSON object.")
