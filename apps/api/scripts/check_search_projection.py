@@ -1,4 +1,4 @@
-"""Host maintenance. Read one stable page or repair a freshly confirmed page."""
+"""Audit a read-only snapshot, review one page, or repair a freshly confirmed page."""
 from __future__ import annotations
 
 import argparse
@@ -121,10 +121,10 @@ def _attachment_placements(db, cid, drift, totals):
                 drift.add('source.attachment_order', mid)
 
 
-def _sources(db, conversation, drift, totals, *, verify_files):
+def _sources(db, conversation, drift, totals, *, verify_files, scope=None):
     """Check business references independently. Never derive new business rows."""
     cid = conversation.id
-    link = (db.query(Project.owner_user_id).select_from(ProjectConversation)
+    link = (db.query(Project.owner_user_id, Project.id).select_from(ProjectConversation)
             .join(Project, Project.id == ProjectConversation.project_id)
             .filter(ProjectConversation.conversation_id == cid).one_or_none())
     if link and link[0] != conversation.owner_user_id:
@@ -132,11 +132,17 @@ def _sources(db, conversation, drift, totals, *, verify_files):
     totals['projects_linked'] += int(link is not None)
     versions = (db.query(Message.id, Message.current_version_id, Message.is_deleted, Message.block_count,
                          MessageVersion.id, MessageVersion.search_document_version, func.count(RenderBlock.id),
-                         func.min(RenderBlock.block_index), func.max(RenderBlock.block_index))
+                         func.min(RenderBlock.block_index), func.max(RenderBlock.block_index),
+                         MessageVersion.content_hash)
                 .select_from(Message).join(MessageVersion, MessageVersion.message_id == Message.id)
                 .outerjoin(RenderBlock, RenderBlock.message_version_id == MessageVersion.id)
                 .filter(Message.conversation_id == cid).group_by(Message.id, MessageVersion.id))
-    for mid, current, deleted, count, vid, revision, n, low, high in versions.yield_per(128):
+    if scope is not None:
+        scope.update(_hash(tuple(link) if link else None).encode())
+        versions = versions.order_by(Message.id, MessageVersion.id)
+    for mid, current, deleted, count, vid, revision, n, low, high, digest in versions.yield_per(128):
+        if scope is not None:
+            scope.update(_hash((mid, current, deleted, vid, revision, digest)).encode())
         active = not deleted and current == vid
         totals['current_versions' if active else 'historical_versions'] += 1
         totals['older_index_version'] += int(revision != SEARCH_DOCUMENT_VERSION)
@@ -195,15 +201,99 @@ def _sources(db, conversation, drift, totals, *, verify_files):
     _attachment_placements(db, cid, drift, totals)
 
 
+_INDEX_JOBS = ('conversation_derived_rebuild', 'toc_refresh')
+
+
 def _busy(db, conversation):
     return db.query(BackgroundJob.id).filter(
-        BackgroundJob.job_type.in_(('conversation_derived_rebuild', 'toc_refresh')),
+        BackgroundJob.job_type.in_(_INDEX_JOBS),
         BackgroundJob.status.in_(('queued', 'processing', 'cancelling')),
         or_(BackgroundJob.payload['conversation_id'].as_string() == str(conversation.id),
             and_(BackgroundJob.owner_user_id == conversation.owner_user_id,
                  BackgroundJob.job_type == 'toc_refresh',
                  BackgroundJob.payload['section_scope'].as_string() == 'all_conversations')),
     ).first() is not None
+
+
+def review_snapshot(bind, *, expect_binding=None, cancelled=None):
+    """Compare logical projections, not generated row IDs or indexing times.
+
+    The scope and work watermark identify the input; differences and document
+    digests describe the output. Never issue a repair credential from this cut.
+    """
+    if bind.dialect.name != 'postgresql' or get_settings().asset_storage_backend != 'local':
+        raise ReviewError('Snapshot review requires PostgreSQL and a local object store.')
+    start = time.monotonic()
+    totals, problems, counts = Counter(), Counter(), Counter()
+    scope, jobs, documents = hashlib.sha256(), hashlib.sha256(), {}
+
+    def check_cancelled():
+        if cancelled and cancelled():
+            raise ReviewError('Cancelled.')
+
+    with Session(bind, autoflush=False) as db, db.begin():
+        db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'))
+        db.execute(text("SET LOCAL lock_timeout='3s'"))
+        db.execute(text("SET LOCAL TIME ZONE 'UTC'"))
+        revision, snapshot = db.execute(text(
+            'SELECT version_num, pg_current_snapshot()::text FROM public.alembic_version'
+        )).one()
+        work = (select(BackgroundJob.id, BackgroundJob.owner_user_id, BackgroundJob.job_type,
+                       BackgroundJob.status, BackgroundJob.attempt_count, BackgroundJob.updated_at,
+                       BackgroundJob.payload['conversation_id'].as_string(),
+                       BackgroundJob.payload['section_scope'].as_string())
+                .where(BackgroundJob.job_type.in_(_INDEX_JOBS)).order_by(BackgroundJob.id))
+        for row in db.execute(work.execution_options(yield_per=128)):
+            check_cancelled()
+            jobs.update(_hash(tuple(row)).encode())
+        conversations = (select(Conversation).where(Conversation.deleted_at.is_(None))
+                         .order_by(Conversation.id).execution_options(yield_per=8))
+        for conversation in db.scalars(conversations):
+            check_cancelled()
+            cid = conversation.id
+            totals['scanned'] += 1
+            scope.update(_hash((cid, conversation.owner_user_id, conversation.status,
+                                conversation.offline_revision, conversation.content_hash)).encode())
+            if conversation.status not in ('active', 'archived') or _busy(db, conversation):
+                totals['pending'] += 1
+                continue
+            totals[conversation.status] += 1
+            drift = inspect_projection(db, cid)
+            _sources(db, conversation, drift, totals, verify_files=False, scope=scope)
+            if drift.invalid_source:
+                totals['blocked'] += 1
+            problems.update(drift.counts)
+            # Sort fixed-size hashes within this conversation. Rebuilding a
+            # projection can reorder rows; duplicate occurrences still count.
+            rows = db.execute(text("""
+                SELECT document_type, sha256(convert_to(row_to_json(logical)::text, 'UTF8')) AS digest
+                FROM (
+                    SELECT conversation_id, message_id, message_version_id, document_type, role, title,
+                           plain_text, search_text, source_type, source_profile, order_key, turn_index,
+                           created_at, metadata, search_tsv
+                    FROM search_documents WHERE conversation_id=:cid
+                ) logical ORDER BY digest
+            """), {'cid': cid}, execution_options={'yield_per': 128})
+            for kind, digest in rows:
+                if kind not in ('message', 'heading', 'code', 'attachment', 'conversation'):
+                    kind = 'unknown'
+                counts[kind] += 1
+                if kind not in documents:
+                    documents[kind] = hashlib.sha256()
+                documents[kind].update(digest)
+        check_cancelled()
+        binding = _hash(['projection-snapshot-v1', revision, SEARCH_DOCUMENT_VERSION,
+                         scope.hexdigest(), jobs.hexdigest()])
+        if expect_binding is not None and expect_binding != binding:
+            raise ReviewError('Snapshot binding changed. Check scope, versions and background work.')
+        return dict(dry_run=True, schema=revision, index_version=SEARCH_DOCUMENT_VERSION,
+                    snapshot_digest=_hash(snapshot), scope_digest=scope.hexdigest(),
+                    job_digest=jobs.hexdigest(), binding_digest=binding,
+                    comparable=not (totals['pending'] or totals['blocked'] or totals['older_index_version']
+                                    or counts['unknown']),
+                    totals=dict(totals), differences=dict(problems), document_counts=dict(counts),
+                    document_digests={kind: value.hexdigest() for kind, value in documents.items()},
+                    elapsed_ms=round((time.monotonic() - start) * 1000))
 
 
 def _checkpoint(db, offset):
@@ -337,18 +427,28 @@ def review_page(bind, *, offset=0, limit=10, resume=None, confirm=None, verify_f
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--offset', type=int, default=0)
-    parser.add_argument('--limit', type=int, default=10)
+    parser.add_argument('--snapshot', action='store_true', help='Audit all conversations in one read-only transaction')
+    parser.add_argument('--expect-binding', help='Require the same scope, versions and job watermark')
+    parser.add_argument('--offset', type=int)
+    parser.add_argument('--limit', type=int)
     parser.add_argument('--resume')
     parser.add_argument('--verify-files', action='store_true')
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--confirm-token')
     args = parser.parse_args()
+    if args.snapshot and (args.apply or args.verify_files or any(value is not None for value in
+                          (args.offset, args.limit, args.resume, args.confirm_token))):
+        parser.error('--snapshot is read-only and cannot be combined with page or repair options')
+    if args.expect_binding is not None and not args.snapshot:
+        parser.error('--expect-binding requires --snapshot')
     if args.apply != bool(args.confirm_token):
         parser.error('--apply and --confirm-token from the same preview are required together')
     try:
-        report = review_page(engine, offset=args.offset, limit=args.limit, resume=args.resume,
-                             confirm=args.confirm_token, verify_files=args.verify_files)
+        if args.snapshot:
+            report = review_snapshot(engine, expect_binding=args.expect_binding)
+        else:
+            report = review_page(engine, offset=args.offset or 0, limit=10 if args.limit is None else args.limit,
+                                 resume=args.resume, confirm=args.confirm_token, verify_files=args.verify_files)
     except ReviewError as exc:
         parser.error(str(exc))
     except (SQLAlchemyError, OSError, ValueError):

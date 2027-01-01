@@ -257,6 +257,83 @@ def test_pg_read_only_dry_run_atomic_cancellation_stale_scope_and_repair(project
         assert db.get(SearchDocument, preserved).message_id == before[0][0]
 
 
+def test_pg_projection_snapshot_streams_one_read_only_cut_and_cancels(projection_client, monkeypatch):
+    from scripts import check_search_projection as audit
+
+    client, factory = projection_client
+    engine = factory.kw['bind']
+    last = uuid.UUID(target(client))
+    with factory() as db:
+        owner = db.get(Conversation, last).owner_user_id
+        # More than one maximum-size repair page. Empty titles need no documents.
+        db.execute(Conversation.__table__.insert(), [dict(
+            id=uuid.UUID(int=i), owner_user_id=owner, title='', display_title='', status='archived',
+            parser_version='fixture', source_type='manual', source_profile='manual') for i in range(1, 52)])
+        db.commit()
+    before = audit.review_snapshot(engine)
+    assert before['comparable'] and before['totals']['scanned'] == 52 and not before['differences']
+    original = audit.inspect_projection
+    seen, transactions, streams, reads = [], set(), [], set()
+
+    def trace(connection, cursor, statement, params, context, _many):
+        if connection is writing:
+            return
+        reads.add(statement.strip().split()[0].upper())
+        assert 'FOR UPDATE' not in statement.upper()
+        if 'FROM conversations' in statement and 'ORDER BY conversations.id' in statement:
+            assert 'LIMIT' not in statement and 'OFFSET' not in statement
+            streams.append((context.execution_options.get('yield_per'), cursor.name))
+
+    def inspect(db, cid):
+        transactions.add(tuple(db.execute(text(
+            "SELECT current_setting('transaction_isolation'),current_setting('transaction_read_only'),"
+            "pg_backend_pid(),pg_current_snapshot()::text")).one()))
+        seen.append(cid)
+        if len(seen) == 1:
+            writer.get(Conversation, last).status = 'archived'
+            writer.query(SearchDocument).filter_by(conversation_id=last, document_type='conversation').one().title = 'stale'
+            writer.commit()
+        return original(db, cid)
+
+    with factory() as writer, monkeypatch.context() as patch:
+        writing = writer.connection()
+        patch.setattr(audit, 'inspect_projection', inspect)
+        event.listen(engine, 'before_cursor_execute', trace)
+        try:
+            during = audit.review_snapshot(engine, expect_binding=before['binding_digest'])
+        finally:
+            event.remove(engine, 'before_cursor_execute', trace)
+    assert reads == {'SET', 'SELECT'} and len(streams) == 1 and all(streams[0])
+    assert len(transactions) == 1 and next(iter(transactions))[:2] == ('repeatable read', 'on')
+    assert len(set(seen)) == len(seen) == 52 and seen[-1] == last
+    assert during['totals'] == before['totals'] and during['differences'] == {}
+    assert during['document_digests'] == before['document_digests']
+    assert during['snapshot_digest'] == audit._hash(next(iter(transactions))[-1])
+    stops = iter([False, False, True])
+    checked_out = engine.pool.checkedout()
+    with pytest.raises(audit.ReviewError, match='Cancelled'):
+        audit.review_snapshot(engine, cancelled=lambda: next(stops))
+    assert engine.pool.checkedout() == checked_out
+    after = audit.review_snapshot(engine)
+    assert after['totals']['archived'] == 52 and after['differences'] == {'conversation.content': 1}
+    assert after['scope_digest'] != before['scope_digest']
+    assert after['document_digests']['conversation'] != before['document_digests']['conversation']
+    assert after['document_counts'] == before['document_counts']
+    assert after['dry_run'] and not {'confirmation', 'next_offset', 'resume'}.intersection(after)
+    with pytest.raises(audit.ReviewError, match='binding'):
+        audit.review_snapshot(engine, expect_binding=before['binding_digest'])
+    with pytest.raises(audit.ReviewError, match='revision changed'):
+        audit.review_page(engine, limit=50, confirm=after['binding_digest'])
+    with monkeypatch.context() as patch:
+        import sys
+        for flags in (['--snapshot', '--apply', '--confirm-token', after['binding_digest']],
+                      ['--snapshot', '--limit', '1'], ['--expect-binding', before['binding_digest']]):
+            patch.setattr(sys, 'argv', ['check_search_projection', *flags])
+            with pytest.raises(SystemExit) as error:
+                audit.main()
+            assert error.value.code == 2
+
+
 def test_pg_identical_counts_duplicate_wrong_placement_append_and_recovery(projection_client):
     from app.models.render_block import RenderBlock
     from app.services.search.projection_check import inspect_projection
@@ -409,7 +486,22 @@ def test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaire
         pending = review_page(engine, verify_files=True)
         assert pending['totals']['pending'] == 1 and pending['totals']['blocked'] == 1
         assert pending['differences'] == {'source.object_bytes': 1} and not pending['confirmation']
+        from scripts.check_search_projection import review_snapshot
+        waiting = review_snapshot(engine)
+        assert not waiting['comparable'] and waiting['totals']['pending'] == 1
         job.status = 'committed'
+        db.commit()
+        settled = review_snapshot(engine)
+        assert settled['job_digest'] != waiting['job_digest'] and not settled['totals'].get('pending')
+        assert settled['binding_digest'] != waiting['binding_digest']
+        version = db.get(MessageVersion, current)
+        original_version = version.search_document_version
+        version.search_document_version = 'synthetic-foreign'
+        db.commit()
+        foreign = review_snapshot(engine)
+        assert not foreign['comparable'] and foreign['totals']['older_index_version'] > 0
+        assert foreign['scope_digest'] != settled['scope_digest']
+        version.search_document_version = original_version
         victim = db.query(Message).filter_by(conversation_id=other).first()
         victim.current_version_id = db.query(Message).filter_by(conversation_id=cid).first().current_version_id
         victim_id = victim.id

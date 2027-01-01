@@ -34,6 +34,7 @@ from verify_search_projection import (  # noqa: F401
     test_pg_rank_navigation_share_and_offline_match_after_rebuild,
     test_pg_rebuild_keeps_current_and_historical_blocks_and_repairs_partial_data,
     test_pg_read_only_dry_run_atomic_cancellation_stale_scope_and_repair,
+    test_pg_projection_snapshot_streams_one_read_only_cut_and_cancels,
     test_pg_resume_pending_work_missing_file_and_foreign_version_are_not_repaired,
     test_pg_search_page_count_sort_ties_and_wrong_conversation,
     test_pg_split_preserves_history_anchors_and_only_selected_objects,
