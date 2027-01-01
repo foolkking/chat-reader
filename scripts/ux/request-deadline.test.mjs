@@ -1,3 +1,4 @@
+import { loadWebApi } from "./web-api-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -41,10 +42,7 @@ test("success clears the deadline; caller abort is forwarded and already-aborted
 });
 
 test("source exclusion uses the actual JSON API contract and a bounded authenticated control request", async () => {
-  const f = fixture(), calls = [], api = {};
-  const compiled = ts.transpileModule(readFileSync(new URL("../../apps/web/lib/api.ts", import.meta.url), "utf8"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  }).outputText;
+  const f = fixture(), calls = [];
   const dependencies = {
     "./offline-access": { authenticationGeneration: () => 1, notifyAuthenticationFailure: () => {} },
     "./server-session": { serverSession: () => ({ status: "online", userId: "synthetic-owner" }), observeSessionResponse: () => {} },
@@ -52,10 +50,7 @@ test("source exclusion uses the actual JSON API contract and a bounded authentic
     "./upload-transport": {}, "./import-parts": {},
     "./request-deadline": { withRequestDeadline: f.run },
   };
-  new Function("exports", "require", "fetch", compiled)(api, name => {
-    assert.ok(Object.hasOwn(dependencies, name), `Unexpected API dependency ${name}`);
-    return dependencies[name];
-  }, async (path, init) => {
+  const api = loadWebApi(dependencies, async (path, init) => {
     calls.push({ path, init });
     return new Response(JSON.stringify({ import_id: "synthetic-import", state: "ANALYZING" }), { status: 202 });
   });

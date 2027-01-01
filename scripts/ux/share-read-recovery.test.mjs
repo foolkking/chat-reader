@@ -11,8 +11,8 @@ const compile = source => ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
 const source = readFileSync(new URL("../../apps/web/components/my-shares-panel.tsx", import.meta.url), "utf8");
-const apiSource = readFileSync(new URL("../../apps/web/lib/api.ts", import.meta.url), "utf8");
-const apiAst = ts.createSourceFile("api.ts", apiSource, ts.ScriptTarget.Latest, true);
+const apiSource = readFileSync(new URL("../../apps/web/lib/api-request.ts", import.meta.url), "utf8");
+const apiAst = ts.createSourceFile("api-request.ts", apiSource, ts.ScriptTarget.Latest, true);
 const apiModule = { exports: {} };
 new Function("exports", compile(apiAst.statements.find(n => ts.isClassDeclaration(n) && n.name.text === "ApiRequestError").getText(apiAst)))(apiModule.exports);
 const { ApiRequestError } = apiModule.exports;

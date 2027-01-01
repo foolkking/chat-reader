@@ -733,9 +733,12 @@ test("closed placement recovery never focuses its absent dialog", async () => {
 test("optional API signals preserve the legacy helper URLs, methods and payloads", async () => {
   const path = new URL("../../apps/web/lib/api.ts", import.meta.url), source = readFileSync(path, "utf8");
   const ast = ts.createSourceFile("api.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const declarations = ast.statements.filter(node => ts.isFunctionDeclaration(node) && ["getProjects", "placeConversation", "jsonRequest"].includes(node.name?.text));
+  const requestAst = ts.createSourceFile("api-request.ts", readFileSync(
+    new URL("../../apps/web/lib/api-request.ts", import.meta.url), "utf8",
+  ), ts.ScriptTarget.Latest, true);
+  const declarations = [...ast.statements, ...requestAst.statements].filter(node => ts.isFunctionDeclaration(node) && ["getProjects", "placeConversation", "jsonRequest"].includes(node.name?.text));
   assert.equal(declarations.length, 3);
-  const compiled = ts.transpileModule(declarations.map(node => node.getText(ast)).join("\n"), {
+  const compiled = ts.transpileModule(declarations.map(node => node.getText()).join("\n"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
   const deadlines = {}, callers = [], calls = [], module = { exports: {} };

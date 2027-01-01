@@ -38,7 +38,7 @@ const compiled = compile(`
   };
   exports.status = (zh, storageIsCurrent, positionStorageUnavailable) => ${status.getText(ast)};
 `);
-const apiAst = ts.createSourceFile("api.ts", read("lib/api.ts"), ts.ScriptTarget.Latest, true);
+const apiAst = ts.createSourceFile("api-request.ts", read("lib/api-request.ts"), ts.ScriptTarget.Latest, true);
 const errorModule = {};
 new Function("exports", compile(apiAst.statements.find(node => ts.isClassDeclaration(node)
   && node.name?.text === "ApiRequestError").getText(apiAst)))(errorModule);

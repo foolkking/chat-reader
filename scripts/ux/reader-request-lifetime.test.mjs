@@ -1,3 +1,4 @@
+import { loadWebApi } from "./web-api-fixture.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -34,7 +35,6 @@ function fixture({ realApi = false, hungLocator = false } = {}) {
     getConversationToc: async () => ({ items: [] }),
   }, { get: (target, key) => target[key] ?? (async () => ({})) });
   if (realApi) {
-    const actual = { exports: {} };
     const mocks = {
       "./offline-access": { authenticationGeneration: () => generation, notifyAuthenticationFailure: () => {} },
       "./server-session": { serverSession: () => ({ status: "ready", userId: "synthetic" }), observeSessionResponse: () => {} },
@@ -44,10 +44,7 @@ function fixture({ realApi = false, hungLocator = false } = {}) {
       const body = deferred(); pending.push(body); reads.push({ url, ...options });
       return { ok: true, status: 200, headers: new Headers(), json: () => body.promise };
     };
-    new Function("require", "exports", "fetch", compile("lib/api.ts"))(name => {
-      assert.ok(Object.hasOwn(mocks, name), `Unexpected API dependency: ${name}`); return mocks[name];
-    }, actual.exports, fetch);
-    api = actual.exports;
+    api = loadWebApi(mocks, fetch);
   }
   const mocks = { "./api": api, "./request-deadline": deadline.exports,
     "./offline-access": { authenticationGeneration: () => generation },

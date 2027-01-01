@@ -8,11 +8,11 @@ const React = require("react"), ts = require("typescript");
 const { QueryClient, QueryObserver } = require("@tanstack/react-query");
 const hookSource = readFileSync(new URL("../../apps/web/features/editing/use-message-version-history.ts", import.meta.url), "utf8");
 const panelSource = readFileSync(new URL("../../apps/web/features/editing/version-history-panel.tsx", import.meta.url), "utf8");
-const apiSource = readFileSync(new URL("../../apps/web/lib/api.ts", import.meta.url), "utf8");
+const apiSource = readFileSync(new URL("../../apps/web/lib/api-request.ts", import.meta.url), "utf8");
 const compile = source => ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
-const apiAst = ts.createSourceFile("api.ts", apiSource, ts.ScriptTarget.Latest, true);
+const apiAst = ts.createSourceFile("api-request.ts", apiSource, ts.ScriptTarget.Latest, true);
 const apiModule = { exports: {} };
 new Function("exports", compile(apiAst.statements.find(node => ts.isClassDeclaration(node) && node.name.text === "ApiRequestError").getText(apiAst)))(apiModule.exports);
 const { ApiRequestError } = apiModule.exports;

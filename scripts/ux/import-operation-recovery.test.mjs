@@ -7,11 +7,14 @@ const require = createRequire(new URL("../../apps/web/package.json", import.meta
 const ts = require("typescript");
 const path = "../../apps/web/lib/api.ts";
 const source = ts.createSourceFile(path, readFileSync(new URL(path, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+const requestAst = ts.createSourceFile("api-request.ts", readFileSync(
+  new URL("../../apps/web/lib/api-request.ts", import.meta.url), "utf8",
+), ts.ScriptTarget.Latest, true);
 const names = ["ApiRequestError", "readAdaptiveOperationResult", "adaptiveOperationResult", "checkAdaptiveFamilyHealth", "previewAdaptiveFamilyMapping"];
 const compiled = ts.transpileModule(names.map(name => {
-  const node = source.statements.find(item => item.name?.text === name);
+  const node = [...source.statements, ...requestAst.statements].find(item => item.name?.text === name);
   assert.ok(node, `Missing actual declaration ${name}`);
-  return node.getText(source);
+  return node.getText();
 }).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
 const deadlineSource = ts.transpileModule(readFileSync(new URL("../../apps/web/lib/request-deadline.ts", import.meta.url), "utf8"),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;

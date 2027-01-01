@@ -7,10 +7,13 @@ import { setImmediate } from "node:timers/promises";
 const require = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const ts = require("typescript");
 const apiAst = ts.createSourceFile("api.ts", readFileSync(new URL("../../apps/web/lib/api.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+const requestAst = ts.createSourceFile("api-request.ts", readFileSync(
+  new URL("../../apps/web/lib/api-request.ts", import.meta.url), "utf8",
+), ts.ScriptTarget.Latest, true);
 const staging = ["ApiRequestError", "isAttachmentStagingBusy", "uploadWriteIssue"].map(name => {
-  const declaration = apiAst.statements.find(node => node.name?.text === name);
+  const declaration = [...apiAst.statements, ...requestAst.statements].find(node => node.name?.text === name);
   assert.ok(declaration, name);
-  return declaration.getText(apiAst);
+  return declaration.getText();
 }).join("\n");
 const source = readFileSync(new URL("../../apps/web/features/attachments/conversation-files-panel.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("conversation-files-panel.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

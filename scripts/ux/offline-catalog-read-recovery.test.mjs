@@ -7,10 +7,13 @@ const require = createRequire(new URL("../../apps/web/package.json", import.meta
 const ts = require("typescript");
 const filename = "../../apps/web/lib/api.ts";
 const source = ts.createSourceFile(filename, readFileSync(new URL(filename, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+const requestAst = ts.createSourceFile("api-request.ts", readFileSync(
+  new URL("../../apps/web/lib/api-request.ts", import.meta.url), "utf8",
+), ts.ScriptTarget.Latest, true);
 const declaration = name => {
-  const found = source.statements.find(node => node.name?.text === name);
+  const found = [...source.statements, ...requestAst.statements].find(node => node.name?.text === name);
   assert.ok(found, `Missing actual declaration ${name}`);
-  return found.getText(source);
+  return found.getText();
 };
 const compiled = ts.transpileModule(
   declaration("ApiRequestError") + "\n" + declaration("getOfflineCatalog"),

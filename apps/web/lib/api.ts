@@ -1,3 +1,4 @@
+import { API_BASE_URL, ApiRequestError, fetchJson, getApiRequestError, jsonRequest } from "./api-request";
 import { authenticationGeneration, notifyAuthenticationFailure, AUTH_GENERATION_CHANGED_EVENT } from "./offline-access";
 import { observeSessionResponse, serverSession } from "./server-session";
 import { archiveRequestSignal } from "./archive-task-state";
@@ -97,32 +98,34 @@ import type {
   UserFeatureEntry,
   ConversationTagValue,
   SortDirection,
-  SkillCategory,
-  SkillLocale,
-  SkillRead,
-  SkillDetail,
-  SkillResolve,
 } from "./types";
 
-// Browser requests stay on the current Next.js origin. next.config.mjs proxies
-// /api/* to FastAPI over the server-side API_INTERNAL_URL.
-export const API_BASE_URL = "";
-
-export class ApiRequestError extends Error {
-  readonly status: number;
-  readonly path: string;
-  readonly code?: string;
-  readonly details?: Record<string, unknown>;
-
-  constructor(message: string, status: number, path: string, code?: string, details?: Record<string, unknown>) {
-    super(message);
-    this.name = "ApiRequestError";
-    this.status = status;
-    this.path = path;
-    this.code = code;
-    this.details = details;
-  }
-}
+export { API_BASE_URL, ApiRequestError } from "./api-request";
+export {
+  getSkills,
+  getSkill,
+  getSkillContent,
+  createSkill,
+  updateSkill,
+  getSkillRevisions,
+  getSkillMembers,
+  replaceSkillBundle,
+  deleteSkill,
+  setSkillSelection,
+  resolveSkill,
+  type SkillBundleRevision,
+  type SkillBundleMember,
+} from "./api-skills";
+export {
+  unlockSharedConversation,
+  getSharedMessageWindow,
+  getSharedReaderTurn,
+  resolveSharedLocator,
+  findSharedConversation,
+  getSharedDialogueIndex,
+  getSharedToc,
+  getSharedMessageBlocks,
+} from "./api-shared-reader";
 
 export async function getHealth(): Promise<HealthResponse> {
   return fetchJson<HealthResponse>("/api/health");
@@ -513,51 +516,6 @@ export async function deleteConversation(conversationId: string): Promise<void> 
   await fetchJson<void>(`/api/conversations/${conversationId}`, { method: "DELETE" });
 }
 
-export async function getSkills(input: { category?: SkillCategory; locale?: SkillLocale } = {}, signal?: AbortSignal): Promise<SkillRead[]> {
-  const params = new URLSearchParams();
-  if (input.category) params.set("category", input.category);
-  if (input.locale) params.set("locale", input.locale);
-  const query = params.toString();
-  return fetchJson<SkillRead[]>(`/api/skills${query ? `?${query}` : ""}`, { signal: skillRequestSignal(signal) });
-}
-
-export async function getSkill(skillId: string, signal?: AbortSignal): Promise<SkillDetail> {
-  return fetchJson<SkillDetail>(`/api/skills/${skillId}`, { signal: skillRequestSignal(signal) });
-}
-
-export async function getSkillContent(skillId: string): Promise<string> {
-  const response = await fetch(`/api/skills/${skillId}/content`, { credentials: "include" });
-  if (!response.ok) throw new ApiRequestError(`Skill content request failed (${response.status}).`, response.status, `/api/skills/${skillId}/content`);
-  return response.text();
-}
-
-export async function createSkill(input: { category: SkillCategory; locale?: SkillLocale; name: string; file: File }): Promise<SkillRead> {
-  const body = new FormData();
-  body.append("category", input.category); if (input.locale) body.append("locale", input.locale); body.append("name", input.name); body.append("file", input.file, input.file.name);
-  return fetchJson<SkillRead>("/api/skills", { method: "POST", body });
-}
-
-export async function updateSkill(skillId: string, input: { name?: string; status?: "ACTIVE" | "DISABLED" }): Promise<SkillRead> {
-  return fetchJson<SkillRead>(`/api/skills/${skillId}`, jsonRequest("PATCH", input));
-}
-
-export type SkillBundleRevision = { revision: number; digest: string; source_kind: string; byte_size: number; created_at: string; is_current: boolean };
-export type SkillBundleMember = { path: string; sha256: string; byte_size: number };
-
-export function getSkillRevisions(skillId: string, offset = 0, system = false, signal?: AbortSignal): Promise<SkillBundleRevision[]> {
-  return fetchJson(`${system ? "/api/admin/system-skills" : "/api/skills"}/${skillId}/revisions?offset=${offset}&limit=50`, { signal: skillRequestSignal(signal) });
-}
-
-export function getSkillMembers(skillId: string, revision: number, system = false): Promise<SkillBundleMember[]> {
-  return fetchJson(`${system ? "/api/admin/system-skills" : "/api/skills"}/${skillId}/revisions/${revision}/members`);
-}
-
-export async function replaceSkillBundle(skillId: string, baseRevision: number, file: File, system = false): Promise<SkillRead | import("./admin-client").SystemSkill> {
-  const body = new FormData();
-  body.append("base_revision", String(baseRevision)); body.append("file", file, file.name);
-  return fetchJson(`${system ? "/api/admin/system-skills" : "/api/skills"}/${skillId}/revisions`, { method: "POST", body, signal: AbortSignal.timeout(60_000) });
-}
-
 export type ImageDisplayRead = {
   source_sha256: string; scale_percent: number;
   original_width: number; original_height: number; width: number; height: number;
@@ -572,22 +530,6 @@ export function setImageDisplay(id: string, before: ImageDisplayRead, percent: n
   return fetchJson<ImageDisplayRead>(`/api/attachments/${encodeURIComponent(id)}/image-display`, {
     ...jsonRequest("PUT", { source_sha256: before.source_sha256, expected_scale_percent: before.scale_percent, scale_percent: percent }), signal,
   });
-}
-
-function skillRequestSignal(signal?: AbortSignal): AbortSignal {
-  return signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
-}
-
-export async function deleteSkill(skillId: string): Promise<void> {
-  await fetchJson<void>(`/api/skills/${skillId}`, { method: "DELETE" });
-}
-
-export async function setSkillSelection(input: { category: SkillCategory; locale?: SkillLocale; skill_id: string | null }): Promise<void> {
-  await fetchJson<void>("/api/skills/selections", jsonRequest("PUT", input));
-}
-
-export async function resolveSkill(category: SkillCategory, locale: SkillLocale): Promise<SkillResolve> {
-  return fetchJson<SkillResolve>(`/api/skills/resolve?category=${encodeURIComponent(category)}&locale=${encodeURIComponent(locale)}`);
 }
 
 export async function queueConversationBatchDelete(
@@ -2136,98 +2078,6 @@ export async function getImportFormatRevisions(profileId: string): Promise<Impor
   return fetchJson<ImportFormatRevision[]>(`/api/import-formats/${profileId}/revisions`);
 }
 
-export async function unlockSharedConversation(token: string, password: string): Promise<void> {
-  await fetchJson(`/api/shared/${encodeURIComponent(token)}/unlock`, jsonRequest("POST", { password }));
-}
-
-export async function getSharedMessageWindow(
-  token: string,
-  options: { offset?: number; limit?: number; anchorMessageId?: string; anchorBefore?: number } = {},
-): Promise<MessageWindowResponse> {
-  const params = new URLSearchParams({
-    offset: String(options.offset ?? 0),
-    limit: String(options.limit ?? 30),
-  });
-  if (options.anchorMessageId) params.set("anchor_message_id", options.anchorMessageId);
-  if (options.anchorBefore !== undefined) params.set("anchor_before", String(options.anchorBefore));
-  return fetchJson<MessageWindowResponse>(
-    `/api/shared/${encodeURIComponent(token)}/message-window?${params.toString()}`,
-  );
-}
-
-export async function getSharedReaderTurn(
-  token: string,
-  anchorMessageId?: string,
-): Promise<ReaderTurnResponse> {
-  const params = new URLSearchParams();
-  if (anchorMessageId) params.set("anchor_message_id", anchorMessageId);
-  const suffix = params.toString() ? `?${params.toString()}` : "";
-  return fetchJson<ReaderTurnResponse>(`/api/shared/${encodeURIComponent(token)}/reader-turn${suffix}`);
-}
-
-export async function resolveSharedLocator(
-  token: string,
-  input: LocatorTargetRequest,
-): Promise<ResolvedLocatorResponse> {
-  return fetchJson<ResolvedLocatorResponse>(
-    `/api/shared/${encodeURIComponent(token)}/resolve-locator`,
-    jsonRequest("POST", input),
-  );
-}
-
-export function findSharedConversation(token: string, options: {
-  query: string; documentType?: string; role?: string; limit?: number; offset?: number;
-  matchOffset?: number; matchDocumentId?: string; signal?: AbortSignal;
-}): Promise<SearchResponse> {
-  return fetchJson<SearchResponse>(`/api/shared/${encodeURIComponent(token)}/find`, {
-    ...jsonRequest("POST", { q: options.query, document_type: options.documentType ?? "message",
-      role: options.role, limit: options.limit ?? 50, offset: options.offset ?? 0,
-      match_offset: options.matchOffset ?? 0, match_document_id: options.matchDocumentId }),
-    signal: options.signal, cache: "no-store",
-  });
-}
-
-export async function getSharedDialogueIndex(
-  token: string,
-  options: { offset?: number; limit?: number; anchorMessageId?: string } = {},
-): Promise<DialogueIndexResponse> {
-  const params = new URLSearchParams({
-    offset: String(options.offset ?? 0),
-    limit: String(options.limit ?? 80),
-  });
-  if (options.anchorMessageId) params.set("anchor_message_id", options.anchorMessageId);
-  return fetchJson<DialogueIndexResponse>(
-    `/api/shared/${encodeURIComponent(token)}/dialogue-index?${params.toString()}`,
-  );
-}
-
-export async function getSharedToc(
-  token: string,
-  options: { messageId?: string; offset?: number; limit?: number; maxLevel?: number } = {},
-): Promise<TocResponse> {
-  const params = new URLSearchParams({
-    offset: String(options.offset ?? 0),
-    limit: String(options.limit ?? 200),
-  });
-  if (options.messageId) params.set("message_id", options.messageId);
-  if (options.maxLevel) params.set("max_level", String(options.maxLevel));
-  return fetchJson<TocResponse>(`/api/shared/${encodeURIComponent(token)}/toc?${params.toString()}`);
-}
-
-export async function getSharedMessageBlocks(
-  token: string,
-  messageId: string,
-  options: { start?: number; limit?: number } = {},
-): Promise<RenderBlockRead[]> {
-  const params = new URLSearchParams({
-    start: String(options.start ?? 0),
-    limit: String(options.limit ?? 200),
-  });
-  return fetchJson<RenderBlockRead[]>(
-    `/api/shared/${encodeURIComponent(token)}/messages/${messageId}/blocks?${params.toString()}`,
-  );
-}
-
 export function getConversationExportUrl(
   conversationId: string,
   options: {
@@ -2300,120 +2150,6 @@ export async function getConversationEvents(
     `/api/conversations/${conversationId}/events?${params.toString()}`,
     { signal: options.signal },
   );
-}
-
-function jsonRequest(method: string, body: unknown): RequestInit {
-  return {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  };
-}
-
-async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const requestGeneration = authenticationGeneration();
-  const session = serverSession();
-  const privatePath = !path.startsWith("/api/shared/") && !path.startsWith("/api/auth/") && path !== "/api/health";
-  if (privatePath && (session.status === "sign-in-required" || session.status === "unavailable")) {
-    throw new ApiRequestError("Server access is paused. Your local data is retained.", session.status === "sign-in-required" ? 401 : 503, path);
-  }
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      // Conversation and task reads are mutable canonical data.  Letting the
-      // browser HTTP cache satisfy a repeated GET can leave an editor showing
-      // the pre-mutation version until the whole page is refreshed.
-      cache: init.cache ?? "no-store",
-      headers: {
-        Accept: "application/json",
-        ...init.headers,
-    },
-    });
-  } catch {
-    throw new Error("CONNECTION_FAILED");
-  }
-  if (requestGeneration === authenticationGeneration()) observeSessionResponse(response, session.userId);
-
-  if (!response.ok) {
-    if (
-      response.status === 401 &&
-      typeof window !== "undefined" &&
-      !path.startsWith("/api/shared/") &&
-      !path.startsWith("/api/auth/")
-    ) {
-      notifyAuthenticationFailure(requestGeneration, response.headers.get("X-Chat-Reader-Auth-Reason"));
-    }
-    throw await getApiRequestError(response, path);
-  }
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return response.json() as Promise<T>;
-}
-
-async function getApiRequestError(response: Response, path: string): Promise<ApiRequestError> {
-  const error = (message: string, code?: string) => new ApiRequestError(message, response.status, path, code, detail);
-  let payload: { detail?: unknown; error?: { message?: string } } | undefined;
-  try {
-    payload = (await response.json()) as { detail?: unknown; error?: { message?: string } };
-  } catch {
-    // The response body is not guaranteed to be JSON.
-  }
-
-  const detail = payload?.detail && typeof payload.detail === "object" ? payload.detail as { code?: unknown; message?: unknown } : undefined;
-  const code = typeof detail?.code === "string" ? detail.code : undefined;
-  const localized = code ? localizedImportError(code) : null;
-  if (localized) return error(localized, code);
-  if (response.status >= 500) return error("服务暂时不可用，请稍后重试。", code);
-  if (typeof payload?.error?.message === "string") {
-    return error(payload.error.message, code);
-  }
-  if (typeof payload?.detail === "string") {
-    if (response.status === 409 && /conversation changed|base version|revision|stale/i.test(payload.detail)) {
-      return error("对话已在其他操作中更新。你的内容仍然保留，请加载最新状态后重试。", code);
-    }
-    return error(payload.detail, code);
-  }
-  if (code?.startsWith("CONTEXT_")) return error(code, code);
-  if (typeof detail?.message === "string") return error(detail.message, code);
-
-  return error(`${path} returned ${response.status}`, code);
-}
-
-function localizedImportError(code: string): string | null {
-  const messages: Record<string, string> = {
-    unsupported_source_profile: "文件不是受支持的对话导出格式。请选择标准化 JSON，并可同时选择对应的 Markdown。",
-    json_required: "导入需要一个标准化 JSON 文件；Markdown 只能作为可选的正文配对文件。",
-    invalid_import_form: "请选择一个 JSON 文件，并且最多选择一个对应的 Markdown 文件。",
-    invalid_exporter_json: "JSON 无法解析为受支持的对话导出，请检查文件是否完整。",
-    pairing_candidate_limit: "Markdown 中可疑的消息边界过多，无法在安全范围内完成配对。",
-    pairing_complexity_limit: "JSON 与 Markdown 的差异过于复杂，无法在安全范围内完成配对。",
-    pairing_timeout: "JSON 与 Markdown 配对超时，请检查是否选择了同一段对话的文件。",
-    pairing_ambiguous: "JSON 与 Markdown 存在多个同等可靠的配对结果，无法确定消息对应关系。",
-    alignment_failed: "无法建立可靠的 JSON 与 Markdown 消息对应关系。",
-    JSON_INVALID: "JSON 文件不完整、编码错误或语法无效。请修正后替换文件。",
-    NO_MESSAGE_STRUCTURE: "文件中没有找到可确认的消息结构。请替换文件或调整文件组合。",
-    MARKDOWN_ENCODING_INVALID: "Markdown 不是有效的 UTF-8 文本。请转换编码后替换文件。",
-    MARKDOWN_EMPTY: "Markdown 文件没有可导入内容。请替换文件或不导入这一项。",
-    MARKDOWN_FENCE_UNCLOSED: "Markdown 中有未闭合的代码块。请修正后替换文件。",
-    GROUP_AMBIGUOUS: "当前文件不能安全组成一个对话，请调整文件组合。",
-    GROUPING_INCOMPLETE: "每个文件必须且只能属于一个对话组合。",
-    SESSION_WOULD_BE_EMPTY: "最后一项不能排除，请替换它的源文件或重新选择文件。",
-    SOURCE_UNSUPPORTED: "只支持 JSON、JSONL、GZip JSON 与 Markdown 文件。",
-    FILE_EMPTY: "所选文件为空，请选择包含对话内容的文件。",
-    FILE_TOO_LARGE: "所选文件超过当前单文件大小限制。",
-    UPLOAD_STAGING_BUSY: "服务器正在处理另一个大文件，请稍后重试。",
-    UPLOAD_MEMORY_PRESSURE: "服务器当前可用内存不足以安全分析所选文件。请减小单个文件或拆分批次后重试。",
-    UPLOAD_QUEUE_FULL: "服务器的导入分析队列已满，请稍后重试。",
-    UPLOAD_QUEUE_TIMEOUT: "服务器仍在分析其他大文件，本次尚未开始。请稍后重试。",
-    SESSION_TOO_LARGE: "本批文件合计超过当前导入总容量限制，请分批导入。",
-    SESSION_STATE_INVALID: "当前导入状态已经变化，请返回概览后重试。",
-  };
-  return messages[code] ?? null;
 }
 
 function readApiError(payload: unknown, statusCode: number): string {
