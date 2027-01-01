@@ -225,6 +225,7 @@ def _scan_log(stream):
     tail = deque(maxlen=128)
     pressure = deque(maxlen=256)
     refusals = deque(maxlen=256)
+    samples = []
     cycles = CycleMeasurements()
     template_events = Counter()
     admission = re.compile(r"bounded_import_admission available=(None|[0-9]{1,16}) required=([0-9]{1,16})$")
@@ -246,6 +247,8 @@ def _scan_log(stream):
         if text in ("worker_template_ready_timeout", "worker_template_retry_eligible",
                     "compact_template_unavailable", "offline_template_unavailable"):
             template_events[text] += 1
+        if len(samples) < 1500 and re.fullmatch(r"timing_fork(?: [0-9]{1,10}){5,77}", text):
+            samples.append(list(map(int, text.split()[1:])))
         cycles.observe(text)
         tail.append(text)
         if "bounded_import_pressure " in text:
@@ -259,6 +262,8 @@ def _scan_log(stream):
     result = log_diagnostics("\n".join(tail))
     if template_events:
         result["template_events"] = dict(template_events)
+    if samples:
+        result["timing_fork"] = samples
     if cycles.outcomes:
         result["cycles"] = cycles.summary()
     if count:
