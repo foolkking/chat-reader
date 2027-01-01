@@ -17,9 +17,9 @@ import time
 import traceback
 from pathlib import Path
 
-from fixture import SHA, LENGTH, verify
+from fixture import verify
 from monitor import Run, classify, now, MIB, FLOOR
-from probe import Probe
+from probe import Probe, SHA, LENGTH
 from source_inputs import BASELINE, fingerprint, check_identity
 from truth import check, Reject
 

@@ -29,6 +29,12 @@ def participant_fields():
     return {} if observer is None else {"participant": observer.index, "role": observer.role}
 
 
+_extra = os.environ.get('READER_EXTRA')
+if _extra and _extra != 'users':
+    from scale_input import EXPECTED, source
+    N, EACH, LENGTH, SHA, replay = source(_extra)
+
+
 PG_ACTIVITY = """
 SELECT json_build_object(
     'clients', count(*),
@@ -383,7 +389,12 @@ class Probe:
             data = self.get(sessions, "POST", status=201, headers=headers, stream=body)
             check(result.get("sha256") == SHA, "upload.hash")
             self.run.log("fixture", **result)
-            spec = Spec("large", tuple(hashes), EACH, LENGTH, SHA)
+            if _extra and _extra != 'users':
+                spec = Spec('synthetic', tuple(hashes), EACH, LENGTH, SHA)
+                check(result == EXPECTED[_extra] and spec.ledger == EXPECTED[_extra]['asset_ledger']
+                      and spec.n == N, 'extra.receipt')
+            else:
+                spec = Spec("large", tuple(hashes), EACH, LENGTH, SHA)
             sid = str(uid(data["import_id"]))
             source = one(data["sources"], "source")
             fields(source, dict(byte_size=LENGTH), "source")
@@ -396,6 +407,42 @@ class Probe:
                 "scope",
             )
         return sessions, sid, aid, ready, spec
+
+    def _business_counts(self):
+        cmd, env = database_client(self.run.work)
+        raw = subprocess.check_output(
+            [*cmd, '-c', 'BEGIN READ ONLY', '-c', "SET LOCAL statement_timeout='10s'",
+             '-c', 'SELECT row_to_json(q) FROM (' + COUNTS + ') q', '-c', 'COMMIT'],
+            env=env, stderr=subprocess.DEVNULL, timeout=15,
+        )
+        row = loads(raw)
+        check(len(row) == 9 and all(type(v) is int and v == 0 for v in row.values()), 'rollback.counts')
+        return row
+
+    def _retry_quota(self, sid):
+        old = self.get('/api/admin/features')
+        fields(old, dict(storage_quota_enabled=True, maximum_storage_bytes=8 << 30), 'quota.before')
+        payload = EXPECTED['combined']['asset_payload_bytes']
+        check(payload > old['maximum_storage_bytes'] and payload < (12 << 30), 'quota.input')
+        try:
+            self.poll(sid, 'commit')
+        except Reject as failed:
+            if failed.code != 'ACCOUNT_STORAGE_EXCEEDED':
+                raise
+        else:
+            raise Reject('quota.expected_rejection')
+        task = self.get('/api/tasks/' + sid)
+        check(task['status'] == 'failed' and task['failure']['code'] == 'ACCOUNT_STORAGE_EXCEEDED', 'quota.task')
+        self.run.log('quota_rejection', reason=task['failure']['code'], limit=old['maximum_storage_bytes'],
+                     payload=payload, after=self._business_counts())
+        policy = {'storage_quota_enabled': True, 'maximum_storage_bytes': 12 << 30}
+        updated = self.get('/api/admin/features', 'PUT', data={**policy, 'base_revision': old['revision']})
+        fields(updated, policy, 'quota.new')
+        fields(self.get('/api/admin/features'), policy, 'quota.confirmed')
+        retry = self.get('/api/tasks/' + sid + '/retry', 'POST')
+        check(retry.get('status') == 'queued', 'quota.retry')
+        self.run.log('quota_retry', limit=updated['maximum_storage_bytes'], same_task=True, status=retry['status'])
+
 
     def execute(self):
         stage = self.run.stage
@@ -411,9 +458,13 @@ class Probe:
             check(len(row["preview"]["messages"]) == 12, "preview.sample")
             title = row["preview"]["title"]
         with stage("confirm"):
+            if _extra == 'combined':
+                self.run.log('quota_baseline', before=self._business_counts())
             accepted = self.get(f"/api/imports/{sid}/commit", "POST", status=202, data={"project_id": None})
             fields(accepted, dict(import_id=sid), "confirm")
         with stage("commit"):
+            if _extra == 'combined':
+                self._retry_quota(sid)
             done = self.poll(sid, "commit")
             fields(done, dict(conversation_count=1, message_count=N * 2), "commit")
             cid = str(uid(one(done["conversation_ids"], "committed.conversation")))
