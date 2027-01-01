@@ -489,7 +489,7 @@ def reader_zip(label, attachment):
     return buf.getvalue(), texts, source
 
 
-def pair(user, owner):
+def pair(user, owner, *, continued=False):
     verifier = secrets.token_urlsafe(32)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     consent = user.get("/api/extension-devices/authorize", "POST", data=dict(
@@ -500,8 +500,14 @@ def pair(user, owner):
     grant = device.get(EXT + "/token", "POST", headers=headers, data=dict(client=CLIENT, verifier=verifier, code=code))
     check(not device.session and grant["user_id"] == owner, "device.owner")
     headers["Authorization"] = "Bearer " + grant["access_token"]
+    if continued:
+        # Keep the rotating grant on the isolated client only, never in a
+        # result, history entry or HTTP event. The first device was revoked.
+        device.refresh_token = grant["refresh_token"]
+        device.refresh_at = time.monotonic() + 420
     project = user.get("/api/extension-devices/import-project", "POST", data=dict(
-        device_id=grant["device_id"], expected_user_id=owner, name="Synthetic extension"))
+        device_id=grant["device_id"], expected_user_id=owner,
+        name="Continued extension" if continued else "Synthetic extension"))
     pid = str(uid(project["id"]))
     check(pid in {p["id"] for p in device.get(EXT + "/projects", headers=headers)}, "device.project")
     return device, headers, pid

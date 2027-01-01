@@ -135,6 +135,7 @@ def exercise(admin, result, *, expanded=False):
         admin.sample_database()
     _stage(run, users, result, "verify", lambda _: check_access)
     _stage(run, users, result, "reopen", lambda _: reopen)
+    return users
 
 
 def expand(admin, result):

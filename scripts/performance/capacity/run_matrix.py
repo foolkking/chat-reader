@@ -554,7 +554,7 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                 result["archive_elapsed_s"] = round(time.monotonic() - run.start, 4)
                 archive_followup(client, truth)
         else:
-            user_workload(client, result)
+            actors = user_workload(client, result)
         run.guard()
         final = client.sample_database()
         result["wal_bytes"] = final["wal_position"] - initial["wal_position"]
@@ -581,6 +581,23 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
                 verify_compact_web(run, result, client.sample_database(), "post_drain_web_return")
             else:
                 run.require_services("service_exit")
+            # Explicit opt-in. Keep the original rounds, readbacks, first
+            # drain and Web checks intact, including on the smallest stack.
+            if os.environ.get("GITHUB_REF", "").startswith((
+                "refs/heads/codex/core-burst-compact-256-flow-",
+                "refs/heads/codex/core-burst-512-flow-",
+                "refs/heads/codex/core-burst-1024-flow-",
+            )):
+                from continuous_users import exercise as continuous
+                from simultaneous import exercise
+
+                check(operations and user_workload is exercise and variant == "candidate"
+                      and os.environ.get("GITHUB_EVENT_NAME") == "push", "continued.mode")
+                continuous(run, actors, result)
+                if compact:
+                    verify_compact_web(run, result, client.sample_database(), "continued_web_return")
+                else:
+                    run.require_services("service_exit")
         result["status"] = "passed"
     except Exception as error:
         result.update(error_info(error))

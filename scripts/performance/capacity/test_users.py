@@ -763,3 +763,104 @@ class CohortTests(unittest.TestCase):
         self.assertEqual(seen, [(url, session, status) for session in ("first", "second")
                                 for url, status in (("/api/auth/logout", 204), ("/api/auth/session", 200),
                                                     (user.route, 401))])
+
+
+class ContinuousUsersTests(unittest.TestCase):
+    def test_previous_cycles_do_not_alias_the_current_conversation_or_keep_credentials(self):
+        from continuous_users import Cycle
+
+        actor = SimpleNamespace(cid="main", source="source", target="target", imported="file",
+                                captured="plugin", bodies=["one", "edited"], original=["one", "two"],
+                                suffix=["three"], import_text=["file"], plugin_text=["asset"],
+                                project="project", asset="asset", append_url="append", import_url="import",
+                                device=Mock(), headers={"Authorization": "private"})
+        saved = Cycle.capture(actor)
+        actor.bodies[0] = actor.import_text[0] = actor.plugin_text[0] = "changed"
+        self.assertEqual(saved.conversations, dict(main=["one", "edited"], source=["three"],
+                                                  target=["one", "two", "three"], file=["file"],
+                                                  plugin=["asset"]))
+        self.assertNotIn("device", vars(saved))
+        self.assertNotIn("headers", vars(saved))
+        actor.cid = actor.captured
+        with self.assertRaisesRegex(Reject, "continued.duplicate"):
+            Cycle.capture(actor)
+
+    def test_refresh_is_device_only_and_wrong_identity_stops_before_mutation(self):
+        from continuous_users import refresh
+
+        device = Mock(session=None, refresh_token="previous", refresh_at=100)
+        actor = SimpleNamespace(owner="owner", device=device, headers={"Origin": "synthetic"})
+        with patch("continuous_users.time.monotonic", return_value=99):
+            refresh(actor)
+            device.get.assert_not_called()
+        with patch("continuous_users.time.monotonic", return_value=100):
+            device.get.return_value = dict(user_id="other", access_token="wrong", refresh_token="wrong")
+            with self.assertRaisesRegex(Reject, "continued.identity"):
+                refresh(actor)
+            self.assertEqual(device.refresh_token, "previous")
+            self.assertNotIn("Authorization", actor.headers)
+            device.get.return_value = dict(user_id="owner", access_token="next", refresh_token="rotated")
+            refresh(actor)
+            self.assertEqual(device.get.call_args.kwargs["headers"], {"Origin": "synthetic"})
+            self.assertEqual(device.get.call_args.kwargs["data"]["refresh"], "previous")
+            self.assertEqual(actor.headers["Authorization"], "Bearer next")
+            self.assertEqual((device.refresh_at, device.refresh_token), (520, "rotated"))
+
+    def test_failure_restores_request_observer_without_retry_or_false_cycle(self):
+        from continuous_users import nonstop
+        from probe import request_observer
+
+        actor = SimpleNamespace(index=0, history=[])
+        before = request_observer.get()
+        scenario = Mock()
+        action = Mock(__name__="plugin", side_effect=TimeoutError())
+        with (patch("continuous_users.new_content"), patch("continuous_users.refresh"),
+              self.assertRaises(TimeoutError)):
+            nonstop(actor, scenario, [action], 6)
+        self.assertIs(request_observer.get(), before)
+        action.assert_called_once_with(actor, scenario)
+        self.assertEqual(actor.history, [])
+        scenario.run.log.assert_not_called()
+
+    def test_exact_per_account_rotation_preserves_initial_evidence_and_second_drain_failure(self):
+        from continuous_users import exercise
+        from probe import request_observer
+
+        run = SimpleNamespace(tier=256, stage=lambda name: nullcontext(), log=Mock())
+        actors = [SimpleNamespace(index=i, history=[None]) for i in range(5)]
+        result = dict(target_users=5, completed_rounds=4, queue_drain={"samples": 2})
+        with self.assertRaisesRegex(Reject, "continued.precondition"):
+            exercise(run, actors, result)
+        self.assertNotIn("continued", result)
+        result["completed_rounds"] = 5
+        seen = [[] for _ in actors]
+
+        def request(*_):
+            observer = request_observer.get()
+            observer.sent()
+            observer.closed(.001)
+
+        def role(index):
+            def act(user, scenario):
+                request()
+                seen[user.index].append(index)
+            act.__name__ = f"role_{index}"
+            return act
+
+        def tail(_run, totals):
+            self.assertEqual(totals["target_users"], 35)
+            totals["queue_drain"] = {"samples": 3}
+            raise Reject("drain.stalled")
+
+        with (patch("continuous_users.rotation", return_value=tuple(role(i) for i in range(5))),
+              patch("continuous_users.new_content"), patch("continuous_users.refresh"),
+              patch("continuous_users.Cycle.capture"), patch("continuous_users.restart", request),
+              patch("continuous_users.recheck", request), patch("continuous_users.drain", tail),
+              self.assertRaisesRegex(Reject, "drain.stalled")):
+            exercise(run, actors, result)
+        self.assertEqual(result["target_users"], 5)
+        self.assertEqual(result["queue_drain"], {"samples": 2})
+        self.assertEqual(result["continued"]["queue_drain"], {"samples": 3})
+        for i, order in enumerate(seen):
+            self.assertEqual(order, [(i + cycle + j) % 5 for cycle in range(6) for j in range(5)])
+        self.assertEqual(result["continued"]["scenarios"]["continuous"]["sent_requests"], 150)
