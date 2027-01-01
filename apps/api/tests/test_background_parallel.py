@@ -97,6 +97,65 @@ def test_other_account_gets_next_turn_without_reordering_its_queue(client):
         assert supervisor.claim(db) is None
 
 
+def test_aged_automatic_scans_do_not_consume_every_foreground_turn_of_one_account(client):
+    from datetime import datetime, timedelta, timezone
+    from app.models.import_record import ImportRecord
+    from app.models.task_execution_control import TaskExecutionControl
+    from app.models.user import User
+    from app.services.execution_control import SLOT
+
+    with session() as db:
+        users = [User() for _ in range(4)]
+        db.add_all(users)
+        db.flush()
+        owners = sorted(u.id for u in users)
+        now = datetime.now(timezone.utc)
+        for index, owner in enumerate(owners):
+            # All four queues stay deep. Advancing the owner cursor on every
+            # automatic scan otherwise serves only owners 1 and 3 up front.
+            for turn in range(3):
+                db.add(BackgroundJob(owner_user_id=owner, job_type="content_noise_scan",
+                       payload={"parent_task_id": str(uuid.uuid4())},
+                       queued_at=now - timedelta(minutes=4 - turn) + timedelta(seconds=index)))
+                if index % 2:
+                    db.add(BackgroundJob(owner_user_id=owner, job_type="conversation_export",
+                                         queued_at=now + timedelta(microseconds=turn)))
+                else:
+                    db.add(ImportRecord(owner_user_id=owner, status="queued", source_profile="synthetic",
+                                        source_fingerprint=uuid.uuid4().hex, queued_at=now + timedelta(microseconds=turn)))
+        db.commit()
+
+    foreground, scans = [], []
+    for _ in range(8):
+        with session() as db:
+            kind, task_id, _ = supervisor.claim(db)
+            row = db.get(ImportRecord if kind == "import" else BackgroundJob, task_id)
+            (scans if getattr(row, "job_type", None) == "content_noise_scan" else foreground).append(row.owner_user_id)
+            row.status = "committed"
+            db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+            db.commit()
+    assert foreground == owners
+    assert scans == owners
+
+    # A delayed foreground request cannot reserve a turn or make the
+    # supervisor drain one owner's remaining scans before visiting others.
+    with session() as db:
+        later = now + timedelta(hours=1)
+        db.query(ImportRecord).filter_by(status="queued").update({"next_run_at": later})
+        db.query(BackgroundJob).filter_by(status="queued", job_type="conversation_export").update(
+            {"next_run_at": later})
+        db.commit()
+        for owner in owners * 2:
+            kind, task_id, _ = supervisor.claim(db)
+            assert kind == "job"
+            row = db.get(BackgroundJob, task_id)
+            assert row.job_type == "content_noise_scan" and row.owner_user_id == owner
+            row.status = "committed"
+            db.get(TaskExecutionControl, SLOT).finished_at = datetime.now(timezone.utc)
+            db.commit()
+        assert supervisor.claim(db) is None
+
+
 def test_system_concurrency_one_cannot_be_bypassed_by_separate_accounts(client):
     from app.models.user import User
     from app.models.support_request import UserLimitOverride

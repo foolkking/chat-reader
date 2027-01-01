@@ -45,18 +45,20 @@ def turn_order(model, previous, primary_owner, eligible_at):
 
     owner = model.owner_user_id
     order = []
+    after_automatic = getattr(previous, "automatic_scan", False)
     if model is BackgroundJob:
         # New scan chunks yield for one minute, then join owner rotation.
         # Don't make a fully counted page wait again just to check EOF.
         # Counts only affect scheduling. The worker must still recheck
         # the source cursor and win the cancellation/publication race.
         yield_turn = scan_yields(model, eligible_at)
-        if getattr(previous, "automatic_scan", False):
+        if after_automatic:
             # A batch of imports can age an entire backlog of automatic
             # reviews at once. Give runnable foreground work the next turn.
             # This is only a sort key: an idle queue still drains immediately.
             yield_turn |= model.payload["parent_task_id"].as_string().is_not(None)
-        order.append((model.job_type == "content_noise_scan") & yield_turn)
+        deferred_scan = (model.job_type == "content_noise_scan") & yield_turn
+        order.append(deferred_scan)
     if primary_owner is not None:
         order.append(owner.is_not_distinct_from(primary_owner))
     if previous is not None:
@@ -64,6 +66,13 @@ def turn_order(model, previous, primary_owner, eligible_at):
         # different owner lets two deep queues monopolize consecutive turns.
         # An unowned task has its own turn after the highest account UUID.
         cursor = previous[0]
+        if after_automatic:
+            # Finish this owner's foreground turn before advancing the
+            # cursor. Otherwise with an even number of deep queues the same
+            # owners can lose every turn to their own post-import scans.
+            # When only deferred scans remain, keep rotating as usual.
+            different = owner.is_distinct_from(cursor)
+            order.append((different | deferred_scan) if model is BackgroundJob else different)
         if cursor is None:
             order.append(owner.is_(None))
         else:

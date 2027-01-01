@@ -596,6 +596,31 @@ def test_queued_poll_timestamps_expire_and_bound_abandoned_clients():
     assert polls.delay(2999, 9.0) == 0 and list(polls.recent) == [2999]
 
 
+def test_small_queued_burst_only_spaces_repeated_reads_in_the_combined_workspace():
+    from app.core.compact import compact_workspace
+    from app.core.progress_pacing import Polls
+
+    polls = Polls()
+    with compact_workspace():
+        polls.remember(1, 1)
+        polls.remember(2, 1)
+        assert polls.delay(1, 1) == 0
+        polls.remember(3, 1)
+        assert polls.delay(1, 1.25) == pytest.approx(.35)
+        assert polls.delay(4, 1.25) == 0
+        for key in range(4, 8):
+            polls.remember(key, 1.25)
+        assert polls.delay(1, 1.25) == .75
+        assert polls.delay(7, 2.25) == 0
+    assert polls.delay(1, 1.5) == 0
+    with compact_workspace():
+        for key in range(8, 100):
+            polls.remember(key, 2)
+        assert polls.delay(99, 2) == 4
+        polls.remember(1, 9.9)
+        assert polls.delay(1, 10) == 0
+
+
 @pytest.mark.parametrize("change", ["cancel", "revoked", "missing", "complete"])
 def test_queued_poll_wait_precedes_authorization_and_never_substitutes_an_old_response(monkeypatch, change):
     import asyncio
