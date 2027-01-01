@@ -519,6 +519,24 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         initial = client.sample_database()
         if compact:
             require_heartbeat(initial)
+        if os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-512-pair-idle-"):
+            from probe import database_client
+            check(compact and tier == 512 and operations and user_workload is not None,
+                  "unexpected_idle_profile")
+            cmd, client_env = database_client(run.work)
+            def transactions():
+                return int(subprocess.check_output(
+                    [*cmd, "-c", "SELECT xact_commit+xact_rollback FROM pg_stat_database WHERE datname=current_database()"],
+                    env=client_env, timeout=8))
+            with run.stage("idle_startup"):
+                time.sleep(8)
+            with run.stage("no_clients"):
+                before = transactions()
+                for _ in range(5):
+                    time.sleep(14)
+                    run.guard()
+                    require_heartbeat(client.sample_database())
+                result["idle_transactions_including_probes"] = transactions() - before
         if catalog_recovery:
             check(variant == "candidate" and tier == 1024 and not compact and user_workload is None,
                   "invalid_catalog_profile")
