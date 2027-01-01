@@ -88,6 +88,7 @@ test("release rehearsal PostgreSQL pulls are digest-pinned and mirror-failover o
   assert.doesNotMatch(rehearsalPostgres, /docker pull postgres:16-alpine(?:\s|$)/);
   assert.match(publishUpdate, /bash scripts\/ci\/pull-rehearsal-postgres\.sh\n\s+python3 scripts\/ci\/publish_update\.py program-proof/);
   assert.match(rehearsalScript, /update-lab\.py update-configuration-lab\.py rehearsal_process\.py update-lab-negative\.py update-program-lab\.py program_fixture_paths\.py update-program-negative\.py pull-rehearsal-postgres\.sh/);
+  assert.match(rehearsalScript, /for file in [^\n;]*\bprogram_origins\.py; do docker cp "scripts\/ci\/\$file"/);
   assert.match(rehearsalScript, /docker exec "\$lab" sh \/lab\/source\/scripts\/ci\/pull-rehearsal-postgres\.sh/);
 });
 
@@ -105,11 +106,14 @@ test("release browser rehearsals pin the apt-backed Playwright environment and q
   const browser = rehearsalScript.indexOf("node scripts/ci/update-lab-browser.cjs");
   const verified = rehearsalScript.indexOf("update-lab.py verify");
   const setup = rehearsalScript.indexOf("update-lab.py setup \"$sha\"");
-  const enrolled = rehearsalScript.indexOf("update-program-lab.py enroll 4");
+  const programSetup = rehearsalScript.indexOf('update-lab.py setup-program "$sha"');
+  const enrolled = rehearsalScript.indexOf("update-program-lab.py enroll 4\n");
   const stressEnrolled = rehearsalScript.indexOf("update-program-lab.py enroll 4352");
   const benchmark = rehearsalScript.indexOf("scripts/ci/program-benchmark.py");
   assert.ok(setup >= 0 && enrolled > setup && browser > enrolled && verified > browser);
   assert.ok(stressEnrolled > setup && benchmark > stressEnrolled);
+  assert.ok(programSetup >= 0 && programSetup < stressEnrolled && benchmark < enrolled);
+  assert.match(rehearsalScript, /if \[\[ \$\{3:-\} == program \]\]; then\n[^\n]*update-lab\.py setup-program "\$sha"\nelse\n[^\n]*update-lab\.py setup "\$sha"\nfi/);
   assert.match(programLab, /ensure_program_round\(lab\.LAB,\s*ids\(\)\)/);
   assert.match(rehearsalScript, /UPDATE_LAB_PROGRAM=api\+web UPDATE_LAB_CACHE=cold/);
   assert.match(programBenchmark, /UPDATE_LAB_PROGRAM=scope/);
