@@ -21,10 +21,8 @@ from app.services.background_jobs import (
     retry_background_job,
     supports_job_cancellation,
 )
-from app.services.import_queue import (
-    ACTIVE_IMPORT_STATUSES, committed_import_results, conversation_ids_for_import,
-    primary_filename, retry_import_manually,
-)
+from app.services.import_queue import ACTIVE_IMPORT_STATUSES, retry_import_manually
+from app.services.import_results import committed_import_results, conversation_ids_for_import, primary_filename
 from app.services.task_retention import TERMINAL_IMPORT_STATUSES, TERMINAL_JOB_STATUSES, terminal_result_cutoff
 from app.services.task_errors import ARCHIVE_FAILURE_MESSAGE, public_import_failure, public_task_error
 from app.services.ownership import OwnershipScope, get_owned, ownership_scope_from_request
@@ -525,6 +523,7 @@ def _import_task(record: ImportRecord, db: Session, *, results=None) -> Backgrou
         conversation_ids = results[record.id]
     else:
         conversation_ids = conversation_ids_for_import(db, record)
+    filename = primary_filename(record)
     return BackgroundTaskRead(
         job_id=record.id,
         recovery_mode=recovery_mode(record),
@@ -534,8 +533,8 @@ def _import_task(record: ImportRecord, db: Session, *, results=None) -> Backgrou
         progress=record.progress,
         processed_items=record.processed_messages,
         total_items=record.total_messages,
-        label=primary_filename(record),
-        source_label=primary_filename(record),
+        label=filename,
+        source_label=filename,
         result={"conversation_ids": [str(value) for value in conversation_ids],
                 **({"indexed_documents": units["done"]} if units and units["stage"] == "search"
                    else {"progress_units": units} if units else {}),

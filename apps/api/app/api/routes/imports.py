@@ -32,10 +32,9 @@ from app.schemas.import_schema import (
 )
 from app.schemas.canonical import CommitImportResponse
 from app.services.canonical.persistence import CommitImportError, ImportExecutionBusy, commit_import_preview
+from app.services.import_results import conversation_ids_for_import, primary_filename
 from app.services.import_queue import (
     ACTIVE_IMPORT_STATUSES,
-    conversation_ids_for_import,
-    primary_filename,
     queue_import,
     finish_failed_commit,
 )

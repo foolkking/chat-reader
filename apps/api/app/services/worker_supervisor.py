@@ -22,10 +22,13 @@ from app.core.observability import structured_event
 from app.models.background_job import BackgroundJob
 from app.models.import_record import ImportRecord
 from app.models.task_execution_control import TaskExecutionControl
-from app.services.adaptive_import.resource_wait import eligible, finish_wait, scan_yields
+from app.services.adaptive_import.resource_wait import eligible, finish_wait
 from app.services.execution_control import SLOT, SECONDARY, lock_for, SUPERVISION_LOCK, EXECUTION_LOCK, request_stop, session_lease
 from app.services.worker_liveness import WorkerHeartbeatReporter
 from app.services.worker_maintenance import MAINTENANCE_LANE_COUNT, bound_worker_transaction
+from app.services.worker_queue import (
+    active_work, offline_next as _offline_next, previous_owner, priority, turn_order, without_parser,
+)
 from app.workers.shutdown import WorkerShutdown
 
 logger = logging.getLogger(__name__)
@@ -129,8 +132,7 @@ def _queue_checks():
     now = datetime.now(timezone.utc)
     models = (ImportRecord, BackgroundJob)
     due = or_(*(select(m.id).where(m.status == "queued", eligible(m, now)).exists() for m in models))
-    active = or_(*(select(m.id).where(m.status.in_(("processing", "cancelling"))).exists() for m in models))
-    return due, active
+    return due, active_work()
 
 
 def _queue_state():
@@ -170,76 +172,15 @@ def parallel_backend_available(db):
     return db.get_bind().dialect.name == "postgresql"
 
 
-def _previous_owner(db, current):
-    # The completed slot survives restarts. Avoid loading its old payload.
-    # If cleanup already removed the task, fall back to queue time.
-    if current is None:
-        return None
-    if current.task_kind == "import":
-        return db.query(ImportRecord.owner_user_id).filter(ImportRecord.id == current.task_id).first()
-    automatic = ((BackgroundJob.job_type == "content_noise_scan")
-                 & BackgroundJob.payload["parent_task_id"].as_string().is_not(None))
-    return db.query(BackgroundJob.owner_user_id, automatic.label("automatic_scan")).filter(
-        BackgroundJob.id == current.task_id,
-    ).first()
-
-
-def _turn_order(model, previous, primary_owner, eligible_at):
-    """Use the same ordering within each queue and between their two heads."""
-    from sqlalchemy import case, func
-
-    owner = model.owner_user_id
-    order = []
-    if model is BackgroundJob:
-        # New scan chunks yield for one minute, then join owner rotation.
-        # Don't make a fully counted page wait again just to check EOF.
-        # Counts only affect scheduling. The worker must still recheck
-        # the source cursor and win the cancellation/publication race.
-        yield_turn = scan_yields(model, eligible_at)
-        if getattr(previous, "automatic_scan", False):
-            # A batch of imports can age an entire backlog of automatic
-            # reviews at once. Give runnable foreground work the next turn.
-            # This is only a sort key: an idle queue still drains immediately.
-            yield_turn |= model.payload["parent_task_id"].as_string().is_not(None)
-        order.append((model.job_type == "content_noise_scan") & yield_turn)
-    if primary_owner is not None:
-        order.append(owner.is_not_distinct_from(primary_owner))
-    if previous is not None:
-        # Visit every eligible owner before wrapping. Merely preferring a
-        # different owner lets two deep queues monopolize consecutive turns.
-        # An unowned task has its own turn after the highest account UUID.
-        cursor = previous[0]
-        if cursor is None:
-            order.append(owner.is_(None))
-        else:
-            order.append(case((owner > cursor, 0), (owner.is_(None), 1), else_=2))
-        order.append(owner)
-    return [*order, func.coalesce(model.queued_at, model.created_at), model.created_at, model.id]
-
-
-def _priority(kind, selected):
-    # Use the exact database sort key for both queue heads. Imports
-    # always have normal priority, including when competing with a scan.
-    return selected[1:] if kind == "job" else (False, *selected[1:])
-
-
-def _without_parser(db, previous, eligible_at):
-    """Find runnable work behind a busy parser without locking the whole backlog."""
-    candidates = []
-    for kind, model, condition in (
-        ("import", ImportRecord, ImportRecord.source_profile == "native_conversation_append_v1"),
-        ("job", BackgroundJob, BackgroundJob.job_type != "adaptive_import_analysis"),
-    ):
-        order = _turn_order(model, previous, None, eligible_at)
-        row = (db.query(model, *order).filter(model.status == "queued", eligible(model, eligible_at), condition)
-               .order_by(*order).with_for_update(skip_locked=True).first())
-        if row:
-            candidates.append((kind, row))
-    return min(candidates, key=lambda item: _priority(*item), default=None)
-
-
 def claim(db, *, partner=None, offline_only=False):
     db.info["legacy_recovery_needed"] = True
+    if partner:
+        from app.services.background_parallel import pair_possible
+
+        # On a serial-only host a negative resource check cannot admit work.
+        # Avoid even checking out a connection while the primary is busy.
+        if not parallel_backend_available(db) or not pair_possible():
+            return None
     bound_worker_transaction(db)
     slot = SECONDARY if partner else SLOT
     current = db.get(TaskExecutionControl, slot)
@@ -250,14 +191,14 @@ def claim(db, *, partner=None, offline_only=False):
     # simply because this new supervisor has a free control slot.
     from app.services.background_parallel import (
         Footprint, candidate_filter, has_headroom, host_allows_parallel, independent,
-        owner_allows_pair, pair_possible, policy_allows, signature,
+        owner_allows_pair, policy_allows, signature,
     )
     primary_signature = None
     primary_owner = None
     if partner:
         # In serial mode avoid probing every queued conversation's message
         # statistics on each poll. Keep the final locked eligibility check.
-        if not parallel_backend_available(db) or not host_allows_parallel(db) or not pair_possible():
+        if not host_allows_parallel(db) or not pair_possible():
             return None
         primary = db.get(TaskExecutionControl, SLOT)
         if not primary or primary.finished_at or primary.stop_requested_at or primary.token != partner:
@@ -270,20 +211,19 @@ def claim(db, *, partner=None, offline_only=False):
             return None
         primary_owner = row.owner_user_id
         same_owner = owner_allows_pair(db, primary_owner)
-    previous = _previous_owner(db, current)
-    for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
-        active = db.query(model.id).filter(model.status.in_(("processing", "cancelling")))
-        if partner and primary.task_kind == kind:
-            active = active.filter(model.id != primary.task_id)
-        if active.first() is not None:
-            return None
+    from sqlalchemy import select
+    # Check both queues in one statement, under the same snapshot. Exclude
+    # just the fenced primary when deciding whether to admit its partner.
+    if db.scalar(select(active_work(primary if partner else None))):
+        return None
+    previous = previous_owner(db, current)
     candidates = []
     eligible_at = datetime.now(timezone.utc)
     for kind, model in (("import", ImportRecord), ("job", BackgroundJob)):
         if partner and kind == "import" and isinstance(primary_signature, Footprint):
             # Only bounded plugin imports can pair with another plugin import.
             continue
-        order = _turn_order(model, previous, primary_owner, eligible_at)
+        order = turn_order(model, previous, primary_owner, eligible_at)
         query = db.query(model, *order).filter(
             model.status == "queued", eligible(model, eligible_at),
         ).order_by(*order)
@@ -311,12 +251,12 @@ def claim(db, *, partner=None, offline_only=False):
             if row:
                 candidates.append((kind, row, None))
     if not candidates:
-        # Both legacy-active queries succeeded and found no recovery inputs.
+        # The legacy check succeeded and found no recovery inputs.
         # This transaction-local proof avoids a fresh no-op recovery child;
         # unknown/control-blocked/failed reads remain conservative.
         db.info["legacy_recovery_needed"] = False
         return None
-    kind, selected, proof = min(candidates, key=lambda item: _priority(item[0], item[1]))
+    kind, selected, proof = min(candidates, key=lambda item: priority(item[0], item[1]))
     task = selected[0]
     if offline_only and (kind != "job" or task.job_type != "offline_package"):
         # Keep the actual winner. Closing the caller's session drops the row
@@ -337,7 +277,7 @@ def claim(db, *, partner=None, offline_only=False):
         # Don't spend an attempt (or start a 15s backoff) on a known conflict.
         if not try_analysis_lane(db, shared=isinstance(proof, tuple)):
             # Partners must never bypass the pair's independence/headroom proof.
-            alternate = None if partner else _without_parser(db, previous, eligible_at)
+            alternate = None if partner else without_parser(db, previous, eligible_at)
             if not alternate:
                 db.info["legacy_recovery_needed"] = False
                 return None
@@ -517,28 +457,6 @@ def _can_prepare_offline(running):
         return False
     needed = 68 + 44 + (0 if running else 80)
     return (available_memory_bytes() or 0) >= needed * MIB
-
-
-def _offline_next(db):
-    """Read only sort keys before paying for a cold template.
-
-    Row locks or new arrivals can change the winner. A wrong prediction must
-    only cost setup time. The locked claim still selects the actual task.
-    """
-    previous = _previous_owner(db, db.get(TaskExecutionControl, SLOT))
-    now = datetime.now(timezone.utc)
-
-    def head(model, field):
-        order = _turn_order(model, previous, None, now)
-        return db.query(field, *order).filter(
-            model.status == "queued", eligible(model, now),
-        ).order_by(*order).first()
-
-    job = head(BackgroundJob, BackgroundJob.job_type)
-    if not job or job[0] != "offline_package":
-        return False
-    source = head(ImportRecord, ImportRecord.id)
-    return not source or _priority("job", job) < _priority("import", source)
 
 
 def _offline_waiting(*, starting):
