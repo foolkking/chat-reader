@@ -910,23 +910,34 @@ Do not put credentials, database URLs, or user data in these files. They are
 deployment pointers only and should be backed up by the operator's host-state
 procedure, separately from application volumes.
 
-After health, migration, and browser gates pass, inspect the staged release
-transfer directory with the bounded cleanup helper. It retains only explicitly
-named active artifacts and any optional rollback artifacts; symlinks and
-non-direct children are never removed. The default is a report-only dry run:
+After health, migration, browser and recovery checks pass, keep the current
+and verified rollback archives. Use a private, operator-owned Linux transfer
+directory. An empty retirement list selects nothing. Retire only a completed
+image transfer that is no longer referenced by any release, active job or
+recovery point. Obtain `OLD_SHA256` from the verified original release record.
+The default is a report-only dry run.
 
 ```bash
 python3 deploy/cleanup_release_transfer.py \
   --transfer-dir /opt/chat-reader/releases \
-  --keep chat-reader-images-current.tar.gz
+  --keep chat-reader-images-current.tar.gz \
+  --keep chat-reader-images-rollback.tar.gz \
+  --retire chat-reader-images-old.tar.gz "$OLD_SHA256"
 python3 deploy/cleanup_release_transfer.py \
   --transfer-dir /opt/chat-reader/releases \
   --keep chat-reader-images-current.tar.gz \
+  --keep chat-reader-images-rollback.tar.gz \
+  --retire chat-reader-images-old.tar.gz "$OLD_SHA256" \
   --execute
 ```
 
-Add a second `--keep` only when a direct rollback artifact is intentionally
-retained.
+Repeat `--keep` for any further protected files. The helper checks direct
+regular files, links, retirement digests, file identities and exclusive Linux
+file leases. An open transfer or unsupported lease blocks removal. A report
+on other platforms cannot verify live readers. `candidate_bytes` and
+`removed_bytes` are logical file lengths. Measure actual free space separately.
+This helper never enumerates other files for deletion or removes directories,
+image layers, named volumes or backup chains.
 
 The explicit `--execute` step is an operator action after the recovery chain
 has been verified. Never replace it with `docker image prune`, a wildcard
