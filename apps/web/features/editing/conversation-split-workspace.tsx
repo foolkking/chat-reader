@@ -132,18 +132,36 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
     const directory = new SplitIndex(conversationId, controller.signal);
     index.current = directory;
     setLoading(true);
+    const retainedBoundary = pending?.mode === "boundary_copy";
+    function unavailableBoundary() {
+      setLoadError(true);
+      setError(localeRef.current
+        ? "原拆分边界已不可用。已保留原请求，请重新读取对话。"
+        : "The original boundary is unavailable. The request is retained. Reload the conversation.");
+    }
     void directory.open(selectedOnOpen).then(({ items, page, chosen }) => {
       if (!isCurrentScope(currentScope)) return;
+      const original = retainedBoundary ? chosen.find(item => item.message_id === pending.boundaryMessageId) : undefined;
+      // A retained request cannot move its boundary, even when the selected
+      // message still exists but now has no messages after it.
+      if (retainedBoundary && (!original || original.ordinal < 1 || original.ordinal >= directory.total)) {
+        unavailableBoundary();
+        return;
+      }
       setItems(items);
       setTotal(directory.total);
       setPage(page);
       setStart(chosen[0]?.ordinal ?? 1);
       setEnd(chosen.at(-1)?.ordinal ?? directory.total);
       const preferred = chosen.at(-1)?.ordinal ?? Math.floor(directory.total / 2);
-      setBoundary(Math.max(0, Math.min(directory.total - 1, preferred)));
+      setBoundary(original?.ordinal ?? Math.max(0, Math.min(directory.total - 1, preferred)));
       if (!pending) setDiscreteIds(new Set(chosen.map(item => item.message_id)));
     }).catch((reason) => {
       if (isCurrentScope(currentScope)) {
+        if (retainedBoundary && reason instanceof ApiRequestError && reason.code === "SPLIT_ANCHOR_MISSING") {
+          unavailableBoundary();
+          return;
+        }
         setLoadError(true);
         setError(splitErrorMessage(reason, localeRef.current, "load"));
       }
@@ -262,7 +280,7 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
   async function execute() {
     if (busy || loading || result !== null) return;
     const existing = pendingAttemptsRef.current.get(conversationId);
-    if (loadError && !existing) return;
+    if (existing ? retryBlocked : loadError) return;
     if (!existing && (!preview || !reviewed || invalid)) return;
     const currentScope = scope.current;
     const currentOperation = ++operation.current;
@@ -337,6 +355,7 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
   const includedCount = invalid ? 0 : mode === "range_copy" ? end - start + 1
     : mode === "boundary_copy" ? total : discreteIds.size;
   const activePendingAttempt = pendingAttempt?.conversationId === conversationId ? pendingAttempt : null;
+  const retryBlocked = activePendingAttempt?.request.mode === "boundary_copy" && (loadError || invalidBoundary);
   const pageStart = page * timelineSize;
 
   return (
@@ -368,12 +387,9 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
               {mode === "boundary_copy" && total > 1 ? <MessageSelect disabled={busy || loading || Boolean(activePendingAttempt)}
                 label={zh ? "前半段结束于" : "First result ends at"} value={boundary} total={total - 1} items={items}
                 endpoints={endpoints} onChange={(value) => { retireOperation(); setBoundary(value); setPreview(null); }} /> : null}
-              {invalidBoundary && !loading && !loadError ? <p role="status" className="text-sm text-secondary">
-                {activePendingAttempt
-                  ? (zh ? "原拆分边界已不可用。已保留原请求，请重新读取对话。" : "The original boundary is unavailable. The request is retained. Reload the conversation.")
-                  : total > 1 ? (zh ? "请选择前半段最后一条消息。" : "Choose the last message of the first part.")
-                    : (zh ? "边界拆分至少需要两条消息。" : "Boundary splitting requires at least two messages.")}
-                {activePendingAttempt ? <button type="button" onClick={retryLoad} className="ml-2 min-h-10 underline">{zh ? "重试读取" : "Retry reading"}</button> : null}
+              {invalidBoundary && !loading && !loadError && !activePendingAttempt ? <p role="status" className="text-sm text-secondary">
+                {total > 1 ? (zh ? "请选择前半段最后一条消息。" : "Choose the last message of the first part.")
+                  : (zh ? "边界拆分至少需要两条消息。" : "Boundary splitting requires at least two messages.")}
               </p> : null}
               <p className="text-xs leading-5 text-secondary">{mode === "range_copy" ? (zh ? "包含起止消息，原对话保持不变。" : "Both endpoints are included. The original stays unchanged.") : mode === "boundary_copy" ? (zh ? "生成前、后两个新对话，原对话保持不变。" : "Creates two new conversations. The original stays unchanged.") : (zh ? "只复制勾选的消息，不自动补齐问答轮次。" : "Copies only checked messages without completing turns.")}</p>
             </div>
@@ -404,7 +420,7 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
           </div>
 
           <aside className="flex min-h-0 flex-col bg-surface p-4 md:overflow-y-auto">
-            <h3 className="text-sm font-semibold text-primary">{zh ? "结果预览" : "Result preview"}</h3>
+            <h3 className="text-sm font-semibold text-primary">{activePendingAttempt ? (zh ? "上次拆分预览" : "Previous split preview") : (zh ? "结果预览" : "Result preview")}</h3>
             {!preview && !loading && !loadError ? <p className="mt-1 text-xs leading-5 text-secondary" role="status">
               {zh ? `已选 ${includedCount} 条消息` : `${includedCount} messages selected`}
             </p> : null}
@@ -412,7 +428,7 @@ export function ConversationSplitWorkspace({ open, conversationId, conversationT
             {result ? <div className="mt-4 space-y-2" role="status">{result.conversations.map((conversation) => <a key={conversation.conversation_id} href={`/conversations/${conversation.conversation_id}`} className="block rounded-lg border border-ui bg-raised p-3 text-sm font-medium text-accent hover:bg-subtle">{conversation.display_title} · {conversation.message_count}</a>)}</div> : null}
             {error && !loadError ? <p className="mt-3 text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
             <div className="mt-auto flex flex-wrap justify-end gap-2 pt-5">
-              {activePendingAttempt ? <button type="button" disabled={busy || loading} onClick={() => void execute()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--text)] px-4 text-sm font-medium text-[var(--surface)] disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{zh ? "安全重试同一次拆分" : "Retry the same split safely"}</button> : <>
+              {activePendingAttempt ? <button type="button" disabled={busy || loading || retryBlocked} onClick={() => void execute()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--text)] px-4 text-sm font-medium text-[var(--surface)] disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{zh ? "安全重试同一次拆分" : "Retry the same split safely"}</button> : <>
                 <button type="button" disabled={busy || loading || loadError || invalid} onClick={() => void requestPreview()} className="min-h-10 rounded-lg border border-ui bg-raised px-4 text-sm font-medium text-primary hover:bg-subtle disabled:opacity-50">{zh ? "生成预览" : "Preview"}</button>
                 <button type="button" disabled={busy || loading || loadError || invalid || !preview || result !== null || titles.some((title) => !title.trim())} onClick={() => void execute()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--text)] px-4 text-sm font-medium text-[var(--surface)] disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{zh ? "创建新对话" : "Create"}</button>
               </>}

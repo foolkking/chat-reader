@@ -540,12 +540,24 @@ try {
       window.fixtureCanonical=true;window.fixtureSharing=true;
     });
     const previews=[],writes=[],checks=[],plans=[],splits=[];
-    let indexSize=4;
+    let indexSize=4,indexReads=0;
+    const anchorReads=[];
     await page.route("https://reader.synthetic/**",async route=>{
       const req=route.request(),p=new URL(req.url()).pathname;
       if(p.startsWith("/api/")) {
         if(p.endsWith("/dialogue-index")) {
+          indexReads++;
+          if(indexSize===null)return route.fulfill({status:404,json:{detail:"Conversation not found."}});
           const index=await page.evaluate(()=>window.sharedFixture.index);
+          if(indexSize===101) {
+            const anchor=new URL(req.url()).searchParams.get("anchor_message_id");
+            if(anchor) {
+              anchorReads.push(anchor);
+              return route.fulfill({status:404,json:{detail:"Anchor message not found."}});
+            }
+            const items=Array.from({length:100},(_,i)=>({...index.items[0],message_id:`other-${i}`,ordinal:i+1}));
+            return route.fulfill({json:{...index,items,total:indexSize,message_count:indexSize,limit:100,has_more:true}});
+          }
           return route.fulfill({json:{...index,items:index.items.slice(0,indexSize),total:indexSize,message_count:indexSize}});
         }
         if(p.endsWith("/shares/preview")) {
@@ -635,6 +647,21 @@ try {
     assert.equal(splits[0].body.boundary_message_id,"m2");assert.ok(splits[0].key);
     await page.keyboard.press("Escape");indexSize=1;await action("split-conversation");
     await expect(split.getByText(/original boundary is unavailable/)).toBeVisible();await expect(retry).toBeDisabled();
+    await expect(split.getByRole("heading",{name:"Previous split preview"})).toBeVisible();
+    await expect(button("Retry reading")).toHaveCount(1);
+    const readsBeforeRetry=indexReads;
+    indexSize=null;await button("Retry reading").click();
+    await expect(split.getByRole("alert")).toContainText("This conversation is no longer available");
+    await expect(retry).toBeDisabled();
+    indexSize=3;await button("Retry reading").click();
+    await expect(split.getByText(/original boundary is unavailable/)).toBeVisible();
+    await expect(retry).toBeDisabled();await expect(boundary).toHaveCount(0);
+    assert.equal(indexReads,readsBeforeRetry+2);assert.equal(splits.length,1);assert.equal(plans.length,1);
+    await page.screenshot({path:join(out,`split-retained-${width}.png`)});
+    indexSize=101;await button("Retry reading").click();
+    await expect.poll(()=>anchorReads.length).toBe(1);
+    await expect(split.getByText(/original boundary is unavailable/)).toBeVisible();await expect(retry).toBeDisabled();
+    assert.deepEqual(anchorReads,["m2"]);assert.equal(splits.length,1);
     indexSize=4;await button("Retry reading").click();await expect(boundary).toHaveValue("m2");
     await retry.click();await expect(split.getByRole("link")).toHaveCount(2);
     assert.deepEqual(splits,[splits[0],splits[0]]);
