@@ -26,9 +26,12 @@ export const AssistantMessageRenderer=({message})=>React.createElement(ReactMark
 `);
 writeFileSync(join(out, "entry.tsx"), `
 import React,{useState} from "react"; import {createRoot} from "react-dom/client";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import {InteractionDialogProvider} from ${JSON.stringify(normalized(join(web, "components/interaction-dialog-provider.tsx")))};
 import {MessageItem} from ${JSON.stringify(normalized(join(web, "features/conversations/message-item.tsx")))};
 import {safeCopySvg} from ${JSON.stringify(normalized(join(web, "features/conversations/message-markdown-copy-prepare.tsx")))};
-import {configureOfflineAccess} from ${JSON.stringify(normalized(join(web, "lib/offline-access.ts")))};
+import {configureOfflineAccess,lockOfflineAccess} from ${JSON.stringify(normalized(join(web, "lib/offline-access.ts")))};
+configureOfflineAccess(false);
 window.safeCopySvg=safeCopySvg; window.copiedValues=[];
 Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async value=>{
  if(window.denyClipboard) throw Error("synthetic clipboard denied");
@@ -36,24 +39,31 @@ Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:
 }}});
 function Root(){
  const [message,setMessage]=useState(null),[mode,setMode]=useState("owner");
- window.copyGate={setMessage,setMode,changeAuth:()=>configureOfflineAccess(false)};
+ window.copyGate={setMessage,setMode,changeAuth:()=>lockOfflineAccess()};
  if(!message)return null;
  return <main className="mx-auto max-w-4xl p-4"><MessageItem message={message} readOnly={mode!=="owner"}
  attachmentAccess={mode==="owner"?{kind:"owner"}:mode==="offline"?{kind:"offline"}:{kind:"share",token:"synthetic-not-real"}}
  onBookmark={()=>{}} onEdit={()=>{}} onInsert={()=>{}} onDelete={()=>{}} /></main>;
 }
-createRoot(document.getElementById("root")).render(<Root/>);`);
+const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>
+ <InteractionDialogProvider><Root/></InteractionDialogProvider></QueryClientProvider>);`);
 const webpack = require("next/dist/compiled/webpack/webpack").webpack;
 await new Promise((yes, no) => webpack({
   mode: "production", context: root, entry: join(out, "entry.tsx"),
   output: { path: out, filename: "bundle.js" }, optimization: { minimize: false },
+  plugins: [
+    new webpack.ProvidePlugin({ process: require.resolve("next/dist/build/polyfills/process") }),
+    new webpack.NormalModuleReplacementPlugin(/\/preferences-provider$/, resource => {
+      resource.request = join(out, "adapters.mjs");
+    }),
+  ],
   resolve: {
     extensions: [".tsx", ".ts", ".mjs", ".js"],
     modules: ["node_modules", join(web, "node_modules"), join(root, "node_modules")],
     alias: {
       "react$": require.resolve("react"), "react/jsx-runtime$": require.resolve("react/jsx-runtime"),
       "react-dom$": require.resolve("react-dom"), "react-dom/client$": require.resolve("react-dom/client"),
-      "../../components/preferences-provider$": join(out, "adapters.mjs"),
       "../editing/use-message-version-history$": join(out, "adapters.mjs"),
       "./assistant-message-renderer$": join(out, "adapters.mjs"),
     },
@@ -62,7 +72,7 @@ await new Promise((yes, no) => webpack({
 }, (error, stats) => error || stats.hasErrors() ? no(error ?? Error(stats.toString({ all: false, errors: true }))) : yes()));
 const postcss = require("postcss"), tailwind = require("tailwindcss");
 const styles = await postcss([tailwind({
-  content: [join(web, "features/conversations/message-item.tsx"), join(web, "features/conversations/use-message-markdown-copy.tsx"), join(out, "entry.tsx")],
+  content: [join(web, "components/**/*.tsx"), join(web, "features/**/*.tsx"), join(out, "entry.tsx")],
   theme: { extend: {} }, plugins: [],
 })]).process(readFileSync(join(web, "app/globals.css"), "utf8"), { from: join(web, "app/globals.css") });
 writeFileSync(join(out, "style.css"), styles.css);
@@ -72,7 +82,7 @@ await new Promise(yes => portProbe.listen(0, "127.0.0.1", yes));
 const apiPort = portProbe.address().port;
 await new Promise(yes => portProbe.close(yes));
 writeFileSync(join(out, "fixture.py"), `
-import os,json
+import os,json,hashlib
 from pathlib import Path
 from pytest import MonkeyPatch
 from sqlalchemy import create_engine
@@ -95,6 +105,22 @@ with factory() as db:
  fixture={'message':{'id':str(m.id),'conversation_id':str(m.conversation_id),'role':m.role,
  'order_key':m.order_key,'ordinal':1,'current_version':{'id':str(v.id),'display_text':v.display_text,'plain_text':v.plain_text},
  'render_blocks':[],'block_count':0,'char_count':len(v.display_text)},'case':case}
+ # Keep a second, oversized message in this same conversation. Only the
+ # server has the full text, so a preview or a conversation-wide fallback fails.
+ large=Message(conversation_id=m.conversation_id,role="assistant",order_key="b")
+ db.add(large)
+ db.flush()
+ text="开头" + "a" * (4*1024*1024+1-12) + "结尾"
+ assert len(text.encode())==4*1024*1024+1
+ version=MessageVersion(message_id=large.id,version_number=1,plain_text=text,display_text=text,
+   content_hash=hashlib.sha256(text.encode()).hexdigest(),edit_type="import")
+ db.add(version)
+ db.flush()
+ large.current_version_id=version.id
+ fixture['large']={**fixture['message'],'id':str(large.id),'order_key':'b','ordinal':2,
+   'current_version':{'id':str(version.id),'display_text':'Large preview','plain_text':'Large preview'},
+   'char_count':len(text),'content_truncated':True}
+ db.commit()
 @app.get('/_copy_fixture')
 def fixture_read():return fixture
 import uvicorn
@@ -145,7 +171,11 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") consoles.push(message.text()); });
   const reset = async (message = fixture.message, locale = "en-US") => {
-    await page.goto(origin); await page.waitForFunction(() => window.copyGate);
+    await page.goto(origin);
+    await page.waitForFunction(() => window.copyGate).catch(error => {
+      if (errors.length) throw new Error(`Copy fixture failed to start: ${errors[0]}`, { cause: error });
+      throw error;
+    });
     await page.evaluate(({ message, locale }) => { window.copyLocale = locale; window.copyGate.setMessage(message); }, { message, locale });
     await page.locator("article").waitFor();
   };
@@ -210,8 +240,16 @@ try {
     await page.evaluate(() => window.denyClipboard = false); await click();
     await expect.poll(() => page.evaluate(() => window.copiedValues.length)).toBe(2);
     await expect(manual).toHaveCount(0);
-    await page.getByRole("button", { name: "Dismiss copy notice" }).click();
+    // Success is announced by the action. Dismiss the persistent manual
+    // recovery, then check that a fresh attempt can open it again.
+    await expect(page.getByRole("status")).toContainText("Markdown copied");
     await page.evaluate(() => window.denyClipboard = true); await click();
+    await expect(page.getByRole("status")).toContainText("Clipboard unavailable");
+    await expect(manual).toBeFocused();
+    await page.getByRole("button", { name: "Dismiss copy notice" }).click();
+    await expect(manual).toHaveCount(0);
+    await expect(page.getByRole("status")).toHaveCount(0);
+    await click();
     await expect(page.getByRole("status")).toContainText("Clipboard unavailable");
     await expect(manual).toBeVisible();
     assert.equal(await page.evaluate(() => window.copiedValues.length), 2);
@@ -299,6 +337,44 @@ try {
   assert.deepEqual(errors, []);
   // A deliberately blocked clipboard does not emit browser errors.
   assert.deepEqual(consoles, []);
+  await run("320px: a real 4 MiB + 1 byte rejection exports only the complete selected message", async () => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await reset(fixture.large, "zh-CN");
+    const path = `/api/messages/${fixture.large.id}/markdown-copy`;
+    const writes = [], downloads = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/api/") && request.method() !== "GET") writes.push(request.method());
+      if (url.pathname.endsWith("/exports/markdown")) downloads.push(url.searchParams.getAll("message_ids"));
+    });
+    const denied = page.waitForResponse(response => new URL(response.url()).pathname === path);
+    await click();
+    assert.equal((await denied).status(), 413);
+    await expect(page.getByRole("alert")).toContainText("内容超出安全复制限制");
+    await expect(page.getByText("只下载这条消息的完整 Markdown。文件会标明省略的附件，下载不会公开图片。", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("mobile-message-actions-sheet")).toHaveCount(0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: join(out, "mobile-export.png"), fullPage: true });
+    const download = page.waitForEvent("download");
+    const button = page.getByRole("button", { name: "下载文件", exact: true });
+    await button.focus();
+    await expect(button).toBeFocused();
+    await page.keyboard.press("Enter");
+    const file = await download;
+    assert.equal(await file.failure(), null);
+    const text = readFileSync(await file.path(), "utf8");
+    assert.ok(text.includes("开头" + "a".repeat(4 * 1024 * 1024 + 1 - 12) + "结尾"));
+    assert.ok(!text.includes("Tail retained") && !text.includes("Large preview"));
+    assert.deepEqual(downloads, [[fixture.large.id]]);
+    assert.deepEqual(writes, []);
+    assert.equal(await page.evaluate(() => window.copiedValues.length), 0);
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await page.getByRole("button", { name: "关闭复制提示" }).press("Enter");
+    await expect(page.getByTestId("message-markdown-copy").filter({ visible: true })).toBeFocused();
+    assert.deepEqual(errors, []);
+    // Chromium may report the deliberately returned HTTP 413 once.
+    assert.ok(consoles.length <= 1 && consoles.every(line => /^Failed to load resource: .*status of 413\b/.test(line)));
+  });
   writeFileSync(join(out, "result.json"), JSON.stringify({
     status: "passed", startedAt, passed: results, browser: browser.version(),
     boundary: "Synthetic SQLite FastAPI, actual MessageItem/copy hook/ReactMarkdown parser/canvas/client. Body/preferences/history adapters; clipboard API is deterministic test adapter, not OS clipboard or installed Obsidian.",

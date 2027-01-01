@@ -132,6 +132,13 @@ try {
         else await page.locator("[data-message-meta]").hover();
       }
       const copy = page.getByRole("button", { name: zh ? "复制消息为 Markdown" : "Copy message as Markdown", exact: true });
+      const dismissCopy = async (method) => {
+        const dismiss = page.getByRole("button", { name: zh ? "关闭复制提示" : "Dismiss copy notice" });
+        if (method === "keyboard") await dismiss.press("Enter");
+        else await dismiss.click();
+        await expect(dismiss).toHaveCount(0);
+        await expect(width === 375 ? page.getByTestId("mobile-message-actions-trigger") : copy).toBeFocused();
+      };
       const before = await body.boundingBox();
       await actions(); await copy.click();
       await expect(page.locator('[role=status]').filter({ hasText: zh ? "Markdown 已复制" : "Markdown copied" })).toHaveCount(1);
@@ -146,7 +153,7 @@ try {
       await expect(manual).toBeFocused();
       await page.clock.runFor(6000); await expect(manual).toBeVisible();
       assert.equal(plans, 1); assert.equal(publications, 1);
-      await page.getByRole("button", { name: zh ? "关闭复制提示" : "Dismiss copy notice" }).click();
+      await dismissCopy("keyboard");
       await page.evaluate(() => { window.clipboardMode = "ok"; });
       // Citation success is action-local; denied copy selects a real manual field.
       await actions();
@@ -179,7 +186,7 @@ try {
       for await (const chunk of stream) chunks.push(chunk);
       assert.equal(Buffer.concat(chunks).toString(), "Synthetic text with a complete tail.");
       assert.equal(exportedSelection, "synthetic-message");
-      await page.getByRole("button", { name: zh ? "关闭复制提示" : "Dismiss copy notice" }).click();
+      await dismissCopy("pointer");
       // The private plan may fit the text budget but exceed the independent
       // public-image limit. No partial publish or fallback to a wider export.
       const images = Array.from({ length: 101 }, (_, i) => ({

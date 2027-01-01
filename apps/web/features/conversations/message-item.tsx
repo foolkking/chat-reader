@@ -66,6 +66,7 @@ function MessageItemComponent({
   const articleRef = useRef<HTMLElement | null>(null);
   const mobileActionsRef = useRef<HTMLDivElement | null>(null);
   const mobileActionsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const desktopCopyRef = useRef<HTMLButtonElement | null>(null);
   const citationSelectionRef = useRef<string | null>(null);
   const taskToggleInFlightRef = useRef(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
@@ -232,7 +233,7 @@ function MessageItemComponent({
 
   const actions = (mobile: boolean) => (
     <div className={mobile ? "flex w-full flex-wrap items-center gap-2" : "flex items-center gap-1"}>
-      {!readOnly && attachmentAccess.kind === "owner" ? <MessageMarkdownCopyButton controller={markdownCopy} zh={zh} onActivate={mobile ? () => {
+      {!readOnly && attachmentAccess.kind === "owner" ? <MessageMarkdownCopyButton controller={markdownCopy} zh={zh} buttonRef={mobile ? undefined : desktopCopyRef} onActivate={mobile ? () => {
         setMobileActionsOpen(false); mobileActionsTriggerRef.current?.focus({ preventScroll: true });
       } : undefined} /> : null}
       {(!readOnly || allowCopySelection) && attachmentAccess.kind === "owner" ? <button
@@ -324,7 +325,7 @@ function MessageItemComponent({
                   aria-controls={mobileActionsId}
                   data-testid="mobile-message-actions-trigger"
                   onClick={() => setMobileActionsOpen((value) => !value)}
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-secondary hover:bg-subtle"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-secondary hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
                 >
                   {mobileActionsOpen ? <X className="h-5 w-5" /> : <MoreHorizontal className="h-5 w-5" />}
                 </button>
@@ -345,7 +346,12 @@ function MessageItemComponent({
             </>
           ) : null}
         </div>
-        <MessageMarkdownCopyFeedback controller={markdownCopy} zh={zh} />
+        <MessageMarkdownCopyFeedback controller={markdownCopy} zh={zh} onDismiss={() => {
+          // The action sheet is already closed and the viewport may have changed.
+          const desktop = desktopCopyRef.current;
+          const trigger = desktop?.getClientRects().length ? desktop : mobileActionsTriggerRef.current;
+          trigger?.focus({ preventScroll: true });
+        }} />
         {citationStatus ? <p role="status" data-markdown-copy-ignore="true" className={citationCopied ? "sr-only" : "mb-2 text-xs text-secondary"}>{citationStatus}</p> : null}
         {citationFallback ? <label className="mb-3 block text-xs text-secondary" data-markdown-copy-ignore="true">
           {zh ? "手动复制引用：" : "Manually copy the citation:"}
