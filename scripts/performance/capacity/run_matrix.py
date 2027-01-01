@@ -537,10 +537,11 @@ def case(root, output, storage, variant, src, revision, tier, expected, *, user_
         initial = client.sample_database()
         if compact:
             require_heartbeat(initial)
-        if os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-512-pair-worker-idle-"):
+        if os.environ.get("GITHUB_REF", "").startswith(("refs/heads/codex/core-burst-512-pair-worker-idle-", "refs/heads/codex/core-burst-512-pair-wake-")):
             check(os.environ.get("MATRIX_PAIRED") == "1" and tier == 512 and compact
                   and operations and user_workload is not None, "invalid_idle_pair")
-            result["idle_transactions_including_probes"] = measure_idle(client)
+            result["idle_observation"] = idle = {}
+            result["idle_transactions_including_probes"] = measure_idle(client, idle)
         if catalog_recovery:
             check(variant == "candidate" and tier == 1024 and not compact and user_workload is None,
                   "invalid_catalog_profile")
@@ -616,7 +617,48 @@ def require_heartbeat(activity):
     check(type(age) is int and 0 <= age <= 45_000, "missing_compact_heartbeat")
 
 
-def measure_idle(client):
+def idle_tasks(group):
+    # Read only tasks from this case. Return anonymous tuples in memory.
+    from monitor import read, role
+    tasks, unreadable = {}, 0
+    for pid in read(group / 'cgroup.procs').split():
+        p = Path('/proc') / pid
+        try:
+            owner = role(read(p / 'comm'), read(p / 'cmdline').replace(chr(0), ' '))
+            entries = list((p / 'task').iterdir())
+        except OSError:
+            unreadable += 1
+            continue
+        for entry in entries:
+            try:
+                born = read(entry / 'stat').rsplit(')', 1)[1].split()[19]
+                data = read(entry / 'sched')
+                m = re.search(r'^(?:se\.statistics\.|se\.)?nr_wakeups\s*:\s*([0-9]+)\s*$', data, re.M)
+                tasks[pid, entry.name, born] = owner, int(m[1]) if m else None
+            except (OSError, IndexError):
+                unreadable += 1
+    return tasks, unreadable
+
+
+def idle_delta(a, b):
+    old, new = a[0], b[0]
+    values = Counter()
+    missing = changes = 0
+    for task in old.keys() & new.keys():
+        name, before = old[task]
+        other, after = new[task]
+        if before is None or after is None:
+            missing += 1
+        elif name != other or after < before:
+            changes += 1
+        else:
+            values[name] += after - before
+    return dict(start=len(old), stop=len(new), joined=len(new.keys()-old.keys()),
+                exited=len(old.keys()-new.keys()), unreadable=a[1]+b[1],
+                unsupported=missing, changed=changes, counters=dict(values))
+
+
+def measure_idle(client, record=None):
     """Let the startup handoff expire. Keep DB probes outside the service cgroup."""
     from probe import database_client
 
@@ -631,10 +673,18 @@ def measure_idle(client):
         time.sleep(8)
     with run.stage("no_clients"):
         before = transactions()
+        if record is not None:
+            previous = idle_tasks(run.group)
+            record['intervals'] = []
+            record['schedstats'] = Path('/proc/sys/kernel/sched_schedstats').read_text().strip() if Path('/proc/sys/kernel/sched_schedstats').is_file() else None
         for _ in range(5):
             time.sleep(14)
             run.guard()
             require_heartbeat(client.sample_database())
+            if record is not None:
+                current = idle_tasks(run.group)
+                record['intervals'].append(idle_delta(previous, current))
+                previous = current
         delta = transactions() - before
         check(delta >= 0, "idle_counters_reset")
         return delta
