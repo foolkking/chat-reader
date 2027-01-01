@@ -1,3 +1,4 @@
+import { loadWebApi } from "./web-api-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -12,7 +13,7 @@ const parts = {};
 new Function("exports", compile("import-parts"))(parts);
 function fixture({ answer, session = "verified", responseStatus = 201, payload = { import_id: "synthetic", state: "ANALYZING" } } = {}) {
   let generation = 1, release;
-  const events = new EventTarget(), calls = [], observations = [], unauthorized = [], timers = new Map(), deadline = {}, api = {};
+  const events = new EventTarget(), calls = [], observations = [], unauthorized = [], timers = new Map(), deadline = {};
   new Function("exports", "setTimeout", "clearTimeout", compile("request-deadline"))(deadline,
     (fn, ms) => { timers.set(fn, ms); return fn; }, fn => timers.delete(fn));
   const dependencies = {
@@ -31,9 +32,7 @@ function fixture({ answer, session = "verified", responseStatus = 201, payload =
       });
     } },
   };
-  new Function("require", "exports", "fetch", "window", compile("api"))(name => {
-    assert.ok(Object.hasOwn(dependencies, name)); return dependencies[name];
-  }, api, (path, init) => {
+  const api = loadWebApi(dependencies, (path, init) => {
     calls.push({ path, init });
     if (answer) return answer(calls.at(-1));
     return new Promise(resolve => { release = () => resolve(new Response(JSON.stringify(payload), { status: responseStatus })); });

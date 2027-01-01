@@ -1,3 +1,4 @@
+import { loadWebApi } from "./web-api-fixture.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -7,10 +8,10 @@ const require = createRequire(new URL("../../apps/web/package.json", import.meta
 const compile = file => ts.transpileModule(readFileSync(new URL(`../../apps/web/lib/${file}.ts`, import.meta.url), "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
-const compiledApi = compile("api"), compiledDeadline = compile("request-deadline");
+const compiledDeadline = compile("request-deadline");
 function fixture({ status = 200, hungHeaders = false } = {}) {
   let generation = 1, resolve;
-  const calls = [], timers = new Map(), failures = [], deadline = {}, api = {};
+  const calls = [], timers = new Map(), failures = [], deadline = {};
   new Function("exports", "setTimeout", "clearTimeout", compiledDeadline)(deadline,
     (fn, ms) => { timers.set(fn, ms); return fn; }, fn => timers.delete(fn));
   const dependencies = {
@@ -18,9 +19,7 @@ function fixture({ status = 200, hungHeaders = false } = {}) {
     "./server-session": { serverSession: () => ({ status: "ready", userId: "synthetic-owner" }), observeSessionResponse() {} },
     "./archive-task-state": {}, "./request-deadline": deadline, "./upload-transport": {}, "./import-parts": {},
   };
-  new Function("exports", "require", "fetch", "window", compiledApi)(api,
-    name => { assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; },
-    (url, init) => {
+  const api = loadWebApi(dependencies, (url, init) => {
       calls.push({ url, ...init });
       const body = new Promise(done => { resolve = done; });
       return hungHeaders ? body : Promise.resolve({

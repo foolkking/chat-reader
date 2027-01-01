@@ -21,7 +21,10 @@ test("conversation mutations hand the committed revision to the client", () => {
   expect(reader).toContain("reloadReaderWindowPreservingPosition");
   expect(reader).toContain("captureMutationScrollAnchor");
   expect(reader).toContain("loadCompleteTurnWindowWithAnchorFallback");
-  expect(reader).toContain("isMissingReaderAnchorError");
+  expect(reader).toMatch(/loadCompleteTurnWindowWithAnchorFallback,[^}]*} from "\.\/reader-navigation-state"/);
+  const navigation = source("features/conversations/reader-navigation-state.ts");
+  expect(navigation).toContain("if (!anchorMessageId || !isMissingReaderAnchorError(error)) throw error;");
+  expect(navigation).toContain("return loadCompleteTurnWindow(dataSource, conversationId, undefined, targetTurnCount)");
   expect(reader).toContain("The remembered message may have been deleted or absorbed by a merge");
   expect(reader).toContain("removedMessageIds: [message.id]");
   expect(reader).toContain("changedMessageIds: [result.survivor_message_id]");
@@ -39,7 +42,10 @@ test("conversation mutations hand the committed revision to the client", () => {
   expect(reader).toContain("recentOwner.attempted = true;");
   expect(dataSource).toContain("return recent.conversation");
   expect(reader).toContain("\\u64a4\\u9500\\u5931\\u8d25");
-  expect(source("lib/api.ts")).toContain("response.status >= 500");
+  expect(source("lib/api.ts")).toMatch(/import {[^}]*fetchJson[^}]*getApiRequestError[^}]*} from "\.\/api-request"/);
+  const request = source("lib/api-request.ts");
+  expect(request).toContain("throw await getApiRequestError(response, path)");
+  expect(request).toContain("response.status >= 500");
   const editForm = source("features/editing/edit-message-form.tsx");
   const sourceWorkspace = source("features/editing/source-editor-workspace.tsx");
   expect(editForm).toContain("onReloadLatest");

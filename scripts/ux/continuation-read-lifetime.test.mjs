@@ -1,3 +1,4 @@
+import { loadWebApi } from "./web-api-fixture.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ const compile = file => ts.transpileModule(readFileSync(new URL("../../apps/web/
 }).outputText;
 function fixture({ status = 200, hungHeaders = false, denied = false, streamChunks } = {}) {
   let generation = 1, body;
-  const calls = [], timers = new Map(), failures = [], deadline = {}, api = {};
+  const calls = [], timers = new Map(), failures = [], deadline = {};
   new Function("exports", "setTimeout", "clearTimeout", compile("request-deadline"))(deadline,
     (callback, ms) => { timers.set(callback, ms); return callback; }, callback => timers.delete(callback));
   const dependencies = {
@@ -17,9 +18,7 @@ function fixture({ status = 200, hungHeaders = false, denied = false, streamChun
     "./server-session": { serverSession: () => ({ status: denied ? "sign-in-required" : "ready", userId: "synthetic" }), observeSessionResponse: () => {} },
     "./archive-task-state": {}, "./request-deadline": deadline, "./upload-transport": {}, "./import-parts": {},
   };
-  new Function("require", "exports", "fetch", "window", compile("api"))(name => {
-    assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name];
-  }, api, (url, options) => {
+  const api = loadWebApi(dependencies, (url, options) => {
     calls.push({ url, ...options });
     const pending = new Promise(resolve => { body = resolve; });
     return hungHeaders ? pending : Promise.resolve({
