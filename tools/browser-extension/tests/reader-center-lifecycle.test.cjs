@@ -43,7 +43,7 @@ async function fixture({plan=old,jobs=[],shared,search="",tabs=[],rows=[{id:"one
     async removeEntry(name){dirs.delete(name);removed.push(name);}};
   w.navigator.storage={getDirectory:async()=>root};w.READER_ORIGIN=device.origin;w.crypto.randomUUID=()=>crypto.randomUUID();w.TextEncoder=TextEncoder;Object.defineProperty(w.crypto,"subtle",{value:crypto.webcrypto.subtle});
   if(staging){
-    w.ReaderStaging={...staging,root:async()=>root};
+    w.ReaderStaging={...staging,root:async()=>staging.wrapRoot?.(root)??root};
     w.showDirectoryPicker=staging.pick;
   }
   w.ChatExportI18n={setLocale(){}};
@@ -106,6 +106,146 @@ test("staging settings require a deliberate choice, keep cancellation harmless a
     assert.match($("error").textContent,/account changed/);
   }finally{f.close();}
 });
+// Exercise the real settings, queue, journal and receipt checks. The staging
+// double models one revoked partial write and leaves ordinary OPFS to fixture().
+async function interruptedFolder(t,writeError){
+  const folder={name:"synthetic"},opens=[],reads=[],denied=[],leftovers=new Set();
+  const unavailable=()=>Object.assign(Error("staging-folder"),{code:"STAGING_FOLDER_UNAVAILABLE"});
+  let selected=null,partial,detached;
+  const f=await fixture({plan:null,staging:{
+    chosen:async()=>selected,pick:async()=>folder,
+    async choose(_,next){
+      selected=next;
+      // Simulate a late orphan sweep once the old folder is accessible again.
+      if(next&&detached){leftovers.delete(detached);detached=null;}
+    },
+    wrapRoot:opfs=>({...opfs,
+      async getDirectoryHandle(name,options){
+        if(name.startsWith("reader-catalogue-"))return opfs.getDirectoryHandle(name,options);
+        opens.push({key:name,device:options.device,create:options.create,fresh:options.fresh});
+        if(name===partial){
+          if(!options.create||options.fresh!==true)throw unavailable();
+          detached=partial;partial=null;
+        }
+        if(selected)return {external:true,key:name,async checkAccess(){if(name===partial)throw unavailable();}};
+        return opfs.getDirectoryHandle(name,options);
+      },
+      async removeEntry(name,options){
+        if(name===partial){denied.push(name);throw unavailable();}
+        return opfs.removeEntry(name,options);
+      }
+    })
+  },archive:{async build(id,dir){
+    reads.push({id,dir});
+    if(dir.external){partial=dir.key;leftovers.add(partial);throw writeError??unavailable();}
+    return {file:{size:12},sha256:"b".repeat(64),partial:false,losses:{}};
+  }}});
+  t.after(()=>f.close());
+  const doc=f.w.document,click=id=>doc.getElementById(id).onclick();
+  const checks=()=>f.messages.filter(m=>m.kind==="panel-host").map(m=>[m.key,m.op,m.device]);
+  await f.choose();await click("staging-location");await click("staging-pick");await click("staging-close");
+  await click("confirm-import");
+  const [{key}]=f.state.batchPlan.items,[job]=f.state.jobs;
+  assert.equal(job.key,key);assert.equal(job.phase,"capture-interrupted");
+  assert.equal(job.diagnostic.code,"STAGING_FOLDER_UNAVAILABLE");assert.equal(job.diagnostic.category,"local-storage");
+  assert.ok(!job.active&&!job.packageReady&&!job.iid);
+  assert.deepEqual(denied,[key]);assert.deepEqual(checks(),[]);
+  await click("tasks-toggle");
+  const location=doc.querySelector(`#task-rows [data-key="${key}"] [data-action="staging"]`);
+  assert.ok(location);await location.onclick();await click("staging-reset");await click("staging-close");
+  assert.equal(selected,null);assert.equal(partial,key);
+  assert.equal(doc.getElementById("retry-failed").hidden,false);
+  assert.equal(doc.getElementById("retry-failed").disabled,false);
+  assert.equal(opens.length,1);assert.equal(reads.length,1);
+  return {f,key,click,checks,opens,reads,leftovers};
+}
+async function retryInOPFS(t,writeError){
+  const {f,key,click,checks,opens,reads,leftovers}=await interruptedFolder(t,writeError);
+  const before=f.requests.length;
+  await click("retry-failed");
+  assert.deepEqual(opens.slice(1),[{key,device:device.id,create:true,fresh:true}]);
+  assert.ok(f.requests.slice(before).some(r=>r.path==="requests/"+key&&r.device===device.id));
+  const opfs=f.shared.dirs.get(key);
+  assert.deepEqual(reads.map(r=>r.id),["one","one"]);assert.ok(opfs);assert.equal(reads[1].dir,opfs);
+  assert.deepEqual(f.state.jobs.map(j=>j.key),[key]);assert.equal(f.state.batchPlan.items[0].key,key);
+  const [sealed]=structuredClone(f.state.jobs);
+  assert.equal(sealed.packageReady,true);assert.equal(sealed.phase,"upload-paused");
+  assert.equal(sealed.binding.sha256,"b".repeat(64));assert.equal(sealed.binding.size,12);
+  assert.deepEqual(checks(),[[key,"check",device.id]]);assert.deepEqual([...leftovers],[key]);
+  await click("tasks-close");await click("staging-location");await click("staging-pick");await click("staging-close");
+  assert.equal(leftovers.size,0);assert.equal(f.shared.dirs.get(key),opfs);
+  assert.deepEqual(f.state.jobs,[sealed]);assert.deepEqual(checks(),[[key,"check",device.id]]);
+  assert.equal(opens.length,2);assert.equal(reads.length,2);
+}
+test("folder permission loss: retry the same unsealed key in OPFS and preserve it across late cleanup",t=>retryInOPFS(t));
+test("folder permission loss: recheck a raw NotAllowedError and recover the same key in OPFS",t=>
+  retryInOPFS(t,new DOMException("interrupted write","NotAllowedError")));
+test("folder permission loss: source denial with a writable output folder remains a source error",async t=>{
+  let checked=false;
+  const f=await fixture({plan:null,staging:{},archive:{async build(_,dir){
+    dir.checkAccess=async()=>{checked=true;};
+    throw new DOMException("source denied","NotAllowedError");
+  }}});
+  t.after(()=>f.close());
+  await f.choose();await f.w.document.getElementById("confirm-import").onclick();
+  const [job]=f.state.jobs;
+  assert.ok(checked);assert.equal(job.diagnostic.code,"SOURCE_READ_FAILED");
+  assert.ok(!job.packageReady&&!job.active);assert.ok(!f.calls.includes("panel-host"));
+});
+test("folder permission loss: a sealed package resumes by check without a fresh directory or source read",async t=>{
+  const {f,key,click,checks,opens,reads}=await interruptedFolder(t);
+  const sealed={...f.state.jobs[0],phase:"upload-paused",packageReady:true,binding:{size:23,sha256:"c".repeat(64)}};
+  await f.storage.set({jobs:[sealed]});
+  await click("retry-failed");
+  assert.deepEqual(checks(),[[key,"check",device.id]]);
+  assert.deepEqual(f.state.jobs,[sealed]);assert.equal(opens.length,1);assert.equal(reads.length,1);
+});
+// Let preflight return an empty receipt. Change state while the controller
+// awaits the final receipt under the task lock, with the source still attached.
+async function retryAtLockedReceipt({f,key,click,opens,reads},reply){
+  const request=f.w.ReaderClient.request;
+  let checked=false;
+  f.w.ReaderClient.request=async(d,path,options)=>{
+    const response=await request(d,path,options);
+    if(path!=="requests/"+key||!f.shared.locks.has("reader-local-"+key))return response;
+    return {json:async()=>{checked=true;return reply();}};
+  };
+  await click("retry-failed");
+  assert.equal(checked,true);assert.equal(opens.length,1);assert.equal(reads.length,1);
+  assert.deepEqual(f.state.jobs.map(j=>j.key),[key]);
+}
+test("folder permission loss: a device change during the receipt check prevents a fresh rebuild",async t=>{
+  const scenario=await interruptedFolder(t),{f,checks}=scenario;
+  await retryAtLockedReceipt(scenario,async()=>{
+    await f.storage.set({device:{...device,id:crypto.randomUUID()}});
+    return {id:null};
+  });
+  assert.notEqual(f.state.device.id,device.id);assert.equal(f.state.jobs[0].device,device.id);
+  assert.ok(!f.state.jobs[0].packageReady);assert.deepEqual(checks(),[]);
+});
+test("folder permission loss: a newly accepted receipt prevents a fresh rebuild",async t=>{
+  const scenario=await interruptedFolder(t),{f,checks}=scenario;
+  await retryAtLockedReceipt(scenario,()=>({id:iid}));
+  const [job]=f.state.jobs;
+  assert.equal(job.iid,iid);assert.equal(job.phase,"received");assert.ok(!job.packageReady);
+  assert.deepEqual(checks(),[]);
+});
+for(const [state,patch] of [
+  ["sealed package",{phase:"upload-paused",active:false,packageReady:true,binding:{size:31,sha256:"d".repeat(64)}}],
+  ["recorded receipt",{phase:"check",active:false,iid,nextCheckAt:Date.now()+60000}]
+]){
+  test(`folder permission loss: a ${state} in the journal prevents rebuilding after a stale empty response`,async t=>{
+    const scenario=await interruptedFolder(t),{f,key,checks}=scenario;
+    let latest;
+    await retryAtLockedReceipt(scenario,async()=>{
+      latest={...f.state.jobs[0],...patch};
+      await f.storage.set({jobs:[latest]});
+      return {id:null};
+    });
+    assert.deepEqual(f.state.jobs,[latest]);
+    assert.deepEqual(checks(),patch.packageReady?[[key,"check",device.id]]:[]);
+  });
+}
 test("catalogue cleanup only reclaims abandoned known files and respects other open centers",async()=>{
   const first=await fixture({plan:null});let second;
   try{

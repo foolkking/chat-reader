@@ -231,18 +231,58 @@ function folders(t) {
   const idb={open(){
     const req={result:{transaction(){
       const tx={objectStore:()=>({
-        get:n=>({result:state.records.get(n)}),getAllKeys:()=>({result:[...state.records.keys()]}),
+        get(n){
+          const req={result:state.records.get(n)};
+          queueMicrotask(()=>req.onsuccess?.());
+          return req;
+        },getAllKeys:()=>({result:[...state.records.keys()]}),
         add(v,n){assert.ok(!state.records.has(n));state.records.set(n,v);return {};},
         put(v,n){state.records.set(n,v);return {};},delete(n){state.records.delete(n);return {};}
       })};
-      queueMicrotask(()=>tx.oncomplete());return tx;
+      tx.abort=()=>{tx.aborted=true;};
+      queueMicrotask(()=>queueMicrotask(()=>tx.aborted?tx.onabort():tx.oncomplete()));return tx;
     }}};
     queueMicrotask(()=>req.onsuccess());return req;
   }};
-  const ctx=vm.createContext({crypto,Uint8Array,Blob,TextEncoder,ReadableStream,indexedDB:idb,navigator:{storage:{getDirectory:async()=>base}}});
+  const ctx=vm.createContext({crypto,Uint8Array,Blob,TextEncoder,ReadableStream,indexedDB:idb,navigator:{storage:{async getDirectory(){
+    if(state.browserError)throw state.browserError;
+    return base;
+  }}}});
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../reader/staging.js"),"utf8"),ctx);
   return {api:ctx.ReaderStaging,parent:dirAt(target),fs,path,state};
 }
+
+test("an unsealed retry switches storage and deferred cleanup cannot erase the new binding",async t=>{
+  const {api,parent,state,fs}=folders(t),root=await api.root(),device="device",name=crypto.randomUUID();
+  await api.choose(device,parent);
+  const first=await root.getDirectoryHandle(name,{device,create:true});
+  const previous=state.records.get(name);
+  const writer=await (await first.getFileHandle("body.tmp",{create:true})).createWritable();
+  await writer.write(new Uint8Array(12));await writer.close();
+  state.allowed=false;
+  await assert.rejects(root.removeEntry(name),{code:"STAGING_FOLDER_UNAVAILABLE"});
+  await api.choose(device,null);
+  await assert.rejects(root.getDirectoryHandle(name,{device:"wrong",create:true,fresh:true}),
+    {code:"STAGING_FOLDER_UNAVAILABLE"});
+  assert.equal(state.records.get(name),previous);
+  const next=await root.getDirectoryHandle(name,{device,create:true,fresh:true});
+  assert.equal(next.limit,1024);
+  assert.ok(!state.records.has(name));
+  const [retired]=state.records.keys();
+  assert.notEqual(retired,name);
+  assert.equal(state.records.get(retired),previous);
+  state.allowed=true;
+  await api.choose(device,parent);
+  await root.getDirectoryHandle(name,{device,create:true,fresh:true});
+  const current=state.records.get(name);
+  assert.notEqual(current.prefix,previous.prefix);
+  await root.removeEntry(retired);
+  assert.ok(!fs.existsSync(previous.dir.path));
+  assert.equal(state.records.get(name),current);
+  assert.ok(fs.existsSync(current.dir.path));
+  await root.removeEntry(name);
+  assert.deepEqual(fs.readdirSync(parent.path),[]);
+});
 
 test("a full browser store can use an encrypted folder for catalogue, assets and ZIP without changing any archive bytes",async t=>{
   const {api,parent,fs,path,state}=folders(t),root=await api.root(),device="device",key=crypto.randomUUID();
@@ -252,12 +292,17 @@ test("a full browser store can use an encrypted folder for catalogue, assets and
   const normal=await baseline.build("sample",storage());
   await assert.rejects(baseline.build("sample",await root.getDirectoryHandle(key,{create:true,device})),{name:"QuotaExceededError"});
   await api.choose(device,parent);
+  state.browserError=new DOMException("OPFS cannot open","QuotaExceededError");
+  await assert.rejects(root.getDirectoryHandle(crypto.randomUUID(),{create:true,device:"other"}),{name:"QuotaExceededError"});
   const cat=await root.getDirectoryHandle(catalogueKey,{create:true,device});
   const catalogue=await ReaderLocalArchive.open(source,cat);
   const dir=await root.getDirectoryHandle(key,{create:true,device});
   const result=await catalogue.build("sample",dir);
   assert.equal(result.file.encrypted,true);
   assert.equal(result.sha256,normal.sha256);
+  const entries=[];
+  for await(const [name] of root)entries.push(name);
+  assert.deepEqual(entries.sort(),[catalogueKey,key].sort());
   await verify(result,hashes);
   assert.ok(state.max<=262144+28);
   for(const id of [key,catalogueKey]){

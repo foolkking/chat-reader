@@ -127,7 +127,7 @@
     "source-format":L("不能确认导出包的对话身份或分支。未发送不确定的内容。","Conversation identities or branches could not be verified. Uncertain content was not sent."),
     "conversation-file":L("包中需要有唯一的 conversations.json。","The export must contain exactly one conversations.json."),
     "storage-full":L("本机暂存空间不足。可更换暂存位置再试，原文件和已完成的任务不受影响。","Local temporary storage is full. Change the staging location and retry. Your source file and completed tasks are unchanged."),
-    "staging-folder":L("暂存文件夹不可用。请在「暂存位置」重新授权原文件夹。","Staging folder unavailable. Allow access to the original folder again under Staging location."),
+    "staging-folder":L("暂存文件夹不可用。请重新授权原文件夹，或更换暂存位置后重新读取。","Staging folder unavailable. Restore access or choose another location and read the source again."),
     "owner-changed":L("Reader 账号已改变，队列已暂停。请核对连接后重新选择。","Reader account changed. The queue is paused; reconnect and review your selection."),
     "source-changed":L("来源账号、工作区或文件已改变。保留原计划，不继续发送。","The source account, workspace or file changed. The original plan is retained; sending is paused."),
     "source-needed":L("重新选择同一来源后才能读取下一条。已被 Reader 接收的任务仍会继续。","Reattach the same source to read the next conversation. Reader continues accepted tasks."),
@@ -962,12 +962,15 @@
       const d=await current();if(!ReaderBatch.owned(plan,d,READER_ORIGIN))throw Error("owner-changed");
       const receipt=await requestReceipt(plan,item);
       if(uuid(receipt.id)){await journal(item,{iid:receipt.id,phase:"received",active:true});return;}
+      const latest=((await storage.get("jobs")).jobs||[]).find(j=>j.key===item.key);
+      if(!latest||latest.device!==d.id)throw Error("owner-changed");
+      if(latest.iid||latest.packageReady||latest.active||latest.phase==="cancelled")return;
       let dir,sealed=false,lastStep={stage:"index",done:0};
       const report=ReaderProgress.throttle(p=>{lastStep=p;if(tasksOpen)display.update(p);void journal(item,{step:p}).catch(()=>{});},600);
       const check=()=>{if(ownerChanged)throw Error("owner-changed");if(stop)throw new DOMException("Paused","AbortError");};
       try{
         await journal(item,{phase:"reading",active:true,step:lastStep,diagnostic:null});
-        dir=await (await root).getDirectoryHandle(item.key,{create:true,device:d.id});
+        dir=await (await root).getDirectoryHandle(item.key,{create:true,device:d.id,fresh:true});
         const built=await source.build(item.id,dir,{attachments:plan.attachments,check,report:report.update});check();
         if(!ReaderBatch.owned(plan,await current(),READER_ORIGIN))throw Error("owner-changed");
         for await(const [name] of dir)if(name!=="import.zip")await dir.removeEntry(name);
@@ -978,6 +981,11 @@
           binding:{size:built.file.size,sha256:built.sha256,project:item.project,excerpt:false},step:null});sealed=true;
       }catch(e){
         report.flush();
+        // A source picker can also raise NotAllowedError. Attribute it to
+        // staging only if the selected output folder really lost access.
+        if(e.name==="NotAllowedError"&&dir?.checkAccess){
+          try{await dir.checkAccess();}catch(denied){e=denied;}
+        }
         const full=e.name==="QuotaExceededError"||e.message==="storage-full";
         const diagnostic=full?{category:"local-storage",code:"LOCAL_STORAGE_FULL",stage:lastStep.stage,recovery:"free_storage"}:ReaderProgress.sourceDiagnostic(e,lastStep.stage);
         await journal(item,{phase:full?"storage-full":"capture-interrupted",active:false,step:lastStep,diagnostic});
@@ -1093,7 +1101,8 @@
     if(j.recoveryAction==="manual-resume")return L("Reader 已暂停，原文件已保留","Paused in Reader; the original file is retained");
     const reason=ReaderProgress.failureLabel(j,zh);
     if(reason)return reason;
-    if(j.diagnostic?.code==="STAGING_FOLDER_UNAVAILABLE")return errors["staging-folder"];
+    if(j.diagnostic?.code==="STAGING_FOLDER_UNAVAILABLE")return j.packageReady?
+      L("上传包仍在原文件夹。请在「暂存位置」重新授权原文件夹后续传。","The upload is in the original folder. Restore its access under Staging location to resume."):errors["staging-folder"];
   if(j.receiptIssue?.category==="permission"||j.phase==="access-denied")return L("Reader 未允许此操作，请核对账户权限","Reader has not allowed this action. Check account permissions.");
   if(j.receiptIssue)return j.receiptIssue.category==="auth"?L("连接 Reader 后可继续","Reconnect to Reader to continue"):L("等待 Reader 确认结果","Waiting for Reader to confirm");
     if(j.active){const measured=ReaderProgress.batchText(j,zh);if(measured)return measured;}

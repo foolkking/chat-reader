@@ -31,6 +31,27 @@ globalThis.ReaderStaging=(()=>{
       t.onabort=()=>reject(t.error||unavailable());
     });
   }
+  // A failed build can outlive its directory permission. Keep its cleanup
+  // handle under an unrelated key so a late cleanup cannot erase a retry.
+  // Both names change in one transaction, or neither does.
+  async function detach(name,state,retain){
+    const db=await database();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction("handles","readwrite"),store=tx.objectStore("handles");
+      const read=store.get(name),leftover=retain?crypto.randomUUID():null;
+      read.onsuccess=()=>{
+        if(read.result?.prefix!==state.prefix){tx.abort();return;}
+        if(retain)store.add(read.result,leftover);
+        store.delete(name);
+      };
+      tx.oncomplete=()=>resolve(leftover);
+      tx.onabort=()=>reject(tx.error||unavailable());
+    });
+  }
+  function folderError(e){
+    if(e.name==="NotAllowedError"||e.name==="SecurityError")throw unavailable();
+    throw e;
+  }
   async function permission(directory){
     if(await directory.queryPermission({mode:"readwrite"}).catch(()=>null)!=="granted")throw unavailable();
   }
@@ -53,12 +74,12 @@ globalThis.ReaderStaging=(()=>{
   // final block (possibly empty) prevents a cut at a frame boundary looking
   // like a complete file. Plaintext stays in the extension's working buffers.
   async function writable(handle,key,name){
-    const stream=await handle.createWritable();
+    const stream=await handle.createWritable().catch(folderError);
     let buf=new Uint8Array(BLOCK),used=0,index=0;
     async function flush(final){
       const iv=crypto.getRandomValues(new Uint8Array(12));
       const cipher=await crypto.subtle.encrypt(params(iv,name,index++,final),key,buf.subarray(0,used));
-      await stream.write(new Blob([iv,cipher]));used=0;
+      await stream.write(new Blob([iv,cipher])).catch(folderError);used=0;
     }
     return {
       async write(value){
@@ -69,7 +90,7 @@ globalThis.ReaderStaging=(()=>{
           if(used===BLOCK)await flush(false);
         }
       },
-      async close(){await flush(true);await stream.close();buf=null;},
+      async close(){await flush(true);await stream.close().catch(folderError);buf=null;},
       async abort(){buf=null;await stream.abort();}
     };
   }
@@ -77,7 +98,7 @@ globalThis.ReaderStaging=(()=>{
     const last=Math.floor(file.size/FRAME),tail=file.size%FRAME-OVERHEAD;
     if(tail<0)throw unavailable();
     async function block(i){
-      const bytes=new Uint8Array(await file.slice(i*FRAME,(i+1)*FRAME).arrayBuffer());
+      const bytes=new Uint8Array(await file.slice(i*FRAME,(i+1)*FRAME).arrayBuffer().catch(folderError));
       const raw=await crypto.subtle.decrypt(params(bytes.subarray(0,12),name,i,i===last),key,bytes.subarray(12));
       return new Uint8Array(raw);
     }
@@ -113,19 +134,21 @@ globalThis.ReaderStaging=(()=>{
   }
   function directory({dir,key,prefix}){
     const path=name=>{if(!member.test(name))throw unavailable();return prefix+name+".bin";};
-    return {kind:"directory",
+    return {kind:"directory",checkAccess:()=>permission(dir),
       async getFileHandle(name,opts){
-        const h=await dir.getFileHandle(path(name),opts);
+        const h=await dir.getFileHandle(path(name),opts).catch(folderError);
         return {name,kind:"file",createWritable:()=>writable(h,key,name),
-          getFile:async()=>readable(await h.getFile(),key,name)};
+          getFile:async()=>readable(await h.getFile().catch(folderError),key,name)};
       },
-      removeEntry:name=>dir.removeEntry(path(name)),
+      removeEntry:name=>dir.removeEntry(path(name)).catch(folderError),
       async *[Symbol.asyncIterator](){
-        for await(const [n,h] of dir){
-          if(!n.startsWith(prefix)||!n.endsWith(".bin")||h.kind!=="file")continue;
-          const name=n.slice(prefix.length,-4);
-          if(member.test(name))yield [name,{kind:"file"}];
-        }
+        try{
+          for await(const [n,h] of dir){
+            if(!n.startsWith(prefix)||!n.endsWith(".bin")||h.kind!=="file")continue;
+            const name=n.slice(prefix.length,-4);
+            if(member.test(name))yield [name,{kind:"file"}];
+          }
+        }catch(e){folderError(e);}
       }
     };
   }
@@ -152,30 +175,39 @@ globalThis.ReaderStaging=(()=>{
       try{await parent.removeEntry(folder);}
       catch(e){if(e.name!=="InvalidModificationError"&&e.name!=="NotFoundError")throw e;}
     }
-    await record("delete",name);
+    await detach(name,state,false);
   }
   async function root(){
-    const base=await navigator.storage.getDirectory();
+    // A chosen folder does not need a writable OPFS root to open.
+    const browser=()=>navigator.storage.getDirectory();
     return {
-      async getDirectoryHandle(name,{create=false,device}={}){
-        if(!valid.test(name))return base.getDirectoryHandle(name,{create});
+      async getDirectoryHandle(name,{create=false,device,fresh=false}={}){
+        if(!valid.test(name))return (await browser()).getDirectoryHandle(name,{create});
         const state=await record("get",name);
-        if(state){
-          if(!device||device!==state.device)throw unavailable();
+        if(state&&(!device||device!==state.device))throw unavailable();
+        // Only an authorized, unsealed recapture may choose new storage.
+        // Reopening a sealed ZIP must always use its original handle and key.
+        if(state&&!(create&&fresh)){
           await permission(state.dir);
           return directory(state);
         }
         const parent=create&&device&&await chosen(device);
-        if(parent)return await createExternal(name,device,parent);
-        return base.getDirectoryHandle(name,{create});
+        if(state){
+          if(parent)await permission(parent);
+          const old=await detach(name,state,true);
+          await remove(old,state).catch(()=>{}); // Retry through the existing orphan sweep.
+        }
+        if(parent)return createExternal(name,device,parent).catch(folderError);
+        return (await browser()).getDirectoryHandle(name,{create});
       },
       async removeEntry(name,opts){
         const state=valid.test(name)&&await record("get",name);
         if(state)return remove(name,state);
-        return base.removeEntry(name,opts);
+        return (await browser()).removeEntry(name,opts);
       },
       async *[Symbol.asyncIterator](){
-        yield* base;
+        const base=await browser().catch(()=>null);
+        if(base)yield* base;
         for(const name of await record("getAllKeys")){
           if(!valid.test(name))continue;
           const state=await record("get",name);

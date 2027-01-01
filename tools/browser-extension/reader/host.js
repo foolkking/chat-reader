@@ -463,12 +463,20 @@ chrome.runtime.onConnect.addListener(port=>{
       if(staticInput&&!["static-data","static"].includes(m.op))throw Error("Incomplete static input");
       if(!t){
         if(m.op!=="hello")throw Error("Capture not authorized.");
-        t=await rpc("ticket",{ticket:port.name.slice(7),tab:sender.tab.id,doc:sender.documentId});
-        if(!uuid(t.attempt)||!t.sourceKey)throw Error("Capture expired.");
+        const ticket=await rpc("ticket",{ticket:port.name.slice(7),tab:sender.tab.id,doc:sender.documentId});
+        if(!uuid(ticket.attempt)||!ticket.sourceKey||live.has(ticket.attempt))throw Error("Capture expired.");
+        if(ticket.batch){
+          // A retry can reuse an idempotency key. Never recapture a sealed
+          // archive if a different view handed off while the ticket travelled.
+          const job=(await rpc("jobs")).find(j=>j.key===ticket.attempt);
+          if(!job||job.device!==ticket.device||job.batch!==ticket.batch||job.sourceKey!==ticket.sourceKey||
+            job.iid||job.packageReady||job.phase!=="source-starting"||live.has(ticket.attempt))throw Error("Capture expired.");
+        }
+        t=ticket;
         key=t.attempt;live.add(key);await ledger(key,{device:t.device,sourceKey:t.sourceKey,mode:t.mode==="append"?"append":"save",phase:"reading",active:true,diagnostic:null,...(t.batch?{batch:t.batch}:{}),
           ...(!t.batch&&/^\/(?:g\/[\w-]+\/)?c\/[\w-]{1,128}\/?$/.test(t.path)?{sourcePath:t.path}:{}),
           ...(t.replacementOf?{replacementOf:t.replacementOf}:{})});
-        await initialized;dir=await (await root).getDirectoryHandle(key,{create:true,device:t.device});
+        await initialized;dir=await (await root).getDirectoryHandle(key,{create:true,device:t.device,fresh:!!t.batch});
         report=displayProgress(key,t.device,port);report.update({stage:"source",pages:1});
       }else if(m.op==="verify-source"&&t.expected&&!delivered){
         if(t.expected.scope!==m.scope)throw Object.assign(Error("Source changed"),{code:"SOURCE_BRANCH_UNVERIFIED"});
@@ -605,7 +613,9 @@ chrome.runtime.onConnect.addListener(port=>{
     }catch(e){
       const quota=e.name==="QuotaExceededError",zh=navigator.language?.startsWith("zh");
       const message=quota?(zh?"本机暂存空间不足。请在插件设置中更改导入暂存位置后重试。":"Local staging is full. Change the import staging location in extension settings and retry."):
-        e.code==="STAGING_FOLDER_UNAVAILABLE"?(zh?"请在插件设置中重新授权原暂存文件夹。":"Allow access to the original staging folder again in extension settings."):e.message;
+        e.code==="STAGING_FOLDER_UNAVAILABLE"?(delivered?
+          (zh?"上传包仍在原文件夹。请在插件设置中重新授权该文件夹后续传。":"Restore access to the original staging folder in extension settings to resume the upload."):
+          (zh?"暂存文件夹不可用。请重新授权，或在插件设置中更换暂存位置后重新读取。":"Restore access or change the staging location in extension settings and read the source again.")):e.message;
       if(!closed)port.postMessage({error:message});
       closed=true;await clean(quota?"quota":null,e);port.disconnect();
     }
