@@ -185,7 +185,7 @@ def merge(reports, source, run, attempt):
 
 
 if __name__ == "__main__":
-    from api_shard_evidence import one, validate
+    from api_shard_evidence import one, operation_index, validate
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
@@ -197,9 +197,13 @@ if __name__ == "__main__":
     folders = [args.root / f"shard-{index}" for index in range(1, 5)]
     native = [(json.loads(one(d, "api-execution.json").read_text("utf8")),
                one(d, "api-junit.xml").read_bytes()) for d in folders]
-    validate(native, args.source, args.run, args.attempt)
+    verified = validate(native, args.source, args.run, args.attempt)
     inputs = [json.loads(one(d, "api-operations.json").read_text("utf8")) for d in folders]
+    linked = operation_index(inputs, [report for report, _ in native], verified["skips"])
     summary = merge(inputs, args.source, args.run, args.attempt)
+    for row, link in zip(summary["operations"], linked, strict=True):
+        assert (row["method"], row["path"], row["statuses"]) == (link["method"], link["path"], link["statuses"])
+        row["cases"] = link["cases"]
     with args.output.open("x", encoding="utf8") as stream:
         json.dump(summary, stream, indent=2)
         stream.write("\n")

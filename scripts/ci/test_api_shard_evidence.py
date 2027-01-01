@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from api_shard_evidence import validate, validate_operation_cases
+from api_shard_evidence import operation_index, validate, validate_operation_cases
 from quality_schedule import (
     ROOT, SCHEDULE_SHA256, balanced, extend_coverage, load_schedule,
     validate_api_collection, validate_api_sources,
@@ -49,6 +49,40 @@ def fixture():
 
 
 class ApiShardTests(unittest.TestCase):
+    def test_operation_index_keeps_empty_routes_and_distinct_case_positions_across_shards(self):
+        plan, shards = fixture()
+        executions = [s[0] for s in shards]
+        skips = plan["api"]["allowed_skips"]
+        docs = []
+        for shard, execution in enumerate(executions, 1):
+            identity = {k: execution[k] for k in ("source_sha", "run_id", "run_attempt", "shard")}
+            node = execution["selected"][0] + "[private-value]"
+            execution["selected"][0] = node
+            empty = dict(method="GET", path="/objects/{id}", module="objects", handler="get",
+                         documented=False, suites=[], statuses={}, success_us=[], case_statuses=[],
+                         incomplete=0, discarded=0)
+            codes = {"200": 1, "404": 1} if shard == 1 else {"403": 2}
+            used = dict(empty, method="POST", handler="update", documented=True,
+                        statuses=codes, suites=[node.split("::")[0]], case_statuses=[[0, codes]],
+                        success_us=[10] if shard == 1 else [], incomplete=int(shard == 2))
+            docs.append(dict(identity, operations=[empty, used] if shard % 2 else [used, empty]))
+        index = operation_index(docs, executions, skips)
+        self.assertNotIn("private-value", json.dumps(index))
+        unused, posted = index
+        self.assertEqual((unused["method"], unused["cases"], unused["statuses"]), ("GET", [], {}))
+        self.assertEqual(posted["statuses"], {"200": 1, "403": 6, "404": 1})
+        self.assertEqual(posted["incomplete"], 1)
+        self.assertEqual(posted["cases"], [[1, 0, {"200": 1, "404": 1}],
+                                           [2, 0, {"403": 2}], [3, 0, {"403": 2}], [4, 0, {"403": 2}]])
+        for change in ({"path": "/wrong"}, {"handler": "other"}, {"module": "other"}, {"documented": False},
+                       {"incomplete": -1}, {"discarded": False}, {"case_statuses": [[1, {"403": 2}]]}):
+            tampered = copy.deepcopy(docs)
+            tampered[-1]["operations"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                operation_index(tampered, executions, skips)
+        with self.assertRaises(AssertionError):
+            operation_index(docs[:3], executions[:3], skips)
+
     def test_route_counts_are_bound_to_the_actual_passing_cases(self):
         plan, shards = fixture()
         execution, _ = shards[-1]

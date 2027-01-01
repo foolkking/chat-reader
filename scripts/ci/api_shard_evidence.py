@@ -118,8 +118,37 @@ def validate_operation_cases(doc, execution, skips):
             counts.update(statuses)
         assert dict(counts) == row["statuses"] and sorted(suites) == row["suites"], "Operation case mismatch"
         assert sum(n for code, n in counts.items() if code.startswith("2")) == len(row["success_us"])
+        assert all(type(value) is int and value >= 0 for value in row["success_us"])
     assert routes, "Empty operation inventory"
     return routes
+
+
+def operation_index(documents, executions, skips):
+    """Join observations to verified shard positions without copying parametrized test IDs."""
+    assert len(documents) == len(executions) == 4
+    inventory = None
+    index = {}
+    for shard, (doc, execution) in enumerate(zip(documents, executions), 1):
+        assert execution["shard"] == shard
+        routes = validate_operation_cases(doc, execution, skips)
+        assert inventory is None or inventory == routes, "Operation inventory drift"
+        inventory = routes
+        for row in doc["operations"]:
+            key = row["method"], row["path"]
+            entry = index.setdefault(key, {
+                "method": key[0], "path": key[1], "handler": row["handler"],
+                "module": row["module"], "documented": row["documented"],
+                "statuses": Counter(), "cases": [], "incomplete": 0, "discarded": 0,
+            })
+            assert all(entry[k] == row[k] for k in ("module", "handler", "documented")), "Handler drift"
+            for field in ("incomplete", "discarded"):
+                assert type(row[field]) is int and row[field] >= 0
+                entry[field] += row[field]
+            entry["statuses"].update(row["statuses"])
+            entry["cases"].extend([shard, pos, codes] for pos, codes in sorted(row["case_statuses"]))
+    # Preserve empty routes and distinguish 404 from an explicit authentication
+    # or permission refusal. Only the linked test can establish the business reason.
+    return [index[key] for key in sorted(index)]
 
 
 def main():
@@ -139,13 +168,13 @@ def main():
         inputs.append((json.loads(report.read_text("utf8")), junit.read_bytes()))
         hashes.append({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (report, junit)})
     result = validate(inputs, args.source, args.run, args.attempt, plan)
-    inventory = None
-    for index, (execution, _) in enumerate(inputs, 1):
+    documents = []
+    for index in range(1, 5):
         operations = one(args.root / f"shard-{index}", "api-operations.json")
-        routes = validate_operation_cases(json.loads(operations.read_text("utf8")), execution, result["skips"])
-        assert inventory is None or inventory == routes, "Operation inventory drift"
-        inventory = routes
-        hashes[index - 1][operations.name] = hashlib.sha256(operations.read_bytes()).hexdigest()
+        raw = operations.read_bytes()
+        documents.append(json.loads(raw))
+        hashes[index - 1][operations.name] = hashlib.sha256(raw).hexdigest()
+    result["operation_index"] = operation_index(documents, [report for report, _ in inputs], result["skips"])
     result["native_input_sha256"] = hashes
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf8") as stream:
