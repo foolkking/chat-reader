@@ -2,6 +2,7 @@
 globalThis.ReaderUpload = async ({request,key,file,binding,report,signal,retryLimit=0,onRetry=()=>{}}) => {
   const endpoint="transfers/"+key,body=JSON.stringify(binding),size=binding.size;
   const limit=Number.isSafeInteger(retryLimit)&&retryLimit>=0?Math.min(retryLimit,2):0;
+  let confirmed=0,renewedAt=-1;
   async function call(route,opts={}){
     signal?.throwIfAborted();
     try{return await (await request(route,{...opts,signal})).json();}
@@ -16,6 +17,9 @@ globalThis.ReaderUpload = async ({request,key,file,binding,report,signal,retryLi
     if(file.size!==size||state.size!==file.size||!Number.isSafeInteger(state.offset)||state.offset<0||state.offset>file.size||
       !Number.isSafeInteger(state.chunk_bytes)||state.chunk_bytes<=0||state.chunk_bytes>8*1024*1024)
       throw Object.assign(Error("Invalid transfer receipt."),{code:"UPLOAD_RECEIPT_INVALID"});
+    if(state.offset<confirmed)
+      throw Object.assign(Error("Reader lost an acknowledged offset."),{code:"UPLOAD_OFFSET_INVALID"});
+    confirmed=state.offset;
     report({stage:"upload",done:state.offset,total:file.size,uploadBytes:state.offset});
     while(state.offset<file.size){
       signal?.throwIfAborted();
@@ -26,16 +30,25 @@ globalThis.ReaderUpload = async ({request,key,file,binding,report,signal,retryLi
       const ack=await call(endpoint+"/chunks",{method:"POST",body:form});
       if(ack.offset!==end||ack.size!==file.size)
         throw Object.assign(Error("Unconfirmed Reader upload offset."),{code:"UPLOAD_OFFSET_INVALID"});
-      state.offset=end;report({stage:"upload",done:end,total:file.size,uploadBytes:end});
+      confirmed=state.offset=end;report({stage:"upload",done:end,total:file.size,uploadBytes:end});
     }
     return call(endpoint+"/finish",{method:"POST"});
   }
-  for(let retry=0;;retry++){
+  for(let retry=0;;){
     try{return await attempt();}
     catch(e){
-      if(retry>=limit||signal?.aborted||e.code!=="NETWORK_UNAVAILABLE"||e.status!=null)throw e;
+      if(!limit||signal?.aborted||e.status!=null)throw e;
+      // The host has already rotated the rejected credential. Reconcile the
+      // receipt, never replay a write. Allow another renewal only after the
+      // server has confirmed new bytes, independently of network retries.
+      if(e.code==="ACCESS_RENEWED"&&renewedAt!==confirmed){
+        renewedAt=confirmed;
+        continue;
+      }
+      if(retry>=limit||e.code!=="NETWORK_UNAVAILABLE")throw e;
       await onRetry();
-      await new Promise(resolve=>setTimeout(resolve,200*(retry+1)));
+      retry++;
+      await new Promise(resolve=>setTimeout(resolve,200*retry));
     }
   }
 };

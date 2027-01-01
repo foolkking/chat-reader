@@ -224,6 +224,63 @@ test("lost final receipt: next attempt only reads receipt, with no second begin,
   assert.equal(model.snapshot().finishCount, 1);
 });
 
+test("renewal in a long transfer rechecks the same receipt and durable offset before each resume", async () => {
+  const m = uploadModel(), calls = [];
+  let renewals = 0;
+  const request = async (route, options) => {
+    calls.push(route);
+    if (route.endsWith("/chunks") && m.sent.length === renewals + 1) {
+      renewals++;
+      throw Object.assign(Error("grant rotated"), {code: "ACCESS_RENEWED"});
+    }
+    return m.request(route, options);
+  };
+  const result = await ReaderUpload({...m, request, retryLimit: 2, report() {},
+    onRetry() {assert.fail("rotating access is not a network failure");}});
+  assert.equal(result.id, m.id);
+  assert.equal(renewals, 2);
+  assert.deepEqual(m.sent, [0, 4 * MiB, 8 * MiB]);
+  assert.equal(m.snapshot().finishCount, 1);
+  const start = [`requests/${m.key}`, `transfers/${m.key}`, `transfers/${m.key}/chunks`];
+  assert.deepEqual(calls, [...start, start[2], ...start, start[2], ...start, `transfers/${m.key}/finish`]);
+});
+
+test("renewal after sealing accepts only the original receipt without a second finish", async () => {
+  const m = uploadModel(), calls = [];
+  const result = await ReaderUpload({...m, retryLimit: 2, report() {}, request: async (route, options) => {
+    calls.push(route);
+    const response = await m.request(route, options);
+    if (route.endsWith("/finish")) throw Object.assign(Error("renewed"), {code: "ACCESS_RENEWED"});
+    return response;
+  }});
+  assert.equal(result.id, m.id);
+  assert.equal(calls.at(-1), `requests/${m.key}`);
+  assert.equal(m.snapshot().finishCount, 1);
+});
+
+test("renewal stops on an unchanged cursor, a stale offset, cancellation or an actual rejection", async () => {
+  for (const kind of ["unchanged", "stale", "aborted", "denied", "unapproved"]) {
+    const controller = new AbortController();
+    let begins = 0, chunks = 0;
+    const request = async route => {
+      if (route === "requests/key") return {json: async () => ({id: null})};
+      if (route === "transfers/key") {
+        begins++;
+        return {json: async () => ({size: 3, offset: kind === "stale" && begins > 1 ? 0 : 1, chunk_bytes: 2})};
+      }
+      assert.equal(route, "transfers/key/chunks");
+      chunks++;
+      if (kind === "aborted") controller.abort();
+      throw Object.assign(Error("renewed"), {code: "ACCESS_RENEWED", status: kind === "denied" ? 403 : undefined});
+    };
+    await assert.rejects(ReaderUpload({key: "key", file: new Blob(["abc"]), binding: {size: 3},
+      signal: controller.signal, request, report() {}, retryLimit: kind === "unapproved" ? 0 : 2}),
+    err => err.code === (kind === "stale" ? "UPLOAD_OFFSET_INVALID" : "ACCESS_RENEWED"));
+    assert.equal(begins, ["unchanged", "stale"].includes(kind) ? 2 : 1);
+    assert.equal(chunks, kind === "unchanged" ? 2 : 1);
+  }
+});
+
 test("digest rejection and changed target/package binding stop immediately; no unsafe fallback", async () => {
   const badDigest = uploadModel({corruptChunk: true});
   await assert.rejects(badDigest.run(), e => e.status === 422 && /DIGEST/.test(e.message));

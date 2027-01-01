@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import time
 import uuid
@@ -15,12 +16,13 @@ from app.models.attachment import AssetObject, Attachment, MessageVersionAttachm
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.message_version import MessageVersion
+from app.models.reader_extension import ExtensionDevice
 from app.services import uploads
 from app.services.adaptive_import.bounded_io import file_hash
 from app.services.assets.asset_store import get_asset_store
 from app.services.extension_transfer import CHUNK_BYTES
 from app.services.search.projection_check import inspect_projection
-from test_reader_extension import EXT, commit, drive_analysis
+from test_reader_extension import CLIENT, EXT, commit, drive_analysis
 from verify_search_projection import auth_client, isolated_schema, paired, pg_client, projection_client  # noqa: F401
 
 
@@ -42,8 +44,70 @@ def large_digest():
     return digest.hexdigest()
 
 
+class StagingDevice:
+    """Use the real rotating grant throughout long transfers and worker runs."""
+
+    def __init__(self, paired):
+        self.http, self.headers, self.grant = paired
+        self.renew_at = time.monotonic() + self.grant["expires_in"] - 15
+        self.rotations = 0
+
+    def renew(self):
+        previous = self.grant
+        start = time.monotonic()
+        reply = self.http.post(f"{EXT}/token", headers={"Origin": self.headers["Origin"]},
+                               json={"client": CLIENT, "refresh": previous["refresh_token"]})
+        assert reply.status_code == 200
+        grant = reply.json()
+        assert (grant["device_id"], grant["user_id"]) == (previous["device_id"], previous["user_id"])
+        assert grant["expires_in"] == previous["expires_in"] == 600
+        if any(grant[name] == previous[name] for name in ("access_token", "refresh_token")):
+            raise AssertionError("The device grant was not rotated")
+        self.grant = grant
+        self.headers["Authorization"] = "Bearer " + grant["access_token"]
+        self.renew_at = start + grant["expires_in"] - 15
+        self.rotations += 1
+
+    def post(self, path, *, headers, **kwargs):
+        assert path.startswith(EXT + "/") and headers is self.headers
+        if time.monotonic() >= self.renew_at:
+            self.renew()
+        # Never replay a write, even on a lost response or a 401.
+        return self.http.post(path, headers=headers, **kwargs)
+
+    def get(self, path, *, headers):
+        assert path.startswith(EXT + "/") and headers is self.headers
+        if time.monotonic() >= self.renew_at:
+            self.renew()
+        reply = self.http.get(path, headers=headers)
+        if reply.status_code == 401:
+            self.renew()
+            reply = self.http.get(path, headers=headers)
+        assert reply.status_code == 200
+        return reply
+
+
+def test_long_transfer_device_recovers_an_expired_read_and_rejects_old_access(projection_client, paired):
+    device = StagingDevice(paired)
+    previous = device.headers.copy()
+    _, factory = projection_client
+    with factory() as db:
+        row = db.get(ExtensionDevice, uuid.UUID(device.grant["device_id"]))
+        row.access_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+    path = f"{EXT}/capabilities"
+    assert device.http.get(path, headers=previous).status_code == 401
+    assert device.get(path, headers=device.headers).status_code == 200
+    assert device.rotations == 1
+    assert device.http.get(path, headers=previous).status_code == 401
+    device.renew_at = 0
+    assert device.get(path, headers=device.headers).status_code == 200
+    assert device.rotations == 2
+
+
 def test_browser_package_round_trip(projection_client, paired, monkeypatch):
-    client, headers, _ = paired
+    client = StagingDevice(paired)
+    headers = client.headers
     _, factory = projection_client
     # The general pairing fixture supplies a simulated memory value.
     monkeypatch.setattr(uploads, "available_memory_bytes", memory.available_memory_bytes)
@@ -62,7 +126,7 @@ def test_browser_package_round_trip(projection_client, paired, monkeypatch):
     assert binding["sha256"] == os.environ["READER_STAGING_DIGEST"]
     mark("verified_source", **binding)
     # The account has capacity. Legacy per-operation settings must not block it.
-    response = client.put("/api/admin/features", json=dict(
+    response = client.http.put("/api/admin/features", json=dict(
         storage_quota_enabled=True, maximum_storage_bytes=5 * 1024**3,
         maximum_import_files=1, maximum_import_size_mb=1, maximum_plugin_size_mb=1,
         maximum_attachment_size_mb=1, maximum_bundle_entries=1,
@@ -101,7 +165,7 @@ def test_browser_package_round_trip(projection_client, paired, monkeypatch):
     mark("analysis", state=status["status"], failure=(status.get("failure") or {}).get("code"))
     assert status["failure"] is None and status["review"]
     cid = uuid.UUID(commit(client, headers, import_id, status["review"]))
-    mark("committed")
+    mark("committed", grant_rotations=client.rotations)
     with factory() as db:
         assert db.query(Conversation).count() == 1
         conversation = db.get(Conversation, cid)
