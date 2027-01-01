@@ -7,6 +7,7 @@ from anyio import sleep
 from anyio.lowlevel import RunVar
 from starlette.requests import Request
 
+from app.core.compact import current_workspace
 from app.services.auth import SESSION_COOKIE_NAME
 
 
@@ -36,11 +37,16 @@ class Polls:
         while self.recent and next(iter(self.recent.values())) <= now - 2 * _MAX_INTERVAL:
             self.recent.popitem(last=False)
         previous = self.recent.get(key)
-        if previous is None or len(self.recent) < _BURST_SIZE:
+        if previous is None:
+            return 0
+        compact = current_workspace.get() is not None and len(self.recent) >= 3
+        if len(self.recent) < _BURST_SIZE and not compact:
             return 0
         # The first step is about one 250 ms poll. Already paced clients only
         # wait out the remainder and a large burst stays below the read timeout.
         interval = min(_MAX_INTERVAL, (len(self.recent) - _BURST_SIZE + 4) * 0.065)
+        if compact:
+            interval = max(interval, min(1.0, len(self.recent) * 0.2))
         return max(0, previous + interval - now)
 
 

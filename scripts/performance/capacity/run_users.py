@@ -347,7 +347,18 @@ def paired_control(root, output, storage, source, receipt, workload):
     from simultaneous import exercise as burst
 
     profile = receipt["profile"]
-    check(receipt["tier"] == 512 and profile in ("peers", "simultaneous")
+    micro = os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-compact-256-flow-pair-")
+    expected_revision, expected_tree = CONTROL_REVISION, CONTROL_TREE
+    if micro:
+        check(os.environ.get('GITHUB_EVENT_NAME') == 'push' and receipt['tier'] == 256
+              and os.environ.get('MATRIX_COMPACT_BURST') == '1' and profile == 'simultaneous'
+              and workload is burst and os.environ.get('MATRIX_COMPACT_WEB') == '0'
+              and os.environ.get('MATRIX_PRELOAD') == '0' and os.environ.get('MATRIX_PAIRED') == '0',
+              'invalid_compact_pair')
+        expected_revision = "b09091c65de178f6b384309cbe90b9dd123502df"
+        expected_tree = "15b55bf054082c80eb054eb95444f79b58726ef9be9d3f1bba507f59fe5bd422"
+    else:
+        check(receipt["tier"] == 512 and profile in ("peers", "simultaneous")
           and workload is (peers if profile == "peers" else burst)
           and os.environ.get("MATRIX_COMPACT_WEB") == "1"
           and os.environ.get("MATRIX_PRELOAD") != "1" and os.environ.get("MATRIX_COMPACT_BURST") != "1"
@@ -357,16 +368,16 @@ def paired_control(root, output, storage, source, receipt, workload):
     control = source / ".burst-control"
     check(not control.is_symlink() and control.is_dir() and (control / ".git").is_dir()
           and subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=control, text=True,
-                                      timeout=10).strip() == CONTROL_REVISION, "invalid_control_revision")
+                                      timeout=10).strip() == expected_revision, "invalid_control_revision")
     directory = output / "control"
     directory.mkdir()
     # Keep the historical 4 GiB 'baseline' variant and its source pin separate.
-    result = case(root, directory, storage, "candidate", control, CONTROL_REVISION, 512, CONTROL_TREE,
+    result = case(root, directory, storage, "candidate", control, expected_revision, receipt["tier"], expected_tree,
                   user_workload=workload, operations=True, operation_burst=profile == "simultaneous")
     receipt["control"] = {key: result.get(key) for key in ("revision", "tree_sha256", "status", "stage", "reason")}
     # A workload failure is evidence. A setup or isolation failure invalidates
     # the pair and must not lead to a second measurement in a dirty environment.
-    check(result.get("revision") == CONTROL_REVISION and result.get("tree_sha256") == CONTROL_TREE
+    check(result.get("revision") == expected_revision and result.get("tree_sha256") == expected_tree
           and result.get("removed_own_container") and result.get("removed_workspace")
           and not result.get("cleanup_error") and result.get("stage_stats"), "invalid_control_measurement")
 
@@ -407,7 +418,7 @@ def main():
             resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
         docker = receipt["docker"] = docker_config()
         storage = {"runner": root, "docker": Path(docker["DockerRootDir"])}
-        if os.environ.get("MATRIX_PAIRED") == "1":
+        if os.environ.get("MATRIX_PAIRED") == "1" or os.environ.get("GITHUB_REF", "").startswith("refs/heads/codex/core-burst-compact-256-flow-pair-"):
             paired_control(root, output, storage, source, receipt, workload)
         result = case(root, output, storage, "candidate", source, sha, tier, None,
                       user_workload=workload,
