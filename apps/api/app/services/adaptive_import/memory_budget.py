@@ -152,6 +152,7 @@ class SmallImportBudget:
                 room = self.has_room(available)
         resident = None if self.streaming else process_resident_memory_bytes()
         if not room or (not self.streaming and resident is None):
+            uploads._lab_measure('rejected',available,self.reserve_bytes)
             if serial and self.stage in ("analysis", "commit"):
                 from app.core.memory import pending_file_write_bytes
                 # Only numeric counters and fixed phase names. No request,
@@ -416,6 +417,7 @@ def _admit_stream(db, record, stage, legacy_workspace, preview, sizes, compact, 
         available = uploads.available_memory_bytes(streaming=True)
         if available is None:
             raise uploads._memory_pressure_error(unavailable=True)
+        uploads._lab_measure('preview' if preview else 'before',available,reserve)
         if available < reserve + 8 * MIB:
             _release_idle_heap()
         if preview:

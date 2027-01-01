@@ -213,6 +213,7 @@ def bounded_analysis_admission_sync(
             with _database_analysis_lane(db):
                 if serial_streaming:
                     available = available_memory_bytes(streaming=True)
+                    _lab_measure('gate',available,required_memory)
                     if available is None or available < required_memory:
                         raise _memory_pressure_error(unavailable=available is None or available <= 0)
                 elif not _memory_is_available(required_memory):
@@ -438,3 +439,8 @@ def read_upload_bounded_sync(upload: UploadFile, max_bytes: int | None) -> bytes
                 f"{upload.filename or 'upload'} exceeds the configured per-file limit.",
                 status_code=413,
             )
+
+
+def _lab_measure(point, available, required):
+    import os, time
+    os.write(2, f"lab_gate {time.monotonic_ns()} {point} {int(available or 0)} {int(required)}\n".encode())

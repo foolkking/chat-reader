@@ -22,7 +22,7 @@ import threading,functools,contextlib,importlib
 cap=importlib.import_module('core_backup.capture')
 clock=time.monotonic();done=threading.Event()
 def event(stage, **payload):
-    print(json.dumps({'timeline':stage,'at':round(time.monotonic()-clock,4),'cpu':round(time.process_time(),4),**payload}),flush=True)
+    print(json.dumps({'timeline':stage,'sample_ns':time.monotonic_ns(),'at':round(time.monotonic()-clock,4),'cpu':round(time.process_time(),4),**payload}),flush=True)
 def watch():
     while not done.wait(3):
         try:
