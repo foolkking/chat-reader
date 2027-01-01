@@ -399,7 +399,7 @@ async function coldBudget({ longest = 151, total = 231, supported = true } = {})
   const compiled = ts.transpileModule(`exports.run = ${callback.getText(ast)};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
-  const exported = {}, phases = [], written = [];
+  const exported = {}, phases = [], written = [], summaries = [];
   new Function("exports", "profile", "messages", "diagnostic", "seedConversation", "measureReader",
     "measureWarmRevisit", "mkdir", "writeFile", "dirname", "expect", "console", compiled)(
     exported, "math", 10000, false,
@@ -415,7 +415,7 @@ async function coldBudget({ longest = 151, total = 231, supported = true } = {})
     async () => { phases.push("warm"); return { scrollMonotonic: true }; },
     async () => { phases.push("mkdir"); },
     async (_path, value) => { phases.push("write"); written.push(JSON.parse(value)); },
-    dirname, require("@playwright/test").expect, { info: () => { phases.push("log"); } },
+    dirname, require("@playwright/test").expect, { info: line => { phases.push("log"); summaries.push(line); } },
   );
   let failure;
   try {
@@ -425,6 +425,9 @@ async function coldBudget({ longest = 151, total = 231, supported = true } = {})
     });
   } catch (error) { failure = error; }
   assert.deepEqual(phases, ["seed", "cold-0", "cold-1", "cold-2", "warm", "mkdir", "write", "attach", "log"]);
+  assert.deepEqual(JSON.parse(summaries[0].split(" timings=")[1]), [
+    { run: 2, p95: 16.8, total, spans: [[2000, 80], [2100, longest]] },
+  ]);
   assert.equal(written.length, 1);
   assert.equal(written[0].runs.length, 3, "A failed cold run cannot remove another raw measurement.");
   assert.equal(written[0].measurement.diagnosticOnly, false);
