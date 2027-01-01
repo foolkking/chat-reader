@@ -72,6 +72,11 @@ handoff rate, release an actual password slot or undo a successful login.
 If delivery fails, expiry still applies. A client that did not receive
 a place cannot cancel it early.
 
+When the wait is cancelled the form clears the password. Once the enabled
+field has been mounted, the same login attempt can return focus to it even
+if no animation frame arrives. A newer attempt or a pending local cleanup
+takes precedence. Cancelling a wait never submits a password.
+
 Each poll runs through the usual origin checks, router, error handling and
 request logging on one ASGI task. Only this empty POST with a single JSON
 response avoids the streaming middleware bridges. While places are pending,

@@ -36,6 +36,7 @@ function LoginForm() {
   const ready = cleanup.status === "clear" || cleanup.status === "completed";
   const resumedSignout = useRef(false);
   const requestVersion = useRef(0);
+  const cancelledAttempt = useRef<number | null>(null);
   const statusTargetRef = useRef<HTMLElement | null>(null);
   const previousCleanupStatus = useRef<LoginCleanup["status"]>("checking");
   const focusNextStatus = useRef(false);
@@ -111,6 +112,15 @@ function LoginForm() {
   }, [cleanup]);
 
   useEffect(() => {
+    if (submitting || cancelledAttempt.current === null) return;
+    const version = cancelledAttempt.current;
+    cancelledAttempt.current = null;
+    // Waiting remounts the password field. Only focus the enabled replacement
+    // after commit, without relying on the next frame of a hidden page.
+    if (ready && version === requestVersion.current) document.getElementById("login-password")?.focus();
+  }, [ready, submitting]);
+
+  useEffect(() => {
     const previous = previousCleanupStatus.current;
     previousCleanupStatus.current = cleanup.status;
     const blocking = cleanup.status === "unavailable" || cleanup.status === "changed" || cleanup.status === "pending";
@@ -183,7 +193,7 @@ function LoginForm() {
     } catch (cause) {
       if (!(await canContinue())) return;
       if (controller.signal.aborted) {
-        window.requestAnimationFrame(() => document.getElementById("login-password")?.focus());
+        cancelledAttempt.current = version;
       } else {
         setError(admission.current === controller ? copy.waitFailed : loginErrorMessage(cause, copy));
       }
