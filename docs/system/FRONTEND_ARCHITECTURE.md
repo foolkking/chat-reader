@@ -1,5 +1,12 @@
 # 前端架构
 
+<a id="reader-navigation"></a>
+## 开发版阅读定位与请求入口
+
+`reader-navigation-state.ts` 处理目标身份、窗口和取消条件，`reader-anchor-restoration.ts` 负责真实 DOM 锚点与重排校正。滚动前验证目标属于本次阅读区域，同屏其他区域的同名锚点不能驱动当前视图。拆分对话保留用户选中的原边界，跨页边界失效或变为最后一条时禁止确认。重新读取权限与边界异常分别处理。
+
+`lib/api.ts` 保留原调用入口。`api-request.ts` 统一同源请求、认证状态和错误，`api-shared-reader.ts` 与 `api-skills.ts` 分离公开阅读和 Skill 操作。浏览器测试替换传输层时需使用同一 `ApiRequestError` 类型及上传故障分类。上传结果不明时先核对原回执，重开面板不得重复提交。
+
 ## Reader 媒体行几何与跨轮锚点 — 2026-11-19（未发布工作树）
 
 公式的 `.katex-display` 外边距必须包含在 TanStack 实际测量的虚拟行盒内；

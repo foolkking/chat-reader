@@ -1,5 +1,7 @@
 # Markdown 文档台账
 
+2027-01-01 同步[阅读与 API](system/FRONTEND_ARCHITECTURE.md#reader-navigation)、[合并与复制](system/BACKEND_AND_API.md#merge-and-copy)、[队列与回执](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-queue)、[插件实际包读回](execution/DEEP_OPTIMIZATION_2026-12-30.md#subset-wire)及[容量配对](execution/DEEP_OPTIMIZATION_2026-12-30.md#matrix-4g)。分开记录条件跳过、首次失败和复测。
+
 2027-01-01 同步[排空与前台耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-drain) · [程序双域演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-origins) · [拆分前的依赖和行为基线](execution/DEEP_OPTIMIZATION_2026-12-30.md#structure-baseline)
 
 2027-01-01 同步[普通提交内存准入、执行进程恢复及排队查询](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)、[容量驱动入口](system/PERFORMANCE_CAPACITY_CONTRACT.md#simultaneous-users)及[恢复与并发实测](execution/DEEP_OPTIMIZATION_2026-12-30.md#commit-recovery)。API 回归、运行时间和容量结果分开列出。

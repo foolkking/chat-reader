@@ -1,5 +1,7 @@
 # Project State
 
+开发版[阅读定位与 API 入口](docs/system/FRONTEND_ARCHITECTURE.md#reader-navigation)、[合并和复制](docs/system/BACKEND_AND_API.md#merge-and-copy)、[队列和回执](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#worker-queue)已分离。隔离环境完成[插件选段到入库](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#subset-wire)与[三档 4.3 GB 同包](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#matrix-4g)。1 GiB 同机全程缩短 37%，定位和保存位置变慢。持续并发与生产仍待验。
+
 开发版[普通提交重试](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry)区分无可用余量与暂时竞争，修复历史 Markdown 块快照。[四个 PG 分片和后台排空](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-drain)在 `8d0b6a92` 上分片合计 8,681 过、3 个既定跳过。`7f3a9d97` 轻量 256 MiB 五人五轮完成并排空，512 MiB 百人有通过和超时，150 与 1,100 人均首轮失败。[程序升级、退回和双域演练](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#program-origins)通过，未上线。
 
 开发版[空闲监督器](docs/system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#idle-probe)减少无任务时的数据库事务。[24 小时观测和托管短测](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#idle-observation)分列。独立[混合负载候选](docs/execution/DEEP_OPTIMIZATION_2026-12-30.md#mixed-burst)曾在 512 MiB 下完成百人五轮，停表时另有 25 项后台任务未领取。合并版本与扩展容量仍待验，未上线。

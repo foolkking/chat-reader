@@ -1,5 +1,7 @@
 # 文档导航
 
+- [阅读定位与请求入口](system/FRONTEND_ARCHITECTURE.md#reader-navigation) · [编辑、清理与队列拆分](execution/DEEP_OPTIMIZATION_2026-12-30.md#services-separated) · [选段 ZIP 和最终入库](execution/DEEP_OPTIMIZATION_2026-12-30.md#subset-wire) · [三档同包资源与耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#matrix-4g)
+
 - [排空与前台耗时](execution/DEEP_OPTIMIZATION_2026-12-30.md#queue-drain) · [程序双域演练](execution/DEEP_OPTIMIZATION_2026-12-30.md#program-origins) · [拆分前的依赖和行为基线](execution/DEEP_OPTIMIZATION_2026-12-30.md#structure-baseline)
 
 - [普通提交重试](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#ordinary-retry) · [多人排队进度](system/INCREMENTAL_INDEX_AND_CONTEXT_PARTS.md#queued-reads) · [API 分片复测与同时读写](execution/DEEP_OPTIMIZATION_2026-12-30.md#commit-recovery)
