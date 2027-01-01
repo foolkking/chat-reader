@@ -41,7 +41,10 @@ def prepare_process(engine, bind_to_parent, *, offline_only):
     if not offline_only:
         # Only module definitions and mappers. No statement, task identity,
         # source or scanner is opened by the fork parent.
-        from app.services import import_queue  # noqa: F401
+        from app.services import (  # noqa: F401
+            cleanup_learning, content_cleanup, derived_rebuild, import_queue, selective_append,
+        )
+        from app.services.adaptive_import import service  # noqa: F401
 
     configure_mappers()
     gc.collect()
